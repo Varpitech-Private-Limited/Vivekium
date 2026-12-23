@@ -113,7 +113,7 @@ export const DATA: Paper = {
         ], "One agreed list avoids a correction in every report."),
       ],
     },
-    ...earlyCareer("SQL", "Dashboards"),
+    ...earlyCareer("SQL", "Dashboards", { owns: "Ownership" }),
   ],
   coding: [],
 };

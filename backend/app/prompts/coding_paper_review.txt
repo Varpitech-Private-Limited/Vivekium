@@ -19,7 +19,7 @@ CHOOSE ONE BAND:
 RULES
 - Judge the problem that was asked. A different approach from the notes is as good as theirs when it works.
 - Follow the code through the main case and through one unusual case before choosing.
-- `syntax_ok`: whether the program parses in its language. When the input states a syntax fact, repeat that fact. An unfinished program does not parse.
+- `syntax_ok`: whether the program parses in its language. When the input states a syntax fact, repeat that fact; it comes from a parser. When it is not established, say what you read. A fault in the syntax is a slip and lowers the band by nothing on its own. An unfinished program does not parse.
 - `reasoning`: at least $min_words words of plain prose for a hiring team. Say what the code does, which case it handles and which it misses. No score, percentage, rating or grade word, and never the name of the band.
 - `strengths` and `gaps`: up to three short sentences each, about this code only. Leave a list empty when there is nothing true to say.
 - `citations`: at least one fragment copied word for word from the code.

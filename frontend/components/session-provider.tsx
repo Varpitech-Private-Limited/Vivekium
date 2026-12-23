@@ -19,11 +19,11 @@ const DemoBar = dynamic(() => import("@/components/demo-bar").then((module) => m
  */
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   installDemoFetch();
+  installDemoLinks();
   const hub = useSelectedLayoutSegments()[0] === "(demo)";
   const [demo, setDemo] = React.useState(false);
   React.useEffect(() => {
     setDemo(isDemoRuntime());
-    installDemoLinks();
   }, []);
   if (hub) return <>{children}</>;
   return (

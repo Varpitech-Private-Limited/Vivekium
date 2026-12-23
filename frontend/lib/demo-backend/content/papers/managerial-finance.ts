@@ -9,7 +9,7 @@ const AUDIT = "Audit";
 const ADVICE = "Stakeholder advice";
 
 const LATE_INVOICE = concept(
-  { skill: CONTROL, topic: 0, prompt: "The books for March are being closed. A transport firm moved goods for you in March and will send its invoice of about 6 lakh rupees in April. What belongs in the March figures?", when: "closing a month with an invoice still to come", ask: "Which costs do you estimate at the end of each month, and how close are you?", explanation: "The cost belongs to the month in which the work was done. An estimate now, replaced by the invoice later, keeps both months right." },
+  { skill: CONTROL, prompt: "The books for March are being closed. A transport firm moved goods for you in March and will send its invoice of about 6 lakh rupees in April. What belongs in the March figures?", when: "closing a month with an invoice still to come", ask: "Which costs do you estimate at the end of each month, and how close are you?", explanation: "The cost belongs to the month in which the work was done. An estimate now, replaced by the invoice later, keeps both months right." },
   [["An estimate of about 6 lakh, replaced when the invoice arrives", "booked an estimate until the invoice arrives", "Each month carries its own costs, so managers can compare them."]],
   [
     ["Nothing, since a cost exists only once there is an invoice for it", "left the cost out until there is an invoice", "March would look better than it was, and April worse."],
@@ -19,7 +19,7 @@ const LATE_INVOICE = concept(
 );
 
 const OPEN_ITEMS = concept(
-  { skill: CONTROL, topic: 1, prompt: "An account for unexplained payments has grown from 2 to 31 lakh rupees in a year. The team says that the entries cancel each other out in the end. What do you ask for?", when: "with an account for unexplained payments growing all year", ask: "Which account in your books do you trust least, and what have you done about it?", explanation: "Such an account is a waiting room. A list by age, with a person and a date for each entry, shows what is only late and what may be lost." },
+  { skill: CONTROL, prompt: "An account for unexplained payments has grown from 2 to 31 lakh rupees in a year. The team says that the entries cancel each other out in the end. What do you ask for?", when: "with an account for unexplained payments growing all year", ask: "Which account in your books do you trust least, and what have you done about it?", explanation: "Such an account is a waiting room. A list by age, with a person and a date for each entry, shows what is only late and what may be lost." },
   [["A list of all entries by age, with a person and a date for each of them", "asked for every entry by age, with a person and a date", "Old entries are cleared while someone still remembers them, and a loss cannot hide."]],
   [
     ["A note that explains why the account exists", "asked for a note about the account", "The reason for the account is known, and its contents would stay unknown."],
@@ -29,7 +29,7 @@ const OPEN_ITEMS = concept(
 );
 
 const AUDITOR_ASKS = concept(
-  { skill: AUDIT, topic: 0, prompt: "An auditor picks 25 payments and asks for proof of each. Which papers show that a payment was right?", when: "asked for proof of payments picked by an auditor", ask: "What did your auditors ask for last year that you could not find at once?", explanation: "The order shows that someone was allowed to buy, and the delivery note that the goods came. The bank line and the ledger only show that money left." },
+  { skill: AUDIT, prompt: "An auditor picks 25 payments and asks for proof of each. Which papers show that a payment was right?", when: "asked for proof of payments picked by an auditor", ask: "What did your auditors ask for last year that you could not find at once?", explanation: "The order shows that someone was allowed to buy, and the delivery note that the goods came. The bank line and the ledger only show that money left." },
   [
     ["The approved order", "named the approved order", "It proves that somebody with the right to decide wanted the purchase."],
     ["The signed note of delivery", "named the signed note of delivery", "It proves that the company received what it paid for."],
@@ -46,7 +46,7 @@ const STAKEHOLDER_CASE = caseStudy(
   "Ravi runs a plant and wants a packing machine for 2.4 crore rupees. His paper says that it pays for itself in two years, because it saves the work of 14 people. You see that 6 of the 14 would be needed elsewhere, that the plant runs at 60 percent of its capacity, and that the repairs are not mentioned. Ravi presents to the management team on Thursday.",
   [
     {
-      skill: ADVICE, topic: 0, prompt: "What do you do before Thursday?",
+      skill: ADVICE, prompt: "What do you do before Thursday?",
       when: "on finding gaps in a plant manager's request for a machine",
       ask: "Tell us about a request for money that you helped to improve. What did you change in it?",
       explanation: "Ravi knows the plant, and you know the figures. Working through them together before the meeting gives a paper that is right and still his own.",
@@ -58,7 +58,7 @@ const STAKEHOLDER_CASE = caseStudy(
       ],
     },
     {
-      skill: ADVICE, topic: 2, prompt: "With the corrected figures, the machine pays for itself in five years and not in two. Ravi asks what you would do. What do you advise?",
+      skill: ADVICE, prompt: "With the corrected figures, the machine pays for itself in five years and not in two. Ravi asks what you would do. What do you advise?",
       when: "asked for advice once the machine needs five years to pay for itself",
       ask: "When did you last advise against something a colleague badly wanted?",
       explanation: "A plant at 60 percent does not need more capacity. A rented or used machine answers the real difficulty and leaves the larger choice open until the plant is fuller.",
@@ -70,7 +70,7 @@ const STAKEHOLDER_CASE = caseStudy(
       ],
     },
     {
-      skill: "Ownership", topic: 3, prompt: "This was the third request this year with the same gaps. What do you do?",
+      skill: "Ownership", prompt: "This was the third request this year with the same gaps. What do you do?",
       when: "after the third request for money with the same gaps",
       ask: "What have you changed so that colleagues need you less?",
       explanation: "Three papers with the same gaps point to the form and not to the people. One page with the usual questions, and an early talk, repairs it where it starts.",

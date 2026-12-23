@@ -54,6 +54,7 @@ class ProvenanceRecorder:
         self._models: list[str] = []
         self._prompts: list[str] = []
         self._templates: list[str] = []
+        self._not_run: list[str] = []
         # AI-06: the deployed image, set on every function by Terraform. None
         # on a laptop, recorded as such rather than as a made-up identifier.
         self._build = os.environ.get("IMAGE_DIGEST") or None
@@ -76,6 +77,12 @@ class ProvenanceRecorder:
     def template(self, where: str) -> None:
         if where not in self._templates:
             self._templates.append(where)
+
+    def not_run(self, what: str) -> None:
+        """A step this run decided not to take, with its reason: a decision on
+        the record, so its absence never reads as an omission."""
+        if what not in self._not_run:
+            self._not_run.append(what)
 
     def models(self) -> tuple[str, ...]:
         return tuple(self._models)
@@ -100,6 +107,7 @@ class ProvenanceRecorder:
             "models": list(self._models),
             "prompts": list(self._prompts),
             "templates": list(self._templates),
+            "not_run": list(self._not_run),
             "build": self._build,
         }
 
@@ -114,7 +122,6 @@ MODE_MITI_PARTIAL = "miti_partial"
 #: What one scoring run ended as (`functional_assessment.RunResult.status`).
 RUN_WRITTEN = "written"
 RUN_NOT_ASSESSED = "not_assessed"
-RUN_ALREADY_WRITTEN = "already_written"
 
 
 @dataclass(frozen=True)
@@ -140,8 +147,6 @@ class AssessmentInputs:
     locators: Mapping[str, list[AnswerRecord]]
     #: {question id: AssessmentAnswer}: objective scores, evaluation records.
     structured: Mapping[str, Any]
-    #: {question id: CodingEvidence}: the 70/30 coding result per coding answer.
-    coding: Mapping[str, Any] = field(default_factory=dict)
     #: The candidate's own name parts, removed from every evaluator excerpt.
     subject_names: tuple[str, ...] = ()
     #: The Validation section, the application's fields VERBATIM, unrated.

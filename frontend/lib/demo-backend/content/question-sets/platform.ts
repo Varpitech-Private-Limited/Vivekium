@@ -28,7 +28,7 @@ export const PLATFORM: Paper = {
           "Put the previous version back at that plant and stop the release to the others",
           "Ask the plant to write batch numbers by hand while you look for the fault",
         ], "The earlier version works, and stopping the release keeps the fault to one plant."),
-        part("Incident response and on-call", "stakeholders", "Keeping the plant informed", "Whom do you tell, and when?", [
+        part("Clear writing", "stakeholders", "Keeping the plant informed", "Whom do you tell, and when?", [
           "Tell the shift lead at once what happened and when labels will be right, then send an update every half hour",
           "Tell the plant manager in the morning, with a full account",
         ], "The shift lead has to decide what to load, and can do so only with a time."),
@@ -100,7 +100,7 @@ export const PLATFORM: Paper = {
         ], "The work follows the goal when it starts with the faults that stop the line."),
       ],
     },
-    ...engineeringLead("Incident response and on-call", "Technical writing"),
+    ...engineeringLead("Incident response and on-call", "Technical writing", "Technical writing", "Clear writing"),
   ],
   coding: [],
 };

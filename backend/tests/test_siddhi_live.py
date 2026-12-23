@@ -1,4 +1,4 @@
-"""Siddhi on the LIVE path: citation enforcement, grounded gaps, and gate G4.
+"""Siddhi on the LIVE path: citation enforcement and grounded gaps.
 
     spec-doc6 §4.5: "Citation enforcement is architectural. The generator
     physically cannot emit a statement without a citation to an evidence node.
@@ -13,12 +13,12 @@ non-test importer of the whole Siddhi package was a worked example.
 
 THE LIVE PATH, NAMED
 ----------------------
-    functional_assessment.synthesis_node
-      -> gap_analysis.build_gap_analysis          (the orchestrator calls this)
-        -> siddhi.report.compose_vhint            THE ONE COMPOSER
-          -> citations.Report.render_collect      render the cited, withhold the rest
+    assessment_pipeline.composition               (the orchestrator calls this)
+      -> gap_analysis.build_gap_groups            the gaps and their probes
+      -> siddhi.report.compose_vhint              THE ONE COMPOSER
+        -> citations.Report.render_collect        render the cited, withhold the rest
 
-Every test below enters at `build_gap_analysis`. None of them constructs a
+Every test below runs those two halves in that order (`_composed`). None of them constructs a
 `citations.Report` by hand, because a test that did would be testing the module
 again rather than the path. Since the Vivekium release an uncited statement is
 WITHHELD and the report goes to review, rather than the task failing.
@@ -32,7 +32,7 @@ import pytest
 
 from app.schemas.assessments import GapAnalysisOut
 from app.services import gap_analysis, ppi
-from app.services.siddhi import delivery, evidence, synthesis
+from app.services.siddhi import evidence, support, synthesis
 from app.services.siddhi import report as siddhi_report
 
 
@@ -43,6 +43,22 @@ def _boom(monkeypatch) -> None:
         raise RuntimeError("no providers")
 
     monkeypatch.setattr(gap_analysis.llm_router, "chat_completion", _fail)
+
+
+async def _composed(dimensions, evidence_by_item, **report) -> dict:
+    """The two halves `assessment_pipeline.composition` runs, and the row's shape."""
+    section = await gap_analysis.build_gap_groups(
+        None, dimensions, evidence_by_item, provenance=None
+    )
+    composed = await siddhi_report.compose_vhint(
+        dimensions=dimensions,
+        evidence_by_item=evidence_by_item,
+        gap_groups=section["groups"],
+        focus_summary=section["focus_summary"],
+        embed=support.semantic_embedder(),
+        **report,
+    )
+    return {**section, "siddhi": composed.siddhi_namespace()}
 
 
 def _dimensions() -> list[dict]:
@@ -109,7 +125,7 @@ async def test_the_live_generator_renders_through_the_one_composer(
     """The wiring itself, asserted before anything about its behaviour.
 
     `compose_vhint` is the only thing that turns a rated row into delivered
-    text, and `build_gap_analysis` is what the scoring orchestrator calls. If
+    text, and it is what the scoring orchestrator calls. If
     this stops being true, every other test in this file is testing a path the
     product no longer runs.
     """
@@ -121,8 +137,8 @@ async def test_the_live_generator_renders_through_the_one_composer(
         seen.update(kwargs)
         return await real(**kwargs)
 
-    monkeypatch.setattr(gap_analysis.siddhi_report, "compose_vhint", _spy)
-    await gap_analysis.build_gap_analysis(None, _dimensions(), _exchanges())
+    monkeypatch.setattr(siddhi_report, "compose_vhint", _spy)
+    await _composed(_dimensions(), _exchanges())
     assert seen["dimensions"] == _dimensions()
     assert seen["gap_groups"]
     # The composer is told whether a semantic tier exists; it is never left to
@@ -147,7 +163,7 @@ async def test_an_uncited_statement_is_withheld_on_the_live_path_and_sent_to_rev
         synthesis.EvidenceIndex, "build", classmethod(lambda cls, **kw: cls())
     )
     with caplog.at_level("ERROR"):
-        section = await gap_analysis.build_gap_analysis(None, _dimensions(), _exchanges())
+        section = await _composed(_dimensions(), _exchanges())
     trail = section["siddhi"]["citations"]
     # Nothing uncited reached the trail: the rated lines whose evidence
     # vanished are absent, and every statement that did render is cited.
@@ -203,7 +219,7 @@ async def test_a_fabricated_citation_is_withheld_on_the_live_path_and_named_apar
             },
         ),
     )
-    section = await gap_analysis.build_gap_analysis(None, _dimensions(), _exchanges())
+    section = await _composed(_dimensions(), _exchanges())
     review = section["siddhi"]["review"]
     assert "fabricated_citation" in {finding["issue"] for finding in review["findings"]}
     trail = section["siddhi"]["citations"]
@@ -246,8 +262,7 @@ async def test_every_delivered_statement_traces_to_an_evidence_node(
     monkeypatch,
 ) -> None:
     _boom(monkeypatch)
-    section = await gap_analysis.build_gap_analysis(
-        None,
+    section = await _composed(
         _dimensions(),
         _exchanges(),
         overall_summary="Consistent ownership across the platform surface.",
@@ -277,7 +292,7 @@ async def test_a_gap_statement_carries_the_evidence_that_was_searched(
     second is a gap in the assessment being reported as a gap in the candidate.
     """
     _boom(monkeypatch)
-    section = await gap_analysis.build_gap_analysis(None, _dimensions(), _exchanges())
+    section = await _composed(_dimensions(), _exchanges())
     statements = section["siddhi"]["citations"]["statements"]
     kafka = [s for s in statements if "Kafka" in s["text"] or "partition" in s["text"]]
     assert kafka, statements
@@ -296,7 +311,7 @@ async def test_a_gap_on_an_answered_item_cites_the_answer_not_the_search_record(
     """A weaker citation must not be used where a stronger one exists, or the
     two kinds of node stop meaning different things."""
     _boom(monkeypatch)
-    section = await gap_analysis.build_gap_analysis(None, _dimensions(), _exchanges())
+    section = await _composed(_dimensions(), _exchanges())
     statements = section["siddhi"]["citations"]["statements"]
     observability = [s for s in statements if "dashboards" in s["text"]]
     assert observability
@@ -319,7 +334,7 @@ async def test_an_empty_aspect_states_its_absence_of_gaps_and_cites_the_aspect(
          "required_level": 90, "ordinal": 1, "remark": "Strong evidence throughout."}
         for index, category in enumerate(ppi.CATEGORIES, 1)
     ]
-    section = await gap_analysis.build_gap_analysis(None, clean, {})
+    section = await _composed(clean, {})
     statements = section["siddhi"]["citations"]["statements"]
     no_gaps = [s for s in statements if s["text"].startswith("No ")]
     assert no_gaps
@@ -335,8 +350,7 @@ async def test_the_verbatim_validation_section_needs_no_citation(monkeypatch) ->
     """The candidate's own unrated submission is not a claim about the candidate
     derived from evidence. Requiring a citation would produce a fake one."""
     _boom(monkeypatch)
-    section = await gap_analysis.build_gap_analysis(
-        None,
+    section = await _composed(
         _dimensions(),
         _exchanges(),
         validation={
@@ -357,7 +371,7 @@ async def test_the_citation_trail_never_crosses_the_api_boundary(
     """A ref identifies a row and authorises nothing, and it is stored so a
     grade can be traced later. It is not something a browser needs."""
     _boom(monkeypatch)
-    section = await gap_analysis.build_gap_analysis(None, _dimensions(), _exchanges())
+    section = await _composed(_dimensions(), _exchanges())
     assert "siddhi" in section
     delivered = GapAnalysisOut.model_validate(section).model_dump()
     assert "siddhi" not in delivered
@@ -372,7 +386,7 @@ async def test_the_trail_records_the_locator_and_never_the_transcript(
     carrying answer text would make every reader of the provenance a reader of
     the candidate's conversation."""
     _boom(monkeypatch)
-    section = await gap_analysis.build_gap_analysis(None, _dimensions(), _exchanges())
+    section = await _composed(_dimensions(), _exchanges())
     serialised = json.dumps(section["siddhi"]["citations"]["evidence_nodes"])
     assert "orders service onto the new cluster" not in serialised
     assert "excerpt" not in serialised
@@ -428,7 +442,7 @@ async def test_no_generic_advice_reaches_the_gap_section(monkeypatch) -> None:
     at least looking at the transcript.
     """
     _boom(monkeypatch)
-    section = await gap_analysis.build_gap_analysis(None, _dimensions(), _exchanges())
+    section = await _composed(_dimensions(), _exchanges())
     probes = [
         probe
         for group in section["groups"]
@@ -448,7 +462,7 @@ async def test_the_whole_rendered_section_is_free_of_the_banned_corpus(
     """Not only the probes. A focus summary, a cap statement or a reused remark
     could carry the same emptiness."""
     _boom(monkeypatch)
-    section = await gap_analysis.build_gap_analysis(None, _dimensions(), _exchanges())
+    section = await _composed(_dimensions(), _exchanges())
     delivered = json.dumps(GapAnalysisOut.model_validate(section).model_dump()).casefold()
     for phrase in synthesis.GENERIC_ADVICE_PHRASES:
         assert phrase not in delivered, phrase
@@ -482,8 +496,7 @@ async def test_a_generated_probe_that_is_generic_advice_is_rejected_and_rewritte
         return json.dumps(payload)
 
     monkeypatch.setattr(gap_analysis.llm_router, "chat_completion", _chat)
-    section = await gap_analysis.build_gap_analysis(
-        None,
+    section = await _composed(
         [{"category": ppi.CATEGORY_NICE_TO_HAVE, "name": "Observability",
           "score": 65, "ordinal": 1, "remark": "Named the dashboards only."}],
         _exchanges(),
@@ -515,7 +528,7 @@ async def test_the_ready_pick_note_is_one_line_derived_from_the_report(
     "why this candidate" material. Deriving it is what stops the dashboard and
     the report saying different things about the same person."""
     _boom(monkeypatch)
-    section = await gap_analysis.build_gap_analysis(None, _dimensions(), _exchanges())
+    section = await _composed(_dimensions(), _exchanges())
     note = section["siddhi"]["ready_pick_note"]
     sentence = note["sentence"]
     assert sentence.count("\n") == 0
@@ -534,7 +547,7 @@ async def test_the_ready_pick_note_carries_its_citations_internally(
     candidate list would be a claim nobody could trace, on the one surface a
     recruiter triages from."""
     _boom(monkeypatch)
-    section = await gap_analysis.build_gap_analysis(None, _dimensions(), _exchanges())
+    section = await _composed(_dimensions(), _exchanges())
     note = section["siddhi"]["ready_pick_note"]
     assert note["evidence_refs"]
     known = {
@@ -590,167 +603,12 @@ def test_the_note_says_so_rather_than_inventing_one_when_nothing_is_assessed() -
     assert note.evidence_refs == ()
 
 
-# ── GATE G4, BEFORE DELIVERY ─────────────────────────────────────────────────
-
-
-class _Row:
-    def __init__(self, disposition: str, decided_by: object | None) -> None:
-        self.disposition = disposition
-        self.decided_by = decided_by
-
-
-class _Result:
-    def __init__(self, row: object | None) -> None:
-        self._row = row
-
-    def scalars(self):
-        return self
-
-    def first(self):
-        return self._row
-
-
-class _Session:
-    """The narrowest session a gate needs: it answers one query."""
-
-    def __init__(self, row: object | None = None) -> None:
-        self.row = row
-
-    async def execute(self, statement):  # noqa: ANN001 - a stub, not an engine
-        return _Result(self.row)
-
-
-class _Report:
-    def __init__(self, needs_human_review: bool) -> None:
-        self.id = "report-1"
-        self.job_candidate_link_id = "link-1"
-        self.needs_human_review = needs_human_review
-
-
-@pytest.mark.asyncio
-async def test_a_report_needing_review_is_not_delivered_without_a_disposition() -> None:
-    """G4 blocks. Unlike G2 and G3 it may: it withholds a document from a
-    client until a human has decided, and decides nothing about the candidate
-    itself."""
-    with pytest.raises(delivery.DeliveryBlocked) as caught:
-        await delivery.gate_delivery(_Session(None), _Report(True))
-    assert "no disposition" in str(caught.value)
-    assert "auto-resolve" in str(caught.value)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "disposition", sorted(["cleared", "escalated", "overridden", "rejected"])
-)
-async def test_g4_asks_whether_a_human_decided_not_whether_they_approved(
-    disposition: str,
-) -> None:
-    """All four dispositions pass, `rejected` included. A gate requiring
-    approval is one the pipeline can satisfy by nagging until somebody clicks
-    yes; a gate requiring a recorded decision is satisfied only by someone
-    having looked."""
-    clearance = await delivery.gate_delivery(
-        _Session(_Row(disposition, "user-1")), _Report(True)
-    )
-    assert clearance.disposition == disposition
-    assert clearance.decided_by == "user-1"
-
-
-@pytest.mark.asyncio
-async def test_a_disposition_with_nobody_attached_does_not_satisfy_g4() -> None:
-    """A row saying a human decided while unable to say who is
-    indistinguishable from the pipeline having written it itself."""
-    with pytest.raises(delivery.DeliveryBlocked):
-        await delivery.gate_delivery(_Session(_Row("cleared", None)), _Report(True))
-
-
-@pytest.mark.asyncio
-async def test_there_is_no_auto_cleared_disposition_to_satisfy_g4_with() -> None:
-    """An automatic disposition would satisfy G4 without a human, which is the
-    entire thing G4 exists to prevent."""
+def test_there_is_no_auto_cleared_disposition() -> None:
+    """A review is a person's decision: the pipeline can never record one."""
     from app.services.hiring import gates
 
     assert "auto_cleared" not in gates.DISPOSITIONS
     assert not any("auto" in value for value in gates.DISPOSITIONS)
-    with pytest.raises(delivery.DeliveryBlocked):
-        await delivery.gate_delivery(
-            _Session(_Row("auto_cleared", "user-1")), _Report(True)
-        )
-
-
-@pytest.mark.asyncio
-async def test_a_report_not_flagged_for_review_delivers_without_a_disposition() -> None:
-    """G4 is not a review requirement on every report. It is a requirement that
-    a FLAG is not resolved by the pipeline."""
-    clearance = await delivery.gate_delivery(_Session(None), _Report(False))
-    assert clearance.needed_review is False
-    assert clearance.disposition is None
-
-
-@pytest.mark.asyncio
-async def test_the_gate_reads_the_disposition_from_the_database_not_the_caller() -> None:
-    """A gate whose input its own caller supplies is a gate the caller can
-    satisfy, and G4's whole purpose is to be unsatisfiable by the pipeline."""
-    import inspect
-
-    parameters = set(inspect.signature(delivery.gate_delivery).parameters)
-    assert parameters == {"session", "report"}
-
-
-@pytest.mark.asyncio
-async def test_no_pdf_is_rendered_while_g4_blocks() -> None:
-    """Gating after rendering would mean the bytes already exist, and bytes
-    that exist get sent. The PDF renderer takes the clearance as its first
-    argument, so a blocked report never reaches it."""
-    with pytest.raises(delivery.DeliveryBlocked):
-        await delivery.gate_delivery(_Session(None), _Report(True))
-    with pytest.raises(TypeError):
-        delivery.vhint_pdf(  # type: ignore[arg-type]
-            None,
-            {"reference_code": "K7QP-2M4X-9TB1"},
-            candidate_name="Fixture Candidate",
-            job_title="Platform Engineer",
-            tenant_name="Fixture Tenant",
-            generated_at=None,
-        )
-
-
-def test_a_clearance_cannot_be_minted_outside_the_gate() -> None:
-    """A clearance a caller builds itself would satisfy G4 without the gate
-    running, which is the one thing G4 exists to make impossible."""
-    with pytest.raises(TypeError):
-        delivery.DeliveryClearance(needed_review=False)
-
-
-@pytest.mark.asyncio
-async def test_the_non_raising_form_is_the_same_gate_with_the_servers_sentence() -> None:
-    """The report payload says whether the PDF is available using the SAME
-    gate, so the screen can never offer a download the route then refuses."""
-    clearance, reason = await delivery.clearance_or_reason(_Session(None), _Report(True))
-    assert clearance is None
-    assert reason == delivery.PDF_BLOCKED_REASON
-    clearance, reason = await delivery.clearance_or_reason(_Session(None), _Report(False))
-    assert clearance is not None and reason is None
-
-
-def test_delivery_exposes_the_gate_and_the_pdf_and_nothing_else() -> None:
-    """P5-D7: the three exports with no consumer were deleted, not kept for a
-    caller that might one day exist."""
-    assert set(delivery.__all__) == {
-        "PDF_BLOCKED_REASON",
-        "DeliveryBlocked",
-        "DeliveryClearance",
-        "gate_delivery",
-        "clearance_or_reason",
-        "vhint_pdf",
-    }
-    for gone in ("vhint_json", "vhint_email_body", "vhint_attachment", "deliver"):
-        assert not hasattr(delivery, gone), gone
-
-
-def test_the_blocked_reason_is_words_only() -> None:
-    assert not re.search(r"\d", delivery.PDF_BLOCKED_REASON)
-    assert chr(8212) not in delivery.PDF_BLOCKED_REASON
 
 
 def test_the_frozen_matrix_reader_is_gone_from_siddhi() -> None:

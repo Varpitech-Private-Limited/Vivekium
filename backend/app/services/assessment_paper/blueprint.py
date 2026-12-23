@@ -6,7 +6,7 @@ decides how many there are, which skill each measures, or what each weighs.
 from __future__ import annotations
 
 import itertools
-import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Iterable, Iterator
 
@@ -94,8 +94,9 @@ class Slot:
 
 
 def skill_key(name: str) -> str:
-    """The same skill on two jobs, however it was typed."""
-    return " ".join(re.findall(r"[a-z0-9+#.]+", name.casefold()))[:255]
+    """The same skill on two jobs, however it was typed and in any script."""
+    kept = (c if c in "+#." or unicodedata.category(c)[0] in "LMN" else " " for c in name.casefold())
+    return " ".join("".join(kept).split())[:255]
 
 
 def level_of(job_level: str | None, grade: str) -> tuple[str, bool]:

@@ -16,7 +16,7 @@ export const JUNIOR_PLANNING = buildPaper("junior-planning", "Operations Plannin
 ], [
   // ── Conceptual ───────────────────────────────────────────────────────────
   concept(
-    { skill: ROUTES, topic: 0, prompt: "A driver works 450 minutes. The driving between stops takes 90 minutes in all, and each stop takes 6 minutes. How many stops fit into the shift?", when: "asked how many stops fit into a shift that includes driving", ask: "How do you check that a route can really be driven in one shift?", explanation: "After the driving, 360 minutes are left. At 6 minutes a stop that is 60 stops." },
+    { skill: ROUTES, prompt: "A driver works 450 minutes. The driving between stops takes 90 minutes in all, and each stop takes 6 minutes. How many stops fit into the shift?", when: "asked how many stops fit into a shift that includes driving", ask: "How do you check that a route can really be driven in one shift?", explanation: "After the driving, 360 minutes are left. At 6 minutes a stop that is 60 stops." },
     [["60 stops", "took the driving time off first and shared the rest among the stops", "The driver gets a round that can be finished within the shift."]],
     [
       ["75 stops", "forgot the time spent driving between stops", "The last customers on the list would wait for a van that never comes."],
@@ -25,7 +25,7 @@ export const JUNIOR_PLANNING = buildPaper("junior-planning", "Operations Plannin
     ]
   ),
   concept(
-    { skill: ROUTES, topic: 0, prompt: "A van can carry 1,000 kg and has room for 8 cubic metres. Each box weighs 10 kg and takes 0.125 cubic metres. How many boxes fit?", when: "asked how many boxes fit when a van has two limits", ask: "Tell us about a plan that failed because of a limit nobody had thought of.", explanation: "By weight 100 boxes would do, and by room only 64. The smaller limit decides." },
+    { skill: ROUTES, prompt: "A van can carry 1,000 kg and has room for 8 cubic metres. Each box weighs 10 kg and takes 0.125 cubic metres. How many boxes fit?", when: "asked how many boxes fit when a van has two limits", ask: "Tell us about a plan that failed because of a limit nobody had thought of.", explanation: "By weight 100 boxes would do, and by room only 64. The smaller limit decides." },
     [["64 boxes", "worked out both limits and kept to the smaller one", "All planned boxes fit, and nobody has to unload at the gate."]],
     [
       ["100 boxes", "looked only at the weight limit", "A third of the boxes would be left standing beside a full van."],
@@ -34,7 +34,7 @@ export const JUNIOR_PLANNING = buildPaper("junior-planning", "Operations Plannin
     ]
   ),
   concept(
-    { skill: ROUTES, topic: 1, prompt: "You plan tomorrow's routes for a depot you do not know. What do you need before you draw the first one?", when: "asked what to find out before planning for an unknown depot", ask: "What did you ask first when you took over work in a place you did not know?", explanation: "The hours in which customers can receive and what each van can carry decide whether a route works at all. The other two change nothing about it." },
+    { skill: ROUTES, prompt: "You plan tomorrow's routes for a depot you do not know. What do you need before you draw the first one?", when: "asked what to find out before planning for an unknown depot", ask: "What did you ask first when you took over work in a place you did not know?", explanation: "The hours in which customers can receive and what each van can carry decide whether a route works at all. The other two change nothing about it." },
     [
       ["The hours in which each customer can take a delivery", "asked when each customer can receive goods", "Drivers do not stand with full vans before closed shutters."],
       ["What each van can carry", "asked what each van can carry", "Routes are planned that can truly be loaded in the morning."],
@@ -45,7 +45,7 @@ export const JUNIOR_PLANNING = buildPaper("junior-planning", "Operations Plannin
     ]
   ),
   concept(
-    { skill: FORECAST, topic: 0, prompt: "The last four Mondays had 410, 430, 400 and 440 parcels. There is no trend and no holiday. What is a sensible forecast for next Monday?", when: "asked for a forecast from a few steady weeks without a trend", ask: "Explain how you made a forecast and how close it came.", explanation: "Without a trend, the average of recent Mondays is the best guess: 1,680 divided by 4 is 420." },
+    { skill: FORECAST, prompt: "The last four Mondays had 410, 430, 400 and 440 parcels. There is no trend and no holiday. What is a sensible forecast for next Monday?", when: "asked for a forecast from a few steady weeks without a trend", ask: "Explain how you made a forecast and how close it came.", explanation: "Without a trend, the average of recent Mondays is the best guess: 1,680 divided by 4 is 420." },
     [["420 parcels", "took the average of the recent weeks", "The depot staffs for a usual day and is seldom far wrong."]],
     [
       ["440 parcels, since that was the last one", "took the latest figure as the next one", "Staffing would jump up and down after every single week."],
@@ -54,7 +54,7 @@ export const JUNIOR_PLANNING = buildPaper("junior-planning", "Operations Plannin
     ]
   ),
   concept(
-    { skill: FORECAST, topic: 0, prompt: "Sundays are always quiet and Mondays always busy. To judge whether today, a Monday, is unusual, what do you compare it with?", when: "asked what to compare a busy weekday with", ask: "Which comparison do you use to say that a day was unusual?", explanation: "The day of the week explains most of the difference. Only other Mondays show what is normal for a Monday." },
+    { skill: FORECAST, prompt: "Sundays are always quiet and Mondays always busy. To judge whether today, a Monday, is unusual, what do you compare it with?", when: "asked what to compare a busy weekday with", ask: "Which comparison do you use to say that a day was unusual?", explanation: "The day of the week explains most of the difference. Only other Mondays show what is normal for a Monday." },
     [["The Mondays of the last few weeks", "compared it with the same weekday in recent weeks", "A real change stands out, because the weekly rhythm is taken away."]],
     [
       ["Yesterday, because it is the most recent day there is", "compared it with the day before", "Every start of the week would look like an alarm."],
@@ -63,7 +63,7 @@ export const JUNIOR_PLANNING = buildPaper("junior-planning", "Operations Plannin
     ]
   ),
   concept(
-    { skill: FORECAST, topic: 1, prompt: "Your forecast was above the real number on nine of the last ten days, by about 8 percent each time. What does this tell you?", when: "asked about a forecast that is nearly always too high", ask: "How do you find out whether your own estimates lean to one side?", explanation: "Errors that fall on both sides are ordinary. Errors that always fall on the same side can be corrected." },
+    { skill: FORECAST, prompt: "Your forecast was above the real number on nine of the last ten days, by about 8 percent each time. What does this tell you?", when: "asked about a forecast that is nearly always too high", ask: "How do you find out whether your own estimates lean to one side?", explanation: "Errors that fall on both sides are ordinary. Errors that always fall on the same side can be corrected." },
     [["The method aims too high and can be corrected", "saw a steady lean that can be corrected", "A small change in the method saves staff hours every week."]],
     [
       ["The forecast is as good as it can be, because the error is small", "accepted the error because it was small", "The depot would go on paying for hours nobody needs."],
@@ -72,7 +72,7 @@ export const JUNIOR_PLANNING = buildPaper("junior-planning", "Operations Plannin
     ]
   ),
   concept(
-    { skill: SQL, topic: 0, prompt: "The table `deliveries` has one row for each delivery, with the columns `depot` and `day`. Which query gives the number of deliveries by depot for 3 June?", when: "asked for a query that counts one day's deliveries by depot", ask: "Describe a query you wrote to answer a colleague's question.", explanation: "The condition picks the day, the grouping makes one row for each depot, and the count gives the deliveries in it.", },
+    { skill: SQL, prompt: "The table `deliveries` has one row for each delivery, with the columns `depot` and `day`. Which query gives the number of deliveries by depot for 3 June?", when: "asked for a query that counts one day's deliveries by depot", ask: "Describe a query you wrote to answer a colleague's question.", explanation: "The condition picks the day, the grouping makes one row for each depot, and the count gives the deliveries in it.", },
     [["`SELECT depot, COUNT(*) FROM deliveries WHERE day = '2026-06-03' GROUP BY depot`", "filtered the day, grouped by depot and counted", "Every depot head sees the right number each morning without a manual count."]],
     [
       ["`SELECT depot, day FROM deliveries ORDER BY depot`", "listed the rows and sorted them by depot", "Somebody would have to count thousands of lines by hand."],
@@ -81,7 +81,7 @@ export const JUNIOR_PLANNING = buildPaper("junior-planning", "Operations Plannin
     ]
   ),
   concept(
-    { skill: SQL, topic: 1, prompt: "You need a list of all depots with yesterday's deliveries, and a zero for those with none. Which join keeps the depots with none?", when: "asked for a list that must include depots without deliveries", ask: "When did missing rows in a result mislead you or somebody else?", explanation: "A left join keeps every row of the first table, even when nothing matches. An inner join would drop exactly the depots you need to see." },
+    { skill: SQL, prompt: "You need a list of all depots with yesterday's deliveries, and a zero for those with none. Which join keeps the depots with none?", when: "asked for a list that must include depots without deliveries", ask: "When did missing rows in a result mislead you or somebody else?", explanation: "A left join keeps every row of the first table, even when nothing matches. An inner join would drop exactly the depots you need to see." },
     [["`depots LEFT JOIN deliveries`", "started from all depots and kept those without a match", "A silent depot shows up as a zero and somebody can call it."]],
     [
       ["`depots INNER JOIN deliveries`", "kept only depots that had deliveries", "The depot with a problem would be the very one missing from the list."],
@@ -91,7 +91,7 @@ export const JUNIOR_PLANNING = buildPaper("junior-planning", "Operations Plannin
   ),
   concept(
     {
-      skill: SQL, topic: 1, prompt: "This query says 5,300 deliveries. The depots counted 4,800. The table `attempts` has one row for each try at the door. What is wrong?",
+      skill: SQL, prompt: "This query says 5,300 deliveries. The depots counted 4,800. The table `attempts` has one row for each try at the door. What is wrong?",
       code: { language: "sql", text: `SELECT COUNT(*)
 FROM deliveries d
 JOIN attempts a ON a.delivery_id = d.id;` },
@@ -108,7 +108,7 @@ JOIN attempts a ON a.delivery_id = d.id;` },
   ),
   concept(
     {
-      skill: ROUTES, topic: 2, prompt: "You can give one more van to one depot. The table shows a normal day. Where does it help most?",
+      skill: ROUTES, prompt: "You can give one more van to one depot. The table shows a normal day. Where does it help most?",
       code: { language: "plaintext", text: `Depot       Vans   Parcels   Room in the vans   Left behind
 Hosur          6       540                720             0
 Salem          4       610                480           130
@@ -126,7 +126,7 @@ Tirupur        3       200                360             0` },
     ]
   ),
   concept(
-    { skill: ROUTES, topic: 1, prompt: "A colleague plans every van for exactly 100 percent of the driver's shift. What is the problem?", when: "asked about routes that fill each shift to the last minute", ask: "How much room do you leave in a plan, and how do you defend it?", explanation: "Traffic, a customer who is not there or a flat tyre happens every day. A plan without any room turns each one into late deliveries." },
+    { skill: ROUTES, prompt: "A colleague plans every van for exactly 100 percent of the driver's shift. What is the problem?", when: "asked about routes that fill each shift to the last minute", ask: "How much room do you leave in a plan, and how do you defend it?", explanation: "Traffic, a customer who is not there or a flat tyre happens every day. A plan without any room turns each one into late deliveries." },
     [["Any small delay makes the rest of the route late", "saw that any small delay would spoil the rest of the round", "A little spare time keeps the promises made to the last customers."]],
     [
       ["None, because every empty minute costs money", "found no fault because empty minutes cost money", "The saving would be spent on overtime and second attempts."],
@@ -135,7 +135,7 @@ Tirupur        3       200                360             0` },
     ]
   ),
   concept(
-    { skill: "Planning shifts", topic: 0, prompt: "Tomorrow 1,800 parcels must be sorted. One person sorts 60 an hour, and a shift has 5 hours of sorting. How many people do you need?", when: "asked how many people a sorting shift needs", ask: "How do you work out how many people a day needs?", explanation: "One person sorts 300 in a shift. 1,800 divided by 300 is 6." },
+    { skill: "Planning shifts", prompt: "Tomorrow 1,800 parcels must be sorted. One person sorts 60 an hour, and a shift has 5 hours of sorting. How many people do you need?", when: "asked how many people a sorting shift needs", ask: "How do you work out how many people a day needs?", explanation: "One person sorts 300 in a shift. 1,800 divided by 300 is 6." },
     [["6 people", "worked out what one person sorts in a shift and divided", "The hall is staffed for the work there is, and the vans leave on time."]],
     [
       ["30 people", "divided by the output of a single hour", "Many more people would be called in than there is work for."],
@@ -144,7 +144,7 @@ Tirupur        3       200                360             0` },
     ]
   ),
   concept(
-    { skill: FORECAST, topic: 2, prompt: "A depot head asks how many parcels to expect on Friday. Which answer helps her plan best?", when: "asked by a depot head how much to expect on a certain day", ask: "How do you tell somebody that a forecast is uncertain and still help them?", explanation: "The likely number tells her what to plan for, and the range tells her how much to keep ready. One without the other leaves her guessing." },
+    { skill: FORECAST, prompt: "A depot head asks how many parcels to expect on Friday. Which answer helps her plan best?", when: "asked by a depot head how much to expect on a certain day", ask: "How do you tell somebody that a forecast is uncertain and still help them?", explanation: "The likely number tells her what to plan for, and the range tells her how much to keep ready. One without the other leaves her guessing." },
     [["\"About 980, and very likely between 900 and 1,060.\"", "gave a likely figure and the range around it", "The depot head can staff for the usual case and prepare for the high one."]],
     [
       ["\"983.\"", "gave one exact figure without a range", "It would be taken as certain, and a normal difference would look like a failure."],
@@ -153,7 +153,7 @@ Tirupur        3       200                360             0` },
     ]
   ),
   concept(
-    { skill: WRITING, topic: 3, prompt: "Tomorrow route 7 starts at 6:30 in place of 7:00. Which message do you send to its driver?", when: "asked to tell a driver about an earlier start", ask: "Show us how you would announce a change that affects somebody's morning.", explanation: "It says what changes, for when, why, and what to do if it does not work. The driver can answer in a word." },
+    { skill: WRITING, prompt: "Tomorrow route 7 starts at 6:30 in place of 7:00. Which message do you send to its driver?", when: "asked to tell a driver about an earlier start", ask: "Show us how you would announce a change that affects somebody's morning.", explanation: "It says what changes, for when, why, and what to do if it does not work. The driver can answer in a word." },
     [["\"Route 7 starts at 6:30 tomorrow, not 7:00, because of the road closure. Please reply if you cannot make it.\"", "wrote the new time, the reason and what to do if it does not suit", "The driver sets the alarm and planning knows early about any problem."]],
     [
       ["\"Please note that there have been certain changes to tomorrow's schedule. Kindly check the updated plan on the portal and act accordingly.\"", "wrote formally about certain changes in the schedule", "The driver might only find the earlier start when it had already passed."],
@@ -162,7 +162,7 @@ Tirupur        3       200                360             0` },
     ]
   ),
   concept(
-    { skill: "Measuring a plan", topic: 3, prompt: "A month later you want to know whether your new route plan is better. Which figures tell you?", when: "asked how to judge a new route plan after some weeks", ask: "How did you find out whether a change of yours had worked?", explanation: "Customers care about the time that was promised and the company about the hours it takes. The other two describe the plan and not its result." },
+    { skill: "Measuring a plan", prompt: "A month later you want to know whether your new route plan is better. Which figures tell you?", when: "asked how to judge a new route plan after some weeks", ask: "How did you find out whether a change of yours had worked?", explanation: "Customers care about the time that was promised and the company about the hours it takes. The other two describe the plan and not its result." },
     [
       ["The share of deliveries made in the promised time", "measured how often the promised time was kept", "The plan is judged by what customers notice."],
       ["The hours the routes really took, against the plan", "compared the hours really driven with the planned ones", "It comes to light whether the plan fits the streets or only the screen."],
@@ -180,7 +180,7 @@ Tirupur        3       200                360             0` },
     "It is 5:10 am. The main road out of the Chennai depot is under water and will stay closed until about noon. Fourteen vans leave at 7:00. Three of them, with 160 parcels in all, use that road. There is another road that takes 50 minutes longer. Among the 160 parcels are 12 for hospitals.",
     [
       {
-        skill: ROUTES, topic: 1, prompt: "What do you do first?",
+        skill: ROUTES, prompt: "What do you do first?",
         when: "with a flooded road shortly before the vans leave",
         ask: "Tell us about a morning when the plan broke. What did you save first?",
         explanation: "Eleven vans are not touched and should leave as planned. The hospitals cannot wait, so their parcels go first on the longer road.",
@@ -192,7 +192,7 @@ Tirupur        3       200                360             0` },
         ],
       },
       {
-        skill: ROUTES, topic: 0, prompt: "One of the three drivers has a shift of 8 hours, and the route was planned for 7 hours and 30 minutes. With the longer road there and back, what follows?",
+        skill: ROUTES, prompt: "One of the three drivers has a shift of 8 hours, and the route was planned for 7 hours and 30 minutes. With the longer road there and back, what follows?",
         when: "with a detour that no longer fits into the driver's shift",
         ask: "How do you decide what to take off a plan that has become too long?",
         explanation: "The detour adds 100 minutes, and only 30 are free. About 70 minutes of stops have to move to another van or another day.",
@@ -204,7 +204,7 @@ Tirupur        3       200                360             0` },
         ],
       },
       {
-        skill: WRITING, topic: 2, prompt: "Forty customers will get their parcels in the afternoon in place of the morning. When and how do they hear about it?",
+        skill: WRITING, prompt: "Forty customers will get their parcels in the afternoon in place of the morning. When and how do they hear about it?",
         when: "with deliveries moving from the morning to the afternoon",
         ask: "When did you last have to give customers bad news early? How did you do it?",
         explanation: "A customer told at 6:30 can still change the day. The same words at noon only confirm that nobody came.",
@@ -216,7 +216,7 @@ Tirupur        3       200                360             0` },
         ],
       },
       {
-        skill: OWNERSHIP, topic: 3, prompt: "In the afternoon all is delivered. The rains last two more months. What do you do with what you have learned?",
+        skill: OWNERSHIP, prompt: "In the afternoon all is delivered. The rains last two more months. What do you do with what you have learned?",
         when: "with the day saved and many more weeks of rain ahead",
         ask: "What did you prepare after a difficult day so that the next one was easier?",
         explanation: "The road will flood again. A plan that is ready and a rule for who decides save the hour that was lost this morning.",
@@ -235,7 +235,7 @@ Tirupur        3       200                360             0` },
     "An online shop, your largest customer, has a sale from Friday to Sunday. Last year's sale brought 2.4 times the usual parcels. This year the shop says to expect \"about double\". A usual day is 1,000 parcels, and the depot can handle 1,600. Extra staff must be booked by Tuesday and cost 90,000 rupees for the three days.",
     [
       {
-        skill: FORECAST, topic: 1, prompt: "What do you plan for?",
+        skill: FORECAST, prompt: "What do you plan for?",
         when: "with two sources pointing to a sale far above the depot's room",
         ask: "How do you plan when two sources give you different figures?",
         explanation: "Both sources point to more than the depot can handle. Planning between 2,000 and 2,400 fits what is known; one number alone would pretend to know more.",
@@ -247,7 +247,7 @@ Tirupur        3       200                360             0` },
         ],
       },
       {
-        skill: WRITING, topic: 2, prompt: "Your lead hesitates over the 90,000 rupees. What do you put in front of her?",
+        skill: WRITING, prompt: "Your lead hesitates over the 90,000 rupees. What do you put in front of her?",
         when: "with the lead unsure about paying for additional staff",
         ask: "How have you convinced somebody to spend money? What did you show?",
         explanation: "She decides between two costs. Showing what happens without the staff, in parcels, lets her weigh them.",
@@ -259,7 +259,7 @@ Tirupur        3       200                360             0` },
         ],
       },
       {
-        skill: FORECAST, topic: 3, prompt: "By Friday noon 900 parcels have come in. On a usual day it is 450 by that time. What do you conclude?",
+        skill: FORECAST, prompt: "By Friday noon 900 parcels have come in. On a usual day it is 450 by that time. What do you conclude?",
         when: "with twice the usual volume in by midday on the first sale day",
         ask: "How do you check during the day whether a forecast is holding?",
         explanation: "Twice the usual by noon points to about 2,000 by evening, which is inside the plan. It is early, so the next look matters.",
@@ -278,7 +278,7 @@ Tirupur        3       200                360             0` },
     "Your new plan for Pune saves 40 minutes for each van on paper. After three days the drivers ask for the old one back. They say that two streets on the new route are blocked by a market until 10 am. The program does not know about the market.",
     [
       {
-        skill: ROUTES, topic: 1, prompt: "What do you do?",
+        skill: ROUTES, prompt: "What do you do?",
         when: "with drivers reporting a market that blocks the new route in the morning",
         ask: "Tell us about somebody on the ground who knew better than your plan.",
         explanation: "The drivers know something the program does not. Their information makes the plan better; it does not make it wrong as a whole.",
@@ -290,7 +290,7 @@ Tirupur        3       200                360             0` },
         ],
       },
       {
-        skill: ROUTES, topic: 0, prompt: "How do you find out whether the changed plan really saves time?",
+        skill: ROUTES, prompt: "How do you find out whether the changed plan really saves time?",
         when: "with a changed plan whose saving still has to be proved",
         ask: "Which before and after comparison have you made, and was it a fair one?",
         explanation: "The same vans on the same days of the week, before and after, leave the plan as the main difference.",
@@ -302,7 +302,7 @@ Tirupur        3       200                360             0` },
         ],
       },
       {
-        skill: OWNERSHIP, topic: 3, prompt: "The plan now saves 25 minutes and not 40. Your report is due. What do you write?",
+        skill: OWNERSHIP, prompt: "The plan now saves 25 minutes and not 40. Your report is due. What do you write?",
         when: "with a saving smaller than the first plan had promised",
         ask: "Tell us about a result that was lower than you had announced.",
         explanation: "25 minutes is a good result and it is true. Saying what changed also explains to others what to ask the drivers first.",
@@ -321,7 +321,7 @@ Tirupur        3       200                360             0` },
     "Your report says that 94 percent of last week's deliveries were on time. The customer service team reports 88 percent for the same week. Both go to the same meeting tomorrow at 9 am. Your query leaves out deliveries that were moved to another day at the customer's request.",
     [
       {
-        skill: SQL, topic: 0, prompt: "What do you do today?",
+        skill: SQL, prompt: "What do you do today?",
         when: "with two teams bringing different figures to the same meeting",
         ask: "How did you prepare for a meeting in which your number would be questioned?",
         explanation: "The two teams probably count different things. Finding that out takes one conversation and is worth more than being right.",
@@ -333,7 +333,7 @@ Tirupur        3       200                360             0` },
         ],
       },
       {
-        skill: SQL, topic: 2, prompt: "Customer service counts moved deliveries as late. With those, your number is 88 too. What do you propose for the meeting?",
+        skill: SQL, prompt: "Customer service counts moved deliveries as late. With those, your number is 88 too. What do you propose for the meeting?",
         when: "with both figures explained by one difference in counting",
         ask: "How do you get two teams to agree on what a word means?",
         explanation: "Both numbers are right and answer different questions. One agreed definition, with the other shown beside it, ends the doubt.",
@@ -352,7 +352,7 @@ Tirupur        3       200                360             0` },
     "At 10 am a sales colleague calls. An important customer wants a delivery today by 1 pm. The nearest van has 9 stops left before 1 pm, all of them promised. The extra stop would take 35 minutes.",
     [
       {
-        skill: "Weighing requests", topic: 2, prompt: "What do you answer?",
+        skill: "Weighing requests", prompt: "What do you answer?",
         when: "with sales asking for a stop that would delay promised deliveries",
         ask: "How do you answer an urgent request that would hurt other people's plans?",
         explanation: "Each of the nine was given a promise as well. Looking for a way that breaks none of them, and naming the cost if there is none, lets the right person decide.",
@@ -371,7 +371,7 @@ Tirupur        3       200                360             0` },
     "Two drivers are ill. To deliver everything, one of the others would have to drive for 11 hours. The company's limit is 9 hours. The driver says, \"I can do it, I have done it before.\" 70 parcels would otherwise wait until tomorrow.",
     [
       {
-        skill: "Working safely", topic: 1, prompt: "What do you do?",
+        skill: "Working safely", prompt: "What do you do?",
         when: "with drivers ill and one colleague offering to drive beyond the limit",
         ask: "Tell us about a time when you kept to a safety rule although it cost something.",
         explanation: "The limit protects the driver and everyone on the road, and a person who is willing is just as tired. Seventy late parcels can be put right.",
@@ -390,7 +390,7 @@ Tirupur        3       200                360             0` },
     "Every evening the depots send their volumes, and at 7 pm you send the plan for the next day. At 6:40 pm Salem's figure is missing and nobody answers the phone. Salem usually has about 600 parcels.",
     [
       {
-        skill: OWNERSHIP, topic: 3, prompt: "What do you do?",
+        skill: OWNERSHIP, prompt: "What do you do?",
         when: "with one depot silent just before the daily plan is due",
         ask: "What do you do when one figure is missing and everybody waits for the rest?",
         explanation: "The other depots need the plan at seven. A usual figure, marked as an estimate, lets the work start and tells everybody what is not certain.",

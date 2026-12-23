@@ -86,7 +86,7 @@ const TERMS = {
   ],
   consent_version: "2026-12-23.1",
   privacy_policy_version: "2026-12-22",
-  terms_version: "2026-12-22",
+  terms_version: "2026-12-23",
 };
 
 const consentState = (application: Application) => ({ consented: Boolean(application.assessment.consentedAt), consent: TERMS });
@@ -188,12 +188,19 @@ export function ready(application: Application) {
 }
 
 // The product still serves a conversation somebody began before the paper.
-// Nobody in the demo has one, so its three calls refuse as the product does.
+// Nobody in the demo has one, so its calls refuse as the product does.
 const NO_CONVERSATION = "There is no earlier conversation to finish. This assessment is a paper.";
 for (const [method, path] of [
   ["POST", "/api/v2/assessments/conversations/links/:id/start"],
   ["POST", "/api/v2/assessments/conversations/:cid/respond"],
   ["PUT", "/api/v2/assessments/conversations/:cid/draft"],
+  ["POST", "/api/v2/assessments/conversations/:cid/voice/begin"],
+  ["POST", "/api/v2/assessments/conversations/:cid/voice/:vid/upload-link"],
+  ["POST", "/api/v2/assessments/conversations/:cid/voice/:vid/audio"],
+  ["GET", "/api/v2/assessments/conversations/:cid/voice/:vid"],
+  ["POST", "/api/v2/assessments/conversations/:cid/voice/:vid/acknowledge"],
+  ["POST", "/api/v2/assessments/conversations/:cid/coding/:qid/runs"],
+  ["GET", "/api/v2/assessments/conversations/:cid/coding/:qid/runs/:rid"],
 ] as const) {
   route(method, path, () => {
     throw refuse(409, NO_CONVERSATION);

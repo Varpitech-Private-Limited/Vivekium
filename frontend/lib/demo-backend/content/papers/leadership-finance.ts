@@ -12,7 +12,7 @@ const SOFTWARE = "SaaS or technology business";
 const TAX = "Indian GST and transfer pricing depth";
 
 export const SHARE_SOLD = concept(
-  { skill: FUND, topic: 0, prompt: "Investors value the company at 400 crore rupees before their money, and put in 100 crore. Nothing else changes. What share of the company do they hold afterwards?", when: "asked what share a new investor holds after a round", ask: "How did you explain the cost of your last round to the founders?", explanation: "The company is worth 500 crore once the money is in it, and 100 of those 500 are theirs. Dividing by the value before the money is the usual mistake." },
+  { skill: FUND, prompt: "Investors value the company at 400 crore rupees before their money, and put in 100 crore. Nothing else changes. What share of the company do they hold afterwards?", when: "asked what share a new investor holds after a round", ask: "How did you explain the cost of your last round to the founders?", explanation: "The company is worth 500 crore once the money is in it, and 100 of those 500 are theirs. Dividing by the value before the money is the usual mistake." },
   [["20 percent", "divided the new money by the value after the round", "Founders hear the true price of the round before they agree to it."]],
   [
     ["25 percent", "divided the new money by the value before the round", "The founders would be told that they give away more than they do."],
@@ -22,7 +22,7 @@ export const SHARE_SOLD = concept(
 );
 
 export const TERMS_BEYOND_PRICE = concept(
-  { skill: FUND, topic: 2, prompt: "Two offers for your Series C carry the same valuation. Which terms can change what founders and staff receive far more than the valuation suggests?", when: "comparing two investment offers with the same valuation", ask: "Which term in an investment agreement did you fight hardest to change, and why?", explanation: "Who is paid first, and out of whose share the option pool comes, decide what is left for the others. The other two change work and cost, not the division." },
+  { skill: FUND, prompt: "Two offers for your Series C carry the same valuation. Which terms can change what founders and staff receive far more than the valuation suggests?", when: "comparing two investment offers with the same valuation", ask: "Which term in an investment agreement did you fight hardest to change, and why?", explanation: "Who is paid first, and out of whose share the option pool comes, decide what is left for the others. The other two change work and cost, not the division." },
   [
     ["A right for the new investors to receive twice their money before anyone else is paid", "saw what it means when new investors are paid twice their money first", "In a modest sale that one line could leave founders and staff with very little."],
     ["A larger option pool that is created out of the present owners' shares", "saw who pays for a larger option pool", "The headline price is lower than it looks, and the board can negotiate on the real one."],
@@ -34,7 +34,7 @@ export const TERMS_BEYOND_PRICE = concept(
 );
 
 export const RUNWAY = concept(
-  { skill: PLAN, topic: 0, prompt: "The company holds 48 crore rupees and spends 3 crore a month more than it earns. Planned hiring raises this to 4 crore after six months. How long does the money last?", when: "asked how long the money lasts when spending is about to rise", ask: "How do you explain to a board how long the money will last?", explanation: "Six months at 3 crore use 18 and leave 30. At 4 crore a month, that lasts seven and a half months more." },
+  { skill: PLAN, prompt: "The company holds 48 crore rupees and spends 3 crore a month more than it earns. Planned hiring raises this to 4 crore after six months. How long does the money last?", when: "asked how long the money lasts when spending is about to rise", ask: "How do you explain to a board how long the money will last?", explanation: "Six months at 3 crore use 18 and leave 30. At 4 crore a month, that lasts seven and a half months more." },
   [["Between 13 and 14 months", "counted the months before and after the planned hiring", "The next round can be started while there is still time to choose between investors."]],
   [
     ["16 months", "left the planned hiring out of the count", "The search for new money would begin months too late."],
@@ -44,7 +44,7 @@ export const RUNWAY = concept(
 );
 
 export const CONTROLS_THAT_HOLD = concept(
-  { skill: CONTROL, topic: 1, prompt: "A listing is eighteen months away. Which signs show that the company's controls will stand up to it?", when: "asked what shows that controls are ready for a listing", ask: "Which control in your company would you show an auditor first? Which one would you rather not show?", explanation: "Auditors test whether a control works every month and can be proved. A manual describes an intention, and a clean opinion says little about what was never tested." },
+  { skill: CONTROL, prompt: "A listing is eighteen months away. Which signs show that the company's controls will stand up to it?", when: "asked what shows that controls are ready for a listing", ask: "Which control in your company would you show an auditor first? Which one would you rather not show?", explanation: "Auditors test whether a control works every month and can be proved. A manual describes an intention, and a clean opinion says little about what was never tested." },
   [
     ["Each control leaves a record that somebody else can check", "looked for controls that leave a record others can check", "What can be proved each month will not surprise anyone in the year of the listing."],
     ["The books close within eight days, with few corrections afterwards", "looked at how soon the books close and how often they are corrected", "A quick close that holds shows that the figures are right at the first attempt."],
@@ -56,7 +56,7 @@ export const CONTROLS_THAT_HOLD = concept(
 );
 
 export const LONG_BOARD_PACK = concept(
-  { skill: BOARD, topic: 2, prompt: "Your board receives 64 pages. At its last meeting it spent an hour on page 9, about travel costs, and ten minutes on the plan for the year. What do you change first?", when: "with a board that spends its time on details in a long report", ask: "What is on the first page of your board report, and who decided that?", explanation: "A board talks about what it is shown first. Two pages with the changes, the reasons and the decisions needed steer the meeting to what only the board can do." },
+  { skill: BOARD, prompt: "Your board receives 64 pages. At its last meeting it spent an hour on page 9, about travel costs, and ten minutes on the plan for the year. What do you change first?", when: "with a board that spends its time on details in a long report", ask: "What is on the first page of your board report, and who decided that?", explanation: "A board talks about what it is shown first. Two pages with the changes, the reasons and the decisions needed steer the meeting to what only the board can do." },
   [["Open with two pages: what changed, why, and which decisions are needed", "put the changes, the reasons and the needed decisions at the front", "The meeting is spent on what only a board can decide."]],
   [
     ["Cut each section to half of its present length and leave their order as it is", "cut every section to half its length", "The report would be shorter, and travel costs would still come before the plan."],
@@ -66,7 +66,7 @@ export const LONG_BOARD_PACK = concept(
 );
 
 export const PAID_FOR_A_YEAR = concept(
-  { skill: SOFTWARE, topic: 0, prompt: "On 1 January a customer pays 12 lakh rupees for a year's use of your software. How much of it is revenue for the quarter that ends on 31 March?", when: "asked how much of a yearly payment counts as revenue in one quarter", ask: "How do you explain to a sales team that cash received is not yet revenue?", explanation: "Revenue follows the service. A quarter of the year has been delivered by the end of March, and the remaining 9 lakh are still owed to the customer as service." },
+  { skill: SOFTWARE, prompt: "On 1 January a customer pays 12 lakh rupees for a year's use of your software. How much of it is revenue for the quarter that ends on 31 March?", when: "asked how much of a yearly payment counts as revenue in one quarter", ask: "How do you explain to a sales team that cash received is not yet revenue?", explanation: "Revenue follows the service. A quarter of the year has been delivered by the end of March, and the remaining 9 lakh are still owed to the customer as service." },
   [["3 lakh rupees", "counted only the months that had been delivered", "Revenue shows what was earned, and investors can rely on the growth they see."]],
   [
     ["12 lakh rupees", "counted the full payment at once", "Growth would look strong in one quarter and vanish in the next."],
@@ -76,7 +76,7 @@ export const PAID_FOR_A_YEAR = concept(
 );
 
 export const SAME_CUSTOMERS_LATER = concept(
-  { skill: SOFTWARE, topic: 1, prompt: "A year ago, all your customers together paid 10 crore rupees a year. Those same customers pay 10.8 crore today, after some have left. New customers add another 3 crore. What do these figures tell you?", when: "reading what the same customers pay a year later", ask: "Which figure about your customers do you look at first each month?", explanation: "The first two figures leave new customers out. They show that what the remaining customers added is more than what was lost with those who left." },
+  { skill: SOFTWARE, prompt: "A year ago, all your customers together paid 10 crore rupees a year. Those same customers pay 10.8 crore today, after some have left. New customers add another 3 crore. What do these figures tell you?", when: "reading what the same customers pay a year later", ask: "Which figure about your customers do you look at first each month?", explanation: "The first two figures leave new customers out. They show that what the remaining customers added is more than what was lost with those who left." },
   [["Present customers grow by themselves, even after those who left", "saw that the present customers grow by themselves", "Part of the growth comes without the cost of finding anybody new, which investors value highly."]],
   [
     ["No customer has left during the year", "concluded that nobody had left", "The customers who did leave would go unnoticed, along with their reasons."],
@@ -86,7 +86,7 @@ export const SAME_CUSTOMERS_LATER = concept(
 );
 
 export const SERVICES_AT_COST = concept(
-  { skill: TAX, topic: 1, prompt: "Your Indian company writes software for its own subsidiary in Singapore and charges exactly what the work costs. What is the main tax concern?", when: "with work for a foreign subsidiary charged at cost", ask: "How have you set prices between companies of the same group, and what did you keep as proof?", explanation: "Companies of one group must deal with each other as strangers would. A stranger would charge a profit, so the tax office may add one and tax it." },
+  { skill: TAX, prompt: "Your Indian company writes software for its own subsidiary in Singapore and charges exactly what the work costs. What is the main tax concern?", when: "with work for a foreign subsidiary charged at cost", ask: "How have you set prices between companies of the same group, and what did you keep as proof?", explanation: "Companies of one group must deal with each other as strangers would. A stranger would charge a profit, so the tax office may add one and tax it." },
   [["An unrelated company would charge a profit, so the tax office may add one", "saw that a stranger would have charged a profit", "The price can be corrected and documented before the tax office sets one."]],
   [
     ["There is none, since a company that makes no profit on work owes no tax", "saw no concern because no profit was made", "The missing profit is exactly what the tax office would ask about."],
@@ -101,7 +101,7 @@ const SERIES_C = caseStudy(
   "You are raising 150 crore rupees. The main terms are agreed, and the signing is six weeks away. The new investor's team finds that the 62 crore of yearly recurring revenue in your presentation includes 5 crore of setup fees, which each customer pays once. Your chief executive says, \"Everybody counts it like that.\" The company's money lasts for seven more months.",
   [
     {
-      skill: FUND, topic: 2, prompt: "What do you do about the figure?",
+      skill: FUND, prompt: "What do you do about the figure?",
       when: "on finding one-time fees in the recurring revenue shown to investors",
       ask: "Tell us about a figure in an investor presentation that you had to correct. How did you do it?",
       explanation: "Fees paid once do not recur. Correcting it for everyone, with the way it is counted, costs a little now and protects every later figure.",
@@ -113,7 +113,7 @@ const SERIES_C = caseStudy(
       ],
     },
     {
-      skill: FUND, topic: 0, prompt: "The investor now offers a choice: the old valuation, with the right to twice their money first, or a valuation 12 percent lower with the usual right to their money once. What do you advise the board?",
+      skill: FUND, prompt: "The investor now offers a choice: the old valuation, with the right to twice their money first, or a valuation 12 percent lower with the usual right to their money once. What do you advise the board?",
       when: "advising the board on a high price with hard terms or a lower one with usual terms",
       ask: "How have you shown a board what the terms of an offer would mean in a sale?",
       explanation: "The high price is paid back by the hard term unless the company sells for a great deal. Showing the result at several sale prices makes that visible.",
@@ -125,7 +125,7 @@ const SERIES_C = caseStudy(
       ],
     },
     {
-      skill: PLAN, topic: 3, prompt: "The signing slips by two months. What do you change in the plan?",
+      skill: PLAN, prompt: "The signing slips by two months. What do you change in the plan?",
       when: "with the signing delayed and seven months of money left",
       ask: "What did you hold back when money came later than planned?",
       explanation: "Two months out of seven are gone. Holding what brings in no revenue buys time, and a date for the loan means the decision is not left to the last week.",
@@ -137,7 +137,7 @@ const SERIES_C = caseStudy(
       ],
     },
     {
-      skill: "Clear writing", topic: 2, prompt: "The money has arrived. What do you put in your first monthly letter to the investors?",
+      skill: "Clear writing", prompt: "The money has arrived. What do you put in your first monthly letter to the investors?",
       when: "writing the first monthly letter to new investors",
       ask: "Show us how you begin a letter to investors in a month that went badly.",
       explanation: "Investors can help when they see the same figures each month, know what went wrong and are told what is needed. News of awards helps nobody decide.",
@@ -157,7 +157,7 @@ const PLAN_TOO_FAST = caseStudy(
   "The plan for this year takes revenue from 80 to 130 crore rupees. After four months, revenue is 9 percent below the plan. Costs are exactly on plan, because all 45 planned people have been hired. The head of Sales says that the second half always brings it back. In the past two years, the second half brought 54 percent of the year's revenue. The plan needs 61 percent.",
   [
     {
-      skill: PLAN, topic: 0, prompt: "What do you do with the forecast?",
+      skill: PLAN, prompt: "What do you do with the forecast?",
       when: "with revenue behind plan and a second half that is expected to make up for it",
       ask: "Tell us about a plan you had to change during the year. What made you sure?",
       explanation: "The hope rests on a second half that has not happened in two years. Orders and past seasons give three cases that people can plan on.",
@@ -169,7 +169,7 @@ const PLAN_TOO_FAST = caseStudy(
       ],
     },
     {
-      skill: BOARD, topic: 2, prompt: "Your middle case is now 118 crore. The board meets in nine days. How does it hear about this?",
+      skill: BOARD, prompt: "Your middle case is now 118 crore. The board meets in nine days. How does it hear about this?",
       when: "with a lower forecast to bring to the board within days",
       ask: "How did your board last learn that a year would miss its plan?",
       explanation: "Boards forgive a missed plan sooner than a surprise. A call first and a paper with choices let the members arrive ready to decide.",
@@ -181,7 +181,7 @@ const PLAN_TOO_FAST = caseStudy(
       ],
     },
     {
-      skill: PLAN, topic: 3, prompt: "Costs now have to follow. Where do you begin?",
+      skill: PLAN, prompt: "Costs now have to follow. Where do you begin?",
       when: "asked where to begin when costs must follow lower revenue",
       ask: "Which costs did you cut first the last time, and which did you protect?",
       explanation: "Open posts and campaigns that have not paid back were planned for growth that is not there. Holding them saves money without breaking what works.",
@@ -193,7 +193,7 @@ const PLAN_TOO_FAST = caseStudy(
       ],
     },
     {
-      skill: "Leading people", topic: 1, prompt: "The head of Sales says that your forecast makes him look like a failure. What do you answer?",
+      skill: "Leading people", prompt: "The head of Sales says that your forecast makes him look like a failure. What do you answer?",
       when: "with the head of Sales feeling accused by the new forecast",
       ask: "Tell us about a colleague who took your figures personally. How did you go on working together?",
       explanation: "He knows the orders better than anyone. Going through them together makes the forecast better, and it becomes his as well.",
@@ -213,7 +213,7 @@ export const LISTING = caseStudy(
   "Your company wants to list its shares in eighteen months. You find three gaps. In two of five warehouses the stock differs from the books by 4 percent. Many sales contracts exist only in people's mailboxes. And the company rents an office from the founder's wife, well above the market price, which the accounts do not mention.",
   [
     {
-      skill: CONTROL, topic: 0, prompt: "In which order do you deal with the three?",
+      skill: CONTROL, prompt: "In which order do you deal with the three?",
       when: "with three gaps to close before a listing",
       ask: "Which gap in your controls did you close first when you took over, and why that one?",
       explanation: "The rent is hidden from the owners and can be disclosed this week. The stock changes the profit. The contracts take longest and harm least while they wait.",
@@ -225,7 +225,7 @@ export const LISTING = caseStudy(
       ],
     },
     {
-      skill: "Integrity", topic: 2, prompt: "The founder asks you to leave the rent out. \"It is a small sum, and it will look bad.\" What do you say?",
+      skill: "Integrity", prompt: "The founder asks you to leave the rent out. \"It is a small sum, and it will look bad.\" What do you say?",
       when: "asked by the founder to keep a payment to the family out of the accounts",
       ask: "Has an owner ever asked you to leave something out of the accounts? What did you say?",
       explanation: "It has to be disclosed whatever its size. Offering a way to put it right, a market rent that the board approves, gives the founder something better than silence.",
@@ -237,7 +237,7 @@ export const LISTING = caseStudy(
       ],
     },
     {
-      skill: CONTROL, topic: 3, prompt: "Three months later, the stock agrees with the books. What makes sure that it still does in a year?",
+      skill: CONTROL, prompt: "Three months later, the stock agrees with the books. What makes sure that it still does in a year?",
       when: "with the stock put right and a year to go before the listing",
       ask: "How do you find out whether a control is still being done when nobody asks about it?",
       explanation: "A control lasts when the people on the spot do it as part of their work, leave a record, and know that someone else repeats some of it.",
@@ -257,7 +257,7 @@ const TAX_LETTER = caseStudy(
   "Your company pays its subsidiary in Dubai 6 crore rupees a year. The contract says only \"marketing support\". The tax office asks why this price is right and gives you 30 days. In the same week, your tax manager finds that 40 lakh of GST credit was claimed on invoices from a supplier who never paid that tax to the government.",
   [
     {
-      skill: TAX, topic: 0, prompt: "What do you do first about the letter?",
+      skill: TAX, prompt: "What do you do first about the letter?",
       when: "asked by the tax office to justify payments to a foreign subsidiary",
       ask: "How did you prepare the last time a tax office questioned a price inside your group?",
       explanation: "The answer is in the facts: what was done, by whom, and what a stranger would have charged. Without them, no adviser can write a reply that holds.",
@@ -269,7 +269,7 @@ const TAX_LETTER = caseStudy(
       ],
     },
     {
-      skill: TAX, topic: 3, prompt: "What do you do about the 40 lakh of credit?",
+      skill: TAX, prompt: "What do you do about the 40 lakh of credit?",
       when: "with tax credit claimed on invoices whose tax was never paid",
       ask: "How do you make sure that your suppliers have paid the tax you claim back?",
       explanation: "The credit depends on the supplier having paid. Giving it back with interest limits the cost, and checking other suppliers finds the next case before the tax office does.",
@@ -289,7 +289,7 @@ const SALARY_FREEZE = caseStudy(
   "The board has decided that salaries will not rise this year. Hiring goes on in two departments. The managers heard about it an hour ago, and the message to all 600 people goes out this evening under your name.",
   [
     {
-      skill: "Clear writing", topic: 3, prompt: "What does the first paragraph say?",
+      skill: "Clear writing", prompt: "What does the first paragraph say?",
       when: "writing to everybody that salaries will not rise this year",
       ask: "How did you last tell people something they did not want to read? What was your first sentence?",
       explanation: "People look for one thing: what happens to my pay. The decision, the reason and the date of the next look answer that before rumours do.",

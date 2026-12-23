@@ -11,7 +11,7 @@ const OWNERSHIP = "Ownership";
 // ── Conceptual ───────────────────────────────────────────────────────────
 
 export const TWO_TITLES = concept(
-  { skill: SOURCING, topic: 0, prompt: "You look for people who move data between systems and know Python. The job is called \"data engineer\" or \"ETL developer\". Which search finds them best?", when: "asked for a search that covers two job titles and one fixed skill", ask: "Show us a search you built. Whom did it find that a simple one would have missed?", explanation: "Either title will do, so they are joined with OR inside brackets. Python is needed in both cases, so it stands outside with AND." },
+  { skill: SOURCING, prompt: "You look for people who move data between systems and know Python. The job is called \"data engineer\" or \"ETL developer\". Which search finds them best?", when: "asked for a search that covers two job titles and one fixed skill", ask: "Show us a search you built. Whom did it find that a simple one would have missed?", explanation: "Either title will do, so they are joined with OR inside brackets. Python is needed in both cases, so it stands outside with AND." },
   [["`(\"data engineer\" OR \"ETL developer\") AND Python`", "accepted either title and always required the skill", "The list is short enough to read and holds people under both names."]],
   [
     ["`\"data engineer\" AND \"ETL developer\" AND Python`", "required both titles at the same time", "Hardly anybody carries two titles, so good people would never appear."],
@@ -21,7 +21,7 @@ export const TWO_TITLES = concept(
 );
 
 export const STRONG_DEVELOPER = concept(
-  { skill: SOURCING, topic: 1, prompt: "A manager wants \"a strong developer, quickly\". Which questions do you ask before you start to search?", when: "asked by a manager for a strong developer without further detail", ask: "What do you ask a hiring manager before you start a search?", explanation: "What the person has to achieve and what they must bring on the first day decide whom you look for. The other two can wait or lead nowhere." },
+  { skill: SOURCING, prompt: "A manager wants \"a strong developer, quickly\". Which questions do you ask before you start to search?", when: "asked by a manager for a strong developer without further detail", ask: "What do you ask a hiring manager before you start a search?", explanation: "What the person has to achieve and what they must bring on the first day decide whom you look for. The other two can wait or lead nowhere." },
   [
     ["What should this person have achieved after six months?", "asked what the person should have achieved after some months", "The search follows the work to be done and not a list of wishes."],
     ["Which skills are needed on day one, and which can be learned?", "asked what is needed on the first day and what can be learned", "More good people qualify when only the real needs are fixed."],
@@ -33,7 +33,7 @@ export const STRONG_DEVELOPER = concept(
 );
 
 export const HOW_MANY = concept(
-  { skill: SOURCING, topic: 0, prompt: "For the last role you wrote to 200 people. 40 answered, 10 were interviewed and 1 was hired. Now you need 3 people for the same role. About how many do you write to?", when: "asked how many people to contact for several hires", ask: "How do you plan how many people to approach for a role?", explanation: "One hire took 200 messages. Three take about three times as many, if nothing else changes." },
+  { skill: SOURCING, prompt: "For the last role you wrote to 200 people. 40 answered, 10 were interviewed and 1 was hired. Now you need 3 people for the same role. About how many do you write to?", when: "asked how many people to contact for several hires", ask: "How do you plan how many people to approach for a role?", explanation: "One hire took 200 messages. Three take about three times as many, if nothing else changes." },
   [["About 600", "took the last search and multiplied its numbers", "The work can be planned, and the manager hears early how long it may take."]],
   [
     ["About 203", "added only the missing hires to the old number", "The search would stop after the first hire and leave seats empty."],
@@ -43,7 +43,7 @@ export const HOW_MANY = concept(
 );
 
 export const DISAGREEMENT = concept(
-  { skill: INTERVIEWING, topic: 0, prompt: "You want to know how someone works when colleagues disagree. Which question gives the best evidence?", when: "asked how to learn about a person's behaviour in a disagreement", ask: "Which interview question has given you the most useful answers, and why?", explanation: "What a person did in a real situation says more than what they think they would do. Asking for their own part keeps the answer concrete." },
+  { skill: INTERVIEWING, prompt: "You want to know how someone works when colleagues disagree. Which question gives the best evidence?", when: "asked how to learn about a person's behaviour in a disagreement", ask: "Which interview question has given you the most useful answers, and why?", explanation: "What a person did in a real situation says more than what they think they would do. Asking for their own part keeps the answer concrete." },
   [["\"Tell me about a time you disagreed with a colleague. What did you do?\"", "asked for a real disagreement and what the person did in it", "Past behaviour can be explored further and compared between people."]],
   [
     ["\"Are you a team player, and do you get on well with other people at work?\"", "asked whether the person is a team player", "Everybody says yes, so nobody could be told apart."],
@@ -53,7 +53,7 @@ export const DISAGREEMENT = concept(
 );
 
 export const SAME_QUESTIONS = concept(
-  { skill: INTERVIEWING, topic: 0, prompt: "Why ask every candidate for a role the same main questions?", when: "asked why all candidates should hear the same main questions", ask: "How do you make sure that two candidates are compared fairly?", explanation: "Answers can only be compared when the questions were the same. Different questions measure the interviewer's mood as much as the candidate." },
+  { skill: INTERVIEWING, prompt: "Why ask every candidate for a role the same main questions?", when: "asked why all candidates should hear the same main questions", ask: "How do you make sure that two candidates are compared fairly?", explanation: "Answers can only be compared when the questions were the same. Different questions measure the interviewer's mood as much as the candidate." },
   [["So that their answers can be compared fairly", "explained that only like answers can be compared", "The decision rests on the answers and can be explained to anybody."]],
   [
     ["So that each interview takes less preparation and the day can hold more of them", "named the saving in preparation time", "Comfort for the interviewer would come before fairness to the person."],
@@ -63,7 +63,7 @@ export const SAME_QUESTIONS = concept(
 );
 
 export const NO_PLACE = concept(
-  { skill: INTERVIEWING, topic: 2, prompt: "Which questions have no place in an interview?", when: "asked which subjects must stay out of an interview", ask: "What would you do if a colleague asked a candidate something private?", explanation: "Family plans and religion say nothing about the work, and they open the door to unfair treatment. Notice period and shifts are part of the job." },
+  { skill: INTERVIEWING, prompt: "Which questions have no place in an interview?", when: "asked which subjects must stay out of an interview", ask: "What would you do if a colleague asked a candidate something private?", explanation: "Family plans and religion say nothing about the work, and they open the door to unfair treatment. Notice period and shifts are part of the job." },
   [
     ["\"Do you plan to have children soon?\"", "ruled out the question about having children", "Nobody loses a job over plans that concern only the family."],
     ["\"Which festivals does your family celebrate?\"", "ruled out the question about family festivals", "A friendly tone does not hide a question about religion, and it is stopped."],
@@ -76,7 +76,7 @@ export const NO_PLACE = concept(
 
 export const SOURCES = concept(
   {
-    skill: SOURCING, topic: 2, prompt: "The table shows the last six months. You can put more time into one source. Which one?",
+    skill: SOURCING, prompt: "The table shows the last six months. You can put more time into one source. Which one?",
     code: { language: "plaintext", text: `Source              Applications   Interviews   Hired   Still here
 Job board                    900           30       2            1
 Referrals                     40           16       5            5
@@ -95,7 +95,7 @@ Own search                   150           20       3            3` },
 );
 
 export const FRIDAY_UPDATE = concept(
-  { skill: UPDATES, topic: 1, prompt: "A hiring manager gets an update every Friday. Which one serves her best?", when: "asked which weekly message helps a hiring manager most", ask: "What did your last update to a manager say, and what happened after it?", explanation: "It says where the search stands, what the difficulty is and what she has to do. She can answer in a minute." },
+  { skill: UPDATES, prompt: "A hiring manager gets an update every Friday. Which one serves her best?", when: "asked which weekly message helps a hiring manager most", ask: "What did your last update to a manager say, and what happened after it?", explanation: "It says where the search stands, what the difficulty is and what she has to do. She can answer in a minute." },
   [["\"Three in interviews, one offer next week. Two said no because of the shift. Can we talk about the shift on Monday?\"", "chose the one with the state, the obstacle and a request", "The manager can remove the obstacle the same week."]],
   [
     ["\"The search is going well and we are confident that we will find the right candidate for you in the near future.\"", "chose the one full of confidence and without facts", "The manager would be calm until the day no candidate was there."],
@@ -105,7 +105,7 @@ export const FRIDAY_UPDATE = concept(
 );
 
 export const NOTICE_PERIOD = concept(
-  { skill: "Planning a start date", topic: 1, prompt: "A candidate accepts on 1 June and hands in her notice on 2 June. Her notice period is 60 days, counted from the next day. When is her last day with her old employer?", when: "asked to work out a last working day from a notice period", ask: "How do you plan the time between a signed offer and the first day?", explanation: "June has 30 days, so 28 are left after the 2nd. With the 31 days of July that is 59, and the sixtieth day is 1 August." },
+  { skill: "Planning a start date", prompt: "A candidate accepts on 1 June and hands in her notice on 2 June. Her notice period is 60 days, counted from the next day. When is her last day with her old employer?", when: "asked to work out a last working day from a notice period", ask: "How do you plan the time between a signed offer and the first day?", explanation: "June has 30 days, so 28 are left after the 2nd. With the 31 days of July that is 59, and the sixtieth day is 1 August." },
   [["1 August", "counted the days one by one through the calendar", "The team gets a start date it can rely on."]],
   [
     ["2 July", "counted a single month from the notice", "A desk would be ready weeks before the person is free."],
@@ -115,7 +115,7 @@ export const NOTICE_PERIOD = concept(
 );
 
 export const FRIENDS_REQUEST = concept(
-  { skill: "Handling information", topic: 2, prompt: "A friend who recruits for another company asks for the resumes of good people you did not hire. What is right?", when: "asked by a friend at another company for resumes of rejected people", ask: "How do you treat the details of people you did not hire?", explanation: "They gave their details to your company for your jobs. Only they can decide whether somebody else may have them." },
+  { skill: "Handling information", prompt: "A friend who recruits for another company asks for the resumes of good people you did not hire. What is right?", when: "asked by a friend at another company for resumes of rejected people", ask: "How do you treat the details of people you did not hire?", explanation: "They gave their details to your company for your jobs. Only they can decide whether somebody else may have them." },
   [["Do not send them. Offer to tell the candidates about her job.", "kept the resumes and offered to tell the candidates about the job", "The people themselves decide who sees their details, and may still gain a job."]],
   [
     ["Send them, because it may help people who are still looking for a job to find one", "sent them because it might help the people", "A current employer could learn of the job search from a stranger."],
@@ -125,7 +125,7 @@ export const FRIENDS_REQUEST = concept(
 );
 
 export const FOUR_INTERVIEWERS = concept(
-  { skill: INTERVIEWING, topic: 1, prompt: "Four interviewers meet to discuss a candidate. What should each have done before the meeting?", when: "asked how interviewers should prepare for a joint decision", ask: "How do you keep the first opinion in a room from deciding everything?", explanation: "The first or loudest opinion pulls the others along. Notes written beforehand keep four views where there would soon be one." },
+  { skill: INTERVIEWING, prompt: "Four interviewers meet to discuss a candidate. What should each have done before the meeting?", when: "asked how interviewers should prepare for a joint decision", ask: "How do you keep the first opinion in a room from deciding everything?", explanation: "The first or loudest opinion pulls the others along. Notes written beforehand keep four views where there would soon be one." },
   [["Written down their own rating with the evidence for it", "had each write a rating with evidence beforehand", "Quiet interviewers are heard, and doubts are not swept aside."]],
   [
     ["Agreed on a common view in the chat, so that the meeting is short", "had them agree in the chat before the meeting", "The meeting would only confirm what the quickest writer thought."],
@@ -135,7 +135,7 @@ export const FOUR_INTERVIEWERS = concept(
 );
 
 export const SLOW_OFFER = concept(
-  { skill: SOURCING, topic: 1, prompt: "Half of the good candidates drop out between the last interview and the offer. That step takes 19 days on average. What do you try first?", when: "asked what to do about candidates leaving before the offer", ask: "Where have you lost good candidates, and what did you change?", explanation: "They leave while they wait. Shortening the wait works on the cause; more candidates would only feed the same leak." },
+  { skill: SOURCING, prompt: "Half of the good candidates drop out between the last interview and the offer. That step takes 19 days on average. What do you try first?", when: "asked what to do about candidates leaving before the offer", ask: "Where have you lost good candidates, and what did you change?", explanation: "They leave while they wait. Shortening the wait works on the cause; more candidates would only feed the same leak." },
   [["Find out what takes 19 days, and shorten it", "looked for the cause of the long wait and shortened it", "Good people are still there when the offer is ready."]],
   [
     ["Invite twice as many people to the first interview, so that enough are left at the end", "invited twice as many people at the start", "Interviewers would work twice as much and the best would still leave."],
@@ -145,7 +145,7 @@ export const SLOW_OFFER = concept(
 );
 
 export const ADVERTISEMENT = concept(
-  { skill: WRITING, topic: 2, prompt: "Which line in a job advertisement is most likely to bring in people who can do the work and would otherwise not apply?", when: "asked which advertisement reaches capable people who would hesitate", ask: "Tell us about an advertisement you rewrote. What did you take out?", explanation: "It names what is really needed and says what can be learned. Long lists and slogans keep good people away." },
+  { skill: WRITING, prompt: "Which line in a job advertisement is most likely to bring in people who can do the work and would otherwise not apply?", when: "asked which advertisement reaches capable people who would hesitate", ask: "Tell us about an advertisement you rewrote. What did you take out?", explanation: "It names what is really needed and says what can be learned. Long lists and slogans keep good people away." },
   [["\"You need SQL. We teach our own tools in the first month.\"", "chose the one that names the need and offers to teach the rest", "Capable people who lack one tool feel invited to apply."]],
   [
     ["\"We want a rock star with 10 years of experience in 12 tools, who thrives under pressure and never gives up.\"", "chose the one looking for a star with many tools", "Modest and honest people would read it and move on."],
@@ -155,7 +155,7 @@ export const ADVERTISEMENT = concept(
 );
 
 export const HIRED_WELL = concept(
-  { skill: "Measuring hiring", topic: 3, prompt: "Which figures tell you whether you hired well, and not only quickly?", when: "asked how to tell good hiring from quick hiring", ask: "How do you find out, months later, whether a hire was a good one?", explanation: "Whether people stay and whether they do what the job needs show the quality. The other two show how busy you were." },
+  { skill: "Measuring hiring", prompt: "Which figures tell you whether you hired well, and not only quickly?", when: "asked how to tell good hiring from quick hiring", ask: "How do you find out, months later, whether a hire was a good one?", explanation: "Whether people stay and whether they do what the job needs show the quality. The other two show how busy you were." },
   [
     ["How many of the people hired are still here after a year", "counted the people who are still here after a year", "A search that has to be repeated is seen for what it costs."],
     ["What their managers say about their work after six months", "asked managers about the work after some months", "The interview can be improved by what really mattered later."],
@@ -167,7 +167,7 @@ export const HIRED_WELL = concept(
 );
 
 export const REFUSAL = concept(
-  { skill: WRITING, topic: 3, prompt: "A candidate has had three interviews and will not get the job. Which message is best?", when: "asked for the best way to turn down somebody after several interviews", ask: "Tell us how you gave somebody a refusal that was hard to write.", explanation: "It gives the answer in the first line, one true reason that helps, and thanks. Nobody has to read it twice to understand it." },
+  { skill: WRITING, prompt: "A candidate has had three interviews and will not get the job. Which message is best?", when: "asked for the best way to turn down somebody after several interviews", ask: "Tell us how you gave somebody a refusal that was hard to write.", explanation: "It gives the answer in the first line, one true reason that helps, and thanks. Nobody has to read it twice to understand it." },
   [["\"We have chosen someone else, who has led a team before. Your case study was among the best. Thank you for your time.\"", "chose a clear answer with a true reason and thanks", "The person can move on and may gladly apply again."]],
   [
     ["\"We regret to inform you that after careful consideration of all profiles we are unable to take your application further at this point of time.\"", "chose long official regret without a reason", "After so many hours the person would be left wondering what was wrong."],
@@ -184,7 +184,7 @@ export const STUCK = caseStudy(
   "You have been looking for a warehouse systems engineer for five weeks. Dev, the hiring manager, has met eleven people and turned all of them down. His reasons: \"not quite right\", \"too junior\", \"too senior\", \"no spark\". The team has had to put off a project. Dev says, \"Just send me better people.\"",
   [
     {
-      skill: UPDATES, topic: 1, prompt: "What do you do first?",
+      skill: UPDATES, prompt: "What do you do first?",
       when: "with a manager who refuses everybody for reasons that contradict each other",
       ask: "How do you find out what a manager really wants when the reasons keep changing?",
       explanation: "The reasons contradict each other, so nobody knows what he is looking for, perhaps not even he. Going through real people together brings it out.",
@@ -196,7 +196,7 @@ export const STUCK = caseStudy(
       ],
     },
     {
-      skill: SOURCING, topic: 0, prompt: "It turns out that he wants someone who knows your exact warehouse program, runs networks and has led a team. In the whole city you find six such people. What do you show him?",
+      skill: SOURCING, prompt: "It turns out that he wants someone who knows your exact warehouse program, runs networks and has led a team. In the whole city you find six such people. What do you show him?",
       when: "with a wish list that hardly anybody in the city can meet",
       ask: "How have you shown somebody that a wish was not realistic?",
       explanation: "He is free to keep all three wishes if he knows the price. The numbers for each wish let him choose with open eyes.",
@@ -208,7 +208,7 @@ export const STUCK = caseStudy(
       ],
     },
     {
-      skill: INTERVIEWING, topic: 1, prompt: "Dev agrees: the program can be learned. How do you make the next interviews different?",
+      skill: INTERVIEWING, prompt: "Dev agrees: the program can be learned. How do you make the next interviews different?",
       when: "with the needs settled and new interviews about to begin",
       ask: "What do you agree with interviewers before the first candidate comes in?",
       explanation: "\"No spark\" cannot be compared. Agreed points and the same questions make the next decision one that can be explained.",
@@ -220,7 +220,7 @@ export const STUCK = caseStudy(
       ],
     },
     {
-      skill: OWNERSHIP, topic: 3, prompt: "Two weeks later an offer is accepted. What do you do so that the next search does not begin in the same way?",
+      skill: OWNERSHIP, prompt: "Two weeks later an offer is accepted. What do you do so that the next search does not begin in the same way?",
       when: "with the seat filled after several lost weeks",
       ask: "What do you do differently at the start of a search because of an earlier one?",
       explanation: "The five weeks were lost before the first interview. An hour at the start, with real profiles, costs little and saves most of them.",
@@ -240,7 +240,7 @@ export const UNTIL_FRIDAY = caseStudy(
   "It is Tuesday. Sana is your best candidate for an analyst role. She has one interview left, planned for next Monday. She calls: another company has made her an offer and wants an answer by Friday. \"I would rather come to you,\" she says.",
   [
     {
-      skill: OWNERSHIP, topic: 2, prompt: "What do you do first?",
+      skill: OWNERSHIP, prompt: "What do you do first?",
       when: "with the best candidate holding another offer that ends in days",
       ask: "Tell us about a candidate you nearly lost. What did you do that day?",
       explanation: "The last interview can move, and three days are enough for it. The manager can only help if he hears about it today.",
@@ -252,7 +252,7 @@ export const UNTIL_FRIDAY = caseStudy(
       ],
     },
     {
-      skill: UPDATES, topic: 1, prompt: "On Wednesday Sana asks what salary she can expect. The range is approved and has not been published. What do you tell her?",
+      skill: UPDATES, prompt: "On Wednesday Sana asks what salary she can expect. The range is approved and has not been published. What do you tell her?",
       when: "with a candidate asking about pay before the range is public",
       ask: "How do you handle a question about salary that you may not answer yet?",
       explanation: "She has to compare two offers by Friday. An approved range that you may share helps her decide, and a made-up number would hurt both sides.",
@@ -264,7 +264,7 @@ export const UNTIL_FRIDAY = caseStudy(
       ],
     },
     {
-      skill: WRITING, topic: 3, prompt: "On Thursday evening the team decides for another candidate. What do you do about Sana?",
+      skill: WRITING, prompt: "On Thursday evening the team decides for another candidate. What do you do about Sana?",
       when: "with the team choosing somebody else on the eve of another deadline",
       ask: "How soon do you tell people that they were not chosen, and in what way?",
       explanation: "She has to answer the other company tomorrow. Hearing it tonight, from a person, lets her take the other offer in time.",
@@ -284,7 +284,7 @@ export const WRONG_QUESTION = caseStudy(
   "After an interview a candidate, Farah, writes to you. One of the interviewers, a senior manager, asked her whether she planned to have children, \"because the role involves travel\". She still wants the job. The other two interviewers have not mentioned it.",
   [
     {
-      skill: INTERVIEWING, topic: 2, prompt: "What do you do first?",
+      skill: INTERVIEWING, prompt: "What do you do first?",
       when: "with a candidate reporting a question about having children",
       ask: "Somebody tells you about unfair treatment. What are your first steps?",
       explanation: "She has raised something serious and should know that it was heard. HR has to know, because it is not yours to settle alone.",
@@ -296,7 +296,7 @@ export const WRONG_QUESTION = caseStudy(
       ],
     },
     {
-      skill: INTERVIEWING, topic: 1, prompt: "The decision about Farah is due tomorrow. How should her interview with this manager be used?",
+      skill: INTERVIEWING, prompt: "The decision about Farah is due tomorrow. How should her interview with this manager be used?",
       when: "with one interviewer's rating spoiled by an unlawful question",
       ask: "How do you repair a selection process when one step has gone wrong?",
       explanation: "An answer to a question that should not have been asked must not play a part. What the others saw, and a fresh talk about the skills, can.",
@@ -308,7 +308,7 @@ export const WRONG_QUESTION = caseStudy(
       ],
     },
     {
-      skill: OWNERSHIP, topic: 3, prompt: "HR asks what would prevent this. What do you suggest?",
+      skill: OWNERSHIP, prompt: "HR asks what would prevent this. What do you suggest?",
       when: "with HR asking how to keep private questions out of interviews",
       ask: "Which question about a job's demands can you put to every candidate without harm?",
       explanation: "The manager needed to learn about travel. A question every candidate gets, about the travel itself, covers it without touching anybody's family.",
@@ -328,7 +328,7 @@ export const NUMBERS = caseStudy(
   "On Monday you present hiring to the management team. Last quarter's goal was 20 people. 14 have joined. Another 5 have signed and start next month. One of the 14 left after three weeks.",
   [
     {
-      skill: UPDATES, topic: 1, prompt: "Which line opens your report?",
+      skill: UPDATES, prompt: "Which line opens your report?",
       when: "with a hiring goal missed and more people about to start",
       ask: "How do you open a report when the goal was not reached?",
       explanation: "It gives the goal, what was reached and what is on its way, and it does not leave out the person who left.",
@@ -340,7 +340,7 @@ export const NUMBERS = caseStudy(
       ],
     },
     {
-      skill: UPDATES, topic: 3, prompt: "The first question will be why one person left after three weeks. What do you do before Monday?",
+      skill: UPDATES, prompt: "The first question will be why one person left after three weeks. What do you do before Monday?",
       when: "with an early departure that leadership is sure to ask about",
       ask: "Somebody left soon after joining. How did you find out why?",
       explanation: "The person knows the reason best, and the manager has another part of it. One talk with each gives you an answer in place of a guess.",
@@ -360,7 +360,7 @@ export const NEPHEW = caseStudy(
   "A director sends you his nephew's resume for a junior role: \"Please make sure he gets an interview.\" Eighty people have applied. By the points you agreed for the role, the nephew would be somewhere in the middle. Eight will be invited.",
   [
     {
-      skill: "Integrity", topic: 2, prompt: "What do you do?",
+      skill: "Integrity", prompt: "What do you do?",
       when: "with a director asking for an interview for a relative",
       ask: "Has somebody with influence asked you for a favour in hiring? What did you say?",
       explanation: "The same rule for all eighty protects the others, the nephew and the director too. Telling the director how it works is part of it.",
@@ -380,7 +380,7 @@ export const WAITING = caseStudy(
   "You take over the open roles of a colleague who has left. In the list you find 23 candidates who had an interview between three and seven weeks ago and never got an answer. For 9 of them the job is still open.",
   [
     {
-      skill: OWNERSHIP, topic: 3, prompt: "How do you go about it?",
+      skill: OWNERSHIP, prompt: "How do you go about it?",
       when: "with interviewed people found waiting for an answer for weeks",
       ask: "You find that people have been waiting for a reply from your team. What do you do first?",
       explanation: "All 23 are owed an answer, and for nine it can still be a good one. A message this week, with an apology, is worth more than a perfect one next month.",
@@ -400,7 +400,7 @@ export const SECRET = caseStudy(
   "In an interview for a sales role a candidate offers to bring the customer list of his present employer. \"That would save you a year,\" he says. The sales manager is delighted and wants to make an offer the same day.",
   [
     {
-      skill: "Integrity", topic: 2, prompt: "What do you say to the sales manager?",
+      skill: "Integrity", prompt: "What do you say to the sales manager?",
       when: "with a candidate offering a present employer's customer list",
       ask: "What would make you doubt a candidate whom everybody else likes?",
       explanation: "The list belongs to someone else, and using it would harm your company too. It also shows what he may one day do with yours.",

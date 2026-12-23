@@ -8,7 +8,7 @@ const ONBOARDING = "Onboarding";
 const EXCEL = "Excel";
 
 const BEFORE_THE_FIRST_DAY = concept(
-  { skill: ONBOARDING, topic: 0, prompt: "A new colleague starts in ten days. What has to be settled before the first morning?", when: "with ten days left before a new colleague starts", ask: "What do you prepare before somebody's first day, and who helps you?", explanation: "Somebody who cannot sign in and is expected by nobody loses the first day and some trust. The other two are pleasant and can follow." },
+  { skill: ONBOARDING, prompt: "A new colleague starts in ten days. What has to be settled before the first morning?", when: "with ten days left before a new colleague starts", ask: "What do you prepare before somebody's first day, and who helps you?", explanation: "Somebody who cannot sign in and is expected by nobody loses the first day and some trust. The other two are pleasant and can follow." },
   [
     ["The laptop and all sign-ins, tried out once", "had the laptop and the sign-ins ready and tried out", "The first morning can go into work and people."],
     ["Who meets the new colleague at nine, and what they do together that day", "settled who meets the new colleague and what they do", "Nobody stands in the hall on the first morning without being expected."],
@@ -20,7 +20,7 @@ const BEFORE_THE_FIRST_DAY = concept(
 );
 
 const FIRST_WEEK = concept(
-  { skill: ONBOARDING, topic: 3, prompt: "Which first week helps a new colleague most?", when: "asked which first week helps a new colleague most", ask: "Describe the best first week you have organised or had yourself.", explanation: "A small piece of real work shows how things are done and whom to ask. Presentations are forgotten, and being left alone frightens most people." },
+  { skill: ONBOARDING, prompt: "Which first week helps a new colleague most?", when: "asked which first week helps a new colleague most", ask: "Describe the best first week you have organised or had yourself.", explanation: "A small piece of real work shows how things are done and whom to ask. Presentations are forgotten, and being left alone frightens most people." },
   [["A small real task, one person to ask, and a talk on Friday about how it went", "planned a real task, one person to ask and a talk at the end", "The new colleague has done something useful and knows where to turn."]],
   [
     ["Five days of presentations by all departments so that nothing is left out", "planned a week of presentations", "Most of it would be forgotten before it was needed."],
@@ -30,7 +30,7 @@ const FIRST_WEEK = concept(
 );
 
 const PAPERS_OF_A_JOINER = concept(
-  { skill: ONBOARDING, topic: 1, prompt: "A joiner has sent everything except the relieving letter of the previous employer, who takes three weeks to write one. The start is on Monday. What do you do?", when: "with one paper missing three days before somebody starts", ask: "Which paper is missing most often when people join, and how do you deal with it?", explanation: "The letter is outside the joiner's control. Proof that the notice was accepted covers the time until it comes, and a date keeps it from being forgotten." },
+  { skill: ONBOARDING, prompt: "A joiner has sent everything except the relieving letter of the previous employer, who takes three weeks to write one. The start is on Monday. What do you do?", when: "with one paper missing three days before somebody starts", ask: "Which paper is missing most often when people join, and how do you deal with it?", explanation: "The letter is outside the joiner's control. Proof that the notice was accepted covers the time until it comes, and a date keeps it from being forgotten." },
   [["Take the accepted resignation for now, note the gap, and set a date for the letter", "accepted another proof for now and set a date for the letter", "The start is kept, and the record will be complete."]],
   [
     ["Move the start until the letter has arrived", "moved the start until the letter arrives", "Somebody without a salary would pay for an employer's slowness."],
@@ -40,7 +40,7 @@ const PAPERS_OF_A_JOINER = concept(
 );
 
 const QUIET_AFTER_TWO_WEEKS = concept(
-  { skill: ONBOARDING, topic: 2, prompt: "After two weeks, a new colleague says that everything is \"fine\" and eats lunch alone. What do you do?", when: "with a new colleague who says that all is fine and sits alone", ask: "How do you notice that somebody new is not settling in?", explanation: "Few people complain in their second week. A question about something definite is easier to answer than whether all is well, and it can lead to one useful step." },
+  { skill: ONBOARDING, prompt: "After two weeks, a new colleague says that everything is \"fine\" and eats lunch alone. What do you do?", when: "with a new colleague who says that all is fine and sits alone", ask: "How do you notice that somebody new is not settling in?", explanation: "Few people complain in their second week. A question about something definite is easier to answer than whether all is well, and it can lead to one useful step." },
   [["Ask what was harder than expected, and bring two colleagues along to lunch", "asked what had been harder than expected and brought colleagues along", "A small thing can be put right while it is still small."]],
   [
     ["Trust the answer, as grown people say what they need", "trusted the answer and left it there", "The first honest word might be the resignation."],
@@ -50,7 +50,7 @@ const QUIET_AFTER_TWO_WEEKS = concept(
 );
 
 const COUNT_JOINERS = concept(
-  { skill: EXCEL, topic: 0, prompt: "Column C holds each employee's start date, and the cells G1 and G2 hold the first and the last day of a month. Which formula counts the people who joined in that month?", when: "asked to count the joiners of one month in a sheet", ask: "Which report do you build from the people records, and how do you check it?", explanation: "Both conditions must hold for the same person: on or after the first day, and on or before the last. COUNTIFS counts the rows in which they do." },
+  { skill: EXCEL, prompt: "Column C holds each employee's start date, and the cells G1 and G2 hold the first and the last day of a month. Which formula counts the people who joined in that month?", when: "asked to count the joiners of one month in a sheet", ask: "Which report do you build from the people records, and how do you check it?", explanation: "Both conditions must hold for the same person: on or after the first day, and on or before the last. COUNTIFS counts the rows in which they do." },
   [["`=COUNTIFS(C:C, \">=\"&G1, C:C, \"<=\"&G2)`", "counted the rows between the first and the last day", "The figure is right every month as soon as the two dates are changed."]],
   [
     ["`=COUNTIF(C:C, G1)`", "counted only those who started on the first day", "Most joiners would be missing from the report."],
@@ -65,7 +65,7 @@ const TWELVE_JOINERS = caseStudy(
   "On Monday twelve people start in three places. It is Thursday noon. IT says that only eight laptops will be ready. In Pune the manager is on leave until Wednesday, and nobody has been named in his place. One joiner, Zoya, writes that she uses a wheelchair and asks whether the training room on the second floor can be reached.",
   [
     {
-      skill: ONBOARDING, topic: 0, prompt: "Which of these do you take up first?",
+      skill: ONBOARDING, prompt: "Which of these do you take up first?",
       when: "with three gaps to close before twelve people start",
       ask: "Tell us about a first day that nearly went wrong. What did you settle first?",
       explanation: "Zoya could not take part at all, and changing a room may need two days. The laptops and the manager can be settled by a call this afternoon.",
@@ -77,7 +77,7 @@ const TWELVE_JOINERS = caseStudy(
       ],
     },
     {
-      skill: ONBOARDING, topic: 1, prompt: "Four people will have no laptop until Wednesday. How do you plan their first days?",
+      skill: ONBOARDING, prompt: "Four people will have no laptop until Wednesday. How do you plan their first days?",
       when: "planning first days for people without a laptop",
       ask: "How did you use the time when something was not ready for a new colleague?",
       explanation: "Much of a first week needs no laptop: meeting people, seeing the place, watching the work. Telling them beforehand keeps it from looking like neglect.",
@@ -89,7 +89,7 @@ const TWELVE_JOINERS = caseStudy(
       ],
     },
     {
-      skill: "Clear writing", topic: 2, prompt: "You write to all twelve on Friday. What does the message contain?",
+      skill: "Clear writing", prompt: "You write to all twelve on Friday. What does the message contain?",
       when: "writing to twelve people before their first day",
       ask: "Show us a message you send before somebody's first day. Which question does it save you?",
       explanation: "Before a first day people ask where, when, whom and what to bring. A message that answers these can be read in the bus on Monday morning.",
@@ -101,7 +101,7 @@ const TWELVE_JOINERS = caseStudy(
       ],
     },
     {
-      skill: "Ownership", topic: 3, prompt: "Monday went well. The same gaps had come up in April, though. What do you change?",
+      skill: "Ownership", prompt: "Monday went well. The same gaps had come up in April, though. What do you change?",
       when: "after the same gaps had appeared for a second time",
       ask: "What have you changed after something nearly went wrong?",
       explanation: "The gaps were known too late, not unsolvable. One short check a fortnight ahead, with a name for each line, finds them while there is time.",
@@ -121,7 +121,7 @@ const TWO_COUNTS = caseStudy(
   "The monthly report says that the company has 412 employees. Payroll paid 405 people. Your list has a row for each person with a start date, an end date if there is one, and a department. The HR head presents the figure tomorrow at 10 am.",
   [
     {
-      skill: EXCEL, topic: 1, prompt: "How do you find the seven?",
+      skill: EXCEL, prompt: "How do you find the seven?",
       when: "with two counts of employees that differ by seven",
       ask: "How do you compare two lists that should agree?",
       explanation: "Matching both lists by employee number shows exactly who is on one and not on the other. Names can be spelled in two ways, and a count says nothing about who.",
@@ -133,7 +133,7 @@ const TWO_COUNTS = caseStudy(
       ],
     },
     {
-      skill: "Honest reporting", topic: 2, prompt: "Five of the seven left last month and have no end date in your list. Two you cannot explain by the evening. What do you give the HR head?",
+      skill: "Honest reporting", prompt: "Five of the seven left last month and have no end date in your list. Two you cannot explain by the evening. What do you give the HR head?",
       when: "with two differences still unexplained on the evening before a presentation",
       ask: "How do you hand over a figure that is not quite certain?",
       explanation: "407 is right as far as anyone knows, and two are open. Saying so lets the HR head choose the words, and nobody is surprised by a question.",

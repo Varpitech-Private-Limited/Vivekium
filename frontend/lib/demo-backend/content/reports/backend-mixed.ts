@@ -5,8 +5,6 @@ export const GRACE: Dossier = {
   grades: { overall: "P", job: "P", functional: "P", business: "P", outcomes: "P" },
   narrative:
     "Grace has built services in Go for several years and owns the databases behind them. That experience shows. She found the right cause for blocked transactions, chose a sound index and made a repeated payment harmless. The ideas carry over to this job even though the language does not: she misread a common trap in Python and would need some months to be fluent.\n\nThe wider role is further away. She tends to meet a problem with people by asking someone else to decide, and a new customer or rule by building at once. She may be a better match for a senior engineering post without the lead duties, and it is worth asking which of the two she wants.",
-  strengths: ["Practical knowledge of PostgreSQL under load", "Makes repeated requests safe", "Tests one region before a wider release"],
-  gaps: ["Little evidence of Python in real work", "Leaves decisions about people and priorities to others"],
   focus: ["How quickly she has learned a language before", "Whether she wants to lead"],
   skills: {
     Python: ["P", "Handles large files sensibly, and did not see that a default list is shared between calls. Her resume shows no Python in a job.", "Lists Go, not Python, as her working language."],
@@ -115,8 +113,6 @@ export const HARSH: Dossier = {
   grades: { overall: "P", job: "P", functional: "M", business: "M", outcomes: "P" },
   narrative:
     "Harsh has good instincts and an incomplete toolkit. He stopped a failing payment run before he touched anything else, met a struggling colleague alone and with facts, and told his team honestly about a decision he had argued against. People would trust him.\n\nSystem design is a must-have for this job and it is not there yet. He could not say what makes a repeated payment harmless, and he would split a run in two where each payment needs a state of its own. His resume does not claim the skill either. With a strong designer beside him he could grow into the role. Without one, the first months would carry real risk.",
-  strengths: ["Stops the damage before he looks for the cause", "Honest and direct with people", "Asks what was promised to the customer"],
-  gaps: ["System design for payments and for several services", "Checking whether a purchase or change paid off"],
   focus: ["A design exercise on a repeated payment", "Who could support him in design in the first half year"],
   skills: {
     Python: ["H", "Accurate on every Python problem, including the cases a payment test has to cover.", "Builds Django and Python services at Willow Example Apps."],
@@ -225,8 +221,6 @@ export const MANAV: Dossier = {
   grades: { overall: "P", job: "P", functional: "P", business: "P", outcomes: "P" },
   narrative:
     "Manav is a business analyst who writes SQL every day and uses Python for his reports. He brings something useful from that side: he asks what a change is worth, speaks to other teams in their own words and accepts that a decision once taken has to be made to work.\n\nThe job is for a senior backend engineer, and his experience stops short of it. He has not built a service, did not answer on what happens when a worker stops half way and would answer a slow search with more indexes. We suggest a hold. If a role opens between planning and engineering, he would be a more natural candidate for it, and he may prefer it too.",
-  strengths: ["Explains a change through its value", "Comfortable with other departments", "Works with SQL every day"],
-  gaps: ["No experience in building or running services", "System design for payments"],
   focus: ["Whether he wants to become an engineer or to work beside engineers"],
   skills: {
     Python: ["P", "Uses Python for reports. He handled a large file sensibly and missed how a default list behaves.", "Lists Python beside SQL and Excel. No services are described."],
@@ -335,8 +329,6 @@ export const KIRAN: Dossier = {
   grades: { overall: "N", job: "N", functional: "P", business: "N", outcomes: "N" },
   narrative:
     "Kiran is early in his career and has done honest, useful work: a billing portal that about forty distributors rely on, a faster invoice search and releases that no longer go out by hand. He is thoughtful with colleagues and wants to learn.\n\nThis job is several steps ahead of him. It asks for Python, PostgreSQL and design at a level that others build on, and his experience is in PHP and MySQL. He would have sent a bank file again after a failed run, which could have paid drivers twice, and he left a question on a legal duty unanswered. He also wants to work fully remote, which this role does not offer. We recommend not to proceed, and to keep him in mind for a junior post.",
-  strengths: ["Improves what he is given to look after", "Asks for contracts and reviews between teams", "Open about what he wants to learn"],
-  gaps: ["All three must-have skills are below the level of the job", "Takes risky shortcuts when payments are at stake", "Wants to work fully remote"],
   focus: ["A junior backend role with a mentor would suit him better"],
   skills: {
     Python: ["N", "Expected each call to start with a new list, and would give a worker more memory instead of reading a file in parts.", "Wrote a price import and a reconciliation script in Python."],
@@ -344,7 +336,7 @@ export const KIRAN: Dossier = {
     "System design": ["N", "Compared amounts to spot a repeated payment, which would stop two honest payments of the same size.", undefined],
     "Event queues": ["N", "Left one basic question about queues unanswered and misjudged the other.", undefined],
     Ownership: ["P", "Looks after his portal with care. In a failure with money he reached for the quickest way out.", "Took over the billing portal and improved its releases."],
-    "Clear writing": ["P", "Asks other teams for agreement, and shares bad news late.", undefined],
+    "Clear writing": ["M", "Asks other teams for a written agreement, and passes on a decision without its reasons.", undefined],
   },
   job: {
     remarks:

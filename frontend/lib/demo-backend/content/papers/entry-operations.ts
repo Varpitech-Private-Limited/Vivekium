@@ -12,7 +12,6 @@ const STOCK = "Inventory or logistics exposure";
 const LATE_AT_ONE_DEPOT = concept(
   {
     skill: "Basic SQL",
-    topic: 1,
     prompt: "The table `parcels` has the columns `depot` and `status`. Which query lists only the late parcels of the depot in Pune?",
     when: "asked for the query that lists the late parcels of one depot",
     ask: "Have you ever looked something up in a database yourself? What did you want to know?",
@@ -36,7 +35,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
   concept(
     {
       skill: SHEETS,
-      topic: 0,
       prompt: "Column B holds the depot and column C the parcels sent. Which formula gives the total parcels sent from Pune?",
       when: "asked for the formula that totals the parcels of a single depot",
       ask: "Which formula do you use most often, and what did it save you from doing by hand?",
@@ -52,7 +50,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
   concept(
     {
       skill: SHEETS,
-      topic: 0,
       prompt: "You write `=C2*F1` to multiply each row by the rate in F1, then copy it down. From the second row on, the results are wrong. What do you change?",
       when: "asked why a copied formula goes wrong from the second row on",
       ask: "Tell us about a sheet that gave wrong results after copying. How did you find the reason?",
@@ -68,7 +65,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
   concept(
     {
       skill: SHEETS,
-      topic: 0,
       prompt: "A lookup finds nothing for order `A1042`, although you can see it in the list. What are likely reasons?",
       when: "asked why a lookup misses an order that is plainly in the list",
       ask: "What do you check when two lists should match and do not?",
@@ -90,7 +86,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
   concept(
     {
       skill: WRITING,
-      topic: 0,
       prompt: "Which version tells a customer about a delay best?",
       when: "asked which message explains a late order to a customer best",
       ask: "Tell us about a message to an unhappy customer. What did you say first?",
@@ -106,7 +101,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
   concept(
     {
       skill: STOCK,
-      topic: 1,
       prompt: "A warehouse always sends out the oldest stock of a product first. For which goods does this matter most?",
       when: "asked for which goods the oldest stock must leave first",
       ask: "How would you explain to a new colleague which box to take from the shelf first?",
@@ -122,7 +116,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
   concept(
     {
       skill: STOCK,
-      topic: 1,
       prompt: "A depot uses 40 rolls of tape a day. A new order takes 5 days to arrive, and the depot keeps 60 rolls as a reserve. At what level should it order again?",
       when: "asked at what stock level a depot should order tape again",
       ask: "Tell us about something that ran out at work or at home. How would you plan for it now?",
@@ -138,7 +131,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
   concept(
     {
       skill: "Working safely",
-      topic: 1,
       prompt: "You see a colleague carry a box past a wet patch on the warehouse floor. What do you do first?",
       when: "asked what comes first when a warehouse floor is wet",
       ask: "Describe a danger you noticed at work or elsewhere. What did you do in the first minute?",
@@ -154,7 +146,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
   concept(
     {
       skill: "Handling information",
-      topic: 2,
       prompt: "A person calls and says she is a customer's sister. She asks for the delivery address on an order so that she can be there. What is right?",
       when: "asked for a customer's address by a caller claiming to be family",
       ask: "What would you do if a caller insisted on information you may not give?",
@@ -170,7 +161,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
   concept(
     {
       skill: "Planning the day",
-      topic: 3,
       prompt: "It is 9 am. Which tasks should come before the rest?",
       when: "asked to choose what comes first on a busy morning",
       ask: "How did you decide what to do first on your last busy day?",
@@ -189,7 +179,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
   concept(
     {
       skill: "Learning the job",
-      topic: 3,
       prompt: "You are not sure how to record a parcel that was returned. Your supervisor is on the phone. Which is the best next step?",
       when: "asked how to handle a returned parcel while the supervisor is busy",
       ask: "Tell us about something you did not know how to do. How long did you try before you asked?",
@@ -211,7 +200,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
     [
       {
         skill: DETAIL,
-        topic: 1,
         prompt: "You have twenty minutes. What do you do first?",
         when: "with a tracker short of the gate's count just before vans are booked",
         ask: "Tell us how you found a difference between two lists. What did you compare?",
@@ -225,7 +213,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
       },
       {
         skill: "Asks for help early",
-        topic: 3,
         prompt: "At 6:25 pm you have found nine of the thirteen. Meera is about to book. What do you tell her?",
         when: "with most of the gap explained and the booking about to be made",
         ask: "When did you have to give an answer before you were fully sure? How did you put it?",
@@ -239,7 +226,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
       },
       {
         skill: DETAIL,
-        topic: 0,
         prompt: "All thirteen came from one page of delivery notes that was never typed in. What do you do about today's record?",
         when: "with a page of delivery notes found that had never been typed",
         ask: "How do you correct a record so that others can see what was changed?",
@@ -253,7 +239,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
       },
       {
         skill: "Improving the work",
-        topic: 3,
         prompt: "Meera asks how to stop this happening again. What do you suggest?",
         when: "with the lead asking how such a gap can be avoided in future",
         ask: "Describe a small change you made so that a mistake could not happen again.",
@@ -274,7 +259,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
     [
       {
         skill: STOCK,
-        topic: 1,
         prompt: "Which explanation do you check first?",
         when: "with a battery count that rose although nothing was delivered",
         ask: "Tell us about a count that would not come out right. What was behind it?",
@@ -288,7 +272,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
       },
       {
         skill: DETAIL,
-        topic: 0,
         prompt: "Five batteries are on the charging table, so you now have 96 in all. How do you record this?",
         when: "with all batteries found in two different places",
         ask: "What do you write down when you finish a count?",
@@ -302,7 +285,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
       },
       {
         skill: "Honest reporting",
-        topic: 2,
         prompt: "On Thursday a colleague suggests changing the older counts to 96 \"so the auditors do not ask questions\". What do you do?",
         when: "with a colleague wanting older counts changed before an audit",
         ask: "Has somebody asked you to change a record? How did you answer?",
@@ -323,7 +305,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
     [
       {
         skill: "Putting things right",
-        topic: 2,
         prompt: "What do you do first?",
         when: "with a customer's boxes on a van to the wrong town",
         ask: "Tell us about a mistake of yours that others had to act on. What did you do first?",
@@ -337,7 +318,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
       },
       {
         skill: WRITING,
-        topic: 0,
         prompt: "A return van can bring the boxes back tonight. Which message do you send to the depot?",
         when: "with a return van available that same night",
         ask: "What do you always include when you ask another team to do something?",
@@ -351,7 +331,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
       },
       {
         skill: WRITING,
-        topic: 2,
         prompt: "The boxes should arrive by 11 am tomorrow. What do you tell the customer today?",
         when: "with the boxes expected back shortly before the customer needs them",
         ask: "How do you tell a customer about a risk without causing alarm?",
@@ -373,7 +352,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
     [
       {
         skill: "Planning the day",
-        topic: 3,
         prompt: "What do you do?",
         when: "with two people asking for help in the same hour",
         ask: "Two people needed you at once. How did you decide, and what did you tell them?",
@@ -394,7 +372,6 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
     [
       {
         skill: DETAIL,
-        topic: 2,
         prompt: "What do you do?",
         when: "with an experienced colleague ticking returns as checked without opening them",
         ask: "Have you been shown a shortcut you did not feel right about? What did you do?",

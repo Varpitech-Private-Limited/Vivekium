@@ -9,7 +9,7 @@ const OFFLINE = "Offline sync";
 
 const MISSING_NAME = concept(
   {
-    skill: KOTLIN, topic: 0, prompt: "Some parcels have no driver yet. What does this function return for them?",
+    skill: KOTLIN, prompt: "Some parcels have no driver yet. What does this function return for them?",
     code: { language: "plaintext", text: `data class Driver(val name: String?)
 data class Parcel(val driver: Driver?)
 
@@ -28,7 +28,7 @@ fun driverName(parcel: Parcel): String =
 );
 
 const FROZEN_SCREEN = concept(
-  { skill: KOTLIN, topic: 1, prompt: "An app reads 3,000 stops from its database when a screen opens, and the screen freezes for a second. Reading happens in `viewModelScope.launch { ... }`. What is the usual repair?", when: "with a screen that freezes while an app reads its database", ask: "How do you find out what is blocking the screen in an app?", explanation: "`viewModelScope` starts on the main thread, which also draws the screen. `withContext(Dispatchers.IO)` moves the reading elsewhere and brings the result back." },
+  { skill: KOTLIN, prompt: "An app reads 3,000 stops from its database when a screen opens, and the screen freezes for a second. Reading happens in `viewModelScope.launch { ... }`. What is the usual repair?", when: "with a screen that freezes while an app reads its database", ask: "How do you find out what is blocking the screen in an app?", explanation: "`viewModelScope` starts on the main thread, which also draws the screen. `withContext(Dispatchers.IO)` moves the reading elsewhere and brings the result back." },
   [["Do the reading inside `withContext(Dispatchers.IO)`", "moved the reading away from the thread that draws the screen", "Drivers can scroll and tap while the data arrives."]],
   [
     ["Use `GlobalScope.launch` in place of `viewModelScope.launch`", "started the work in a scope that never ends", "The work would go on after the screen is closed and drain the battery."],
@@ -38,7 +38,7 @@ const FROZEN_SCREEN = concept(
 );
 
 const EVERY_STATE = concept(
-  { skill: KOTLIN, topic: 1, prompt: "A screen is loading, shows stops or shows an error. Why describe these three with a `sealed interface` and read them with `when`?", when: "asked why the states of a screen should be a closed set", ask: "How do you describe the states of a screen in your code?", explanation: "The compiler knows all three states. If a fourth is added, every `when` that must give a result and forgets it stops compiling, so nothing is overlooked." },
+  { skill: KOTLIN, prompt: "A screen is loading, shows stops or shows an error. Why describe these three with a `sealed interface` and read them with `when`?", when: "asked why the states of a screen should be a closed set", ask: "How do you describe the states of a screen in your code?", explanation: "The compiler knows all three states. If a fourth is added, every `when` that must give a result and forgets it stops compiling, so nothing is overlooked." },
   [["The compiler points to every place that forgets a state", "used the compiler to find forgotten states", "A new state cannot slip into the app without a screen for it."]],
   [
     ["The app uses less memory, because only one of the states exists at any time", "expected the app to use less memory", "A small effect would be taken for the reason, and the safety would be missed."],
@@ -48,7 +48,7 @@ const EVERY_STATE = concept(
 );
 
 const KEPT_ON_THE_PHONE = concept(
-  { skill: OFFLINE, topic: 0, prompt: "Drivers mark deliveries as done in places without a signal. What must the app store on the phone for each one?", when: "asked what an app must store for work done without a signal", ask: "What did an app of yours keep on the phone, and for how long?", explanation: "The change itself has to survive a restart, and an id made on the phone lets the server see that a second attempt is the same delivery. The rest can be fetched again." },
+  { skill: OFFLINE, prompt: "Drivers mark deliveries as done in places without a signal. What must the app store on the phone for each one?", when: "asked what an app must store for work done without a signal", ask: "What did an app of yours keep on the phone, and for how long?", explanation: "The change itself has to survive a restart, and an id made on the phone lets the server see that a second attempt is the same delivery. The rest can be fetched again." },
   [
     ["The change with the time at which it was made", "stored the change with its time", "Nothing the driver did gets lost, even if the phone is switched off."],
     ["An id for the change, created on the phone", "gave each change an id on the phone", "The server can tell a repeated message from a second delivery."],
@@ -60,7 +60,7 @@ const KEPT_ON_THE_PHONE = concept(
 );
 
 const TWO_EDITS = concept(
-  { skill: OFFLINE, topic: 2, prompt: "Without a signal, a driver changes the phone number of a customer. In the office, someone changes the delivery hour of the same customer. Both reach the server later. What should happen?", when: "with two people changing different parts of the same record", ask: "Tell us how your app decided between two changes to the same thing.", explanation: "The two changed different things, so both can be kept. Sending only the field that was changed, and not the full record, makes that possible." },
+  { skill: OFFLINE, prompt: "Without a signal, a driver changes the phone number of a customer. In the office, someone changes the delivery hour of the same customer. Both reach the server later. What should happen?", when: "with two people changing different parts of the same record", ask: "Tell us how your app decided between two changes to the same thing.", explanation: "The two changed different things, so both can be kept. Sending only the field that was changed, and not the full record, makes that possible." },
   [["Both changes are kept, since the app sends only the field that was changed", "kept both changes by sending only what had changed", "Neither the driver's work nor the office's is lost."]],
   [
     ["The change that arrives last replaces the whole record", "let the last arrival replace everything", "One of the two changes would vanish without a word."],
@@ -70,7 +70,7 @@ const TWO_EDITS = concept(
 );
 
 const WHEN_TO_SEND = concept(
-  { skill: OFFLINE, topic: 3, prompt: "The signal comes back for 20 seconds at a crossing. 60 changes and 40 photos are waiting on the phone. What does the app send first?", when: "with a short moment of signal and much waiting to be sent", ask: "How does your app use a short moment of signal?", explanation: "The changes are tiny and tell customers what has happened. Photos are large and can wait for a better connection." },
+  { skill: OFFLINE, prompt: "The signal comes back for 20 seconds at a crossing. 60 changes and 40 photos are waiting on the phone. What does the app send first?", when: "with a short moment of signal and much waiting to be sent", ask: "How does your app use a short moment of signal?", explanation: "The changes are tiny and tell customers what has happened. Photos are large and can wait for a better connection." },
   [["The changes from the oldest to the newest, and the photos later", "sent the small changes in order and left the photos for later", "Customers and the office know what has been delivered, even if the signal is lost again."]],
   [
     ["The photos first, because they take longest", "sent the large photos first", "The signal would be gone before one of them had arrived."],
@@ -85,7 +85,7 @@ const LOST_DELIVERIES = caseStudy(
   "The drivers' app keeps deliveries on the phone and sends them when there is a signal. Since version 4.2, the office has seen two things. Some deliveries appear twice. Others are missing, although the driver saw a green tick. The missing ones come from drivers who closed the app straight after the tick. About 1,200 drivers use the app, and half have version 4.2.",
   [
     {
-      skill: OFFLINE, topic: 1, prompt: "What do you look into first?",
+      skill: OFFLINE, prompt: "What do you look into first?",
       when: "with deliveries missing although drivers had seen a green tick",
       ask: "How did you find a fault that only appeared on other people's phones?",
       explanation: "The missing ones belong to drivers who closed the app at once. That points to a tick shown before the change was safely stored, and it can be tried out in a minute.",
@@ -97,7 +97,7 @@ const LOST_DELIVERIES = caseStudy(
       ],
     },
     {
-      skill: KOTLIN, topic: 0, prompt: "The code shows the tick, and only then calls `scope.launch { dao.save(delivery) }`. Which change repairs it?",
+      skill: KOTLIN, prompt: "The code shows the tick, and only then calls `scope.launch { dao.save(delivery) }`. Which change repairs it?",
       when: "repairing Kotlin code that shows success before it has saved",
       ask: "How do you make sure in Kotlin that one step waits for another?",
       explanation: "The launch only starts the saving. Inside one coroutine, the line after `dao.save` runs when the saving is done, so the tick belongs there.",
@@ -109,7 +109,7 @@ const LOST_DELIVERIES = caseStudy(
       ],
     },
     {
-      skill: OFFLINE, topic: 2, prompt: "The doubles have another cause: the phone sends again when it gets no answer. What is the lasting repair?",
+      skill: OFFLINE, prompt: "The doubles have another cause: the phone sends again when it gets no answer. What is the lasting repair?",
       when: "with a phone that sends again whenever no answer comes",
       ask: "Why can a phone never be sure that a message has arrived? What follows from that?",
       explanation: "A lost answer looks the same as a lost message, so sending again is right. The same id on each attempt lets the server store the delivery once.",
@@ -121,7 +121,7 @@ const LOST_DELIVERIES = caseStudy(
       ],
     },
     {
-      skill: "Releasing safely", topic: 3, prompt: "The repair is ready. How does it reach the drivers?",
+      skill: "Releasing safely", prompt: "The repair is ready. How does it reach the drivers?",
       when: "bringing a repair to drivers who work all day with the app",
       ask: "How do you release a new version of an app that people need for their work?",
       explanation: "An app cannot be taken back from a phone. A small group first shows whether the repair works in real vans, before 1,200 drivers depend on it.",
@@ -145,7 +145,6 @@ export const JUNIOR_MOBILE = buildPaper("junior-mobile", "Mobile engineering, Ju
   LOST_DELIVERIES, CHARGED_TWICE, EXPORT_STOPS, IS_IT_TESTED, UNTIDY_MODULE, REVIEW_CASE, GENERATED_CODE_CASE,
   coding({
     skill: OFFLINE,
-    topic: 0,
     // shortcut: the coding questions are in Java, because the product's editor has no Kotlin.
     language: "java",
     languages: ["java"],
@@ -174,7 +173,6 @@ class Outbox {
   }),
   coding({
     skill: "Reading and writing code",
-    topic: 1,
     language: "java",
     languages: ["java"],
     prompt: "Write `nextStops`. It takes a driver's stops for the day and returns the ids of the stops that are still open and must be reached within the next `minutes`.\n\nThe most urgent stop comes first. If two stops have the same time, the one with the smaller id comes first.",

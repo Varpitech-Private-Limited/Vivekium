@@ -34,6 +34,8 @@ async function answer(request: Request): Promise<Response> {
 export function installDemoFetch(): void {
   if (installed || !isDemoRuntime()) return;
   installed = true;
+  // An earlier version kept uploads here. They live in memory only (blobs.ts).
+  if (typeof caches !== "undefined") void caches.delete("vivekium-demo-files");
   const original = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);

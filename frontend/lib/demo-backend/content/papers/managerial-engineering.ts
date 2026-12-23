@@ -17,7 +17,6 @@ const MONEY = "Money and value";
 export const ERROR_BUDGET = concept(
   {
     skill: RISK,
-    topic: 0,
     prompt: "A service promises to answer 99.9 percent of requests each month. By the 10th, it has used up nine tenths of the failures that promise allows. What should that change?",
     when: "asked what should change once most of the month's failure allowance is gone",
     ask: "Tell us about a time when your service was becoming less reliable. What did you stop doing, and who had to agree?",
@@ -34,7 +33,6 @@ export const ERROR_BUDGET = concept(
 export const AT_LEAST_ONCE = concept(
   {
     skill: QUEUES,
-    topic: 0,
     prompt: "A queue promises to deliver each message at least once. Two teams will build on it. What must the design of every consumer allow for?",
     when: "asked what every team must allow for when it builds on a queue that can repeat a message",
     ask: "Describe a system you built in which the same message could arrive twice. What went wrong the first time?",
@@ -53,7 +51,6 @@ export const AT_LEAST_ONCE = concept(
 export const REPORTS_SLOW_ORDERS = concept(
   {
     skill: DATA,
-    topic: 0,
     prompt: "Reports for managers slow down the same PostgreSQL database that takes orders. Reports may be a few minutes old. Which direction fits best for the next two years?",
     when: "asked how to stop managers' reports from slowing the database that takes orders",
     ask: "When did you last have to separate two uses of one database? What did you consider and reject?",
@@ -70,7 +67,6 @@ export const REPORTS_SLOW_ORDERS = concept(
 export const SPLIT_SERVICES = concept(
   {
     skill: DESIGN,
-    topic: 0,
     prompt: "Which are sound reasons to split one application into several services?",
     when: "asked for sound reasons to split one application into several services",
     ask: "Tell us about a system you chose not to split, or wished you had not. What decided it?",
@@ -89,7 +85,6 @@ export const SPLIT_SERVICES = concept(
 export const HOURLY_COPY = concept(
   {
     skill: PYTHON,
-    topic: 0,
     prompt: "This job copies orders to a partner every hour. It has run well for a year, and volume will grow tenfold. What is the first limit it will meet?",
     code: {
       language: "python",
@@ -115,7 +110,6 @@ export const HOURLY_COPY = concept(
 export const MANAGED_QUEUE = concept(
   {
     skill: MONEY,
-    topic: 2,
     prompt: "A managed queue costs 9 lakh rupees a year. Running your own costs 2 lakh in servers and about a quarter of one engineer. The engineer costs 40 lakh a year. Which comparison is fair?",
     when: "asked to compare a bought service with one that the team would run itself",
     ask: "Walk us through a time you compared buying with building. Which costs did you nearly leave out?",
@@ -132,7 +126,6 @@ export const MANAGED_QUEUE = concept(
 export const TEAM_HEALTH = concept(
   {
     skill: LEAD,
-    topic: 3,
     prompt: "What tells you most about whether a team is healthy enough to take on a harder goal?",
     when: "asked what shows that a team is ready for a harder goal",
     ask: "How did you last learn that a project was in trouble? Who told you, and how early?",
@@ -149,7 +142,6 @@ export const TEAM_HEALTH = concept(
 export const FOUR_PROJECTS = concept(
   {
     skill: PLAN,
-    topic: 3,
     prompt: "Four projects compete for one team. Which facts matter most in choosing the order?",
     when: "asked what should decide the order of competing projects",
     ask: "Tell us about a project you put second although somebody senior wanted it first. How did you explain it?",
@@ -168,7 +160,6 @@ export const FOUR_PROJECTS = concept(
 export const UNTRIED_BACKUP = concept(
   {
     skill: RISK,
-    topic: 1,
     prompt: "A backup of the main database runs every night, and the job has reported success for two years. What do you still not know?",
     when: "asked what two years of successful backups still leave unknown",
     ask: "When did you last restore a system from its backup? How long did it take, and what surprised you?",
@@ -185,7 +176,6 @@ export const UNTRIED_BACKUP = concept(
 export const SLOW_PARTNER = concept(
   {
     skill: DESIGN,
-    topic: 1,
     prompt: "Your service calls a partner's service that sometimes takes 30 seconds to answer. During those minutes, your own service stops answering everyone. What is the main fault in your design?",
     when: "asked why a slow partner could stop the whole service from answering",
     ask: "Tell us about an outage that began in somebody else's system. What did you change in yours?",
@@ -208,7 +198,6 @@ export const OUTAGE = caseStudy(
   [
     {
       skill: RISK,
-      topic: 1,
       prompt: "What do you decide at 9:25?",
       when: "with bookings failing for a third of customers minutes after a release",
       ask: "Tell us about the last release you had to undo. How long did you wait, and what decided it?",
@@ -222,7 +211,6 @@ export const OUTAGE = caseStudy(
     },
     {
       skill: "Calm under pressure",
-      topic: 2,
       prompt: "What do you tell the head of Sales?",
       when: "with the head of Sales waiting for news in the middle of the outage",
       ask: "Describe a call in which you had to give a commercial colleague bad news. What did you say first?",
@@ -236,7 +224,6 @@ export const OUTAGE = caseStudy(
     },
     {
       skill: LEAD,
-      topic: 3,
       prompt: "Bookings are back at 9:40. The cause was in the release after all: a check that your engineer had approved. How do you handle the review?",
       when: "with bookings restored and the fault traced to a check that a trusted engineer had approved",
       ask: "Tell us about a mistake by a good engineer in your team. What did you change, and what did you say to the person?",
@@ -250,7 +237,6 @@ export const OUTAGE = caseStudy(
     },
     {
       skill: MONEY,
-      topic: 2,
       prompt: "A month later you may choose one lasting investment. Failures after releases cost about 20 lakh rupees last year, in four events, and each was noticed first by customers. Which do you choose?",
       when: "choosing one lasting investment after a year of costly failures that customers noticed first",
       ask: "What is the best investment in reliability you have made? What did it cost, and how do you know that it worked?",
@@ -272,7 +258,6 @@ export const PROMISE = caseStudy(
   [
     {
       skill: PLAN,
-      topic: 2,
       prompt: "What do you do in the first week?",
       when: "on learning that Sales had promised a large customer a feature in half the time it needs",
       ask: "Tell us about a date that somebody else promised for you. What was the first conversation you had?",
@@ -286,7 +271,6 @@ export const PROMISE = caseStudy(
     },
     {
       skill: "Understanding the need",
-      topic: 1,
       prompt: "The customer needs to know, within five minutes, which trucks will miss their slot. A map can wait. How do you shape the first release?",
       when: "shaping a first release for a customer who mainly needs to hear about late trucks",
       ask: "Describe a first version you made much smaller than the request. What did you leave out, and why?",
@@ -300,7 +284,6 @@ export const PROMISE = caseStudy(
     },
     {
       skill: PLAN,
-      topic: 3,
       prompt: "The payment component must still be replaced by 30 April. The team can do one of the two well at a time. What do you propose?",
       when: "with two fixed dates and a team that can do only one thing well at a time",
       ask: "How did you last order two pieces of work that were both urgent? What did you test early?",
@@ -314,7 +297,6 @@ export const PROMISE = caseStudy(
     },
     {
       skill: "Working across teams",
-      topic: 3,
       prompt: "The alerts are live on 26 February. How do you keep this from happening with the next contract?",
       when: "looking for a way to stop dates from being promised without engineering",
       ask: "How do commercial colleagues in your present company get an estimate from you? How long does it take?",
@@ -336,7 +318,6 @@ export const TWO_ENGINEERS = caseStudy(
   [
     {
       skill: LEAD,
-      topic: 3,
       prompt: "How do you move this forward?",
       when: "with two good engineers in a deadlock over a design and others waiting for them",
       ask: "Tell us about two strong people who disagreed in your team. How long did you let it run, and how did it end?",
@@ -350,7 +331,6 @@ export const TWO_ENGINEERS = caseStudy(
     },
     {
       skill: DESIGN,
-      topic: 1,
       prompt: "Which design serves the needs in the situation?",
       when: "choosing how to keep shipment history for both auditors and customers",
       ask: "Describe a design in which two groups needed the same data in different ways. What did you store, and where?",
@@ -364,7 +344,6 @@ export const TWO_ENGINEERS = caseStudy(
     },
     {
       skill: LEAD,
-      topic: 3,
       prompt: "The decision leans towards Asha's idea. Vikram does good work and has gone quiet. What do you do?",
       when: "with a good engineer gone quiet after losing an argument",
       ask: "Think of somebody in your team who lost an argument. What did you do in the week after?",
@@ -378,7 +357,6 @@ export const TWO_ENGINEERS = caseStudy(
     },
     {
       skill: DATA,
-      topic: 2,
       prompt: "Six months later the event table is growing twice as fast as planned. What do you look at first?",
       when: "with stored data growing twice as fast as planned",
       ask: "Tell us about a cost that grew faster than you had planned. What did you look at first?",
@@ -400,7 +378,6 @@ export const BUDGET = caseStudy(
   [
     {
       skill: MONEY,
-      topic: 2,
       prompt: "The target is 60 lakh. Where do you look first?",
       when: "told by Finance to cut the yearly budget by a sixth",
       ask: "Walk us through the last budget you had to cut. What went first, and what did you protect?",
@@ -414,7 +391,6 @@ export const BUDGET = caseStudy(
     },
     {
       skill: "Speaking with leaders",
-      topic: 2,
       prompt: "You find 45 lakh without harm. The last 15 lakh would mean fewer people on call for the main service. What do you take to Finance?",
       when: "with most of the saving found and the rest reachable only by thinner on-call cover",
       ask: "When did you last tell Finance that a saving carried a risk? How did you put it, and what did they decide?",
@@ -428,7 +404,6 @@ export const BUDGET = caseStudy(
     },
     {
       skill: LEAD,
-      topic: 3,
       prompt: "Rumours start in the team. What do you tell them, before Finance has answered?",
       when: "with rumours of cuts in the team and no answer yet from Finance",
       ask: "Tell us about a time your team was worried about jobs or money. What did you say before you knew the outcome?",
@@ -450,7 +425,6 @@ export const SUPPLIER = caseStudy(
   [
     {
       skill: RISK,
-      topic: 2,
       prompt: "What do you recommend?",
       when: "with all messages to drivers depending on one supplier that a competitor's owner has just bought",
       ask: "Which supplier could stop your present service tomorrow? What have you done about it?",
@@ -464,7 +438,6 @@ export const SUPPLIER = caseStudy(
     },
     {
       skill: DESIGN,
-      topic: 1,
       prompt: "The second supplier is chosen. How should the software use the two?",
       when: "deciding how the software should share messages between two suppliers",
       ask: "How do you know that your fallback works today? When was it last used?",
@@ -486,7 +459,6 @@ export const NEW_LANGUAGE = caseStudy(
   [
     {
       skill: "Technical judgement",
-      topic: 1,
       prompt: "What do you decide?",
       when: "with most of the team keen to use a language that only some of them know",
       ask: "Tell us about a technology your team wanted and you turned down. What did you offer in its place?",
@@ -508,7 +480,6 @@ export const STRUGGLING = caseStudy(
   [
     {
       skill: LEAD,
-      topic: 3,
       prompt: "What is your next step?",
       when: "with a dependable engineer late for two months and a review approaching",
       ask: "Tell us about a strong performer who slipped. What did you see first, and how soon did you speak?",
@@ -530,7 +501,6 @@ export const DRIVER_DATA = caseStudy(
   [
     {
       skill: "Trust and the law",
-      topic: 2,
       prompt: "What do you answer?",
       when: "asked by the largest customer for the names and phone numbers of drivers",
       ask: "When did you last say no to a customer about data? What did you offer them?",
@@ -551,7 +521,7 @@ const LATE_POSITIONS = caseStudy(
   "4,000 vans send their position every ten seconds. The messages go through a queue to a Python service, which writes them to PostgreSQL one by one, and customers see them on a map. The same messages record arrivals, which are billed. On Monday a new customer brought 1,300 of these vans. Since then the map is 25 minutes behind at noon and catches up by the evening.",
   [
     {
-      skill: QUEUES, topic: 0, prompt: "What do you do at noon today?",
+      skill: QUEUES, prompt: "What do you do at noon today?",
       when: "with a queue of vehicle positions falling behind each day at noon",
       ask: "Tell us about a queue that filled faster than it was emptied. What did you do first?",
       explanation: "An old position is worth nothing once a newer one exists, but an arrival must never be lost. Skipping only the outdated positions, with the work split by van, keeps each van's messages in order.",
@@ -563,7 +533,7 @@ const LATE_POSITIONS = caseStudy(
       ],
     },
     {
-      skill: PYTHON, topic: 1, prompt: "For every message, the Python service opens a connection to the database, writes one row and closes the connection. Which change helps most?",
+      skill: PYTHON, prompt: "For every message, the Python service opens a connection to the database, writes one row and closes the connection. Which change helps most?",
       when: "reading a Python service that opens a connection for every message",
       ask: "How did you find out where a slow Python service spent its time?",
       explanation: "Nearly all the time goes into opening connections and waiting for single writes. Keeping connections and writing a few hundred rows at once removes both.",
@@ -575,7 +545,7 @@ const LATE_POSITIONS = caseStudy(
       ],
     },
     {
-      skill: "Device data", topic: 2, prompt: "About 200 vans report positions in the middle of the ocean, or a time that lies in the future. How do you treat such messages?",
+      skill: "Device data", prompt: "About 200 vans report positions in the middle of the ocean, or a time that lies in the future. How do you treat such messages?",
       when: "with devices reporting impossible places and times",
       ask: "What was the strangest thing a device ever sent you, and what did your system do with it?",
       explanation: "Devices lose their signal and their clocks. Checking on arrival and keeping the odd messages apart protects customers and shows which devices need repair.",
@@ -587,7 +557,7 @@ const LATE_POSITIONS = caseStudy(
       ],
     },
     {
-      skill: "Clear writing", topic: 3, prompt: "On Friday you write one page about the week, for customers and for your own team. What is it built around?",
+      skill: "Clear writing", prompt: "On Friday you write one page about the week, for customers and for your own team. What is it built around?",
       when: "writing one page about a week of delays for customers and the team",
       ask: "What do you write first when you report on something that went wrong?",
       explanation: "Both groups want to know what happened to customers, why, and what will be different. A date for each change is what makes it believable.",
@@ -607,7 +577,7 @@ const NOBODYS_SERVICE = caseStudy(
   "A small service sends customers the hour of their delivery by text message. The person who wrote it has left, and it is on no team's list. It failed twice this month, both times at night. Your engineer on call repaired it each time \"as a favour\". Three other teams use its messages.",
   [
     {
-      skill: "Ownership", topic: 3, prompt: "What do you do?",
+      skill: "Ownership", prompt: "What do you do?",
       when: "with a failing service that is on no team's list",
       ask: "Tell us about something you took on although it was not yours. How did it end?",
       explanation: "Customers depend on it tonight, so someone has to hold it now. Saying so openly, with a date for a lasting answer, keeps a favour from becoming a silent duty.",

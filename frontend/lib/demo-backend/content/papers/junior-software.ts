@@ -17,7 +17,6 @@ const CODE = "Reading and writing code";
 export const THREE_WEIGHTS = concept(
   {
     skill: TEST,
-    topic: 0,
     prompt: "A parcel of up to 20 kg is \"standard\", and anything above that is \"heavy\". You may test three weights. Which three tell you most?",
     when: "asked for the few weights that best test a limit between standard and heavy parcels",
     ask: "How do you choose what to test when you cannot test everything? Take a rule from your last project.",
@@ -34,7 +33,6 @@ export const THREE_WEIGHTS = concept(
 export const FIXED_WAIT = concept(
   {
     skill: PLAYWRIGHT,
-    topic: 1,
     prompt: "A Playwright test clicks Save, calls `page.waitForTimeout(2000)` and then looks for the message \"Saved\". It fails about one time in five. What fixes the cause?",
     when: "asked to repair an automated check that fails now and then after a fixed pause",
     ask: "Tell us about a test that failed only sometimes. What was the real cause?",
@@ -51,7 +49,6 @@ export const FIXED_WAIT = concept(
 export const TRUSTED_API_CHECK = concept(
   {
     skill: API,
-    topic: 1,
     prompt: "Which of these make an automated check of an API more trustworthy?",
     when: "asked what makes an automated check of a service worth trusting",
     ask: "How do you keep one automated test from breaking another? Show us with one you wrote.",
@@ -70,7 +67,6 @@ export const TRUSTED_API_CHECK = concept(
 export const MISSING_POSTCODE = concept(
   {
     skill: API,
-    topic: 0,
     prompt: "A client sends an order without a postcode, which is required. What should the API answer?",
     when: "asked how a service should answer an order that lacks a required postcode",
     ask: "What does a good error message from a service contain? Show us one that you wrote or improved.",
@@ -87,7 +83,6 @@ export const MISSING_POSTCODE = concept(
 export const PAID_TWICE = concept(
   {
     skill: API,
-    topic: 1,
     prompt: "A phone app sends a payment, gets no answer for 30 seconds and sends it again. The first one had gone through. What stops the customer from being charged twice?",
     when: "asked how to keep a repeated payment from charging a customer twice",
     ask: "Where in your work could the same request arrive twice? What happens when it does?",
@@ -104,7 +99,6 @@ export const PAID_TWICE = concept(
 export const PAGE_COUNT = concept(
   {
     skill: CODE,
-    topic: 0,
     prompt: "The function below tells a screen how many pages a list of parcels has. There are 25 parcels, and 10 fit on a page. What does the user notice?",
     code: {
       language: "python",
@@ -126,7 +120,6 @@ export const PAGE_COUNT = concept(
 export const MISSING_CUSTOMERS = concept(
   {
     skill: DATA,
-    topic: 0,
     prompt: "A report should list every customer with the number of their orders. Customers who have never ordered are missing from it. The query joins `customers` to `orders`. What is the fix?",
     when: "asked why customers without orders are missing from a report",
     ask: "Tell us about a report that left out rows it should have shown. How did you notice?",
@@ -143,7 +136,6 @@ export const MISSING_CUSTOMERS = concept(
 export const LAST_SLOT = concept(
   {
     skill: DATA,
-    topic: 1,
     prompt: "Two dispatchers book the last free slot of a van at the same moment, and both succeed. Which changes prevent that?",
     when: "asked how to stop two people from booking the same last slot",
     ask: "Tell us about two people changing the same thing at once in a system you worked on. What went wrong?",
@@ -162,7 +154,6 @@ export const LAST_SLOT = concept(
 export const MANY_CHANGES = concept(
   {
     skill: FAULT,
-    topic: 3,
     prompt: "An export worked two weeks ago and fails today. There were 140 changes in between, and you have a check that shows the fault in one minute. What finds the cause fastest?",
     when: "asked to find which of many recent changes broke an export",
     ask: "How did you find the change that broke something? How many attempts did it take?",
@@ -179,7 +170,6 @@ export const MANY_CHANGES = concept(
 export const READ_THE_LOG = concept(
   {
     skill: FAULT,
-    topic: 1,
     prompt: "A customer's order failed. What do these lines tell you?",
     code: {
       language: "plaintext",
@@ -203,7 +193,6 @@ export const READ_THE_LOG = concept(
 export const UNSAFE_QUERY = concept(
   {
     skill: SAFE,
-    topic: 2,
     prompt: "A search builds its query like this: `\"SELECT * FROM parcels WHERE name = '\" + text + \"'\"`. What is the right repair?",
     when: "asked to repair a search that puts a user's text straight into a database command",
     ask: "Where does text from users enter your present system? How do you know that it is safe?",
@@ -220,7 +209,6 @@ export const UNSAFE_QUERY = concept(
 export const LEAKED_KEY = concept(
   {
     skill: SAFE,
-    topic: 2,
     prompt: "You see a working access key in a change that a colleague shared with the whole team yesterday. What is needed?",
     when: "on finding a working access key in a colleague's shared change",
     ask: "What would you do in your first ten minutes if you had shared a password by mistake?",
@@ -239,7 +227,6 @@ export const LEAKED_KEY = concept(
 export const MANY_QUERIES = concept(
   {
     skill: DATA,
-    topic: 1,
     prompt: "A page lists 200 orders with the name of each customer. Opening it runs 201 queries and takes four seconds. What do you change?",
     when: "asked to speed up a page that asks the database once for every row",
     ask: "Tell us about a slow page that you made faster. What did you measure before you changed it?",
@@ -256,7 +243,6 @@ export const MANY_QUERIES = concept(
 export const TWICE_THE_TIME = concept(
   {
     skill: "Ownership",
-    topic: 3,
     prompt: "You are halfway through a task that you said would take three days. You now see that it will take six. When and how do you say so?",
     when: "halfway through a task that turns out to need twice the time",
     ask: "Tell us about an estimate you got wrong. When did you say so, and what did you offer?",
@@ -279,7 +265,6 @@ export const UNSTABLE_CHECKS = caseStudy(
   [
     {
       skill: TEST,
-      topic: 1,
       prompt: "What do you do on the first day?",
       when: "given a week to look into automated checks that fail without a clear reason",
       ask: "Describe a problem that looked like many problems. How did you find out how many there really were?",
@@ -293,7 +278,6 @@ export const UNSTABLE_CHECKS = caseStudy(
     },
     {
       skill: PLAYWRIGHT,
-      topic: 0,
       prompt: "Playwright runs the checks in parallel. Nine of the unstable ones use the same test customer and change her address while the others run. What is the right repair?",
       when: "on finding several checks that disturb each other through one shared customer",
       ask: "How do your tests get the data they need? What happens when two of them run together?",
@@ -307,7 +291,6 @@ export const UNSTABLE_CHECKS = caseStudy(
     },
     {
       skill: "Releasing safely",
-      topic: 2,
       prompt: "It is release day. Everything is green except two checks that you know are unstable. People look at you. What do you say?",
       when: "asked on release day about two checks that are known to be unstable",
       ask: "Tell us about a moment when people waited for your yes. What did you do before you answered?",
@@ -321,7 +304,6 @@ export const UNSTABLE_CHECKS = caseStudy(
     },
     {
       skill: TEST,
-      topic: 3,
       prompt: "At the end of the week, three checks still fail at random. What rule do you suggest to the team?",
       when: "asked for a team rule about checks that still fail at random",
       ask: "Which rule in your team would you change, and how would you get others to follow the new one?",
@@ -343,7 +325,6 @@ export const CHARGED_TWICE = caseStudy(
   [
     {
       skill: FAULT,
-      topic: 1,
       prompt: "You believe that the app's second attempt is the cause. How do you make sure?",
       when: "checking a suspected cause of customers being charged twice",
       ask: "Tell us about an explanation of a fault that turned out to be wrong. What test showed it?",
@@ -357,7 +338,6 @@ export const CHARGED_TWICE = caseStudy(
     },
     {
       skill: API,
-      topic: 0,
       prompt: "The test shows two charges. Where should the lasting repair be?",
       when: "deciding where the lasting repair for double charges belongs",
       ask: "Describe a repair you made in one place that protected many. How did you choose the place?",
@@ -371,7 +351,6 @@ export const CHARGED_TWICE = caseStudy(
     },
     {
       skill: "Working with others",
-      topic: 2,
       prompt: "What do you give to customer support today?",
       when: "with customer support waiting to call the people who were charged twice",
       ask: "How would you explain a technical fault to a customer who has lost money by it?",
@@ -393,7 +372,6 @@ export const EXPORT_STOPS = caseStudy(
   [
     {
       skill: FAULT,
-      topic: 0,
       prompt: "What do you ask for first?",
       when: "with a one-line complaint from a customer that an export does not work",
       ask: "What do you ask a colleague who tells you that something does not work?",
@@ -407,7 +385,6 @@ export const EXPORT_STOPS = caseStudy(
     },
     {
       skill: "Clear writing",
-      topic: 3,
       prompt: "You find that exports of more than 10,000 rows stop without any message. How do you write it down for the colleague who will repair it?",
       when: "writing down a fault for the colleague who will repair it",
       ask: "Show us how you would write down a fault so that somebody who was not there can see it.",
@@ -429,7 +406,6 @@ export const IS_IT_TESTED = caseStudy(
   [
     {
       skill: "Honest reporting",
-      topic: 2,
       prompt: "What do you answer?",
       when: "asked in a release meeting about an import that was only partly tested",
       ask: "Tell us about a time when the honest answer was not the one people hoped for. What did you say?",
@@ -451,7 +427,6 @@ export const UNTIDY_MODULE = caseStudy(
   [
     {
       skill: CODE,
-      topic: 3,
       prompt: "What do you do with the day?",
       when: "repairing a small fault in an old, untested part of the system that several teams use",
       ask: "Tell us about old code you had to change. How did you make sure that nothing else broke?",
@@ -470,7 +445,6 @@ export const UNTIDY_MODULE = caseStudy(
 
 export const DOUBLE_CHARGES = coding({
   skill: CODE,
-  topic: 0,
   language: "python",
   languages: ["python"],
   prompt: "Write `double_charges`. It takes a list of charges and returns the ids of the orders that were charged more than once within 60 seconds.\n\nThe charges arrive in no particular order. List each order id once, in alphabetical order.",
@@ -494,7 +468,6 @@ export const DOUBLE_CHARGES = coding({
 
 export const WAIT_FOR = coding({
   skill: TEST,
-  topic: 1,
   language: "typescript",
   languages: ["typescript", "javascript"],
   prompt: "Write `waitFor`. It calls `check` again and again until it returns `true`, so that an automated test can wait for something to happen without a fixed pause.\n\nIt resolves as soon as `check` returns `true`, and rejects with a clear message when `timeoutMs` has passed.",

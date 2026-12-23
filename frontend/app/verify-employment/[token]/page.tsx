@@ -2,7 +2,7 @@
 
 // The employer HR checkbox form (vivekium feature 4). PUBLIC BY TOKEN: the
 // link in the HR team's mailbox is the whole credential, single use, three
-// day expiry. Under two minutes, no typing: the seven items come from the
+// day expiry. Under two minutes, no typing: the items come from the
 // server (`bgv_form.FORM_ITEMS`) and this page authors none of them.
 //
 // EVERY ITEM MUST BE ANSWERED, yes or no, because an unticked box is

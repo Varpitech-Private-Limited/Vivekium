@@ -1,6 +1,6 @@
 # Assessment paper, evaluation cycles and V-HINT report 4.0: the design
 
-**Status:** decided 2026-12-23, pending. **What to build:** [the owner's checklist](../spec/ASSESSMENT_PAPER_CHECKLIST.md). **This page:** the shared contracts. A change here is made here first, then in the code on both sides.
+**Status:** decided 2026-12-23; built, release pending. **What to build:** [the owner's checklist](../spec/ASSESSMENT_PAPER_CHECKLIST.md). **This page:** the shared contracts. A change here is made here first, then in the code on both sides.
 
 ## 1. The chain and its gates
 
@@ -144,6 +144,8 @@ type Prediction = { grade: Match; likelihood: "Very High" | "High" | "Medium" | 
 
 - `grade` appears on the overall section, each parameter, each group, each line and both predictions.
 - Job-based Requirements has the groups Must-have, Nice-to-have and Capabilities, with one line for every skill of the locked contract. A skill never disappears because it has no evidence: it reads Not assessed.
+- A Must-have that was not shown limits Job-based Requirements, and the overall grade, to Partly Matching. One that could not be assessed limits both to Matching, and the report names it (`services/vhint/grading.py`).
+- A project explains a grade and never moves one: having none, or a weak one, lowers nothing.
 - The overall grade is computed in code from the four parameters and the job level's emphasis. Joining, stay, proctoring and background never move it.
 - Analysis text never names a question number or an option letter. The writer is given what each choice shows, not its letter. `text_rules` refuses a draft that breaks this.
 - Compensation in the job brief is shown to the hiring team as supplied. It never enters a prompt.

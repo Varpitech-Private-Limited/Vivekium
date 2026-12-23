@@ -12,7 +12,7 @@ New AWS account, nothing carried over. Mumbai. One production product, not stagi
 |---|---|
 | Creates the account on the **Paid plan** (the Free plan excludes AWS Marketplace, which bills Claude), adds a payment method, sets up IAM Identity Center access (I-52) | Works through the SSO profile `vivekium-admin` |
 | Turns on MFA for root and the administrator; creates no root key | State storage, GitHub trust (OIDC), release roles, budgets |
-| Creates the OpenAI and Voyage accounts and keys (A-32); keys are not pasted into chat or written into files | Files quota requests (functions, OpenAI and Voyage limits, and Transcribe streams until A-33 is built) and leaving the mail sandbox |
+| Creates the OpenAI and Voyage accounts and keys (A-32); keys are not pasted into chat or written into files | Files quota requests (functions, OpenAI and Voyage limits) and leaving the mail sandbox |
 | Adds DNS records at Squarespace when asked; name servers stay there (I-53) | Gives the exact records, then checks them and the mail records |
 | Types vendor secrets (Firebase, Razorpay live keys, Tavily) straight into AWS | Never receives them in chat, files or the repository |
 | Adds `vivekium.com` to Firebase authorised domains and sets the Razorpay webhook | Gives the exact values |

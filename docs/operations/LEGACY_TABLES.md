@@ -40,6 +40,7 @@ refuses unless the connection is a superuser, a BYPASSRLS role, or in
 | `portable_evidence_items` | not counted | the retired portable layer (change request 23) | nothing |
 | `agent_learnings` | not counted | the deleted experience memory | nothing |
 | `agent_actions` | not counted | the deleted action ledger | nothing |
+| `coding_question_keys`, `coding_runs`, `coding_submissions` | not counted | the sandbox's answer keys, sample runs and executed answers (S-20, W-89); production never had a sandbox | nothing; no model maps them since 2026-12-23. The retention purge still reaches them through their cascades |
 | `agent_execution_traces` | not counted | agent traces | nothing since the reasoning runner was deleted (open) |
 
 ## Kept as history: columns

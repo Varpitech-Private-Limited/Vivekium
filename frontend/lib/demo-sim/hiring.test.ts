@@ -9,7 +9,6 @@ import {
   acceptInvitation, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, inviteToAssessment, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
 } from "./hiring";
 import { buildReport } from "./hiring-report";
-import { jobVolumes } from "./dashboard";
 import type { DemoState } from "./types";
 import { balance, holds, inviteStaff, setActive, workspaceFor } from "./workspace";
 
@@ -131,14 +130,14 @@ describe("the analysis", () => {
     expect(employersToAsk(s, john).map((item) => item.company)).toEqual([second]);
     const { token } = s.hiring.checks.at(-1)!;
     expect(renderEmail(s.emails[0]).action?.href).toBe(`/verify-employment/${token}`);
-    const answers = { period: true, title: false, pay: true, third_party: true, education: true, address: true };
+    const answers = { period: true, title: false, pay: true, third_party: true, education: true, address: true, identity: true };
     expect(() => answerCheck(s, token, { period: true })).toThrow("Answer every required statement.");
     answerCheck(s, token, answers);
     expect(() => answerCheck(s, token, answers)).toThrow("already been completed");
     const { background } = buildReport(s, s.applications.find((item) => item.id === "app-john-platform")!)!;
     expect(background.status).toBe("In progress");
     expect(background.employers.find((row) => row.employer === first)).toMatchObject({
-      response: "Responded", period: expect.stringContaining("(Verified)"), title: expect.stringContaining("(Not confirmed)"), compensation: "Verified", education: "Yes", address: "Yes", identity: "Not reported",
+      response: "Responded", period: expect.stringContaining("(Verified)"), title: expect.stringContaining("(Not confirmed)"), compensation: "Verified", education: "Yes", address: "Yes", identity: "Yes",
     });
     expect(background.employers.find((row) => row.employer === second)).toMatchObject({ response: "Not initiated", compensation: "Pending", education: "Not reported" });
   });
@@ -171,14 +170,12 @@ describe("which jobs a person sees", () => {
     expect(titles()).toContain("Data Analyst");
     s.session.company = "p-functional";
     expect(titles().sort()).toEqual(["Fleet Platform Lead", "Frontend Engineer", "Mobile Engineer", "QA Engineer", "Senior Backend Engineer", "Site Reliability Engineer", "Head of Engineering"].sort());
-    expect(jobVolumes(s).map((item) => item.title)).not.toContain("Data Analyst");
   });
 
   it("leaves archived jobs out of the summaries and keeps them on the Jobs page", () => {
     const s = seeded();
     setArchived(s, "job-data", true);
     expect(currentJobs(s).map((item) => item.id)).not.toContain("job-data");
-    expect(jobVolumes(s).map((item) => item.id)).not.toContain("job-data");
     expect(workspace(s).jobs.map((item) => item.id)).toContain("job-data");
   });
 });

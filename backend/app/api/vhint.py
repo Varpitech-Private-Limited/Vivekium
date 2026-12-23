@@ -15,9 +15,10 @@ requirement (to people who may set it) and the candidate's own stated facts.
 from __future__ import annotations
 
 import re
+import unicodedata
 import uuid
-from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
@@ -29,19 +30,23 @@ from app.api.assessment_reports import (
     _application_in_scope,
     _application_in_tenant,
     _require_assessment_records_readable,
+    record_transcript_read,
 )
 from app.api.deps import CurrentUser, get_tenant_db, require_capability
 from app.api.job_setup import _decide, _require, _resource, _staff_job
-from app.models.assessment import FunctionalSkillsReport
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
-from app.models.tenant import Tenant
 from app.models.vhint import VHintAnalysis, VHintDecision
+from app.schemas.vhint_report import DecisionOut, ReportStateOut, VHintReportOut
 from app.services import capabilities as caps
-from app.services import evaluation_readiness, intelligence_events, intelligence_requisitions
+from app.services import (
+    evaluation_cycles,
+    evaluation_readiness,
+    intelligence_events,
+    intelligence_requisitions,
+)
 from app.services import (
     audit,
-    bgv_runs,
     bgv_workflow,
     direct_uploads,
     hiring_approvals,
@@ -51,21 +56,13 @@ from app.services import (
     rating,
     report_access,
 )
-from app.services.siddhi import delivery
-from app.services.vhint import job_settings, join_stay, pdf, spec
-from app.services.vhint.text_rules import EM_DASH, SHORT_SECTIONS, word_count
+from app.services.vhint import job_settings, legacy, pdf, reading, spec
+from app.services.vhint.text_rules import EM_DASH, word_count
 from app.workers.dispatch import dispatch_after_commit
 
 router = APIRouter()
 
 NOT_READY = "The V-HINT Analysis is not ready yet."
-HELD_MESSAGE = (
-    "A person with integrity review authority must record a decision on this "
-    "candidate before this download is available."
-)
-
-BGV_WITHHELD = "Verification findings are not included in this copy."
-
 #: The decision each recommendation agrees with; any other needs a reason.
 _AGREES = {
     "Proceed": spec.DECISION_PROCEED,
@@ -115,7 +112,7 @@ async def _settings_out(session: AsyncSession, user: CurrentUser, job: Job) -> d
 
 
 async def _reanalyse(session: AsyncSession, job_id: uuid.UUID) -> None:
-    for link_id in await job_settings.undecided_links(session, job_id):
+    for link_id in await evaluation_cycles.links_to_analyse_again(session, job_id):
         dispatch_after_commit(
             session, "pickready.generate_vhint_analysis", args=[str(link_id)],
             resource_type="job_candidate_link", resource_id=link_id, idempotent=True,
@@ -282,6 +279,12 @@ async def suggest_join_stay(
     return {"task_id": str(handle.id)}
 
 
+def _parameters(analysis: VHintAnalysis) -> list[dict[str, Any]]:
+    """The four stored parameters in order: a list since 4.0, keyed before."""
+    stored = analysis.content_json["parameters"]
+    return stored if isinstance(stored, list) else [stored[key] for key in spec.PARAMETER_KEYS]
+
+
 @router.get("/jobs/{job_id}/analyses")
 async def list_analyses(
     job_id: uuid.UUID,
@@ -289,7 +292,9 @@ async def list_analyses(
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[dict[str, Any]]:
     """The candidate list: the Overall phrase and four grade words, best
-    phrase first. One row per application, its newest analysis."""
+    phrase first. One row per application, its newest analysis. The grades are
+    keyed A to D in the order of the four parameters, whichever version of the
+    analysis is stored."""
     job = await _staff_job(session, user, job_id)
     await job_assessment_retention.require_readable(session, user, job)
     rows = (
@@ -311,7 +316,11 @@ async def list_analyses(
         ).all()
     )
     latest: dict[uuid.UUID, dict[str, Any]] = {}
+    # An analysis that may not be opened is not summarised here either.
+    closed = await report_access.closed_links(session, job.id)
     for analysis, name in rows:
+        if analysis.job_candidate_link_id in closed:
+            continue
         latest.setdefault(
             analysis.job_candidate_link_id,
             {
@@ -319,69 +328,63 @@ async def list_analyses(
                 "candidate_name": name,
                 "phrase": analysis.overall_phrase,
                 "grades": {
-                    key: analysis.content_json["parameters"][key]["grade"]
-                    for key in spec.PARAMETER_KEYS
+                    key: legacy.match_word(block["grade"])
+                    for key, block in zip(spec.PARAMETER_KEYS, _parameters(analysis))
                 },
                 "decision": decided.get(analysis.job_candidate_link_id),
             },
         )
     return sorted(
         latest.values(),
-        key=lambda r: (rating.GRADES.index(r["phrase"]), r["candidate_name"] or ""),
+        key=lambda r: (
+            (*rating.GRADES, spec.NOT_ASSESSED).index(r["phrase"]), r["candidate_name"] or ""
+        ),
+    )
+
+
+async def _not_ready(session: AsyncSession, link: JobCandidateLink) -> HTTPException:
+    """404 with what the report is waiting for, never a bare "not found"."""
+    standing = await reading.state(session, link)
+    return HTTPException(
+        status_code=404, detail=" ".join([standing["message"], *standing["waiting_for"]])
     )
 
 
 async def _latest(session: AsyncSession, link: JobCandidateLink) -> VHintAnalysis:
-    analysis = (
-        await session.execute(
-            select(VHintAnalysis)
-            .where(VHintAnalysis.job_candidate_link_id == link.id)
-            .order_by(VHintAnalysis.settings_version.desc())
-            .limit(1)
-        )
-    ).scalars().first()
+    analysis = await reading.latest_analysis(session, link.id)
     if analysis is None:
-        raise HTTPException(status_code=404, detail=NOT_READY)
+        raise await _not_ready(session, link)
     return analysis
 
 
-def _without_detail(content: dict[str, Any]) -> dict[str, Any]:
-    """The Analysis for somebody who may read the report and not the detailed
-    analysis: the grades, the summaries and the facts. The candidate's answers,
-    the evidence, the sub-parameters, the outcomes and the questions written
-    from them are `view_detailed_analysis`, as on `api/assessment_reports`."""
-    kept = {
-        key: {
-            "label": block["label"], "grade": block["grade"], "emphasis": block["emphasis"],
-            "summary": block["summary"], "probes": [],
-        }
-        for key, block in content["parameters"].items()
-    }
-    out = content | {
-        "overall": content["overall"] | {"first_questions": []},
-        "parameters": kept,
-        "qa": {},
-        "proof": {"attached": bool(content["proof"].get("attached")), "note": None},
-    }
-    if SHORT_SECTIONS in content:
-        # Only the texts this reader is shown: the detail is not named either.
-        out[SHORT_SECTIONS] = [
-            location for location in content[SHORT_SECTIONS]
-            if ".sub." not in location and ".outcomes." not in location
-        ]
-    section = content.get(join_stay.SECTION_KEY)
-    if section is not None:
-        out[join_stay.SECTION_KEY] = section | {
-            "stay": section["stay"]
-            | {"own_words": None, "drivers": [], "tenure": [], "next_round_questions": []}
-        }
-    return out
+async def _load(
+    session: AsyncSession, user: CurrentUser, link: JobCandidateLink, request: Request
+) -> reading.Loaded:
+    """The report as this reader may see it, on screen and in the file, and the
+    audit rows of what it hands over. Every route that returns the report comes
+    through here; one that fails afterwards rolls the rows back with it."""
+    access = await job_access.load(session, user)
+    findings = access.allows(caps.VIEW_BGV_FINDINGS, link.job_id)
+    loaded = await reading.load(
+        session, link,
+        detail=access.allows(caps.VIEW_DETAILED_ANALYSIS, link.job_id), findings=findings,
+    )
+    if loaded is None:
+        raise await _not_ready(session, link)
+    if findings and loaded.report.background.employers:
+        await bgv_workflow.record_findings_read(
+            session, user, candidate_id=link.candidate_id, job_id=link.job_id
+        )
+    if any(section.items for section in loaded.report.transcript.sections):
+        await record_transcript_read(session, user, link, request)
+    return loaded
 
 
-async def _report_out(
-    session: AsyncSession, user: CurrentUser, link: JobCandidateLink, analysis: VHintAnalysis
+async def _decision_out(
+    session: AsyncSession, user: CurrentUser, link: JobCandidateLink, *, analysed: bool
 ) -> dict[str, Any]:
-    job = await session.get(Job, link.job_id)
+    """A decision is recorded against an analysis, so a report older than the
+    V-HINT Analysis offers none."""
     decision = (
         await session.execute(
             select(VHintDecision)
@@ -390,123 +393,61 @@ async def _report_out(
             .limit(1)
         )
     ).scalars().first()
-    can_decide = (
-        await _decide(session, user, caps.SUBMIT_HIRING_RECOMMENDATION, await _resource(session, job))
-    ).allowed
-    recorded = None if decision is None else {
-        "choice": decision.decision,
-        "reason": decision.reason,
-        "at": decision.created_at.isoformat(),
-    }
-    access = await job_access.load(session, user)
-    if not access.allows(caps.VIEW_CANDIDATE_REPORTS, link.job_id):
-        # Somebody who may give a recommendation and not read the Analysis gets
-        # back what they recorded, and nothing of the report.
-        return {"job_id": str(link.job_id), "decision": recorded, "can_decide": can_decide}
-    content = dict(analysis.content_json)
-    if not access.allows(caps.VIEW_DETAILED_ANALYSIS, link.job_id):
-        content = _without_detail(content)
-    findings = await job_access.allows(session, user, caps.VIEW_BGV_FINDINGS, link.job_id)
-    if content.get(join_stay.SECTION_KEY) is not None:
-        # Tenure tags are resolved now: the analysis row is insert-only and a
-        # BGV confirmation can arrive later (build decision 7).
-        content[join_stay.SECTION_KEY] = join_stay.resolve_tenure_sources(
-            content[join_stay.SECTION_KEY],
-            # "Confirmed by employer" is a verification finding.
-            await bgv_runs.section(session, link.id) if findings else None,
-        )
-    return content | {
+    job = await session.get(Job, link.job_id)
+    may = await _decide(
+        session, user, caps.SUBMIT_HIRING_RECOMMENDATION, await _resource(session, job)
+    )
+    return {
         "job_id": str(link.job_id),
-        "lock_status": spec.LOCKED,
-        "date": analysis.created_at.date().isoformat(),
-        "decision": recorded,
-        "can_decide": can_decide,
+        "decision": None if decision is None else {
+            "choice": decision.decision,
+            "reason": decision.reason,
+            "at": decision.created_at.isoformat(),
+        },
+        "can_decide": analysed and may.allowed,
     }
 
 
-@router.get("/links/{link_id}")
+@router.get("/links/{link_id}", response_model=VHintReportOut)
 async def get_analysis(
+    link_id: uuid.UUID,
+    request: Request,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> dict[str, Any]:
+    """The V-HINT Analysis report of every application that has one, in the one shape."""
+    link = await _application_in_tenant(session, user, link_id, not_found=NOT_READY)
+    loaded = await _load(session, user, link, request)
+    return loaded.report.model_dump() | await _decision_out(
+        session, user, link, analysed=loaded.analysis is not None
+    )
+
+
+@router.get("/links/{link_id}/state", response_model=ReportStateOut)
+async def get_report_state(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
+    """Where the report stands: ready, being written, or what it waits for."""
     link = await _application_in_tenant(session, user, link_id, not_found=NOT_READY)
-    return await _report_out(session, user, link, await _latest(session, link))
+    return await reading.state(session, link)
 
 
-async def _download(
-    session: AsyncSession,
-    user: CurrentUser,
-    request: Request,
-    link_id: uuid.UUID,
-    *,
-    document: str,
-) -> Response:
-    """One file leaving the product: the department check, the consent and
-    window rules (V-13, V-21), the integrity gate, the bytes, then the row.
+def _file_name(loaded: reading.Loaded) -> tuple[str, str]:
+    """(the file name, its plain ASCII form for old clients)."""
+    header = loaded.report.header
 
-    An application with the download tick follows its own window, which stays
-    open for the 30 days after closure. One without it keeps the closure
-    withholding and the earlier consent rule, as the report it was written
-    from does.
-    """
-    link = await _application_in_scope(session, user, link_id, not_found=NOT_READY)
-    if not await report_access.governs(session, link.id):
-        await _require_assessment_records_readable(session, user, link)
-    candidate = await session.get(Candidate, link.candidate_id)
-    await report_access.require_download(session, link.id, candidate)
-    analysis = await _latest(session, link)
-    source = await session.get(FunctionalSkillsReport, analysis.source_report_id)
-    if source is None:
-        raise HTTPException(status_code=404, detail=NOT_READY)
-    try:
-        clearance = await delivery.gate_delivery(session, source)
-    except delivery.DeliveryBlocked:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail=HELD_MESSAGE) from None
-    report = await _report_out(session, user, link, analysis)
-    tenant = await session.get(Tenant, link.tenant_id)
-    words = {
-        "tenant_name": (tenant.name if tenant else None) or "Vivekium customer",
-        "generated_at": datetime.now(timezone.utc),
-    }
-    if document == "analysis":
-        if await job_access.allows(session, user, caps.VIEW_BGV_FINDINGS, link.job_id):
-            section = await bgv_runs.section(session, link.id)
-            await bgv_workflow.record_findings_read(
-                session, user, candidate_id=link.candidate_id, job_id=link.job_id
-            )
-        else:
-            section = {"state": BGV_WITHHELD, "employers": []}
-        payload = await run_in_threadpool(pdf.render_analysis_pdf, report, section, **words)
-    else:
-        payload = await run_in_threadpool(pdf.render_qa_pdf, report, **words)
-    # Written only once the bytes exist: a refused or failed render downloaded
-    # nothing.
-    await audit.record_action(
-        session,
-        action=audit.VHINT_PDF_DOWNLOADED,
-        actor_user_id=user.user_id,
-        actor_role=getattr(user.role, "value", user.role),
-        tenant_id=user.tenant_id,
-        resource_type="vhint_analysis",
-        resource_id=analysis.id,
-        job_id=link.job_id,
-        application_id=link.id,
-        candidate_id=link.candidate_id,
-        request_method=request.method,
-        request_path=request.url.path,
-        metadata={"document": document, "gate": clearance.as_dict()},
-    )
-    name = report["candidate"].get("name") or "candidate"
-    safe_name = re.sub(r"[^A-Za-z0-9_-]+", "-", name).strip("-") or "candidate"
-    return Response(
-        content=payload,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="v-hint-{document}-{safe_name}.pdf"',
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
+    def name(candidate: str) -> str:
+        parts = (candidate, header.job_reference, f"{loaded.written_at:%Y%m%d}")
+        return "_".join(("Vivekium_VHINT", *(re.sub(r"[^\w-]+", "-", p).strip("-") for p in parts)))
+
+    full = loaded.report.candidate.name[:80]
+    # A name in another script has no ASCII form; its reference stands for it.
+    plain = unicodedata.normalize("NFKD", full).encode("ascii", "ignore").decode().strip()
+    return (
+        f"{name(unicodedata.normalize('NFC', full))}.pdf",
+        f"{name(plain if re.search('[A-Za-z]', plain) else header.candidate_reference)}.pdf",
     )
 
 
@@ -517,32 +458,57 @@ async def download_analysis_pdf(
     user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> Response:
-    """The Analysis, holding what this reader sees on the page: the detail and
-    the BGV section each only for those who may read them."""
+    """The one file: the whole report, holding what this reader sees on the
+    page. Open as soon as the report is ready (W-95, W-96): the department
+    check, the candidate's consent, the bytes, then the row.
+
+    An application with a recorded download choice follows its own window,
+    which stays open for the 30 days after closure (V-21). One without it
+    keeps the closure withholding and the earlier consent rule.
+    """
     await job_access.require_route(
         session, user, caps.VIEW_CANDIDATE_REPORTS, {"link_id": link_id}
     )
-    return await _download(session, user, request, link_id, document="analysis")
+    link = await _application_in_scope(session, user, link_id, not_found=NOT_READY)
+    if not await report_access.governs(session, link.id):
+        await _require_assessment_records_readable(session, user, link)
+    report_access.enforce((await report_access.load_sharing(session, link.id)).download)
+    loaded = await _load(session, user, link, request)
+    payload = await run_in_threadpool(pdf.render, loaded.report)
+    # Written only once the bytes exist: a refused or failed render downloaded
+    # nothing.
+    await audit.record_action(
+        session,
+        action=audit.VHINT_PDF_DOWNLOADED,
+        actor_user_id=user.user_id,
+        actor_role=getattr(user.role, "value", user.role),
+        tenant_id=user.tenant_id,
+        resource_type="vhint_analysis" if loaded.analysis is not None
+        else "functional_skills_report",
+        resource_id=loaded.source_id,
+        job_id=link.job_id,
+        application_id=link.id,
+        candidate_id=link.candidate_id,
+        request_method=request.method,
+        request_path=request.url.path,
+    )
+    name, plain = _file_name(loaded)
+    return Response(
+        content=payload,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name)}",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
-@router.get("/links/{link_id}/qa-pdf")
-async def download_qa_pdf(
-    link_id: uuid.UUID,
-    request: Request,
-    user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
-    session: AsyncSession = Depends(get_tenant_db, scope="function"),
-) -> Response:
-    """The Q and A report: each answer with its V-HINT remark. The answers are
-    the detailed analysis, so a copy of them needs both permissions."""
-    for needed in (caps.VIEW_CANDIDATE_REPORTS, caps.VIEW_DETAILED_ANALYSIS):
-        await job_access.require_route(session, user, needed, {"link_id": link_id})
-    return await _download(session, user, request, link_id, document="qa")
-
-
-@router.post("/links/{link_id}/manager-decision")
+@router.post("/links/{link_id}/manager-decision", response_model=VHintReportOut | DecisionOut)
 async def record_decision(
     link_id: uuid.UUID,
     body: DecisionIn,
+    request: Request,
     user: CurrentUser = Depends(require_capability(caps.SUBMIT_HIRING_RECOMMENDATION)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
@@ -586,4 +552,9 @@ async def record_decision(
     )
     await session.flush()
     await intelligence_events.on_assessment_decision(session, link_id=link.id, user_id=user.user_id)
-    return await _report_out(session, user, link, analysis)
+    recorded = await _decision_out(session, user, link, analysed=True)
+    if not await job_access.allows(session, user, caps.VIEW_CANDIDATE_REPORTS, link.job_id):
+        # Somebody who may give a recommendation and not read the Analysis gets
+        # back what they recorded, and nothing of the report.
+        return recorded
+    return (await _load(session, user, link, request)).report.model_dump() | recorded

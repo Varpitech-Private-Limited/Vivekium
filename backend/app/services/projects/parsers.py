@@ -83,6 +83,9 @@ MAX_PDF_PAGES = 40
 MAX_SECTIONS = 40
 MAX_SHEETS = 20
 MAX_SHEET_ROWS = 200
+#: The most text taken from one PDF or Word file: far more than any resume or
+#: report says. A small file can repeat one passage without end.
+MAX_TEXT_CHARS = 1_000_000
 
 
 @dataclass
@@ -722,6 +725,36 @@ def _read_text(path: str, data: bytes, cls: Classification, limits: ProjectLimit
     return _document(path, data, cls, _text_sections(text), note, scan, "Written document")
 
 
+class TextParts(list[str]):
+    """The pieces of a text. Refuses the piece that makes it too long, so the
+    whole is never built first and measured after."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._left = MAX_TEXT_CHARS
+
+    def add(self, piece: str) -> None:
+        self.spend(piece)
+        self.append(piece)
+
+    def spend(self, piece: str) -> None:
+        self._left -= len(piece)
+        self.check()
+
+    def check(self) -> None:
+        if self._left < 0:
+            raise Unreadable("This file holds more text than the limit, so it was not read.")
+
+
+def pdf_page_text(page: Any) -> str:
+    """The text of one page, counted while it is read: one page can draw the
+    same form again and again."""
+    seen = TextParts()
+    text = page.extract_text(visitor_text=lambda piece, *_place: seen.spend(piece or "")) or ""
+    seen.check()  # the library catches what is raised inside a form
+    return text
+
+
 def _read_pdf(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
     from pypdf import PdfReader  # noqa: PLC0415 -- heavy import, parse path only
 
@@ -729,7 +762,7 @@ def _read_pdf(path: str, data: bytes, cls: Classification, limits: ProjectLimits
     sections = []
     used = 0
     for number, page in enumerate(pages[:MAX_PDF_PAGES], start=1):
-        text = page.extract_text() or ""
+        text = pdf_page_text(page)
         used += len(text)
         first, _, rest = text.strip().partition("\n")
         heading = first if len(first) <= 80 else ""
@@ -742,11 +775,7 @@ def _read_pdf(path: str, data: bytes, cls: Classification, limits: ProjectLimits
 
 
 def _read_docx(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:
-    import docx  # noqa: PLC0415
-
-    with archive_safety.open_office_file(data) as archive:  # checked before the library reads it
-        _check_word_parts(archive)
-    document = docx.Document(io.BytesIO(data))
+    document = open_word(data)
     sections = [_Section(None, "")]
     used = 0
     for paragraph in document.paragraphs:
@@ -762,7 +791,8 @@ def _read_docx(path: str, data: bytes, cls: Classification, limits: ProjectLimit
             sections[-1].parts.append(text + "\n")
     for number, table in enumerate(document.tables[:10], start=1):
         if table.rows:
-            header = " | ".join(cell.text.strip() for cell in table.rows[0].cells)
+            cells = filter(None, invisible_text.word_cells(table.rows[0]))
+            header = " | ".join(cell.text.strip() for cell in cells)
             sections.append(_Section(f"table {number}", "", [f"Table with columns {header}"]))
     note = "Only the first part of this long document was read." if used > limits.max_text_chars_per_file else None
     scan = invisible_text.scan_document(path, data, "\n".join(s.text for s in sections))
@@ -814,6 +844,16 @@ def _check_word_parts(archive: zipfile.ZipFile) -> None:
                 _parse_xml(part_file, _NoDeclarations())
 
 
+def open_word(data: bytes) -> Any:
+    """THE ONE WAY an uploaded Word file is opened: checked in full, then given
+    to the library. Raises `Unreadable` or `ArchiveRejected`."""
+    import docx  # noqa: PLC0415 -- heavy import, parse path only
+
+    with archive_safety.open_office_file(data) as archive:
+        _check_word_parts(archive)
+    return docx.Document(io.BytesIO(data))
+
+
 def _local(tag: Any) -> str:
     return str(tag).rsplit("}", 1)[-1]
 
@@ -832,15 +872,18 @@ def _read_pptx(path: str, data: bytes, cls: Classification, limits: ProjectLimit
             if (m := re.fullmatch(r"ppt/slides/slide(\d{1,5})\.xml", name))
         )
         for number, name in slides[:MAX_SECTIONS]:
-            paragraphs = [
-                "".join(run.text or "" for run in paragraph.iter() if _local(run.tag) == "t").strip()
-                for paragraph in _xml(archive.read(name)).iter()
-                if _local(paragraph.tag) == "p"
-            ]
-            lines = [line for line in paragraphs if line]
+            lines: list[str] = []
+            for paragraph in _xml(archive.read(name)).iter():
+                if _local(paragraph.tag) != "p":
+                    continue
+                line = "".join(run.text or "" for run in paragraph.iter() if _local(run.tag) == "t").strip()
+                if line:
+                    lines.append(line)
+                    used += len(line)
+                if used > limits.max_text_chars_per_file:
+                    break
             if lines:
                 sections.append(_Section(f"slide {number}", lines[0], ["\n".join(lines[1:])]))
-                used += sum(map(len, lines))
             if used > limits.max_text_chars_per_file:
                 break
     whole = len(slides) <= MAX_SECTIONS and used <= limits.max_text_chars_per_file
@@ -925,23 +968,26 @@ def _read_xlsx(path: str, data: bytes, cls: Classification, limits: ProjectLimit
             for rel in _xml(archive.read("xl/_rels/workbook.xml.rels"))
         }
         sheets = [e for e in _xml(archive.read("xl/workbook.xml")).iter() if _local(e.tag) == "sheet"]
-        findings, functions = [], Counter()
+        findings, functions, notes = [], Counter(), []
         for number, sheet in enumerate(sheets[:MAX_SHEETS], start=1):
             relation = next((v for k, v in sheet.attrib.items() if k.endswith("}id")), "")
             target = targets.get(relation, "")
             member = target if target.startswith("xl/") else f"xl/{target}"
-            header = _xlsx_rows(archive, member, strings, functions) if member in members else []
+            header, whole = _xlsx_rows(archive, member, strings, functions) if member in members else ([], True)
             findings.append(_sheet(number, sheet.get("name", ""), header))
+            if not whole and not notes:
+                notes.append(f"Only the first {MAX_SHEET_ROWS} rows of each sheet were read.")
         if any(name.startswith("xl/charts/") for name in members):
             findings.append(Finding(UNIT_ENGINEERING, "Spreadsheet charts"))
         if any(name.startswith("xl/pivotTables/") for name in members):
             findings.append(Finding(UNIT_ENGINEERING, "Pivot tables"))
-        note = "The macros in this workbook were not opened." if "xl/vbaProject.bin" in members else None
-    return _workbook(path, data, cls, findings, functions, note)
+        if "xl/vbaProject.bin" in members:
+            notes.append("The macros in this workbook were not opened.")
+    return _workbook(path, data, cls, findings, functions, " ".join(notes) or None)
 
 
 class _EnoughRows(Exception):
-    pass
+    """The sheet has more rows than are read."""
 
 
 class _SheetRows(_Tree):
@@ -959,11 +1005,11 @@ class _SheetRows(_Tree):
         if name == "f":
             self._functions.update(_FUNCTION.findall(element.text or ""))
         elif name == "row":
+            if self._rows >= MAX_SHEET_ROWS:
+                raise _EnoughRows
             self._rows += 1
             self.header = self.header or self._columns(element)
             element.clear()
-            if self._rows >= MAX_SHEET_ROWS:
-                raise _EnoughRows
         return element
 
     def _columns(self, row: ElementTree.Element) -> list[str]:
@@ -979,15 +1025,15 @@ class _SheetRows(_Tree):
 
 def _xlsx_rows(
     archive: zipfile.ZipFile, member: str, strings: list[str], functions: Counter
-) -> list[str]:
-    """The column names of one sheet. Stops after `MAX_SHEET_ROWS` rows."""
+) -> tuple[list[str], bool]:
+    """The column names of one sheet, and whether every row was read."""
     rows = _SheetRows(strings, functions)
     with archive.open(member) as handle:
         try:
             _parse_xml(handle, rows)
         except _EnoughRows:
-            pass  # the columns and the first formulas are what is kept
-    return rows.header
+            return rows.header, False
+    return rows.header, True
 
 
 def _read_delimited(path: str, data: bytes, cls: Classification, limits: ProjectLimits) -> ParsedArtifact:

@@ -1,6 +1,6 @@
 # AI design
 
-**Status:** decided, pending (register A-29 to A-32 and I-43; the voice-to-text part is A-33). **Reviewed:** 2026-12-22. Section 1 is built (I-55 records the live check of both model ids). The rest is not, except where [the project evidence specification](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md) and [the AI rules](../engineering/ai-runtime.md) say so. Today's runtime is [AI_RUNTIME.md](AI_RUNTIME.md).
+**Status:** decided, pending (register A-29 to A-32 and I-43). **Reviewed:** 2026-12-23. Section 1 is built (I-55 records the live check of both model ids). The rest is not, except where [the project evidence specification](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md) and [the AI rules](../engineering/ai-runtime.md) say so. Today's runtime is [AI_RUNTIME.md](AI_RUNTIME.md).
 ## 1. Models and vendors (A-32)
 
 Owner decision, 2026-12-08, final: models and embeddings are called directly from OpenAI and Voyage. No Anthropic model is used.
@@ -29,12 +29,12 @@ Evaluation judges are a separate panel at an outside service (Groq), used only f
 | 3 | Time and cost limits fit older models | Measure and reset |
 | 4 | Search depends on a single embedding model | Voyage embeddings (A-32); the reranker is checked by testing |
 | 5 | Skills are graded one after another (`miti/items.evaluate_skills`) | Read evidence first, grade several skills at once under a limit, save one at a time |
-| 6 | One answer can cause two or more model calls in a row | One combined call for the turn; the next question prepared while the candidate types. Grading stays separate |
+| 6 | One answer can cause two or more model calls in a row | Closed 2026-12-23: a paper's answer causes no model call (W-89) |
 | 7 | The candidate waits for the whole reply | Stream it, after the output safety check |
 | 8 | No prompt caching designed for these models | Stable text first, candidate text last, caching on |
-| 9 | Speech becomes text only after recording | Whisper small on our own compute, one transcription per answer (A-33) |
+| 9 | Speech becomes text only after recording | Closed 2026-12-23: no new assessment has a spoken answer (W-89) |
 | 10 | Questions ask for details "only a participant would know" | Ask why, trade-offs, failure and scaling, and tool fundamentals (S-31) |
-| 11 | Nothing checks question quality | A second cheap check rejects file, line, function and bug questions |
+| 11 | Nothing checks question quality | Built, release pending: code rules and a second model call that answers without the key (W-90) |
 | 12 | Project reading is shallow | Map code structure, rank the important parts, build a summary of stack, data, design and deployment (S-32) |
 | 13 | Grading rewards remembered detail | Grade understanding, one criterion at a time |
 | 14 | No human-checked examples | A person grades 100 to 200 sample answers; a model or prompt change must agree with them before release |

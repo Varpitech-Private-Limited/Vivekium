@@ -4,7 +4,8 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { DEMO_PAPERS, paperReport } from "@/lib/demo-backend/content/papers";
+import { DEMO_PAPERS } from "@/lib/demo-backend/content/papers";
+import { paperReport, readPaper } from "@/lib/demo-backend/content/papers/reading";
 import { runtimeOf } from "@/lib/demo-backend/handlers/candidate-assessment";
 import "@/lib/demo-backend/handlers/vhint-pdf";
 import { DemoReply, match } from "@/lib/demo-backend/router";
@@ -68,7 +69,7 @@ beforeEach(() => {
     const runtime = runtimeOf(application);
     runtime.sessionId = "sess";
     runtime.paper = { key: paper.key, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], marked: [] };
-    finishAssessment(draft, SAT, paperReport(paper, answers));
+    finishAssessment(draft, SAT, paperReport(readPaper(paper, answers, draft.hiring.setups[application.jobId])));
   });
   signIn({ portal: "company", personaId: "p-owner" });
 });

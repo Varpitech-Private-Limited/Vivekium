@@ -472,7 +472,7 @@ function withNorthwindSettings(hiring: HiringState, ago: (days: number, hours?: 
   hiring.matchRuns = { ...hiring.matchRuns, "job-trainee": ago(3), "job-head-eng": ago(5), "job-cfo": ago(6) };
   hiring.decisions["app-kiran-backend"] = { choice: "Do not proceed", reason: "", by: "Divya Sample", at: ago(4) };
   hiring.decisions["app-omar-frontend"] = { choice: "Proceed to next round", reason: "The interview showed the accessibility work in depth.", by: "Divya Sample", at: ago(7) };
-  const all = { period: true, title: true, pay: true, third_party: true, education: true, address: true, rehire: true };
+  const all = { period: true, title: true, pay: true, third_party: true, education: true, address: true, identity: true, rehire: true };
   hiring.checks.push(
     { id: "check-meena-1", token: "check-meena-1", candidateId: "cand-meena", employer: "Lakeview Retail Analytics (example)", title: "Senior Analyst", from: "Jul 2022", to: "Present", hrEmail: "hr@lakeview-retail-analytics.example", sentAt: ago(3), answeredAt: ago(2), answers: { ...all }, decision: { verified: true, note: "Experience and pay match her account.", by: "Meera Sample", at: ago(1) } },
     { id: "check-meena-2", token: "check-meena-2", candidateId: "cand-meena", employer: "Harbour Insurance (example)", title: "Analyst", from: "Jun 2019", to: "Jun 2022", hrEmail: "hr@harbour-insurance.example", sentAt: ago(3), answeredAt: ago(1), answers: { ...all, third_party: false } },

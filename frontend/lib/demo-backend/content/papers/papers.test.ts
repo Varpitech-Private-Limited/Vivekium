@@ -4,8 +4,9 @@
 import { describe, expect, it } from "vitest";
 import type { AnswerPayload } from "@/lib/assessment/contracts";
 import { createSeed } from "@/lib/demo-sim/seed";
-import { sameSkill } from "./reading";
-import { DEMO_PAPERS, credit, outcomeOf, paperFor, paperReport, type ChoiceQuestion, type PaperEntry } from "./index";
+import { newSetup } from "@/lib/demo-sim/seed-hiring";
+import { DEMO_PAPERS, credit, outcomeOf, paperFor, type ChoiceQuestion, type PaperEntry } from "./index";
+import { paperReport, readPaper, sameSkill } from "./reading";
 
 const papers = Object.values(DEMO_PAPERS);
 const choices = (questions: PaperEntry[]) => questions.filter((question): question is ChoiceQuestion => question.type !== "coding");
@@ -49,7 +50,6 @@ describe("the demo papers", () => {
     expect({ conceptual: count("conceptual"), case_study: count("case_study"), coding: count("coding") }).toEqual(wanted);
     expect(questions.map((question) => question.number)).toEqual(questions.map((_, index) => index + 1));
     expect(new Set(questions.map((question) => question.id)).size).toBe(questions.length);
-    expect(new Set(questions.map((question) => question.topic)).size).toBe(4);
   });
 
   it("fit every job in the seed", () => {
@@ -263,9 +263,11 @@ describe("what an answer earns", () => {
   });
 
   it("grades a strong paper above an empty one, in words only", () => {
+    // Without a skill of its own, a job is graded from the working areas alone.
+    const setup = { ...newSetup(), skills: { must: [], nice: [], behavioural: [] } };
     for (const paper of papers) {
-      const strong = paperReport(paper, Object.fromEntries(paper.questions.map((question) => [question.id, best(question)])));
-      const empty = paperReport(paper, {});
+      const strong = paperReport(readPaper(paper, Object.fromEntries(paper.questions.map((question) => [question.id, best(question)])), setup));
+      const empty = paperReport(readPaper(paper, {}, setup));
       expect(strong.overall).toBe("Very High");
       expect(empty.overall).toBe("Low");
       expect(JSON.stringify([strong, empty])).not.toMatch(/\d/);

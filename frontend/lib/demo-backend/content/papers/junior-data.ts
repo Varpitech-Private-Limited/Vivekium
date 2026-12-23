@@ -12,7 +12,6 @@ const SENSE = "Reading numbers";
 const AVERAGE_IN_PYTHON = concept(
   {
     skill: "Python",
-    topic: 0,
     prompt: "The list holds the hours each parcel took, with `None` for parcels that have not arrived. What happens when this runs?",
     code: { language: "python", text: `hours = [30, 26, None, 40]
 average = sum(hours) / len(hours)
@@ -39,7 +38,6 @@ export const JUNIOR_DATA = buildPaper("junior-data", "Data Analyst, Junior", [
   concept(
     {
       skill: SQL,
-      topic: 0,
       prompt: "In the table `parcels`, the column `delivered_at` is empty until a parcel arrives. What does `SELECT COUNT(delivered_at) FROM parcels` return?",
       when: "asked what a count of a partly empty delivery column returns",
       ask: "Tell us about a time when empty values changed a result you were working on. How did you notice?",
@@ -55,7 +53,6 @@ export const JUNIOR_DATA = buildPaper("junior-data", "Data Analyst, Junior", [
   concept(
     {
       skill: SQL,
-      topic: 0,
       prompt: "You want the depots that had more than 500 late parcels in a month. The query groups by depot. Where does the limit of 500 go?",
       when: "asked where a limit on monthly totals belongs in a grouped query",
       ask: "Walk us through a query in which you grouped rows and then kept only some of the groups.",
@@ -71,7 +68,6 @@ export const JUNIOR_DATA = buildPaper("junior-data", "Data Analyst, Junior", [
   concept(
     {
       skill: SQL,
-      topic: 1,
       prompt: "You join `orders` to `parcels` and add up `orders.value`. The total is almost twice what Finance reports. What is the most likely reason?",
       when: "asked why a joined total comes out at almost twice the figure from Finance",
       ask: "Describe a total of yours that did not match somebody else's. What turned out to be the reason?",
@@ -87,7 +83,6 @@ export const JUNIOR_DATA = buildPaper("junior-data", "Data Analyst, Junior", [
   concept(
     {
       skill: SQL,
-      topic: 1,
       prompt: "You run the same query for \"last month's deliveries\" on Monday and again on Thursday. Thursday's number is higher. Which reasons are likely?",
       when: "asked why one query gave a higher answer three days later",
       ask: "When has a figure of yours changed after you had already reported it? How did you explain it?",
@@ -105,7 +100,6 @@ export const JUNIOR_DATA = buildPaper("junior-data", "Data Analyst, Junior", [
   concept(
     {
       skill: SENSE,
-      topic: 1,
       prompt: "The table shows the average delivery time for each depot. A colleague adds the three averages, divides by three and reports 30 hours for the company. What is wrong?",
       code: {
         language: "plaintext",
@@ -128,7 +122,6 @@ Jaipur         100              40`,
   concept(
     {
       skill: DASH,
-      topic: 0,
       prompt: "You want to show how the share of late parcels moved at four depots over 52 weeks. Which chart suits it best?",
       when: "asked to pick a chart for a year of weekly changes at several depots",
       ask: "Which chart have you replaced with a better one, and what did readers see afterwards?",
@@ -144,7 +137,6 @@ Jaipur         100              40`,
   concept(
     {
       skill: DASH,
-      topic: 2,
       prompt: "Planners look at a dashboard for two minutes before their morning meeting. Which features help them most?",
       when: "asked what helps planners who have two minutes with a dashboard",
       ask: "How did you find out what the users of a report of yours really needed from it?",
@@ -162,7 +154,6 @@ Jaipur         100              40`,
   concept(
     {
       skill: DASH,
-      topic: 2,
       prompt: "A bar chart compares two depots: 96 and 98 percent on time. Its axis starts at 95, so one bar is three times as high as the other. What is the problem?",
       when: "asked about a bar chart whose axis starts just below the values",
       ask: "Have you ever changed a chart because it gave a false impression? What did you change?",
@@ -178,7 +169,6 @@ Jaipur         100              40`,
   concept(
     {
       skill: SENSE,
-      topic: 3,
       prompt: "Depots that give more hours of training have fewer late parcels. Your manager wants to write that training reduces delays. What would make the claim stronger?",
       when: "asked how to strengthen a claim that training reduces delays",
       ask: "When did two things move together in your data without one causing the other? How did you find out?",
@@ -194,7 +184,6 @@ Jaipur         100              40`,
   concept(
     {
       skill: "Handling information",
-      topic: 2,
       prompt: "A partner asks for data to draw a map of deliveries by city. Your table has names, phone numbers, addresses and cities. What do you send?",
       when: "asked by a partner for data to draw a map of deliveries",
       ask: "What do you check before you send data to somebody outside the company?",
@@ -221,7 +210,6 @@ Jaipur         100              40`,
     [
       {
         skill: SENSE,
-        topic: 1,
         prompt: "What do you check first?",
         when: "with one depot far below its normal volume shortly before planners start calling",
         ask: "Tell us about a figure that looked wrong to you. Where did you look first, and why there?",
@@ -235,7 +223,6 @@ Jaipur         100              40`,
       },
       {
         skill: WRITING,
-        topic: 2,
         prompt: "The file stopped halfway. A new one will take until 9 am. What do you send to the planners at 8:15?",
         when: "with an incomplete depot file and planners waiting to call drivers",
         ask: "How have you told others that a figure of yours could not be trusted? What did you write?",
@@ -249,7 +236,6 @@ Jaipur         100              40`,
       },
       {
         skill: SQL,
-        topic: 0,
         prompt: "You want the report to notice an incomplete file by itself. Which check would have caught today's?",
         when: "with a half-delivered file that no existing check had noticed",
         ask: "Describe a check you added after something went wrong. Has it caught anything since?",
@@ -263,7 +249,6 @@ Jaipur         100              40`,
       },
       {
         skill: "Working with others",
-        topic: 3,
         prompt: "Your lead lands at noon. What do you tell her?",
         when: "with the fault repaired and the lead unaware of the morning",
         ask: "What do you tell your manager about a problem that is already solved?",
@@ -284,7 +269,6 @@ Jaipur         100              40`,
     [
       {
         skill: SENSE,
-        topic: 2,
         prompt: "What do you tell the head of Planning first?",
         when: "with two teams reporting different shares of deliveries on time",
         ask: "Tell us about a request where you first had to find out what was really being asked.",
@@ -298,7 +282,6 @@ Jaipur         100              40`,
       },
       {
         skill: SQL,
-        topic: 0,
         prompt: "She wants to know how often customers get what they were promised. The table has `first_promised`, `current_date` and `delivered_at`. What do you compare?",
         when: "with a delivery date that moves whenever a depot reports a delay",
         ask: "How do you treat records that are not finished yet when you work out a rate?",
@@ -312,7 +295,6 @@ Jaipur         100              40`,
       },
       {
         skill: DASH,
-        topic: 1,
         prompt: "The result is 81 percent. Operations is unhappy that \"their\" 94 is gone from the dashboard. What do you suggest?",
         when: "with Operations unhappy that its own figure had left the dashboard",
         ask: "Describe a disagreement about a figure between two teams. How did you help to settle it?",
@@ -326,7 +308,6 @@ Jaipur         100              40`,
       },
       {
         skill: "Ownership",
-        topic: 3,
         prompt: "How do you keep this question from coming back next quarter?",
         when: "with one phrase used by two teams for two different measures",
         ask: "Where do you write down what a figure means, so that others can find it later?",
@@ -347,7 +328,6 @@ Jaipur         100              40`,
     [
       {
         skill: SENSE,
-        topic: 1,
         prompt: "Which comparison tells you most?",
         when: "with website orders falling from a certain hour on one day",
         ask: "How did you narrow down the cause the last time a figure dropped suddenly?",
@@ -361,7 +341,6 @@ Jaipur         100              40`,
       },
       {
         skill: SENSE,
-        topic: 0,
         prompt: "Visitors stayed the same. On older phones, almost nobody gets past the address page since Wednesday. What can you say?",
         when: "with older phones stopping at the address page since the release",
         ask: "How do you decide how much of a change your explanation really covers?",
@@ -375,7 +354,6 @@ Jaipur         100              40`,
       },
       {
         skill: WRITING,
-        topic: 3,
         prompt: "What does your message to the head of Sales say in its first sentence?",
         when: "with Sales about to start a discount because of the fall",
         ask: "What was the first sentence of the last finding you sent to somebody senior?",
@@ -396,7 +374,6 @@ Jaipur         100              40`,
     [
       {
         skill: "Honest reporting",
-        topic: 2,
         prompt: "What do you do?",
         when: "with a manager wanting recent customers left out of a figure for an investor",
         ask: "Has anybody asked you to make a figure look better? What did you do?",

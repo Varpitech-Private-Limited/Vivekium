@@ -8,7 +8,7 @@ const ESCALATION = "Escalation handling";
 const CALM = "Calm writing";
 
 export const AFTER_A_HARD_TALK = concept(
-  { skill: COACHING, topic: 1, prompt: "A colleague in your team has just had a conversation that went badly. You listened to it. How do you begin your talk about it?", when: "opening a talk with a colleague after a conversation that went badly", ask: "How do you begin when you have to talk with someone about a mistake?", explanation: "People change what they have noticed themselves. Asking first shows what the colleague already sees, and your own remark can then add what is missing." },
+  { skill: COACHING, prompt: "A colleague in your team has just had a conversation that went badly. You listened to it. How do you begin your talk about it?", when: "opening a talk with a colleague after a conversation that went badly", ask: "How do you begin when you have to talk with someone about a mistake?", explanation: "People change what they have noticed themselves. Asking first shows what the colleague already sees, and your own remark can then add what is missing." },
   [["Ask how it looked from the colleague's side, then add one thing you noticed", "asked how it had looked from the colleague's side and added one remark", "The colleague finds most of it alone, and what is found alone is kept."]],
   [
     ["List everything that went wrong, so that nothing is left out", "listed everything that had gone wrong", "Ten remarks at once leave a person with none to work on."],
@@ -18,7 +18,7 @@ export const AFTER_A_HARD_TALK = concept(
 );
 
 export const COACHING_THAT_WORKS = concept(
-  { skill: COACHING, topic: 3, prompt: "How can you tell after two months whether your coaching has worked?", when: "asked how to tell whether coaching has worked", ask: "Whom did you coach last year, and what can that person do now?", explanation: "Coaching aims at what a person does without you. What they now do alone, and whether they bring you harder questions, shows it. Hours and thanks do not." },
+  { skill: COACHING, prompt: "How can you tell after two months whether your coaching has worked?", when: "asked how to tell whether coaching has worked", ask: "Whom did you coach last year, and what can that person do now?", explanation: "Coaching aims at what a person does without you. What they now do alone, and whether they bring you harder questions, shows it. Hours and thanks do not." },
   [
     ["The person now does alone what they used to bring to you", "looked at what the person now does alone", "The help has turned into a skill that stays."],
     ["The questions they bring have become harder ones", "looked at whether the questions had become harder", "Easy matters are settled without help, and the talks go further each time."],
@@ -31,7 +31,7 @@ export const COACHING_THAT_WORKS = concept(
 
 const WHICH_FIRST = concept(
   {
-    skill: ESCALATION, topic: 0, prompt: "Four cases reach you at 10 am. Which one do you take up first?",
+    skill: ESCALATION, prompt: "Four cases reach you at 10 am. Which one do you take up first?",
     code: { language: "plaintext", text: `Case   Customer         Problem                                Waiting
 A      Clinic           Cannot see today's operating list      10 minutes
 B      Hospital group   Wants a report in another format       2 days
@@ -50,7 +50,7 @@ D      Hospital         Asks for a new feature, third time     3 weeks` },
 );
 
 const WHEN_TO_PASS_ON = concept(
-  { skill: ESCALATION, topic: 1, prompt: "Which rules help a support team to pass a case on at the right moment?", when: "asked which rules help a team to pass cases on in time", ask: "What does your team have to do before a case is passed on to somebody else?", explanation: "A time limit and a clear sign of harm can be seen by everyone, at night as well. Feelings and rank differ from person to person." },
+  { skill: ESCALATION, prompt: "Which rules help a support team to pass a case on at the right moment?", when: "asked which rules help a team to pass cases on in time", ask: "What does your team have to do before a case is passed on to somebody else?", explanation: "A time limit and a clear sign of harm can be seen by everyone, at night as well. Feelings and rank differ from person to person." },
   [
     ["After 30 minutes without progress, a second person joins in", "set a time after which a second person joins", "No case can sit with one person who does not like to ask."],
     ["Any case in which patients or their data are at risk goes on at once", "sent on at once whatever touches patients or their data", "The serious cases move without anybody having to judge under pressure."],
@@ -62,7 +62,7 @@ const WHEN_TO_PASS_ON = concept(
 );
 
 const ANGRY_MESSAGE = concept(
-  { skill: CALM, topic: 2, prompt: "A ward manager writes: \"This is the THIRD time this week. Does anybody there even read what I send?\" Which first sentence serves best?", when: "answering a customer who is angry after a third failure", ask: "Show us an answer you wrote to an angry customer. Which words did you take out?", explanation: "She wants to know that it was read and that somebody has it in hand. Naming the third failure and the person responsible does both, without arguing or grovelling." },
+  { skill: CALM, prompt: "A ward manager writes: \"This is the THIRD time this week. Does anybody there even read what I send?\" Which first sentence serves best?", when: "answering a customer who is angry after a third failure", ask: "Show us an answer you wrote to an angry customer. Which words did you take out?", explanation: "She wants to know that it was read and that somebody has it in hand. Naming the third failure and the person responsible does both, without arguing or grovelling." },
   [["\"You are right, this is the third failure since Monday, and I am dealing with it myself today.\"", "named the third failure and took the matter in hand", "The customer sees that the message was read and that one person now answers for it."]],
   [
     ["\"We are extremely sorry for any inconvenience that this may possibly have caused to you and your team.\"", "sent a general apology", "Words that fit every case tell an angry reader that nobody has read this one."],
@@ -77,7 +77,7 @@ const OPERATING_LISTS = caseStudy(
   "At 7:40 am three hospitals report that their operating lists are empty. The first operations begin at 8:30. Your engineer on duty suspects last night's update and needs an hour or more to repair it. Yesterday's lists can be printed from a copy in ten minutes, but changes made after 10 pm are missing from them. Two of your five colleagues are new.",
   [
     {
-      skill: ESCALATION, topic: 0, prompt: "What do you do in the first ten minutes?",
+      skill: ESCALATION, prompt: "What do you do in the first ten minutes?",
       when: "with operating lists empty less than an hour before the first operations",
       ask: "Tell us about a morning when everything failed at once. What did you do first?",
       explanation: "The hospitals need something to work with by 8:30. Yesterday's list helps if everybody knows what is missing from it, and the repair goes on beside it.",
@@ -89,7 +89,7 @@ const OPERATING_LISTS = caseStudy(
       ],
     },
     {
-      skill: CALM, topic: 2, prompt: "At 8:05 am you write to all three hospitals. Which message do you send?",
+      skill: CALM, prompt: "At 8:05 am you write to all three hospitals. Which message do you send?",
       when: "writing to three hospitals in the middle of a failure",
       ask: "What do you always write in the first message during a failure, and what do you leave out?",
       explanation: "People under pressure need what to do now, what to beware of and when they hear more. The cause can wait until it is known.",
@@ -101,7 +101,7 @@ const OPERATING_LISTS = caseStudy(
       ],
     },
     {
-      skill: ESCALATION, topic: 1, prompt: "At 9:20 am the lists are back. One hospital's medical director demands to speak to \"somebody who can decide\". What do you do?",
+      skill: ESCALATION, prompt: "At 9:20 am the lists are back. One hospital's medical director demands to speak to \"somebody who can decide\". What do you do?",
       when: "with a medical director asking for someone who can decide",
       ask: "How do you decide whether to take a difficult call yourself or to bring in your manager?",
       explanation: "The director wants to be taken seriously. Calling at once, with the facts and one thing you can decide, usually does that. Your own management should hear it from you.",
@@ -113,7 +113,7 @@ const OPERATING_LISTS = caseStudy(
       ],
     },
     {
-      skill: "Clear writing", topic: 3, prompt: "It is the second faulty update in six weeks. What do you give the product team?",
+      skill: "Clear writing", prompt: "It is the second faulty update in six weeks. What do you give the product team?",
       when: "reporting a repeated fault to the product team",
       ask: "Which report of yours led to a change in the product? What was in it?",
       explanation: "The product team decides between many wishes. What happened, how often, what it did to customers and one request make this one easy to decide.",
@@ -133,7 +133,7 @@ const SHARP_TONE = caseStudy(
   "Prakash solves more cases than anybody else in your team, and his answers are correct. In the last month, four customers complained about his tone. One had asked the same question twice and got the answer: \"As already explained on Tuesday.\" Prakash thinks that customers should read more carefully. Two new colleagues have begun to write like him.",
   [
     {
-      skill: COACHING, topic: 1, prompt: "How do you begin?",
+      skill: COACHING, prompt: "How do you begin?",
       when: "with the team's best solver answering customers sharply",
       ask: "How have you helped a strong colleague to see something they did not want to see?",
       explanation: "He is proud of being right, and he is. Reading one exchange together from the customer's side lets him see what his words did without having his skill questioned.",
@@ -145,7 +145,7 @@ const SHARP_TONE = caseStudy(
       ],
     },
     {
-      skill: CALM, topic: 0, prompt: "He asks how you would have answered the customer who asked twice. What do you suggest?",
+      skill: CALM, prompt: "He asks how you would have answered the customer who asked twice. What do you suggest?",
       when: "suggesting a better answer for a customer who asked twice",
       ask: "Rewrite a sharp answer for us. What do you change first?",
       explanation: "Someone who asks twice did not understand the first answer. Saying it differently, in steps, helps. Pointing at Tuesday does not.",
@@ -157,7 +157,7 @@ const SHARP_TONE = caseStudy(
       ],
     },
     {
-      skill: COACHING, topic: 3, prompt: "Four weeks later his answers have become kinder. What do you do about the two new colleagues?",
+      skill: COACHING, prompt: "Four weeks later his answers have become kinder. What do you do about the two new colleagues?",
       when: "with new colleagues who had copied a sharp tone",
       ask: "How do you make sure that new people learn the right habits, and from whom?",
       explanation: "They copy the person they admire. Letting Prakash teach what he has just learned helps them, and it makes his own change last.",

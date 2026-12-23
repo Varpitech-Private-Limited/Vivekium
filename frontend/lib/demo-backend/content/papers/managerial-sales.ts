@@ -8,7 +8,7 @@ const NEGOTIATION = "Negotiation";
 const ACCOUNT = "Account planning";
 
 const FIRST_MEETING = concept(
-  { skill: DISCOVERY, topic: 0, prompt: "You have 30 minutes with the operations director of a hospital group for the first time. Which opening tells you most about whether you can help?", when: "opening a first meeting with a hospital group", ask: "Which question do you ask in nearly every first meeting, and what has it brought to light?", explanation: "A question about a recent case brings out what really happened, what it cost and who was involved. A presentation brings out politeness." },
+  { skill: DISCOVERY, prompt: "You have 30 minutes with the operations director of a hospital group for the first time. Which opening tells you most about whether you can help?", when: "opening a first meeting with a hospital group", ask: "Which question do you ask in nearly every first meeting, and what has it brought to light?", explanation: "A question about a recent case brings out what really happened, what it cost and who was involved. A presentation brings out politeness." },
   [["\"What happened the last time a delivery to one of your wards was late?\"", "asked about the last time something went wrong", "The customer describes the trouble in real terms, and the offer can start from there."]],
   [
     ["\"Let me show you what we have built for other hospitals.\"", "opened by showing the product", "Half an hour would pass before the customer said a word about the problem."],
@@ -18,7 +18,7 @@ const FIRST_MEETING = concept(
 );
 
 const WHO_DECIDES = concept(
-  { skill: DISCOVERY, topic: 1, prompt: "The head of purchasing likes your offer. What do you still need to know before you call the sale likely?", when: "asked what else to find out when one buyer likes the offer", ask: "Tell us about a sale that was lost because of somebody you had not met.", explanation: "One person's liking is not a decision. Who else must agree, and what happens if nothing is bought, tell you whether there will be one." },
+  { skill: DISCOVERY, prompt: "The head of purchasing likes your offer. What do you still need to know before you call the sale likely?", when: "asked what else to find out when one buyer likes the offer", ask: "Tell us about a sale that was lost because of somebody you had not met.", explanation: "One person's liking is not a decision. Who else must agree, and what happens if nothing is bought, tell you whether there will be one." },
   [
     ["Who else has to agree, and what each of them worries about", "asked who else must agree and what worries them", "A doubt can be answered before it stops the sale."],
     ["What the hospital will do if it buys nothing at all this year", "asked what happens if nothing is bought", "Most sales are lost to doing nothing, and this shows how strong that choice is."],
@@ -30,7 +30,7 @@ const WHO_DECIDES = concept(
 );
 
 const SOMETHING_IN_RETURN = concept(
-  { skill: NEGOTIATION, topic: 2, prompt: "A customer is ready to sign if you add free training worth 3 lakh rupees. You could afford it. How do you answer?", when: "asked for something free just before the signing", ask: "What did you ask for the last time you gave something away?", explanation: "Whatever is given for nothing invites the next request and makes the first price look false. Asking for something of value in return keeps the deal fair." },
+  { skill: NEGOTIATION, prompt: "A customer is ready to sign if you add free training worth 3 lakh rupees. You could afford it. How do you answer?", when: "asked for something free just before the signing", ask: "What did you ask for the last time you gave something away?", explanation: "Whatever is given for nothing invites the next request and makes the first price look false. Asking for something of value in return keeps the deal fair." },
   [["Agree, if the contract runs for two years instead of one", "gave the training in return for a longer contract", "Both sides gain, and the customer learns that each wish has its price."]],
   [
     ["Agree at once so that the customer signs today", "agreed at once to close the sale", "The next request would already be on its way."],
@@ -40,7 +40,7 @@ const SOMETHING_IN_RETURN = concept(
 );
 
 const PLAN_FOR_AN_ACCOUNT = concept(
-  { skill: ACCOUNT, topic: 3, prompt: "You write a one-page plan for your most important customer. What has to be in it to be of use in six months?", when: "asked what makes a plan for an important customer useful", ask: "Show us the plan for one of your customers. What has changed in it since you wrote it?", explanation: "A plan is useful when it says what the customer wants to achieve and who does what by when. History and totals can be looked up at any time." },
+  { skill: ACCOUNT, prompt: "You write a one-page plan for your most important customer. What has to be in it to be of use in six months?", when: "asked what makes a plan for an important customer useful", ask: "Show us the plan for one of your customers. What has changed in it since you wrote it?", explanation: "A plan is useful when it says what the customer wants to achieve and who does what by when. History and totals can be looked up at any time." },
   [
     ["What the customer wants to achieve this year, in the customer's own words", "began with what the customer wants to achieve", "Every offer can be measured against something the customer has said."],
     ["The next steps, each with a name and a date", "gave every next step a name and a date", "Anyone can see in six months what was done and what was not."],
@@ -57,7 +57,7 @@ const HOSPITAL_GROUP = caseStudy(
   "A group of nine hospitals has asked you for an offer for the delivery of medical supplies. The paper they sent asks for \"the lowest price per delivery\". On a visit you see nurses keeping private stores in cupboards, because deliveries come at any hour. The finance director will sign. The head nurse, Leela Example, was not asked for her view. Two competitors are also bidding.",
   [
     {
-      skill: DISCOVERY, topic: 0, prompt: "What do you do before you write the offer?",
+      skill: DISCOVERY, prompt: "What do you do before you write the offer?",
       when: "asked for the lowest price while the wards show another problem",
       ask: "When did a customer ask you for one thing and need another? How did you find out?",
       explanation: "The cupboards show that the trouble is the hour and not the price. Finding out what they cost turns a question of price into one of value.",
@@ -69,7 +69,7 @@ const HOSPITAL_GROUP = caseStudy(
       ],
     },
     {
-      skill: DISCOVERY, topic: 1, prompt: "The wards throw away supplies worth 40 lakh rupees a year. How do you use this?",
+      skill: DISCOVERY, prompt: "The wards throw away supplies worth 40 lakh rupees a year. How do you use this?",
       when: "on learning how much the wards throw away each year",
       ask: "How have you shown a customer the cost of a problem without blaming anyone?",
       explanation: "The figure belongs to the hospital. When Leela confirms it and presents it with you, it is a finding of theirs and not a claim by a seller.",
@@ -81,7 +81,7 @@ const HOSPITAL_GROUP = caseStudy(
       ],
     },
     {
-      skill: NEGOTIATION, topic: 2, prompt: "The finance director says that a competitor is 8 percent cheaper and asks you to match it. What do you answer?",
+      skill: NEGOTIATION, prompt: "The finance director says that a competitor is 8 percent cheaper and asks you to match it. What do you answer?",
       when: "asked to match a cheaper competitor",
       ask: "Tell us about a time when you did not lower the price. What did you offer in its place?",
       explanation: "The cheaper offer keeps the waste. Comparing the full cost keeps the price, and a trial in two hospitals takes away the risk of believing you.",
@@ -93,7 +93,7 @@ const HOSPITAL_GROUP = caseStudy(
       ],
     },
     {
-      skill: "Clear writing", topic: 3, prompt: "They agree to the trial. What do you write to them the same evening?",
+      skill: "Clear writing", prompt: "They agree to the trial. What do you write to them the same evening?",
       when: "writing to a customer on the evening of an agreement",
       ask: "What do you write down after a meeting, and who receives it?",
       explanation: "Memory differs within a day. What was agreed, how success is measured and who does what lets both sides correct a misunderstanding before it costs anything.",
@@ -113,7 +113,7 @@ const QUIET_ACCOUNT = caseStudy(
   "Your second largest customer pays 9 crore rupees a year and has not complained for eighteen months. Orders have gone down a little each quarter. Your contact there, who chose you four years ago, retires in three months. The seller in charge writes in the plan: \"Relationship excellent, no action needed.\"",
   [
     {
-      skill: ACCOUNT, topic: 1, prompt: "What do you make of this plan?",
+      skill: ACCOUNT, prompt: "What do you make of this plan?",
       when: "reading that a quiet customer with falling orders needs no action",
       ask: "Which of your customers worries you although nothing is wrong yet?",
       explanation: "Falling orders and a leaving friend are two warnings. Silence is not content; it can also mean that the customer has stopped expecting anything.",
@@ -125,7 +125,7 @@ const QUIET_ACCOUNT = caseStudy(
       ],
     },
     {
-      skill: ACCOUNT, topic: 3, prompt: "You learn that two of their plants are testing another supplier. How do you plan the next six months?",
+      skill: ACCOUNT, prompt: "You learn that two of their plants are testing another supplier. How do you plan the next six months?",
       when: "on learning that a customer is testing another supplier",
       ask: "How did you win back a customer who had begun to look elsewhere?",
       explanation: "The plants decide with their orders. Learning what the test is about, repairing it and meeting several people there makes the account depend on more than one friendship.",

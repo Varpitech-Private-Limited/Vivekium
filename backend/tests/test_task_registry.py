@@ -225,7 +225,6 @@ EXPECTED_QUEUE = {
     "pickready.generate_vhint_analysis": Queue.SCORING,
     "pickready.suggest_vhint_outcomes": Queue.WAITING_PERSON,
     "pickready.suggest_vhint_join_stay": Queue.WAITING_PERSON,
-    "pickready.execute_coding_submission": Queue.SCORING,
     "pickready.run_matching": Queue.BULK,
     "pickready.yukti_score_profile": Queue.BULK,
     "pickready.parse_resume": Queue.BULK,
@@ -247,7 +246,6 @@ EXPECTED_QUEUE = {
     "pickready.cascade_erasure": Queue.DATA_DUTIES,
     "pickready.bgv_auto_maintenance": Queue.DATA_DUTIES,
     "pickready.start_bgv_runs": Queue.DATA_DUTIES,
-    "pickready.verify_code_execution_sandbox": Queue.DATA_DUTIES,
     "pickready.release_check": Queue.DATA_DUTIES,
 }
 

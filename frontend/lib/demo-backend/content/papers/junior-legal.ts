@@ -17,7 +17,7 @@ export const JUNIOR_LEGAL = buildPaper("junior-legal", "Legal, Junior", [
   // ── Conceptual ───────────────────────────────────────────────────────────
   concept(
     {
-      skill: CONTRACTS, topic: 0, prompt: "The contract ends on 31 December. By which day must the notice have arrived at the latest?",
+      skill: CONTRACTS, prompt: "The contract ends on 31 December. By which day must the notice have arrived at the latest?",
       code: { language: "plaintext", text: `Clause 9. This agreement ends on 31 December. It is extended by
 one year unless a party gives notice in writing. The notice must
 reach the other party at least 60 days before the end.` },
@@ -33,7 +33,7 @@ reach the other party at least 60 days before the end.` },
     ]
   ),
   concept(
-    { skill: CONTRACTS, topic: 1, prompt: "A colleague asks, \"Is this contract okay?\" Which two questions do you ask first?", when: "asked whether a contract is all right without any background", ask: "What do you need to know before you read a contract?", explanation: "What the company wants from the deal and what has already been agreed show which clauses matter. The rest can wait." },
+    { skill: CONTRACTS, prompt: "A colleague asks, \"Is this contract okay?\" Which two questions do you ask first?", when: "asked whether a contract is all right without any background", ask: "What do you need to know before you read a contract?", explanation: "What the company wants from the deal and what has already been agreed show which clauses matter. The rest can wait." },
     [
       ["\"What do we want to achieve with it?\"", "asked what the company wants from the contract", "The reading can look for what stands in the way of that goal."],
       ["\"What have you already promised the other side?\"", "asked what had already been promised", "Nothing in the review contradicts a handshake that nobody mentioned."],
@@ -44,7 +44,7 @@ reach the other party at least 60 days before the end.` },
     ]
   ),
   concept(
-    { skill: CONTRACTS, topic: 0, prompt: "A contract says that late payments cost 1.5 percent interest a month. An invoice of 200,000 rupees is paid two months late. How much interest is due, without interest on interest?", when: "asked to work out interest for a late payment", ask: "How do you check a sum in a contract or a claim?", explanation: "1.5 percent of 200,000 is 3,000 a month. Two months make 6,000 rupees." },
+    { skill: CONTRACTS, prompt: "A contract says that late payments cost 1.5 percent interest a month. An invoice of 200,000 rupees is paid two months late. How much interest is due, without interest on interest?", when: "asked to work out interest for a late payment", ask: "How do you check a sum in a contract or a claim?", explanation: "1.5 percent of 200,000 is 3,000 a month. Two months make 6,000 rupees." },
     [["6,000 rupees", "worked out one month and multiplied by the months", "The claim is right and can be explained line by line."]],
     [
       ["3,000 rupees", "counted only one of the two months", "The company would give away half of what it may claim."],
@@ -53,7 +53,7 @@ reach the other party at least 60 days before the end.` },
     ]
   ),
   concept(
-    { skill: CONTRACTS, topic: 0, prompt: "What is the difference between \"shall deliver\" and \"may deliver\"?", when: "asked what separates two small words in a contract", ask: "Tell us about a small word that made a large difference.", explanation: "\"Shall\" is a duty; \"may\" is a permission. Only a duty can be demanded." },
+    { skill: CONTRACTS, prompt: "What is the difference between \"shall deliver\" and \"may deliver\"?", when: "asked what separates two small words in a contract", ask: "Tell us about a small word that made a large difference.", explanation: "\"Shall\" is a duty; \"may\" is a permission. Only a duty can be demanded." },
     [["\"Shall\" is a duty, and \"may\" leaves it open", "saw that one word binds and the other permits", "The company knows what it can insist on."]],
     [
       ["There is none; both mean that delivery will take place", "read both words as the same promise", "A delivery would be expected that nobody owes."],
@@ -62,7 +62,7 @@ reach the other party at least 60 days before the end.` },
     ]
   ),
   concept(
-    { skill: RESEARCH, topic: 1, prompt: "You find a judgment that fits your case exactly. What do you check before you rely on it?", when: "asked what to check before relying on a judgment", ask: "How do you check a source before you build on it?", explanation: "A higher court may have overturned it, and its facts may differ in the one point that matters. The length of a judgment is no argument." },
+    { skill: RESEARCH, prompt: "You find a judgment that fits your case exactly. What do you check before you rely on it?", when: "asked what to check before relying on a judgment", ask: "How do you check a source before you build on it?", explanation: "A higher court may have overturned it, and its facts may differ in the one point that matters. The length of a judgment is no argument." },
     [
       ["Whether a higher court has overturned it", "checked whether it had been overturned", "The argument does not collapse at the first reply."],
       ["Whether its facts are really like yours", "compared the facts of both cases", "A difference is found at the desk and not in court."],
@@ -73,7 +73,7 @@ reach the other party at least 60 days before the end.` },
     ]
   ),
   concept(
-    { skill: "Confidentiality", topic: 2, prompt: "In the lift a colleague from another team asks, \"Is it true that we are buying Meridian?\" You are working on it. What do you say?", when: "asked in passing about a secret purchase", ask: "How do you answer when somebody asks about something you may not talk about?", explanation: "Neither a yes nor a no may leave the team. A friendly sentence that is always the same gives nothing away." },
+    { skill: "Confidentiality", prompt: "In the lift a colleague from another team asks, \"Is it true that we are buying Meridian?\" You are working on it. What do you say?", when: "asked in passing about a secret purchase", ask: "How do you answer when somebody asks about something you may not talk about?", explanation: "Neither a yes nor a no may leave the team. A friendly sentence that is always the same gives nothing away." },
     [["\"I never talk about what is on our desk, whatever it is.\"", "gave an answer that neither confirms nor denies", "The secret stays safe, and the colleague is not offended."]],
     [
       ["\"Yes, but please keep it to yourself.\"", "confirmed it and asked for silence", "By the evening the whole house would be keeping it to itself."],
@@ -82,7 +82,7 @@ reach the other party at least 60 days before the end.` },
     ]
   ),
   concept(
-    { skill: DEADLINES, topic: 3, prompt: "Which entry in the calendar protects best against a missed deadline?", when: "asked how to record a deadline that must not be missed", ask: "How do you make sure that no deadline is missed while you are away?", explanation: "A deadline is only safe if it is noticed early and if a second person sees it as well." },
+    { skill: DEADLINES, prompt: "Which entry in the calendar protects best against a missed deadline?", when: "asked how to record a deadline that must not be missed", ask: "How do you make sure that no deadline is missed while you are away?", explanation: "A deadline is only safe if it is noticed early and if a second person sees it as well." },
     [["The date, a reminder two weeks before, and a second person who sees both", "entered an early reminder and a second person", "The date holds even if somebody falls ill."]],
     [
       ["The date in your own calendar", "kept the date in a private calendar", "On a sick day nobody else would know of it."],
@@ -91,7 +91,7 @@ reach the other party at least 60 days before the end.` },
     ]
   ),
   concept(
-    { skill: WRITING, topic: 2, prompt: "Sales asks whether a customer may cancel early. Which answer helps most?", when: "asked by sales for a legal answer they can use", ask: "Show us how you would explain a legal point to somebody without legal training.", explanation: "It says no, names the exception and says what to do now. Nobody has to know the law to use it." },
+    { skill: WRITING, prompt: "Sales asks whether a customer may cancel early. Which answer helps most?", when: "asked by sales for a legal answer they can use", ask: "Show us how you would explain a legal point to somebody without legal training.", explanation: "It says no, names the exception and says what to do now. Nobody has to know the law to use it." },
     [["\"No, not before March. The only exception is if we deliver late twice. Please send me any complaint about delivery.\"", "answered clearly, named the exception and said what to do", "Sales can act on it without asking again."]],
     [
       ["\"Pursuant to clause 14.2 in conjunction with clause 3, termination is excluded, save as otherwise expressly provided herein.\"", "answered in the language of the contract", "Sales would have to ask what the answer means."],
@@ -100,7 +100,7 @@ reach the other party at least 60 days before the end.` },
     ]
   ),
   concept(
-    { skill: CONTRACTS, topic: 0, prompt: "Page 3 says that payment is due in 30 days, and page 11 says 45 days. What do you do?", when: "shown two different payment terms in one contract", ask: "What do you do when a document contradicts itself?", explanation: "Only the people who negotiated know what was meant. It has to be the same in both places before anybody signs." },
+    { skill: CONTRACTS, prompt: "Page 3 says that payment is due in 30 days, and page 11 says 45 days. What do you do?", when: "shown two different payment terms in one contract", ask: "What do you do when a document contradicts itself?", explanation: "Only the people who negotiated know what was meant. It has to be the same in both places before anybody signs." },
     [["Ask what was agreed, and have both places say the same before it is signed", "asked what was agreed and had both places aligned", "A dispute is settled before it can begin."]],
     [
       ["Take the 45 days, since that is better for us", "chose the more convenient of the two", "The other side would choose the other page."],
@@ -110,7 +110,7 @@ reach the other party at least 60 days before the end.` },
   ),
   concept(
     {
-      skill: DEADLINES, topic: 3, prompt: "It is 3 June. What do you work on first?",
+      skill: DEADLINES, prompt: "It is 3 June. What do you work on first?",
       code: { language: "plaintext", text: `Matter                      Due        Work needed
 Reply to a court            6 June     2 days
 Draft of a lease            20 June    3 days
@@ -128,7 +128,7 @@ Renewal of a trademark      30 June    1 hour` },
     ]
   ),
   concept(
-    { skill: RESEARCH, topic: 0, prompt: "Where do you look first for the exact wording of a law?", when: "asked where to find the exact wording of a law", ask: "Where do you look things up, and how do you know that it is up to date?", explanation: "Only the official text in its present version counts. Everything else is somebody's reading of it." },
+    { skill: RESEARCH, prompt: "Where do you look first for the exact wording of a law?", when: "asked where to find the exact wording of a law", ask: "Where do you look things up, and how do you know that it is up to date?", explanation: "Only the official text in its present version counts. Everything else is somebody's reading of it." },
     [["In the official text, in the version now in force", "went to the official text in its present version", "The advice rests on what the law says today."]],
     [
       ["In a blog that explains it well", "relied on a blog", "A good explanation can be years out of date."],
@@ -137,7 +137,7 @@ Renewal of a trademark      30 June    1 hour` },
     ]
   ),
   concept(
-    { skill: CONTRACTS, topic: 1, prompt: "Your company buys software. Which clause deserves the closest look if the software holds customers' personal data?", when: "asked which clause matters most when personal data is involved", ask: "How do you decide which parts of a long contract to read twice?", explanation: "If data is lost, customers and the authorities turn to your company. The contract has to say where the data is kept and who answers for it." },
+    { skill: CONTRACTS, prompt: "Your company buys software. Which clause deserves the closest look if the software holds customers' personal data?", when: "asked which clause matters most when personal data is involved", ask: "How do you decide which parts of a long contract to read twice?", explanation: "If data is lost, customers and the authorities turn to your company. The contract has to say where the data is kept and who answers for it." },
     [["The one on where data is stored and who answers for a loss", "looked at where the data is kept and who answers for it", "The company knows its risk before the first name is stored."]],
     [
       ["The one on the colours of the screens", "looked at the design of the screens", "Colours can be changed after the signature, and lost data cannot be brought back."],
@@ -146,7 +146,7 @@ Renewal of a trademark      30 June    1 hour` },
     ]
   ),
   concept(
-    { skill: "Knowing the limits", topic: 2, prompt: "A colleague asks you for advice in a private divorce. What do you say?", when: "asked by a colleague for advice in a private matter", ask: "When did you say that a question was not one for you?", explanation: "You work for the company, and family law is not your field. A kind no and a pointer to the right place help more than half an answer." },
+    { skill: "Knowing the limits", prompt: "A colleague asks you for advice in a private divorce. What do you say?", when: "asked by a colleague for advice in a private matter", ask: "When did you say that a question was not one for you?", explanation: "You work for the company, and family law is not your field. A kind no and a pointer to the right place help more than half an answer." },
     [["That you cannot advise on it, and where to find a family lawyer", "declined kindly and pointed to a family lawyer", "The colleague gets advice from somebody who can stand behind it."]],
     [
       ["What you still remember from your studies", "gave advice from memory", "A home could be lost over a half-remembered rule."],
@@ -155,7 +155,7 @@ Renewal of a trademark      30 June    1 hour` },
     ]
   ),
   concept(
-    { skill: DEADLINES, topic: 3, prompt: "A colleague will take over your files for three weeks. What does she need?", when: "asked what to leave for a colleague who takes over", ask: "What does your handover look like when you go on leave?", explanation: "The next dates and the open points tell her what to do and when. The history can be read if it is needed." },
+    { skill: DEADLINES, prompt: "A colleague will take over your files for three weeks. What does she need?", when: "asked what to leave for a colleague who takes over", ask: "What does your handover look like when you go on leave?", explanation: "The next dates and the open points tell her what to do and when. The history can be read if it is needed." },
     [
       ["The next dates in each matter", "left the next dates in each matter", "Nothing runs out while the desk is empty."],
       ["What is open and who is waiting for an answer", "left what is open and who is waiting", "Nobody has to call twice in three weeks."],
@@ -166,7 +166,7 @@ Renewal of a trademark      30 June    1 hour` },
     ]
   ),
   concept(
-    { skill: CONTRACTS, topic: 0, prompt: "Who can sign a contract for the company?", when: "asked who may sign for the company", ask: "How do you find out whether a signature really binds a company?", explanation: "Only people with the power to sign can bind the company. A title or a friendly face does not give that power." },
+    { skill: CONTRACTS, prompt: "Who can sign a contract for the company?", when: "asked who may sign for the company", ask: "How do you find out whether a signature really binds a company?", explanation: "Only people with the power to sign can bind the company. A title or a friendly face does not give that power." },
     [["Only someone who has been given the power to sign", "looked for the power to sign and not for the title", "The contract will hold when it is needed."]],
     [
       ["Whoever negotiated it", "took the negotiator for the signatory", "The one who talks well may have no right to sign."],
@@ -182,7 +182,7 @@ Renewal of a trademark      30 June    1 hour` },
     "Your company wants to sign a lease for an office in Indore on Friday. The rent is 250,000 rupees a month for five years. On Tuesday you read the 38 pages and find three things: the rent rises by 12 percent every year, the company cannot leave before the five years are over, and the landlord may enter \"at any time\". The head of operations says, \"It is all agreed. Just check the spelling.\"",
     [
       {
-        skill: CONTRACTS, topic: 1, prompt: "What do you do?",
+        skill: CONTRACTS, prompt: "What do you do?",
         when: "with serious clauses in a lease that is said to be agreed",
         ask: "Tell us about a time when you found something in a document that nobody had asked about.",
         explanation: "He may know all three points or none of them. A short call tells which, and there are three days left.",
@@ -194,7 +194,7 @@ Renewal of a trademark      30 June    1 hour` },
         ],
       },
       {
-        skill: CONTRACTS, topic: 0, prompt: "The head of operations asks, \"What will the rent be in the third year?\" What do you answer?",
+        skill: CONTRACTS, prompt: "The head of operations asks, \"What will the rent be in the third year?\" What do you answer?",
         when: "with a question on what a yearly increase leads to",
         ask: "How do you make a clause clear to somebody who thinks in money?",
         explanation: "After one year it is 280,000, and after two it is 313,600. Each increase is counted on the one before.",
@@ -206,7 +206,7 @@ Renewal of a trademark      30 June    1 hour` },
         ],
       },
       {
-        skill: "Weighing risks", topic: 2, prompt: "The landlord will change only one of the three points. Which one do you recommend?",
+        skill: "Weighing risks", prompt: "The landlord will change only one of the three points. Which one do you recommend?",
         when: "with only one of three risky clauses open to change",
         ask: "How do you decide which risk matters most?",
         explanation: "Five years without a way out is the largest risk: if the team shrinks, the rent goes on. The increase can at least be planned.",
@@ -218,7 +218,7 @@ Renewal of a trademark      30 June    1 hour` },
         ],
       },
       {
-        skill: DEADLINES, topic: 3, prompt: "The lease is signed. The way out after three years needs a letter six months before. What do you do now?",
+        skill: DEADLINES, prompt: "The lease is signed. The way out after three years needs a letter six months before. What do you do now?",
         when: "with a signed lease and an important date years away",
         ask: "How do you look after a date that is years away?",
         explanation: "In two and a half years nobody will remember. The date belongs in the shared calendar today, with an owner by role.",
@@ -237,7 +237,7 @@ Renewal of a trademark      30 June    1 hour` },
     "At 4:15 pm you send a draft with the salaries of 12 managers to R. Sharma. At 4:20 you see that it did not go to Rohit Sharma in your team, but to Rina Sharma at a supplier. She has not answered yet.",
     [
       {
-        skill: "Confidentiality", topic: 2, prompt: "What do you do first?",
+        skill: "Confidentiality", prompt: "What do you do first?",
         when: "with confidential salaries sent to the wrong person",
         ask: "What would you do in the first ten minutes after sending something to the wrong person?",
         explanation: "Five minutes have passed. A call may reach her before she opens it, and your lead has to know now because the law sets short limits for reporting.",
@@ -249,7 +249,7 @@ Renewal of a trademark      30 June    1 hour` },
         ],
       },
       {
-        skill: OWNERSHIP, topic: 3, prompt: "She has deleted it and confirmed this in writing. Your lead asks for a short note for the file. What goes into it?",
+        skill: OWNERSHIP, prompt: "She has deleted it and confirmed this in writing. Your lead asks for a short note for the file. What goes into it?",
         when: "with a mishap contained and a note to write about it",
         ask: "How do you write about your own mistake for the record?",
         explanation: "The note must let others judge the case: what happened when, whose data it was, what was done and what changes.",
@@ -261,7 +261,7 @@ Renewal of a trademark      30 June    1 hour` },
         ],
       },
       {
-        skill: "Working carefully", topic: 0, prompt: "What do you change in the way you send such files?",
+        skill: "Working carefully", prompt: "What do you change in the way you send such files?",
         when: "with a habit of sending files that has just failed",
         ask: "Which small habit protects you from large mistakes?",
         explanation: "Sending a link to the internal folder means that a wrong address opens nothing. Care alone had already failed once.",
@@ -280,7 +280,7 @@ Renewal of a trademark      30 June    1 hour` },
     "A customer owes the company 900,000 rupees. The invoice was due on 10 July three years ago. For this kind of claim the limit is three years. Today is 2 July. Finance writes, \"No hurry, we have reminded them every year.\" Your lead is on holiday until 15 July and can be reached by phone in urgent cases.",
     [
       {
-        skill: DEADLINES, topic: 0, prompt: "What do you see?",
+        skill: DEADLINES, prompt: "What do you see?",
         when: "with an old debt and a limit about to run out",
         ask: "Which signs tell you that a matter is urgent although nobody says so?",
         explanation: "The three years end on 10 July, in eight days. Reminders from the creditor do not usually stop the clock.",
@@ -292,7 +292,7 @@ Renewal of a trademark      30 June    1 hour` },
         ],
       },
       {
-        skill: OWNERSHIP, topic: 3, prompt: "What do you do today?",
+        skill: OWNERSHIP, prompt: "What do you do today?",
         when: "with eight days left and the lead on holiday",
         ask: "When did you call somebody on holiday, and how did you decide to do it?",
         explanation: "This is what \"urgent cases\" means. A call with the facts and a proposal takes five minutes of a holiday and may save 900,000 rupees.",
@@ -311,7 +311,7 @@ Renewal of a trademark      30 June    1 hour` },
     "You tell the marketing team that a prize draw needs a permit in one state. An hour later marketing writes, \"Your lead told us last month that we do not need one.\" You have the rule in front of you. It was changed six weeks ago. The draw starts in five days.",
     [
       {
-        skill: RESEARCH, topic: 1, prompt: "What do you do?",
+        skill: RESEARCH, prompt: "What do you do?",
         when: "with two different answers from the same legal team",
         ask: "What do you do when you believe that somebody more senior is wrong?",
         explanation: "The lead's answer was right when it was given. Showing the change to her first gives marketing one answer from one team.",
@@ -323,7 +323,7 @@ Renewal of a trademark      30 June    1 hour` },
         ],
       },
       {
-        skill: WRITING, topic: 2, prompt: "The permit takes ten days, and the draw starts in five. What do you write to marketing?",
+        skill: WRITING, prompt: "The permit takes ten days, and the draw starts in five. What do you write to marketing?",
         when: "with a permit that cannot arrive before the planned start",
         ask: "How do you give bad news and still help?",
         explanation: "It says what is not possible, and gives two ways that are. Marketing can decide in a minute.",
@@ -342,7 +342,7 @@ Renewal of a trademark      30 June    1 hour` },
     "You are given a dispute with a printing company. The owner is an old school friend, and you were at his wedding last year. Nobody in your team knows this. The claim is for 400,000 rupees.",
     [
       {
-        skill: "Integrity", topic: 2, prompt: "What do you do?",
+        skill: "Integrity", prompt: "What do you do?",
         when: "with a friend on the other side of a dispute",
         ask: "What would make you hand a matter to somebody else?",
         explanation: "It is not about whether you would be fair, but whether anybody could be sure of it. Saying so before the first page is read solves it.",
@@ -361,7 +361,7 @@ Renewal of a trademark      30 June    1 hour` },
     "A director brings a contract that was agreed by phone in March and never written down. Today is 14 April. He says, \"Please write 20 March as the date of signature. That is when we agreed on it.\" The auditors come next week.",
     [
       {
-        skill: "Integrity", topic: 0, prompt: "What do you propose?",
+        skill: "Integrity", prompt: "What do you propose?",
         when: "with a director asking for an earlier date of signature",
         ask: "How do you say no to somebody far above you?",
         explanation: "The date of signature is today, and the agreement can still be said to apply from March. The document then tells exactly what happened.",
@@ -380,7 +380,7 @@ Renewal of a trademark      30 June    1 hour` },
     "Your team checks 40 supplier contracts a month. Each takes about three hours. You notice that 30 of them are small orders of less than 50,000 rupees, with nearly the same text each time. Suppliers complain that they wait two weeks.",
     [
       {
-        skill: OWNERSHIP, topic: 3, prompt: "What do you propose to your lead?",
+        skill: OWNERSHIP, prompt: "What do you propose to your lead?",
         when: "with most of the working time going into small, equal contracts",
         ask: "What have you made simpler for others in your work?",
         explanation: "Ninety hours a month go into contracts with little risk. A checked template frees that time for the ten that need it.",
@@ -399,7 +399,7 @@ Renewal of a trademark      30 June    1 hour` },
     "A start-up wants to show your product team its invention tomorrow at 10 am. First it asks for a signature under its confidentiality agreement. One sentence reads: \"The recipient will not develop any similar product for ten years.\" Your product team has been working on something similar since spring. The product lead writes, \"Just a formality, please sign.\"",
     [
       {
-        skill: CONTRACTS, topic: 1, prompt: "What do you do?",
+        skill: CONTRACTS, prompt: "What do you do?",
         when: "with a harmless looking agreement that would block an own product",
         ask: "Tell us about one sentence that would have changed a whole deal.",
         explanation: "Keeping secrets is normal; giving up your own product for ten years is not. Without that sentence the meeting can take place as planned.",

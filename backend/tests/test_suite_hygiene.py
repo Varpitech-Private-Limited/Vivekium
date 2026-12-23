@@ -26,10 +26,8 @@ _CHECKING_PREFIXES = ("assert", "_assert", "check", "_check", "expect", "_expect
 MAY_ONLY_NOT_RAISE: frozenset[str] = frozenset(
     {
         "test_authenticity_multiplier_and_number_scan.py::test_paths_reach_through_the_shapes_the_scan_opens",
-        "test_coding_tables.py::test_the_constraint_leaves_legacy_rows_and_other_formats_alone",
         "test_db_enum_parity.py::test_a_row_carrying_the_current_provider_can_actually_be_stored",
         "test_interview_telemetry.py::test_record_turn_never_raises",
-        "test_interview_telemetry.py::test_emit_summary_never_raises",
         "test_mailbox_gmail.py::test_revoke_already_invalid_token_is_success",
         "test_mailbox_graph.py::test_stop_watch_tolerates_missing_subscription",
         "test_object_storage.py::test_delete_never_raises",

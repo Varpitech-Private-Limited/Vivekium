@@ -5,8 +5,8 @@
 Miti is the sole grading authority for every per-skill grade and the overall
 (CONTRACT v1 "Grading"). This stage hands it stage 1's inputs, the Evidence RAG
 reader for related transcript passages (through the typed tool layer, injected
-so Miti never imports retrieval) and Phase 4's coding evidence, and records the
-model calls that returned a usable value on the run's provenance.
+so Miti never imports retrieval), and records the model calls that returned a
+usable value on the run's provenance.
 
 It also reads the ledger's own verdict: whether the evidence under the grades
 disagrees with itself. That is a review signal, never a grade change.
@@ -44,6 +44,17 @@ async def grade(
     from app.services import evidence_retrieval
     from app.services.miti import dimensions
     from app.services.miti import live as miti_live
+    from app.services.miti import paper as miti_paper
+
+    if miti_paper.is_paper(inputs.conversation):
+        provenance.not_run(miti_paper.EVALUATORS_NOT_RUN)
+        return await miti_live.evaluate_paper(
+            session,
+            link=inputs.link,
+            conversation_id=inputs.conversation.id,
+            questions=inputs.questions,
+            structured=inputs.structured,
+        )
 
     result = await miti_live.evaluate_application(
         session,
@@ -54,7 +65,6 @@ async def grade(
         answers=inputs.answers,
         locators=inputs.locators,
         structured=inputs.structured,
-        coding=inputs.coding,
         subject_names=inputs.subject_names,
         allow_incomplete=allow_incomplete,
         passages=evidence_retrieval.transcript_passages_for_skill,

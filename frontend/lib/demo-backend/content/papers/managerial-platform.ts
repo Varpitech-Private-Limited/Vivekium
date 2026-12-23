@@ -11,7 +11,7 @@ const CLUSTER = "Containers and clusters";
 const PIPELINE = "Deployment pipelines";
 
 const ACCESS_WITHOUT_KEYS = concept(
-  { skill: AWS, topic: 0, prompt: "A service on AWS has to read files from one S3 bucket. How do you give it access?", when: "giving a service on AWS access to one bucket", ask: "How do your services get their rights in AWS, and who checks that they are not too wide?", explanation: "A role gives the service short-lived credentials that nobody has to store or renew. Limiting it to reading one bucket keeps the harm small if the service is ever broken into." },
+  { skill: AWS, prompt: "A service on AWS has to read files from one S3 bucket. How do you give it access?", when: "giving a service on AWS access to one bucket", ask: "How do your services get their rights in AWS, and who checks that they are not too wide?", explanation: "A role gives the service short-lived credentials that nobody has to store or renew. Limiting it to reading one bucket keeps the harm small if the service is ever broken into." },
   [["Give the service a role that may only read this bucket", "gave the service a role limited to reading that bucket", "There is no key to steal, and a break-in would reach one bucket at most."]],
   [
     ["Create a user with an access key, and store the key in the service's settings", "stored an access key in the service's settings", "A key that lives for years ends up in logs, copies and old laptops."],
@@ -22,7 +22,7 @@ const ACCESS_WITHOUT_KEYS = concept(
 
 const REPLACED_DATABASE = concept(
   {
-    skill: CODE, topic: 0, prompt: "You change the name of a database in your infrastructure code. Before it is applied, the plan shows this. What do you do?",
+    skill: CODE, prompt: "You change the name of a database in your infrastructure code. Before it is applied, the plan shows this. What do you do?",
     code: { language: "plaintext", text: `# aws_db_instance.orders must be replaced
 -/+ resource "aws_db_instance" "orders" {
       ~ identifier = "orders" -> "orders-main"  # forces replacement
@@ -42,7 +42,7 @@ Plan: 1 to add, 0 to change, 1 to destroy.` },
 
 const KILLED_AGAIN = concept(
   {
-    skill: CLUSTER, topic: 1, prompt: "A container restarts every few hours. What does this tell you?",
+    skill: CLUSTER, prompt: "A container restarts every few hours. What does this tell you?",
     code: { language: "plaintext", text: `Last State:   Terminated
   Reason:     OOMKilled
   Exit Code:  137
@@ -61,7 +61,7 @@ Limits:       memory 512Mi` },
 );
 
 const BUILT_ONCE = concept(
-  { skill: PIPELINE, topic: 1, prompt: "Which habits make sure that what runs for customers is what was tested?", when: "asked how to make sure that customers get what was tested", ask: "How do you prove today which version is running and who released it?", explanation: "A new build can differ even from the same code, because its parts change. Building once and changing only the settings from place to place removes that doubt." },
+  { skill: PIPELINE, prompt: "Which habits make sure that what runs for customers is what was tested?", when: "asked how to make sure that customers get what was tested", ask: "How do you prove today which version is running and who released it?", explanation: "A new build can differ even from the same code, because its parts change. Building once and changing only the settings from place to place removes that doubt." },
   [
     ["Build once, and move that same package from the test environment to customers", "built once and moved the same package onward", "Nothing can slip in between the test and the release."],
     ["Keep settings outside the package, one set for each environment", "kept the settings outside the package", "The package stays the same everywhere, and only what must differ does."],
@@ -73,7 +73,7 @@ const BUILT_ONCE = concept(
 );
 
 const WORTH_WAKING = concept(
-  { skill: SEEING, topic: 0, prompt: "Which alerts deserve to wake somebody at three in the morning?", when: "asked which alerts deserve to wake somebody at night", ask: "Which alert did you last delete, and why?", explanation: "Someone should be woken when customers are harmed or soon will be, and when there is something to do about it. A busy processor may be a machine doing its work." },
+  { skill: SEEING, prompt: "Which alerts deserve to wake somebody at three in the morning?", when: "asked which alerts deserve to wake somebody at night", ask: "Which alert did you last delete, and why?", explanation: "Someone should be woken when customers are harmed or soon will be, and when there is something to do about it. A busy processor may be a machine doing its work." },
   [
     ["Two in every hundred orders have failed for ten minutes", "chose the alert on failing orders", "It reports harm to customers that a person can end."],
     ["The disk of the order database will be full in two hours", "chose the alert on a disk that is about to fill up", "There is still time to act, and in the morning there would not be."],
@@ -85,7 +85,7 @@ const WORTH_WAKING = concept(
 );
 
 const ONE_ZONE = concept(
-  { skill: AWS, topic: 2, prompt: "Your service runs on two servers in one availability zone of AWS, with its database in the same zone. That zone fails for three hours. What would have kept the service running?", when: "asked what keeps a service running when one zone fails", ask: "Which failure in the cloud have you tried out on purpose, and what did you learn?", explanation: "A zone can fail as a whole, with everything in it. Servers and a standby copy of the database in a second zone take over; more or larger servers in the same zone fail with it." },
+  { skill: AWS, prompt: "Your service runs on two servers in one availability zone of AWS, with its database in the same zone. That zone fails for three hours. What would have kept the service running?", when: "asked what keeps a service running when one zone fails", ask: "Which failure in the cloud have you tried out on purpose, and what did you learn?", explanation: "A zone can fail as a whole, with everything in it. Servers and a standby copy of the database in a second zone take over; more or larger servers in the same zone fail with it." },
   [["Servers and a standby database in a second zone", "spread the servers and the database over two zones", "One zone can fail and customers hardly notice it."]],
   [
     ["Four servers in the same zone in place of two", "added servers in the same zone", "All four would have been lost together."],
@@ -100,7 +100,7 @@ const CHANGED_BY_HAND = caseStudy(
   "All of your AWS setup is written as code. During a failure last week, a colleague, Imran, opened a firewall rule by hand in the console, and it solved the problem. Today the plan for a small, unrelated change also wants to remove \"a rule that is not in the code\". The rule lets every address on the internet reach the database port.",
   [
     {
-      skill: CODE, topic: 0, prompt: "What do you do with the plan?",
+      skill: CODE, prompt: "What do you do with the plan?",
       when: "with a plan that would remove a rule somebody had opened by hand",
       ask: "Tell us about a difference between your code and what was really running. How did you deal with it?",
       explanation: "The rule is dangerous and somebody may need part of it. Asking Imran today, then writing the narrow rule in code, closes the hole without bringing the failure back.",
@@ -112,7 +112,7 @@ const CHANGED_BY_HAND = caseStudy(
       ],
     },
     {
-      skill: CODE, topic: 3, prompt: "How do you keep changes by hand from going unnoticed for a week?",
+      skill: CODE, prompt: "How do you keep changes by hand from going unnoticed for a week?",
       when: "looking for a way to notice changes made by hand",
       ask: "How soon do you know when something in the cloud no longer matches the code?",
       explanation: "In a failure, people will sometimes change things by hand, and they should be able to. A daily comparison finds what was left behind while they still remember it.",
@@ -124,7 +124,7 @@ const CHANGED_BY_HAND = caseStudy(
       ],
     },
     {
-      skill: AWS, topic: 2, prompt: "The port was open to the internet for six days. What do you check first?",
+      skill: AWS, prompt: "The port was open to the internet for six days. What do you check first?",
       when: "after a database port had been open to the internet for days",
       ask: "How would you find out today who has reached one of your databases?",
       explanation: "The question is whether anyone came in. The flow logs and the database's own log of sign-ins answer it, and the logs may not be kept for long.",
@@ -136,7 +136,7 @@ const CHANGED_BY_HAND = caseStudy(
       ],
     },
     {
-      skill: "Technical writing", topic: 1, prompt: "You write a guide for changes by hand during a failure. What does its first screen show?",
+      skill: "Technical writing", prompt: "You write a guide for changes by hand during a failure. What does its first screen show?",
       when: "writing a guide for people who act during a failure",
       ask: "Which guide of yours was used at night by someone else? What did they still have to ask?",
       explanation: "The reader is tired and in a hurry. The steps to take, in order, with the command to undo each one, serve that person. Reasons can come after.",
@@ -156,7 +156,7 @@ const NIGHT_ALERTS = caseStudy(
   "Five people share the on-call duty. Last week they got 90 alerts, 31 of them at night, and seven needed any action. On Thursday the payment service was slow for 50 minutes. No alert was sent, because the average response time looked normal. A customer called. One of the five, Meenal, has asked to leave the rota.",
   [
     {
-      skill: SEEING, topic: 0, prompt: "The average looked normal while customers waited. What should the payment service be measured by?",
+      skill: SEEING, prompt: "The average looked normal while customers waited. What should the payment service be measured by?",
       when: "after a slow service had gone unnoticed behind a normal average",
       ask: "Which measurement of yours looked fine while customers were suffering?",
       explanation: "An average hides the few who wait very long. The share of payments that take longer than customers accept shows exactly those.",
@@ -168,7 +168,7 @@ const NIGHT_ALERTS = caseStudy(
       ],
     },
     {
-      skill: SEEING, topic: 3, prompt: "What do you do about the 90 alerts?",
+      skill: SEEING, prompt: "What do you do about the 90 alerts?",
       when: "with ninety alerts a week of which few need action",
       ask: "How did you bring down the number of alerts without missing something important?",
       explanation: "Seven of 90 were worth having. Going through each kind and asking what a person has to do turns the others into reports or removes them.",
@@ -180,7 +180,7 @@ const NIGHT_ALERTS = caseStudy(
       ],
     },
     {
-      skill: INCIDENT, topic: 1, prompt: "The payment service becomes slow again, on a Tuesday at 11 am. Three people start to look into it at once. What is your first step?",
+      skill: INCIDENT, prompt: "The payment service becomes slow again, on a Tuesday at 11 am. Three people start to look into it at once. What is your first step?",
       when: "with three people looking into the same failure at once",
       ask: "Who decides during a failure in your team, and how does everybody know?",
       explanation: "Three people who change things at the same time hide each other's effects. One person who leads, one who works on it and one who informs customers is enough order.",
@@ -192,7 +192,7 @@ const NIGHT_ALERTS = caseStudy(
       ],
     },
     {
-      skill: "Ownership", topic: 3, prompt: "Meenal still wants to leave the rota. What do you do?",
+      skill: "Ownership", prompt: "Meenal still wants to leave the rota. What do you do?",
       when: "with a tired colleague asking to leave the on-call rota",
       ask: "What did you change when a duty became too heavy for the people who carried it?",
       explanation: "She is telling you what the 31 nights cost. A break for her now, and a promise about the nights that all five can measure, repairs the duty and not only the rota.",
@@ -212,7 +212,7 @@ const PLANT_UPDATE = caseStudy(
   "The same system runs in a small cluster in each of eleven plants. An update takes each plant's system down for two minutes. Plants work in shifts, and a stop on the line costs about 1 lakh rupees a minute. Last time all eleven were updated at once. The new version did not start, and it took 40 minutes to go back.",
   [
     {
-      skill: CLUSTER, topic: 0, prompt: "How can a plant be updated without the two minutes of standstill?",
+      skill: CLUSTER, prompt: "How can a plant be updated without the two minutes of standstill?",
       when: "asked to update a running system without a standstill",
       ask: "How do you make sure that a new container is ready before the old one goes?",
       explanation: "The cluster can start the new copy beside the old one, and send work to it only when it reports that it is ready. The old one stops last.",
@@ -224,7 +224,7 @@ const PLANT_UPDATE = caseStudy(
       ],
     },
     {
-      skill: PIPELINE, topic: 3, prompt: "In which way does the next version reach the eleven plants?",
+      skill: PIPELINE, prompt: "In which way does the next version reach the eleven plants?",
       when: "bringing a new version to eleven plants after a failed update",
       ask: "How far does a faulty version get in your company before somebody notices?",
       explanation: "One plant shows what the test environment cannot. Going on only when it has run well for a day, with a tested way back, keeps a fault in one place.",
@@ -236,7 +236,7 @@ const PLANT_UPDATE = caseStudy(
       ],
     },
     {
-      skill: "Clear writing", topic: 2, prompt: "What do you tell the first plant's shift lead, who remembers the last update well?",
+      skill: "Clear writing", prompt: "What do you tell the first plant's shift lead, who remembers the last update well?",
       when: "writing to a shift lead who remembers a failed update",
       ask: "How do you announce a change to people who have had a bad experience with the last one?",
       explanation: "She wants to know what will happen on her line, what is different this time and whom to call. Admitting the last failure makes the rest believable.",
@@ -256,7 +256,7 @@ const CLOUD_BILL = caseStudy(
   "The AWS bill has risen from 11 to 23 lakh rupees in two months. Orders have grown by a tenth. The finance team asks for an answer by Friday and suggests \"smaller servers\". You can see the bill by service, but most of the resources carry no name that says which team they belong to.",
   [
     {
-      skill: AWS, topic: 3, prompt: "What do you do first?",
+      skill: AWS, prompt: "What do you do first?",
       when: "with a cloud bill that doubled while orders hardly grew",
       ask: "What was behind the last unexpected rise in your cloud bill?",
       explanation: "The bill already shows which service has grown and since which day. That day leads to a change, and the change leads to a team.",

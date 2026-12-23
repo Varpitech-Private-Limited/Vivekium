@@ -17,7 +17,6 @@ const RISK = "Risk and resilience";
 export const CLOSING_A_PRODUCT = concept(
   {
     skill: MONEY,
-    topic: 0,
     prompt: "A product sells for 10 crore rupees a year and costs 6 crore to make and deliver. It is also charged 5 crore of head office cost, which would stay if the product were closed. What does closing it do to the company's yearly profit?",
     when: "asked what closing a product with a shared head office cost would do to profit",
     ask: "Tell us about a product, a branch or a service that you considered closing. Which costs would have stayed?",
@@ -34,7 +33,6 @@ export const CLOSING_A_PRODUCT = concept(
 export const PROFIT_AND_CASH = concept(
   {
     skill: MONEY,
-    topic: 0,
     prompt: "Profit has grown by 20 percent, and the bank balance has fallen for three quarters in a row. Which causes would explain both?",
     when: "asked why the bank balance can fall while profit grows",
     ask: "When did cash last run tighter than the profit suggested? What did you do in the first month?",
@@ -53,7 +51,6 @@ export const PROFIT_AND_CASH = concept(
 export const HANDING_OVER_WORK = concept(
   {
     skill: DELEGATE,
-    topic: 1,
     prompt: "You hand this year's supplier negotiations to one of your managers. What has to be clear on the first day for the work to be truly theirs?",
     when: "asked what a manager needs on the first day of taking over supplier negotiations",
     ask: "What have you handed over completely in the past year? How did you agree on what the person could decide alone?",
@@ -70,7 +67,6 @@ export const HANDING_OVER_WORK = concept(
 export const FOUR_FORECASTS = concept(
   {
     skill: REPORT,
-    topic: 2,
     prompt: "The table shows what four sales teams forecast and what they sold, quarter by quarter. Which team's next forecast can you plan on without changing it?",
     code: {
       language: "plaintext",
@@ -95,7 +91,6 @@ East     100   105   110     120   126   133`,
 export const ELEVEN_PRIORITIES = concept(
   {
     skill: PLAN,
-    topic: 3,
     prompt: "Your department has eleven priorities for this quarter. It finished two of last quarter's nine. Which change is most likely to improve the result?",
     when: "with far more priorities for the quarter than the department has ever finished",
     ask: "What did you decide not to do this year? Who was disappointed, and what did you tell them?",
@@ -112,7 +107,6 @@ export const ELEVEN_PRIORITIES = concept(
 export const ONE_PERSON_PAYS = concept(
   {
     skill: CONTROL,
-    topic: 0,
     prompt: "In one department the same person adds new suppliers, approves their invoices and releases the payments. She has done this well for eight years. What is the main weakness?",
     when: "asked about a trusted person who adds suppliers, approves invoices and releases payments alone",
     ask: "Which step in your department could one person do alone without anybody noticing a mistake? What have you done about it?",
@@ -129,7 +123,6 @@ export const ONE_PERSON_PAYS = concept(
 export const TWO_RESIGN = concept(
   {
     skill: PEOPLE,
-    topic: 1,
     prompt: "Two of your strongest people resign in the same month, giving \"a better offer\" as the reason. What is worth finding out before you replace them?",
     when: "after two strong people resigned in one month for a better offer",
     ask: "Tell us about the last strong person who left you. What did you learn, and what did you change?",
@@ -148,7 +141,6 @@ export const TWO_RESIGN = concept(
 export const DISCOUNT = concept(
   {
     skill: MONEY,
-    topic: 2,
     prompt: "An item sells for 100 rupees and costs 80 to supply. A customer asks for 10 percent off. How much more must the customer buy for you to earn the same amount in total?",
     when: "asked how much more a customer must buy to make up for a discount",
     ask: "Tell us about a discount you refused or changed. What did you offer in its place?",
@@ -165,7 +157,6 @@ export const DISCOUNT = concept(
 export const RISK_LIST = concept(
   {
     skill: RISK,
-    topic: 3,
     prompt: "Your department keeps a list of forty risks. All of them are marked \"medium\", and nobody has opened the list since the last audit. What would make it useful?",
     when: "with a long list of risks that all carry the same mark and that nobody opens",
     ask: "What are the top risks in your present department? Who owns each of them?",
@@ -182,7 +173,6 @@ export const RISK_LIST = concept(
 export const SURVEY = concept(
   {
     skill: CUSTOMER,
-    topic: 2,
     prompt: "Customers rate your service 4.6 out of 5. One in eight answered the survey. In the same year, the share of customers who renewed fell from 91 to 84 percent. What do you take from this?",
     when: "with good survey answers from a few customers and fewer customers renewing",
     ask: "Tell us about a time when a good figure hid a bad one. What made you look further?",
@@ -205,7 +195,6 @@ export const BOARD_FIGURE = caseStudy(
   [
     {
       skill: CONTROL,
-      topic: 0,
       prompt: "What do you do on Monday?",
       when: "on finding that the board had approved an investment on a wrong margin",
       ask: "Tell us about a mistake in figures that had already gone to your board or your owners. How soon did they hear, and from whom?",
@@ -219,7 +208,6 @@ export const BOARD_FIGURE = caseStudy(
     },
     {
       skill: REPORT,
-      topic: 2,
       prompt: "The chair asks for one paragraph she can send to the board. What does it have to say?",
       when: "asked by the chair for a short correction to send to the board",
       ask: "How do you write to your board when something has gone wrong? What comes in the first sentence?",
@@ -233,7 +221,6 @@ export const BOARD_FIGURE = caseStudy(
     },
     {
       skill: PEOPLE,
-      topic: 1,
       prompt: "The month was left out by Farah, who joined in March and found the mistake herself. What do you say to her?",
       when: "with a new colleague owning up to the mistake behind the wrong figure",
       ask: "Who in your team last brought you bad news about their own work? What did you say to them?",
@@ -247,7 +234,6 @@ export const BOARD_FIGURE = caseStudy(
     },
     {
       skill: CONTROL,
-      topic: 3,
       prompt: "You can add one lasting check before the next board paper. Which one?",
       when: "choosing one lasting check before the next board paper",
       ask: "Which check on your own figures is made by somebody else? What has it found?",
@@ -269,7 +255,6 @@ export const LARGE_CUSTOMER = caseStudy(
   [
     {
       skill: CUSTOMER,
-      topic: 2,
       prompt: "What do you find out before you answer them?",
       when: "facing a large customer's demand for a discount under threat of leaving",
       ask: "Before your last hard negotiation, what did you find out, and from whom?",
@@ -283,7 +268,6 @@ export const LARGE_CUSTOMER = caseStudy(
     },
     {
       skill: MONEY,
-      topic: 0,
       prompt: "Twelve percent off would mean a loss on this customer. What do you offer?",
       when: "making an offer to a customer whose urgent orders eat up the margin",
       ask: "Tell us about a customer who cost more than they brought in. How did you change the terms?",
@@ -297,7 +281,6 @@ export const LARGE_CUSTOMER = caseStudy(
     },
     {
       skill: PEOPLE,
-      topic: 1,
       prompt: "Your sales manager says that your offer will lose the account, and his bonus depends on its sales. How do you deal with that?",
       when: "with a sales manager opposing the offer while a bonus depends on the account",
       ask: "Tell us about a manager whose bonus pulled the wrong way. What did you do about it?",
@@ -311,7 +294,6 @@ export const LARGE_CUSTOMER = caseStudy(
     },
     {
       skill: RISK,
-      topic: 3,
       prompt: "They sign for two years on your terms. What do you do about depending on one customer for a fifth of your sales?",
       when: "with a signed contract and a fifth of sales still resting on one customer",
       ask: "How much of your present business rests on one customer or one person? What is the plan?",
@@ -333,7 +315,6 @@ export const HARD_MANAGER = caseStudy(
   [
     {
       skill: PEOPLE,
-      topic: 1,
       prompt: "What is your first step?",
       when: "with a successful branch manager losing people who speak of being shouted at",
       ask: "Tell us about somebody with excellent results whose behaviour worried you. What was your first step?",
@@ -347,7 +328,6 @@ export const HARD_MANAGER = caseStudy(
     },
     {
       skill: PEOPLE,
-      topic: 3,
       prompt: "It is confirmed. Karan is shaken and says that nobody ever told him. What do you decide about the larger role?",
       when: "deciding on a larger role for a manager whose conduct has been confirmed",
       ask: "Tell us about a promotion you held back. What did you tell the person, and what happened next?",
@@ -361,7 +341,6 @@ export const HARD_MANAGER = caseStudy(
     },
     {
       skill: REPORT,
-      topic: 0,
       prompt: "How would you want to notice this earlier in any branch?",
       when: "asked how such trouble in a branch could be seen earlier",
       ask: "What do you look at each quarter besides the results themselves?",
@@ -383,7 +362,6 @@ export const TWO_CENTRES = caseStudy(
   [
     {
       skill: PEOPLE,
-      topic: 1,
       prompt: "A team lead in Nagpur asks you directly whether her centre will close. What do you tell her?",
       when: "asked directly by a worried team lead whether the centre will close",
       ask: "Tell us about something you could not yet share with your team. What did you say when they asked?",
@@ -397,7 +375,6 @@ export const TWO_CENTRES = caseStudy(
     },
     {
       skill: PLAN,
-      topic: 0,
       prompt: "How do you order the move so that customers notice as little as possible?",
       when: "planning how to join two service centres without customers noticing",
       ask: "Describe the largest move or change you have led. What did you move first, and why?",
@@ -411,7 +388,6 @@ export const TWO_CENTRES = caseStudy(
     },
     {
       skill: PEOPLE,
-      topic: 2,
       prompt: "In April, nine experienced people in Nagpur have found other work, more than you expected. Waiting time is now four minutes. What do you do?",
       when: "with experienced people leaving early and customers waiting twice as long",
       ask: "Tell us about a change that lost you people faster than planned. What did you do in the first week?",
@@ -433,7 +409,6 @@ export const SIX_REQUESTS = caseStudy(
   [
     {
       skill: PLAN,
-      topic: 3,
       prompt: "How do you choose the two?",
       when: "with six department heads asking for the two posts that can be paid for",
       ask: "How did you last divide something scarce between your managers? What did you ask each of them?",
@@ -447,7 +422,6 @@ export const SIX_REQUESTS = caseStudy(
     },
     {
       skill: DELEGATE,
-      topic: 1,
       prompt: "Four heads will be disappointed. What do you do next with them?",
       when: "with four department heads about to be disappointed",
       ask: "Tell us about a no you had to give to a good manager. What did you offer with it?",
@@ -469,7 +443,6 @@ export const TENDER = caseStudy(
   [
     {
       skill: CONTROL,
-      topic: 0,
       prompt: "What do you do first?",
       when: "on noticing that a bidder belongs to the brother of a colleague on the deciding team",
       ask: "Tell us about a conflict of interest you came across. Whom did you speak to first?",
@@ -483,7 +456,6 @@ export const TENDER = caseStudy(
     },
     {
       skill: CONTROL,
-      topic: 2,
       prompt: "Without Sameer, the team finds that his brother's offer is the best by a clear distance. What now?",
       when: "with the best offer coming from a colleague's family member",
       ask: "How would you show an outsider that your last large purchase was a fair choice?",
@@ -505,7 +477,6 @@ export const OWN_WEEK = caseStudy(
   [
     {
       skill: DELEGATE,
-      topic: 3,
       prompt: "What do you change?",
       when: "with a week full of small approvals and next year's plan not yet begun",
       ask: "What did you do yourself last week that one of your managers could have done? Why has that not changed?",
@@ -527,7 +498,6 @@ export const NEW_STATE = caseStudy(
   [
     {
       skill: MONEY,
-      topic: 2,
       prompt: "What do you recommend?",
       when: "asked for a quick decision on entering a new state with thin evidence",
       ask: "Tell us about an investment you tested in a small way first. What result would have made you stop?",

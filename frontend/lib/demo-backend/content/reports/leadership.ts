@@ -5,8 +5,6 @@ export const FARHAN: Dossier = {
   grades: { overall: "H", job: "M", functional: "H", business: "H", outcomes: "M" },
   narrative:
     "Farhan leads through other leaders. Before he spoke to the board about missed promises he sorted a year of missed work by what had stopped it, and brought the two largest causes. His managers commit only to work that is understood and staffed, and tell him in the first month what is at risk. He lets a new manager hold the hard conversation and goes through it with her afterwards.\n\nHe treats strategy in the same manner. A platform plan begins with what every possible future needs, and names the signs that would start the rest. He told a chief executive that joining two systems takes a year, gave three reasons and said what could run side by side from the first month.\n\nThe open points are smaller. He would test a claim about scale by comparing with other companies, and cost programmes were left to a central group. The final round can deal with ambition, pay and his ties to Corbel.",
-  strengths: ["Builds managers and does not replace them", "Brings a board the causes and the choice, and no excuses", "Plans for an open future without paying for all of it"],
-  gaps: ["Tests of capacity rest on comparison and not on a trial", "Cost is managed by a group and not by the teams that cause it"],
   focus: ["The present employer's likely counter-offer", "How he would share the first year between people, plan and incidents"],
   skills: {
     "Leading engineering managers": ["H", "Coaches a manager before and after a hard talk and leaves the authority with her.", "Leads the engineering managers behind route planning, pricing and dispatch at Corbel Freight Tech."],
@@ -118,8 +116,6 @@ export const RADHIKA: Dossier = {
   grades: { overall: "P", job: "H", functional: "M", business: "P", outcomes: "P" },
   narrative:
     "Radhika is a finance leader of real substance. She read two investment offers by what each would pay in a good, a middling and a poor sale. She closed a control gap in the first week, had the past two years reviewed by somebody independent and told the audit committee, although the chief executive had asked her to wait. She offered to go through the message with him first. That is integrity with manners.\n\nThe company she would join is younger and faster than the ones she knows. She would keep eleven months of cash without a trigger for action, would wait with a new product until the round is closed and advised against a listing where the board had asked for a path to one. These are the answers of a careful finance director in an established business. The question for the chief executive is whether he needs that care, or somebody who has already lived with risk at this stage. An open conversation about it should come before any offer.",
-  strengths: ["Firm and courteous on matters of control", "Reads the terms of an investment and not only its price", "Trusted experience in audit, debt and working capital"],
-  gaps: ["Cautious where the company has to move", "Has not raised equity from venture investors", "Software and subscription business is new to her"],
   focus: ["Her view of risk in a growing company", "What she would do in the first ninety days about cash"],
   skills: {
     "Fundraising and investor relations": ["M", "Explained what a preference pays and compared two offers in three cases. She did not name everything that weakens a company in a round.", "Negotiated a term loan and prepared a sale to a strategic buyer. No venture round is described."],
