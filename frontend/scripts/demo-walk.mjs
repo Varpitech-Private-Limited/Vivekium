@@ -109,6 +109,8 @@ const EXPECTED = [
   ["GET", /^\/companies\/me\/staff$/, [403], "suggestions for the hiring team; a role that may not list the team types the names"],
   ["GET", /^\/dashboard\/jobs\/[^/]+\/candidates\/[^/]+\/profile$/, [404], "Candidate evidence before the assessment is complete; the panel says so"],
   ["GET", /^\/(api\/v2\/(vhint|assessments\/transcripts)\/links\/|dashboard\/jobs\/[^/]+\/candidates\/[^/]+\/profile$)/, [403], "the report of a candidate who withdrew the consent to share it; the page says so", "there is no current consent to share it with the hiring team for this job"],
+  ["POST", /^\/(pipeline\/applications\/[^/]+\/change-status|intelligence\/applications\/[^/]+\/offer)$/, [403], "a stage held for an integrity finding, with a report that is shared", "Pending integrity review, HR Manager only"],
+  ["POST", /^\/(pipeline\/applications\/[^/]+\/change-status|intelligence\/applications\/[^/]+\/offer)$/, [403], "the same, without the consent to share", "An HR Manager must record a decision before this stage can change."],
   ["PUT", /^\/leadership\/on-behalf$/, [409], "saving a leader's sections with nothing written"],
   ["POST", /\/manager-decision$/, [422], "a decision against the recommendation, sent without its reason"],
   ["POST", /\/settings\/lock$/, [409], "locking the V-HINT settings before the questions are answered; the sentence names them"],

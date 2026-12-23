@@ -20,7 +20,7 @@ import { DemoRefusal, file, refuse, reply, route } from "../router";
 import { sharingOf } from "./candidate-assessment";
 import { photoOf } from "./candidate-profile";
 import { videoState, WRITING_FAILED } from "./candidate-misc";
-import { jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
+import { integrityHold, jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 
 // The product's twelve stages over the demo's five ---------------------------------
@@ -147,6 +147,8 @@ async function changeStatus(linkId: string, target: string, remarks: string | nu
   const to = target as PipelineStage;
   if (SYSTEM_ONLY.includes(to)) throw refuse(409, SYSTEM_REFUSAL);
   if (!(await permissionsOn(s, member, findJob(s, app.jobId)!)).includes(capabilityFor(to))) throw refuse(403, "Your role on this job does not make this move.");
+  const held = integrityHold(s, app);
+  if (held) throw refuse(403, held);
   const current = statusOf(s, app);
   if (!allowedFrom(current).includes(to)) {
     const open = allowedFrom(current).map((item) => PIPELINE_LABELS[item]).join(", ");
@@ -541,18 +543,11 @@ route("GET", "/dashboard/jobs/:id/candidates/:link/profile", async ({ params }) 
   };
 });
 
-/** Why an open integrity finding holds the stage (`_lock_reason`). A withdrawn consent hides the finding and never lifts the lock. */
-function lockReason(s: DemoState, app: Application): string | null {
-  const finding = s.hiring.findings?.[app.id];
-  if (!finding || finding.disposition) return null;
-  return sharingOf(app).read ? "An HR Manager must record a decision before this stage can change." : "Pending integrity review, HR Manager only";
-}
-
 async function stageOptions(linkId: string) {
   const { app, s, member, job } = await onLink(linkId);
   const status = statusOf(s, app);
   const allowed = await permissionsOn(s, member, job);
-  const locked = lockReason(s, app);
+  const locked = integrityHold(s, app);
   const can = !locked && allowed.includes("update_pipeline_status");
   return {
     stage: status, stage_label: PIPELINE_LABELS[status], stored_status: status, allowed_transitions: can ? optionsFrom(status) : [],
@@ -567,9 +562,7 @@ async function stageOptions(linkId: string) {
 route("GET", "/dashboard/jobs/:id/candidates/:link/stage", ({ params }) => stageOptions(params.link));
 
 route("POST", "/dashboard/jobs/:id/candidates/:link/stage", async ({ params, body }) => {
-  const { s, app } = await onLink(params.link, "update_pipeline_status", "Your role on this job does not make this move.");
-  const locked = lockReason(s, app);
-  if (locked) throw refuse(403, locked);
+  await onLink(params.link, "update_pipeline_status", "Your role on this job does not make this move.");
   await changeStatus(params.link, String(fields<{ status: string }>(body).status ?? ""), null);
   return stageOptions(params.link);
 });

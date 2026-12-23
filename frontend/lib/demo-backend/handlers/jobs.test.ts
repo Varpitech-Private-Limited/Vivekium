@@ -164,6 +164,8 @@ describe("company hiring routes", () => {
     for (const [app, sentence] of [["app-manav-backend", shared], ["app-harsh-backend", hidden]]) {
       expect((await call("GET", at(app, "stage"))).body, app).toMatchObject({ can_move: false, allowed_transitions: [], disabled_reason: sentence, under_integrity_review: true });
       expect(await call("POST", at(app, "stage"), { status: "rejected" }), app).toMatchObject({ status: 403, body: { detail: sentence } });
+      expect(await call("POST", `/pipeline/applications/${app}/change-status`, { status: "rejected" }), app).toMatchObject({ status: 403, body: { detail: sentence } });
+      expect(await call("POST", `/intelligence/applications/${app}/offer`, { event: "joined", on: "2026-12-23" }), app).toMatchObject({ status: 403, body: { detail: sentence } });
     }
     expect((await call("GET", at("app-manav-backend", "profile"))).body).toMatchObject({ under_integrity_review: true, open_flags: [{ gate: "G3_integrity", blocking: false }] });
     // A recruiter is not told of a finding the candidate no longer shares.
