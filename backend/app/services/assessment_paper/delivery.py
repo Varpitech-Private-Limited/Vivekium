@@ -773,7 +773,8 @@ async def view(paper: Paper, state: str | None = None, message: str | None = Non
         "state": state,
         "message": message,
         "job_title": paper.job.title,
-        "level": paper.job.job_level or "",
+        # The level the paper was written at; the job's own may have moved since.
+        "level": (conversation.composition_json or {}).get("level") or paper.job.job_level or "",
         "minutes": paper_clock.PAPER_MINUTES,
         "server_now": paper.now,
         "deadline_at": clock.deadline_at if clock else None,
