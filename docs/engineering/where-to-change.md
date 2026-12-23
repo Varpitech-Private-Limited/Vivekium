@@ -32,7 +32,7 @@
 | A client-facing string | The renderer | No number, no em dash, correct names (P-04, P-05) |
 | A proctoring threshold or event | `core/config.py` (`proctoring_*`), `services/proctoring/catalog.py`, `phrasing.py` | Served to the browser from `services/proctoring/config.py`; no literal in the pipeline |
 | A question format | `services/assessment_formats/types.py` | Payload model, answer model, `candidate_view`, the migration CHECK, the frontend dispatcher |
-| Coding questions | `services/assessment_paper/coding_review.py` (the review), `writing.py` and `verify.py` (the question), `paper-coding-answer.tsx` | Code is reviewed, never run (S-20, W-89) |
+| Coding questions | `docs/spec/CODING_ASSESSMENT.md` first | Decided design (S-20) differs from the code that exists; read the spec's status table |
 | A retrieval change | `services/rag/` | `test_retrieval_tenant_recall.py` measures recall; a degraded reranker is recorded; the injection screen is owed (A-20) |
 | A judge or eval change | `backend/app/evaluation/` only | Never under `app/services/`; `test_judge_isolation.py` |
 | A tool | `services/tools/permissions.py`, `policy.py` | A bounded READ; the refusal runs before the handler |

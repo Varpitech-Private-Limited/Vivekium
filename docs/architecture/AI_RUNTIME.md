@@ -80,6 +80,7 @@ A judge result reports MCC, Cohen's kappa, the confusion matrix and the protocol
 ## What is not built
 
 - **Retrieval-time injection screen on every path** (A-20): decided, pending.
+- **Coding answers by static checker and AI review** (S-20): decided, pending ([../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md)).
 - **Durable execution for long workflows** (brief item W5.2): not built; no ruling (Q-31).
 - **Shadow evaluation, tenant canary and drift detection** (W10), designed, not built (Q-32). AI evaluation explanations are recruiter-facing only; a candidate receives application status (A-21, decided; V-46: recruiter-facing only, nothing built for candidates).
 - **EEO reporting and impact ratios: refused** (owner, 2026-09-10): no jurisdiction was named, customers are Indian entities, and impact ratios would require the protected-attribute data the layer invariants refuse to infer. A published position, not a gap.

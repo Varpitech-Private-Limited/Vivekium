@@ -38,7 +38,7 @@ Design authority: [../../DESIGN.md](../../DESIGN.md) and [../../PRODUCT.md](../.
 
 ## Assessment surfaces
 
-- Paste, copy, cut and drop are refused in every answer field, each reported with its kind. The editor for code answers is Monaco, self-hosted (pinned exact, copied to `public/monaco/vs`); its scripts pass `proxy.ts` like a page. Ctrl or Cmd plus Enter never submits. Code is reviewed and never run (S-20): there is no Run button and no hidden test.
+- Paste, copy, cut and drop are refused in every answer field, each reported with its kind. The editor for code answers is Monaco, self-hosted (pinned exact, copied to `public/monaco/vs`); its scripts pass `proxy.ts` like a page. Ctrl or Cmd plus Enter never submits. **The coding surface is under decision S-20 (no sandbox); do not extend the Run or hidden-test UI.**
 - A 409 puts a typed answer back into the field. The draft goes to the server keyed by turn. The face freezes the countdown during a pause and re-reads the server at zero.
 - Candidate pages use one application form (`components/apply-form.tsx`).
 - The frontend dev container does not see file changes over the Windows bind mount: restart the `frontend` service after editing.

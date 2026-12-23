@@ -30,7 +30,6 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [removal-public-site-rebuild-2026-12-21.md](removal-public-site-rebuild-2026-12-21.md) | The home city drawing (U-11), the explore list, the seven-purpose wheel and the old public sections (founder walkthrough, 2026-12-21) |
 | [removal-org-chart-and-sender-grants-2026-12-21.md](removal-org-chart-and-sender-grants-2026-12-21.md) | The org chart and reporting lines, the Super Admin-only mailbox and its grants, the Ctrl K box, the four sign-in tabs (replaced by W-70 to W-73) |
 | [removal-generated-candidate-email-2026-12-21.md](removal-generated-candidate-email-2026-12-21.md) | The model path for candidate lifecycle email, its prompts and the `/outreach` composer (owner walkthrough 2026-12-21) |
-| [removal-code-sandbox-2026-12-23.md](removal-code-sandbox-2026-12-23.md) | The code sandbox, the Run button, hidden tests and their tasks and settings (S-20, W-89), and unused names of the old assessment engine |
 | [RELEASES.md](RELEASES.md) | The deployment log, the Vivekium release working notes and the 2026-08 build log |
 | [LEGACY_RESET_SURVEY.md](LEGACY_RESET_SURVEY.md) | Brief record kept at the path the reset script writes to |
 | [DEVOPS_UPGRADE_2026-12-15.md](DEVOPS_UPGRADE_2026-12-15.md) | The owner's DevOps upgrade brief (findings, target, four phases) and what replaced it |
