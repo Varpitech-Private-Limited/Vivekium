@@ -24,7 +24,15 @@ from app.models.enums import Role
 from app.models.job import Job
 from app.models.user import User
 from app.services import capabilities as caps
-from app.services import hiring_approvals, job_access, job_team, locks, rbac, role_hierarchy
+from app.services import (
+    evaluation_readiness,
+    hiring_approvals,
+    job_access,
+    job_team,
+    locks,
+    rbac,
+    role_hierarchy,
+)
 from app.services.audit import record_action
 from app.workers.dispatch import dispatch_after_commit
 
@@ -276,6 +284,7 @@ async def add_member(
         )
     except job_team.TeamRefused as exc:
         raise _refused(exc) from exc
+    await evaluation_readiness.wake(session, user.tenant_id)
     return await _one_member(session, user, job, assignment_id)
 
 
@@ -294,6 +303,7 @@ async def change_member(
         )
     except job_team.TeamRefused as exc:
         raise _refused(exc) from exc
+    await evaluation_readiness.wake(session, user.tenant_id)
     return await _one_member(session, user, job, assignment_id)
 
 
@@ -765,4 +775,5 @@ async def decide_approval(
         )
     except job_team.TeamRefused as exc:
         raise _refused(exc) from exc
+    await evaluation_readiness.wake(session, user.tenant_id)
     return (await _approvals_out(session, user, ApprovalRequest.id == step.id)).items[0]

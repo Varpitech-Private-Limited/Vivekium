@@ -28,6 +28,8 @@ from sqlalchemy import text
 from app.core.db import superadmin_scope
 from app.services import llm_router, matching, matching_progress
 from app.services.yukti import config
+from tests import evaluation_fixtures as ex
+from tests import job_setup_api_fixtures as http
 from tests import skills_fixtures as fx
 
 DIM = 1024
@@ -200,6 +202,8 @@ async def _seed(*, saved: bool = True, databank: bool = False) -> dict[str, Any]
                         {"p": dp, "c": dcand},
                     )
                     ids.update(databank_candidate=dcand, databank_profile=dp)
+    if saved:
+        ids["cycle"] = await ex.freeze(w.job)
     return ids
 
 
@@ -236,7 +240,7 @@ async def _link_row(link_id: uuid.UUID) -> dict:
                     text(
                         "SELECT status, source_type, yukti_status, yukti_failure_reason, "
                         "yukti_pre_score, yukti_profile_id, profile_id, evidence_tags_json, "
-                        "match_score FROM job_candidate_links WHERE id = :l"
+                        "match_score, evaluation_cycle_id FROM job_candidate_links WHERE id = :l"
                     ),
                     {"l": link_id},
                 )
@@ -265,6 +269,7 @@ async def test_a_linked_candidate_is_read_from_the_resume_their_link_carries(
     assert row["yukti_pre_score"] is not None
     assert row["evidence_tags_json"] and row["evidence_tags_json"][0]["kind"] == config.TAG_KIND_SKILL
     assert row["match_score"] is None, "the retired column is history and is never written"
+    assert row["evaluation_cycle_id"] == world["cycle"], "matched in the job's cycle"
     assert scored >= 1
     resumes = router.resumes()
     assert not any("PROFILE_TWO_MARKER" in r for r in resumes), (
@@ -303,6 +308,7 @@ async def test_an_outage_is_not_assessed_with_no_score_and_the_run_says_so(
         config.FAILURE_MODEL_UNAVAILABLE,
     )
     assert row["yukti_pre_score"] is None, "an outage writes no substitute score"
+    assert row["evaluation_cycle_id"] is None, "nobody was matched, so nobody joined a cycle"
     assert payload["degraded"] is True
     assert any("could not be completed" in reason for reason in payload["degraded_reasons"])
     assert not any(ch.isdigit() for ch in matching.EMBEDDING_DEGRADED)
@@ -442,3 +448,48 @@ async def test_an_archived_application_is_not_put_back_by_retrieval(world, monke
     row = await _link_row(world["link"])
     assert row["yukti_status"] == config.STATUS_PENDING
     assert not any("Senior data engineer" in r for r in router.resumes())
+
+
+async def test_a_job_with_no_cycle_is_not_matched(monkeypatch) -> None:
+    """A run queued before the inputs were complete finds nothing agreed to
+    judge anybody against, and says so."""
+    ids = await _seed(saved=False)
+    try:
+        await http.sql(
+            ids["world"], "UPDATE jobs SET framework_approved_at = now(), "
+            "assessment_context_json = '{}'::jsonb WHERE id = :j", j=ids["world"].job,
+        )
+        router = Router()
+        scored, payload = await _run(ids, monkeypatch, router)
+    finally:
+        await _drop(ids)
+    assert scored == 0 and router.calls == []
+    understanding = next(s for s in payload["stages"] if s["key"] == "understanding")
+    assert understanding["detail"] == matching.INPUTS_NOT_COMPLETE
+
+
+async def test_a_run_reads_the_cycle_and_each_application_stays_in_its_own(monkeypatch) -> None:
+    """The job is edited after the freeze: the run still reads the frozen
+    description. A second cycle takes the applications not matched yet."""
+    ids = await _seed()
+    w = ids["world"]
+    try:
+        await http.sql(w, "UPDATE jobs SET title = 'Head of Dairy' WHERE id = :j", j=w.job)
+        first = Router()
+        await _run(ids, monkeypatch, first)
+        newer = await ex.freeze(w.job)
+        late = await ex.add_application(w, resume=f"{KAFKA_QUOTE}\nLATE_MARKER")
+        second = Router()
+        await _run(ids, monkeypatch, second)
+        old_row, new_row = await _link_row(ids["link"]), await _link_row(late)
+    finally:
+        await _drop(ids)
+    assert "Head of Dairy" not in "".join(first.raw)
+    titled = {
+        "Head of Dairy" in json.dumps(call): [c["resume"] for c in call["candidates"]]
+        for call in second.calls
+    }
+    assert any("LATE_MARKER" in resume for resume in titled[True])
+    assert not any("LATE_MARKER" in resume for resume in titled[False])
+    assert old_row["evaluation_cycle_id"] == ids["cycle"]
+    assert new_row["evaluation_cycle_id"] == newer

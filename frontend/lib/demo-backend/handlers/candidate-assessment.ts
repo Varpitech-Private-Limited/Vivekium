@@ -7,6 +7,7 @@ import type { Application, Assessment, DemoState } from "@/lib/demo-sim/types";
 import type { PauseState } from "@/lib/proctoring/api";
 import type { ProctoringClientConfig } from "@/lib/proctoring/config";
 import { blobUrl, storedBlob } from "../blobs";
+import { LOSSES, MAX_WARNINGS, warningsUsed, type MonitoringEvent } from "../proctoring";
 import { refuse, route } from "../router";
 import { sessionUser, signedIn } from "../session";
 import { change, myApplication, now } from "./candidate-common";
@@ -37,11 +38,13 @@ export interface Runtime {
   joinStayFinished: boolean;
   sessionId: string | null;
   /** The camera or microphone has stopped, and the clock with it. */
-  pause?: { openedAt: string; device: "camera" | "microphone" } | null;
+  pause?: { openedAt: string; type: string } | null;
   pausesUsed?: number;
   recording: Recording | null;
   /** What the monitoring saw, for the report. */
-  events?: { type: string; at: string }[];
+  events?: MonitoringEvent[];
+  /** The last warning given. The clock waits until the candidate closes it. */
+  warning?: { at: string; open: boolean };
   downloadWithdrawn: boolean;
 }
 
@@ -228,10 +231,11 @@ route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
   return out("ready", "Your assessment is ready. It is one paper of up to an hour.", assessment);
 });
 
-// ── Proctoring: every check is answered as passed, nothing is ever flagged ──
+// ── Proctoring: the rules and the session; what is recorded is decided in
+// candidate-paper.ts and worded in ../proctoring.ts ─────────────────────────
 
 export const CONFIG: ProctoringClientConfig = {
-  max_warnings: 3,
+  max_warnings: MAX_WARNINGS,
   focus_loss_ignore_under_seconds: 2,
   display_check_interval_seconds: 5,
   heartbeat_interval_seconds: 30,
@@ -245,7 +249,7 @@ export const CONFIG: ProctoringClientConfig = {
 const RULES = [
   "Your camera and microphone record the session for the hiring team and must stay on for the whole assessment. Nothing is judged from the picture or the sound.",
   "Stay in fullscreen and keep this window in front until you finish. Each of these counts as one attempt to break the rules: leaving fullscreen, switching tab or leaving the window, trying to copy or paste, typing far faster than you did earlier, and entering an answer very quickly after a long pause. You are warned for the first three. The assessment is never stopped for them: you can always finish, and every attempt is recorded for the hiring team.",
-  "If your camera or microphone stops, the assessment pauses, its clock stops, and you have two minutes to fix it. This can happen at most twice. A further stop, or not fixing it within two minutes, ends the assessment.",
+  "If your camera or microphone stops, the assessment pauses, its clock stops, and you have about two minutes to fix it. This can happen at most twice. A further stop, or not fixing it within about two minutes, ends the assessment.",
   "Copying, cutting, pasting and dragging text are blocked, and every attempt is noted in the report.",
   "The paper has 30 questions, shown one at a time. You can mark a question for later and come back to it. Only marked questions open again. An answer you submit is final.",
   "One clock of 60 minutes covers the whole paper, measured by our server. When the time runs out, your paper is handed in with the answers you have chosen.",
@@ -261,10 +265,11 @@ export function pauseState({ pause, pausesUsed = 0 }: Runtime): PauseState {
     pausesUsed >= MAX_PAUSES
       ? "This is the last pause allowed: if your camera or microphone stops again, the assessment will end."
       : "One more pause is allowed after this one. After that, the assessment will end if your camera or microphone stops again.";
+  const lost = LOSSES[pause?.type ?? ""];
   return {
     paused: Boolean(pause),
-    message: pause
-      ? `Your ${pause.device} has stopped, so the assessment is paused and its clock has stopped. You have two minutes to fix it: check that your ${pause.device} is connected and that no other application is using it. ${last} Your answers so far are saved.`
+    message: lost
+      ? `Your ${lost.device} has stopped, so the assessment is paused and its clock has stopped. You have about two minutes to fix it: ${lost.fix}. ${last} Your answers so far are saved.`
       : null,
     grace_deadline_at: pause ? new Date(graceEnds(pause.openedAt)).toISOString() : null,
     pauses_used: pausesUsed,
@@ -287,20 +292,13 @@ route("POST", `${PROCTORING}/links/:id/session`, ({ params, body }) => {
       session_id: runtime.sessionId,
       conversation_id: conversationId(application.id),
       status: "active",
-      warnings_used: 0,
+      warnings_used: warningsUsed(runtime.events),
       max_warnings: CONFIG.max_warnings,
       consented_at: application.assessment.consentedAt ?? now(),
       config: CONFIG,
       pause: pauseState(runtime),
     };
   });
-});
-
-const sessionApplication = (sessionId: string) => myApplication(getState(), linkOf(sessionId));
-
-route("POST", `${PROCTORING}/sessions/:sid/warnings/ack`, ({ params }) => {
-  sessionApplication(params.sid);
-  return { acknowledged: true };
 });
 
 // ── The session recording: parts go to the demo's in-tab storage ───────────

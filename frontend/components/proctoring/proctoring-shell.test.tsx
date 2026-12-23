@@ -240,6 +240,8 @@ describe("consent", () => {
     fireEvent.click(screen.getByRole("button", { name: CONSENT_RETRY }));
     expect(await screen.findByText(RULES[0])).toBeTruthy();
     expect(fetchClientConfig).toHaveBeenCalledTimes(2);
+    // An assessment begun before the paper keeps its own rules, so each ask names it.
+    expect(fetchClientConfig).toHaveBeenLastCalledWith("link-1");
   });
 
   it("does not reach the assessment or the devices until the explicit action", async () => {
