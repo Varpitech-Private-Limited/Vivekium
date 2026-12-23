@@ -19,7 +19,6 @@ from pathlib import Path
 
 from app.services.assessment_formats.types import MAX_CODE_CHARS
 from app.services.assessment_paper.syntax_child import PARSERS
-from app.services.coding_assessment.phrasing import number_word
 from app.services.projects.reading import child_environment
 
 logger = logging.getLogger(__name__)
@@ -30,7 +29,13 @@ LANGUAGES_IN_WORDS = ", ".join(name for name, _, _ in PARSERS.values())
 #: For the whole child, its start included. An honest answer takes a fraction.
 PARSE_SECONDS = 8.0
 #: Lines are named in words, and no further than this.
-_LAST_NAMED_LINE = 30
+_LINE_WORDS = (
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
+    "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
+    "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "twenty-one",
+    "twenty-two", "twenty-three", "twenty-four", "twenty-five", "twenty-six",
+    "twenty-seven", "twenty-eight", "twenty-nine", "thirty",
+)
 
 
 @dataclass(frozen=True)
@@ -72,6 +77,6 @@ def check(language: str, code: str) -> Syntax:
     if not found:
         return Syntax(True, "it parses")
     line, missing = found
-    where = f"near line {number_word(line)}" if line <= _LAST_NAMED_LINE else f"after line {number_word(_LAST_NAMED_LINE)}"
+    where = f"near line {_LINE_WORDS[line]}" if line < len(_LINE_WORDS) else f"after line {_LINE_WORDS[-1]}"
     what = f"a '{missing}' is missing {where}" if missing else f"the part that begins {where} cannot be read"
     return Syntax(False, f"it does not parse: {what}")

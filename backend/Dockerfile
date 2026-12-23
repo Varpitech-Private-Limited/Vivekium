@@ -75,6 +75,12 @@ RUN sed -i 's/\r$//' /app/docker-entrypoint.sh /app/lambda-adapter-gate.sh \
     && chmod +x /app/docker-entrypoint.sh \
     && install -D -m 0755 /app/lambda-adapter-gate.sh /opt/extensions/lambda-adapter
 
+# The base image ships Python's own library without its compiled files, and
+# nothing here may write them later, so every process compiled all it imports.
+# The file reader (services/projects/reading) starts one for each upload.
+RUN PYTHONDONTWRITEBYTECODE= python -m compileall -q \
+    -x '/(site-packages|test|lib2to3)/' /usr/local/lib/python3.12 /app/app
+
 # A task that handles anything derived from a job description or an uploaded
 # resume should not do it as uid 0. Neither ECS nor Lambda reads a compose file
 # to select a user, so the image selects one itself.

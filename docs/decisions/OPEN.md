@@ -1,6 +1,6 @@
 # Open technical work and debt
 
-**Status:** current. **Reviewed:** 2026-12-23. Eight owner questions are open: O-J4, O-J5, O-V1, O-V2, O-L1, O-A1, O-A2 and O-I1 (O-J1 to O-J3 were answered on 2026-12-16, W-48, W-49, W-51), from the owner's Join and Stay document of 2026-12-11 (register rows V-53 to V-58). Every other owner question was answered and is recorded in [REGISTER.md](REGISTER.md). The rest of this page lists technical work and debt that no owner answer decides.
+**Status:** current. **Reviewed:** 2026-12-23. Nine owner questions are open: O-J4, O-J5, O-V1, O-V2, O-L1, O-A1, O-A2, O-I1 and O-C1 (O-J1 to O-J3 were answered on 2026-12-16, W-48, W-49, W-51), from the owner's Join and Stay document of 2026-12-11 (register rows V-53 to V-58). Every other owner question was answered and is recorded in [REGISTER.md](REGISTER.md). The rest of this page lists technical work and debt that no owner answer decides.
 **Rule:** an item here is not decided and is never approved. When the work is done, move the outcome to [REGISTER.md](REGISTER.md) or to [../history/RULINGS.md](../history/RULINGS.md) and delete the row here.
 
 ## Owner questions
@@ -17,6 +17,7 @@ Each is built with the default beside it, and that default is labelled as a defa
 | O-I1 | Which grade words count as a positive joining or stay prediction, and where do post-joining performance facts come from? | Each company's HR states the words; Quality of Hire is not calculated. |
 | O-V1 | V-16 lists "Vivekium Profile" as a retired name for the report. In the product it names something else: the candidate dashboard's evidence panel, which `services/dashboard.py` and its tests keep apart from the report. Rename the panel, and to what? | The panel keeps the name Vivekium Profile. |
 | O-V2 | When a candidate withdraws the consent given on the wording of W-96, may the hiring team still view the report? V-13 let the employer view it whatever the consent; the new wording names viewing as well as downloading. | Withdrawal closes viewing and downloading, of the report and of the video. Chosen in the build, not by the owner, who may reverse it (`services/report_access.sharing`). |
+| O-C1 | May an invited candidate start the assessment after the job was closed or archived? | No. The start, and every step before it, is refused with a plain sentence; nothing is recorded and no credit is used. An assessment already started can be finished. Chosen in the build, not by the owner, who may reverse it (`services/assessment_paper/delivery.require_open_job`). |
 
 ## A. Unresolved technical work
 
@@ -42,7 +43,6 @@ These are facts and debt, not owner decisions. Each has the default that applies
 | Q-21 | `LLM_KEY_ENCRYPTION_SECRET` is held and granted to no service. | Held. |
 | Q-23 | The `impeccable` design tool is unpinned by hash and gates CI. | Unpinned. |
 | Q-24 | Inbound reply email is inert on pilot (`INBOUND_EMAIL_DOMAIN` empty); `transcribe_enabled` off until the deploy stage. | Inert, off. |
-| Q-25 | One one-tenant task still bypasses RLS: `execute_coding_submission`, which goes with the sandbox. The other three (`draft_job_skills`, `transcribe_voice_answer`, `process_assessment_video`) run under the tenant scope since 2026-12-22, each with a two-tenant real-Postgres proof in `tests/test_worker_tenant_session.py`. | Bypass, with a written reason. |
 | Q-26 | Leftovers: `agent_execution_traces` has no writer; `RequestTrace.add_cost` has no caller; the older per-key JD path (`jd_generation`, `jd_generation_system.txt`) survives; column `hm_access_granted` has no model attribute; the request coalescer has four uncalled functions. | Kept. |
 | Q-27 | Documentation figures never re-measured: test counts and baselines recorded on 2026-08-29 ([../history/AUDITS.md](../history/AUDITS.md)). | Treat the remaining figures as stale. |
 | Q-29 | Never verified (2026-09-17 security pass): the CSP against the Razorpay checkout and the Google sign-in popup; whether any secret still holds `PLACEHOLDER_NOT_CONFIGURED`; rate limits under load. | Unverified. |

@@ -60,11 +60,6 @@ CASE_RESULT = {
     "weak": "Weak choice",
     "harmful": "Harmful choice",
 }
-CODING_RESULT = {
-    paper.BAND_STRONG: "Strong solution",
-    paper.BAND_WORKABLE: "Workable solution",
-    paper.BAND_WEAK: "Weak solution",
-}
 
 #: Where the report lists an answer. Aligned holds only what was right, so no
 #: fault is ever read under it. An earlier assessment has no single answers:
@@ -89,6 +84,15 @@ _ROWS_PER_LINE = 6
 _NAME_CHARS = 120
 _PROJECTS_PER_LINE = 2
 _FINDINGS_PER_ROW = 3
+
+
+def coding_result(band: str | None) -> str | None:
+    """A coding review's band, as the transcript states it."""
+    return {
+        paper.BAND_STRONG: "Strong solution",
+        paper.BAND_WORKABLE: "Workable solution",
+        paper.BAND_WEAK: "Weak solution",
+    }.get(band or "")
 
 
 class FromCandidate(str):
@@ -156,7 +160,7 @@ def result_word(question: Any, record: Any) -> str | None:
     if item.status == ANSWER_UNANSWERED:
         return NO_RESPONSE
     if question.question_type == question_types.CODING:
-        return CODING_RESULT.get(paper.coding_band(record))
+        return coding_result(paper.coding_band(record))
     if question.question_type == question_types.CASE_SINGLE:
         picked = set(chosen_ids(record))
         level = next(

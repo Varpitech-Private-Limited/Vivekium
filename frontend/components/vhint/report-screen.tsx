@@ -19,10 +19,10 @@ import { DownloadReport } from "./download";
 import { VHintFeedback } from "./feedback";
 import { VHintReportView } from "./report";
 
-type Failure = { waiting: boolean; message: string; waitingFor: string[] };
+type Failure = { kind: "waiting" | "not written" | "not opened"; message: string; waitingFor: string[] };
 
 const loadFailure = (cause: unknown): Failure => ({
-  waiting: cause instanceof ApiError && cause.status === 404,
+  kind: cause instanceof ApiError && cause.status === 404 ? "waiting" : "not opened",
   message: cause instanceof Error ? cause.message : "The report could not be loaded.",
   waitingFor: [],
 });
@@ -30,10 +30,10 @@ const loadFailure = (cause: unknown): Failure => ({
 /** Why the report did not open. For one that is not written yet, the server says what it waits for. */
 async function reasonFor(cause: unknown, url: string): Promise<Failure> {
   const failure = loadFailure(cause);
-  if (!failure.waiting) return failure;
+  if (failure.kind !== "waiting") return failure;
   try {
-    const { message, waiting_for } = await api<ReportState>(`${url}/state`);
-    return { waiting: true, message, waitingFor: waiting_for };
+    const { state, message, waiting_for } = await api<ReportState>(`${url}/state`);
+    return { kind: state === "failed" ? "not written" : "waiting", message, waitingFor: waiting_for };
   } catch (second) {
     // A 404 again means the application is not this reader's to see: the first sentence stands.
     return second instanceof ApiError && second.status === 404 ? failure : loadFailure(second);
@@ -94,7 +94,7 @@ export function VHintReportScreen({
           </div>
           <VHintReportView report={report} inDialog={inDialog} />
         </>
-      ) : failure?.waiting ? (
+      ) : failure?.kind === "waiting" ? (
         <EmptyState
           icon={FileClock}
           title="The report is not ready"
@@ -102,7 +102,11 @@ export function VHintReportScreen({
           action={again("Check again")}
         />
       ) : failure ? (
-        <ErrorState title="The report could not be opened" description={failure.message} action={again("Try again")} />
+        <ErrorState
+          title={failure.kind === "not written" ? "The report could not be written" : "The report could not be opened"}
+          description={failure.message}
+          action={again(failure.kind === "not written" ? "Check again" : "Try again")}
+        />
       ) : report ? null : (
         <LoadingText lines={12} label="Loading the report" />
       )}

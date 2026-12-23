@@ -86,6 +86,8 @@ export interface PaperView {
   warning: WarningOut | null;
   sections: PaperSection[];
   items: PaperItem[];
+  /** Null when only marked questions are left, and, with `paused`, while the
+   *  camera or microphone is off. A warning on screen keeps its question. */
   question: PaperQuestion | null;
   marked_count: number;
   submitted_count: number;

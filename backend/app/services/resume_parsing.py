@@ -59,6 +59,9 @@ _EMPTY_PARSED_FIELDS: dict[str, Any] = {
     "employment_history": [],
 }
 
+#: For the candidate, while no try at reading the stored file has had the time.
+UNREAD = "This resume could not be read just now. You can still apply with it, or upload it again."
+
 #: The fixed extraction schema (ESD §9): keep in sync with the prompt below.
 PARSED_FIELDS_SCHEMA: dict[str, Any] = {
     "skills": [],
@@ -214,6 +217,29 @@ async def extract_structured_fields(
     }
 
 
+async def _record_refusal(
+    session: AsyncSession, profile: Profile, exc: reading.DocumentRefused
+) -> bool:
+    """Keep the reason where the candidate sees it; the next reading replaces
+    it. False when the file was read or replaced while this run was trying:
+    then nothing is written."""
+    tried = profile.resume_public_id
+    await session.refresh(profile, with_for_update=True)
+    if profile.resume_text or profile.resume_public_id != tried:
+        await session.commit()
+        return False
+    scan = {k: v for k, v in (profile.intake_scan_json or {}).items() if k != "unread"}
+    if exc.temporary:
+        if "refused" not in scan:  # a verdict on the same file stands
+            profile.intake_scan_json = {**scan, "unread": UNREAD}
+    else:
+        profile.intake_scan_json = {**scan, "refused": str(exc)}
+        profile.resume_text = ""
+        profile.parsed_fields_json = profile.parsed_fields_json or dict(_EMPTY_PARSED_FIELDS)
+    await session.commit()
+    return True
+
+
 # ── Full pipeline for one profile ────────────────────────────────────────────
 
 async def parse_resume(session: AsyncSession, profile_id: uuid.UUID | str) -> None:
@@ -248,13 +274,11 @@ async def parse_resume(session: AsyncSession, profile_id: uuid.UUID | str) -> No
                 reading.read_document, data, profile.resume_original_filename
             )
         except reading.DocumentRefused as exc:
-            # The arrival check refuses such a file, so this one is older than
-            # that check. The candidate is told on My Profile and when applying.
-            logger.warning("resume_parsing.refused profile_id=%s", profile_id)
-            profile.resume_text = ""
-            profile.parsed_fields_json = dict(_EMPTY_PARSED_FIELDS)
-            profile.intake_scan_json = {"refused": str(exc)}
-            await session.commit()
+            logger.warning(
+                "resume_parsing.refused profile_id=%s reason=%s", profile_id, exc.reason
+            )
+            if await _record_refusal(session, profile, exc) and exc.temporary:
+                raise  # the task is tried again
             return
         intake_scan = invisible_text.IntakeScan.from_dict(read["scan"])
         # Rule 3: everything downstream of this line -- the extraction prompt,

@@ -103,7 +103,7 @@ async def test_each_job_level_gets_the_whole_report(world, monkeypatch, grade) -
     ((body,),) = await _sql(
         "SELECT content_json FROM vhint_analyses WHERE job_candidate_link_id = :l", l=link
     )
-    assert body["job"]["level"] == grade
+    assert body["job"]["grade_level"] == grade
     assert [p["label"] for p in body["parameters"]] == [
         label for _key, label, _purpose in spec.REPORT_PARAMETERS
     ]

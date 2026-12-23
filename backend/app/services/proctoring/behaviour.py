@@ -16,14 +16,14 @@ THE CANDIDATE IS COMPARED WITH THEMSELVES, AND WITH NO HAND AT ALL
 "A naturally fast typist should not be flagged for being fast; they should
 only be noted if they are dramatically faster than themselves." The baseline
 is built from the candidate's first `baseline_answers` typed answers and
-stored on the session. The two relative rules (fast entry, pointer deviation)
-do not fire until it exists; the two absolute rules (a long uninterrupted
-span, a typed-to-length ratio below the floor) describe the answer alone and
-need no baseline. An answer with no keystrokes at all (an MCQ click) adds
+stored on the session. The two relative rules (a pace far above their own,
+pointer deviation) do not fire until it exists; the three absolute rules (a
+pace no hand can keep, a long uninterrupted span, a typed-to-length ratio below
+the floor) describe the answer alone and need no baseline. An answer with no keystrokes at all (an MCQ click) adds
 nothing to the baseline and is never judged against it.
 
 TWO RULES ARE ATTEMPTS (P-33). Typing implausibly fast (`FAST_TEXT_ENTRY`,
-against the candidate's own baseline) and answering in a very short time after
+against the candidate's own baseline or any hand) and answering in a very short time after
 a long gap (`QUICK_ANSWER_AFTER_GAP`: no keystroke for
 `quick_answer_gap_seconds`, then at least `quick_answer_min_chars` typed within
 `quick_answer_max_seconds`) go through `ingestion.apply_server_event`, so they
@@ -267,24 +267,24 @@ def evaluate(
     baseline = _baseline_rate(profile or {}) if established else None
 
     # Faster than anybody types. It needs no baseline: a paper holds two typed
-    # answers at most, so one built from two never judges anything there.
-    if summary.peak_burst > config.fast_entry_max_keys_per_second * config.burst_window_seconds:
-        found.append(("FAST_TEXT_ENTRY", {"peak_burst": summary.peak_burst}))
-    elif (
+    # answers at most, so one built from two never judges anything there. A rate
+    # is counted in the gaps between keys, one fewer than the keys.
+    beyond_a_hand = (
+        summary.peak_burst - 1
+        > config.fast_entry_max_keys_per_second * config.burst_window_seconds
+    )
+    pace: dict[str, Any] = {}
+    if (
         baseline
         and summary.sustained_rate is not None
         and summary.sustained_rate > config.fast_entry_multiplier * baseline
     ):
-        found.append(
-            (
-                "FAST_TEXT_ENTRY",
-                {
-                    "rate_ratio": round(summary.sustained_rate / baseline, 2),
-                    "sustained_seconds": config.fast_entry_sustained_seconds,
-                    "peak_burst": summary.peak_burst,
-                },
-            )
-        )
+        pace = {
+            "rate_ratio": round(summary.sustained_rate / baseline, 2),
+            "sustained_seconds": config.fast_entry_sustained_seconds,
+        }
+    if beyond_a_hand or pace:
+        found.append(("FAST_TEXT_ENTRY", {**pace, "peak_burst": summary.peak_burst}))
     if (
         summary.longest_gap_ms >= config.quick_answer_gap_seconds * _MS_PER_SECOND
         and summary.typed_after_gap >= config.quick_answer_min_chars
@@ -378,11 +378,6 @@ def updated_profile(
 # again: text brought in piece by piece adds up to the same total as one paste.
 
 _TYPING = "typing_totals"
-#: Below this share of the added characters the keystrokes were not recorded
-#: (a reloaded page, a phone keyboard, a client that sends few), which is
-#: stated and is no finding. Between it and `low_ratio_threshold` they were
-#: recorded and do not account for the text, which is one.
-_KEYS_RECORDED_SHARE = 0.5
 #: Less text than this is not worth a sentence in the report.
 _MIN_CHARACTERS_STATED = 20
 #: Words and signs. Whitespace and closing brackets are left out: an editor may
@@ -455,7 +450,10 @@ async def record_code_typing(
     _keep_totals(ps, question_id, {"added": 0, "keys": 0, "fresh": 0})
     if added < _MIN_CHARACTERS_STATED:
         return warning
-    if keys < added * _KEYS_RECORDED_SHARE:
+    # Under `keys_recorded_share` the keystrokes were not recorded, which is no
+    # finding. Between it and `low_ratio_threshold` they do not account for the
+    # text, which is one.
+    if keys < added * config.keys_recorded_share:
         event_type = "TYPING_TIMINGS_MISSING"
     elif long_enough and keys < added * config.low_ratio_threshold:
         event_type = "LOW_TYPED_RATIO"

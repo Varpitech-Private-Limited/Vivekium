@@ -44,7 +44,7 @@ export const EVENTS: Record<EventType, Kind> = {
   MIC_STREAM_INTERRUPTED: { group: "audio", finding: "The microphone stream was interrupted {times}, for {duration}, and recovered.", activity: "The microphone stream was interrupted and recovered" },
   FAST_TEXT_ENTRY: {
     group: "answers",
-    finding: "{answers} entered faster than a person can usually type, or far faster than the candidate's own typing elsewhere in the assessment. This can also happen with an assistive input method.",
+    finding: "{answers} entered faster than a person can usually type, or far faster than the candidate's own typing elsewhere in the assessment. This can also happen with an assistive input method, or when a candidate has planned their answer in advance.",
     activity: "An answer was entered much faster than typing usually is",
   },
   QUICK_ANSWER_AFTER_GAP: {
@@ -184,8 +184,8 @@ export const SILENCE_MS = 30_000;
  *  a hand can press, twenty-five a second. Null when none do. */
 export function fastAnswer({ keydown_offsets_ms }: AnswerBehaviour): number | null {
   const keys = [...keydown_offsets_ms].sort((a, b) => a - b);
-  // Key 126 within five seconds of the first of them is one too many.
-  return keys.some((at, index) => index >= 125 && at - keys[index - 125] <= 5_000) ? keys[keys.length - 1] - keys[0] : null;
+  // Counted in the gaps between keys, so a steady twenty-five a second is allowed.
+  return keys.some((at, index) => index >= 126 && at - keys[index - 126] <= 5_000) ? keys[keys.length - 1] - keys[0] : null;
 }
 
 /** How long a typed answer took, when it came very quickly after a long pause: no key for

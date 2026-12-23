@@ -49,7 +49,7 @@ Two things wake the database for nobody today and change: the landing page write
 
 ## 3. Group 3: background work
 
-All work is queued in SQS and keeps the `background_jobs` ledger as the status of record. Each queue has a dead-letter queue with an alarm and its own concurrency cap, so bulk work cannot use up the model quota a candidate is waiting on. Idle queue polling costs cents to about a dollar a month (E). Built (3.5): two worker functions run one handler, `worker` (120 s) for waiting-person and mail and `worker-long` (900 s) for scoring, bulk and data-duties, one message per invocation. The pinned task-to-queue table is `backend/tests/test_task_registry.py`; it adds `transcribe_voice_answer` to waiting-person and `execute_coding_submission` to scoring.
+All work is queued in SQS and keeps the `background_jobs` ledger as the status of record. Each queue has a dead-letter queue with an alarm and its own concurrency cap, so bulk work cannot use up the model quota a candidate is waiting on. Idle queue polling costs cents to about a dollar a month (E). Built (3.5): two worker functions run one handler, `worker` (120 s) for waiting-person and mail and `worker-long` (900 s) for scoring, bulk and data-duties, one message per invocation. The pinned task-to-queue table is `backend/tests/test_task_registry.py`; it adds `transcribe_voice_answer` to waiting-person and `review_paper_coding` to scoring.
 
 | Queue | Tasks | Placement | Why |
 |---|---|---|---|
@@ -104,7 +104,7 @@ A test pattern is not a face, so real recordings may compress. Options: **A** al
 
 ## 6. Removed workloads
 
-The speaker analysis service (P-32); the code sandbox and its tasks `execute_coding_submission`, `reconcile_coding_submissions`, `probe_code_execution` and `verify_code_execution_sandbox` (S-20) and `transcribe_voice_answer`, all three kinds only when the last assessment started before the paper has finished (W-91); demo mode (I-36); OpenAI and Voyage (A-26).
+The speaker analysis service (P-32); the code sandbox and its tasks (S-20; deleted 2026-12-23, never enabled in production, [record](../history/removal-code-sandbox-2026-12-23.md)); `transcribe_voice_answer`, only when the last assessment started before the paper has finished (W-91); demo mode (I-36); OpenAI and Voyage (A-26).
 
 ## 7. Latency a person will feel
 

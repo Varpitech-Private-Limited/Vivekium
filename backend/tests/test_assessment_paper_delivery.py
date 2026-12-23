@@ -28,6 +28,14 @@ from tests import paper_world as pw
 from tests.candidate_session import close_candidate_session, create_candidate_session
 
 GENERATE = delivery.GENERATE_TASK
+SESSION = {
+    "consent": True,
+    "device_context": {"user_agent": "Chrome", "platform": "Win32"},
+    "system_check": {
+        "camera": True, "microphone": True, "browser_supported": True,
+        "fullscreen_supported": True,
+    },
+}
 START = datetime(2026, 12, 23, 9, tzinfo=timezone.utc)
 
 
@@ -180,6 +188,68 @@ async def test_a_start_the_employer_cannot_pay_for_writes_nothing(candidate) -> 
         assert row.started_at is None and row.skill_snapshot_id is None
     finally:
         await cw.cleanup(factory, world)
+
+
+@pytest.mark.parametrize("column", ["closed_at", "archived_at"])
+async def test_nothing_begins_on_a_closed_job(candidate, world, monkeypatch, column) -> None:
+    factory = cw.sessions()
+
+    async def never(*_args, **_kwargs):
+        raise AssertionError("the credit was asked for a paper that cannot start")
+
+    monkeypatch.setattr(entitlements, "restriction_reason", never)
+    await cw.set_conversation(factory, world, questions_requested_at=None)
+    await pw.run(factory, "DELETE FROM assessment_consents WHERE conversation_id = :c",
+                 c=str(world.conversation))
+    await pw.run(factory, "DELETE FROM proctoring_sessions WHERE conversation_id = :c",
+                 c=str(world.conversation))
+    await pw.run(factory, f"UPDATE jobs SET {column} = now() WHERE id = :j", j=str(world.job))
+    before = await cw.conversation_row(factory, world)
+    conversations = f"/api/v2/assessments/conversations/links/{world.link}"
+    with cw.client(candidate) as http:
+        tab = pw.Sitting(http, world)
+        refused = [
+            tab.read(), tab.start(),
+            http.get(f"{conversations}/consent"),
+            http.post(f"{conversations}/consent", json={"agreed": True}),
+            http.get(f"{conversations}/join-stay"),
+            http.post(f"{conversations}/join-stay/finish"),
+            http.post(f"{conversations}/session-media/start"),
+            http.post(f"/api/v2/proctoring/links/{world.link}/session", json=SESSION),
+        ]
+    assert [(r.status_code, r.json()["detail"]) for r in refused] == (
+        [(409, delivery.JOB_CLOSED_DETAIL)] * len(refused)
+    )
+    assert await cw.conversation_row(factory, world) == before
+    assert before.started_at is None and before.credit_event is None
+    for table in ("assessment_consents", "proctoring_sessions", "video_recordings"):
+        assert not await cw.committed(
+            factory, f"SELECT 1 FROM {table} WHERE conversation_id = :c", c=str(world.conversation)
+        ), table
+    assert not await cw.committed(
+        factory, "SELECT 1 FROM join_stay_answers WHERE job_candidate_link_id = :l",
+        l=str(world.link),
+    )
+    assert GENERATE not in dispatch_mod.recorded_names()
+
+
+async def test_a_paper_started_before_the_job_closed_is_finished(candidate, world) -> None:
+    factory = cw.sessions()
+    conversations = f"/api/v2/assessments/conversations/links/{world.link}"
+    with cw.client(candidate) as http:
+        tab = pw.Sitting(http, world)
+        pw.ok(tab.start())
+        await pw.run(
+            factory, "UPDATE jobs SET closed_at = now(), archived_at = now() WHERE id = :j",
+            j=str(world.job),
+        )
+        assert pw.ok(tab.start())["state"] == "in_progress"
+        assert pw.ok(http.get(f"{conversations}/consent"))["consented"] is True
+        pw.ok(http.post(f"/api/v2/proctoring/links/{world.link}/session", json=SESSION))
+        assert pw.ok(tab.put(pw.SINGLE, pw.CHOICE))["submitted_count"] == 1
+        assert pw.ok(tab.submit())["state"] == "finished"
+        assert pw.ok(tab.read())["state"] == "finished"
+    assert (await cw.conversation_row(factory, world)).status == "completed"
 
 
 # ── Preparing (A12, C8) ──────────────────────────────────────────────────────
@@ -500,6 +570,7 @@ async def test_a_device_pause_stops_the_clock_and_takes_no_answer(candidate, wor
         await cw.add_pause(factory, world, reason=PAUSE_DEVICE_LOSS, started_ago=30, expires_in=90)
         paused = pw.ok(tab.read())
         assert paused["paused"] is True and 80 <= paused["remaining_seconds"] <= 91
+        assert paused["question"] is None and "current" in tab.states(paused)
         assert tab.put(pw.SINGLE, pw.CHOICE).status_code == 409
         assert tab.submit().status_code == 409
         await pw.run(
@@ -508,6 +579,10 @@ async def test_a_device_pause_stops_the_clock_and_takes_no_answer(candidate, wor
         )
         running = pw.ok(tab.put(pw.SINGLE, pw.CHOICE))
         assert running["paused"] is False and running["submitted_count"] == 1
+        assert running["question"] is not None
+        await cw.add_pause(factory, world, reason=PAUSE_WARNING, started_ago=5, expires_in=25)
+        warned = pw.ok(tab.read())
+        assert warned["paused"] is True and warned["question"] is not None
     row = await cw.conversation_row(factory, world)
     assert row.deadline_at > row.started_at + timedelta(minutes=60, seconds=29)
 
@@ -631,6 +706,33 @@ async def test_a_session_proctoring_ended_closes_the_paper(candidate, world) -> 
     stored = await pw.answers(factory, world)
     assert (stored[pw.SINGLE].finalised_by, stored[pw.SINGLE].auto_score) == ("session_ended", 1.0)
     assert dispatch_mod.recorded_names().count(delivery.SCORE_TASK) == 1
+
+
+async def test_a_termination_that_comes_after_the_submission_changes_nothing(
+    candidate, world
+) -> None:
+    from app.core.db import superadmin_scope
+    from app.services.proctoring import ingestion
+
+    factory = cw.sessions()
+    with cw.client(candidate) as http:
+        tab = pw.Sitting(http, world)
+        tab.start()
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    # Both rows are read while the paper is still open.
+                    ps = await proctoring_gate.load_for_conversation(s, world.conversation)
+                    held = await s.get(AssessmentConversation, world.conversation)
+                    assert held.completed_at is None
+                    pw.ok(await asyncio.to_thread(tab.submit))
+                    await ingestion.end_session(
+                        s, ps, outcome="abandoned", reason_code=None,
+                        now=datetime.now(timezone.utc),
+                    )
+                    assert held.status == "completed" and held.completed_at is not None
+    row = await cw.conversation_row(factory, world)
+    assert (row.status, row.submit_reason) == ("completed", "candidate")
 
 
 async def _end_by_ingest(http, tab, world, factory) -> None:
@@ -976,9 +1078,10 @@ async def test_only_text_entered_faster_than_a_hand_can_type_is_a_warning(
     candidate, world, gap_ms, noted
 ) -> None:
     """On the first coding answer: a paper has two, too few for a baseline. The
-    honest typist here writes 160 words a minute. Either way the paper goes on."""
+    honest typist here writes 160 words a minute, and both stop to think. Either
+    way the paper goes on."""
     factory = cw.sessions()
-    offsets = [n * gap_ms + 2_000 * (n // 60) for n in range(len(PASTED["code"]))]
+    offsets = [n * gap_ms + 2_000 * (n // 190) for n in range(len(PASTED["code"]))]
     behaviour = {"keydown_offsets_ms": offsets, "focus_ms": offsets[-1]}
     with cw.client(candidate) as http:
         tab = pw.Sitting(http, world)

@@ -33,7 +33,8 @@ from app.core.db import superadmin_scope
 from app.core.security import AUDIENCE_CANDIDATE
 from app.main import app
 from app.models.enums import Role
-from app.services import bgv_documents, bgv_workflow, object_storage
+from app.services import bgv_documents, bgv_workflow, erasure, object_storage
+from app.services.video import storage as video_storage
 
 BGV = "/api/v1/bgv"
 BUCKET = os.environ.get("S3_TEST_BUCKET", "readypick-test-private")
@@ -97,6 +98,7 @@ def storage(monkeypatch):
     from botocore.exceptions import BotoCoreError, ClientError
 
     monkeypatch.setattr(object_storage, "get_settings", lambda: _Settings())
+    monkeypatch.setattr(video_storage, "get_settings", lambda: _Settings())
     monkeypatch.setenv("AWS_DEFAULT_REGION", REGION)
     # See test_object_storage: boto3's process-wide DEFAULT_SESSION resolves
     # credentials once, so an earlier test in the same process can leave this
@@ -346,43 +348,94 @@ def test_a_candidate_can_withdraw_their_own_document(
 # -- The erasure hook -------------------------------------------------------
 
 
-def test_erasure_enumerates_and_then_deletes_the_bytes(
+def _share(world: World, key: str, other: uuid.UUID) -> None:
+    """Another candidate who uploaded the same bytes: a second row, one object."""
+
+    async def _insert() -> None:
+        async with _sessions()() as session:
+            async with session.begin():
+                async with superadmin_scope(session):
+                    await session.execute(
+                        sa.text(
+                            "INSERT INTO candidates (id, full_name, email, "
+                            " consent_databank) VALUES (:id, 'Other', :email, false)"
+                        ),
+                        {"id": str(other), "email": f"{other}@bgv.test"},
+                    )
+                    await session.execute(
+                        sa.text(
+                            "INSERT INTO candidate_bgv_documents (id, candidate_id, "
+                            " document_type, object_key, original_filename, "
+                            " mime_type, size_bytes, sha256, uploaded_at, created_at) "
+                            "SELECT gen_random_uuid(), :other, document_type, "
+                            " object_key, original_filename, mime_type, size_bytes, "
+                            " sha256, uploaded_at, created_at "
+                            "FROM candidate_bgv_documents WHERE object_key = :key"
+                        ),
+                        {"other": str(other), "key": key},
+                    )
+
+    _run(_insert())
+
+
+def _erase(*people: uuid.UUID) -> None:
+    """The erasure's own steps: name the files, delete the rows, then the files."""
+
+    async def _go() -> None:
+        async with _sessions()() as session:
+            async with session.begin():
+                async with superadmin_scope(session):
+                    named = [
+                        await erasure.candidate_object_keys(session, person)
+                        for person in people
+                    ]
+                    for person in people:
+                        await session.execute(
+                            sa.text("DELETE FROM candidates WHERE id = :id"),
+                            {"id": str(person)},
+                        )
+                    for keys in named:
+                        outcome = await erasure.delete_candidate_objects(session, keys)
+                        assert outcome.remaining == () and outcome.failure is None
+
+    _run(_go())
+
+
+def test_profile_erasure_deletes_the_bytes(world: World, client: TestClient, storage):
+    """V-47. The assertion is a HEAD against the store, never a row count."""
+    own = _seed_document(world, "academic_certificate", _png(b"erase-a"))
+    shared = _seed_document(world, "address_proof", _png(b"erase-b"))
+    other = uuid.uuid4()
+    _share(world, shared, other)
+    _erase(world.candidate)
+    assert object_storage.exists(own) is False
+    assert object_storage.exists(shared) is True
+    _erase(other)
+    assert object_storage.exists(shared) is False
+
+
+def test_two_people_erased_together_leave_no_shared_file(
     world: World, client: TestClient, storage
 ):
-    """The assertion is a HEAD against the store, never a row count."""
-    _seed_document(world, "academic_certificate", _png(b"erase-a"))
-    _seed_document(world, "address_proof", _png(b"erase-b"))
+    shared = _seed_document(world, "address_proof", _png(b"together"))
+    other = uuid.uuid4()
+    _share(world, shared, other)
+    _erase(world.candidate, other)
+    assert object_storage.exists(shared) is False
 
-    async def _enumerate() -> tuple[dict[str, str], ...]:
-        sessions = _sessions()
-        async with sessions() as session:
-            async with session.begin():
-                async with superadmin_scope(session):
-                    return await bgv_documents.candidate_document_keys(
-                        session, world.candidate
-                    )
 
-    keys = _run(_enumerate())
-    assert len(keys) == 2
-    assert {entry["kind"] for entry in keys} == {bgv_documents.KIND_BGV_DOCUMENT}
-    for entry in keys:
-        assert object_storage.exists(entry["key"]) is True
-
-    async def _erase() -> int:
-        sessions = _sessions()
-        async with sessions() as session:
-            async with session.begin():
-                async with superadmin_scope(session):
-                    return await bgv_documents.delete_candidate_documents(
-                        session, world.candidate
-                    )
-
-    assert _run(_erase()) == 2
-    for entry in keys:
-        assert object_storage.exists(entry["key"]) is False
-    # Enumerating afterwards is honestly empty, which is exactly why it has to
-    # run BEFORE the cascade rather than after it.
-    assert _run(_enumerate()) == ()
+def test_withdrawing_a_shared_file_leaves_it_for_the_other_person(
+    world: World, client: TestClient, storage
+):
+    shared = _seed_document(world, "address_proof", _png(b"withdraw-shared"))
+    other = uuid.uuid4()
+    _share(world, shared, other)
+    document_id = client.get(f"{BGV}/me/documents").json()["documents"][0]["id"]
+    removed = client.delete(f"{BGV}/me/documents/{document_id}")
+    assert removed.status_code == 200 and removed.json()["documents"] == []
+    assert object_storage.exists(shared) is True
+    _erase(other)
+    assert object_storage.exists(shared) is False
 
 
 def test_documents_gate_nothing_for_a_fresher(world: World, client: TestClient, storage):

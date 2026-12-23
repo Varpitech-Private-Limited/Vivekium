@@ -270,10 +270,10 @@ def can_edit_application(
     THIS ONE DELIBERATELY DOES NOT TAKE `closed_at`, unlike every other rule in
     this module. Closure stops INTAKE: no new applications, no public link, the
     job off every board. It does not evict the candidates already in the
-    pipeline, and this predicate is what lets one of them finish an assessment
-    they were already invited to and correct an application the team is still
-    reading. Cutting that off would destroy work the client has already been
-    charged for, on the day they told us the requisition went well.
+    pipeline, and this predicate is what lets one of them correct an
+    application the team is still reading. It says nothing about starting an
+    assessment: `assessment_paper.delivery.require_open_job` refuses that on a
+    closed job, and lets one that was already started be finished.
 
     Editable while the job is ACTIVE (the application is still open) and
     throughout the GRACE period, provided the application was actually made

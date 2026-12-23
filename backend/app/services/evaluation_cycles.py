@@ -50,7 +50,7 @@ from typing import Any
 from sqlalchemy import Integer, case, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.assessment import FunctionalSkillsReport
+from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
 from app.models.candidate import JobCandidateLink
 from app.models.company import Company
 from app.models.evaluation_cycle import JobEvaluationCycle
@@ -65,6 +65,8 @@ from app.services.vhint import job_settings
 __all__ = [
     "CHANGED_WORDS",
     "EvaluationCycle",
+    "NOT_MATCHED_DETAIL",
+    "NotMatched",
     "bind",
     "changed_since",
     "company_facts",
@@ -80,6 +82,7 @@ __all__ = [
     "job_as_frozen",
     "links_to_analyse_again",
     "note_change",
+    "on_another_contract",
     "settings_version",
 ]
 
@@ -94,6 +97,20 @@ CHANGED_WORDS: dict[str, str] = {
     "leadership": "Leadership input",
     "settings": "Job level, outcomes, joining and stay inputs",
 }
+
+
+#: Why nobody is invited, and no paper written, before a run has matched them.
+NOT_MATCHED_DETAIL = (
+    "Run AI Matching first. The assessment is written from the job details a matching "
+    "run keeps, and no run has matched this application yet."
+)
+
+
+class NotMatched(RuntimeError):
+    """The application is in no cycle, so there is nothing fixed to assess it on."""
+
+    def __init__(self) -> None:
+        super().__init__(NOT_MATCHED_DETAIL)
 
 
 @dataclass(frozen=True)
@@ -524,6 +541,31 @@ async def note_change(session: AsyncSession, cycle: EvaluationCycle) -> None:
         )
         .values(inputs_changed_at=datetime.now(timezone.utc))
     )
+
+
+async def on_another_contract(
+    session: AsyncSession, link_ids: Iterable[uuid.UUID], cycle: EvaluationCycle
+) -> set[uuid.UUID]:
+    """The applications whose assessment has started on a contract that is not this
+    cycle's. Joining it would grade them on one job and report on another.
+
+    Locks the conversations, in the order the candidate's start does (before the
+    application), so no start falls between this answer and the caller's `bind`.
+    """
+    rows = await session.execute(
+        select(
+            AssessmentConversation.job_candidate_link_id,
+            AssessmentConversation.started_at,
+            AssessmentConversation.contract_digest,
+        )
+        .where(AssessmentConversation.job_candidate_link_id.in_(list(link_ids)))
+        .order_by(AssessmentConversation.id)
+        .with_for_update()
+    )
+    return {
+        link_id for link_id, started_at, digest in rows
+        if started_at is not None and digest != cycle.contract_digest
+    }
 
 
 def bind(link: Any, cycle: EvaluationCycle | None) -> None:

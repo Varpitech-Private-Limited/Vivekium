@@ -85,6 +85,22 @@ describe("AI Matching in the demo", () => {
     expect(await check("job-data")).toMatchObject({ inputs_changed: false, cycle: { version: 2 } });
   });
 
+  it("invites nobody a run has not matched, and says to run AI Matching first", async () => {
+    as("p-owner");
+    const [taken, late] = ["app-manav-data", "app-john-data"];
+    update((draft) => {
+      draft.applications.find((app) => app.id === late)!.appliedAt = new Date().toISOString();
+    });
+    const sent = (await call("POST", "/pipeline/jobs/job-data/select-candidates", { link_ids: [taken, late] })).body;
+    expect(sent.invited).toBe(1);
+    expect(sent.skipped).toEqual([{ link_id: late, reason: expect.stringMatching(/^Run AI Matching first\./) }]);
+    const moved = await call("POST", `/pipeline/applications/${late}/change-status`, { status: "assessment_invited" });
+    expect(moved).toMatchObject({ status: 409, body: { detail: sent.skipped[0].reason } });
+
+    expect((await call("POST", "/matching/jobs/job-data/run")).status).toBe(200);
+    expect((await call("POST", "/pipeline/jobs/job-data/select-candidates", { link_ids: [late] })).body.invited).toBe(1);
+  });
+
   it("keeps the empty role's form for administrators", async () => {
     as("p-recruiter");
     expect((await call("GET", "/leadership/on-behalf")).status).toBe(403);

@@ -65,8 +65,9 @@ from app.services.miti.grades import (
 
 logger = logging.getLogger(__name__)
 
-#: How long scoring waits for a coding answer's review before it goes on without it.
-REVIEW_MAX_WAIT = timedelta(hours=24)
+#: How long scoring waits for a coding answer's review before it goes on without
+#: it. Two nights: a review lost shortly before one sweep is resent by the next.
+REVIEW_MAX_WAIT = timedelta(hours=48)
 
 __all__ = [
     "CODING_BANDS",
@@ -80,6 +81,7 @@ __all__ = [
     "is_paper",
     "must_have_evidence",
     "needs_a_person",
+    "review_flags",
     "review_owed",
     "scoring_waits",
     "weight_of",
@@ -195,15 +197,12 @@ def evaluate_question(question: Any, record: Any) -> ItemEvaluation:
 
 def _grade_skill(skill: ContractSkill, evaluated: Sequence[ItemEvaluation]) -> SkillGrade:
     scored = [item for item in evaluated if item.score is not None]
-    base = {
-        "skill_id": skill.id,
-        "name": skill.name,
-        "bucket": skill.bucket,
-        "priority": skill.priority,
-    }
     if not scored:
         return SkillGrade(
-            **base,
+            skill_id=skill.id,
+            name=skill.name,
+            bucket=skill.bucket,
+            priority=skill.priority,
             status=ANSWER_NOT_ASSESSED,
             score=None,
             grade=None,
@@ -217,7 +216,10 @@ def _grade_skill(skill: ContractSkill, evaluated: Sequence[ItemEvaluation]) -> S
     score = items.weighted_mean(scored)
     blank = all(item.status == ANSWER_UNANSWERED for item in scored)
     return SkillGrade(
-        **base,
+        skill_id=skill.id,
+        name=skill.name,
+        bucket=skill.bucket,
+        priority=skill.priority,
         status=ANSWER_UNANSWERED if blank else ANSWER_GRADED,
         score=score,
         grade=rating.grade_for_percent(score),
@@ -260,6 +262,23 @@ def needs_a_person(grade: SkillGrade) -> bool:
         grade.bucket == BUCKET_MUST_HAVE
         or grade.items[0].failure != items.FAILURE_NO_QUESTION
     )
+
+
+def review_flags(
+    skills: Sequence[ContractSkill], questions: Sequence[Any], structured: Mapping[str, Any]
+) -> list[str]:
+    """Why a person must read a coding answer themselves: the review could not rely
+    on all of it (`assessment_paper.coding_review` says when). An honest answer
+    may be flagged, so the reason accuses nobody. It moves no grade."""
+    asked = {
+        question.competency_id for question in questions
+        if question.question_type == question_types.CODING
+        and _review(structured.get(str(question.id))).get("needs_human_review") is True
+    }
+    return [
+        f"the code written for {skill.name} could not be relied on in full by the automatic review; read it yourself"
+        for skill in skills if skill.id in asked
+    ]
 
 
 def must_have_evidence(

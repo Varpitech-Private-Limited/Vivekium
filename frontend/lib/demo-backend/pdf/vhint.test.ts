@@ -100,6 +100,21 @@ describe("the V-HINT PDF on the demo host", () => {
     }
   }, 30_000);
 
+  it("keeps the name of a part on the page of its first row, wherever on the page it falls", () => {
+    for (let lower = 0; lower < 30; lower += 1) {
+      const report = structuredClone(demoVHintReport(LINK)!);
+      const { groups } = report.parameters[0];
+      groups[0].remarks = Array(lower).fill("One line more.").join("\n\n");
+      const pages = new TextDecoder("latin1").decode(vhintPdf(report)).split("endstream").map(strings);
+      for (const group of groups.filter((one) => one.lines.length)) {
+        // The name and its grade are the heading; the chart has the name alone.
+        const named = (lines: string[]) => lines.findIndex((line, index) => line === group.label && lines[index + 1] === group.grade);
+        const page = pages.find((lines) => named(lines) >= 0)!;
+        expect(page.indexOf("Requirement", named(page)), `${group.label}, ${lower} lines lower`).toBeGreaterThan(0);
+      }
+    }
+  }, 30_000);
+
   it("carries a row, an answer and code longer than a page onto the next ones", () => {
     const report = structuredClone(demoVHintReport(LINK)!);
     const long = "A careful sentence about this work. ".repeat(400);
@@ -111,7 +126,7 @@ describe("the V-HINT PDF on the demo host", () => {
   });
 
   it("refuses, with the reason, a candidate who said no and a person without the permission", async () => {
-    await expect(download("app-kiran-backend")).rejects.toMatchObject({ status: 403, detail: expect.stringMatching(/candidate/i) });
+    await expect(download("app-kiran-backend")).rejects.toMatchObject({ status: 403, detail: expect.stringMatching(/no current consent/i) });
     signIn({ portal: "company", personaId: "p-interviewer" });
     await expect(download(LINK)).rejects.toBeInstanceOf(DemoRefusal);
   });

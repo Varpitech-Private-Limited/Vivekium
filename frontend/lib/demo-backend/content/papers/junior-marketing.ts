@@ -338,8 +338,8 @@ Paid                        40` },
   ),
   caseStudy(
     "junior-marketing-wrong-link",
-    "24,000 emails",
-    "At 10 am the newsletter went out to 24,000 people. At 10:04 a colleague notices that the button \"Order now\" leads to an empty page. So far 600 people have opened it. The link itself cannot be changed any more, but the empty page belongs to you.",
+    "26,000 emails",
+    "At 10 am the newsletter went out to 26,000 people. At 10:04 a colleague notices that the button \"Order now\" leads to an empty page. So far 600 people have opened it. The link itself cannot be changed any more, but the empty page belongs to you.",
     [
       {
         skill: OWNERSHIP, prompt: "What do you do first?",

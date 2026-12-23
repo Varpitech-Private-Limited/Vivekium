@@ -410,6 +410,11 @@
     border-color: hsl(var(--border));
   }
 
+  /* Over the paper a question must not shine through the phone's header. */
+  :root:has([data-testid="paper-bar"]) .glass {
+    background-color: hsl(var(--canvas));
+  }
+
   .text-balance {
     text-wrap: balance;
   }

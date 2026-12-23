@@ -804,6 +804,24 @@ async def _job_with_applicant(
         profile=profile,
         status=str(_override(overrides, "link.status", "applied")),
     )
+    await _take_into_a_cycle(session, world, link=world.id("link"))
+
+
+async def _take_into_a_cycle(session: AsyncSession, world: World, *, link: uuid.UUID) -> None:
+    """The cycle a matching run leaves a scored application in. Nobody is
+    invited, and no paper is written, without one."""
+    from app.models.job import Job  # noqa: PLC0415
+    from app.services import evaluation_cycles  # noqa: PLC0415
+
+    job = await session.get(Job, world.id("job"), populate_existing=True)
+    assert job is not None
+    cycle = await evaluation_cycles.freeze(
+        session, job, created_by=world.id("staff"), task_id=None, given_by=[]
+    )
+    await session.execute(
+        sa.text("UPDATE job_candidate_links SET evaluation_cycle_id = :c WHERE id = :l"),
+        {"c": str(cycle.id), "l": str(link)},
+    )
 
 
 async def _job_with_invited_candidate(

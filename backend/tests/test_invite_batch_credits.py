@@ -41,9 +41,9 @@ from app.core.db import tenant_scope
 from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
-from app.services import assessment_invitations, lifecycle_email, skills
+from app.services import assessment_invitations, evaluation_cycles, lifecycle_email, skills
 from app.workers import dispatch as dispatch_mod
-from tests import comms_world, invite_world
+from tests import comms_world, evaluation_fixtures, invite_world
 
 INVITE = "pickready.send_assessment_invitation"
 QUESTIONS = "pickready.generate_candidate_questions"
@@ -286,6 +286,33 @@ async def test_skips_are_named_and_a_duplicate_is_one_invitation(
     }
     assert await _conversations(world) == 2
     assert await _conversations(other) == 0
+
+
+async def test_nobody_is_invited_before_a_matching_run_has_taken_them_in(
+    seeded, no_drafting_in_the_request
+) -> None:
+    """The paper is written from what the run froze. One of the two is in a run
+    and is invited on the one report there is; the other is skipped with the
+    reason, by the batch and by the hand move, and nothing is written for them."""
+    world = await seeded(applicants=2, grant_subunits=STEM_REPORT, matched=False)
+    taken_in, waiting = world.links
+    async with comms_world.factory()() as session, session.begin():
+        await comms_world.bypass(session)
+        await evaluation_fixtures.matched(session, world.job, [taken_in])
+    with _client(world) as http:
+        sent = _invite(http, world, world.links)
+        moved = _move(http, waiting, "assessment_invited")
+
+    assert sent.status_code == 202, sent.text
+    assert sent.json()["invited"] == 1
+    (skipped,) = sent.json()["skipped"]
+    assert skipped["link_id"] == str(waiting)
+    assert skipped["reason"] == evaluation_cycles.NOT_MATCHED_DETAIL
+    assert skipped["reason"].startswith("Run AI Matching first")
+    assert moved.status_code == 409 and moved.json()["detail"] == skipped["reason"]
+    assert await _conversations(world) == 1
+    assert sorted(await _statuses(world)) == ["applied", "assessment_invited"]
+    assert dispatch_mod.recorded_names().count(QUESTIONS) == 1
 
 
 async def test_a_job_whose_skills_are_not_saved_invites_nobody(

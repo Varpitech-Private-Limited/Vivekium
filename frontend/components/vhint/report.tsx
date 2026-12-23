@@ -3,10 +3,12 @@
 // The V-HINT Analysis (4.0) on screen, in the owner's fixed order: header,
 // candidate, job brief, Overall Analysis, the four parameters, Joining, Stay,
 // Proctoring, Background Verification, transcript. Every word is the server's;
-// this file adds headings and shapes. The PDF follows the same order.
+// this file adds headings and shapes. The PDF (backend services/vhint/pdf.py)
+// has the same sections under the same headings.
 import * as React from "react";
 import { Check, CircleDashed, Minus, X } from "lucide-react";
 
+import { LogoGlyph } from "@/components/brand/logo";
 import { cn } from "@/lib/utils";
 import {
   evidenceLead,
@@ -51,11 +53,11 @@ function Points({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-function Probes({ items }: { items: string[] }) {
+function Probes({ about, items }: { about: string; items: string[] }) {
   if (!items.length) return null;
   return (
     <div className="rounded-lg bg-secondary p-4 sm:p-5">
-      <h4 className="text-subheading">Questions to ask in the next round</h4>
+      <h4 className="text-subheading">Recommended questions: {about}</h4>
       <ol className="mt-2 list-decimal space-y-2 pl-5 text-body">
         {items.map((item, index) => (
           <li key={index} className="pl-1">
@@ -123,8 +125,11 @@ function Header({ report }: { report: VHintReport }) {
   return (
     <div className="space-y-4">
       <header className="rounded-xl bg-[hsl(var(--navy-600))] p-5 text-white dark:border dark:border-border dark:bg-surface sm:p-8">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-white/25 pb-4">
-          <p className="font-display text-heading">{header.company}</p>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-white/25 pb-4">
+          <p className="flex items-center gap-2.5 font-display text-heading">
+            <LogoGlyph className="h-7 w-7 shrink-0" />
+            {header.company}
+          </p>
           <p className="text-body-sm">{header.legal_name}</p>
         </div>
         <h1 className="mt-5 font-display text-title-sm">{header.title}</h1>
@@ -158,20 +163,20 @@ function Header({ report }: { report: VHintReport }) {
 
       <section id="vhint-candidate" tabIndex={-1} aria-labelledby="vhint-candidate-title" className={cn(CARD, "scroll-mt-36 outline-none lg:scroll-mt-20")}>
         <h2 id="vhint-candidate-title" className="mb-4 text-heading">
-          Candidate
+          About the candidate
         </h2>
         <Facts rows={candidate.facts.map((fact) => [fact.label, fact.value])} />
       </section>
 
       <section aria-labelledby="vhint-job-title" className={cn(CARD, "border-t-4 border-t-teal-600")}>
         <h2 id="vhint-job-title" className="mb-4 text-heading">
-          Job brief
+          The job
         </h2>
         <Facts
           rows={[
             ["Employer", job.employer],
             ["Position", job.title],
-            ["Level", job.grade_level],
+            ["Job level", job.grade_level],
             ["Location", job.location],
             ["Reporting to", job.reporting_line],
             ["Compensation", job.compensation],
@@ -205,7 +210,7 @@ function Overall({ report }: { report: VHintReport }) {
     <Section
       id="vhint-overall"
       title="Overall Analysis"
-      purpose="The four parameters read together. Joining, stay, proctoring and background checks do not change this grade."
+      purpose="What the four parameters say together. It is not a fifth parameter."
       grade={overall.grade}
     >
       <div className={CARD}>
@@ -233,7 +238,7 @@ function Overall({ report }: { report: VHintReport }) {
       <div className={cn(CARD, "grid gap-6 broad:grid-cols-3")}>
         <Points title="Strengths" items={overall.strengths} />
         <Points title="Gaps" items={overall.gaps} />
-        <Points title="Where to focus next" items={overall.focus} />
+        <Points title="What to focus on next" items={overall.focus} />
       </div>
     </Section>
   );
@@ -302,7 +307,7 @@ function Parameter({ parameter }: { parameter: ReportParameter }) {
         </div>
         <dl className="mt-5 grid gap-4 border-t border-border pt-5 roomy:grid-cols-[minmax(0,1fr)_auto]">
           <div>
-            <dt className="text-body-sm">What the evidence covers</dt>
+            <dt className="text-body-sm">What was covered</dt>
             <dd className="text-body">{parameter.coverage}</dd>
           </div>
           <div>
@@ -316,22 +321,22 @@ function Parameter({ parameter }: { parameter: ReportParameter }) {
       ))}
       {lists ? (
         <div className={cn(CARD, "grid gap-6", lists === 3 && "broad:grid-cols-3", lists === 2 && "roomy:grid-cols-2")}>
-          <Points title="What aligns" items={parameter.aligned} />
-          <Points title="What is partial" items={parameter.partial} />
-          <Points title="What is missing" items={parameter.gaps} />
+          <Points title="Aligned" items={parameter.aligned} />
+          <Points title="Partly aligned" items={parameter.partial} />
+          <Points title="Gaps" items={parameter.gaps} />
         </div>
       ) : null}
       {parameter.contradictions.length || parameter.assumptions.length ? (
         <div className={cn(CARD, "grid gap-6 roomy:grid-cols-2")}>
-          <Points title="What does not agree" items={parameter.contradictions} />
-          <Points title="What we assumed" items={parameter.assumptions} />
+          <Points title="Contradictions to clear up" items={parameter.contradictions} />
+          <Points title="What this reading assumes" items={parameter.assumptions} />
         </div>
       ) : null}
       <div className="border-l-4 border-teal-600 pl-4 sm:pl-6">
         <h3 className="text-heading">Remarks</h3>
         <Prose text={parameter.remarks} className="mt-2" />
       </div>
-      <Probes items={parameter.probes} />
+      <Probes about={parameter.label} items={parameter.probes} />
     </Section>
   );
 }
@@ -359,10 +364,10 @@ function PredictionSection({ id, title, purpose, value }: { id: string; title: s
             </dl>
           </div>
         ) : null}
-        <Points title="Not known yet" items={value.unknowns} />
+        <Points title="Not known" items={value.unknowns} />
         <p className="text-body-sm">{value.limits}</p>
       </div>
-      <Probes items={value.probes} />
+      <Probes about={title} items={value.probes} />
     </Section>
   );
 }
@@ -370,7 +375,7 @@ function PredictionSection({ id, title, purpose, value }: { id: string; title: s
 function Proctoring({ value }: { value: VHintReport["proctoring"] }) {
   const flagged = value.status === "Flagged for review";
   return (
-    <Section id="vhint-proctoring" title="Proctoring and Session Integrity" purpose="What the proctored session recorded. It never changes a grade.">
+    <Section id="vhint-proctoring" title="Proctoring and Session Integrity" purpose="What was observed during the assessment session. It never changes a grade.">
       <div className={cn(CARD, "space-y-5", flagged && "border-l-4 border-l-rating-4")}>
         <div>
           <p className="text-body-sm">Result</p>
@@ -411,7 +416,7 @@ function Proctoring({ value }: { value: VHintReport["proctoring"] }) {
 
 const CHECKS: [keyof EmployerCheck, string][] = [
   ["response", "Response"],
-  ["period", "Period of work"],
+  ["period", "Employment period"],
   ["title", "Job title"],
   ["compensation", "Compensation"],
 ];
@@ -420,7 +425,7 @@ const THIRD_PARTY: [keyof EmployerCheck, string][] = [
   ["address", "Address"],
   ["identity", "Identity proof"],
 ];
-const THIRD_PARTY_TITLE = "Third-party checks reported by the employer";
+const THIRD_PARTY_TITLE = "Third-party checks by the previous employer";
 
 function Background({ value }: { value: VHintReport["background"] }) {
   const cell = "border border-border px-3 py-2 align-top text-table";
@@ -429,7 +434,7 @@ function Background({ value }: { value: VHintReport["background"] }) {
     <Section
       id="vhint-background"
       title="Background Verification"
-      purpose="What each previous employer confirmed. It never changes a grade."
+      purpose="What previous employers have confirmed so far. It never changes a grade."
     >
       <p className="text-body">
         Status: <span className="font-semibold">{value.status}</span>
@@ -442,7 +447,7 @@ function Background({ value }: { value: VHintReport["background"] }) {
               <thead>
                 <tr>
                   <th scope="col" rowSpan={2} className={head}>
-                    Employer
+                    Previous employer
                   </th>
                   {CHECKS.map(([key, label]) => (
                     <th key={key} scope="col" rowSpan={2} className={head}>
@@ -488,8 +493,8 @@ function Background({ value }: { value: VHintReport["background"] }) {
             ))}
           </ul>
           <p className="text-body-sm">
-            Each entry shows what the previous employer answered. An employer that has not answered counts
-            neither for nor against the candidate.
+            Each entry shows what the previous employer answered. Pending means no answer yet. Not reported means the
+            employer did not say, and it is not a failed check.
           </p>
         </>
       ) : null}
@@ -554,7 +559,7 @@ function Answer({ item }: { item: TranscriptItem }) {
         </div>
         {item.correct_answer ? (
           <div className="pl-5">
-            <dt className="text-body-sm font-semibold">{item.case_title ? "Strongest choice" : "Right answer"}</dt>
+            <dt className="text-body-sm font-semibold">{item.case_title ? "Strongest choice" : "Correct answer"}</dt>
             <dd className="whitespace-pre-line break-words">{item.correct_answer}</dd>
           </div>
         ) : null}
@@ -734,13 +739,13 @@ export function VHintReportView({ report, inDialog = false }: { report: VHintRep
         <PredictionSection
           id="vhint-joining"
           title="Joining Prediction"
-          purpose="How likely the candidate is to accept an offer and join. Separate from the four parameters."
+          purpose="How likely the candidate is to accept and join. It is separate from the four parameters."
           value={report.joining}
         />
         <PredictionSection
           id="vhint-stay"
           title="Stay Prediction"
-          purpose="How likely the candidate is to stay in the role. Separate from the four parameters."
+          purpose="How likely the candidate is to stay and contribute. It is separate from the joining prediction."
           value={report.stay}
         />
         <Proctoring value={report.proctoring} />

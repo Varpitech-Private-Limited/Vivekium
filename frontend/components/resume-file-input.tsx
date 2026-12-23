@@ -97,6 +97,8 @@ export interface StoredResume {
   uploaded_at?: string | null;
   /** Why the file on record could not be read, in the server's words. */
   problem?: string | null;
+  /** Set while the file waits to be read again. It can still be used. */
+  notice?: string | null;
 }
 
 export type ResumeMode = "upload" | "reuse";
