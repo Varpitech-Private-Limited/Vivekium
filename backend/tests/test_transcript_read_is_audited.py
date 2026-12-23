@@ -20,11 +20,11 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import text
 
-from tests.test_vhint_pdf_g4 import _http_request
 from tests.test_retention_consent import (
     _cleanup,
     _factory_or_skip,
     _Fixture,
+    _http_request,
     _seed,
     _staff_user,
 )

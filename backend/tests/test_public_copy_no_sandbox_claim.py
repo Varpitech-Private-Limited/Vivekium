@@ -1,18 +1,10 @@
 """The public site makes no claim that candidate code is executed.
 
-OWNER DECISION, 2026-09-28: Judge0 is ON HOLD and every AWS resource it had
-is destroyed, so pilot runs `CODE_EXECUTION_BACKEND=disabled` with no sandbox
-behind it. The landing package of this release had written "Coding run in a
-sandbox" into the hero, the features, how it works and the pricing card. A
-sentence on the marketing site is a promise to a buyer, and this one described
-a capability that is not provisioned anywhere. Those lines now name what ships
-(typed or spoken prose answers, multiple choice, fill in the blank).
-
-The code (`services/code_execution`) and the Terraform module stay, disabled,
-so this sweep reads only the PUBLIC surfaces: the marketing pages, the root
-page and layout, the share card, the product tour and the site constants.
-Resuming the sandbox is an owner decision, and the change that turns it on is
-the change that removes this test, with the reason.
+The landing package of 2026-09 had written "Coding run in a sandbox" into the
+hero, the features, how it works and the pricing card, for a capability that
+was not provisioned. A sentence on the marketing site is a promise to a
+buyer. Code is checked for syntax and reviewed by AI, never run (W-89), and
+the sandbox is deleted (`tests/test_code_execution_removed.py`).
 """
 from __future__ import annotations
 

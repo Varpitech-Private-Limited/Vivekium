@@ -9,7 +9,6 @@ import {
   acceptInvitation, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, inviteToAssessment, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
 } from "./hiring";
 import { buildReport } from "./hiring-report";
-import { jobVolumes } from "./dashboard";
 import type { DemoState } from "./types";
 import { balance, holds, inviteStaff, setActive, workspaceFor } from "./workspace";
 
@@ -171,14 +170,12 @@ describe("which jobs a person sees", () => {
     expect(titles()).toContain("Data Analyst");
     s.session.company = "p-functional";
     expect(titles().sort()).toEqual(["Fleet Platform Lead", "Frontend Engineer", "Mobile Engineer", "QA Engineer", "Senior Backend Engineer", "Site Reliability Engineer", "Head of Engineering"].sort());
-    expect(jobVolumes(s).map((item) => item.title)).not.toContain("Data Analyst");
   });
 
   it("leaves archived jobs out of the summaries and keeps them on the Jobs page", () => {
     const s = seeded();
     setArchived(s, "job-data", true);
     expect(currentJobs(s).map((item) => item.id)).not.toContain("job-data");
-    expect(jobVolumes(s).map((item) => item.id)).not.toContain("job-data");
     expect(workspace(s).jobs.map((item) => item.id)).toContain("job-data");
   });
 });

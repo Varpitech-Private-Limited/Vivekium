@@ -38,6 +38,7 @@ from app.models.dual_mode import MODE_PAPER
 from app.models.job import Job
 from app.models.proctoring import ProctoringSession
 from app.schemas.assessments import AnswerBehaviourIn
+from app.schemas.proctoring import WarningOut
 from app.services import (
     assessment_consent,
     assessment_contract,
@@ -128,6 +129,7 @@ class Paper:
     answers: dict[uuid.UUID, AssessmentAnswer]
     now: datetime
     clock: paper_clock.PaperClock | None = None
+    warning: WarningOut | None = None
 
     @property
     def finished(self) -> bool:
@@ -367,7 +369,7 @@ async def start(paper: Paper) -> tuple[str, str | None]:
     if state != READY:
         return state, message
     await proctoring_gate.require_active(paper.session, conversation)
-    await assessment_consent.require_sharing_consent(paper.session, conversation)
+    await assessment_consent.require_consent(paper.session, conversation)
     if not await _lock_contract(paper):
         return PREPARING, PREPARING_DETAIL
     conversation.started_at = paper.now
@@ -387,7 +389,7 @@ async def start(paper: Paper) -> tuple[str, str | None]:
 
 
 async def _lock_contract(paper: Paper) -> bool:
-    """Bind the paper to the job's contract, or ask for a new paper when this
+    """Bind the paper to its application's contract, or ask for a new paper when this
     one was written for another contract. Under the lock a skills edit takes,
     so an edit cannot come between the comparison and the binding."""
     session, conversation = paper.session, paper.conversation
@@ -553,31 +555,20 @@ async def answer_question(
         paper.conversation.prompt_shown_at = paper.now
     await paper.session.flush()
     if coding and action != ACTION_SAVE:
-        await _record_typing(paper, proctoring, question, behaviour)
+        await _record_typing(
+            paper, proctoring, question, behaviour, final=action == ACTION_SUBMIT
+        )
 
 
 async def _record_typing(
     paper: Paper, proctoring: ProctoringSession, question: CandidateQuestion,
-    behaviour: AnswerBehaviourIn | None,
+    behaviour: AnswerBehaviourIn | None, *, final: bool,
 ) -> None:
-    """Hand the typing's timings to the proctoring rules, against the text
-    added since they last judged this answer. Nothing that scores reads them,
-    and a refusal is logged and never loses the answer."""
-    added = proctoring_behaviour.take_untimed(proctoring, question.id)
-    if not added:
-        return
-    if behaviour is None or not behaviour.keydown_offsets_ms:
-        # A client that stops sending them must not look clean.
-        proctoring_behaviour.record_missing_timings(
-            paper.session, proctoring, question.id, characters=added
-        )
-    if behaviour is None:
-        await paper.session.flush()
-        return
+    """Hand the typing's timings to the proctoring rules. Nothing that scores
+    reads them, and a refusal is logged and never loses the answer."""
     try:
-        await proctoring_behaviour.record_answer_behaviour(
-            paper.session, proctoring, paper.conversation, question.id, behaviour,
-            final_length=added,
+        paper.warning = await proctoring_behaviour.record_code_typing(
+            paper.session, proctoring, paper.conversation, question.id, behaviour, final=final
         )
     except (HTTPException, ValueError) as exc:
         logger.warning(
@@ -654,7 +645,7 @@ async def finish(paper: Paper, reason: str) -> None:
         )
         review_owed = review_owed or question.question_type == question_types.CODING
     if review_owed:
-        await _record_unjudged_code(paper)
+        await _judge_open_code(paper)
     conversation.submit_reason = reason
     conversation.pending_question_key = None
     if reason != REASON_SESSION_ENDED:
@@ -686,19 +677,17 @@ async def finish(paper: Paper, reason: str) -> None:
     logger.info("paper.finished conversation_id=%s reason=%s", conversation.id, reason)
 
 
-async def _record_unjudged_code(paper: Paper) -> None:
-    """A draft that counts without having been submitted or marked never had
-    its typing judged. The proctoring report says so."""
+async def _judge_open_code(paper: Paper) -> None:
+    """Judge the typing of every coding answer that was still open: marked, or
+    a draft whose timings never came."""
     proctoring = await proctoring_gate.load_for_conversation(paper.session, paper.conversation.id)
     if proctoring is None:
         return
     for question in paper.questions:
         if question.question_type == question_types.CODING and question.id in paper.answers:
-            added = proctoring_behaviour.take_untimed(proctoring, question.id)
-            if added:
-                proctoring_behaviour.record_missing_timings(
-                    paper.session, proctoring, question.id, characters=added
-                )
+            await proctoring_behaviour.record_code_typing(
+                paper.session, proctoring, paper.conversation, question.id, None, final=True
+            )
 
 
 async def overdue(session: AsyncSession, *, now: datetime, limit: int) -> list[uuid.UUID]:
@@ -773,12 +762,14 @@ async def view(paper: Paper, state: str | None = None, message: str | None = Non
         "state": state,
         "message": message,
         "job_title": paper.job.title,
-        "level": paper.job.job_level or "",
+        # The level the paper was written at; the job's own may have moved since.
+        "level": (conversation.composition_json or {}).get("level") or paper.job.job_level or "",
         "minutes": paper_clock.PAPER_MINUTES,
         "server_now": paper.now,
         "deadline_at": clock.deadline_at if clock else None,
         "remaining_seconds": clock.remaining_seconds if clock else None,
         "paused": bool(clock and clock.paused),
+        "warning": paper.warning,
         "sections": [
             {"key": key, "label": label, "count": counts[key]}
             for key, label in SECTION_LABELS.items() if counts[key]

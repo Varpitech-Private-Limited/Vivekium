@@ -70,6 +70,14 @@ async def get(session: AsyncSession, job_id: uuid.UUID) -> JobVHintSettings | No
     ).scalars().first()
 
 
+def report_version(row: JobVHintSettings | None) -> int:
+    """The settings version an Analysis is written against. 0 is a job whose
+    settings were never locked: it is analysed on the locked skills contract
+    alone, and once the settings are locked it is analysed again as version 1
+    or later, instead of finding the earlier row and stopping there."""
+    return row.version if row is not None and row.locked_at is not None else 0
+
+
 def clean_outcomes(raw: list[dict[str, Any]]) -> list[dict[str, str]]:
     """Validate and number the outcomes. At most five; five are needed to lock."""
     if len(raw) > spec.OUTCOME_COUNT:

@@ -3,7 +3,7 @@
     G1  CONTRACT LOCKED       before evaluation can run at all
     G2  EVIDENCE SUFFICIENCY  checked at aggregation
     G3  INTEGRITY             authenticity / contradiction, at aggregation
-    G4  HUMAN REVIEW          disposition recorded before delivery
+    G4  HUMAN REVIEW          disposition recorded; holds no report back (W-95)
 
 spec-doc5 §A.5 says "Implement all four gates from Runbook §56 as real checks,
 not documentation", and the acceptance criterion repeats it: "Gates G1-G4 are

@@ -1,158 +1,291 @@
-"""V-HINT grades, computed in code from Miti's internal scores (spec section 5).
+"""V-HINT grades, computed in code from Miti's internal scores (design section 4).
 
 Pure: no database, no model. Miti stays the only scoring authority (S-01): the
-inputs here are its internal 0-100 item scores and its must-have predicate,
-and everything that leaves this module is a word. A model never chooses a
-grade; it only tags an assessed item to a sub-parameter and states an
-outcome's status from the evidence (`generation`).
+inputs are its internal points and its must-have predicate, and everything that
+leaves this module is a word. A model only says which working area a question
+bears on (`generation`, the tagging call); it never sees or chooses a grade.
 
-THE INTERNAL WEIGHTS ARE NEVER SHOWN (V-38). The emphasis words of the table
-map to weights here so the Overall phrase can be built; the words are what
-the report prints.
+HOW EACH PARAMETER IS READ
+--------------------------
+* Job-based Requirements: every skill of the locked contract, in its three
+  groups. A group is the priority-weighted mean of its assessed skills and the
+  parameter the mean of its groups, Miti's own arithmetic
+  (`miti.aggregation`). A Must-have not shown holds the parameter at Partly
+  Matching, so a Nice-to-have can never hide it.
+* The other three: the same answers, read by the working area each bears on.
+  Performance Outcomes adds the outcomes the hiring manager confirmed.
+* The overall: the four parameters weighted by the job level's emphasis.
+  Joining, stay, proctoring and background are not arguments here, so they
+  cannot move it.
+
+THE INTERNAL WEIGHTS ARE NEVER SHOWN (V-38). A part with no assessed evidence
+reads Not assessed and is left out of every mean: never scored low.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from statistics import fmean
 
 from app.services import rating
+from app.services.miti import aggregation
 from app.services.vhint import spec
+from app.services.vhint.evidence import STANDINGS, Unit
 
 #: V-38's emphasis words to internal weights. Never serialised.
 _EMPHASIS_WEIGHT = {"Highest": 3.0, "High": 2.5, "Moderate": 2.0, "Lower": 1.0}
 
-#: An outcome status as an internal reading for the Parameter D grade:
-#: five Reached grade Very High, five Not reached grade Low.
-_OUTCOME_READING = {
-    spec.OUTCOME_REACHED: 95.0,
-    spec.OUTCOME_NOT_CLEAR: 67.0,
-    spec.OUTCOME_NOT_REACHED: 30.0,
+#: V-17 phrase to V-29 label. With nothing assessed the only honest label is Hold.
+_RECOMMENDATION = dict(zip(rating.GRADES, rating.NEXT_ROUND_LABELS)) | {
+    spec.NOT_ASSESSED: rating.NEXT_ROUND_LABELS[2]
 }
 
-EVIDENCE_DEMONSTRATED = "Demonstrated"
-EVIDENCE_PARTLY = "Partly shown"
-EVIDENCE_NOT_SHOWN = "Not shown"
-EVIDENCE_STATUSES = (EVIDENCE_DEMONSTRATED, EVIDENCE_PARTLY, EVIDENCE_NOT_SHOWN)
-
-#: V-17 phrase to V-29 label.
-_RECOMMENDATION = dict(zip(rating.GRADES, rating.NEXT_ROUND_LABELS))
+STRONG = "Strong evidence"
+MODERATE = "Moderate evidence"
+LIMITED = "Limited evidence"
 
 
-def grade_word(score: float | None) -> str | None:
-    """The V-18 word for an internal score. The cut-points live in rating.py."""
-    return rating.parameter_grade_for_percent(score)
+def match_word(score: float | None) -> str:
+    """The phrase for an internal score. The cut-points live in rating.py."""
+    return rating.grade_for_percent(score) or spec.NOT_ASSESSED
+
+
+def _at_most(word: str, ceiling: str) -> str:
+    if word == spec.NOT_ASSESSED:
+        return word
+    return max(word, ceiling, key=rating.GRADES.index)
 
 
 @dataclass(frozen=True)
-class Item:
-    """One graded line of the source report, tagged to a sub-parameter."""
+class Skill:
+    """One skill of the locked contract with Miti's recorded reading.
+    `priority` and `score` are the names `aggregation.bucket_score` reads."""
 
     name: str
-    sub: str
+    bucket: str
+    priority: int
     score: float | None
 
 
 @dataclass(frozen=True)
-class Grades:
-    """Everything the report states as a grade, in words, plus the internal
-    readings that built them (`_readings`, never serialised)."""
+class Line:
+    id: str
+    name: str
+    score: float | None
+    units: tuple[Unit, ...] = ()
 
-    sub: dict[str, str | None]
-    parameter: dict[str, str | None]
-    phrase: str
+    @property
+    def grade(self) -> str:
+        return match_word(self.score)
+
+    @property
+    def assessed(self) -> bool:
+        return self.score is not None
+
+    @property
+    def standings(self) -> tuple[str, ...]:
+        """Where this line's answers are listed. A skill with a strong and a
+        harmful choice stands in two places, so no fault reads as aligned."""
+        return tuple(s for s in STANDINGS if any(unit.standing == s for unit in self.units))
+
+
+@dataclass(frozen=True)
+class Group:
+    key: str
+    label: str
+    score: float | None
+    lines: tuple[Line, ...]
+
+    @property
+    def grade(self) -> str:
+        return match_word(self.score)
+
+
+@dataclass(frozen=True)
+class Parameter:
+    key: str
+    score: float | None
+    grade: str
+    confidence: str
+    groups: tuple[Group, ...]
+
+    @property
+    def lines(self) -> tuple[Line, ...]:
+        return tuple(line for group in self.groups for line in group.lines)
+
+    @property
+    def assessed(self) -> bool:
+        return self.score is not None
+
+
+@dataclass(frozen=True)
+class Overall:
+    grade: str
     recommendation: str
-    must_have_cap_applied: bool
-    evidence: dict[str, list[dict[str, str]]]
-    focus: list[str]
-    emphasis: dict[str, str]
+    confidence: str
+    must_have_note: str | None
 
 
-def _mean(values: list[float]) -> float | None:
-    return fmean(values) if values else None
+@dataclass(frozen=True)
+class Tags:
+    """Which working area, and which outcome, each unit bears on.
+    {parameter key: {unit id: axis key}} and {unit id: outcome id}."""
+
+    axes: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    outcomes: Mapping[str, str] = field(default_factory=dict)
 
 
-def evidence_status(score: float | None) -> str:
-    word = grade_word(score)
-    if word in (rating.PARAM_VERY_HIGH, rating.PARAM_HIGH):
-        return EVIDENCE_DEMONSTRATED
-    if word == rating.PARAM_MEDIUM:
-        return EVIDENCE_PARTLY
-    return EVIDENCE_NOT_SHOWN
+def _mean(values: Sequence[float | None]) -> float | None:
+    known = [value for value in values if value is not None]
+    return fmean(known) if known else None
 
 
-def compute(
-    *,
-    job_grade: str,
-    items: list[Item],
-    outcome_statuses: list[str],
-    must_have_failed: bool,
-) -> Grades:
-    if job_grade not in spec.EMPHASIS:
-        raise ValueError(f"unknown job grade {job_grade!r}")
-    if len(outcome_statuses) != spec.OUTCOME_COUNT or any(
-        status not in _OUTCOME_READING for status in outcome_statuses
-    ):
-        raise ValueError("exactly five outcome statuses from the closed set are required")
-    for item in items:
-        if item.sub not in spec.SUB_LABELS:
-            raise ValueError(f"unknown sub-parameter {item.sub!r}")
+def _weighted(units: Sequence[Unit]) -> float | None:
+    known = [unit for unit in units if unit.score is not None]
+    if not known:
+        return None
+    return sum(u.score * u.weight for u in known) / sum(u.weight for u in known)
 
-    sub_reading: dict[str, float | None] = {
-        key: _mean([i.score for i in items if i.sub == key and i.score is not None])
-        for key in spec.SUB_LABELS
-    }
-    param_reading: dict[str, float | None] = {
-        parameter: _mean(
-            [sub_reading[key] for key, _ in subs if sub_reading[key] is not None]
+
+def _confidence(groups: Sequence[Group]) -> str:
+    """How much stands behind a parameter, from how much of it was examined and
+    by how many separate answers. A word: the counts stay here. Decided only
+    here and stored, so the screen and the PDF read the same word. A part
+    nobody asked about keeps it below Strong."""
+    lines = [line for group in groups for line in group.lines]
+    assessed = [line for line in lines if line.assessed]
+    if not assessed:
+        return LIMITED
+    answers = {u.id for line in assessed for u in line.units if u.score is not None}
+    share = len(assessed) / len(lines)
+    examined = share == 1 and all(group.score is not None for group in groups)
+    if examined and len(answers) >= 6:
+        return STRONG
+    return MODERATE if share >= 0.5 and len(answers) >= 3 else LIMITED
+
+
+def requirements(
+    skills: Sequence[Skill], units: Sequence[Unit], *, must_have_failed: bool
+) -> Parameter:
+    """Job-based Requirements: one line for every skill of the contract."""
+    groups: list[Group] = []
+    for bucket, key, label in spec.REQUIREMENT_GROUPS:
+        members = [skill for skill in skills if skill.bucket == bucket]
+        if not members:
+            continue
+        assessed = [skill for skill in members if skill.score is not None]
+        groups.append(
+            Group(
+                key, label,
+                aggregation.bucket_score(assessed) if assessed else None,
+                tuple(
+                    Line(
+                        f"{key}_{index}", skill.name, skill.score,
+                        tuple(u for u in units if (u.bucket, u.skill) == (bucket, skill.name)),
+                    )
+                    for index, skill in enumerate(members, 1)
+                ),
+            )
         )
-        for parameter, subs in spec.SUB_PARAMETERS.items()
-    }
-    param_reading["D"] = fmean(_OUTCOME_READING[s] for s in outcome_statuses)
+    score = _mean([group.score for group in groups])
+    word = match_word(score)
+    if must_have_failed:
+        word = _at_most(word, rating.GRADE_PARTLY)
+    elif _unassessed_must_haves(skills):
+        word = _at_most(word, rating.GRADE_MATCHING)
+    return Parameter(spec.JOB_REQUIREMENTS, score, word, _confidence(groups), tuple(groups))
 
-    emphasis = spec.EMPHASIS[job_grade]
+
+def aligned(
+    key: str, units: Sequence[Unit], tags: Tags, outcomes: Sequence[Mapping[str, str]] = ()
+) -> Parameter:
+    """One of the other three parameters: the answers by working area."""
+    placed = tags.axes.get(key, {})
+    groups: list[Group] = []
+    for axis, label in spec.AXES[key]:
+        on_axis = [unit for unit in units if placed.get(unit.id) == axis]
+        names = list(dict.fromkeys(unit.skill for unit in on_axis))
+        groups.append(
+            Group(
+                axis, label, _weighted(on_axis),
+                tuple(
+                    Line(f"{axis}_{index}", name, _weighted(rows), tuple(rows))
+                    for index, name in enumerate(names, 1)
+                    for rows in [[u for u in on_axis if u.skill == name]]
+                ),
+            )
+        )
+    if key == spec.PERFORMANCE_OUTCOMES and outcomes:
+        lines = []
+        for outcome in outcomes:
+            rows = tuple(u for u in units if tags.outcomes.get(u.id) == outcome["id"])
+            lines.append(Line(f"outcome_{outcome['id']}", outcome["text"], _weighted(rows), rows))
+        groups.append(
+            Group(
+                spec.OUTCOMES_GROUP, spec.OUTCOMES_LABEL,
+                _mean([line.score for line in lines]), tuple(lines),
+            )
+        )
+    score = _mean([group.score for group in groups])
+    return Parameter(key, score, match_word(score), _confidence(groups), tuple(groups))
+
+
+def _unassessed_must_haves(skills: Sequence[Skill]) -> list[str]:
+    return [s.name for s in skills if s.bucket == spec.MUST_HAVE and s.score is None]
+
+
+def _names(names: Sequence[str]) -> str:
+    if len(names) == 1:
+        return names[0]
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def overall(
+    level: str, parameters: Sequence[Parameter], skills: Sequence[Skill], *, must_have_failed: bool
+) -> Overall:
+    emphasis = spec.EMPHASIS[level]
     weighted = [
-        (param_reading[key], _EMPHASIS_WEIGHT[emphasis[key]])
-        for key in spec.PARAMETER_KEYS
-        if param_reading[key] is not None
+        (p.score, _EMPHASIS_WEIGHT[emphasis[spec.EMPHASIS_KEY[p.key]]])
+        for p in parameters if p.score is not None
     ]
-    overall = sum(r * w for r, w in weighted) / sum(w for _, w in weighted)
-    phrase = rating.grade_for_percent(overall)
-    # Section 5: a Must-have not shown caps the phrase at Partly Matching.
-    cap = must_have_failed and rating.GRADES.index(phrase) < rating.GRADES.index(
-        rating.GRADE_PARTLY
-    )
-    if cap:
-        phrase = rating.GRADE_PARTLY
-
-    sub_words = {key: grade_word(value) for key, value in sub_reading.items()}
-    param_words = {key: grade_word(value) for key, value in param_reading.items()}
-    focus = [
-        spec.SUB_LABELS[key]
-        for parameter, subs in spec.SUB_PARAMETERS.items()
-        if param_words[parameter] not in (None, rating.PARAM_VERY_HIGH)
-        for key, _ in subs
-        if sub_words[key] not in (None, rating.PARAM_VERY_HIGH)
+    if not weighted:
+        return Overall(spec.NOT_ASSESSED, _RECOMMENDATION[spec.NOT_ASSESSED], LIMITED, None)
+    word = match_word(sum(s * w for s, w in weighted) / sum(w for _, w in weighted))
+    note = None
+    failed = [
+        s.name for s in skills
+        if s.bucket == spec.MUST_HAVE and match_word(s.score) == rating.GRADE_NOT
     ]
-    if param_words["D"] != rating.PARAM_VERY_HIGH:
-        focus.append(spec.PARAMETER_LABELS["D"])
-    evidence = {
-        key: sorted(
-            (
-                {"name": i.name, "status": evidence_status(i.score)}
-                for i in items
-                if i.sub == key
-            ),
-            key=lambda row: EVIDENCE_STATUSES.index(row["status"]),
+    unseen = _unassessed_must_haves(skills)
+    if must_have_failed:
+        word = _at_most(word, rating.GRADE_PARTLY)
+        note = (
+            f"The assessment did not show {_names(failed or ['a Must-have skill'])}, which this job needs. Without it the "
+            f"overall grade cannot be above {rating.GRADE_PARTLY}, whatever else is strong."
         )
-        for key in sorted(spec.PIE_SUBS)
-    }
-    return Grades(
-        sub=sub_words,
-        parameter=param_words,
-        phrase=phrase,
-        recommendation=_RECOMMENDATION[phrase],
-        must_have_cap_applied=cap,
-        evidence=evidence,
-        focus=focus,
-        emphasis=dict(emphasis),
+    elif unseen:
+        word = _at_most(word, rating.GRADE_MATCHING)
+        note = (
+            f"{_names(unseen)} is needed for this job and was not assessed. Until it is, the "
+            f"overall grade cannot be above {rating.GRADE_MATCHING}."
+        )
+    words = [p.confidence for p in parameters]
+    if set(words) == {STRONG}:
+        confidence = STRONG
+    else:
+        confidence = LIMITED if words.count(LIMITED) >= 3 else MODERATE
+    return Overall(word, _RECOMMENDATION[word], confidence, note)
+
+
+def coverage(parameter: Parameter) -> str:
+    """How much of the parameter the assessment examined, in words."""
+    missing = (
+        [line.name for line in parameter.lines if not line.assessed]
+        if parameter.key == spec.JOB_REQUIREMENTS
+        else [g.label for g in parameter.groups if g.score is None]
     )
+    if not parameter.assessed:
+        return "Nothing in the assessment bears on this section."
+    if not missing:
+        return "Every part of this section was examined in the assessment."
+    return f"The assessment examined all of this section except {_names(missing)}."

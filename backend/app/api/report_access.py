@@ -27,6 +27,7 @@ from app.api.deps import (
 from app.models.candidate import JobCandidateLink
 from app.models.job import Job
 from app.services import (
+    assessment_consent,
     audit,
     bgv_runs,
     bgv_workflow,
@@ -78,8 +79,7 @@ async def _candidate_link(
 
 
 async def _panel(session: AsyncSession, link_id: uuid.UUID) -> dict:
-    row = await report_access.consent_row(session, link_id)
-    facts = await report_access.load_facts(session, link_id, row)
+    facts = await report_access.load_facts(session, link_id)
     return report_access.panel(facts, datetime.now(timezone.utc))
 
 
@@ -173,7 +173,7 @@ async def my_access(
         "report_download": report_access.CONSENT_WORDS.get(
             (row.report_download if row else None) or ""
         ),
-        "tick_text": report_access.TICK_TEXT,
+        "tick_text": assessment_consent.STATEMENTS[-1],
         "can_withdraw": row is not None
         and (
             row.report_download == report_access.CONSENTED

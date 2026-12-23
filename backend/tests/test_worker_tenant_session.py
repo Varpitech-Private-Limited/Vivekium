@@ -59,6 +59,8 @@ from tests import comms_world
 #: reviewed change to this set, and so a revert to bypass is visible here.
 CONVERTED = {
     "pickready.review_paper_coding",
+    # Proven by `test_evaluation_readiness.py`, two companies.
+    "pickready.start_waiting_matching",
     "pickready.send_lifecycle_email",
     "pickready.sync_mailbox",
     "pickready.research_company_profile",

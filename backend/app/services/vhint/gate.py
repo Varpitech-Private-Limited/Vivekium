@@ -1,0 +1,130 @@
+"""When a V-HINT Analysis may be written, and what still stops one (D9).
+
+The Analysis is written from two finished parts: the graded report and, for an
+assessment that was monitored, the proctoring report. A monitoring concern is
+shown in the Analysis and never holds it. Nothing else holds it either: a job
+without locked V-HINT settings is analysed on the locked skills contract, and
+the Analysis says what it was not told.
+
+`blocked_by` names the missing part in a sentence a person can act on or wait
+for, so "no report" always has a reason. `owed` finds the applications whose
+two parts exist and whose Analysis does not; the hourly sweep orders them.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import String, and_, case, cast, exists, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
+from app.models.background_job import STATE_FAILED, BackgroundJob
+from app.models.proctoring import ProctoringReport, ProctoringSession
+from app.models.vhint import JobVHintSettings, VHintAnalysis, VHintDecision
+
+NOT_FINISHED = "The candidate has not finished the assessment yet."
+BEING_GRADED = "The assessment is finished and is being graded."
+PROCTORING_PENDING = "The assessment is graded. Its proctoring report is being prepared."
+WRITING_FAILED = (
+    "The V-HINT Analysis could not be written after several attempts. Locking the job's V-HINT "
+    "settings, or changing them with a reason, orders it again."
+)
+
+TASK = "pickready.generate_vhint_analysis"
+#: The sweep's bounds: how recent a graded report must be, how many it orders
+#: in one run, and how many recorded failures end the retries of one
+#: application. A draft that keeps failing costs model calls each time; past
+#: the bound its failed jobs stay visible and a person can order it again.
+SWEEP_WINDOW = timedelta(days=7)
+SWEEP_BATCH = 200
+MAX_FAILURES = 6
+
+
+def _proctoring_report_missing(link_id):
+    """The application was monitored and its proctoring report does not exist."""
+    return exists(
+        select(ProctoringSession.id)
+        .outerjoin(ProctoringReport, ProctoringReport.proctoring_session_id == ProctoringSession.id)
+        .where(ProctoringSession.job_candidate_link_id == link_id, ProctoringReport.id.is_(None))
+    )
+
+
+async def blocked_by(session: AsyncSession, link_id: uuid.UUID) -> str | None:
+    """The part still missing, as a sentence, or None when both exist."""
+    graded = await session.scalar(
+        select(FunctionalSkillsReport.id).where(
+            FunctionalSkillsReport.job_candidate_link_id == link_id
+        )
+    )
+    if graded is None:
+        finished = await session.scalar(
+            select(AssessmentConversation.id).where(
+                AssessmentConversation.job_candidate_link_id == link_id,
+                or_(
+                    AssessmentConversation.completed_at.is_not(None),
+                    AssessmentConversation.submit_reason.is_not(None),
+                ),
+            )
+        )
+        return NOT_FINISHED if finished is None else BEING_GRADED
+    if await session.scalar(select(_proctoring_report_missing(link_id))):
+        return PROCTORING_PENDING
+    return None
+
+
+def _failures(link_id):
+    """How many recorded runs of this application's Analysis have failed."""
+    return (
+        select(func.count())
+        .select_from(BackgroundJob)
+        .where(
+            BackgroundJob.kind == TASK,
+            BackgroundJob.resource_id == cast(link_id, String),
+            BackgroundJob.state == STATE_FAILED,
+        )
+        .scalar_subquery()
+    )
+
+
+async def reason_without_analysis(session: AsyncSession, link_id: uuid.UUID) -> str | None:
+    """Why an application has no Analysis, for a reader: the missing part, or
+    that the retries ended. None while one is simply being written."""
+    missing = await blocked_by(session, link_id)
+    if missing is None and await session.scalar(select(_failures(str(link_id)))) >= MAX_FAILURES:
+        return WRITING_FAILED
+    return missing
+
+
+async def owed(session: AsyncSession, *, tenant_id: uuid.UUID | None = None) -> list[uuid.UUID]:
+    """Applications ready for an Analysis of the current settings, without one.
+
+    One a hiring manager has decided on keeps the Analysis it was decided on.
+    """
+    link_id = FunctionalSkillsReport.job_candidate_link_id
+    version = func.coalesce(
+        case((JobVHintSettings.locked_at.is_not(None), JobVHintSettings.version)), 0
+    )
+    query = (
+        select(link_id)
+        .outerjoin(JobVHintSettings, JobVHintSettings.job_id == FunctionalSkillsReport.job_id)
+        .where(
+            FunctionalSkillsReport.synthesized_at >= datetime.now(timezone.utc) - SWEEP_WINDOW,
+            ~exists(
+                select(VHintAnalysis.id).where(
+                    and_(
+                        VHintAnalysis.job_candidate_link_id == link_id,
+                        VHintAnalysis.settings_version == version,
+                    )
+                )
+            ),
+            ~exists(select(VHintDecision.id).where(VHintDecision.job_candidate_link_id == link_id)),
+            ~_proctoring_report_missing(link_id),
+            _failures(link_id) < MAX_FAILURES,
+        )
+        .order_by(FunctionalSkillsReport.synthesized_at)
+        .limit(SWEEP_BATCH)
+    )
+    if tenant_id is not None:
+        query = query.where(FunctionalSkillsReport.tenant_id == tenant_id)
+    return list((await session.execute(query)).scalars().all())

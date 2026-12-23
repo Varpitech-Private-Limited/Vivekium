@@ -1,33 +1,23 @@
 // @vitest-environment jsdom
 //
-// The dispatcher and the six answer components (assessment spec 5, 8).
+// The dispatcher and the five answer components (assessment spec 5, 8).
 
 import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Monaco cannot run under jsdom; the double records what the editor is handed
-// and renders a textarea inside the editor's host (see its header).
-vi.mock("@monaco-editor/react", async () =>
-  (await import("@/lib/assessment/monaco-test-double")).monacoReactModule()
-);
-
-import { CodingConversationContext } from "@/lib/assessment/coding";
 import type {
   AnswerComponentProps,
   AnswerPayload,
-  CodingPayloadViewV2,
   ProctoringFieldHooks,
   QuestionOut,
   QuestionType,
 } from "@/lib/assessment/contracts";
-import { resetMonacoDouble } from "@/lib/assessment/monaco-test-double";
 
 import { blankSize } from "./fill-blank-answer";
 import { selectionInstruction } from "./mcq-multi-answer";
 import { QuestionRenderer } from "./question-renderer";
 
-beforeEach(resetMonacoDouble);
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -72,34 +62,13 @@ function renderQuestion(
     onSubmitShortcut: vi.fn(),
     ...overrides,
   };
-  // The player provides the conversation a coding question's Run belongs to;
-  // every other format ignores it.
-  const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <CodingConversationContext.Provider value="conv-1">{children}</CodingConversationContext.Provider>
-  );
-  const view = render(<QuestionRenderer {...props} />, { wrapper });
+  const view = render(<QuestionRenderer {...props} />);
   return { ...view, fieldHooks, onChange, props };
 }
 
-function codingPayload(overrides: Partial<CodingPayloadViewV2> = {}): CodingPayloadViewV2 {
-  return {
-    payload_version: 2,
-    title: "Remove duplicates",
-    io: "stdin_stdout",
-    input_format: "One line of integers.",
-    output_format: "The integers without duplicates.",
-    constraints: "Do not sort the input.",
-    languages: ["python"],
-    starter_code: { python: "def solve(items):\n    pass\n" },
-    visible_tests: [{ id: "v1", stdin: "3 1 3", expected_stdout: "3 1", explanation: "" }],
-    limits: {},
-    ...overrides,
-  };
-}
-
 describe("dispatch", () => {
-  it("renders a distinct component for each of the six types", () => {
-    const payloads: Record<QuestionType, QuestionOut["payload"]> = {
+  it("renders a distinct component for each of its five types", () => {
+    const payloads: Partial<Record<QuestionType, QuestionOut["payload"]>> = {
       evidence_based: {},
       short_answer: {},
       mcq_single: { options: MCQ_OPTIONS, select_count: 1 },
@@ -108,7 +77,6 @@ describe("dispatch", () => {
         template: "Use ___ here.",
         blanks: [{ index: 0, case_sensitive: false, expected_length: 5 }],
       },
-      coding: codingPayload(),
     };
     const seen = new Set<string>();
     for (const type of Object.keys(payloads) as QuestionType[]) {
@@ -118,9 +86,9 @@ describe("dispatch", () => {
       seen.add(host.innerHTML.slice(0, 200));
       unmount();
     }
-    // Six types, six different renderings: nothing fell through to a
+    // Five types, five different renderings: nothing fell through to a
     // default text box.
-    expect(seen.size).toBe(6);
+    expect(seen.size).toBe(5);
   });
 
   it("shows the evidence guidance only on the evidence format", () => {
@@ -294,85 +262,10 @@ describe("fill in the blank", () => {
 });
 
 describe("coding", () => {
-  const CODING = question("coding", codingPayload());
-
-  function editorInput(): HTMLTextAreaElement {
-    return screen.getByTestId("monaco-input") as HTMLTextAreaElement;
-  }
-
-  it("mounts the editor with the starter code, the problem and the sample tests", async () => {
-    renderQuestion(CODING, {
-      value: { language: "python", code: "def solve(items):\n    pass\n" },
-    });
-    await waitFor(() => expect(editorInput().value).toContain("def solve(items):"));
-    expect(editorInput().getAttribute("data-language")).toBe("python");
-    expect(screen.getByTestId("language-indicator").textContent).toBe("Python 3");
-    expect(screen.getByText("Do not sort the input.")).toBeTruthy();
-    expect(screen.getByText("One line of integers.")).toBeTruthy();
-    expect(screen.getByTestId("coding-samples").textContent).toContain("3 1 3");
-  });
-
-  it("refuses paste, copy and drop at the editor and reports each attempt", async () => {
-    const { fieldHooks } = renderQuestion(CODING, {
-      value: { language: "python", code: "" },
-    });
-    await waitFor(() => editorInput());
-    for (const type of ["paste", "copy", "drop"]) {
-      const event = new Event(type, { bubbles: true, cancelable: true });
-      editorInput().dispatchEvent(event);
-      expect(event.defaultPrevented, type).toBe(true);
-    }
-    expect(fieldHooks.onBlockedAction).toHaveBeenCalledTimes(3);
-  });
-
-  it("records keystrokes in the editor and reports the change", async () => {
-    const onChange = vi.fn();
-    const { fieldHooks } = renderQuestion(CODING, {
-      onChange,
-      value: { language: "python", code: "" },
-    });
-    await waitFor(() => editorInput());
-    editorInput().dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
-    expect(fieldHooks.onKeyDown).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(fieldHooks.onKeyDown).mock.calls[0][1]).toBe(true);
-    fireEvent.change(editorInput(), { target: { value: "print(1)" } });
-    expect(onChange).toHaveBeenCalledWith({ language: "python", code: "print(1)" });
-  });
-
-  it("runs the sample tests on Ctrl+Enter and never sends the final answer", async () => {
-    // A coding answer is final once sent, so the keys a candidate types with
-    // must not be able to send it. The shortcut runs the samples instead.
-    const fetchMock = vi.fn(() => new Promise<Response>(() => undefined));
-    vi.stubGlobal("fetch", fetchMock);
-    const onSubmitShortcut = vi.fn();
-    renderQuestion(CODING, {
-      onSubmitShortcut,
-      value: { language: "python", code: "print(input())\n" },
-    });
-    await waitFor(() => editorInput());
-    fireEvent.keyDown(editorInput(), { key: "Enter", ctrlKey: true });
-    expect(onSubmitShortcut).not.toHaveBeenCalled();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("/api/v2/assessments/conversations/conv-1/coding/q-coding/runs");
-    expect(init.method).toBe("POST");
-  });
-
-  it("offers a language selector only when the question permits more than one", () => {
-    renderQuestion(CODING, { value: { language: "python", code: "" } });
-    expect(screen.queryByLabelText("Language")).toBeNull();
-    cleanup();
-    renderQuestion(
-      question(
-        "coding",
-        codingPayload({
-          languages: ["python", "java"],
-          starter_code: { python: "", java: "public class Main {}" },
-        })
-      ),
-      { value: { language: "python", code: "" } }
-    );
-    expect(screen.getByLabelText("Language")).toBeTruthy();
+  it("is refused: only the paper asks a coding question", () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(() => renderQuestion(question("coding"))).toThrow(/No answer component/);
+    quiet.mockRestore();
   });
 });
 

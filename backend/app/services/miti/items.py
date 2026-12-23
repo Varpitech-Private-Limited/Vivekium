@@ -15,11 +15,6 @@ THE FORMAT DECIDES WHERE A SCORE COMES FROM
 --------------------------------------------
     mcq, fill-in-the-blank   `assessment_answers.auto_score`, written at
                              submission, deterministic. No row = unanswered.
-    coding                   Phase 4's sandbox result: hidden tests and the
-                             code-quality review, 70 / 30
-                             (`coding_assessment.evidence`). No code =
-                             unanswered; pending, unavailable or never
-                             executed = not assessed. Miti calls no model.
     evidence-based prose     the evaluation with reasoning, against the rubric
                              written with the question; failed = not assessed.
     other prose              the STORED rubric (`candidate_questions.
@@ -78,7 +73,6 @@ from app.services.assessment_contract import (
     ContractSkill,
 )
 from app.services.assessment_formats import types as question_types
-from app.services.coding_assessment import evidence as coding_states
 from app.services.miti.grades import (
     ANSWER_GRADED,
     ANSWER_NOT_ASSESSED,
@@ -107,7 +101,6 @@ __all__ = [
     "ItemContext",
     "MODEL_PROMPT_FOR_METHOD",
     "MODEL_TASK_FOR_METHOD",
-    "FAILURE_CODING_NOT_EXECUTED",
     "PassageReader",
     "RETRIEVED_BUCKETS",
     "SCORING_PROMPT",
@@ -124,8 +117,7 @@ UNANSWERED_SCORE = 25
 
 #: The one task type every model-backed item judgement runs under. Terra,
 #: in `config/llm_providers.py`. Named here so no caller can
-#: route a grading call anywhere else. (`behavioral_assessment`, which the
-#: deleted rubric scorer used, keeps only its question-writing caller.)
+#: route a grading call anywhere else.
 EVALUATION_TASK = "answer_evaluation"
 
 #: The registry prompt the rubric and behavioural judgements render.
@@ -174,10 +166,9 @@ MODEL_PROMPT_FOR_METHOD: dict[str, str] = {
     METHOD_GENERAL_STANDARD: SCORING_PROMPT,
     METHOD_BEHAVIOURAL_STANDARD: SCORING_PROMPT,
     METHOD_EVIDENCE: "assessment_answer_evaluation_evidence",
-    # A coding item's model call is the code-quality review Phase 4 wrote at
-    # submission (the 30 part of the 70/30 score); Miti reads its result and
-    # makes no call of its own for the item.
-    METHOD_CODING: "coding_quality_review",
+    # A coding item's model call is the review the paper ordered when it ended;
+    # Miti reads its result and makes no call of its own for the item.
+    METHOD_CODING: "coding_paper_review",
 }
 
 #: The task type each model-backed method ran under, beside its prompt, so
@@ -189,15 +180,6 @@ MODEL_TASK_FOR_METHOD: dict[str, str] = {
     METHOD_EVIDENCE: EVALUATION_TASK,
     METHOD_CODING: "coding_quality_review",
 }
-
-#: `failure` words for a coding answer whose sandbox result cannot grade it.
-#: `coding_pending` and `coding_unavailable` are Phase 4's evidence states: a
-#: run still open when scoring was forced to proceed, and one that outlived
-#: `coding_execution_max_wait_hours`. `coding_not_executed` is a final coding
-#: answer with code and no submission row at all: it was never handed to the
-#: sandbox, so there is no hidden-test result to grade, and reading the code
-#: instead would grade a different thing than the one this release promises.
-FAILURE_CODING_NOT_EXECUTED = "coding_not_executed"
 
 Invoke = Callable[..., Awaitable[str]]
 
@@ -402,7 +384,7 @@ def _question_weight(question: Any) -> float:
     return float(getattr(question, "weight", None) or 1.0)
 
 
-def _weighted_mean(items: Sequence[ItemEvaluation]) -> int:
+def weighted_mean(items: Sequence[ItemEvaluation]) -> int:
     """The weighted mean of the SCORED items (graded and unanswered)."""
     scored = [(item.score, item.weight) for item in items if item.score is not None]
     total = sum(max(0.0, weight) for _, weight in scored)
@@ -559,7 +541,7 @@ def _grade_skill(
             retrieval=retrieval.status,
             retrieval_reason=retrieval.reason,
         )
-    score = _weighted_mean(items)
+    score = weighted_mean(items)
     return SkillGrade(
         skill_id=skill.id,
         name=skill.name,
@@ -591,7 +573,6 @@ async def _rubric_scored(
     structured: Mapping[str, Any],
     invoke: Invoke,
     passages: PassageReader | None = None,
-    coding: Mapping[str, Any] | None = None,
 ) -> SkillGrade:
     """Must-have and Nice-to-have: each answer against ITS OWN question's rubric.
 
@@ -645,35 +626,8 @@ async def _rubric_scored(
             continue
 
         if question_type == question_types.CODING:
-            # THE SANDBOX RESULT, NEVER A READING OF THE CODE (CONTRACT v2 P4).
-            # Phase 4's evidence carries the hidden-test outcome and the
-            # code-quality review already combined 70 / 30; Miti grades from
-            # it and calls no model of its own for the item.
-            evidence = (coding or {}).get(key)
-            code = str((record.answer_json or {}).get("code") or "") if record is not None else ""
-            if evidence is None:
-                if not code.strip():
-                    items.append(ItemEvaluation(question.id, ANSWER_UNANSWERED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED))
-                    continue
-                _log_not_assessed(context, skill, question.id, FAILURE_CODING_NOT_EXECUTED)
-                items.append(
-                    ItemEvaluation(
-                        question.id, ANSWER_NOT_ASSESSED, None, weight, METHOD_CODING, FAILURE_CODING_NOT_EXECUTED
-                    )
-                )
-                continue
-            if evidence.state == coding_states.STATE_NOT_ANSWERED:
-                items.append(ItemEvaluation(question.id, ANSWER_UNANSWERED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED))
-                continue
-            used.append(answer or evidence.phrase or code)
-            await _record_evidence(session, context, skill, question, locators.get(key, ()))
-            if evidence.state == coding_states.STATE_COMPLETE and evidence.score is not None:
-                items.append(ItemEvaluation(question.id, ANSWER_GRADED, int(evidence.score), weight, METHOD_CODING))
-            else:
-                failure = f"coding_{evidence.state}"
-                _log_not_assessed(context, skill, question.id, failure)
-                items.append(ItemEvaluation(question.id, ANSWER_NOT_ASSESSED, None, weight, METHOD_CODING, failure))
-            continue
+            # Only a paper asks one, and its answer is reviewed, not read here.
+            raise ValueError(f"question {key} is a coding question, which this stage does not grade")
 
         # Prose. A non-answer never reaches a scoring prompt: empty, gibberish
         # and single-token answers are settled deterministically, which is the
@@ -807,7 +761,6 @@ async def evaluate_skill(
     structured: Mapping[str, Any],
     invoke: Invoke,
     passages: PassageReader | None = None,
-    coding: Mapping[str, Any] | None = None,
 ) -> SkillGrade:
     """Grade ONE contract skill from the questions the candidate was asked on it.
 
@@ -847,7 +800,6 @@ async def evaluate_skill(
         structured=structured,
         invoke=invoke,
         passages=passages,
-        coding=coding,
     )
 
 
@@ -862,7 +814,6 @@ async def evaluate_skills(
     structured: Mapping[str, Any],
     invoke: Invoke,
     passages: PassageReader | None = None,
-    coding: Mapping[str, Any] | None = None,
 ) -> tuple[SkillGrade, ...]:
     """Every skill in the contract, in contract order. Sequential on purpose.
 
@@ -894,7 +845,6 @@ async def evaluate_skills(
                 structured=structured,
                 invoke=invoke,
                 passages=passages,
-                coding=coding,
             )
         )
     return tuple(grades)

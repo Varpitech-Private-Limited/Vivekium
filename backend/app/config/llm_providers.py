@@ -179,7 +179,6 @@ TaskType = Literal[
     "leadership_draft",
     "assessment_context",
     # ── Scoring ──
-    "behavioral_assessment",
     "dimension_evaluation",
     "triangulation",
     # ── Ranking (Vivekium release, Phase 2) ──
@@ -246,7 +245,6 @@ MODEL_FOR_TASK: dict[str, str] = {
     # the text a hiring team later reads as criteria, so the Terra half.
     "leadership_draft": MODEL_TERRA,
     "assessment_context": MODEL_TERRA,
-    "behavioral_assessment": MODEL_TERRA,
     # Miti: five isolated rubric-anchored evaluators.
     "dimension_evaluation": MODEL_TERRA,
     # Miti: contradiction reasoning and benign-explanation generation.
@@ -280,8 +278,8 @@ MODEL_FOR_TASK: dict[str, str] = {
     # so both are Terra.
     "assessment_paper_writing": MODEL_TERRA,
     "assessment_paper_check": MODEL_TERRA,
-    # Judges the quality of a candidate's program beside its hidden-test
-    # results. It JUDGES, so it is on the reasoning tier with the other judges.
+    # Judges the quality of a candidate's program against its reviewer
+    # notes. It JUDGES, so it is on the reasoning tier with the other judges.
     "coding_quality_review": MODEL_TERRA,
     # Web research, both halves, and BOTH WERE ON LUNA UNDER `extraction` UNTIL
     # 2026-09-08. That was the single reason AI Reach returned two or three
@@ -415,7 +413,6 @@ TASK_TIMEOUTS: dict[str, float] = {
     # screen polls the run-status record, so nobody's request is blocked.
     "leadership_draft": 60.0,
     # Background.
-    "behavioral_assessment": 60.0,
     "dimension_evaluation": 60.0,
     "triangulation": 60.0,
     # Background (the matching run on the bulk queue, the per-profile rescore
@@ -482,7 +479,6 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     "assessment_context": 50.0,
     "skills_drafting": 120.0,
     "leadership_draft": 120.0,
-    "behavioral_assessment": 140.0,
     "dimension_evaluation": 140.0,
     "triangulation": 140.0,
     # Two attempts at the cap, and no more: the per-profile rescore runs in the
@@ -542,7 +538,6 @@ TASK_MAX_TOKENS: dict[str, int] = {
     "assessment_context": 2048,
     "email_composition": 1024,
     # Seven stages over a whole matrix.
-    "behavioral_assessment": 4096,
     "dimension_evaluation": 4096,
     "triangulation": 4096,
     # One candidate (AI-03): a verdict and a quote per skill (up to ten),
@@ -635,7 +630,6 @@ TASK_RETRY_BUDGET: dict[str, int] = {
     # Interactive: a person pressed Save and is waiting.
     "assessment_context": 2,
     "email_composition": 3,
-    "behavioral_assessment": 3,
     "dimension_evaluation": 3,
     "triangulation": 3,
     # Two, for the Lambda budget argued at TASK_TOTAL_BUDGET above.
@@ -1167,7 +1161,6 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     "bd_reach_evaluate": 0.60,
     "company_profile_research": 0.40,
     # Background.
-    "behavioral_assessment": 0.25,
     "dimension_evaluation": 0.25,
     "triangulation": 0.25,
     # One resume in (AI-03); the ceiling was sized for five and is kept: above report_synthesis

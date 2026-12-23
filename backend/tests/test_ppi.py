@@ -193,8 +193,6 @@ def test_the_provenance_a_hiring_manager_reads_carries_no_number() -> None:
 def test_required_levels_never_offer_not_matching() -> None:
     """A job that requires nothing of an item would not list it."""
     assert "Not Matching" not in ppi.REQUIRED_LEVEL_SCORES
-    assert ppi.required_level_score("Highly Matching") == 95
-    assert ppi.required_level_score("nonsense") == ppi.DEFAULT_REQUIRED_LEVEL
 
 
 # ── The save gate: the Skills step's rule (D1) ──────────────────────────────

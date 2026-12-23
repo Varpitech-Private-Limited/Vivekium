@@ -122,7 +122,8 @@ export function CodeEditor({
     if (!element || readOnly) return;
     const record = (event: KeyboardEvent) => {
       const { fieldHooks: hooks, onSubmitShortcut: submit } = latest.current;
-      hooks?.onKeyDown(event.timeStamp, isDeletionKey(event.key));
+      // A key held down repeats faster than anybody types, and is not typing.
+      if (!event.repeat) hooks?.onKeyDown(event.timeStamp, isDeletionKey(event.key));
       if (submit && isSubmitShortcut(event)) {
         event.preventDefault();
         event.stopPropagation();

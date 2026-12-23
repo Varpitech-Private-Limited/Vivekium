@@ -48,7 +48,7 @@ SNAPSHOTS = json.loads(
 def _values_for(name: str) -> dict[str, object]:
     """The same constants the module used to interpolate.
 
-    Read from the live modules, so a change to `MINIMUM_PER_CATEGORY` moves
+    Read from the live modules, so a change to a grade word moves
     both sides together and this stays a test of the WORDING rather than of the
     number.
     """

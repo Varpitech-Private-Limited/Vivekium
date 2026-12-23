@@ -106,6 +106,17 @@ def test_the_bgv_source_is_named_after_who_spoke_not_after_what_they_said():
     assert "Confirmed" not in labels[0]
 
 
+def test_a_project_is_the_candidates_own_account_and_corroborates_nothing():
+    """The candidate picked it and says it is theirs, so beside an answer it is
+    the same person speaking twice."""
+    project = evidence_confidence.SOURCE_PROJECT
+    assert project not in ledger.SOURCE_TYPES
+    assert evidence_confidence.confidence_word([project]) == "low"
+    assert evidence_confidence.confidence_word([ledger.SOURCE_ANSWER, project]) == (
+        evidence_confidence.confidence_word([ledger.SOURCE_ANSWER])
+    )
+
+
 def test_the_role_description_and_the_requirement_evidence_nothing():
     """They are the hiring side's account of the ROLE. If either could
     corroborate a person, every candidate's confidence would rise the moment a
