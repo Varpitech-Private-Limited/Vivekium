@@ -117,15 +117,13 @@ function RunningPaper({
   }, [bridgeRef, questionId]);
 
   // Keyboard and screen reader users land on what just opened, and it starts
-  // at the top whatever was scrolled before.
-  const seen = React.useRef<string | null>(null);
-  const place = review ? "review" : questionId;
+  // at the top whatever was scrolled before, the first question too. A
+  // question is on screen only once its field hooks are there.
+  const place = review ? "review" : fieldHooks?.id === questionId ? questionId : null;
   React.useEffect(() => {
-    if (seen.current !== null && seen.current !== place) {
-      window.scrollTo({ top: 0 });
-      headingRef.current?.focus({ preventScroll: true });
-    }
-    seen.current = place;
+    if (place === null) return;
+    window.scrollTo({ top: 0 });
+    headingRef.current?.focus({ preventScroll: true });
   }, [place]);
 
   // How a coding answer was typed. Collecting it empties it, so it is kept
