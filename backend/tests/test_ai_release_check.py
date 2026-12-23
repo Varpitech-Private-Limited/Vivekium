@@ -20,6 +20,8 @@ from harness.doubles import paper_model, vhint_model
 WORKFLOWS = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows"
 NAME = "pickready.ai_release_check"
 LINE = re.compile(r"ai_release_check part=[A-Za-z ]+ seconds=\d+ passed=[a-z_,]+ failed=[a-z_,]+")
+#: A paper also says which questions stayed unconfirmed: sections and the code's own reasons.
+WHY = re.compile(r"ai_release_check part=[A-Za-z ]+ unconfirmed=(none|([a-z]+-\d+/[A-Za-z0-9' ]+=\d+,?)+)")
 
 
 def _review(request: dict) -> dict:
@@ -70,7 +72,10 @@ def _send(part: str) -> list:
 
 
 def _lines(caplog) -> list[str]:
-    return [r.getMessage() for r in caplog.records if r.getMessage().startswith("ai_release_check")]
+    said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("ai_release_check")]
+    reasons = [line for line in said if " unconfirmed=" in line]
+    assert all(WHY.fullmatch(line) for line in reasons), reasons
+    return [line for line in said if line not in reasons]
 
 
 @pytest.fixture(autouse=True)
