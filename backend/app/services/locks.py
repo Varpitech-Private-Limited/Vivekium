@@ -136,6 +136,11 @@ DEMO_BOOKINGS = "demo_bookings.events"
 #: both supersede the same entry. WAITS. The subject is the tenant id.
 HR_CONFIGURATION = "intelligence.hr_configuration"
 
+#: One deletion of a stored object several rows may name (`erasure`). WAITS,
+#: held until the caller's commit, so of two people leaving at once the second
+#: sees the first one's rows gone. The subject is the object key.
+STORED_OBJECT = "stored_object.delete"
+
 #: Postgres advisory lock keys are signed 64-bit. BLAKE2b rather than Python's
 #: `hash()`, which is salted per process by default: two containers would
 #: compute different keys for the same application and neither would ever see
