@@ -118,7 +118,7 @@ export function ApplyForm({
       .then((context) => {
         if (!active) return;
         setState({ kind: "ready", context });
-        setResumeMode(context.resume.has_resume ? "reuse" : "upload");
+        setResumeMode(context.resume.has_resume && !context.resume.problem ? "reuse" : "upload");
       })
       .catch((failure) => {
         // Said, never papered over: without the context the form cannot know

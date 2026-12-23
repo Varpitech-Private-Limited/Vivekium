@@ -20,7 +20,6 @@ from app.services import (
     assessment_media_retention,
     llm_router,
     report_access,
-    resume_parsing,
 )
 from app.services.vhint import generation, job_settings, pdf, spec
 from app.workers import tasks
@@ -28,6 +27,7 @@ from tests import fake_s3
 from tests import job_setup_api_fixtures as http
 from tests import skills_fixtures as fx
 from tests.direct_upload_fixtures import FakeUploads
+from tests.project_fixtures import pdf_bytes
 from tests.test_vhint_core import (
     JOIN_STAY,
     OUTCOMES,
@@ -143,10 +143,7 @@ async def test_a_kpi_file_is_condensed_into_the_outcomes_then_deleted_at_the_loc
     w = world
     store = fake_s3.install(monkeypatch)
     uploads = FakeUploads(store).install(monkeypatch)
-    upload_id = uploads.add("kpi-file", b"%PDF-1.4 kpis", "kpis.pdf", tenant_id=w.tenant)
-    monkeypatch.setattr(
-        resume_parsing, "extract_text", lambda data, _name: "KPI: cut delivery time by a third."
-    )
+    upload_id = uploads.add("kpi-file", pdf_bytes("KPI: cut delivery time by a third."), "kpis.pdf", tenant_id=w.tenant)
     seen: list[dict] = []
     model = Model()
 
