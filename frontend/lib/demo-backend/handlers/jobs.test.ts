@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 // The company hiring routes answer in the server's shapes, scope jobs the way
 // the server does, and move candidates through the product's pipeline.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
 import { handle } from "../backend";
@@ -30,6 +32,16 @@ beforeEach(() => {
 });
 
 describe("company hiring routes", () => {
+  it("says why a stage cannot be moved in the server's words, and offers no move", async () => {
+    const server = readFileSync(resolve(process.cwd(), "../backend/app/api/dashboard.py"), "utf-8");
+    const reason = [...server.match(/STAGE_DISABLED_REASON = \(([^)]*)\)/)![1].matchAll(/"([^"]*)"/g)].map(([, words]) => words).join("");
+    const stage = async () => (await call("GET", "/dashboard/jobs/job-backend/candidates/app-jane-backend/stage")).body;
+    as("p-staff-ceo");
+    expect(await stage()).toMatchObject({ can_move: false, allowed_transitions: [], disabled_reason: reason });
+    as("p-owner");
+    expect(await stage()).toMatchObject({ can_move: true, disabled_reason: null });
+  });
+
   it("lists the approvals of the jobs a person may open, and no others", async () => {
     // Divya Sample asked for approvals on many jobs and is on the team of a few of them.
     as("p-manager");
