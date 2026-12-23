@@ -9,6 +9,7 @@ import { DOSSIERS } from "../content/reports";
 import { signIn } from "../session";
 // Only this lane's routes, so another lane's unfinished file cannot stop this test.
 import "./vhint";
+import "./jobs-candidates";
 
 /** The request as backend.ts runs it, without the latency. */
 const call = async (method: Method, url: string, body?: unknown) => {
@@ -128,6 +129,22 @@ describe("V-HINT demo routes", () => {
     expect(sent.body.consent.employer_request).toEqual({ sent: true, status: "Pending" });
   });
 
+  it("shows each state of a report that cannot be read yet, the same in the table and on its page", async () => {
+    const { results } = (await call("GET", "/api/v1/jobs/job-qa/candidates")).body;
+    const written = "The assessment is finished. The V-HINT Analysis is being written.";
+    const failed = expect.stringMatching(/^The V-HINT Analysis could not be written after several attempts\. /);
+    for (const [id, state, message, word, detail] of [
+      ["app-nisha-qa", "ready", "The V-HINT Analysis is ready.", "Available", null],
+      ["app-kunal-qa", "being_written", "The V-HINT Analysis is being written.", "Processing", written],
+      ["app-yash-qa", "being_written", "The V-HINT Analysis is being written. The record of the assessment session is added first.", "Processing", written],
+      ["app-uday-qa", "failed", failed, "Not available", failed],
+    ]) {
+      expect((await call("GET", `/api/v2/vhint/links/${id}/state`)).body).toEqual({ state, message, waiting_for: [] });
+      expect((await call("GET", `/api/v2/vhint/links/${id}`)).status).toBe(state === "ready" ? 200 : 404);
+      expect(results.find((row: { link_id: string }) => row.link_id === id), id as string).toMatchObject({ has_report: state === "ready", vhint_report_status: word, vhint_report_detail: detail });
+    }
+  });
+
   it("withholds the detail and the verification findings from people who may not see them", async () => {
     const whole = (await call("GET", "/api/v2/vhint/links/app-meena-data")).body;
     onTeam("p-recruiter", "recruiter");
@@ -138,9 +155,18 @@ describe("V-HINT demo routes", () => {
     as("p-recruiter");
     const { body: report, status } = await call("GET", "/api/v2/vhint/links/app-meena-data");
     expect(status).toBe(200);
-    expect(report.overall).toMatchObject({ grade: whole.overall.grade, narrative: whole.overall.narrative, strengths: [], gaps: [], focus: whole.overall.focus });
-    for (const part of report.parameters) expect(part).toMatchObject({ chart: [], groups: [], probes: [], coverage: "The findings behind this grade are part of the detailed analysis." });
-    expect(report.transcript.sections).toEqual([]);
+    expect(report.overall).toMatchObject({ grade: whole.overall.grade, narrative: whole.overall.narrative, radar: whole.overall.radar, strengths: [], gaps: [], focus: [] });
+    for (const part of report.parameters) expect(part).toMatchObject({ aligned: [], gaps: [], probes: [], coverage: "The findings behind this grade are part of the detailed analysis." });
+    // Every match word stays; the evidence and remarks behind it do not.
+    const lines = (from: typeof report) => from.parameters.flatMap((part: { groups: { lines: { name: string; grade: string }[] }[] }) => part.groups.flatMap((group) => group.lines));
+    expect(lines(report).length).toBeGreaterThan(5);
+    lines(report).forEach((line: Record<string, unknown>, index: number) => {
+      const { name, grade } = lines(whole)[index];
+      expect(Object.fromEntries(Object.entries(line).filter(([, value]) => value && !(Array.isArray(value) && !value.length)))).toEqual({ name, grade });
+    });
+    expect(report.candidate.facts.map((fact: { label: string }) => fact.label)).not.toContain("Education");
+    expect(report.proctoring.events).toEqual([]);
+    expect(report.transcript).toEqual({ note: "The questions and answers are part of the detailed analysis, which your access does not include.", sections: [] });
     expect(report.background).toEqual({ status: "Verification findings are not included in this copy.", employers: [] });
     expect(report.can_decide).toBe(false);
   });

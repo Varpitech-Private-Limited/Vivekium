@@ -137,6 +137,9 @@ function teamApplication(linkId: string): Application {
 const SAMPLE_VIDEO = "/demo/assessment-session.mp4";
 const SAMPLE_SECONDS = 17;
 
+/** `gate.WRITING_FAILED`: the candidates list and the report page say the same. */
+export const WRITING_FAILED = "The V-HINT Analysis could not be written after several attempts. Locking the job's V-HINT settings, or changing them with a reason, orders it again.";
+
 /** The recording in the server's words (services/assessment_video_access.py).
  *  The candidates list and the player both read it from here. */
 export function videoState(application: Application): { word: string; detail: string; stage: string } {

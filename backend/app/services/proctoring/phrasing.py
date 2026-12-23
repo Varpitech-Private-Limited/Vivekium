@@ -51,6 +51,7 @@ __all__ = [
     "BLOCKED_KINDS",
     "NO_ISSUES",
     "NO_EVENTS_AT_ALL",
+    "no_concern",
     "CLOSING",
     "INFORMATIONAL_NOTE",
     "BLOCKED_ACTIONS_NOTE",
@@ -556,9 +557,24 @@ _CAMERA_REASONS = frozenset(
 )
 
 
-def outcome_sentence(outcome: str, *, warnings: int, termination_reason: str | None) -> str:
+def no_concern(notes: int) -> str:
+    """The summary's lead when nothing raised a concern. What was noted is
+    counted, so the sentence never denies the log beside it."""
+    if notes <= 0:
+        return NO_EVENTS_AT_ALL
+    if notes == 1:
+        return "No concern was found. One note was recorded."
+    return f"No concern was found. {number_word(notes).capitalize()} notes were recorded."
+
+
+def outcome_sentence(
+    outcome: str, *, warnings: int, termination_reason: str | None, recorded: int = 0
+) -> str:
+    """`recorded` is the number of rows in the activity log."""
     if outcome == OUTCOME_COMPLETED:
         if warnings <= 0:
+            if recorded > 0:
+                return "Assessment completed."
             return "Assessment completed. The candidate's browser reported no issues."
         return (
             "Assessment completed. The candidate was warned "

@@ -350,11 +350,13 @@ def compose(
     # The summary: the overall picture in two to four sentences.
     gaps = list(system)
     summary_parts: list[str] = []
-    if substantive:
-        lead = substantive[0].sentence
+    # Blocked attempts lead only when nothing else does: they flag the report too.
+    notable = substantive or ([blocked] if blocked is not None and blocked.occurrences > 0 else [])
+    if notable:
+        lead = notable[0].sentence
         summary_parts.append("The most notable thing detected: " + lead[0].lower() + lead[1:])
     else:
-        summary_parts.append(phrasing.NO_EVENTS_AT_ALL)
+        summary_parts.append(phrasing.no_concern(len(events)))
     summary_parts.append(_warned_sentence(ps.outcome, ps.warnings_used, findings))
     summary_parts.extend(gaps[:2])
 
@@ -386,7 +388,8 @@ def compose(
         "assessment": assessment_name,
         "date_line": _date_line(started, ps.ended_at, zone),
         "outcome": phrasing.outcome_sentence(
-            ps.outcome, warnings=ps.warnings_used, termination_reason=ps.termination_reason
+            ps.outcome, warnings=ps.warnings_used, termination_reason=ps.termination_reason,
+            recorded=len(events),
         ),
         "summary": " ".join(summary_parts),
         "findings": {

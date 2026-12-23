@@ -527,7 +527,7 @@ def _brief(report: VHintReport) -> list[Any]:
     job = report.job
     out: list[Any] = [
         _panel(
-            [_labelled(
+            [_p("The job", "h2"), _labelled(
                 [("Employer", job.employer), ("Position", job.title), ("Job level", job.grade_level),
                  ("Location", job.location), ("Reporting to", job.reporting_line),
                  ("Compensation", job.compensation), ("Joining requirement", job.joining_requirement)],

@@ -15,7 +15,7 @@ import { PIPELINE_LABELS, PIPELINE_STATUSES, type PipelineStage } from "@/lib/ty
 import { hiringEvidence, projectsOf } from "../project-reading";
 import { file, refuse, reply, route } from "../router";
 import { photoOf } from "./candidate-profile";
-import { videoState } from "./candidate-misc";
+import { videoState, WRITING_FAILED } from "./candidate-misc";
 import { jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 
@@ -30,7 +30,7 @@ const STAGE_FOR: Record<PipelineStage, Stage | null> = {
 
 function derived(app: Application): PipelineStage {
   if (app.stage === "Action needed") return app.assessment.status === "in progress" ? "assessment_in_progress" : "assessment_invited";
-  if (app.stage === "Decision") return app.assessment.report ? "assessment_completed" : "shortlisted";
+  if (app.stage === "Decision") return app.assessment.status === "complete" ? "assessment_completed" : "shortlisted";
   if (app.stage === "Closed") return app.outcome === "Selected" ? "joined" : "rejected";
   return "applied";
 }
@@ -110,7 +110,7 @@ function timelineOf(s: DemoState, app: Application) {
     ...app.history.flatMap((item) => {
       let status = HISTORY_STATUS[item.stage];
       if (item.stage === "Applied" && s.hiring.sources?.[app.id]) status = "sourced";
-      if (item.stage === "Decision" && !app.assessment.report) status = null;
+      if (item.stage === "Decision" && app.assessment.status !== "complete") status = null;
       if (item.stage === "Closed" && app.outcome === "Selected") status = "joined";
       return status ? [{ status, at: item.at }] : [];
     }),
@@ -198,7 +198,8 @@ function rowOf(s: DemoState, job: Job, app: Application) {
   const { must, nice } = setup.skills;
   const listOf = (skill: string) => (must.includes(skill) ? "must_have" : nice.includes(skill) ? "nice_to_have" : null);
   const video = videoState(app);
-  const reportWord = report && !withheld ? "Available" : app.assessment.status === "complete" && !withheld ? "Processing" : "Not available";
+  const failed = app.assessment.unwritten === "failed";
+  const reportWord = withheld || failed ? "Not available" : report ? "Available" : app.assessment.status === "complete" ? "Processing" : "Not available";
   const ready = report ? (app.history.find((item) => item.stage === "Decision")?.at ?? null) : null;
   return {
     link_id: app.id,
@@ -254,7 +255,9 @@ function rowOf(s: DemoState, job: Job, app: Application) {
           ? "This job is closed, so its V-HINT Analysis is no longer available."
           : reportWord === "Processing"
             ? "The assessment is finished. The V-HINT Analysis is being written."
-            : "The candidate has not completed the assessment yet.",
+            : failed
+              ? WRITING_FAILED
+              : "The candidate has not completed the assessment yet.",
     video_status: video.word,
     video_status_detail: video.detail,
     proctoring_report_status: report && !withheld ? "Available" : app.assessment.status === "in progress" ? "Processing" : "Not available",
