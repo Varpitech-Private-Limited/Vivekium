@@ -544,6 +544,11 @@ async def test_a_paper_becomes_a_complete_report(seeded, model) -> None:
     assert [s["key"] for s in body["transcript"]["sections"]] == [
         "conceptual", "case_study", "coding"
     ]
+    several = next(i for i in items if i["number"] == 2)
+    assert several["kind"] == sections.SEVERAL
+    assert several["correct_answer"] == (
+        "Compare the ledger with the bank file\nMatch on reference and amount"
+    )
     blank = next(i for i in items if i["number"] == 5)
     assert blank["answer"] == "No response recorded"
     assert blank["correct_answer"] == "Compare the ledger with the bank file"

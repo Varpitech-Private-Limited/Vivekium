@@ -27,7 +27,7 @@ Header; candidate; job brief; the scale; Overall Analysis; Job-based Requirement
 
 The hiring manager's decision (section 10) and the access panel (section 11) sit beside the report on screen and are not in the PDF.
 
-**The transcript** lists every question with its situation, the answer given, the correct answer, the explanation and a result: Right, Partly right or Wrong; Strongest, Acceptable, Weak or Harmful choice; Strong, Workable or Weak solution; or No response recorded.
+**The transcript** lists every question with its situation, the candidate's answer, the correct answer (one option on each line, drawn as a list, when a question has several), the explanation and a result: Right, Partly right or Wrong; Strongest, Acceptable, Weak or Harmful choice; Strong, Workable or Weak solution; or No response recorded.
 
 ## 4. The four parameters
 
