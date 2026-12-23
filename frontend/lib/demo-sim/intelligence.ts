@@ -252,7 +252,7 @@ function liveApp(ctx: Ctx, info: JobInfo, application: Application): AppRow {
     observed: outcome?.observed_on ?? null,
     rejected: application.stage === "Closed" && application.outcome !== "Selected" ? when((entry) => entry.stage === "Closed") : null,
     phrase: report ? OVERALL_BY_GRADE[report.overall] ?? null : null,
-    params: report ? Object.entries(report.parameters).map(([label, value]) => [label, value.grade]) : [],
+    params: report ? Object.entries(report.parameters).flatMap(([label, { grade }]) => (grade ? [[label, grade] as [string, string]] : [])) : [],
     joinWord: null,
     stayWord: null,
   };

@@ -503,8 +503,7 @@ jobs:
   #
   # One customer and two applicants from job creation to the recruiter reading
   # the V-HINT Analysis, over the real routes and a real Postgres, with only the
-  # model (at the router), the code sandbox (its provider seam) and Transcribe
-  # (its one function) doubled. It also runs inside `backend-tests` and, as a
+  # model (at the router) and Transcribe (its one function) doubled. It also runs inside `backend-tests` and, as a
   # scenario, inside `harness`; it is a job of its own so that a broken seam
   # BETWEEN phases reads as "the golden journey failed" in the checks list,
   # rather than as one red dot among seven thousand, and so its log is the

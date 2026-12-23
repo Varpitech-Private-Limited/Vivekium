@@ -86,7 +86,7 @@
         "gen_ai.request.model": "gpt-6.1-terra",
         "readypick.agent": "miti",
         "readypick.route": "ecs",
-        "readypick.task_type": "behavioral_assessment",
+        "readypick.task_type": "answer_evaluation",
         "readypick.tenant_hash": "bafde89c041e1756"
       },
       "status_code": "ERROR"

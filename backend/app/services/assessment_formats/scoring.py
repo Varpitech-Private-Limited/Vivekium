@@ -39,7 +39,6 @@ from app.services.assessment_formats import types
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "BLANK_RESULTS",
     "CORRECTNESS_WORDS",
     "FillBlankResult",
     "ObjectiveScore",
@@ -61,9 +60,6 @@ RESULT_NOT_ANSWERED = "not_answered"
 #: The model could not judge a synonym. Never read as incorrect: a model failure
 #: is "not assessed", not a substitute grade.
 RESULT_NOT_ASSESSED = "not_assessed"
-BLANK_RESULTS: tuple[str, ...] = (
-    RESULT_EXACT, RESULT_EQUIVALENT, RESULT_INCORRECT, RESULT_NOT_ANSWERED, RESULT_NOT_ASSESSED
-)
 
 #: Correctness of a whole objective answer, as a WORD. The only projection of
 #: `auto_score` that ever crosses a boundary.

@@ -49,7 +49,7 @@ def test_every_spec_task_type_resolves_to_a_model() -> None:
     deleted with their last callers (Vivekium release, Phase 2 WP-F)."""
     for task in (
         "jd_generation",
-        "behavioral_assessment",
+        "answer_evaluation",
         "report_synthesis",
         "email_composition",
         "extraction",

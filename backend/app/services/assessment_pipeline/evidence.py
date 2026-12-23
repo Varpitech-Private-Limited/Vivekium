@@ -388,14 +388,12 @@ async def load_inputs(
 ) -> AssessmentInputs:
     """Stage 1: read what the grading and the report are written from.
 
-    The transcript, the answer locators, the structured answers, the coding
-    evidence (hidden tests and the quality review, Phase 4's one evidence
-    helper), the candidate's name parts and the Validation section. Every read
-    RAISES on a failure; none is absorbed into "nothing recorded".
+    The transcript, the answer locators, the structured answers, the
+    candidate's name parts and the Validation section. Every read RAISES on a
+    failure; none is absorbed into "nothing recorded".
     """
     from app.models.candidate import Candidate
     from app.services.assessment_pipeline.validation import validation_section
-    from app.services.coding_assessment import evidence as coding_evidence
 
     messages = (
         await session.execute(
@@ -404,7 +402,6 @@ async def load_inputs(
             .order_by(AssessmentMessage.ordinal)
         )
     ).scalars().all()
-    coding = await coding_evidence.for_conversation(session, conversation.id)
     candidate = await session.get(Candidate, link.candidate_id)
     return AssessmentInputs(
         job=job,
@@ -414,7 +411,6 @@ async def load_inputs(
         answers=answers_by_key(messages),
         locators=await answer_records(session, link.id),
         structured=await structured_answers(session, link.id),
-        coding={str(question_id): item for question_id, item in coding.items()},
         subject_names=tuple(str(getattr(candidate, "full_name", "") or "").split()),
         validation=await validation_section(session, link),
     )

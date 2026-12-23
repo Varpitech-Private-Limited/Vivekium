@@ -94,6 +94,15 @@ describe("VHintReportScreen", () => {
     await waitFor(() => expect(apiPost).toHaveBeenCalledWith("/api/v2/report-access/links/l1/request", { undertaking: true }));
   });
 
+  it("does not promise that the report can still be read when a refusal comes without a reason", async () => {
+    api.mockResolvedValue(report);
+    apiGet.mockResolvedValue(access("Withdrawn", { download_open: false, message: null }));
+    open();
+    const region = await screen.findByRole("region", { name: "Download not available" });
+    expect(region.textContent).toMatch(/no current consent to share this report/);
+    expect(region.textContent).not.toMatch(/read it|view it/i);
+  });
+
   it("tells a reader without the download permission why there is no button", async () => {
     api.mockResolvedValue(report);
     apiGet.mockResolvedValue(access("Consented"));

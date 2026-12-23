@@ -407,7 +407,8 @@ def _employer_row(row: Mapping[str, Any], word: str | None) -> dict[str, str]:
         return "Not confirmed" if key in answers else "Not reported"
 
     def third_party(key: str) -> str:
-        if word is None:
+        # A form sent back before an item was asked says nothing about it.
+        if word is None or (answers and key not in answers):
             return "Not reported"
         if word != bgv_runs.EMPLOYER_CONFIRMED:
             return item(key)
@@ -422,8 +423,7 @@ def _employer_row(row: Mapping[str, Any], word: str | None) -> dict[str, str]:
         "compensation": item("compensation_accurate"),
         "education": third_party("education_verified_at_onboarding"),
         "address": third_party("address_verified_at_onboarding"),
-        # The employer form does not ask about an identity proof.
-        "identity": "Not reported",
+        "identity": third_party("identity_verified_at_onboarding"),
     }
 
 

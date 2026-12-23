@@ -5,8 +5,6 @@ export const ANAYA: Dossier = {
   grades: { overall: "M", job: "M", functional: "P", business: "P", outcomes: "M" },
   narrative:
     "Anaya has just finished her degree and already thinks like somebody who has kept a warehouse record. She did, for three months at Saltmarsh Distribution, and the sheet she built there had a column for the cause of each difference. In the assessment she followed one box from delivery to shelf to prove an idea, and told two teams about a wrong figure before their meeting.\n\nShe tends to solve things alone. She repaired a colleague's entries without a word and tried to mend a query she did not know. A team lead who checks in often will get a great deal from her. For an entry level post this is a strong result.",
-  strengths: ["Sure and careful with spreadsheets", "Admits a mistake early, to the people it affects", "Suggests simple improvements at the source"],
-  gaps: ["Asks for help too late", "Sees a pattern before she thinks of its cause"],
   focus: ["How she has asked for help in the past", "Her other application in Pune"],
   skills: {
     "Spreadsheets (Excel or Google Sheets)": ["H", "Knows lookups, fixed cells, pivot tables and numbers stored as text.", "Kept a daily dispatch tracker and built a weekly reconciliation sheet during her internship."],
@@ -117,8 +115,6 @@ export const SURAJ: Dossier = {
   grades: { overall: "P", job: "M", functional: "P", business: "P", outcomes: "P" },
   narrative:
     "Suraj has planned routes and volumes for six depots since 2019, and his knowledge is solid. He knows that customers' receiving hours limit a city route long before distance does, that a festival week is no base for an ordinary one and which rows a query leaves out.\n\nHis decisions do less than his knowledge promises. He told the shops about a delay after the delivery, planned a festival without the depot lead who had doubts and judged a depot's room by its number of vans. He plans well on paper and brings people in late. The next conversation should find out whether that is habit or the way his present company works.",
-  strengths: ["Dependable knowledge of routes, forecasts and SQL", "Learns from the drivers' experience over time", "Six years in the same line of work"],
-  gaps: ["Informs customers and depots after the fact", "Chooses a middle way where a decision is needed"],
   focus: ["How he works with a depot lead who disagrees", "What he does in the first hour of a problem"],
   skills: {
     "Route planning": ["M", "Knows what limits a route and what it costs. He saw spare capacity as a shorter day for the drivers and not as room for surprises.", "Builds the route plans for six depots."],
@@ -225,8 +221,6 @@ export const TANYA_OPS: Dossier = {
   grades: { overall: "P", job: "P", functional: "M", business: "M", outcomes: "P" },
   narrative:
     "Tanya is good with people and with forecasts, and she needs help with the technical half of planning. She gave each shop its new time before the van left. She went through last year's miss with a doubtful depot lead and agreed a sign that both would watch. Few candidates at this level manage that.\n\nHer SQL is not where the job needs it. She mixed up sorting with grouping and used a join that hides depots without parcels. Her route planning looks at the first stop more than at the whole day. She prepares weekly packs in Excel today, so this is a lack of practice and not of understanding. The question is how much time the team can give her.",
-  strengths: ["Brings a doubtful colleague on board with facts", "Tells customers early and precisely", "Sound feeling for forecasts"],
-  gaps: ["SQL below the level of daily use", "Cost of a full route"],
   focus: ["A short SQL exercise with support", "How quickly she has learned a tool before"],
   skills: {
     "Route planning": ["P", "Knows that receiving hours limit a route. She chose a depot by its distance to the first stop and left out a part of the cost.", "Prepares weekly route planning packs."],

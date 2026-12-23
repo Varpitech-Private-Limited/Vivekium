@@ -183,8 +183,7 @@ class ComposedVHint:
         Statement text is included and evidence EXCERPTS are not: the trail
         answers "what did this sentence rest on" with the sentence, the refs
         and the durable locators, and never with the transcript the locators
-        point at. Resolving a locator to text happens at read time, behind the
-        transcript capability (`siddhi.trail.resolve_evidence`).
+        point at.
         """
         return {
             "version": TRAIL_VERSION,

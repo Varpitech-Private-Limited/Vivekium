@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CLIENT_EVENTS } from "@/lib/proctoring/catalog";
-import { BLOCKED, CLOSING, ENDINGS, EVENTS, LOSSES, MAX_WARNINGS, SAME_ACT_MS, WARNINGS, WARNING_HOLD_MS, durationPhrase, isAttempt, proctoringSection, quickAnswer, warningFor, type MonitoringEvent } from "./proctoring";
+import { BLOCKED, CLOSING, ENDINGS, EVENTS, LOSSES, MAX_WARNINGS, SAME_ACT_MS, WARNINGS, WARNING_HOLD_MS, durationPhrase, isAttempt, SILENCE_MS, countNewText, fastAnswer, judgeTyping, newCharacters, proctoringSection, quickAnswer, uniformAnswer, warningFor, type MonitoringEvent } from "./proctoring";
 
 const source = (file: string) => readFileSync(resolve(process.cwd(), "../backend/app", file), "utf-8").replace(/\r\n/g, "\n");
 /** The file with its adjacent string literals joined, as Python reads them. */
@@ -29,6 +29,10 @@ describe("the product's words", () => {
     const settings = source("core/config.py");
     expect(settings).toContain(`proctoring_max_warnings: int = ${MAX_WARNINGS}\n`);
     expect(settings).toContain(`proctoring_attempt_merge_seconds: int = ${SAME_ACT_MS / 1000}\n`);
+    expect(settings).toContain(`proctoring_heartbeat_gap_seconds: int = ${SILENCE_MS / 1000}\n`);
+    for (const limit of ["uniform_span_chars: int = 200", "uniform_max_corrections: int = 5", "uniform_max_pause_seconds: float = 1.0", "low_ratio_min_length: int = 150", "low_ratio_threshold: float = 0.85"]) {
+      expect(settings).toContain(`proctoring_${limit}\n`);
+    }
     expect(settings).toContain(`assessment_warning_pause_max_seconds: int = ${WARNING_HOLD_MS / 1000}\n`);
   });
 
@@ -61,7 +65,67 @@ describe("what counts as an attempt", () => {
   });
 });
 
+describe("how code was typed", () => {
+  const keys = (count: number, every = 100, backspaces: number[] = []) => ({
+    keydown_offsets_ms: Array.from({ length: count }, (_, index) => index * every),
+    backspace_offsets_ms: backspaces, blocked_action_count: 0, focus_ms: 0, mouse_samples: 0, mouse_path_px: 0, mouse_idle_ms: 0, mouse_clicks: 0, option_click_offsets_ms: [], scroll_events: 0,
+  });
+  const code = "const total = rows.reduce((sum, row) => sum + row.value, start); ".repeat(5);
+
+  it("counts what is new and not what was moved, spaced or closed", () => {
+    expect(newCharacters("a one b", "a one two b")).toBe(3);
+    expect(newCharacters("first(); second();", "second(); first();")).toBe(0);
+    expect(newCharacters("if (x) {", "if (x) {\n  \n}")).toBe(0);
+  });
+
+  it("two hundred keys without a wait or five corrections are one stretch", () => {
+    expect(uniformAnswer(keys(200))).toBe(19_900);
+    expect(uniformAnswer(keys(199))).toBeNull();
+    expect(uniformAnswer(keys(200, 1_100))).toBeNull();
+    expect(uniformAnswer(keys(200, 100, [100, 200, 300, 400, 500]))).toBeNull();
+    expect(uniformAnswer(keys(0))).toBeNull();
+  });
+
+  it("more than twenty-five keys a second for five seconds is no hand", () => {
+    expect(fastAnswer(keys(126, 40))).toBe(5_000);
+    expect(fastAnswer(keys(125, 40))).toBeNull();
+    expect(fastAnswer(keys(400, 41))).toBeNull();
+    expect(fastAnswer(keys(400, 30))).toBe(11_970);
+  });
+
+  it("text without its keys is found, also when it comes in pieces", () => {
+    const pasted = countNewText(undefined, "", code);
+    expect(judgeTyping(pasted, null, true).found).toBe("TYPING_TIMINGS_MISSING");
+    expect(judgeTyping(pasted, keys(Math.ceil(pasted.added * 0.7)), true).found).toBe("LOW_TYPED_RATIO");
+    expect(judgeTyping(pasted, keys(pasted.added), true).found).toBeNull();
+    let held = undefined as ReturnType<typeof countNewText> | undefined;
+    for (let end = 40; end <= code.length; end += 40) held = countNewText(held, code.slice(0, end - 40), code.slice(0, end));
+    expect(judgeTyping(held!, null, false).found).toBe("TYPING_TIMINGS_MISSING");
+  });
+
+  it("a few words are not worth a sentence", () => {
+    expect(judgeTyping(countNewText(undefined, "", "return x"), null, true).found).toBeNull();
+  });
+});
+
 describe("the report section", () => {
+  it("states a lost connection and typing nobody saw, and flags neither", () => {
+    const section = proctoringSection([
+      { type: "MONITORING_INTERRUPTED", at: at(1), durationMs: 60_000 },
+      { type: "TYPING_TIMINGS_MISSING", at: at(90) },
+    ]);
+    expect(section.status).toBe("No flags observed");
+    expect(section.summary).toContain("Monitoring was interrupted for about a minute during the assessment. For at least one coding answer,");
+    expect(section.checks.at(-1)).toEqual({ label: "Monitoring", status: "Incomplete for part of the session." });
+    expect(section.events.map(({ label }) => label)).toEqual(["Monitoring was interrupted", "A coding answer arrived without a record of its typing"]);
+  });
+
+  it("flags an answer that holds more than was typed", () => {
+    const section = proctoringSection([{ type: "LOW_TYPED_RATIO", at: at(1) }, { type: "UNIFORM_TEXT_ENTRY", at: at(2), durationMs: 20_000 }]);
+    expect(section.status).toBe("Flagged for review");
+    expect(section.checks[3].status).toMatch(/^One answer contained more text than the recorded keystrokes.*One answer was entered in a single uninterrupted stretch/);
+  });
+
   it("says nothing was found when nothing was", () => {
     expect(proctoringSection([])).toMatchObject({
       status: "No flags observed",

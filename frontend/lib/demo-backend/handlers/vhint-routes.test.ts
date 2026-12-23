@@ -32,6 +32,12 @@ const as = (personaId: string) => {
   signIn({ portal: "company", personaId });
 };
 
+/** Put somebody on the Data Analyst job: only its team reaches it. */
+const onTeam = (staffId: string, role: string) =>
+  update((draft) => {
+    draft.access.assignments.push({ id: `seat-${staffId}`, jobId: "job-data", staffId, role, permissions: {}, at: "", by: "" });
+  });
+
 beforeEach(() => {
   window.localStorage.clear();
   resetDemo();
@@ -104,6 +110,7 @@ describe("V-HINT demo routes", () => {
   });
 
   it("hides pay and detail from people who may not see them", async () => {
+    onTeam("p-interviewer", "interview_manager");
     as("p-interviewer");
     const settings = await call("GET", "/api/v2/vhint/jobs/job-data/settings");
     expect(settings.body).toMatchObject({ can_edit: false, pay_min_inr: null, pay_max_inr: null });
@@ -123,6 +130,7 @@ describe("V-HINT demo routes", () => {
 
   it("withholds the detail and the verification findings from people who may not see them", async () => {
     const whole = (await call("GET", "/api/v2/vhint/links/app-meena-data")).body;
+    onTeam("p-recruiter", "recruiter");
     update((draft) => {
       const pins = draft.staff.find((member) => member.id === "p-recruiter")!.pins;
       Object.assign(pins, { view_candidate_reports: true, view_detailed_analysis: false, view_bgv_findings: false, submit_hiring_recommendation: false });

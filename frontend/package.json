@@ -16,6 +16,7 @@
     "contrast": "node scripts/check-contrast.mjs",
     "qa:visual": "node scripts/visual-qa.mjs",
     "qa:join": "node scripts/e2e-join.mjs",
+    "qa:demo": "node scripts/demo-walk.mjs",
     "qa:candidates": "node scripts/candidates-layout.mjs"
   },
   "dependencies": {

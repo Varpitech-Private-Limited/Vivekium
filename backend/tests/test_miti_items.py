@@ -14,7 +14,7 @@ What is pinned here, one section each:
   4. A MODEL FAILURE IS NOT ASSESSED: no score, no grade, the failure's class
      name recorded and logged. There is no hash fallback, and no default score.
   5. The format decides the source: objective answers read `auto_score`,
-     evidence and coding answers read the evaluation with reasoning.
+     evidence answers read the evaluation with reasoning. Coding is refused here.
   6. The scoring node refuses to write a report for an application with a skill
      Miti could not assess, before a single remark is paid for.
 
@@ -105,7 +105,7 @@ def _question(skill: ContractSkill, *, rubric=_RUBRIC, question_type=None, weigh
     )
 
 
-async def _grade(skill, questions, answers, *, judge, structured=None, coding=None):
+async def _grade(skill, questions, answers, *, judge, structured=None):
     return await items.evaluate_skill(
         None,
         context=_context(),
@@ -114,7 +114,6 @@ async def _grade(skill, questions, answers, *, judge, structured=None, coding=No
         answers=answers,
         locators={},
         structured=structured or {},
-        coding=coding,
         invoke=judge,
     )
 
@@ -375,96 +374,17 @@ async def test_a_degraded_evidence_evaluation_is_not_assessed_and_stores_nothing
 
 
 @pytest.mark.asyncio
-async def test_a_coding_question_with_no_code_is_unanswered(monkeypatch) -> None:
-    skill = _skill()
-    question = _question(skill, question_type=question_types.CODING)
-    grade = await _grade(
-        skill, [question], {}, judge=_Judge(),
-        structured={str(question.id): SimpleNamespace(auto_score=None, answer_json={"code": "  "})},
-    )
-    assert grade.status == grades.ANSWER_UNANSWERED
-
-
-# ── 5b. coding: the sandbox result, 70 / 30, never a reading of the code ────
-
-
-def _coding_evidence(question, *, state, score=None):
-    from app.services.coding_assessment import evidence as coding_evidence
-
-    return coding_evidence.CodingEvidence(
-        answer_id=uuid.uuid4(),
-        question_id=question.id,
-        skill_id=question.competency_id,
-        state=state,
-        language="python",
-        auto_submitted=False,
-        tests_total=10 if score is not None else None,
-        tests_passed=7 if score is not None else None,
-        score=score,
-        phrase="passed seven of ten hidden tests" if score is not None else "",
-    )
-
-
-@pytest.mark.asyncio
-async def test_a_complete_coding_result_is_graded_from_the_sandbox_and_calls_no_model() -> None:
-    from app.services.coding_assessment import evidence as coding_evidence
-
+async def test_a_coding_question_is_refused_rather_than_graded_here() -> None:
+    """The paper's own review grades code; this stage has no method for it."""
     skill = _skill()
     question = _question(skill, question_type=question_types.CODING)
     judge = _Judge()
-    record = SimpleNamespace(auto_score=None, answer_json={"code": "print(1)"})
-    grade = await _grade(
-        skill, [question], {}, judge=judge,
-        structured={str(question.id): record},
-        coding={str(question.id): _coding_evidence(question, state=coding_evidence.STATE_COMPLETE, score=67)},
-    )
+    with pytest.raises(ValueError, match="coding question"):
+        await _grade(
+            skill, [question], {}, judge=judge,
+            structured={str(question.id): SimpleNamespace(auto_score=None, answer_json={"code": "x = 1"})},
+        )
     assert judge.calls == []
-    assert (grade.status, grade.score) == (grades.ANSWER_GRADED, 67)
-    assert grade.items[0].method == grades.METHOD_CODING
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("state", ["pending", "unavailable"])
-async def test_an_unfinished_coding_result_is_not_assessed_never_a_score(state) -> None:
-    skill = _skill()
-    question = _question(skill, question_type=question_types.CODING)
-    grade = await _grade(
-        skill, [question], {}, judge=_Judge(),
-        structured={str(question.id): SimpleNamespace(auto_score=None, answer_json={"code": "x = 1"})},
-        coding={str(question.id): _coding_evidence(question, state=state)},
-    )
-    assert grade.status == grades.ANSWER_NOT_ASSESSED
-    assert grade.items[0].failure == f"coding_{state}"
-
-
-@pytest.mark.asyncio
-async def test_code_the_sandbox_never_saw_is_not_assessed_rather_than_read() -> None:
-    """The reading-the-code evaluation is gone: code with no submission row
-    has no hidden-test result, so it is not assessed and no model reads it."""
-    skill = _skill()
-    question = _question(skill, question_type=question_types.CODING)
-    judge = _Judge()
-    grade = await _grade(
-        skill, [question], {}, judge=judge,
-        structured={str(question.id): SimpleNamespace(auto_score=None, answer_json={"code": "x = 1"})},
-    )
-    assert judge.calls == []
-    assert grade.status == grades.ANSWER_NOT_ASSESSED
-    assert grade.items[0].failure == items.FAILURE_CODING_NOT_EXECUTED
-
-
-@pytest.mark.asyncio
-async def test_an_empty_coding_submission_is_unanswered() -> None:
-    from app.services.coding_assessment import evidence as coding_evidence
-
-    skill = _skill()
-    question = _question(skill, question_type=question_types.CODING)
-    grade = await _grade(
-        skill, [question], {}, judge=_Judge(),
-        structured={str(question.id): SimpleNamespace(auto_score=None, answer_json={"code": ""})},
-        coding={str(question.id): _coding_evidence(question, state=coding_evidence.STATE_NOT_ANSWERED)},
-    )
-    assert grade.status == grades.ANSWER_UNANSWERED
 
 
 # ── The skill set and parsing ────────────────────────────────────────────────

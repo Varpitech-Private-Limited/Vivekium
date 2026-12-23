@@ -75,7 +75,7 @@ export const CFO: Paper = {
           "Separate the rights quietly and note it for the auditors",
           "Ask the manager for a written statement",
         ], "The gap is closed, the past is checked and nobody hears of it from the auditor."),
-        part(BOARD, "stakeholders", "Telling people who will object", "The chief executive asks you not to tell the committee yet. What do you say?", [
+        part("Integrity", "stakeholders", "Telling people who will object", "The chief executive asks you not to tell the committee yet. What do you say?", [
           "Say that the committee has to hear it this week, and offer to go through the message together first",
           "Agree to wait until the review is finished",
           "Tell the committee without telling the chief executive",
@@ -161,7 +161,7 @@ export const CFO: Paper = {
           "Send the figures ahead, take three minutes on them, and spend the rest on the round and the finding",
           "Go through all four topics evenly",
         ], "The time goes to the two matters on which the board can act."),
-        part(RAISE, "delivery", "Being straight about a miss", "A new member asks whether the missed quarter will hurt the round. What do you say?", [
+        part("Clear writing", "delivery", "Being straight about a miss", "A new member asks whether the missed quarter will hurt the round. What do you say?", [
           "Say yes, how much you think, and what the investors have already been told",
           "Say that the cash result makes up for it",
         ], "The answer is useful, and it agrees with what the investors know."),

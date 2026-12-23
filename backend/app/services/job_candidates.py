@@ -340,8 +340,9 @@ async def ranked_candidates(
                 JOIN jobs j ON j.id = l.job_id
                 -- For the grade filter's key, which reads the tenant's ratio.
                 JOIN tenants t ON t.id = j.tenant_id
+                {report_access.CONSENT_JOIN.format(link="l")}
                 LEFT JOIN functional_skills_reports rep
-                       ON rep.job_candidate_link_id = l.id
+                       ON rep.job_candidate_link_id = l.id AND {report_access.MAY_READ_SQL}
                 WHERE l.job_id = :job_id
                 """
             ),
@@ -459,8 +460,9 @@ async def ranked_candidates(
                 -- reads, so a link can never be blended by another ratio.
                 JOIN tenants t ON t.id = j.tenant_id
                 LEFT JOIN profiles p ON p.id = l.profile_id
+                {report_access.CONSENT_JOIN.format(link="l")}
                 LEFT JOIN functional_skills_reports rep
-                       ON rep.job_candidate_link_id = l.id
+                       ON rep.job_candidate_link_id = l.id AND {report_access.MAY_READ_SQL}
                 LEFT JOIN LATERAL (
                     -- `sess`, not `conv`: `_NEW_CANDIDATE_SQL` already uses
                     -- `conv` for its own scalar subquery over this table, and
@@ -478,7 +480,6 @@ async def ranked_candidates(
                     ORDER BY vr.created_at DESC, vr.id DESC
                     LIMIT 1
                 ) vid ON TRUE
-                {report_access.CONSENT_JOIN.format(link="l")}
                 WHERE l.job_id = :job_id {archived_filter} {age_filter} {arrival}
                 ORDER BY {ranking.order_by_sql() if grades_visible else _ARRIVAL_ORDER}
                 LIMIT :limit OFFSET :offset
@@ -546,8 +547,7 @@ def _row_payload(
     source_type = row["source_type"] or SOURCE_TYPE_APPLIED
     shared = report_access.row_sharing(row)
     has_report = row["report_id"] is not None
-    if has_report and shared.read:
-        has_report = False
+    if shared.read:
         vhint_status, vhint_detail = video_access.REPORT_NOT_AVAILABLE, shared.read[1]
     else:
         vhint_status = video_access.vhint_status_word(
@@ -611,7 +611,9 @@ def _row_payload(
         "vhint_report_detail": vhint_detail,
         "video_status": video_status,
         "video_status_detail": video_detail,
-        "proctoring_report_status": video_access.proctoring_status_word(
+        "proctoring_report_status": video_access.REPORT_NOT_AVAILABLE
+        if shared.read
+        else video_access.proctoring_status_word(
             has_proctoring_report=bool(row.get("has_proctoring_report")),
             has_proctoring_session=bool(row.get("has_proctoring_session")),
         ),

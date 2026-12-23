@@ -58,6 +58,10 @@ class Model:
         return [f"When a {how.lower()} {what} last {did} {who}, what did you change?"
                 for who, did, what, how in asked]
 
+    def _points(self, payload: dict, *standings: str) -> list[dict]:
+        ids = [p["id"] for block in payload["parameters"] for s in standings for p in block[s]]
+        return [{"from": ids[:2], "text": self._sentence()}] if ids else []
+
     def told(self, kind: str) -> list[dict]:
         return [payload for name, payload in self.requests if name == kind]
 
@@ -81,7 +85,8 @@ class Model:
         if "overall" in payload:
             return "overall", {
                 "narrative": self._prose(spec.REMARKS_MIN_WORDS + 5),
-                "strengths": [self._sentence()], "gaps": [self._sentence()],
+                "strengths": self._points(payload, "aligned"),
+                "gaps": self._points(payload, "partial", "gaps"),
                 "focus": [self._sentence()],
             }
         if "joining" in payload or "stay" in payload:

@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from app.api import assessment_conversation
 from app.core.config import get_settings
 from app.services.assessment_conversation import turns
 from app.services.proctoring import gate as proctoring_gate
@@ -203,6 +204,18 @@ async def test_a_draft_belongs_to_one_open_turn(candidate, monkeypatch) -> None:
         await cw.cleanup(factory, world)
 
 
+def _stop_the_clock(monkeypatch, *, at: datetime) -> None:
+    """The route and the turn engine both read `at`, however long the seeding took."""
+
+    class Stopped(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz)
+
+    monkeypatch.setattr(assessment_conversation, "datetime", Stopped)
+    monkeypatch.setattr(turns, "datetime", Stopped)
+
+
 async def test_server_paused_time_is_not_counted_against_the_candidate(
     candidate, monkeypatch
 ) -> None:
@@ -219,6 +232,8 @@ async def test_server_paused_time_is_not_counted_against_the_candidate(
         await cw.add_pause(
             factory, world, reason="transcription", started_ago=allocation, ended_ago=allocation - 90
         )
+        shown = (await cw.conversation_row(factory, world)).prompt_shown_at
+        _stop_the_clock(monkeypatch, at=shown + timedelta(seconds=allocation + 30))
         with cw.client(candidate) as http:
             answered = _respond(http, world, {"turn_seq": 1, "answer": cw.TEXT_ANSWER})
         assert answered.status_code == 200, answered.text
@@ -234,7 +249,7 @@ async def test_server_paused_time_is_not_counted_against_the_candidate(
         )
         assert "timed_out" not in records[0].answer_json
         # Elapsed allocation + 30, of which 90 were paused.
-        assert allocation - 62 <= records[0].time_spent_seconds <= allocation - 58
+        assert records[0].time_spent_seconds == allocation - 60
     finally:
         await cw.cleanup(factory, world)
 

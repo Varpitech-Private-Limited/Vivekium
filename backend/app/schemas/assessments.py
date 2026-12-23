@@ -392,35 +392,6 @@ class AiScoreSnapshotOut(BaseModel):
     tags: list[AiScoreTagOut] = []
 
 
-class CitationEvidenceOut(BaseModel):
-    """One piece of evidence a report statement rests on, resolved at read
-    time. Words and the candidate's own text only: no id, no locator, no
-    position."""
-
-    kind: str
-    question: str | None = None
-    excerpt: str | None = None
-
-
-class CitationStatementOut(BaseModel):
-    section: str
-    item: str
-    kind: str
-    text: str
-    #: The trail's words-only marker when the statement's support is weak.
-    support: str | None = None
-    evidence: list[CitationEvidenceOut] = []
-
-
-class ReportCitationsOut(BaseModel):
-    """What each statement of a V-HINT Analysis rests on. `trail_available` is
-    False for a report written before the citation trail existed, which is a
-    different answer from an empty trail."""
-
-    trail_available: bool
-    statements: list[CitationStatementOut] = []
-
-
 class FunctionalReportOut(NumberFreeDelivery):
     # THE SERIALISER-LEVEL NUMBER BAN (spec-doc6 D8). Inherited rather than
     # asserted in the route: this model is the last shape a delivered V-HINT
@@ -570,12 +541,6 @@ class TranscriptAnswerDetailOut(BaseModel):
     AI evaluation is its reasoning, never its number. `not_executed_note` is
     present on every LEGACY coding answer so a reader cannot mistake a
     read-only judgement for a verified run.
-
-    An EXECUTED coding answer (Phase 4) carries the four `coding_*` / review
-    fields instead, all prose: the outcome sentence with its counts spelled
-    out, the compiler's message when the code did not compile, and the
-    code-quality review's reasoning and verbatim citations. No hidden test,
-    no reference and no number crosses here.
     """
 
     #: The candidate view of the payload, so the recruiter sees the options
@@ -593,10 +558,6 @@ class TranscriptAnswerDetailOut(BaseModel):
     evaluation_reasoning: str | None = None
     evaluation_citations: list[str] = []
     not_executed_note: str | None = None
-    coding_outcome: str | None = None
-    compile_error: str | None = None
-    review_reasoning: str | None = None
-    review_citations: list[str] = []
     time_spent: str | None = None
 
 

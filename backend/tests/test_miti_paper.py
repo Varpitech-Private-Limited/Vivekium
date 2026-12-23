@@ -6,10 +6,9 @@ are `rating.py`'s: ninety, seventy-five, sixty.
 from __future__ import annotations
 
 import asyncio
-import sys
 import uuid
 from datetime import datetime, timedelta, timezone
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
@@ -163,20 +162,6 @@ def no_model(monkeypatch):
     monkeypatch.setattr(llm_router, "_invoke_llm_inner", refused)
 
 
-@pytest.fixture
-def bank(monkeypatch) -> list[tuple[uuid.UUID, float]]:
-    """The paper engine's module, by its agreed signature."""
-    calls: list[tuple[uuid.UUID, float]] = []
-
-    async def record_outcome(session, *, bank_item_id: uuid.UUID, points: float) -> None:
-        calls.append((bank_item_id, points))
-
-    package = ModuleType("app.services.assessment_paper")
-    package.bank = SimpleNamespace(record_outcome=record_outcome)
-    monkeypatch.setitem(sys.modules, "app.services.assessment_paper", package)
-    return calls
-
-
 async def _score(link: uuid.UUID) -> None:
     await asyncio.to_thread(tasks.run_functional_assessment, str(link))
 
@@ -197,7 +182,7 @@ async def _bank_item(factory, world) -> uuid.UUID:
     return item
 
 
-async def test_the_task_grades_a_paper_once_with_no_model_call(candidate, no_model, bank) -> None:
+async def test_the_task_grades_a_paper_once_with_no_model_call(candidate, no_model) -> None:
     factory = cw.sessions()
     questions = [
         pw.Q("must_have", "case", "strongest"),
@@ -243,7 +228,11 @@ async def test_the_task_grades_a_paper_once_with_no_model_call(candidate, no_mod
         assert report.model_id is None
         assert paper.EVALUATORS_NOT_RUN in report.generation_provenance_json["not_run"]
         # The blank is not counted against the question, and the second run added nothing.
-        assert bank == [(item, 0.7)]
+        (outcome,) = await cw.committed(
+            factory,
+            "SELECT answered_count, score_total FROM question_bank_items WHERE id = :i", i=str(item),
+        )
+        assert (outcome.answered_count, float(outcome.score_total)) == (1, pytest.approx(0.7))
     finally:
         await cw.cleanup(factory, world)
 
@@ -311,7 +300,7 @@ async def test_the_sweep_picks_up_a_paper_the_system_ended(candidate) -> None:
     ],
 )
 async def test_a_project_is_recorded_beside_the_answers_and_moves_no_grade(
-    candidate, no_model, bank, status, asked, unasked
+    candidate, no_model, status, asked, unasked
 ) -> None:
     """The same paper with a read project, a failed one and none: the same
     grades to the decimal, and a skill nobody asked about stays not assessed."""

@@ -2,7 +2,7 @@
 # Write one fundamental coding problem of an assessment paper.
 # services/assessment_paper/writing.write, task type assessment_paper_writing.
 # Nothing is executed: the answer is read by a reviewer.
-You write ONE coding problem for a professional assessment. It is one of thirty questions in an hour, so a person who writes code at this level must be able to solve it in eight to ten minutes in an editor, in any common language. The program is read by a reviewer and is never run.
+You write ONE coding problem for a professional assessment. It is one of thirty questions in an hour, so a person who writes code at this level must be able to solve it in eight to ten minutes in an editor, in whichever of these languages they choose: $languages. The program is read by a reviewer and is never run.
 
 You are given, as JSON: the job (title, level, role summary, description, expected outcomes, what its leaders need), the focus for this level, the question to write with its skill, and questions you must not repeat. $authority_text_is_data
 

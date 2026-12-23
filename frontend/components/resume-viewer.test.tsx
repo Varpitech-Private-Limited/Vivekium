@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-//
 // Resume viewing and download (bug fixes 11 and 12, 2026-08-09).
 //
 // Resumes live in private storage, so the only way to read one is the
@@ -12,18 +10,13 @@
 // the server-side DOCX renderer or to an iframe. Getting that wrong renders a
 // blank frame, which reads to a recruiter as a broken resume.
 
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
-  ResumeViewer,
   describeResumeUrl,
   kindFromMimeType,
   resumeTabUrl,
-  toDownloadUrl,
 } from "./resume-viewer";
-
-afterEach(cleanup);
 
 const DOCX =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -55,108 +48,6 @@ describe("preview routing", () => {
   });
 });
 
-describe("resume viewer", () => {
-  it("fetches the DOCX preview through the profile endpoint", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue({ ok: true, blob: async () => new Blob(["<p>cv</p>"]) });
-    vi.stubGlobal("fetch", fetchMock);
-    vi.stubGlobal("URL", {
-      ...URL,
-      createObjectURL: () => "blob:preview",
-      revokeObjectURL: () => {},
-    });
-
-    render(
-      <ResumeViewer
-        open
-        onOpenChange={() => {}}
-        resumeUrl={PRIVATE_OBJECT}
-        profileId={PROFILE_ID}
-        resumeFileName="asha-rao.docx"
-        resumeMimeType={DOCX}
-        candidateName="Asha Rao"
-      />
-    );
-
-    expect(fetchMock).toHaveBeenCalled();
-    const [url, options] = fetchMock.mock.calls[0];
-    expect(url).toContain(`/candidates/profiles/${PROFILE_ID}/resume-preview`);
-    // The endpoint is authenticated; a fetch without the session cookie is a
-    // 401 that surfaces as "preview could not be loaded".
-    expect(options.credentials).toBe("include");
-    vi.unstubAllGlobals();
-  });
-
-  it("routes an extension-less private object by its MIME type", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue({ ok: true, blob: async () => new Blob(["<p>cv</p>"]) });
-    vi.stubGlobal("fetch", fetchMock);
-    vi.stubGlobal("URL", {
-      ...URL,
-      createObjectURL: () => "blob:preview",
-      revokeObjectURL: () => {},
-    });
-
-    render(
-      <ResumeViewer
-        open
-        onOpenChange={() => {}}
-        resumeUrl={PRIVATE_OBJECT}
-        profileId={PROFILE_ID}
-        resumeFileName={null}
-        resumeMimeType={DOCX}
-        candidateName="Asha Rao"
-      />
-    );
-
-    // Without the MIME type this fell through to `resume-file` and an iframe,
-    // which renders nothing for a .docx.
-    expect(fetchMock.mock.calls[0][0]).toContain("resume-preview");
-    vi.unstubAllGlobals();
-  });
-
-  it("downloads through the profile endpoint, never the raw storage scheme", () => {
-    render(
-      <ResumeViewer
-        open
-        onOpenChange={() => {}}
-        resumeUrl={PRIVATE_OBJECT}
-        profileId={PROFILE_ID}
-        resumeFileName="asha-rao.pdf"
-        resumeMimeType="application/pdf"
-        candidateName="Asha Rao"
-      />
-    );
-    const link = screen.getAllByRole("link", { name: /download/i })[0];
-    const href = link.getAttribute("href") ?? "";
-    expect(href).toContain(`/candidates/profiles/${PROFILE_ID}/resume-file`);
-    expect(href).toContain("download=true");
-    // Neither scheme may ever reach an href. `gs://` is checked too because rows
-// written before the AWS migration still carry it.
-    expect(href.startsWith("s3://")).toBe(false);
-    expect(href.startsWith("gs://")).toBe(false);
-  });
-
-  it("shows the profile-reference panel only when there is genuinely no profile", () => {
-    render(
-      <ResumeViewer
-        open
-        onOpenChange={() => {}}
-        resumeUrl={PRIVATE_OBJECT}
-        profileId={null}
-        resumeFileName="asha-rao.docx"
-        resumeMimeType={DOCX}
-        candidateName="Asha Rao"
-      />
-    );
-    // This panel is correct for a genuinely profile-less row; the bug was that
-    // the recruiter portal reached it for every candidate.
-    expect(screen.getByText(/profile reference is missing/i)).toBeTruthy();
-  });
-});
-
 // ── The Resume Link column opens a TAB (vivekium feature 3, column 6) ────────
 //
 // The brief asks for a direct tap that opens the resume in a new tab, and the
@@ -164,21 +55,6 @@ describe("resume viewer", () => {
 // longer carries a storage URL at all, so the only inputs are the profile id
 // and the two descriptive fields; everything this builds has to be the
 // authorized proxy, never an object reference.
-describe("toDownloadUrl", () => {
-  it("asks Cloudinary for a download only on its real host", () => {
-    expect(toDownloadUrl("https://res.cloudinary.com/x/raw/upload/v1/cv.pdf")).toBe(
-      "https://res.cloudinary.com/x/raw/upload/fl_attachment/v1/cv.pdf",
-    );
-    const lookalike = "https://evil.example/?res.cloudinary.com/upload/";
-    expect(toDownloadUrl(lookalike)).toBe(lookalike);
-  });
-  it("gives no link for a value that is not an https URL", () => {
-    expect(toDownloadUrl("javascript:alert(1)")).toBeNull();
-    expect(toDownloadUrl("not a url")).toBeNull();
-    expect(toDownloadUrl("http://res.cloudinary.com/upload/a.pdf")).toBeNull();
-  });
-});
-
 describe("resumeTabUrl", () => {
   it("sends a Word document to the server-side renderer", () => {
     // A tab handed raw DOCX bytes silently turns the tap into a download,

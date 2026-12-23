@@ -438,8 +438,9 @@ def test_the_analysis_without_detail_carries_no_answer_and_no_evidence(world: Wo
     short = world.call("hiring_manager", "GET", path)
     assert short.status_code == 200
     body = short.json()
-    # The names of the skills keep their match words; nothing else is there.
-    assert set(re.findall("PRIVATE [a-z]+", short.text)) == {"PRIVATE sub"}
+    # The names of the skills and the job's own outcomes keep their match words;
+    # nothing else is there.
+    assert set(re.findall("PRIVATE [a-z]+", short.text)) == {"PRIVATE sub", "PRIVATE outcome"}
     # What the page reads is still there.
     assert [block["grade"] for block in body["parameters"]] == ["Matching"] * 4
     assert body["overall"]["grade"] == "Matching"

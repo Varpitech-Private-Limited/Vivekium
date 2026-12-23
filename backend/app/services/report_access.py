@@ -230,6 +230,15 @@ CONSENT_COLUMNS = (
     "consent.access_request_status"
 )
 
+#: `row_sharing(row).read is None` in SQL, over a query that joined
+#: `CONSENT_JOIN` first. A table joins every assessment result ON this, so a
+#: grade that may not be read is absent from the row, the order, the filters
+#: and the counts alike. `test_withdrawal_hides_results` holds the two together.
+MAY_READ_SQL = f"""NOT COALESCE(
+    consent.report_download <> '{CONSENTED}'
+    AND consent.report_download_version >= {VIDEO_VERSION}
+    AND consent.access_request_status IS DISTINCT FROM '{REQUEST_ACCEPTED}', FALSE)"""
+
 
 def row_sharing(row: Mapping[str, Any]) -> Sharing:
     """The decision for one row of a table that joined `CONSENT_JOIN`. A table

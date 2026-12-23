@@ -110,31 +110,6 @@ def test_every_scheduled_sweep_carries_a_reason() -> None:
         assert len(entry.why.split()) >= 8, f"{entry.rule} has no real reason recorded"
 
 
-_DELETED_JOBS = re.compile(
-    r"probe_code_execution|reconcile_coding_submissions"
-    r"|CODING_SUBMISSION_REDISPATCH_MINUTES|CODING_REVIEW_RETRY_MINUTES|CODING_PROBE_DEADLINE_SECONDS",
-    re.IGNORECASE,
-)
-
-
-def test_the_code_execution_jobs_are_gone() -> None:
-    """S-20: no sandbox in the new stack, so nothing probes or reconciles it."""
-    from app.workers.registry import UnknownTask, resolve
-    from tests.removal_sweep import sweep
-
-    for name in ("pickready.probe_code_execution", "pickready.reconcile_coding_submissions"):
-        with pytest.raises(UnknownTask):
-            resolve(name)
-    hits = sweep(
-        _DELETED_JOBS,
-        exempt=(
-            # This file names what it sweeps for.
-            pathlib.Path(__file__),
-        ),
-    )
-    assert not hits, hits
-
-
 def test_the_client_role_names_match_the_functions_module() -> None:
     """infra/production grants `vivekium-wl-<function name>`; that is only the
     role's name while the functions module names both the same way."""
