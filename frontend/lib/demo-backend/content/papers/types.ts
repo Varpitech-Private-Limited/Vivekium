@@ -32,7 +32,7 @@ interface Common {
    *  towards one grade, so one name never covers two subjects. */
   skill: string;
   prompt: string;
-  /** The working areas it speaks to, for a skill that SKILL_AREAS does not know. */
+  /** The working areas it speaks to, where that is not left to its skill. */
   areas?: Area[];
   /** The situation, to stand before the candidate's name: "with bookings failing after a release". */
   when: string;
