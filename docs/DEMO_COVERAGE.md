@@ -19,7 +19,7 @@ A page added to the product appears in the demo with no demo work. An address th
 
 ## A visitor's own files
 
-A file a visitor uploads is held in that tab's memory and nowhere else, and is never sent. It goes when the tab closes or reloads, when it is removed or replaced, when the account is deleted and on Reset; a resume and a project ZIP go as soon as they are read. After a reload the page shows the file as not added and asks for it again. What a visitor types is saved in the browser until Reset.
+A file a visitor uploads is held in that tab's memory and nowhere else, and is never sent. It goes when the tab closes or reloads, when it is removed or replaced, when the account is deleted and on Reset; a resume and a project ZIP go as soon as they are read. A resume (PDF or Word) is read in the browser, with no model: its headings and dates fill what the product's autofill fills, a file that does not open gets the product's sentence, and a databank person is named by their own resume. A scanned page gives no text. After a reload the page shows the file as not added and asks for it again. What a visitor types is saved in the browser until Reset.
 
 ## What the demo adds
 

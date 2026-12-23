@@ -1,6 +1,6 @@
 // What the simulated product does when somebody acts. Every function edits the
 // draft handed to it, so call them inside `act` or `update` from `store.ts`.
-import { JOHN, STAGE_NOTES, blankProfile, newAssessment, parsedResume } from "./seed";
+import { JOHN, STAGE_NOTES, blankProfile, newAssessment } from "./seed";
 import { newId } from "./store";
 import {
   STAGES,
@@ -156,12 +156,6 @@ export function finishAssessment(draft: DemoState, applicationId: string, report
   application.assessment.report = report;
   if (charged) spendReport(draft, job);
   moveStage(draft, applicationId, "Decision");
-}
-
-/** Any file becomes John Doe's sample resume; the file itself is never read. */
-export function replaceResume(draft: DemoState, candidateId: string): void {
-  const candidate = findCandidate(draft, candidateId);
-  if (candidate) candidate.profile = parsedResume(now());
 }
 
 const REPLIES: { heard: RegExp; body: string }[] = [

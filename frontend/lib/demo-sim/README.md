@@ -71,4 +71,4 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `workspace.t
 
 ## John Doe's resume
 
-`resume.json` is both the parsed profile and the source of the PDF. After editing it, run `node scripts/make-demo-resume.mjs` in `frontend/` to rewrite `public/demo/john-doe-resume.pdf`. An uploaded file is never opened; it is always replaced by this resume.
+`resume.json` is both the parsed profile and the source of the PDF. After editing it, run `node scripts/make-demo-resume.mjs` in `frontend/` to rewrite `public/demo/john-doe-resume.pdf`. A resume a visitor uploads is read in their browser by `lib/demo-backend/resume-reading.ts` and never becomes John's; a sample person keeps the work history their analyses were written from.

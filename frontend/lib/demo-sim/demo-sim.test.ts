@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { advance, agreeToAssessment, apply, companyReply, deleteCandidate, moveStage, openThread, replaceResume, sendMessage, signUp } from "./actions";
+import { advance, agreeToAssessment, apply, companyReply, deleteCandidate, moveStage, openThread, sendMessage } from "./actions";
 import { TEMPLATE_LABELS, renderEmail } from "./emails";
-import resume from "./resume.json";
 import { JOHN, createSeed } from "./seed";
 import { STORAGE_KEY, getState, resetDemo, subscribe, update } from "./store";
 import { STAGES } from "./types";
@@ -120,15 +119,6 @@ describe("an application", () => {
 });
 
 describe("the candidate", () => {
-  it("gets John Doe's resume whatever they upload", () => {
-    const s = createSeed();
-    signUp(s, "New Person", "new.person@example.com");
-    expect(s.candidates[0].profile.experience).toEqual([]);
-    replaceResume(s, JOHN);
-    expect(s.candidates[0].profile.name).toBe(resume.name);
-    expect(s.candidates[0].profile.experience).toEqual(resume.experience);
-  });
-
   it("gets a reply shaped by the message, once", () => {
     const s = createSeed();
     const thread = openThread(s, JOHN, "job-data")!;
