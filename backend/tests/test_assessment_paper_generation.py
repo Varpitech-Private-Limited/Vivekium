@@ -606,6 +606,25 @@ async def test_the_browser_is_sent_nothing_that_gives_an_answer_away(world, monk
     assert len(set(every_id)) == len(every_id), "an option id is used once, ever"
 
 
+async def test_every_skill_keeps_its_own_questions_whatever_its_name(world, monkeypatch) -> None:
+    """Names in any script, and one name saved in two buckets."""
+    monkeypatch.setitem(SKILLS, "must_have", ("हिन्दी", "தமிழ்", "Communication"))
+    monkeypatch.setitem(SKILLS, "behavioural", ("Communication", "ధైర్యం"))
+    _install(monkeypatch)
+    tenant = await world.company()
+    job = await world.job(tenant)
+    first, second = await world.application(tenant, job), await world.application(tenant, job)
+    async with world.session() as s:
+        contract = await assessment_contract.load_contract(s, job)
+    planned = Counter(slot.skill.id for slot in bp.plan(bp.blueprint_for("Junior", is_it=True), contract.skills))
+    for link in (first, second):  # the second also draws from the bank
+        await world.write(link)
+        rows = await world.questions(link)
+        assert Counter(row.competency_id for row in rows) == planned
+    assert any(row.bank_item_id for row in rows)
+    assert min(planned[skill.id] for skill in contract.skills if skill.bucket == "must_have") >= 2
+
+
 async def test_two_candidates_on_one_bank_item_cannot_swap_option_ids(world, monkeypatch) -> None:
     _install(monkeypatch)
     tenant = await world.company()

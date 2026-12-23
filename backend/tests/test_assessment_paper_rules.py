@@ -99,6 +99,12 @@ def test_the_bank_is_asked_for_the_owner_s_share_and_never_for_a_personal_one(le
     assert all(slot.section == "case_study" for slot in slots if slot.personal)
 
 
+def test_a_skill_s_key_is_its_own_in_any_script() -> None:
+    assert bp.skill_key(" SQL (Advanced) ") == bp.skill_key("sql, advanced") == "sql advanced"
+    names = ("C", "C++", "C#", ".NET", "हिन्दी", "हिन्दू", "தமிழ்", "日本語", "Résumé review", "Rsum review")
+    assert len({bp.skill_key(name) for name in names} - {""}) == len(names)
+
+
 def test_the_plan_is_the_same_for_every_candidate_on_a_job() -> None:
     skills = _skills()
     blueprint = bp.blueprint_for("Junior", is_it=True)

@@ -35,6 +35,7 @@ from app.models.dual_mode import MODE_PAPER
 from app.models.job import Job
 from app.prompts import registry
 from app.services import agent_loop, locks
+from app.services.assessment_contract import ContractSkill
 from app.services.assessment_paper import bank, inputs as paper_inputs, verify, writing
 from app.services.assessment_paper import blueprint as bp
 from app.services.assessment_paper.inputs import PaperInputs, PersonalContext
@@ -471,11 +472,14 @@ async def _save(
             )
             session.add(case)
             await session.flush()
-        # A bank situation can carry the same skills in another order.
-        skills = {bp.skill_key(slot.skill.name): slot.skill for slot in unit.slots}
+        # A bank situation can carry the same skills in another order, and one
+        # name can be saved in two buckets: each slot's skill is used once.
+        skills: dict[str, list[ContractSkill]] = {}
+        for slot in unit.slots:
+            skills.setdefault(bp.skill_key(slot.skill.name), []).append(slot.skill)
         source = "bank" if unit.key in draft.from_bank else "personal" if unit.personal else "new"
         for slot, question in zip(unit.slots, content["questions"]):
-            skill = skills[question["skill_key"]]
+            skill = skills[question["skill_key"]].pop(0)
             rows.append(CandidateQuestion(
                 id=question["id"], tenant_id=job.tenant_id, job_id=job.id, job_candidate_link_id=link.id,
                 competency_id=skill.id, ordinal=slot.number, prompt=question["prompt"],
