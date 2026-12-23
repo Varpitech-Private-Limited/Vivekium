@@ -41,4 +41,4 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 
 ## Pending or proposed (do not describe as built)
 
-- Coding answers: static checker plus AI review, no sandbox (S-20).
+- Coding answers: read by AI against the reviewer notes, never run (S-20, W-89); Python syntax is also checked by a parser: `assessment_paper/coding_review.py`.

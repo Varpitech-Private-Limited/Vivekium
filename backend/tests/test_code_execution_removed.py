@@ -18,6 +18,7 @@ GONE = re.compile(
     r"|\bjudge0(?!-images)|models[./]coding\b|schemas[./]coding\b"
     r"|\bCoding(?:Run|Submission|QuestionKey)\b|\bcoding_(?:runs|submissions|question_keys)\b"
     r"|execute_coding_submission|verify_code_execution_sandbox"
+    r"|probe_code_execution|reconcile_coding_submissions|\bCODING_(?:REVIEW|PROBE)_"
     r"|\bCODING_(?:RUN|SUBMISSION|SANDBOX)_|ASSESSMENT_TIME_CODING_SECONDS"
     r"|coding-run-results|coding-submit-button|assessment/coding-answer|assessment/coding-contract"
     r"|CodingPayloadViewV2|CodingVisibleTestView",

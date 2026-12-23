@@ -2,7 +2,7 @@
 
 The landing package of 2026-09 had written "Coding run in a sandbox" into the
 hero, the features, how it works and the pricing card, for a capability that
-was never provisioned. A sentence on the marketing site is a promise to a
+was not provisioned. A sentence on the marketing site is a promise to a
 buyer. Code is checked for syntax and reviewed by AI, never run (W-89), and
 the sandbox is deleted (`tests/test_code_execution_removed.py`).
 """

@@ -1,6 +1,6 @@
 ---
 paths:
-  - "backend/app/services/{yukti,miti,siddhi,hiring,rag,tools,agents,evidence,assessment_pipeline,assessment_questions,assessment_conversation,assessment_formats,coding_assessment,code_execution,leadership}/**"
+  - "backend/app/services/{yukti,miti,siddhi,hiring,rag,tools,agents,evidence,assessment_pipeline,assessment_conversation,assessment_formats,assessment_paper,leadership}/**"
   - "backend/app/services/{assessment_contract,evidence_retrieval,agent_loop,generation_sufficiency,llm_router,skills}.py"
   - "backend/app/prompts/**"
   - "backend/app/config/llm_providers.py"
@@ -12,7 +12,7 @@ paths:
 - The model returns words; code decides what they are worth. No number reaches a client. A model failure is "not assessed", never a substitute score.
 - Evidence RAG only through `services/evidence_retrieval` and the tool layer; every tool is a bounded read. Miti and Siddhi import neither retrieval nor the index.
 - Judges live in `app/evaluation/` only. `unavailable` is never a pass.
-- Coding questions: static checker plus AI review, no execution or sandbox (S-20): decided and NOT built. Yukti scores five parts, 45/15/20/15/5 (S-21); compensation, notice and document readiness are shown as words (`yukti/answers.py`), never scored; provenance records `weights_version`. A suspicious retrieved chunk is quarantined and recorded (A-20) in `rag.retrieval.retrieve_with_record`; never bypass it.
+- Coding answers: a syntax check plus AI review, never run (S-20, W-89). Yukti scores five parts, 45/15/20/15/5 (S-21); compensation, notice and document readiness are shown as words (`yukti/answers.py`), never scored; provenance records `weights_version`. A suspicious retrieved chunk is quarantined and recorded (A-20) in `rag.retrieval.retrieve_with_record`; never bypass it.
 - Bump a prompt's version line; register its builder in `tests/test_ctc_never_in_prompt.py`.
 - Models: OpenAI `gpt-6.1-terra` (judges, writes) and `gpt-6-luna` (extracts, classifies), Voyage `voyage-4` (embeddings), called directly (A-32). `gpt-6-terra` in older register rows does not exist at the vendor (I-55).
 - Decided and NOT built: the vendor-neutral model layer (I-43), and the open rows of docs/architecture/AI_DESIGN.md section 2.

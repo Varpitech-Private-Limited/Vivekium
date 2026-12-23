@@ -111,7 +111,7 @@ Detail: [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), [../spec/PROCT
 
 - **Invitation.** Applying never starts one. A recruiter selects up to 200 applicants per batch; the batch is checked for credit once, refuses a closed job or unsaved Skills, and reports skipped candidates with reasons. The invitation is the assessment row and has one writer.
 - **One conversation, server-timed.** Consent, proctoring rules, a system check, then the conversation. Questions are one per skill, never below the grade floor (8 to 15 questions in total), written per candidate from the bound snapshot with their rubric. The mix is counted in questions: prose 70 percent, coding 20, objective 10, by largest remainder. Every item is asked; no skipping, editing, early close or extension. Time allocations (prose 180 s, objective 60 s, follow-up 100 s) are snapshotted at each turn; the countdown is the server's.
-- **Coding.** Only for coding roles. **Decided, pending (S-20):** candidate code is not executed; a static checker analyses it and AI reviews it ([../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md)).
+- **Coding.** Only for coding roles. Candidate code is never executed; it is checked for syntax and reviewed by AI (S-20, W-89) ([../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md)).
 - **Spoken answers** are offered on prose turns where transcription is enabled; the transcript is final.
 - **Proctoring is mandatory** and recorded. A lost camera or microphone pauses the clock within limits; a second voice is flagged only when strong; every blocked paste is on its own line of the Proctoring Report. A recording is purged 90 days after the session or at the job-closure purge, whichever is first. Proctoring touches no score.
 - **Grading.** Miti is the sole grader. Each skill is graded, unanswered (an unanswered Must-have fails) or not assessed. The overall comes from skill grades; a failed Must-have caps it. A statement without a supporting citation is withheld and the report goes to a person.
@@ -164,4 +164,4 @@ Google or email and password through Firebase; the backend exchanges the verifie
 - Interview rounds are stored; feedback and round-completion tooling are thinner than scheduling.
 - Inbound reply email is inert on pilot; speech transcription is off until enabled.
 - AI fallbacks keep work moving; they do not replace human review of a hiring decision.
-- Decided but not built: the approval flow, coding without a sandbox, the retrieval injection screen. Proposed: the Yukti five-part model. Unresolved: [../decisions/OPEN.md](../decisions/OPEN.md).
+- Decided but not built: the approval flow, the retrieval injection screen. Proposed: the Yukti five-part model. Unresolved: [../decisions/OPEN.md](../decisions/OPEN.md).
