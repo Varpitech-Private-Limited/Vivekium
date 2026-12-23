@@ -331,6 +331,7 @@ export function AiMatchingPanel({
           {checkError ? <InlineError>{checkError}</InlineError> : null}
           {refusal ? <InlineError>{refusal}</InlineError> : null}
 
+          {readiness.waiting ? <p className="font-medium">{readiness.waiting}</p> : null}
           {readiness.inputs_changed ? (
             <div role="status" className="space-y-2 rounded-lg border border-border bg-secondary p-3">
               <p className="font-medium">

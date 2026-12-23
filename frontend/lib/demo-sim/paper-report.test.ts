@@ -13,6 +13,7 @@ import { paperReport, readPaper } from "@/lib/demo-backend/content/papers/readin
 import { runtimeOf } from "@/lib/demo-backend/handlers/candidate-assessment";
 import { MATCH_WORDS, type VHintReport } from "@/lib/vhint-report";
 import { finishAssessment } from "./actions";
+import { seedCycles } from "./evaluation-inputs";
 import { buildReport } from "./hiring-report";
 import { createSeed } from "./seed";
 
@@ -39,6 +40,7 @@ function sit(paper: DemoPaper, pick: Pick, skills?: { must: string[]; nice: stri
   runtime.paper = { paper, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], reached: 0, pending: null };
   const setup = state.hiring.setups[application.jobId];
   setup.skills = skills ?? setup.skills;
+  seedCycles(state); // The run that matched them read these skills.
   const reading = readPaper(paper, answers, setup);
   finishAssessment(state, LINK, paperReport(reading));
   return { state, application, answers, reading, report: buildReport(state, application)! };

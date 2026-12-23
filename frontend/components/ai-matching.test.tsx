@@ -35,7 +35,7 @@ function readiness(items: Partial<ReadinessItem>[] = [{}], over: Partial<Evaluat
   return {
     ready, checked_at: "2026-12-23T04:30:00Z",
     groups: [{ key: "company", label: "Company", complete: ready, items: built }],
-    cycle: null, inputs_changed: false, changed: [], ...over,
+    cycle: null, inputs_changed: false, changed: [], waiting: null, ...over,
   };
 }
 const MISSING = item({
@@ -136,6 +136,12 @@ describe("what AI Matching needs", () => {
       fireEvent.click(screen.getByRole("button", { name: "Start a new cycle" }));
     });
     expect(http.apiPost).toHaveBeenLastCalledWith("/matching/jobs/a/run", { new_cycle: true });
+  });
+
+  it("says when an invited candidate waits for a run", async () => {
+    checklist = async () => readiness([{}], { waiting: "1 invited candidate is waiting for AI Matching." });
+    await open(panel("a"));
+    expect(screen.getByText("1 invited candidate is waiting for AI Matching.")).toBeTruthy();
   });
 
   it("shows the checklist without a Run button to a person who may not run it", async () => {

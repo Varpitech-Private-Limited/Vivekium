@@ -3,6 +3,7 @@
 // The demo's whole backend: one object in localStorage, seeded from `seed.ts`.
 // It never touches the network. See README.md for how to add a portal.
 import * as React from "react";
+import { seedCycles } from "./evaluation-inputs";
 import { createSeed } from "./seed";
 import type { DemoState } from "./types";
 
@@ -22,7 +23,9 @@ function read(): DemoState | null {
     const parsed = JSON.parse(raw) as DemoState;
     if (parsed?.version !== 2) return null;
     // A collection added after this visitor's last visit comes from the seed.
-    return { ...createSeed(), ...parsed };
+    const state = { ...createSeed(), ...parsed };
+    // So does the cycle of a job matched before the demo kept them.
+    return state.hiring.matchedIn ? state : seedCycles(state);
   } catch {
     // Unreadable data is replaced by the seed: it is sample data, not work.
     return null;
