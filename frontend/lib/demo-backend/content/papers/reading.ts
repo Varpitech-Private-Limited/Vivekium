@@ -16,6 +16,12 @@ export interface SkillReading {
   onResume: boolean;
 }
 
+/** Whether a question's subject is this skill: the same name, or one inside the other, as "Integrity" is in "Controls and integrity". */
+function sameSkill(subject: string, name: string): boolean {
+  const [a, b] = [subject, name].map((text) => ` ${text.toLowerCase().replace(/[^a-z0-9+#.]+/g, " ").trim()} `);
+  return a.includes(b) || b.includes(a);
+}
+
 const lower = (a: Grade, b: Grade) => GRADES[Math.max(GRADES.indexOf(a), GRADES.indexOf(b))];
 
 /** `work` is read from the questions on the job itself, `conduct` from the case studies. */
@@ -23,7 +29,7 @@ export function readSkills(paper: DemoPaper, answers: Answers, names: string[], 
   const resume = JSON.stringify([profile?.skills, profile?.experience]).toLowerCase();
   const near = paper.questions.filter((question) => (kind === "work" ? question.topic === 0 : question.section === "case_study"));
   return names.map((name) => {
-    const asked = paper.questions.filter((question) => question.skill.toLowerCase() === name.toLowerCase());
+    const asked = paper.questions.filter((question) => sameSkill(question.skill, name));
     const onResume = resume.includes(name.toLowerCase());
     const grade = asked.length ? gradeAnswers(asked, answers) : lower(gradeAnswers(near, answers), kind === "conduct" || onResume ? "High" : "Medium");
     return { name, grade, asked, onResume };

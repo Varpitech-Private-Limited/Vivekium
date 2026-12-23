@@ -4,8 +4,8 @@
 import { getState } from "@/lib/demo-sim/store";
 import type { DemoState } from "@/lib/demo-sim/types";
 import {
-  documentSlots, fileDocument, holds, headsOf, leaderInput, leadersOf, openSupport, removeDocument, replySupport, saveLeadership,
-  titleOf, workspaceFor, type LeadershipInput, type StaffMember, type SupportCase,
+  documentSlots, emptySeats, fileDocument, holds, headsOf, leaderInput, leadersOf, openSupport, removeDocument, replySupport, saveLeadership, saveOnBehalf,
+  seatInput, titleOf, workspaceFor, type LeadershipInput, type StaffMember, type SupportCase,
 } from "@/lib/demo-sim/workspace";
 import { EMPLOYEE_BANDS, type CompanyFacts, type ComplianceDocumentType } from "@/lib/types";
 import { refuse, reply, route } from "../router";
@@ -162,6 +162,7 @@ function profileOfInput(input: LeadershipInput | undefined) {
     ideal_person: input.ideal,
     lines_not_used: input.notUsed,
     used_ai_draft: input.usedDraft,
+    on_behalf: Boolean(input.onBehalf),
   };
 }
 
@@ -223,6 +224,43 @@ route("GET", "/leadership/me/draft/:task", ({ params }) => {
     message: "The demo drafts this from your company profile and open jobs. Read it and change it before you save.",
     generated_by_ai: false,
   };
+});
+
+/** The leadership roles nobody holds, for an administrator to complete. */
+const seatsOut = (s: DemoState, viewer: StaffMember) => ({
+  seats: emptySeats(s, viewer.companyId).map((name) => {
+    const input = seatInput(s, viewer.companyId, name);
+    // What a leader wrote themselves stays theirs: only that it exists, and when.
+    const readable = input?.onBehalf || holds(viewer, "view_leadership_intelligence");
+    return {
+      label: name ? `Head of ${name}` : "Company leader",
+      department: departmentRef(name),
+      saved_at: input?.at ?? null,
+      profile: readable ? profileOfInput(input) : null,
+    };
+  }),
+});
+const NOT_AN_ADMINISTRATOR = "Only a company administrator completes an input for an empty role.";
+
+route("GET", "/leadership/on-behalf", () => {
+  const viewer = me();
+  need(viewer, "complete_evaluation_inputs", NOT_AN_ADMINISTRATOR);
+  return seatsOut(getState(), viewer);
+});
+
+route("PUT", "/leadership/on-behalf", async ({ body }) => {
+  const viewer = me();
+  need(viewer, "complete_evaluation_inputs", NOT_AN_ADMINISTRATOR);
+  const given = fields<{ department_id: string | null; goals: string; requirements: string; ideal_person: string }>(body);
+  await change((draft) =>
+    saveOnBehalf(draft, viewer.id, given.department_id ?? null, {
+      goals: given.goals?.trim() ?? "",
+      requirements: given.requirements?.trim() ?? "",
+      ideal: given.ideal_person?.trim() ?? "",
+      usedDraft: false,
+    }),
+  );
+  return seatsOut(getState(), viewer);
 });
 
 route("GET", "/leadership/company", () => {

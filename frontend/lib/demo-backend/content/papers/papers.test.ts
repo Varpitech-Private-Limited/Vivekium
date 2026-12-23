@@ -55,6 +55,7 @@ describe("the demo papers", () => {
       "Payroll Executive": ["Junior", "junior-payroll"],
       "Talent Partner": ["Junior", "junior-recruiting"],
       Recruiter: ["Junior", "junior-recruiting"],
+      "People Operations Executive": ["Junior", "junior-recruiting"],
       "Enterprise Sales Manager": ["Managerial", "senior-business"],
       "Customer Support Lead": ["Managerial", "senior-business"],
       "Finance Controller": ["Managerial", "senior-business"],

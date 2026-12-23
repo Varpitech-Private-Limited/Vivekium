@@ -9,7 +9,6 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from app.api import assessment_conversation
 from app.services.projects import gate, intake, limits
 from app.services.stem_classification import STEM
 
@@ -83,33 +82,6 @@ async def test_one_parse_rewrites_the_questions_at_most_once() -> None:
     assert await ask(parsed - hour, parsed - hour)
     assert not await ask(parsed - hour, parsed + hour)
     assert not await ask(parsed + hour, None)
-
-
-@pytest.mark.asyncio
-async def test_a_rewrite_for_a_parse_keeps_the_redispatch_window(monkeypatch) -> None:
-    sent: list[str] = []
-    monkeypatch.setattr(
-        assessment_conversation, "dispatch_after_commit",
-        lambda _session, name, **_kwargs: sent.append(name),
-    )
-
-    class _Writes:
-        async def execute(self, _query):
-            return None
-
-        async def flush(self):
-            return None
-
-    now = datetime.now(timezone.utc)
-    conversation = SimpleNamespace(
-        id=uuid.uuid4(), questions_contract_digest="d", questions_requested_at=now,
-        questions_failed_at=None,
-    )
-    link = SimpleNamespace(id=uuid.uuid4())
-    await assessment_conversation._regenerate(
-        _Writes(), conversation, link, now=now, paced=True
-    )
-    assert sent == []
 
 
 def test_only_a_zip_may_be_uploaded() -> None:

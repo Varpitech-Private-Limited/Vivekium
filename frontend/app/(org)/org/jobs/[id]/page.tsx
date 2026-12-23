@@ -75,6 +75,7 @@ import {
   InlineError,
   LoadingRows,
 } from "@/components/page-primitives";
+import { AiMatchingPanel } from "@/components/ai-matching";
 import { JdDocument } from "@/components/jd-document";
 import {
   HiringTeamFields,
@@ -621,7 +622,7 @@ export default function OrgJobDetailPage() {
       ) : null}
 
       {/* ── Job description: the one document ───────────────────────────── */}
-      <Card className="mb-6">
+      <Card id="job-description" className="mb-6 scroll-mt-24">
         <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
           <div>
             <CardTitle>Job description</CardTitle>
@@ -993,20 +994,40 @@ export default function OrgJobDetailPage() {
 
       {/* The one place a job goes live. */}
       {job ? (
-        <JobPublishCard
-          jobId={job.id}
-          job={job}
-          canPublish={access.can(CAP.publishJob)}
-          reloadKey={checklistReloadKey}
-          onSetup={setSetup}
-          onPublished={() => {
-            void loadJob();
-          }}
-        />
+        <div id="job-publish" className="scroll-mt-24">
+          <JobPublishCard
+            jobId={job.id}
+            job={job}
+            canPublish={access.can(CAP.publishJob)}
+            reloadKey={checklistReloadKey}
+            onSetup={setSetup}
+            onPublished={() => {
+              void loadJob();
+              refreshChecklist();
+            }}
+          />
+        </div>
       ) : null}
 
       {job ? <RequisitionPanel jobId={jobId} /> : null}
-      {job ? <JobPeople jobId={jobId} access={access} /> : null}
+      {job ? (
+        <div id="job-people" className="scroll-mt-24">
+          <JobPeople jobId={jobId} access={access} onChanged={refreshChecklist} />
+        </div>
+      ) : null}
+
+      {/* What AI Matching needs, checked by the server, and the run itself.
+          The same panel stands beside the candidates table. */}
+      {job && !job.closed_at && !job.archived_at ? (
+        <div id="ai-matching" className="mt-10 scroll-mt-24">
+          <AiMatchingPanel
+            jobId={jobId}
+            canRun={access.can(CAP.triggerMatching)}
+            reloadKey={checklistReloadKey}
+            onChanged={() => setReloadKey((key) => key + 1)}
+          />
+        </div>
+      ) : null}
 
       {/* ── Candidates: a per-job summary; the table lives on the
           org-wide Candidates page, filtered to this job. ─────────────── */}

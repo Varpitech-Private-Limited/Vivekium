@@ -21,6 +21,8 @@ from app.core.db import superadmin_scope
 from app.services import llm_router, locks, matching
 from app.services.yukti import config
 from app.workers import registry
+from tests import evaluation_fixtures as ex
+from tests import job_setup_api_fixtures as http
 from tests import skills_fixtures as fx
 from tests.test_yukti_run_matching_db import Router, _drop, _link_row, _seed
 
@@ -126,6 +128,43 @@ async def test_a_closed_job_is_not_read(monkeypatch) -> None:
         await _drop(ids)
     assert scored == 0 and router.calls == []
     assert row["yukti_status"] == config.STATUS_PENDING
+
+
+async def test_a_new_resume_waits_quietly_while_the_job_lacks_an_input(monkeypatch) -> None:
+    """Saved skills and an open job, but no cycle and inputs missing: nothing is
+    read, nothing fails, and the application stays where it is."""
+    router = Router()
+    monkeypatch.setattr(llm_router, "chat_completion", router)
+    w = await fx.seed(saved=True, skills=ex.SKILLS)
+    try:
+        await ex.publish(w)
+        link = await ex.add_application(w)
+        profile = (await _link_row(link))["profile_id"]
+        scored = await _score(profile)
+        row = await _link_row(link)
+    finally:
+        await fx.drop(w)
+    assert scored == 0 and router.calls == []
+    assert row["yukti_status"] == config.STATUS_PENDING and row["evaluation_cycle_id"] is None
+
+
+async def test_a_new_resume_waits_when_the_skills_moved_on_since_the_cycle(monkeypatch) -> None:
+    """The person applied to the new description, so they are not judged by the
+    old one: somebody starts the new cycle first."""
+    router = Router()
+    monkeypatch.setattr(llm_router, "chat_completion", router)
+    ids = await _seed()
+    w = ids["world"]
+    try:
+        await ex.bind(ids["link"], ids["cycle"])
+        late = await ex.add_application(w)
+        await http.sql(w, "UPDATE jobs SET title = 'Head of Dairy' WHERE id = :j", j=w.job)
+        scored = await _score((await _link_row(late))["profile_id"])
+        row = await _link_row(late)
+    finally:
+        await _drop(ids)
+    assert scored == 0 and router.calls == []
+    assert row["evaluation_cycle_id"] is None
 
 
 def test_the_task_is_a_bulk_task_with_one_retry() -> None:

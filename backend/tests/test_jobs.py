@@ -770,6 +770,11 @@ def _stub_publish_deps(monkeypatch) -> dict:
     monkeypatch.setattr(jobs_api.assessment_contract, "skills_saved", _skills_saved)
     monkeypatch.setattr(jobs_api, "_require_not_frozen", _not_frozen)
     monkeypatch.setattr(jobs_api.skills, "after_jd_saved", _after_jd)
+
+    async def _wake(session, tenant_id):
+        calls["tasks"].append(("wake", tenant_id))
+
+    monkeypatch.setattr(jobs_api.evaluation_readiness, "wake", _wake)
     monkeypatch.setattr(
         jobs_api, "dispatch_after_commit",
         lambda session, name, **k: calls["tasks"].append((name, k.get("args"))),
@@ -806,11 +811,8 @@ async def test_publish_returns_the_public_application_link(monkeypatch) -> None:
     assert out.public_url == expected
     assert calls["audit"]["action"] == "job_published"
     assert calls["audit"]["new_state"] == {"lifecycle_state": "PUBLISHED"}
-    # Matching and the JD index, both AFTER the commit.
-    assert calls["tasks"] == [
-        ("pickready.run_matching", [str(job.id)]),
-        ("pickready.index_document", ["jd", str(job.id)]),
-    ]
+    # The jobs waiting to be matched are looked at again, and the JD is indexed.
+    assert calls["tasks"] == [("wake", job.tenant_id), ("pickready.index_document", ["jd", str(job.id)])]
 
 
 @pytest.mark.asyncio

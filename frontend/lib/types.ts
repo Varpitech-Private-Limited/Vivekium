@@ -1524,3 +1524,30 @@ export interface ProviderSupportThreadPage {
   open_total: number;
 }
 
+/** One input AI Matching needs. `backend/app/schemas/evaluation_readiness.py`. */
+export interface ReadinessItem {
+  key: string;
+  label: string;
+  complete: boolean;
+  detail: string | null;
+  owner: string | null;
+  owner_role: string | null;
+  href: string | null;
+  completed_by: string | null;
+  on_behalf_of: string | null;
+}
+
+/** GET /jobs/{job_id}/evaluation-readiness, and inside a refused run. */
+export interface EvaluationReadiness {
+  ready: boolean;
+  checked_at: string;
+  groups: {
+    key: "company" | "people" | "leadership" | "hiring_team" | "job" | "skills" | "report";
+    label: string;
+    complete: boolean;
+    items: ReadinessItem[];
+  }[];
+  cycle: { version: number; created_at: string } | null;
+  inputs_changed: boolean;
+  changed: string[];
+}

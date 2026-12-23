@@ -21,6 +21,7 @@ from app.api import (
     cal_events,
     assessment_coding,
     assessment_conversation,
+    assessment_paper,
     assessment_recording,
     assessment_reports,
     admin,
@@ -310,6 +311,10 @@ app.include_router(ai_feedback.admin_router, prefix=f"{API_PREFIX}/admin", tags=
 # order the routes used to be declared, so every URL is unchanged.
 app.include_router(
     assessment_conversation.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
+)
+# The assessment paper (W-89): every assessment not started before it existed.
+app.include_router(
+    assessment_paper.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
 )
 app.include_router(
     assessment_recording.router, prefix="/api/v2/assessments", tags=["assessments-v2"]

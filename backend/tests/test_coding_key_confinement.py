@@ -24,8 +24,8 @@ import ast
 import dataclasses
 import pathlib
 
-from app.services.assessment_formats import coding_generation
 from app.services.coding_assessment import keys as coding_keys
+from harness import coding_seed
 
 APP = pathlib.Path(__file__).resolve().parents[1] / "app"
 KEYS_MODULE = APP / "services" / "coding_assessment" / "keys.py"
@@ -48,7 +48,7 @@ KEY_FIELD_NAMES = {"hidden_tests", "hidden_tests_json", "reference_solution", "r
 #: `test_code_execution_architecture.py` already sweeps).
 EXECUTION_FREE = [
     *sorted((APP / "services" / "coding_assessment").glob("*.py")),
-    APP / "services" / "assessment_formats" / "coding_generation.py",
+    *sorted((APP / "services" / "assessment_paper").glob("*.py")),
     APP / "models" / "coding.py",
 ]
 FORBIDDEN_IMPORTS = {"subprocess", "pty", "runpy", "ctypes", "multiprocessing", "pexpect", "shlex", "os"}
@@ -156,9 +156,8 @@ def test_every_field_that_holds_the_key_is_kept_out_of_a_repr() -> None:
     assert _hidden(coding_keys.HiddenTest, "stdin", "expected_stdout") == []
     assert _hidden(coding_keys.AnswerKey, "tests") == []
     assert _hidden(
-        coding_generation.CodingQuestionDraft, "hidden_tests", "reference_source", "expected_approach"
+        coding_seed.CodingQuestionDraft, "hidden_tests", "reference_source", "expected_approach"
     ) == []
-    assert _hidden(coding_generation._Parsed, "hidden", "reference_source", "expected_approach") == []
 
 
 def test_the_sweeps_would_catch_a_violation() -> None:

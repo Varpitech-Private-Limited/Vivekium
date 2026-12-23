@@ -233,6 +233,7 @@ def _world(
             invitation_sent_at=invited_at,
             started_at=NOW if started else None,
             completed_at=NOW if completed else None,
+            submit_reason=None,
         )
         if conversation
         else None

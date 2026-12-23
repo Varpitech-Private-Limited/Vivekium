@@ -443,7 +443,7 @@ route("POST", "/portal/me/projects", async ({ form }) => {
   if (!description) throw refuse(422, "Describe the project in a few sentences.");
   if (description.split(/\s+/).length > LIMITS.description_max_words) throw refuse(422, "Keep the description to 100 words or fewer.");
   if (repository && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/?$/.test(repository)) {
-    throw refuse(422, "Add the link of a public GitHub repository, such as github.com/you/project.");
+    throw refuse(422, "Add the link of a public GitHub repository, such as https://github.com/you/project.");
   }
   if (!repository && files.length === 0) throw refuse(422, "Add a ZIP file or a public GitHub repository link.");
   if (files.some((item) => !item)) throw refuse(422, "Attach the files again: one of the uploads was not found.");

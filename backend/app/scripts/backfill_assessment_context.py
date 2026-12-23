@@ -94,7 +94,8 @@ _ELIGIBLE_SQL = """
        AND j.framework_approved_at IS NOT NULL
        AND j.assessment_context_json IS NOT NULL
        AND COALESCE(j.assessment_context_json ->> 'generated_by', '') <> :sutra
-       AND NOT EXISTS (SELECT 1 FROM job_skill_snapshots s WHERE s.job_id = j.id)
+       AND NOT EXISTS (SELECT 1 FROM job_skill_snapshots s WHERE s.job_id = j.id
+                         AND s.source <> 'cycle')
        {only}
      ORDER BY j.created_at, j.id
 """

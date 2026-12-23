@@ -4,7 +4,8 @@ One route per kind, so each kind is authorised by its own dependency: a
 candidate signs their own resume and project files; a recruiter with
 `upload_resumes` signs a sourced resume; `manage_compliance_documents` signs a
 compliance document; `use_conversations` (organisation-wide) signs a chat
-attachment; `edit_job_philosophy` (the hiring manager) signs a V-HINT KPI or
+attachment; `edit_job_philosophy` (the hiring manager) or
+`complete_evaluation_inputs` (an administrator for an empty seat) signs a V-HINT KPI or
 KRA file; `edit_company_profile` signs the company logo. The route that USES
 the upload checks permission again when it claims it
 (`services/direct_uploads.claim`).
@@ -56,7 +57,7 @@ _AUTH: dict[str, Callable[..., Any]] = {
     "sourced-resume": require_capability(caps.UPLOAD_RESUMES),
     "compliance-document": require_capability(caps.MANAGE_COMPLIANCE_DOCUMENTS),
     "chat-attachment": require_organisation_wide(caps.USE_CONVERSATIONS),
-    "kpi-file": require_capability(caps.EDIT_JOB_PHILOSOPHY),
+    "kpi-file": require_capability(caps.EDIT_JOB_PHILOSOPHY, caps.COMPLETE_EVALUATION_INPUTS),
     "company-logo": require_capability(caps.EDIT_COMPANY_PROFILE),
 }
 assert set(_AUTH) == set(direct_uploads.KINDS), "every upload kind needs its permission"

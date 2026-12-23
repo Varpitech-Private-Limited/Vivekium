@@ -257,10 +257,13 @@ function parameter(index: number, letter: Letter, written: Written, groups: Grou
   };
 }
 
+/** Ends the name of a line that no question was about. */
+const IN_OTHERS = " in the other answers";
+
 /** Why a missing Must-have holds the overall grade back, as services/vhint/grading.py says it. */
 function mustHaveNote(lines: Line[]): string | null {
   const failed = lines.filter((line) => line.grade === "Not Matching").map((line) => line.name);
-  if (failed.length) return `The assessment did not show ${listed(failed)}, which this job needs. Without it the overall grade cannot be above Partly Matching, whatever else is strong.`;
+  if (failed.length) return `The assessment did not show ${listed(failed)}, which this job needs. Without ${failed.length > 1 ? "them" : "it"} the overall grade cannot be above Partly Matching, whatever else is strong.`;
   const unseen = lines.filter((line) => line.grade === "Not assessed").map((line) => line.name);
   if (unseen.length) return `${listed(unseen)} ${unseen.length > 1 ? "are" : "is"} needed for this job and ${unseen.length > 1 ? "were" : "was"} not assessed. Until then the overall grade cannot be above Matching.`;
   return null;
@@ -534,7 +537,7 @@ function areaGroup([axis, key, label]: readonly [Axis, string, string], part: ke
   const own = answers.filter(({ question }) => AREA_WORDS[part].find(([, words]) => words.test(question.skill))?.[0] === axis);
   if (!own.length) {
     const remarks = "No question was about this alone. It is read from the other answers in this section, so ask about it directly.";
-    return { key, label, grade: whole, remarks, lines: [{ name: `${label} in the other answers`, grade: whole, finding: finding(answers), evidence: evidenceOf(answers).slice(0, 2) }] };
+    return { key, label, grade: whole, remarks, lines: [{ name: `${label}${IN_OTHERS}`, grade: whole, finding: finding(answers), evidence: evidenceOf(answers).slice(0, 2) }] };
   }
   const lines = unique(own.map(({ question }) => question.skill)).map((name): Line => {
     const about = own.filter(({ question }) => question.skill === name);
@@ -564,6 +567,10 @@ function paperParameter(index: number, grade: Grade, groups: Group[], answers: A
   const { key, label } = PARTS[index];
   const [good, poor] = [strong(answers), weak(answers)];
   const open = answers.some(({ shows }) => !shows);
+  const shown = answers.filter(({ shows }) => shows).length;
+  // What no question was about is weaker evidence, however many answers there are.
+  const parts = key === "job_requirements" ? groups.flatMap((group) => group.lines).length : AXES[key].length;
+  const behind = indirect.length * 2 > parts ? 0 : indirect.length ? Math.min(shown, 5) : shown;
   const remarks = [
     REACHED[PHRASE[grade]],
     good.length ? `What the better answers showed: ${notes(good.slice(0, 3))}` : "No answer in this section was strong enough to stand on its own.",
@@ -581,10 +588,10 @@ function paperParameter(index: number, grade: Grade, groups: Group[], answers: A
         aligned: good.slice(0, 3),
         partial: poor.slice(3, 6),
         gaps: poor.slice(0, 3),
-        probes: [...PROBES[key], ...(subject ? [`One subject to go deeper on: ${subject.name}. Where have you needed it at work, and what did you find hard?`] : [])],
+        probes: [...PROBES[key], ...(subject ? [`One subject to go deeper on: ${subject.name.replace(IN_OTHERS, "")}. Where have you needed it at work, and what did you find hard?`] : [])],
       },
       groups,
-      answers.filter(({ shows }) => shows).length,
+      behind,
     ),
     coverage: indirect.length ? `The assessment had no question of its own on ${listed(indirect)}. The grade there is read from the nearest answers.` : `Every part of ${label} was examined in the assessment.`,
   };
@@ -679,7 +686,7 @@ function fromPaper(application: Application, held: Held, facts: Facts, skills: J
       return paperParameter(index, grade, groups, about, lists.flatMap(([, , readings]) => readings.filter((item) => !item.asked.length).map((item) => item.name)));
     }
     const groups = AXES[key].map((area) => areaGroup(area, key, about, PHRASE[grade]));
-    const indirect = groups.filter((group) => group.lines[0].name.endsWith("in the other answers")).map((group) => small(group.label));
+    const indirect = groups.filter((group) => group.lines[0].name.endsWith(IN_OTHERS)).map((group) => small(group.label));
     const results = outcomes.map((): [Letter, string] => [LETTER[grade], "No question named this outcome. It is read from the answers on planning, delivery and results."]);
     return paperParameter(index, grade, key === "performance_outcomes" ? [...groups, ...outcomeGroup(results, outcomes)] : groups, about, indirect);
   });
@@ -688,7 +695,7 @@ function fromPaper(application: Application, held: Held, facts: Facts, skills: J
   const gaps = unique([...best].reverse().flatMap((part) => part.gaps.slice(0, 1)));
   // The weakest subjects first: what the next conversation is for.
   const lines = parameters.flatMap((part) => part.groups.filter((group) => group.key !== "expected_outcomes").flatMap((group) => group.lines));
-  const focus = unique((["Not Matching", "Partly Matching"] as const).flatMap((grade) => lines.filter((line) => line.grade === grade).map((line) => line.name)));
+  const focus = unique((["Not Matching", "Partly Matching"] as const).flatMap((grade) => lines.filter((line) => line.grade === grade).map((line) => line.name.replace(IN_OTHERS, ""))));
   const [name] = facts.profile.name.split(" ");
   return {
     overall: {

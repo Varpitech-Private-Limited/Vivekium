@@ -21,6 +21,9 @@ export interface AnalysisSettings {
   location: string;
   joinStay: JoinStayInputs;
   locked: boolean;
+  /** Who locked them, and whether that was for a job with no Hiring Manager. */
+  lockedBy?: string;
+  onBehalf?: boolean;
 }
 
 /** Everything about a job that its candidates never see. Keyed by job id. */
@@ -88,6 +91,13 @@ export interface EmploymentCheck {
   decision?: { verified: boolean; note: string | null; by: string; at: string } | null;
 }
 
+/** What a matching run froze on one job. */
+export interface EvaluationCycle {
+  version: number;
+  at: string;
+  inputs: Record<string, string>;
+}
+
 export interface HiringState {
   setups: Record<string, JobSetup>;
   /** The hiring manager's decision on an analysis, by application id. */
@@ -105,6 +115,8 @@ export interface HiringState {
   applyInvites?: Record<string, string>;
   /** When AI Matching last ran, by job id. */
   matchRuns?: Record<string, string>;
+  /** The evaluation cycle in force, by job id. */
+  cycles?: Record<string, EvaluationCycle>;
 }
 
 export const newAnalysis = (): AnalysisSettings => ({
@@ -189,6 +201,15 @@ const MORE_JOBS: MoreJob[] = [
       education: "B.Com or equivalent", experience_years: "2 to 5 years", skills: ["Payroll", "Statutory compliance", "Excel"],
     },
   },
+  // Published with applicants, and not matched yet: nobody heads People, and its V-HINT settings are not finished.
+  {
+    id: "job-onboarding", title: "People Operations Executive", department: "People", location: "Bengaluru", mode: "Hybrid", family: "people", status: "Open", age: 2,
+    jd: {
+      description: "Look after every new joiner from the signed offer to the end of their first month, and keep the people records right.",
+      responsibilities: ["Prepare each joiner's first week with their manager", "Keep the people records complete and correct", "Report each month on joiners, leavers and open requests"],
+      education: "Any degree", experience_years: "2 to 5 years", skills: ["Excel", "Clear writing", "Onboarding"],
+    },
+  },
   {
     id: "job-mobile", title: "Mobile Engineer", department: "Engineering", location: "Bengaluru", mode: "Hybrid", family: "engineering", status: "Draft", age: 8,
     jd: { description: "", responsibilities: [], education: "", experience_years: "3 to 6 years", skills: ["Kotlin", "Offline sync"] },
@@ -247,7 +268,7 @@ function backendSetup(job: Job): JobSetup {
     reportingTo: "Engineering Manager",
     skills: { must: ["Python", "PostgreSQL", "System design"], nice: ["Event queues"], behavioural: ["Ownership", "Clear writing"] },
     analysis: {
-      grade: "Managerial", outcomes: [...OUTCOMES], payMin: "2400000", payMax: "3600000", joiningDays: "60", workMode: "Hybrid", location: "Bengaluru", joinStay: JOIN_STAY, locked: true,
+      grade: "Managerial", outcomes: [...OUTCOMES], payMin: "2400000", payMax: "3600000", joiningDays: "60", workMode: "Hybrid", location: "Bengaluru", joinStay: JOIN_STAY, locked: true, lockedBy: "Divya Sample",
     },
   };
 }
@@ -380,7 +401,7 @@ export function hiringSeed(jobs: Job[], ago: Ago): HiringState {
 let seedAgo: Ago = (days, hours = 0) => new Date(Date.now() - days * 86_400_000 - hours * 3_600_000).toISOString();
 
 /** What each of these jobs has to deliver, and what it pays: the settings its reports were written on. */
-const MORE_SETTINGS: Record<string, { pay: [string, string]; days: string; outcomes: string[] }> = {
+const MORE_SETTINGS: Partial<Record<string, { pay: [string, string]; days: string; outcomes: string[] }>> = {
   "job-qa": {
     pay: ["900000", "1500000"], days: "45",
     outcomes: ["The automated run is short enough that developers wait for it", "Tests that fail at random are repaired or removed", "Every payment path is covered before a release", "Each release goes out with a clear opinion on its risk", "Faults found by customers do not come back"],
@@ -405,7 +426,7 @@ const MORE_SETTINGS: Record<string, { pay: [string, string]; days: string; outco
 
 function moreSetup(job: Job, ago: Ago): JobSetup {
   const live = liveSetup(job);
-  const grade = { "job-qa": "Junior", "job-ops": "Junior", "job-devops": "Managerial", "job-accounts": "Entry Level", "job-talent": "Junior", "job-payroll": "Junior", "job-mobile": "Junior" }[job.id] ?? "Junior";
+  const grade = { "job-qa": "Junior", "job-ops": "Junior", "job-devops": "Managerial", "job-accounts": "Entry Level", "job-talent": "Junior", "job-onboarding": "Junior", "job-payroll": "Junior", "job-mobile": "Junior" }[job.id] ?? "Junior";
   if (job.status === "Draft") {
     return {
       ...newSetup(), grade, reportingTo: job.department === "Finance" ? "Finance Controller" : "Engineering Manager",
@@ -413,16 +434,19 @@ function moreSetup(job: Job, ago: Ago): JobSetup {
       analysis: { ...newAnalysis(), grade, workMode: live.analysis.workMode, location: job.location },
     };
   }
+  // None for a job whose settings are not finished: AI Matching asks for them first.
   const settings = MORE_SETTINGS[job.id];
   const closed = { "job-accounts": [3, null, "Requirement met: one person has joined, and the second opening was cancelled."], "job-talent": [40, 30, "Filled."] } as Record<string, [number, number | null, string]>;
   const [closedDays, archivedDays, reason] = closed[job.id] ?? [null, null, null];
   return {
-    ...live, grade, reportingTo: { "job-qa": "Engineering Manager", "job-ops": "Head of Planning", "job-devops": "Head of Engineering", "job-accounts": "Finance Controller", "job-talent": "HR Head" }[job.id] ?? "",
+    ...live, grade, reportingTo: { "job-qa": "Engineering Manager", "job-ops": "Head of Planning", "job-devops": "Head of Engineering", "job-accounts": "Finance Controller", "job-talent": "HR Head", "job-onboarding": "HR Head" }[job.id] ?? "",
     closedAt: closedDays === null ? null : ago(closedDays),
     archivedAt: archivedDays === null ? null : ago(archivedDays),
     closedReason: reason,
     skills: { must: [...job.jd.skills], nice: [], behavioural: ["Clear writing", "Ownership"] },
-    analysis: { ...live.analysis, grade, outcomes: [...settings.outcomes], payMin: settings.pay[0], payMax: settings.pay[1], joiningDays: settings.days, joinStay: JOIN_STAY, locked: true },
+    ...(settings && {
+      analysis: { ...live.analysis, grade, outcomes: [...settings.outcomes], payMin: settings.pay[0], payMax: settings.pay[1], joiningDays: settings.days, joinStay: JOIN_STAY, locked: true },
+    }),
   };
 }
 
@@ -580,6 +604,9 @@ function northwindApplications(ago: Ago): Application[] {
     app("app-grace-devops", "job-devops", "cand-grace", "Closed", 42, "Not proceeding"),
     app("app-rekha-accounts", "job-accounts", "cand-rekha", "Closed", 24, "Selected"),
     app("app-harsh-accounts", "job-accounts", "cand-harsh", "Closed", 22, "Not proceeding"),
+    app("app-tanya-onboarding", "job-onboarding", "cand-tanya", "Applied", 1),
+    app("app-lata-onboarding", "job-onboarding", "cand-lata", "Applied", 1),
+    app("app-manav-onboarding", "job-onboarding", "cand-manav", "Applied", 0),
     app("app-tanya-talent", "job-talent", "cand-tanya", "Closed", 65, "Selected"),
   ];
 }
