@@ -160,6 +160,23 @@ async def add_application(w: fx.World, *, resume: str = "Ran Kafka in production
     return link
 
 
+async def matched(session, job_id: uuid.UUID, link_ids: list[uuid.UUID]) -> None:
+    """The applications as a matching run leaves them, in the caller's
+    transaction, for a world that never reads what the cycle holds."""
+    cycle = uuid.uuid4()
+    await session.execute(
+        text(
+            "INSERT INTO job_evaluation_cycles (id, tenant_id, job_id, version, content_json, "
+            "digest) SELECT :c, tenant_id, id, 1, '{}'::jsonb, 'not read' FROM jobs WHERE id = :j"
+        ),
+        {"c": cycle, "j": job_id},
+    )
+    await session.execute(
+        text("UPDATE job_candidate_links SET evaluation_cycle_id = :c WHERE id = ANY(:l)"),
+        {"c": cycle, "l": link_ids},
+    )
+
+
 async def bind(link_id: uuid.UUID, cycle_id: uuid.UUID) -> None:
     async with fx.sessions()() as session:
         async with session.begin():

@@ -375,6 +375,7 @@ async def test_the_question_writer_is_never_sent_the_instruction(monkeypatch) ->
     from app.services.assessment_paper.generation import PaperIncomplete
     from app.workers.tasks_questions import generate_candidate_questions
     from tests import conversation_world as cw
+    from tests import evaluation_fixtures
     from tests.candidate_session import close_candidate_session, create_candidate_session
 
     sent: list[str] = []
@@ -388,6 +389,7 @@ async def test_the_question_writer_is_never_sent_the_instruction(monkeypatch) ->
     person = await create_candidate_session(factory)
     try:
         world = await cw.seed(factory, candidate_id=person.candidate_id, plan=())
+        await evaluation_fixtures.bind(world.link, await evaluation_fixtures.freeze(world.job))
         try:
             for make in FIELDS.values():
                 await _add({"candidate": person.candidate_id}, make())

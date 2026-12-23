@@ -148,6 +148,7 @@ async function changeStatus(linkId: string, target: string, remarks: string | nu
     const open = allowedFrom(current).map((item) => PIPELINE_LABELS[item]).join(", ");
     throw refuse(409, `This application is at ${PIPELINE_LABELS[current]}. From here it can move to ${open || "nothing else"}.`);
   }
+  if (to === "assessment_invited" && !matched(s, app)) throw refuse(409, NOT_MATCHED);
   let emailed = false;
   await change((draft) => {
     emailed = moveTo(draft, linkId, to, remarks?.trim() || null, member.name);
@@ -168,9 +169,17 @@ export const referenceOf = (app: Application, job: Job) => referenceCode(job.com
 
 const sourceOf = (s: DemoState, app: Application) => s.hiring.sources?.[app.id] ?? "applied";
 
+/** `evaluation_cycles.NOT_MATCHED_DETAIL`: why nobody is invited before a run has matched them. */
+const NOT_MATCHED =
+  "Run AI Matching first. The assessment is written from the job details a matching run keeps, and no run has matched this application yet.";
+
+function matched(s: DemoState, app: Application): boolean {
+  const ran = s.hiring.matchRuns?.[app.jobId];
+  return Boolean(ran && app.appliedAt <= ran);
+}
+
 function matchOf(s: DemoState, job: Job, app: Application, candidate: Candidate | undefined) {
-  const ran = s.hiring.matchRuns?.[job.id];
-  if (!ran || app.appliedAt > ran) return null;
+  if (!matched(s, app)) return null;
   return aiMatch(setupOf(s, job.id), candidate);
 }
 
@@ -330,11 +339,12 @@ route("POST", "/pipeline/jobs/:id/select-candidates", async ({ params, body }) =
   const { s, member } = await onJob(params.id, "send_outreach", "Your role on this job does not invite candidates to the assessment.");
   const ids = fields<{ link_ids: string[] }>(body).link_ids ?? [];
   const chosen = s.applications.filter((app) => app.jobId === params.id && ids.includes(app.id));
-  const ready = chosen.filter((app) => statusOf(s, app) === "applied");
+  const waiting = chosen.filter((app) => statusOf(s, app) === "applied");
+  const ready = waiting.filter((app) => matched(s, app));
   await change((draft) => ready.forEach((app) => moveTo(draft, app.id, "assessment_invited", null, member.name)));
   return {
     invited: ready.length,
-    skipped: chosen.filter((app) => !ready.includes(app)).map((app) => ({ link_id: app.id, reason: "Already past this stage." })),
+    skipped: chosen.filter((app) => !ready.includes(app)).map((app) => ({ link_id: app.id, reason: waiting.includes(app) ? NOT_MATCHED : "Already past this stage." })),
   };
 });
 
