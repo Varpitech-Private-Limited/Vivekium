@@ -22,16 +22,26 @@ const clean = (text: string) => text.normalize("NFKC").replace(/[\u00ad\u200b-\u
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
+/** The text with every tag removed, again until none is left. */
+function withoutTags(text: string): string {
+  let before: string;
+  do {
+    before = text;
+    text = text.replace(/<[^>]*>/g, "");
+  } while (text !== before);
+  return text;
+}
+
 async function wordText(bytes: ArrayBuffer): Promise<string | null> {
   const entry = zipEntries(bytes)?.find((item) => item.name === "word/document.xml");
   const data = entry && (await inflate(bytes, entry, MOST));
   if (!data) return null;
-  return new TextDecoder()
+  const marked = new TextDecoder()
     .decode(data)
     .replace(/<w:(del|instrText)\b[^>]*>[\s\S]*?<\/w:\1>/g, "")
     .replace(/<w:tab\/>|<\/w:p>\s*<\/w:tc>/g, "\t")
-    .replace(/<w:br\b[^>]*\/>|<\/w:p>|<\/w:tr>/g, "\n")
-    .replace(/<[^>]*>/g, "")
+    .replace(/<w:br\b[^>]*\/>|<\/w:p>|<\/w:tr>/g, "\n");
+  return withoutTags(marked)
     .replace(/&(#x?)?(\w+);/g, (whole, number: string | undefined, name: string) =>
       number ? String.fromCodePoint(Number.parseInt(name, number === "#x" ? 16 : 10) || 32) : (ENTITIES[name] ?? whole))
     // Read as plain text only; a bracket decoded from an entity never becomes markup.
