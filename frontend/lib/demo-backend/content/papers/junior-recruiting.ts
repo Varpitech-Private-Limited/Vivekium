@@ -8,7 +8,7 @@ const UPDATES = "Stakeholder updates";
 const WRITING = "Clear writing";
 const OWNERSHIP = "Ownership";
 
-export const JUNIOR_TALENT = buildPaper("junior-talent", "Talent and Hiring, Junior", [
+export const JUNIOR_RECRUITING = buildPaper("junior-recruiting", "Talent and Hiring, Junior", [
   // ── Conceptual ───────────────────────────────────────────────────────────
   concept(
     { skill: SOURCING, topic: 0, prompt: "You look for people who move data between systems and know Python. The job is called \"data engineer\" or \"ETL developer\". Which search finds them best?", explanation: "Either title will do, so they are joined with OR inside brackets. Python is needed in both cases, so it stands outside with AND." },
@@ -162,7 +162,7 @@ Own search                   150           20       3            3` },
 
   // ── Case studies ─────────────────────────────────────────────────────────
   caseStudy(
-    "junior-talent-stuck",
+    "junior-recruiting-stuck",
     "Eleven candidates, eleven refusals",
     "You have been looking for a warehouse systems engineer for five weeks. Dev, the hiring manager, has met eleven people and turned all of them down. His reasons: \"not quite right\", \"too junior\", \"too senior\", \"no spark\". The team has had to put off a project. Dev says, \"Just send me better people.\"",
     [
@@ -209,7 +209,7 @@ Own search                   150           20       3            3` },
     ]
   ),
   caseStudy(
-    "junior-talent-two-offers",
+    "junior-recruiting-two-offers",
     "Until Friday",
     "It is Tuesday. Sana is your best candidate for an analyst role. She has one interview left, planned for next Monday. She calls: another company has made her an offer and wants an answer by Friday. \"I would rather come to you,\" she says.",
     [
@@ -246,7 +246,7 @@ Own search                   150           20       3            3` },
     ]
   ),
   caseStudy(
-    "junior-talent-question",
+    "junior-recruiting-question",
     "A question that should not be asked",
     "After an interview a candidate, Farah, writes to you. One of the interviewers, a senior manager, asked her whether she planned to have children, \"because the role involves travel\". She still wants the job. The other two interviewers have not mentioned it.",
     [
@@ -283,7 +283,7 @@ Own search                   150           20       3            3` },
     ]
   ),
   caseStudy(
-    "junior-talent-numbers",
+    "junior-recruiting-numbers",
     "Numbers for Monday",
     "On Monday you present hiring to the management team. Last quarter's goal was 20 people. 14 have joined. Another 5 have signed and start next month. One of the 14 left after three weeks.",
     [
@@ -310,7 +310,7 @@ Own search                   150           20       3            3` },
     ]
   ),
   caseStudy(
-    "junior-talent-referral",
+    "junior-recruiting-referral",
     "The director's nephew",
     "A director sends you his nephew's resume for a junior role: \"Please make sure he gets an interview.\" Eighty people have applied. By the points you agreed for the role, the nephew would be somewhere in the middle. Eight will be invited.",
     [
@@ -327,7 +327,7 @@ Own search                   150           20       3            3` },
     ]
   ),
   caseStudy(
-    "junior-talent-waiting",
+    "junior-recruiting-waiting",
     "Twenty-three people waiting",
     "You take over the open roles of a colleague who has left. In the list you find 23 candidates who had an interview between three and seven weeks ago and never got an answer. For 9 of them the job is still open.",
     [
@@ -344,7 +344,7 @@ Own search                   150           20       3            3` },
     ]
   ),
   caseStudy(
-    "junior-talent-secret",
+    "junior-recruiting-secret",
     "What the candidate brought along",
     "In an interview for a sales role a candidate offers to bring the customer list of his present employer. \"That would save you a year,\" he says. The sales manager is delighted and wants to make an offer the same day.",
     [

@@ -11,7 +11,7 @@ import { JUNIOR_FRONTEND } from "./junior-frontend";
 import { JUNIOR_PAYROLL } from "./junior-payroll";
 import { JUNIOR_PLANNING } from "./junior-planning";
 import { JUNIOR_SOFTWARE } from "./junior-software";
-import { JUNIOR_TALENT } from "./junior-talent";
+import { JUNIOR_RECRUITING } from "./junior-recruiting";
 import { MANAGERIAL_ENGINEERING } from "./managerial-engineering";
 import { SENIOR_BUSINESS } from "./senior-business";
 import type { CaseLevel, ChoiceOption, DemoPaper, PaperEntry } from "./types";
@@ -19,7 +19,7 @@ import type { CaseLevel, ChoiceOption, DemoPaper, PaperEntry } from "./types";
 export type * from "./types";
 
 export const DEMO_PAPERS: Record<string, DemoPaper> = Object.fromEntries(
-  [JUNIOR_FRONTEND, JUNIOR_SOFTWARE, JUNIOR_DATA, JUNIOR_ACCOUNTS, JUNIOR_PAYROLL, JUNIOR_PLANNING, JUNIOR_TALENT, ENTRY_OPERATIONS, MANAGERIAL_ENGINEERING, SENIOR_BUSINESS].map((paper) => [paper.key, paper])
+  [JUNIOR_FRONTEND, JUNIOR_SOFTWARE, JUNIOR_DATA, JUNIOR_ACCOUNTS, JUNIOR_PAYROLL, JUNIOR_PLANNING, JUNIOR_RECRUITING, ENTRY_OPERATIONS, MANAGERIAL_ENGINEERING, SENIOR_BUSINESS].map((paper) => [paper.key, paper])
 );
 
 /** Work that is not IT, whatever else the title says ("Software Sales Manager"). */
@@ -39,7 +39,7 @@ export function isComputing(job: Pick<Job, "title" | "department">): boolean {
  *  first: payroll sits in Finance and "Account Executive" is a sales title. */
 const DEPARTMENTS: [RegExp, DemoPaper][] = [
   [/\bpayroll\b/i, JUNIOR_PAYROLL],
-  [/\b(talent|recruit\w*|hr|human resources|people|hiring)\b/i, JUNIOR_TALENT],
+  [/\b(talent|recruit\w*|hr|human resources|people|hiring)\b/i, JUNIOR_RECRUITING],
   [/\b(accounts|accountant|accounting|financ\w*|audit\w*|tax\w*|treasury|book-?keep\w*)\b/i, JUNIOR_ACCOUNTS],
   [/\b(planner|planning|logistics|supply chain|dispatch\w*|fleet)\b/i, JUNIOR_PLANNING],
 ];
