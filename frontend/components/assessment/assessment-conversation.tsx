@@ -5,7 +5,8 @@
 // ONE MODE. Every candidate takes the same proctored, question-by-question
 // assessment: prose answered by typing or speaking, multiple choice and
 // fill-in-the-blank by clicking and typing. The format on screen comes from
-// the server's `question`, and the answer field is whatever `QuestionRenderer` dispatches for it.
+// the server's `question`, and the answer field is whatever `QuestionRenderer`
+// dispatches for it.
 //
 // FIXED ORDER, AND THE SERVER NAMES THE TURN. Only the current turn is
 // answerable. Every submission carries the server's `turn_seq`, and a
@@ -214,7 +215,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     turnKey,
     turnSeq: answerable ? (conversation?.turn_seq ?? null) : null,
     value,
-    isEmpty,
+    isEmpty: isAnswerEmpty,
     prose,
     enabled: answerable && !clockPaused && !sending && !voiceOccupied,
     onStale: () => void resync(),
@@ -666,9 +667,9 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                           ) : (
                             <ArrowUp className="h-5 w-5" aria-hidden="true" />
-                              <span className="sr-only">{sending ? "Sending" : "Send"}</span>
-                          </Button>
-                        )}
+                          )}
+                          <span className="sr-only">{sending ? "Sending" : "Send"}</span>
+                        </Button>
                       </div>
                     </div>
                   ) : null}
