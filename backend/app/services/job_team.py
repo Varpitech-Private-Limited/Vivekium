@@ -126,6 +126,17 @@ def permission_list(
     return out
 
 
+async def active_holders(
+    session: AsyncSession, job_id: uuid.UUID, job_role: str
+) -> list[Colleague]:
+    """Who holds this role on the job and can sign in."""
+    return [
+        as_colleague(row)
+        for row in await members(session, job_id)
+        if row["assignment_role"] == job_role and row["status"] == "active"
+    ]
+
+
 async def colleague(session: AsyncSession, tenant_id: Any, user_id: Any) -> Colleague | None:
     """An active person of this company, or None."""
     found = await colleagues(session, tenant_id, [user_id])
@@ -227,7 +238,7 @@ async def members(session: AsyncSession, job_id: uuid.UUID) -> list[dict[str, An
             text(
                 "SELECT a.id AS assignment_id, a.assignment_role, a.permissions_json, "
                 " a.scope_json, a.assigned_at, u.id, u.tenant_id, u.role, u.full_name, u.email, "
-                " u.role_title, COALESCE(b.full_name, b.email) AS assigned_by_name "
+                " u.status, u.role_title, COALESCE(b.full_name, b.email) AS assigned_by_name "
                 "FROM job_assignments a JOIN users u ON u.id = a.user_id "
                 "LEFT JOIN users b ON b.id = a.assigned_by "
                 "WHERE a.job_id = CAST(:jid AS uuid) AND a.active "

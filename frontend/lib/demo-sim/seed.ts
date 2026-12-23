@@ -3,6 +3,7 @@
 // are the 90000 block, and nothing here is copied from a customer.
 import resume from "./resume.json";
 import { seedIntelligence } from "./seed-intelligence";
+import { seedCycles } from "./evaluation-inputs";
 import { WORKSPACE_PERSONAS, accessSeed, createWorkspaceSeed } from "./seed-workspace";
 import { hiringCandidates, hiringEmails, hiringJobs, hiringSeed, withAnswers, type AnalysisSettings, type HiringState } from "./seed-hiring";
 import { reportOf } from "@/lib/demo-backend/content/reports";
@@ -461,7 +462,7 @@ function withNorthwindSettings(hiring: HiringState, ago: (days: number, hours?: 
   for (const [jobId, analysis] of Object.entries(NORTHWIND_SETTINGS)) {
     const setup = hiring.setups[jobId];
     if (!setup) continue;
-    setup.analysis = structuredClone(analysis);
+    setup.analysis = { ...structuredClone(analysis), lockedBy: "Divya Sample" };
     // The job's level and the level in its V-HINT settings are one fact.
     setup.grade = analysis.grade;
     setup.reportingTo = REPORTING_TO[jobId] ?? setup.reportingTo;
@@ -552,6 +553,27 @@ const JOBS: JobSeed[] = [
     description: "Work beside plant heads on hiring, growth and difficult conversations.",
     responsibilities: ["Partner with plant heads on people plans", "Guide managers through hard conversations", "Keep people records accurate and private"],
     skills: ["Employee relations", "Coaching", "Workforce planning"],
+  },
+  {
+    id: "job-accounts-assistant", companyId: "co-saffron", title: "Accounts Assistant", department: "Finance", location: "Hyderabad", mode: "Office", family: "finance", age: 9,
+    experience_years: "1 to 3 years", education: "B.Com or equivalent",
+    description: "Pay suppliers correctly and keep the plant's bank accounts and GST records in order.",
+    responsibilities: ["Check and enter supplier invoices", "Reconcile the bank accounts every month", "Prepare the GST credit list"],
+    skills: ["Accounts payable", "Reconciliation", "GST"],
+  },
+  {
+    id: "job-payroll-executive", companyId: "co-saffron", title: "Payroll Executive", department: "Finance", location: "Hyderabad", mode: "Office", family: "finance", age: 9,
+    experience_years: "2 to 4 years", education: "B.Com or equivalent",
+    description: "Pay the people of three plants correctly and on the same day each month.",
+    responsibilities: ["Run and check the monthly payroll", "Answer employees' pay questions", "Make the statutory payments on time"],
+    skills: ["Payroll", "Statutory compliance", "Excel"],
+  },
+  {
+    id: "job-recruiter", companyId: "co-saffron", title: "Recruiter", department: "People", location: "Hyderabad", mode: "Hybrid", family: "people", age: 9,
+    experience_years: "1 to 4 years", education: "Any degree",
+    description: "Find people for the plants and keep every candidate and manager informed.",
+    responsibilities: ["Agree each role's needs with the plant heads", "Run fair first interviews", "Report each week on how hiring stands"],
+    skills: ["Sourcing", "Interviewing", "Stakeholder updates"],
   },
   {
     id: "job-platform", companyId: "co-saffron", title: "Platform Engineer", department: "Technology", location: "India", mode: "Remote", family: "engineering", age: 20,
@@ -649,6 +671,7 @@ export function createSeed(now: Date = new Date()): DemoState {
     person("cand-sam", "Sam Sample", "Software Engineer", "Chennai", ["Java", "API design"], daysAgo(16)),
     riya,
     devika,
+    person("cand-neha", "Neha Example", "Office Executive", "Hyderabad", ["Excel", "Accounts payable", "Payroll", "Clear writing"], daysAgo(9)),
     omar,
     { id: "cand-meena", profile: { ...structuredClone(MEENA), resume: { fileName: "meena-example-resume.pdf", updatedAt: daysAgo(9) } } },
     { id: "cand-kiran", profile: { ...structuredClone(KIRAN), resume: { fileName: "kiran-example-resume.pdf", updatedAt: daysAgo(12) } } },
@@ -657,7 +680,7 @@ export function createSeed(now: Date = new Date()): DemoState {
     { id: "cand-radhika", profile: { ...structuredClone(RADHIKA), resume: { fileName: "radhika-example-resume.pdf", updatedAt: daysAgo(24) } } },
     ...hiringCandidates(daysAgo),
   ];
-  return {
+  const state: DemoState = {
     version: 2,
     ...createWorkspaceSeed(daysAgo),
     access: accessSeed(daysAgo),
@@ -666,7 +689,8 @@ export function createSeed(now: Date = new Date()): DemoState {
       { id: JOHN, portal: "candidate", name: "John Doe", role: "Candidate", email: john, organisation: "Looking for a role", about: "Has an application at every stage, and an assessment for a senior backend role to take." },
       { id: "cand-isha", portal: "candidate", name: "Isha Example", role: "Candidate, frontend and testing", email: "isha.example@example.com", organisation: "Looking for a role", about: "Has two junior assessments to take, both with coding questions, and no projects on her profile yet." },
       { id: "cand-riya", portal: "candidate", name: "Riya Example", role: "Candidate, data and operations", email: "riya.example@example.com", organisation: "Looking for a role", about: "Has a junior data assessment and an entry level operations assessment to take. Neither asks for code." },
-      { id: "cand-devika", portal: "candidate", name: "Devika Example", role: "Candidate, finance leadership", email: "devika.example@example.com", organisation: "Looking for a role", about: "Has an assessment for a chief financial officer role to take, about judgement and leading people." },
+      { id: "cand-devika", portal: "candidate", name: "Devika Example", role: "Candidate, finance leadership", email: "devika.example@example.com", organisation: "Looking for a role", about: "Has two senior assessments to take, for a chief financial officer and a finance controller, about judgement and leading people." },
+      { id: "cand-neha", portal: "candidate", name: "Neha Example", role: "Candidate, office roles", email: "neha.example@example.com", organisation: "Looking for a role", about: "Has four junior assessments to take, for accounts, payroll, hiring and operations planning. Each has its own questions." },
       { id: "p-owner", portal: "company", name: "Asha Sample", role: "Company Owner", email: "asha.sample@northwind.example", organisation: northwind, about: "Owns the workspace, the plan and every permission in it." },
       { id: "p-admin", portal: "company", name: "Vikram Sample", role: "Company Admin", email: "vikram.sample@northwind.example", organisation: northwind, about: "Runs the workspace day to day and manages the team below." },
       { id: "p-hr", portal: "company", name: "Meera Sample", role: "HR Head", email: "meera.sample@northwind.example", organisation: northwind, about: "Owns hiring across departments and manages the team below." },
@@ -697,6 +721,11 @@ export function createSeed(now: Date = new Date()): DemoState {
       application("app-riya-data", "job-data", "cand-riya", "Action needed", 10),
       application("app-riya-trainee", "job-trainee", "cand-riya", "Action needed", 6),
       application("app-devika-cfo", "job-cfo", "cand-devika", "Action needed", 5),
+      application("app-devika-finance", "job-finance", "cand-devika", "Action needed", 5),
+      application("app-neha-accounts", "job-accounts-assistant", "cand-neha", "Action needed", 6),
+      application("app-neha-payroll", "job-payroll-executive", "cand-neha", "Action needed", 5),
+      application("app-neha-recruiter", "job-recruiter", "cand-neha", "Action needed", 4),
+      application("app-neha-ops", "job-ops", "cand-neha", "Action needed", 7),
       application("app-meena-data", "job-data", "cand-meena", "Decision", 8),
       application("app-kiran-backend", "job-backend", "cand-kiran", "Closed", 11, "Not proceeding"),
       application("app-anaya-trainee", "job-trainee", "cand-anaya", "Decision", 7),
@@ -726,6 +755,11 @@ export function createSeed(now: Date = new Date()): DemoState {
         ["cand-riya", "app-riya-data", northwind, "Data Analyst", 8],
         ["cand-riya", "app-riya-trainee", northwind, "Graduate Trainee, Operations", 4],
         ["cand-devika", "app-devika-cfo", northwind, "Chief Financial Officer", 3],
+        ["cand-devika", "app-devika-finance", saffron, "Finance Controller", 3],
+        ["cand-neha", "app-neha-ops", northwind, "Operations Planner", 5],
+        ["cand-neha", "app-neha-accounts", saffron, "Accounts Assistant", 4],
+        ["cand-neha", "app-neha-payroll", saffron, "Payroll Executive", 3],
+        ["cand-neha", "app-neha-recruiter", saffron, "Recruiter", 2],
       ].map(([to, id, company, title, age]) => ({
         id: `n-${id}`, to: String(to), title: "Your assessment is ready", body: `${company} invited you to the assessment for ${title}.`, href: `/portal/assessments/${id}`, at: daysAgo(Number(age)), read: false,
       })),
@@ -743,6 +777,13 @@ export function createSeed(now: Date = new Date()): DemoState {
       email("e-riya-data", "candidate_action_needed", "Riya Example", "riya.example@example.com", northwind, 8, { company: northwind, role: "Data Analyst", application: "app-riya-data" }),
       email("e-riya-trainee", "candidate_action_needed", "Riya Example", "riya.example@example.com", northwind, 4, { company: northwind, role: "Graduate Trainee, Operations", application: "app-riya-trainee" }),
       email("e-devika-cfo", "candidate_action_needed", "Devika Example", "devika.example@example.com", northwind, 3, { company: northwind, role: "Chief Financial Officer", application: "app-devika-cfo" }),
+      email("e-devika-finance", "candidate_action_needed", "Devika Example", "devika.example@example.com", saffron, 3, { company: saffron, role: "Finance Controller", application: "app-devika-finance" }),
+      ...([
+        ["app-neha-ops", northwind, "Operations Planner", 5],
+        ["app-neha-accounts", saffron, "Accounts Assistant", 4],
+        ["app-neha-payroll", saffron, "Payroll Executive", 3],
+        ["app-neha-recruiter", saffron, "Recruiter", 2],
+      ] as const).map(([id, company, title, age]) => email(`e-${id}`, "candidate_action_needed", "Neha Example", "neha.example@example.com", company, age, { company, role: title, application: id })),
       email("e-12", "staff_invite", "Nila Sample", "nila.sample@northwind.example", northwind, 3, { company: northwind, inviter: "Asha Sample", staffRole: "Recruiter" }, false),
       email("e-11", "staff_invite", "Leela Sample", "leela.sample@northwind.example", northwind, 15, { company: northwind, inviter: "Asha Sample", staffRole: "Interviewer" }),
       ...hiringEmails(daysAgo),
@@ -755,4 +796,6 @@ export function createSeed(now: Date = new Date()): DemoState {
     ].map((item) => ({ ...item, given: true, history: [{ given: true, at: daysAgo(30) }] })),
     candidateSettings: { emailUpdates: true, keepProfile: true, confirmedAt: daysAgo(30) },
   };
+  // The Planning input was written again after Data Analyst and Operations Planner were matched.
+  return seedCycles(state, ["job-data", "job-ops"]);
 }

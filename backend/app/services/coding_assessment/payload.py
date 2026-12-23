@@ -86,7 +86,7 @@ STARTER_MAX_CHARS = 4000
 #: enough that a test is a check rather than a benchmark.
 TEST_STDIN_MAX_CHARS = 8000
 EXPLANATION_MAX_CHARS = 300
-#: The model's ceiling; `coding_visible_tests_max` sits at or under it.
+#: The most sample tests one question shows.
 VISIBLE_TESTS_CEILING = 5
 
 #: Exactly what `candidate_projection` returns, in order. Pinned by a test.

@@ -100,6 +100,13 @@ SKILLS = "job_skills.contract"
 #: start past the redispatch window or a retry must not pay for the same set
 #: twice. The subject is the `job_candidate_links.id`.
 QUESTIONS = "assessment_questions.generate"
+#: One review of a paper's coding answers per APPLICATION at a time (a lease):
+#: a redelivery must not pay for the same review twice.
+PAPER_CODING = "assessment_paper.coding_review"
+#: One claim on the question bank per CANDIDATE at a time: two of their
+#: applications prepared together must not take the same question. WAITS, held
+#: until the claim commits. The subject is the `candidates.id`.
+QUESTION_BANK = "question_bank.claim"
 #: One V-HINT Analysis per APPLICATION and settings version at a time (a lease).
 #: Not SCORING: scoring dispatches V-HINT while it still holds that one. The
 #: subject is `<job_candidate_links.id>:<settings version>`.

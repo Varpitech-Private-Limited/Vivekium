@@ -8,6 +8,21 @@ import uuid
 
 from pydantic import BaseModel
 
+from app.schemas.evaluation_readiness import Readiness
+
+
+class RunMatchingIn(BaseModel):
+    #: Freeze the job's inputs again, as its next evaluation cycle, when they
+    #: changed since the last one. Nothing changed: the last one is used.
+    new_cycle: bool = False
+
+
+class NotReadyOut(BaseModel):
+    """The 409 of a run whose evaluation inputs are not complete."""
+
+    detail: str
+    readiness: Readiness
+
 
 class RunMatchingOut(BaseModel):
     task: str = "queued"

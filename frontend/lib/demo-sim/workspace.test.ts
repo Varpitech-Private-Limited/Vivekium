@@ -323,7 +323,7 @@ describe("the other pages", () => {
     renameDepartment(s, OWNER, "Engineering", "Technology");
     expect(person("p-functional").department).toBe("Technology");
     expect(s.jobs.find((item) => item.id === "job-backend")?.department).toBe("Technology");
-    expect(s.leadership.map((item) => item.department)).toEqual([null, "Technology"]);
+    expect(s.leadership.map((item) => item.department)).toEqual([null, "Technology", "Finance", "Planning"]);
     expect(departmentsOf(s, "co-saffron")).toEqual(["Finance", "People", "Technology"]);
     setActive(s, OWNER, "p-functional", false);
     removeDepartment(s, OWNER, "Technology");
@@ -337,7 +337,7 @@ describe("the other pages", () => {
     expect(mine).toMatchObject({ version: 2, department: "Engineering" });
     expect(mine?.notUsed.map((line) => line.reason)).toEqual(["not_observable", "protected_attribute"]);
     save("p-staff-md", "Finish what you start.");
-    expect(s.leadership).toHaveLength(3);
+    expect(s.leadership).toHaveLength(5);
     expect(() => save(OWNER, "Anything")).toThrow(/Only your company's leaders/);
     expect(() => save("p-staff-ceo", " ")).toThrow(/at least one of the three/);
   });

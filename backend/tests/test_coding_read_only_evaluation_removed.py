@@ -10,9 +10,9 @@ verdict without one of `HEDGE_MARKERS`, and ran the prompt
 run; and the editor was CodeMirror. Phase 4 replaces all of it: the code runs
 against hidden tests in a sandbox (`services/code_execution`), a separate
 review judges how it is written (`coding_assessment/review.py`,
-`coding_quality_review`), questions are written with a validated reference
-solution (`assessment_formats/coding_generation.py`,
-`coding_question_generation`), and the editor is Monaco.
+`coding_quality_review`), and the editor is Monaco. Since the assessment paper
+(W-89) a new coding question is reviewed by the AI and never run; the executed
+kind is still delivered and graded for an assessment already in progress.
 
 WHY A TEST FOR AN ABSENCE
 -------------------------
@@ -196,7 +196,7 @@ def test_nothing_names_the_read_only_coding_evaluation_outside_the_ledger() -> N
         "the read-only coding evaluation is named where it must not be:\n"
         + "\n".join(unexpected)
         + "\nIts replacement is code_execution plus coding_assessment (review, "
-        "evidence) and coding_generation; see this module's docstring."
+        "evidence); see this module's docstring."
     )
 
 

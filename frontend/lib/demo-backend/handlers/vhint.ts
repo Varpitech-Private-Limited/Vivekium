@@ -8,6 +8,7 @@
 import type { ReportAccess } from "@/components/report-access-panel";
 import type { JoinStayInputs, VHintListRow, VHintSettings } from "@/components/vhint/types";
 import { findCandidate, findJob } from "@/lib/demo-sim/actions";
+import { managersOf } from "@/lib/demo-sim/evaluation";
 import { draftOutcomes, NEXT_STEP, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
 import { buildReport, PHRASE } from "@/lib/demo-sim/hiring-report";
 import type { AnalysisSettings, EmploymentCheck } from "@/lib/demo-sim/seed-hiring";
@@ -95,12 +96,17 @@ function analysed(state: DemoState, member: StaffMember, linkId: string): Applic
   return application;
 }
 
+/** Who may set how candidates are judged: the holder of the permission, or an
+ * administrator while the job has no Hiring Manager (`api/vhint.py` `_stands_in`). */
+const mayEditSettings = (state: DemoState, member: StaffMember, jobId: string) =>
+  holds(member, "edit_job_philosophy") || (holds(member, "complete_evaluation_inputs") && managersOf(state, jobId).length === 0);
+
 // ── Settings (spec sections 5 to 9, V-55) ───────────────────────────────────
 
 function settingsOut(state: DemoState, member: StaffMember, jobId: string): VHintSettings & { locked_at: null } {
   const job = jobOf(state, member, jobId);
   const a = setupOf(state, jobId).analysis as Settings;
-  const canEdit = holds(member, "edit_job_philosophy");
+  const canEdit = mayEditSettings(state, member, jobId);
   const amount = (value: string) => (value.trim() === "" ? null : Number(value));
   return {
     job_title: job.title,
@@ -122,15 +128,15 @@ function settingsOut(state: DemoState, member: StaffMember, jobId: string): VHin
 }
 
 /** Edit one job's settings, as the server's writer does. */
-function editSettings(jobId: string, change: (settings: Settings, draft: DemoState) => void): VHintSettings {
+function editSettings(jobId: string, change: (settings: Settings, draft: DemoState, member: StaffMember) => void): VHintSettings {
   let out: VHintSettings | null = null;
   update((draft) => {
     const member = staff(draft);
-    need(member, "edit_job_philosophy");
+    if (!mayEditSettings(draft, member, jobId)) throw refuse(403, NO_PERMISSION);
     jobOf(draft, member, jobId);
     const setup = draft.hiring.setups[jobId];
     if (!setup) throw refuse(404, "Job not found");
-    change(setup.analysis as Settings, draft);
+    change(setup.analysis as Settings, draft, member);
     out = settingsOut(draft, member, jobId);
   });
   return out!;
@@ -257,7 +263,7 @@ route("GET", `${V}/jobs/:id/settings`, ({ params }) => {
 route("PUT", `${V}/jobs/:id/settings`, ({ params, body }) => editSettings(params.id, (a) => saveSettings(a, (body ?? {}) as SettingsIn)));
 
 route("POST", `${V}/jobs/:id/settings/lock`, ({ params }) =>
-  editSettings(params.id, (a) => {
+  editSettings(params.id, (a, draft, member) => {
     if (!a.grade || a.outcomes.filter((item) => item.trim()).length !== 5) {
       throw refuse(409, "Set the job level and exactly 5 performance outcomes before locking.");
     }
@@ -265,6 +271,8 @@ route("POST", `${V}/jobs/:id/settings/lock`, ({ params }) =>
     const missing = missingForLock(a);
     if (missing.length) throw refuse(409, `Answer the Join and Stay questions before locking: ${listed(missing)}.`);
     a.locked = true;
+    a.lockedBy = member.name;
+    a.onBehalf = managersOf(draft, params.id).length === 0;
     // The lock deletes the KPI or KRA file (spec section 6, step 4).
     a.kpiFile = false;
   }),

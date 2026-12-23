@@ -11,29 +11,14 @@
  */
 
 import * as React from "react";
-import { Loader2, Send, Sparkles } from "lucide-react";
+import { Loader2, Send } from "lucide-react";
 
-import { apiGet, apiPost } from "@/lib/api";
-import type { MatchingTaskStatus, RankedCandidate } from "@/lib/types";
-import type { AiTransportState, CarriesAiActivity } from "@/lib/ai-activity";
-import { backoffDelay, pollFailure, whenVisible } from "@/lib/visible-poll";
-import { VivekiumAiMark } from "@/components/brand";
+import { apiPost } from "@/lib/api";
+import type { RankedCandidate } from "@/lib/types";
+import { AiMatchingPanel } from "@/components/ai-matching";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { DatabankUpload } from "@/components/databank-upload";
-import { AiActivityIndicator, useAiActivity } from "@/components/ai-activity";
-import {
-  MatchingReasoning,
-  type MatchingProgress,
-} from "@/components/matching-reasoning";
-
-type MatchingState = "idle" | "running" | "done" | "error";
-
-/** One poll period, longer after failures, then however long the tab stays hidden. */
-async function pause(failures = 0) {
-  await new Promise((resolve) => window.setTimeout(resolve, backoffDelay(1500, failures)));
-  await whenVisible();
-}
 
 /** Upload and AI matching for one job. */
 export function CandidateToolbar({
@@ -48,189 +33,12 @@ export function CandidateToolbar({
   /** Called when the candidate list may have changed. */
   onChanged: () => void;
 }) {
-  const { toast } = useToast();
-  const [state, setState] = React.useState<MatchingState>("idle");
-  const [message, setMessage] = React.useState("");
-  const [progress, setProgress] = React.useState<MatchingProgress | null>(null);
-  // The dispatched run id, which is also this AI operation's activity id, so
-  // a second run started from another tab cannot repaint this one.
-  const [runId, setRunId] = React.useState("");
-  const activity = useAiActivity(runId);
-  // The poll loop closes over the render it started in; the ref always holds
-  // the current run's view so payloads are never filed under the previous run.
-  const activityRef = React.useRef(activity);
-  activityRef.current = activity;
-
-  // Which watch is current; one left behind stops asking and says nothing.
-  const watch = React.useRef(0);
-
-  // A different job is a different run: never show one job's progress under
-  // another's title.
-  React.useEffect(() => {
-    setState("idle");
-    setMessage("");
-    setProgress(null);
-    setRunId("");
-    return () => {
-      watch.current += 1;
-    };
-  }, [jobId]);
-
-  const runMatching = async () => {
-    const ticket = ++watch.current;
-    let started = false;
-    setState("running");
-    setProgress(null);
-    setRunId("");
-    setMessage("Starting the run.");
-    try {
-      const res = await apiPost<{ candidate_count: number; task_id: string }>(
-        `/matching/jobs/${jobId}/run`
-      );
-      if (ticket !== watch.current) return;
-      started = true;
-      setRunId(res.task_id);
-      let failures = 0;
-      let finished = false;
-      let finalState = "PENDING";
-      // A degradation never un-happens within a run, and the terminal poll
-      // does not carry the stage payload, so a reason seen once is kept.
-      let degraded = false;
-      let degradedReasons: string[] = [];
-      let latest = null as MatchingProgress | null;
-      for (let attempt = 0; attempt < 240; attempt += 1) {
-        let status: MatchingTaskStatus & CarriesAiActivity;
-        try {
-          status = await apiGet<MatchingTaskStatus & CarriesAiActivity>(
-            `/matching/jobs/${jobId}/tasks/${res.task_id}`
-          );
-          failures = 0;
-        } catch (error) {
-          if (pollFailure(error) === "stop") throw error;
-          if (ticket !== watch.current) return;
-          // The run goes on without us: one unanswered read is not its end.
-          failures += 1;
-          setMessage("Status is unavailable right now. Trying again.");
-          await pause(failures);
-          if (ticket !== watch.current) return;
-          continue;
-        }
-        if (ticket !== watch.current) return;
-        finalState = status.state;
-        degraded = degraded || Boolean(status.degraded);
-        for (const reason of status.degraded_reasons ?? []) {
-          if (!degradedReasons.includes(reason)) {
-            degradedReasons = [...degradedReasons, reason];
-          }
-        }
-        activityRef.current.report(
-          status.activity,
-          status.state as AiTransportState
-        );
-        // A finished run whose list is all pending is the server saying it no
-        // longer holds the stage record, so the last real list stays shown.
-        const describesRun =
-          !status.done ||
-          (status.stages ?? []).some((stage) => stage.status !== "pending");
-        if (status.stages?.length && describesRun) {
-          latest = {
-            stages: status.stages,
-            candidate_count: status.candidate_count ?? 0,
-            scored_count: status.scored_count ?? 0,
-            degraded,
-            degraded_reasons: degradedReasons,
-          };
-        } else if (latest) {
-          latest = { ...latest, degraded, degraded_reasons: degradedReasons };
-        }
-        if (latest) setProgress(latest);
-        setMessage(
-          status.state === "PENDING"
-            ? "Waiting for a worker to pick the run up."
-            : ""
-        );
-        if (status.done) {
-          finished = true;
-          break;
-        }
-        await pause();
-        if (ticket !== watch.current) return;
-      }
-      if (!finished) {
-        throw new Error(
-          "AI matching is taking longer than six minutes. The job is still running; refresh this page to check its results."
-        );
-      }
-      if (finalState !== "SUCCESS") {
-        throw new Error(
-          `AI matching ended in ${finalState.toLowerCase()} state. No partial result is being presented as complete.`
-        );
-      }
-      setState("done");
-      const plural = res.candidate_count === 1 ? "" : "s";
-      setMessage(
-        degraded
-          ? `${res.candidate_count} candidate${plural} in this run. Not everything could be checked; the notes above say what.`
-          : `${res.candidate_count} candidate${plural} checked. Matching is complete.`
-      );
-      onChanged();
-      toast({
-        title: degraded
-          ? "AI matching finished, but not everything was checked"
-          : "AI matching complete",
-        description: degraded
-          ? "The table is updated. The matching panel lists what this run could not do."
-          : `${res.candidate_count} candidate${plural} checked and ready to review.`,
-      });
-    } catch (e) {
-      if (ticket !== watch.current) return;
-      setState("error");
-      // Ends the activity at once, so the last line of a failed run is not
-      // left describing a step that is no longer running.
-      activityRef.current.fail();
-      setMessage(e instanceof Error ? e.message : "AI matching could not be started.");
-      toast({
-        title: started
-          ? "AI matching is not confirmed as complete"
-          : "Could not start matching",
-        description: e instanceof Error ? e.message : undefined,
-        variant: "destructive",
-      });
-    }
-  };
-
   if (!canUpload && !canMatch) return null;
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-start gap-3">
-        {canMatch ? (
-          <Button
-            variant="secondary"
-            disabled={state === "running"}
-            onClick={() => void runMatching()}
-          >
-            {state === "running" ? (
-              <VivekiumAiMark size={16} thinking />
-            ) : (
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
-            )}
-            {state === "running" ? "AI matching running" : "Run AI matching"}
-          </Button>
-        ) : null}
-        {canUpload ? (
-          <DatabankUpload jobId={jobId} onUploaded={onChanged} className="min-w-0 flex-1 basis-80" />
-        ) : null}
-      </div>
-      {canMatch && state !== "idle" ? (
-        <div className="space-y-3 rounded-xl border border-border p-4">
-          <AiActivityIndicator
-            activity={activity}
-            errorMessage={state === "error" ? message : undefined}
-          />
-          <MatchingReasoning state={state} progress={progress} message={message} />
-        </div>
-      ) : null}
+      {canUpload ? <DatabankUpload jobId={jobId} onUploaded={onChanged} /> : null}
+      {canMatch ? <AiMatchingPanel jobId={jobId} canRun onChanged={onChanged} /> : null}
     </div>
   );
 }

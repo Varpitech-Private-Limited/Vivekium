@@ -135,6 +135,13 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         ),
     ),
     ScheduledTask(
+        task="pickready.reconcile_assessment_papers",
+        why=(
+            "Submits an assessment paper whose time is over. The nightly check "
+            "behind the one-time schedule each paper sets at its deadline."
+        ),
+    ),
+    ScheduledTask(
         task="pickready.release_held_assessments",
         why=(
             "A completed conversation with no report. Dispatched when credits "
