@@ -16,7 +16,13 @@ function answeredHere(url: URL): boolean {
   return url.origin === DEMO_BLOB_ORIGIN || (url.origin === window.location.origin && apiPath(url.href) !== null);
 }
 
+/** What the assessment page calls while a paper runs. */
+const EXAM = /\/api\/v2\/(assessments\/|proctoring\/sessions\/)/;
+
 async function answer(request: Request): Promise<Response> {
+  // An assessment without a connection fails as it does in the product, so what
+  // the page says and what the report records can be seen here too.
+  if (navigator.onLine === false && EXAM.test(request.url)) throw new TypeError("Failed to fetch");
   if (new URL(request.url).origin === DEMO_BLOB_ORIGIN) {
     const { handleBlob } = await import("./blobs");
     return handleBlob(request);

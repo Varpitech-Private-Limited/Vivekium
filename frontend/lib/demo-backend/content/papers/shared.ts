@@ -5,7 +5,6 @@ import { caseStudy, concept } from "./types";
 export const SAVE_FAILS = concept(
   {
     skill: "Working with an API",
-    topic: 1,
     prompt: "Saving a form fails because the network drops. Which behaviour serves the user best?",
     when: "asked what a form should do when the network drops during a save",
     ask: "Tell us about a time when users lost work in something you had built. How did you find out, and what did you change?",
@@ -26,7 +25,6 @@ export const REVIEW_CASE = caseStudy(
   [
     {
       skill: "Giving and taking review",
-      topic: 3,
       prompt: "How do you respond?",
       when: "with a senior reviewer asking for a library that the change does not seem to need",
       ask: "Tell us about a review comment you did not agree with. What did you write back, and how did it end?",
@@ -34,7 +32,7 @@ export const REVIEW_CASE = caseStudy(
       options: [
         ["strongest", "Reply with your reasons and the library's cost, and ask what case she has in mind", "replied with reasons and costs, and asked which case the reviewer had in mind", "The better argument can win, and a colleague's experience is treated as something to learn from."],
         ["acceptable", "Add the library as she asked and note in the change that the size of the page grows a little", "added the library as asked and noted that the page grows a little", "The work moved on politely, though a useful conversation about the reasons never took place."],
-        ["weak", "Wait for her to come out of her meetings before you do anything", "waited for the reviewer to come out of her meetings", "The day would be lost and the question would be no nearer to an answer."],
+        ["weak", "Wait for her to come out of her meetings before you do anything", "waited for the reviewer to come out of the meetings", "The day would be lost and the question would be no nearer to an answer."],
         ["harmful", "Ask a different reviewer to approve the change as it is", "asked a different reviewer to approve the change as it was", "Going round a colleague saves an hour and costs the trust that every later review needs."],
       ],
     },
@@ -48,7 +46,6 @@ export const GENERATED_CODE_CASE = caseStudy(
   [
     {
       skill: "Judging generated work",
-      topic: 2,
       prompt: "What do you do before you ask for a review?",
       when: "with a function from an AI tool that hides customers' phone numbers",
       ask: "How do you check code that an AI tool has written for you? Give us a recent example.",
@@ -66,7 +63,6 @@ export const GENERATED_CODE_CASE = caseStudy(
 export const PIVOT_TABLE = concept(
   {
     skill: "Spreadsheets (Excel or Google Sheets)",
-    topic: 1,
     prompt: "You need parcels by depot and by week from a sheet of 8,000 rows, and the rows change daily. What is the most suitable way?",
     when: "asked for a summary by depot and week from a long sheet that changes daily",
     ask: "Show us a summary you prepare again and again. How do you keep it from being done by hand each time?",
@@ -83,7 +79,6 @@ export const PIVOT_TABLE = concept(
 export const SWAPPED_DIGITS = concept(
   {
     skill: "Attention to detail",
-    topic: 0,
     prompt: "The dispatch sheet shows 412 parcels and the driver's list shows 421. What is the first thing to suspect?",
     when: "with a dispatch sheet and a driver's list showing the same digits in a different order",
     ask: "Tell us about two figures that should have agreed and did not. What did you check first?",
@@ -100,7 +95,6 @@ export const SWAPPED_DIGITS = concept(
 export const CHECK_A_REPORT = concept(
   {
     skill: "Attention to detail",
-    topic: 1,
     prompt: "Which checks would catch a mistake in a weekly report before it is sent?",
     when: "asked how to catch mistakes in a weekly report before it goes out",
     ask: "Which check do you make on your own figures before you send them? When did it last find something?",
@@ -119,7 +113,6 @@ export const CHECK_A_REPORT = concept(
 export const SUBJECT_LINE = concept(
   {
     skill: "Written communication",
-    topic: 0,
     prompt: "Which subject line helps a busy depot manager most?",
     when: "asked for a subject line that a busy depot manager can act on",
     ask: "Show us, in your own words, how you would ask a busy manager for something you need today.",
@@ -136,7 +129,6 @@ export const SUBJECT_LINE = concept(
 export const DEPOT_TABLE = concept(
   {
     skill: "Attention to detail",
-    topic: 2,
     prompt: "The table shows one week at four depots. Which depot most needs a closer look, and why?",
     code: {
       language: "plaintext",
@@ -165,7 +157,6 @@ export const TWO_LISTS_CASE = caseStudy(
   [
     {
       skill: "Spreadsheets (Excel or Google Sheets)",
-      topic: 0,
       prompt: "How do you decide which rows are the same customer?",
       when: "joining two customer lists in which names are spelled differently",
       ask: "How have you dealt with the same customer appearing twice in your records? What did you match on?",
@@ -179,7 +170,6 @@ export const TWO_LISTS_CASE = caseStudy(
     },
     {
       skill: "Asking early",
-      topic: 3,
       prompt: "At 11:30 am, 60 doubtful rows are left. What do you do?",
       when: "with doubtful rows still left shortly before a list is due",
       ask: "Tell us about a time you could not finish everything by the deadline. What did you hand over, and what did you say?",
@@ -201,7 +191,6 @@ export const FIRST_REPORT_CASE = caseStudy(
   [
     {
       skill: "Learning the job",
-      topic: 3,
       prompt: "How do you go about it?",
       when: "with a first report returned full of comments a day before it is due",
       ask: "Tell us about work of yours that came back with many corrections. Where did you begin?",

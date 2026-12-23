@@ -26,6 +26,8 @@
  * pause intervals and refuses the old field with a 422.
  */
 
+import type { WarningOut } from "@/lib/proctoring/api";
+
 export type QuestionType =
   | "evidence_based"
   | "mcq_single"
@@ -314,6 +316,9 @@ export interface ProctoringBridge {
   /** The recorded timings for the answer being submitted, or null when
    *  nothing was captured. Clears the capture. */
   collectAnswerBehaviour(questionKey: string): AnswerBehaviour | null;
+  /** A warning that came with the answer to a paper's request, not with a
+   *  monitoring one. It opens the same window and is closed the same way. */
+  onWarning(warning: WarningOut): void;
   /** The conversation told us it ended (completed or terminated), so
    *  monitoring can stop and media can be released. */
   onConversationEnded(status: "completed" | "terminated"): void;

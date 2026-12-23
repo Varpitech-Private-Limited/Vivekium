@@ -20,7 +20,6 @@ export const JUNIOR_FRONTEND = buildPaper("junior-frontend", "Frontend Engineer,
   concept(
     {
       skill: TS,
-      topic: 0,
       prompt: "The function below reads the body of a network response. What does its return type ensure when the program runs?",
       code: {
         language: "typescript",
@@ -47,7 +46,6 @@ async function parse(response: Response): Promise<Shipment> {
   concept(
     {
       skill: TS,
-      topic: 0,
       prompt: "A component can be loading, loaded with rows, or failed with a message. Which type makes it impossible to write a state that shows rows and an error at once?",
       when: "asked for a type that makes contradictory screen states impossible",
       ask: "Show us how you described the states of a screen you built. Which wrong state can no longer happen?",
@@ -63,7 +61,6 @@ async function parse(response: Response): Promise<Shipment> {
   concept(
     {
       skill: TS,
-      topic: 0,
       prompt: "Which of these make a shared `Button` component's props safer for the teams that use it?",
       when: "asked how to make a shared button safer for the teams that use it",
       ask: "Which shared component have you changed? How did you know that nobody else's page broke?",
@@ -81,7 +78,6 @@ async function parse(response: Response): Promise<Shipment> {
   concept(
     {
       skill: REACT,
-      topic: 0,
       prompt: "The button is pressed once. What does `count` hold after the next render?",
       code: {
         language: "typescript",
@@ -107,7 +103,6 @@ function addThree() {
   concept(
     {
       skill: REACT,
-      topic: 0,
       prompt: "A search box fetches results on every change. Sometimes the results of an earlier, slower request replace the newer ones. What fixes the cause?",
       when: "asked why older search results sometimes replace newer ones",
       ask: "Describe a fault that depended on timing. How did you make it happen on purpose?",
@@ -123,7 +118,6 @@ function addThree() {
   concept(
     {
       skill: REACT,
-      topic: 0,
       prompt: "A list of editable rows uses the array index as its `key`. A user deletes the first row, and the text typed in the second row now appears in the wrong place. Why?",
       when: "asked why typed text jumps to the wrong row after a deletion",
       ask: "Tell us about a list on a screen that mixed up its rows. What had been used to tell them apart?",
@@ -139,7 +133,6 @@ function addThree() {
   concept(
     {
       skill: REACT,
-      topic: 1,
       prompt: "Which of these values should be calculated while rendering rather than kept in their own state?",
       when: "asked which values a screen should work out and which it should store",
       ask: "Tell us about the same fact being stored twice in something you built. What happened?",
@@ -157,7 +150,6 @@ function addThree() {
   concept(
     {
       skill: A11Y,
-      topic: 0,
       prompt: "A design uses a `div` with a click handler as a button. What is missing for a person who uses only a keyboard?",
       when: "asked what a home-made button lacks for people who use only a keyboard",
       ask: "When did you last use your own work with the keyboard alone? What did you find?",
@@ -173,7 +165,6 @@ function addThree() {
   concept(
     {
       skill: A11Y,
-      topic: 0,
       prompt: "A dialog opens over the page. Which behaviours does a keyboard or screen reader user need from it?",
       when: "asked how a dialog should behave for someone who cannot see or use a mouse",
       ask: "How do you check a dialog before you hand it over? Show us on one of ours.",
@@ -191,7 +182,6 @@ function addThree() {
   concept(
     {
       skill: A11Y,
-      topic: 1,
       prompt: "A form shows errors by turning the border of the field red. What is the smallest complete improvement?",
       when: "asked to improve a form that marks its errors only in red",
       ask: "Tell us about an error message you improved. How did you know that people understood it?",
@@ -207,7 +197,6 @@ function addThree() {
   concept(
     {
       skill: TEST,
-      topic: 1,
       prompt: "Which test of a sign-in form is most likely to still pass after the markup is rewritten, and to fail when the form really breaks?",
       when: "asked for a test that survives a rewrite and still fails when sign-in breaks",
       ask: "Which of your tests has caught a real fault? What does it look at?",
@@ -223,7 +212,6 @@ function addThree() {
   concept(
     {
       skill: SPEED,
-      topic: 1,
       prompt: "A page feels slow. The table below was measured on a mid-range phone. Where should the first improvement go?",
       code: {
         language: "plaintext",
@@ -247,7 +235,6 @@ Images below the fold        900 ms`,
   concept(
     {
       skill: SPEED,
-      topic: 1,
       prompt: "A table of 5,000 rows makes scrolling stutter. Profiling shows the time goes to rendering rows that are off screen. Which change deals with that?",
       when: "asked how to stop a very long table from stuttering",
       ask: "What is the longest list you have had to show? How did it behave on an old phone?",
@@ -263,7 +250,6 @@ Images below the fold        900 ms`,
   concept(
     {
       skill: "Shared components",
-      topic: 3,
       prompt: "You need a date field that the shared component library almost provides. Which steps keep the library useful for everyone?",
       when: "needing a date field that the shared library almost provides",
       ask: "When did you last add something to shared code? Whom did you ask first?",
@@ -288,7 +274,6 @@ Images below the fold        900 ms`,
     [
       {
         skill: SPEED,
-        topic: 1,
         prompt: "What do you do first?",
         when: "with dispatchers reporting freezes that do not appear on the engineer's own laptop",
         ask: "Tell us about a fault you could not see on your own computer. How did you get to it?",
@@ -302,7 +287,6 @@ Images below the fold        900 ms`,
       },
       {
         skill: REACT,
-        topic: 0,
         prompt: "The profile shows that every key press renders the whole list of 3,000 parcels. The list sits in the component that holds the search text. What is the most fitting change?",
         when: "with a recording showing that each key press redraws the entire parcel list",
         ask: "Describe a change to the structure of a screen that made it faster. What did you move?",
@@ -316,7 +300,6 @@ Images below the fold        900 ms`,
       },
       {
         skill: "Releasing safely",
-        topic: 3,
         prompt: "Your fix works on the call. It is 4 pm on Friday, dispatchers work through Saturday, and undoing Monday's release would also remove a tax change that must stay. What do you propose to your lead?",
         when: "with a tested repair ready late on a Friday and people working through Saturday",
         ask: "Tell us about something you released at an awkward time. How did you keep it safe?",
@@ -330,7 +313,6 @@ Images below the fold        900 ms`,
       },
       {
         skill: TEST,
-        topic: 3,
         prompt: "On Monday your lead asks how the team would notice this earlier next time. What do you suggest?",
         when: "asked how the team could notice such a freeze before users do",
         ask: "What check exists today because of a mistake you were part of?",
@@ -351,7 +333,6 @@ Images below the fold        900 ms`,
     [
       {
         skill: A11Y,
-        topic: 0,
         prompt: "Which change to the form solves the driver's problem and helps other drivers too?",
         when: "with a driver who cannot tell the fields of a form apart with a screen reader",
         ask: "Tell us about a change you made for one person that helped everybody.",
@@ -365,7 +346,6 @@ Images below the fold        900 ms`,
       },
       {
         skill: "Working with design",
-        topic: 3,
         prompt: "The designer is not convinced. How do you take the conversation forward?",
         when: "with a designer who left the labels out on purpose",
         ask: "Tell us about a disagreement with a designer or a colleague from another field. What changed somebody's mind?",
@@ -379,7 +359,6 @@ Images below the fold        900 ms`,
       },
       {
         skill: A11Y,
-        topic: 2,
         prompt: "The labels are live. You have one more day to spend on accessibility this month. What gives the most for drivers and for the business?",
         when: "with one more day to spend on making the forms usable for all drivers",
         ask: "If you had a day to make our screens easier to use, how would you find out where to spend it?",
@@ -400,7 +379,6 @@ Images below the fold        900 ms`,
     [
       {
         skill: "Diagnosing a fault",
-        topic: 1,
         prompt: "Before changing anything, what do you most need to know?",
         when: "with several possible reasons for a parcel status that is sometimes wrong",
         ask: "Tell us about a problem with several possible causes. How did you decide where to look?",
@@ -414,7 +392,6 @@ Images below the fold        900 ms`,
       },
       {
         skill: "Working with an API",
-        topic: 1,
         prompt: "It turns out that two thirds of the complaints come from pages left open. What is the most fitting change?",
         when: "with most wrong statuses coming from pages that customers leave open",
         ask: "How do you decide how often a screen should ask for new data?",
@@ -427,8 +404,7 @@ Images below the fold        900 ms`,
         ],
       },
       {
-        skill: "Honest interfaces",
-        topic: 2,
+        skill: "Clear writing",
         prompt: "Late updates from drivers remain and cannot be fixed this quarter. What should the page say in the meantime?",
         when: "choosing what the page should say while some updates still arrive late",
         ask: "Tell us about a time a screen or a message had to admit that something was uncertain. What did it say?",
@@ -450,7 +426,6 @@ Images below the fold        900 ms`,
     [
       {
         skill: "Understanding the need",
-        topic: 2,
         prompt: "How do you begin?",
         when: "with a one-line ticket and its author on leave",
         ask: "Tell us about a task that was described badly. What did you do before you started?",
@@ -469,7 +444,6 @@ Images below the fold        900 ms`,
   // ── Coding ───────────────────────────────────────────────────────────────
   coding({
     skill: TS,
-    topic: 0,
     language: "typescript",
     languages: ["typescript", "javascript"],
     prompt: "Write `groupByDay`. It takes a list of delivery events and returns them grouped by calendar day, newest day first, with the events inside each day from oldest to newest.\n\nEvents arrive in no particular order. Do not change the list you are given.",
@@ -502,7 +476,6 @@ export function groupByDay(events: DeliveryEvent[]): Day[] {
   }),
   coding({
     skill: REACT,
-    topic: 1,
     language: "typescript",
     languages: ["typescript", "javascript"],
     prompt: "Write a React hook `useParcelStatus(id)` that returns the status of a parcel for a tracking page.\n\nIt loads the status when the page opens and again whenever `id` changes. The page needs to show that it is loading, the status once it arrives, or a message when it could not be loaded, with a way to try again.",

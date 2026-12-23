@@ -114,6 +114,7 @@ function fakeBridge(overrides: Partial<ProctoringBridge> = {}): ProctoringBridge
     collectAnswerBehaviour: vi.fn<(questionKey: string) => AnswerBehaviour | null>(
       () => BEHAVIOUR
     ),
+    onWarning: vi.fn(),
     onConversationEnded: vi.fn<(status: "completed" | "terminated") => void>(),
     ...overrides,
   };

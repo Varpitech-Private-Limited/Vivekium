@@ -110,7 +110,7 @@ export const QA: Paper = {
         ], "The choice follows from the gap."),
       ],
     },
-    ...earlyCareer("Test automation", "API testing"),
+    ...earlyCareer("Test automation", "API testing", { owns: "Ownership", writes: "Clear writing" }),
   ],
   coding: [],
 };

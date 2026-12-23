@@ -100,7 +100,7 @@ export function PaperReady({
 }) {
   const total = paper.sections.reduce((sum, section) => sum + section.count, 0);
   return (
-    <div className="mx-auto max-w-2xl pb-24" data-testid="paper-ready">
+    <div className="mx-auto max-w-2xl" data-testid="paper-ready">
       <h1 className="type-page-title text-balance">Your assessment for {paper.job_title}</h1>
       <p className="mt-3 flex items-center gap-2 text-body">
         <Clock3 className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -123,6 +123,7 @@ export function PaperReady({
         <li>Mark a question for later to move on, and come back to it while there is time.</li>
         <li>Some cases have linked parts. Each part opens when you submit the one before it.</li>
         <li>When time runs out, your paper is handed in with the answers you have chosen.</li>
+        <li>The clock keeps running if your internet connection drops. Your answers are sent when it is back, and one that arrives after the time is over does not count.</li>
       </ul>
       <InlineError className="mt-6">{notice}</InlineError>
       <Button size="lg" className="mt-7" disabled={disabled || busy} onClick={onStart}>
@@ -144,7 +145,14 @@ const FINISHED: Record<string, { title: string; line: string }> = {
   },
 };
 
-export function PaperFinished({ paper }: { paper: PaperView }) {
+export function PaperFinished({
+  paper,
+  notTaken = null,
+}: {
+  paper: PaperView;
+  /** The question whose last change arrived after the paper had ended. */
+  notTaken?: number | null;
+}) {
   const copy = FINISHED[paper.submit_reason ?? "candidate"];
   const headingRef = React.useRef<HTMLHeadingElement>(null);
   React.useEffect(() => headingRef.current?.focus(), []);
@@ -159,6 +167,11 @@ export function PaperFinished({ paper }: { paper: PaperView }) {
         {copy.title}
       </h1>
       <p className="mt-2 max-w-md text-body">{paper.message ?? copy.line}</p>
+      {notTaken === null ? null : (
+        <p className="mt-2 max-w-md text-body">
+          Your last change to question {notTaken} did not reach us before the paper ended, so it is not part of it. What was saved before that change is.
+        </p>
+      )}
       <p className="mt-2 max-w-md text-body">
         The hiring team for {paper.job_title} reads your report next. You can follow what happens in Applied Jobs.
       </p>
