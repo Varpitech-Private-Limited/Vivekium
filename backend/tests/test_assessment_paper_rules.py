@@ -299,6 +299,8 @@ def test_no_id_order_place_or_length_finds_the_right_option_better_than_guessing
                 if question["question_type"] == types.CODING:
                     continue
                 shown, right, number = _shown(question), verify.key_ids(question), numbers[key, n]
+                # Unique within the question, which is all an answer is matched by.
+                assert len({option["id"] for option in shown}) == len(shown)
                 ids += [option["id"] for option in shown]
                 if len(right) != 1:
                     continue
@@ -312,7 +314,7 @@ def test_no_id_order_place_or_length_finds_the_right_option_better_than_guessing
                     hits["id order by number", i] += by_id[(number + i) % 4] in right
                 hits["longest"] += lengths[-1]["id"] in right
                 hits["longest on every fourth"] += (lengths[-1]["id"] in right) == (number % 4 == 0)
-    assert asked > 1000 and len(set(ids)) == len(ids) and all(re.fullmatch(r"[0-9a-f]{8}", i) for i in ids)
+    assert asked > 1000 and all(re.fullmatch(r"[0-9a-f]{8}", i) for i in ids)
     fourths = hits.pop("longest on every fourth") / asked
     assert all(0.18 < count / asked < 0.32 for count in hits.values()), hits
     assert abs(fourths - 0.625) < 0.07, "whether the longest is right follows the question number"
