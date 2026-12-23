@@ -48,8 +48,10 @@ logger = logging.getLogger(__name__)
 RECORD_VERSION = 3
 
 #: A question is written, rewritten once with its faults named, then replaced
-#: by a different one, twice.
-MAX_ROUNDS = 5
+#: by a different one until it is confirmed. Five rounds left a junior paper
+#: two questions short in one live run of three, with most of its time unused;
+#: the deadline, not the count, is meant to be the limit.
+MAX_ROUNDS = 8
 #: Conceptual questions per call, and single situations per call.
 CONCEPTUAL_BATCH = 5
 SINGLE_CASE_BATCH = 3
