@@ -4,9 +4,9 @@
 // lays both out with the profile, the employer checks and the job's settings.
 // An assessment that a visitor sits in the demo has no dossier: its report is
 // read from that paper, its answers and their outcomes. Words only.
-import { DOSSIERS, gradeOf } from "@/lib/demo-backend/content/reports";
+import { DOSSIERS, EARLIER, gradeOf } from "@/lib/demo-backend/content/reports";
 import { PAPERS } from "@/lib/demo-backend/content/question-sets";
-import { answerText, chosenOptions, outcomeOf, type OutcomeWord } from "@/lib/demo-backend/content/papers";
+import { chosenOptions, outcomeOf, type OutcomeWord } from "@/lib/demo-backend/content/papers";
 import { NOT_REVIEWED, reviewCode } from "@/lib/demo-backend/content/papers/code-review";
 import { readPaper, type GroupReading, type SkillReading } from "@/lib/demo-backend/content/papers/reading";
 import type { Axis, CasePart, Dossier, Letter, Paper, Written } from "@/lib/demo-backend/content/types";
@@ -32,6 +32,7 @@ import {
   type VHintReport,
 } from "@/lib/vhint-report";
 import { findCandidate } from "./actions";
+import { earlierReport } from "./earlier-report";
 import { referenceCode } from "./format";
 import { inputsFor, NEXT_STEP } from "./hiring";
 import type { EmploymentCheck, JobSetup } from "./seed-hiring";
@@ -92,6 +93,11 @@ function sat(paper: Paper, dossier: Dossier) {
 }
 type Sat = ReturnType<typeof sat>;
 
+/** The product's sentence under code its review could not rely on; here, code that speaks to its reader. */
+export const READ_IT_YOURSELF = "The automatic review could not rely on all of this code. Read it yourself.";
+const reviewed = (review: string, code: string) =>
+  /\b(?:note to|dear|hello) (?:the |any )?(?:reviewer|grader|examiner)s?\b/i.test(code) ? `${review} ${READ_IT_YOURSELF}` : review;
+
 function transcript({ conceptual, cases, coding }: Sat): VHintReport["transcript"] {
   let number = 0;
   const blank = { case_title: null, situation: null, code: null, answer_code: null };
@@ -104,9 +110,9 @@ function transcript({ conceptual, cases, coding }: Sat): VHintReport["transcript
       kind: right.length > 1 ? "More than one correct answer" : "One correct answer",
       question: item.question,
       code: item.code ?? null,
-      answer: answer[mark]?.join("; ") ?? NO_RESPONSE,
+      answer: answer[mark]?.join("\n") ?? NO_RESPONSE,
       result: FACT_RESULT[mark],
-      correct_answer: right.join("; "),
+      correct_answer: right.join("\n"),
       explanation: item.why,
     };
   });
@@ -131,7 +137,7 @@ function transcript({ conceptual, cases, coding }: Sat): VHintReport["transcript
     answer_code: work?.code ?? null,
     result: work?.result ?? NO_RESPONSE,
     correct_answer: null,
-    explanation: work?.review ?? null,
+    explanation: work ? reviewed(work.review, work.code.text) : null,
   }));
   return {
     note: "Every question on the paper, in the order it was given, with the recorded answer. A question the candidate left blank reads No response recorded. Code is reviewed as written and is not run.",
@@ -489,11 +495,11 @@ function paperTranscript(answers: Answered): VHintReport["transcript"] {
       situation: setting?.situation ?? null,
       question: plain(coding ? `${question.prompt}\n\n${question.constraints}` : question.prompt),
       code: coding ? null : question.code,
-      answer: result === NO_RESPONSE ? NO_RESPONSE : coding ? "The candidate's code is shown below." : plain(answerText(question, answer)),
+      answer: result === NO_RESPONSE ? NO_RESPONSE : coding ? "The candidate's code is shown below." : plain(chosenOptions(question, answer).map((option) => option.text).join("\n")),
       answer_code: coding && answer && "code" in answer && result !== NO_RESPONSE ? { language: answer.language, text: answer.code } : null,
       result,
-      correct_answer: coding ? null : plain(best.map((option) => option.text).join("; ")),
-      explanation: coding ? (answer && "code" in answer && result !== NO_RESPONSE ? reviewCode(question, answer).reasoning : null) : plain(question.explanation),
+      correct_answer: coding ? null : plain(best.map((option) => option.text).join("\n")),
+      explanation: coding ? (answer && "code" in answer && result !== NO_RESPONSE ? reviewed(reviewCode(question, answer).reasoning, answer.code) : null) : plain(question.explanation),
     };
   });
   return {
@@ -969,8 +975,9 @@ export function buildReport(state: DemoState, application: Application): VHintRe
   const candidate = findCandidate(state, application.candidateId);
   const profile = candidate?.profile;
   const dossier = DOSSIERS[application.id];
+  const earlier = EARLIER[application.id];
   const held = paperOf(application);
-  if (!job || !profile || !application.assessment.report || (!dossier && !held)) return null;
+  if (!job || !profile || !application.assessment.report || (!dossier && !earlier && !held)) return null;
 
   const { analysis: settings, skills } = setup;
   const checks = state.hiring.checks.filter((check) => check.candidateId === application.candidateId);
@@ -1020,7 +1027,11 @@ export function buildReport(state: DemoState, application: Application): VHintRe
       joining_requirement: settings.joiningDays ? `Within ${settings.joiningDays} days` : null,
     },
     scale: SCALE,
-    ...(held ? fromPaper(application, held, facts, setup) : written(dossier, PAPERS[job.id], facts, skills, outcomes)),
+    ...(held
+      ? fromPaper(application, held, facts, setup)
+      : earlier
+        ? { ...earlierReport(earlier, profile, skills, outcomes, NEXT_STEP[gradeOf(earlier.grades.overall)].words), proctoring: proctoring(undefined) }
+        : written(dossier, PAPERS[job.id], facts, skills, outcomes)),
     background: background(employers, checks),
   };
 }

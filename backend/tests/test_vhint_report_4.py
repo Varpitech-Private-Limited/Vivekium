@@ -16,6 +16,7 @@ import re
 import uuid
 from collections import Counter
 from datetime import date, datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -42,6 +43,7 @@ from app.services.vhint import (
 )
 from app.services.vhint.grading import Skill, Tags
 from app.workers import dispatch, tasks, tasks_proctoring
+from app.workers.runtime import TaskContext
 from harness.doubles.vhint_model import OUTCOMES, Model
 from tests import conversation_world as cw
 from tests import paper_world as pw
@@ -392,6 +394,26 @@ def test_the_session_section_says_only_what_was_recorded() -> None:
     assert checks["Face presence"] == checks["Multiple-face events"] == sections._NOT_FULLY
 
 
+@pytest.mark.parametrize("review", [
+    {"band": "workable", "reasoning": "It reads both files."}, {"band": None, "not_assessed": True},
+])
+def test_code_the_review_could_not_rely_on_asks_for_a_reader_and_moves_no_result(review) -> None:
+    question = SimpleNamespace(
+        id=uuid.uuid4(), question_type="coding", prompt="Return the breaks.", payload_json={}, weight=5.0,
+    )
+    plain, flagged = (
+        sections._item(1, question, SimpleNamespace(
+            answer_json={"language": "python", "code": "x = 1"}, auto_score=None,
+            ai_evaluation_json=review | {"needs_human_review": person},
+        ), None)
+        for person in (False, True)
+    )
+    assert flagged == plain | {"explanation": f"{plain['explanation']} {sections.READ_IT_YOURSELF}"}
+    # The sample company says the same words.
+    demo = pathlib.Path(__file__).resolve().parents[2] / "frontend/lib/demo-sim/hiring-report.ts"
+    assert f'"{sections.READ_IT_YOURSELF}"' in demo.read_text(encoding="utf-8")
+
+
 # ── The whole report, on the database ────────────────────────────────────────
 
 FULL = [
@@ -404,6 +426,9 @@ FULL = [
 ]
 
 
+FIRST = TaskContext(run_id="", name="", attempt=1, max_attempts=1)
+
+
 async def _run(task, *args) -> None:
     await asyncio.to_thread(task, *args)
 
@@ -413,11 +438,11 @@ async def _grade(world) -> None:
 
 
 async def _monitored(world) -> None:
-    await _run(tasks_proctoring.generate_proctoring_report, str(world.link))
+    await _run(tasks_proctoring.generate_proctoring_report, FIRST, str(world.link))
 
 
 async def _write(world) -> None:
-    await _run(tasks.generate_vhint_analysis, str(world.link))
+    await _run(tasks.generate_vhint_analysis, FIRST, str(world.link))
 
 
 async def _analyses(factory, world) -> list:
@@ -543,6 +568,11 @@ async def test_a_paper_becomes_a_complete_report(seeded, model) -> None:
     assert [s["key"] for s in body["transcript"]["sections"]] == [
         "conceptual", "case_study", "coding"
     ]
+    several = next(i for i in items if i["number"] == 2)
+    assert several["kind"] == sections.SEVERAL
+    assert several["correct_answer"] == (
+        "Compare the ledger with the bank file\nMatch on reference and amount"
+    )
     blank = next(i for i in items if i["number"] == 5)
     assert blank["answer"] == "No response recorded"
     assert blank["correct_answer"] == "Compare the ledger with the bank file"
@@ -841,7 +871,7 @@ async def test_two_runs_at_once_write_one_and_pay_once(seeded, model) -> None:
     assert model.calls["overall"] == 1
 
 
-async def test_the_hourly_sweep_repairs_a_missing_analysis_and_stops(seeded, model) -> None:
+async def test_the_nightly_sweep_repairs_a_missing_analysis_and_stops(seeded, model) -> None:
     factory, world = await seeded(FULL)
     await _grade(world)
     await _monitored(world)

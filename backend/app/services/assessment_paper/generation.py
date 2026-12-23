@@ -41,10 +41,11 @@ from app.services.assessment_paper import blueprint as bp
 from app.services.assessment_paper.inputs import PaperInputs, PersonalContext
 from app.services.assessment_paper.verify import Unit
 from app.services.assessment_paper.writing import Revision
+from app.services.projects import gate as project_gate
 
 logger = logging.getLogger(__name__)
 
-RECORD_VERSION = 2
+RECORD_VERSION = 3
 
 #: A question is written, rewritten once with its faults named, then replaced
 #: by a different one, twice.
@@ -82,6 +83,8 @@ class Draft:
     revisions: dict[str, Revision] = field(default_factory=dict)
     degraded: list[str] = field(default_factory=list)
     rounds: int = 0
+    #: Just before this run read the candidate's projects.
+    projects_read_at: datetime | None = None
     #: Questions whose right option is to be the longest. Drawn for this run.
     longest: frozenset[int] = field(init=False)
 
@@ -106,6 +109,7 @@ class Draft:
             "missing": {unit.key: self.revisions[unit.key].reason if unit.key in self.revisions else "not written yet"
                         for unit in self.missing},
             "degraded": self.degraded, "rounds": self.rounds,
+            "projects_read_at": self.projects_read_at.isoformat() if self.projects_read_at else None,
         }
 
 
@@ -141,6 +145,7 @@ async def generate_candidate_questions(
 
     blueprint = bp.blueprint_for(inputs.level, is_it=inputs.is_it)
     slots = bp.plan(blueprint, inputs.contract.skills)
+    projects_read_at = datetime.now(timezone.utc)
     personal = await paper_inputs.read_personal(session, job, link, slots)
     seen, _ = await paper_inputs.seen_by(session, job, link)
     plan = {
@@ -150,6 +155,14 @@ async def generate_candidate_questions(
                       "coding": blueprint.coding},
     }
     draft = _resume(verify.units_of(slots), conversation.composition_json, plan)
+    if draft.filled and await project_gate.parsed_after(
+        session, link.candidate_id, datetime.fromisoformat(conversation.composition_json["projects_read_at"])
+    ):
+        # Kept from a run that did not know a project read since.
+        for unit in draft.units:
+            if unit.personal:
+                draft.filled.pop(unit.key, None)
+    draft.projects_read_at = projects_read_at
     if inputs.level_inferred:
         draft.degraded.append("job_level_missing")
     draft.degraded += personal.degraded
@@ -411,7 +424,7 @@ async def _write_and_check(
         doubts = [
             f"question {slot.part}: {doubt}" if len(unit.slots) > 1 else doubt
             for slot, question in zip(unit.slots, written[unit.key]["questions"])
-            if (doubt := verify.disagreement(slot, question, readings.get(slot.number)))
+            if (doubt := verify.disagreement(slot, question, readings.get(slot.number), level=inputs.level))
         ]
         if doubts:
             refused[unit.key] = ("; ".join(doubts), written[unit.key])
@@ -504,7 +517,7 @@ async def _save(
         "cycle_id": str(inputs.cycle_id) if inputs.cycle_id else None,
         "blueprint": {"conceptual": blueprint.conceptual, "case_study": blueprint.case_study, "coding": blueprint.coding},
         "plan": plan, "checks": dict(results), "rounds": draft.rounds, "degraded": draft.degraded,
-        "prompt_versions": versions,
+        "prompt_versions": versions, "projects_read_at": draft.projects_read_at.isoformat(),
     }
     await session.flush()
     logger.info(

@@ -7,6 +7,7 @@ import { isMatched } from "@/lib/demo-sim/evaluation";
 import { inputsFor } from "@/lib/demo-sim/hiring";
 import { getState, update } from "@/lib/demo-sim/store";
 import type { Application, DemoState } from "@/lib/demo-sim/types";
+import { needReportToStart } from "@/lib/demo-sim/workspace";
 import type { AnswerBehaviour, AnswerPayload } from "@/lib/assessment/contracts";
 import type {
   PaperAction,
@@ -272,7 +273,7 @@ function finish(draft: DemoState, application: Application, reason: NonNullable<
     question: question.prompt,
     answer: answerText(question, record.answers[question.id] ?? null) || "Not answered.",
   }));
-  finishAssessment(draft, application.id, paperReport(readPaper(paper, record.answers, inputsFor(draft, application).setup)));
+  finishAssessment(draft, application.id, paperReport(readPaper(paper, record.answers, inputsFor(draft, application).setup)), reason !== "session_ended");
 }
 
 /** The monitoring ends the session, and the report says why. */
@@ -382,7 +383,11 @@ route("POST", `${PAPER}/start`, ({ params }) =>
     const application = myApplication(draft, params.id);
     ready(draft, application);
     const runtime = runtimeOf(application);
-    if (timeUp(draft, application) || view(draft, application).state !== "ready") return view(draft, application);
+    if (timeUp(draft, application)) return view(draft, application);
+    if (!runtime.paper?.startedAt && application.assessment.status !== "complete") {
+      needReportToStart(draft, findJob(draft, application.jobId), application.id);
+    }
+    if (view(draft, application).state !== "ready") return view(draft, application);
     if (!runtime.sessionId) throw refuse(409, "Agree to the rules and check your camera and microphone before you start.");
     const record = runtime.paper as PaperRecord;
     record.startedAt = now();

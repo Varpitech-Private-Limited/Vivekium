@@ -26,6 +26,7 @@ from app.models.proctoring import (
 )
 from app.services import rating, reference_code
 from app.services.assessment_formats import types as question_types
+from app.services.miti import paper
 from app.services.proctoring import phrasing
 from app.services.proctoring import report as proctoring_report
 from app.services.vhint import evidence, spec
@@ -306,9 +307,11 @@ SECTION_LABELS = (
     ("case_study", "Case study questions"),
     ("coding", "Coding questions"),
 )
+#: The one kind whose answers are lists: one option on each line.
+SEVERAL = "More than one correct answer"
 _KIND = {
     question_types.MCQ_SINGLE: "One correct answer",
-    question_types.MCQ_MULTI: "More than one correct answer",
+    question_types.MCQ_MULTI: SEVERAL,
     question_types.CASE_SINGLE: "Case study",
     question_types.CODING: "Coding",
 }
@@ -317,6 +320,8 @@ PAPER_NOTE = (
     "question the candidate left blank reads No response recorded. Code is reviewed as "
     "written and is not run."
 )
+#: Under a coding answer the automatic review could not rely on. It accuses nobody.
+READ_IT_YOURSELF = "The automatic review could not rely on all of this code. Read it yourself."
 EARLIER_NOTE = (
     "The questions put to the candidate and the answers as recorded. This assessment was a "
     "conversation, so answers carry no result."
@@ -333,12 +338,14 @@ def _item(number: int, question: Any, record: Any, case: Any) -> dict[str, Any]:
         correct, explanation = None, review.get("reasoning")
         if not blank and result is None:
             explanation = "This solution could not be reviewed, so it carries no result."
+        if paper.must_be_read(record):
+            explanation = f"{explanation} {READ_IT_YOURSELF}"
     else:
         keys = payload.get("correct_option_ids") or [
             payload.get("correct_option_id")
             or next((o["id"] for o in payload["options"] if o.get("level") == "strongest"), None)
         ]
-        correct = "; ".join(evidence.options_text(payload, keys))
+        correct = "\n".join(evidence.options_text(payload, keys))
         explanation = payload.get("explanation") or None
     stimulus = payload.get("code")
     answer = (record.answer_json if record is not None else None) or {}
@@ -352,7 +359,7 @@ def _item(number: int, question: Any, record: Any, case: Any) -> dict[str, Any]:
         "answer": (
             evidence.NO_RESPONSE if blank
             else "The candidate's code is shown below." if coding
-            else "; ".join(evidence.options_text(payload, evidence.chosen_ids(record)))
+            else "\n".join(evidence.options_text(payload, evidence.chosen_ids(record)))
         ),
         "answer_code": (
             {"language": answer["language"], "text": answer["code"]} if coding and not blank else None

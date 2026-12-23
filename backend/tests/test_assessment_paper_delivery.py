@@ -24,6 +24,7 @@ from app.workers import dispatch as dispatch_mod
 from app.workers import schedule
 from app.workers.tasks_paper import reconcile_assessment_papers
 from tests import conversation_world as cw
+from tests import evaluation_fixtures
 from tests import paper_world as pw
 from tests.candidate_session import close_candidate_session, create_candidate_session
 
@@ -258,6 +259,7 @@ async def test_a_paper_started_before_the_job_closed_is_finished(candidate, worl
 async def test_reading_prepares_once_and_a_failure_waits_for_the_candidate(candidate) -> None:
     factory = cw.sessions()
     world = await pw.seed(factory, candidate_id=candidate.candidate_id, questions=False)
+    await evaluation_fixtures.bind(world.link, await evaluation_fixtures.freeze(world.job))
     try:
         with cw.client(candidate) as http:
             tab = pw.Sitting(http, world)
@@ -286,6 +288,7 @@ async def test_every_job_waits_for_the_projects_and_then_prepares(candidate) -> 
         factory, candidate_id=candidate.candidate_id, questions=False,
         role_classification="NON_STEM",
     )
+    await evaluation_fixtures.bind(world.link, await evaluation_fixtures.freeze(world.job))
     try:
         await pw.run(
             factory,
@@ -338,7 +341,6 @@ async def test_a_paper_for_another_contract_is_thrown_away_with_its_situations(
 async def test_a_later_cycle_does_not_throw_a_written_paper_away(candidate, world) -> None:
     """The start compares the paper with its own application's cycle (B5)."""
     from app.services import assessment_contract, evaluation_cycles
-    from tests import evaluation_fixtures
 
     factory = cw.sessions()
     own = await evaluation_fixtures.freeze(world.job)
@@ -1149,6 +1151,7 @@ def test_the_rules_read_before_the_start_describe_the_paper() -> None:
     for said in (
         "30 questions", f"{paper_clock.PAPER_MINUTES} minutes", "Only marked questions open again",
         "An answer you submit is final", "your paper is handed in",
+        "It keeps running if you lose your internet connection",
     ):
         assert said in rules, said
     assert "time limit" not in rules and "cannot skip" not in rules
@@ -1332,6 +1335,7 @@ async def test_a_candidate_not_started_reads_the_papers_rules_and_the_new_consen
 async def test_an_older_invitation_nobody_started_becomes_a_paper(candidate) -> None:
     factory = cw.sessions()
     world = await cw.seed(factory, candidate_id=candidate.candidate_id)
+    await evaluation_fixtures.bind(world.link, await evaluation_fixtures.freeze(world.job))
     try:
         with cw.client(candidate) as http:
             old = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")

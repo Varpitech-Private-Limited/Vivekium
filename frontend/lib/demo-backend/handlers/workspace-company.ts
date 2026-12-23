@@ -253,7 +253,7 @@ route("GET", "/leadership/me/draft/:task", ({ params }) => {
       { key: "company_profile", label: "Your company profile" },
       ...(jobs.length ? [{ key: "open_jobs", label: "Your open jobs" }] : []),
     ],
-    message: "The demo drafts this from your company profile and open jobs. Read it and change it before you save.",
+    message: null,
     generated_by_ai: false,
   };
 });
@@ -420,25 +420,4 @@ route("DELETE", "/mailboxes/:id", async ({ params }) => {
     if (self) self.mailbox = null;
   });
   return reply(204);
-});
-
-/* Changing a password: the code is simulated, and nothing is stored */
-
-route("POST", "/auth/password-change/request", () => {
-  const { user } = requireSession();
-  return { message: `We sent a six-digit code to ${user.email}. In the demo, any six digits work.` };
-});
-
-route("POST", "/auth/password-change/verify", ({ body }) => {
-  requireSession();
-  if (!/^\d{6}$/.test(fields<{ code: string }>(body).code?.trim() ?? "")) throw refuse(422, "Enter the six-digit code from the email.");
-  return { change_token: "demo-password-change" };
-});
-
-route("POST", "/auth/password-change/complete", ({ body }) => {
-  requireSession();
-  const given = fields<{ change_token: string; password: string }>(body);
-  if (given.change_token !== "demo-password-change") throw refuse(410, "This code has expired. Ask for a new one.");
-  passwordRule(given.password);
-  return { message: "Your password was changed." };
 });

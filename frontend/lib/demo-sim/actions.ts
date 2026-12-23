@@ -1,6 +1,6 @@
 // What the simulated product does when somebody acts. Every function edits the
 // draft handed to it, so call them inside `act` or `update` from `store.ts`.
-import { JOHN, STAGE_NOTES, blankProfile, newAssessment, parsedResume } from "./seed";
+import { JOHN, STAGE_NOTES, blankProfile, newAssessment } from "./seed";
 import { newId } from "./store";
 import {
   STAGES,
@@ -14,7 +14,7 @@ import {
   type Report,
   type Stage,
 } from "./types";
-import { needReports, spendReport } from "./workspace";
+import { needReportsToInvite, spendReport } from "./workspace";
 
 const now = () => new Date().toISOString();
 
@@ -86,7 +86,7 @@ function announce(draft: DemoState, application: Application): void {
 export function moveStage(draft: DemoState, applicationId: string, stage: Stage, outcome: Outcome | null = null): void {
   const application = draft.applications.find((item) => item.id === applicationId);
   if (!application || application.stage === stage) return;
-  if (stage === "Action needed") needReports(draft, findJob(draft, application.jobId)?.companyId);
+  if (stage === "Action needed") needReportsToInvite(draft, findJob(draft, application.jobId));
   application.stage = stage;
   application.outcome = stage === "Closed" ? (outcome ?? "Not proceeding") : null;
   if (stage === "Action needed" && application.assessment.status === "not invited") {
@@ -132,7 +132,6 @@ const ASSESSMENT_CONSENT = "assessment:";
 export function agreeToAssessment(draft: DemoState, applicationId: string, texts: string[], reportDownload: boolean): void {
   const application = draft.applications.find((item) => item.id === applicationId);
   if (!application) return;
-  needReports(draft, findJob(draft, application.jobId)?.companyId);
   const at = now();
   application.assessment.consentedAt = at;
   application.assessment.reportDownload = reportDownload;
@@ -148,21 +147,15 @@ export function agreeToAssessment(draft: DemoState, applicationId: string, texts
   );
 }
 
-/** `report`: what a paper earned. Without one the answers in `turns` are read. */
-export function finishAssessment(draft: DemoState, applicationId: string, report: Report): void {
+/** `charged` is false for a session that monitoring ended: it uses no report. */
+export function finishAssessment(draft: DemoState, applicationId: string, report: Report, charged = true): void {
   const application = draft.applications.find((item) => item.id === applicationId);
   if (!application) return;
   application.assessment.status = "complete";
   const job = findJob(draft, application.jobId);
   application.assessment.report = report;
-  spendReport(draft, job);
+  if (charged) spendReport(draft, job);
   moveStage(draft, applicationId, "Decision");
-}
-
-/** Any file becomes John Doe's sample resume; the file itself is never read. */
-export function replaceResume(draft: DemoState, candidateId: string): void {
-  const candidate = findCandidate(draft, candidateId);
-  if (candidate) candidate.profile = parsedResume(now());
 }
 
 const REPLIES: { heard: RegExp; body: string }[] = [

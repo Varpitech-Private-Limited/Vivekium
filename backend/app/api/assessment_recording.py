@@ -53,6 +53,7 @@ from app.schemas.videos import (
 from app.services import assessment_consent, job_assessment_retention
 from app.services import assessment_video_access as video_access
 from app.services import capabilities as caps
+from app.services.assessment_paper.delivery import require_open_job
 from app.services.audit import audit
 # PROCTORING IS MANDATORY (proctoring-spec-doc.md, principle P4). The gate is
 # this module's only dependency on the proctoring package, so the scoring
@@ -123,19 +124,21 @@ def _refusal(exc: video_recordings.RecordingRefused) -> HTTPException:
 
 async def _owned_conversation(
     session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID
-) -> AssessmentConversation:
-    """This candidate's own conversation, or 404."""
+) -> tuple[AssessmentConversation, Job]:
+    """This candidate's own conversation and its job, or 404."""
     conversation = await session.get(AssessmentConversation, conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    await _candidate_link(session, user, conversation.job_candidate_link_id)
-    return conversation
+    _link, job = await _candidate_link(session, user, conversation.job_candidate_link_id)
+    return conversation, job
 
 
 async def _open_recording(
     session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID
 ) -> tuple[AssessmentConversation, VideoRecording]:
-    conversation = await _owned_conversation(session, user, conversation_id)
+    conversation, job = await _owned_conversation(session, user, conversation_id)
+    # What was stored goes with `purge_assessment_media`, asked for when the job stopped.
+    require_open_job(job, conversation)
     recording = await video_recordings.active_recording(session, conversation.id)
     if recording is None:
         raise HTTPException(
@@ -293,7 +296,8 @@ async def finalize_recording(
     dispatches nothing. A tab closed before this call is finalized by the
     hourly sweep instead, from the store's own list of parts.
     """
-    conversation = await _owned_conversation(session, user, conversation_id)
+    conversation, job = await _owned_conversation(session, user, conversation_id)
+    require_open_job(job, conversation)
     recording = await video_recordings.latest_recording(session, conversation.id)
     if recording is None:
         raise HTTPException(
@@ -321,7 +325,7 @@ async def recording_status(
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> RecordingStatusOut:
     """What is happening to the candidate's recording, honestly."""
-    conversation = await _owned_conversation(session, user, conversation_id)
+    conversation, _job = await _owned_conversation(session, user, conversation_id)
     recording = await video_recordings.latest_recording(session, conversation.id)
     if recording is None:
         raise HTTPException(

@@ -64,10 +64,16 @@ export async function inflate(bytes: ArrayBuffer, entry: ZipEntry, most: number)
   if (entry.method === 0) return packed.length > most || packed.length !== entry.size ? null : packed.slice();
   if (entry.method !== 8) return null;
 
-  const stream = new DecompressionStream("deflate-raw");
+  const whole = await expand(packed, "deflate-raw", most);
+  return whole?.length === entry.size ? whole : null;
+}
+
+/** Inflate up to `most` bytes; null for damaged data and as soon as it is longer. */
+export async function expand(packed: Uint8Array, format: "deflate" | "deflate-raw", most: number): Promise<Uint8Array | null> {
+  const stream = new DecompressionStream(format);
   const writer = stream.writable.getWriter();
-  // A damaged entry fails here and in the reader below; the reader answers for both.
-  writer.write(packed).then(() => writer.close()).catch(() => undefined);
+  // Damaged data fails here and in the reader below; the reader answers for both.
+  writer.write(packed as Uint8Array<ArrayBuffer>).then(() => writer.close()).catch(() => undefined);
   const reader = stream.readable.getReader();
   const parts: Uint8Array[] = [];
   let length = 0;
@@ -85,7 +91,6 @@ export async function inflate(bytes: ArrayBuffer, entry: ZipEntry, most: number)
   } catch {
     return null;
   }
-  if (length !== entry.size) return null;
   const whole = new Uint8Array(length);
   let place = 0;
   for (const part of parts) {

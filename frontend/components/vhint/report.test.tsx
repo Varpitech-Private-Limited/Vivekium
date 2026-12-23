@@ -120,7 +120,7 @@ describe("VHintReportView", () => {
   });
 
   it("opens an older report in the same layout and says so", () => {
-    render(<VHintReportView report={{ ...sample("app-meena-data"), from_earlier_assessment: true }} />);
+    render(<VHintReportView report={sample("app-suraj-ops")} />);
     expect(screen.getByText(/took an earlier form of the assessment/)).toBeTruthy();
   });
 

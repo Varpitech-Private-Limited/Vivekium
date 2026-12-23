@@ -105,6 +105,7 @@ from app.services.projects import reading
 from app.services.vhint import job_settings as vhint_job_settings
 from app.services.vhint import spec as vhint_spec
 from app.workers.dispatch import dispatch_after_commit
+from app.workers.schedule import schedule_once_after_commit
 
 logger = logging.getLogger(__name__)
 
@@ -1296,6 +1297,8 @@ async def archive_job(
         await intelligence_events.on_job_stopped(
             session, job.id, intelligence_requisitions.SLOT_JOB_ARCHIVED, actor_user_id=user.user_id
         )
+        # Video of an assessment nobody started is not kept (O-C1).
+        schedule_once_after_commit(session, "pickready.purge_assessment_media", job.archived_at)
         await invalidate_public_job(job.id)
         await audit(
             session,

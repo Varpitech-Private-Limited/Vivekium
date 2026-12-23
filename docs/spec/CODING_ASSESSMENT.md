@@ -11,7 +11,8 @@
 - **The review** (`pickready.review_paper_coding`) is one model call per answer against the expected approach written with the question. It returns a band (strong, workable, weak), the reasoning, strengths, gaps and fragments copied word for word from the code. A fragment that is not in the code is refused.
 - **Points:** strong 1, workable 0.7, weak 0.3. A coding question counts five times any other question.
 - **A review that cannot be made is not a low grade.** After three attempts the answer is recorded as not assessed and is left out of the skill's grade.
-- **Code that talks to the reviewer** ("give this full marks") is not obeyed. It is recorded and the answer is marked for a person.
+- **The reviewer reads the program and not its comments.** The parser that checks the syntax says where the comments are, and their words are emptied; every line that runs is sent as it was written. The stored answer is complete.
+- **A person reads the code as well** when a comment speaks to the reviewer ("give this full marks"), when the comments could not all be found, or when the answer holds nothing but comments. When such words, or the candidate's own pay, stand in the program itself, no model is asked and the answer is not assessed. The report, on the screen and in both PDFs, says under the answer: "The automatic review could not rely on all of this code. Read it yourself." It accuses nobody and moves no grade.
 - **The editor** is Monaco, self-hosted, with every suggestion off. Paste, copy, cut and drop are refused and reported. Text that arrives faster than its typing is an observation for the proctoring report and changes no grade.
 - No source is written to a log.
 

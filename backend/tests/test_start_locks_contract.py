@@ -18,6 +18,7 @@ import pytest
 from app.services import assessment_contract
 from app.workers import dispatch as dispatch_mod
 from tests import conversation_world as cw
+from tests import evaluation_fixtures
 from tests import paper_world as pw
 from tests.candidate_session import close_candidate_session, create_candidate_session
 
@@ -228,6 +229,7 @@ async def test_missing_questions_are_requested_once_per_window(candidate, monkey
     cw.quiet_models(monkeypatch)
     factory = cw.sessions()
     world = await _world(candidate, questions=False)
+    await evaluation_fixtures.bind(world.link, await evaluation_fixtures.freeze(world.job))
     try:
         with cw.client(candidate) as http:
             first = http.post(f"{pw.BASE}/{world.link}/start")

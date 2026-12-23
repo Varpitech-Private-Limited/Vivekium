@@ -20,7 +20,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.services import llm_router
+from app.core import kv
+from app.core.config import Settings, get_settings
+from app.services import llm_router, locks
 from app.services.assessment_paper import delivery
 from app.services.assessment_paper import generation as paper_generation
 from app.workers import dispatch as dispatch_mod
@@ -105,6 +107,82 @@ async def test_start_prepares_and_the_poll_says_ready(
         await cw.cleanup(factory, world)
 
 
+_PROJECT_READ_NOW = (
+    "INSERT INTO candidate_projects (id, candidate_id, name, description, submission_kind, status, processed_at) "
+    "VALUES (gen_random_uuid(), :c, 'Shop', 'A shop.', 'files', 'processed', clock_timestamp())"
+)
+
+
+async def test_a_project_read_while_the_paper_is_written_is_not_lost(candidate, monkeypatch) -> None:
+    """The run read the projects at its start, so its paper does not know this
+    one, however much later the paper was saved. It is written again, once, and
+    no sooner than the window between two paid runs."""
+    cw.quiet_models(monkeypatch)
+    factory = cw.sessions()
+    world = await _world(candidate)
+    given = []
+
+    async def _model(task_type, messages, *args, **kwargs):
+        if not given:
+            given.append(True)
+            await asyncio.to_thread(_give_project, candidate.candidate_id)
+        return json.dumps(paper_model.ANSWERS[task_type](json.loads(messages[1]["content"])))
+
+    def _give_project(candidate_id) -> None:
+        asyncio.run(pw.run(cw.sessions(), _PROJECT_READ_NOW, c=str(candidate_id)))
+
+    monkeypatch.setattr(llm_router, "_invoke_llm_inner", _model)
+    try:
+        with cw.client(candidate) as http:
+            assert http.post(f"{pw.BASE}/{world.link}/start").json()["state"] == "preparing"
+            await asyncio.to_thread(generate_candidate_questions, str(world.link))
+            assert given
+            assert _preparation(http, world)["state"] == "preparing", "the paper does not know the project"
+            assert dispatch_mod.recorded_names().count(GENERATE) == 1, "paced"
+            await cw.set_conversation(
+                factory, world, questions_requested_at=datetime.now(timezone.utc) - timedelta(minutes=11)
+            )
+            assert _preparation(http, world)["state"] == "preparing"
+            assert dispatch_mod.recorded_names().count(GENERATE) == 2
+            await asyncio.to_thread(generate_candidate_questions, str(world.link))
+            assert _preparation(http, world)["state"] == "ready"
+            assert dispatch_mod.recorded_names().count(GENERATE) == 2, "one project, one rewrite"
+    finally:
+        await pw.run(factory, "DELETE FROM candidate_projects WHERE candidate_id = :c", c=str(candidate.candidate_id))
+        await cw.cleanup(factory, world)
+
+
+async def test_a_killed_run_has_let_go_before_the_page_offers_try_again(candidate, monkeypatch) -> None:
+    """Past the run's own deadline, short of the window the page waits."""
+    settings = get_settings()
+    kept: list[int] = []
+    real = kv.set_if_absent
+
+    async def _record(key, value, seconds):
+        if key.startswith(f"lease:{locks.QUESTIONS}:"):
+            kept.append(seconds)
+        return await real(key, value, seconds)
+
+    async def _nothing(session, job, link):
+        return paper_generation.QuestionSet((), created=False)
+
+    monkeypatch.setattr(kv, "set_if_absent", _record)
+    monkeypatch.setattr(paper_generation, "generate_candidate_questions", _nothing)
+    factory = cw.sessions()
+    world = await _world(candidate)
+    try:
+        await asyncio.to_thread(generate_candidate_questions, str(world.link))
+    finally:
+        await cw.cleanup(factory, world)
+    assert len(kept) == 1
+    assert settings.assessment_paper_deadline_seconds + 60 <= kept[0] <= settings.assessment_question_redispatch_seconds - 60
+
+
+def test_a_deadline_the_lease_cannot_hold_is_refused_at_boot() -> None:
+    with pytest.raises(ValueError, match="two minutes below"):
+        Settings(assessment_paper_deadline_seconds=500, assessment_question_redispatch_seconds=600)
+
+
 async def test_a_failed_preparation_is_terminal_until_the_candidate_tries_again(
     candidate, monkeypatch
 ) -> None:
@@ -159,6 +237,27 @@ async def test_a_request_that_never_came_back_turns_terminal(candidate, monkeypa
         await cw.set_conversation(factory, world, questions_requested_at=long_ago)
         with cw.client(candidate) as http:
             assert _preparation(http, world)["state"] == "failed"
+    finally:
+        await cw.cleanup(factory, world)
+
+
+async def test_an_application_no_run_has_matched_waits_for_the_company(candidate, monkeypatch) -> None:
+    """Invited before cycles on a job that kept no contract. Nothing the
+    candidate does can help, so the page says whose step it is and asks for no
+    run; once AI Matching has taken them in, the next look writes the paper."""
+    cw.quiet_models(monkeypatch)
+    factory = cw.sessions()
+    world = await pw.seed(factory, candidate_id=candidate.candidate_id, questions=False)
+    try:
+        with cw.client(candidate) as http:
+            for waiting in (_preparation(http, world), http.post(f"{pw.BASE}/{world.link}/start").json()):
+                assert waiting["state"] == "failed"
+                assert waiting["message"] == delivery.WAITING_FOR_COMPANY_DETAIL
+            assert dispatch_mod.recorded_names().count(GENERATE) == 0
+
+            await evaluation_fixtures.bind(world.link, await evaluation_fixtures.freeze(world.job))
+            assert _preparation(http, world)["state"] == "preparing"
+            assert dispatch_mod.recorded_names().count(GENERATE) == 1
     finally:
         await cw.cleanup(factory, world)
 

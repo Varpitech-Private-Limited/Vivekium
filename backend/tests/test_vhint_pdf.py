@@ -164,12 +164,24 @@ def test_long_names_and_unbroken_strings_stay_on_the_page() -> None:
     assert _flat(unbroken) in "".join(_pages(reader))
 
 
+def test_the_line_breaks_of_a_written_answer_are_not_a_list() -> None:
+    report = payload(6)
+    written = report["transcript"]["sections"][-1]["items"][-1]
+    assert written["kind"].startswith("Written answer")
+    written["answer"] = "First I split the two.\nThen I kept the payment key."
+    text = "".join(_pages(_render(report)))
+    assert _flat("First I split the two. Then I kept the payment key.") in text
+
+
 def test_an_evidence_line_says_where_it_comes_from_in_words() -> None:
     text = "".join(_pages(_render(payload(4))))
     for words in (
         "Case study, Slow orders every morning: Strongest choice",
         "Resume, as the candidate stated it: Lists a cluster migration in 2024.",
-        "STRONGEST CHOICE", "CORRECT ANSWER",
+        "STRONGEST CHOICE", "CORRECT ANSWER", "CANDIDATE'S ANSWER",
+        # Several options are a list, one on each line.
+        "CORRECT ANSWERS \u2022 A message can arrive twice \u2022 The consumer has to be safe to repeat"
+        " \u2022 Order is not promised",
     ):
         assert _flat(words) in text, words
     # The stored label is not a reader's words.
@@ -202,6 +214,26 @@ def test_a_text_longer_than_a_page_is_cut_into_pages_and_never_hangs(where: str)
     text = "".join(_pages(_render(report)))
     assert time.monotonic() - started < 60
     assert [n for n in range(0, 4000, 37) if f"word{n}x" not in text] == []
+
+
+def test_every_section_has_its_radar_and_no_page_has_a_photograph(monkeypatch) -> None:
+    drawn: list[list[str]] = []
+    draw = pdf._Radar.draw
+
+    def seen(radar: Any) -> None:
+        drawn.append([label for label, _ in radar.points])
+        draw(radar)
+
+    monkeypatch.setattr(pdf._Radar, "draw", seen)
+    report = payload(30)
+    reader = _render(report)
+    charts = [report["overall"]["radar"], *(block["chart"] for block in report["parameters"])]
+    # Two lines make no radar: they are drawn as bars, which name them too.
+    assert drawn == [[point["label"] for point in chart] for chart in charts if len(chart) > 2]
+    assert len(drawn) == 4
+    text = "".join(_pages(reader))
+    assert all(_flat(block["coverage"]) in text for block in report["parameters"])
+    assert [image.name for page in reader.pages for image in page.images] == []
 
 
 def test_a_thirty_question_report_is_quick() -> None:

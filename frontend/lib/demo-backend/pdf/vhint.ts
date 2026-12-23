@@ -5,7 +5,7 @@
 // the candidate, the position and the company repeated on every page. A row, a
 // card or a question moves to the next page whole; only one longer than a page
 // is cut. Nothing is reworded here.
-import { evidenceLead, reach, type Code, type Group, type Match, type Prediction, type ReportParameter, type TranscriptItem, type VHintReport } from "@/lib/vhint-report";
+import { correctLabel, evidenceLead, optionsIn, reach, type Code, type Group, type Match, type Prediction, type ReportParameter, type TranscriptItem, type VHintReport } from "@/lib/vhint-report";
 import { measure, Page, printable, writePdf, type Font, type Rgb } from "./writer";
 
 const hex = (value: string): Rgb => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16)) as unknown as Rgb;
@@ -185,13 +185,17 @@ function columns(cells: Box[][], widths: number[], edges = false): Box {
   };
 }
 
+function listed(items: string[], kind: Style, width: number, numbered = false): Box[] {
+  const indent = 4.6 * MM;
+  return items.map((item, index) => {
+    const body = text(item, kind, width - indent);
+    return whole([{ h: 0, draw: (page, x, top) => drawAll(text(numbered ? `${index + 1}.` : "\u2022", kind, indent), page, x + 0.6 * MM, top) }, { h: heightOf(body), draw: (page, x, top) => drawAll(body, page, x + indent, top) }, gap(1.5)]);
+  });
+}
+
 function bullets(title: string, items: string[], width: number, numbered = false): Box[] {
   if (!items.length) return [];
-  const indent = 4.6 * MM;
-  const rows = items.map((item, index) => {
-    const body = text(item, S.body, width - indent);
-    return whole([{ h: 0, draw: (page, x, top) => drawAll(text(numbered ? `${index + 1}.` : "\u2022", S.body, indent), page, x + 0.6 * MM, top) }, { h: heightOf(body), draw: (page, x, top) => drawAll(body, page, x + indent, top) }, gap(1.5)]);
-  });
+  const rows = listed(items, S.body, width, numbered);
   // The title never stays behind without its first item.
   return [whole([...text(title, S.h3, width), rows[0]]), ...rows.slice(1), gap(2 * MM)];
 }
@@ -582,16 +586,20 @@ function codeOut({ language, text: source }: Code): Box[] {
 
 function itemOut(item: TranscriptItem, situation: boolean): Box[] {
   const right = 45 * MM;
+  const said = (words: string, kind: Style) => {
+    const options = optionsIn(item, words);
+    return options ? listed(options, kind, INNER) : paras(words, kind, INNER);
+  };
   return [
     columns([text(`Question ${item.number}. ${item.kind}`, S.label, INNER - right), item.result ? [chip(item.result, right, "right")] : []], [INNER - right, right]),
     gap(MM),
     ...(situation && item.situation ? [...text(item.case_title ?? "The situation", S.h3, INNER), ...paras(item.situation, S.small, INNER), gap(2 * MM)] : []),
     ...paras(item.question, S.value, INNER),
     ...(item.code ? codeOut(item.code) : [gap(1.5 * MM)]),
-    ...text("Answer", S.label, INNER),
-    ...paras(item.answer, S.body, INNER),
+    ...text("Candidate's answer", S.label, INNER),
+    ...said(item.answer, S.body),
     ...(item.answer_code ? codeOut(item.answer_code) : []),
-    ...(item.correct_answer ? [gap(1.5 * MM), ...text(item.case_title ? "Strongest choice" : "Correct answer", S.label, INNER), ...paras(item.correct_answer, S.small, INNER)] : []),
+    ...(item.correct_answer ? [gap(1.5 * MM), ...text(correctLabel(item), S.label, INNER), ...said(item.correct_answer, S.small)] : []),
     ...(item.explanation ? [gap(1.5 * MM), ...text("Why", S.label, INNER), ...paras(item.explanation, S.small, INNER)] : []),
   ];
 }

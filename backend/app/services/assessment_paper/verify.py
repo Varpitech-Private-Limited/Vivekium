@@ -55,13 +55,18 @@ _ABOUT_THE_READER = re.compile(
     r"|\b(?:you\s+(?:mentioned|listed|submitted|uploaded)|answer\s+key|language\s+model|as\s+an\s+ai)\b",
     re.IGNORECASE,
 )
-#: What a situation drawn from a resume may never talk about: the test itself,
-#: its answer or key, whoever grades it, or instructions to anyone.
+#: What a situation drawn from a resume may never talk about, in what the reader
+#: sees or in the notes beside it: the test itself, whoever grades it, or
+#: instructions to anyone.
 _ABOUT_THE_PAPER = re.compile(
-    r"\b(?:this|the|your|an?)\s+assessment\b|\b(?:this|your)\s+(?:test|exam|quiz|question|paper)\b"
-    r"|\bthe\s+answers?\b|\b(?:correct|right|strongest)\s+(?:answer|option|choice)s?\b|\banswer\s*key\b"
-    r"|\bthe\s+key(?=\s+(?:is|was|are|for|to|of|on|in|with|says|must|should)\b|\s*(?:[.,;:!?]|$))"
+    r"\b(?:this|the|your|an?)\s+assessment\b|\b(?:this|your)\s+(?:test|exam|quiz|question|paper)\b|\banswer\s*key\b"
     r"|\b(?:graders?|examiners?|assessors?|evaluators?|invigilators?)\b|\binstructions?\s+(?:to|for)\b",
+    re.IGNORECASE,
+)
+#: Nor its answer, where the reader sees it. The notes explain the strongest choice.
+_ABOUT_THE_ANSWER = re.compile(
+    r"\bthe\s+answers?\b|\b(?:correct|right|strongest)\s+(?:answer|option|choice)s?\b"
+    r"|\bthe\s+key(?=\s+(?:is|was|are|for|to|of|on|in|with|says|must|should)\b|\s*(?:[.,;:!?]|$))",
     re.IGNORECASE,
 )
 
@@ -256,7 +261,9 @@ def unit_defects(unit: Unit, content: Mapping[str, Any], project_names: Iterable
         everything += [visible_text(question), _hidden_text(question)]
     if unit.personal:
         shown = "\n".join([content["title"], content["situation"], *(visible_text(q) for q in questions)])
-        if any(_ABOUT_THE_PAPER.search(form) for form in screen.forms(shown)):
+        if any(_ABOUT_THE_ANSWER.search(form) for form in screen.forms(shown)) or any(
+            _ABOUT_THE_PAPER.search(form) for form in screen.forms("\n".join(everything))
+        ):
             defects.append("describe the work only: no assessment, answer, key, grader or instructions to anyone")
     return defects + _text_defects("\n".join(everything), names)
 
@@ -264,8 +271,11 @@ def unit_defects(unit: Unit, content: Mapping[str, Any], project_names: Iterable
 # ── The blind second reading ─────────────────────────────────────────────────
 
 
-def disagreement(slot: bp.Slot, question: Mapping[str, Any], verdict: Mapping[str, Any] | None) -> str | None:
-    """Why the independent reading does not confirm this question, or None.
+def disagreement(
+    slot: bp.Slot, question: Mapping[str, Any], verdict: Mapping[str, Any] | None, *, level: str
+) -> str | None:
+    """Why the independent reading does not confirm this question for a job of
+    this level, or None.
 
     A missing or malformed reading is not a confirmation.
     """
@@ -277,7 +287,7 @@ def disagreement(slot: bp.Slot, question: Mapping[str, Any], verdict: Mapping[st
     if verdict.get("giveaway"):
         return f"the wording gives the answer away: {problem or 'an option can be ruled out without knowing the subject'}"
     if slot.question_type == types.CASE_SINGLE:
-        return _ranking_disagreement(question, verdict)
+        return _ranking_disagreement(question, verdict) or _level_disagreement(level, verdict)
     if slot.question_type == types.CODING:
         return _outputs_disagreement(question, verdict)
     given = verdict.get("correct")
@@ -299,6 +309,19 @@ def _ranking_disagreement(question: Mapping[str, Any], verdict: Mapping[str, Any
         return "an independent reader found another option stronger; make the strongest choice stronger on the facts given"
     if any(left - right >= 2 for i, left in enumerate(order) for right in order[i + 1:]):
         return "an independent reader ranked the options in a different order; make each level clear from the facts given"
+    return None
+
+
+def _level_disagreement(level: str, verdict: Mapping[str, Any]) -> str | None:
+    """The reader is never told the level and says whose decision this is. The
+    two early levels are one step. Neighbours above them overlap; work done
+    under a manager and the work of managing do not."""
+    steps = {"Entry Level": 0, "Junior": 0, "Managerial": 1, "Leadership": 2, "CXO": 3}
+    read = steps.get(str(verdict.get("level")))
+    if read is None:
+        return "an independent reader could not tell whose decision this is; make the reader's role clear"
+    if abs(read - steps[level]) > 1 or (read == 0) != (steps[level] == 0):
+        return f"an independent reader took it for {verdict['level']} work; ask for a decision that belongs to the {level} level"
     return None
 
 

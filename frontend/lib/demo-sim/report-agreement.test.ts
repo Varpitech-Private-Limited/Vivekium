@@ -60,7 +60,7 @@ const observed = (line: Line) => line.evidence.filter((row) => row.status === "O
 
 describe("every report of the demo", () => {
   it("covers the written ones and every candidate who can sit a paper", () => {
-    expect(written).toHaveLength(20);
+    expect(written).toHaveLength(19);
     expect(new Set(sat.map(({ id }) => id))).toContain("app-john-backend");
     expect(new Set(sat.map(({ id }) => id))).toContain("app-devika-cfo");
   });
