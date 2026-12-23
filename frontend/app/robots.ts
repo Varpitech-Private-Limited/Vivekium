@@ -41,11 +41,10 @@ export default function robots(): MetadataRoute.Robots {
           "/employers/*",
         ],
         disallow: [
-          // Authenticated workspaces: the four portals.
+          // Authenticated workspaces. Nothing here names a path this host
+          // does not serve: a disallow line is read by people too.
           "/org",
           "/portal",
-          "/admin",
-          "/bd",
           // Token-addressed routes. A crawled token is a leaked token.
           "/assessments",
           "/verify-employment",

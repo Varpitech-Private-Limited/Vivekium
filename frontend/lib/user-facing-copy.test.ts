@@ -150,7 +150,7 @@ describe("user-facing copy names only the product's concepts", () => {
     // A sweep over nothing passes; that is the failure it exists to catch.
     expect(swept).toBeGreaterThan(3000);
     expect(offending).toEqual([]);
-  });
+  }, 30_000); // Parses every source file, which is slow on a busy machine.
 
   it("reads copy and skips identifiers and comments", () => {
     const sample = [

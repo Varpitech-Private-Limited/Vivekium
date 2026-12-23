@@ -1,5 +1,5 @@
-// Sample staff, plans, purchases and support for the company and provider
-// portals. Spread into `createSeed()`, so nothing here may import `store.ts`.
+// Sample staff, plans, purchases and support for the company
+// workspace. Spread into `createSeed()`, so nothing here may import `store.ts`.
 import type { SupportMessage } from "@/lib/types";
 import type { AccessState, DemoApproval } from "./access";
 import type { Persona } from "./types";
@@ -60,8 +60,6 @@ export const blankWorkspace = (companyId: string, createdAt: string): Workspace 
   tagline: "",
   colour: "Navy",
   departments: [],
-  notes: "",
-  archivedAt: null,
   createdAt,
   lots: [],
   purchases: [],
@@ -193,7 +191,6 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
   const change = (id: string, age: number, target: string, summary: string): AuditEntry => ({
     id,
     companyId: "co-northwind",
-    team: true,
     at: daysAgo(age),
     actor: "Asha Sample",
     target,
@@ -397,15 +394,6 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
           message("sm-5", "staff", "Priya Sample", "It is on the Billing page, under Purchases and invoices.", 14),
         ],
       },
-    ],
-    bdTeam: [
-      { id: "p-bd", name: "Ishaan Sample", email: "ishaan.sample@example.com", phone: "+91 90000 00000", status: "active", signedIn: true, at: daysAgo(90) },
-      { id: "bd-ritu", name: "Ritu Sample", email: "ritu.sample@example.com", phone: "", status: "invited", signedIn: false, at: daysAgo(4) },
-    ],
-    classifications: [
-      { jobId: "job-data", kind: "STEM", confidence: "Tentative", signals: ["SQL", "Numerate degree", "Clear writing"], overridden: false, at: daysAgo(12) },
-      { jobId: "job-support", kind: "NON_STEM", confidence: "Tentative", signals: ["Hospital systems", "Coaching"], overridden: false, at: daysAgo(15) },
-      { jobId: "job-platform", kind: "STEM", confidence: "Tentative", signals: ["AWS", "Documentation"], overridden: false, at: daysAgo(20) },
     ],
   };
 }

@@ -351,6 +351,11 @@ async def job_closure_erasure(
             {"job_id": str(job_id)},
         )
     ).rowcount
+    # The situations those questions were about can be drawn from a resume.
+    await session.execute(
+        text(f"DELETE FROM assessment_cases WHERE job_candidate_link_id IN ({links_sql})"),
+        {"job_id": str(job_id)},
+    )
 
     # The BGV section (V-21). The mail first: it names the candidate and the
     # employers, and its link to a verification is SET NULL, not CASCADE.

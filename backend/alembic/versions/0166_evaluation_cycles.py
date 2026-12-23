@@ -1,7 +1,7 @@
 """Evaluation cycles: what a matching run froze, and who wrote an input for whom.
 
 Revision ID: 0166_evaluation_cycles
-Revises: 0165_assessment_paper
+Revises: 0167_project_record
 
 Design: docs/architecture/ASSESSMENT_PAPER_DESIGN.md sections 1 and 3.
 
@@ -40,7 +40,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 revision = "0166_evaluation_cycles"
-down_revision = "0165_assessment_paper"
+down_revision = "0167_project_record"
 branch_labels = None
 depends_on = None
 

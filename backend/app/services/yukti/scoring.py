@@ -59,7 +59,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import evaluation_cycles, locks
 from app.services.assessment_contract import BUCKET_MUST_HAVE, BUCKET_NICE_TO_HAVE
-from app.services.yukti import answers, config, grounding, inputs
+from app.services.yukti import answers, config, grounding, inputs, projects
 from app.services.yukti.grounding import GroundedJudgement
 
 logger = logging.getLogger(__name__)
@@ -151,24 +151,29 @@ def pre_score(present: Mapping[str, float]) -> float | None:
 # ── Tags ─────────────────────────────────────────────────────────────────────
 
 
-def _tags(judgement: GroundedJudgement) -> list[dict[str, Any]]:
+def _tags(
+    judgement: GroundedJudgement, support: Mapping[uuid.UUID, projects.ProjectSupport]
+) -> list[dict[str, Any]]:
     """Positives first (Must-have by priority, Nice-to-have, experience, role
     fit, company needs), negatives after. A skill tag carries the skill ID,
-    never its name: the name is resolved from the live row when it is read."""
+    never its name: the name is resolved from the live row when it is read.
+    `quote` is from the resume; what a project shows is beside it, in
+    `project_evidence`, so the two sources never read as one."""
     tags: list[dict[str, Any]] = []
     for bucket in (BUCKET_MUST_HAVE, BUCKET_NICE_TO_HAVE):
         for entry in judgement.skills:
             if entry.skill.bucket != bucket or entry.verdict == config.VERDICT_NONE:
                 continue
-            tags.append(
-                {
-                    "kind": config.TAG_KIND_SKILL,
-                    "skill_id": str(entry.skill.id),
-                    "polarity": config.POLARITY_POSITIVE,
-                    "strength": entry.verdict,
-                    "quote": entry.quote,
-                }
-            )
+            tag: dict[str, Any] = {
+                "kind": config.TAG_KIND_SKILL,
+                "skill_id": str(entry.skill.id),
+                "polarity": config.POLARITY_POSITIVE,
+                "strength": entry.verdict,
+                "quote": entry.quote,
+            }
+            if entry.skill.id in support:
+                tag["project_evidence"] = [dict(f) for f in support[entry.skill.id].findings]
+            tags.append(tag)
     for kind, item in (
         (config.TAG_KIND_EXPERIENCE, judgement.experience),
         (config.TAG_KIND_ROLE_FIT, judgement.role_fit),
@@ -308,7 +313,7 @@ def outcome_from_judgement(
         status=config.STATUS_SCORED,
         pre_score=score,
         failure_reason=None,
-        tags=tuple(MappingProxyType(tag) for tag in _tags(judgement)),
+        tags=tuple(MappingProxyType(tag) for tag in _tags(judgement, candidate.projects)),
         provenance=MappingProxyType(provenance),
     )
 
@@ -542,8 +547,9 @@ async def _score_links(
                         prompt_version=prompt_version,
                     )
                     continue
-                grounded = grounding.ground(
-                    ctx.skills, needs_by_ref, result, candidate.resume_text
+                grounded = projects.apply(
+                    grounding.ground(ctx.skills, needs_by_ref, result, candidate.resume_text),
+                    candidate.projects,
                 )
                 summary.outcomes[link.id] = outcome_from_judgement(
                     ctx,

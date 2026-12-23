@@ -641,7 +641,12 @@ export interface ValidationAnswer {
 export interface EvidenceTag {
   text: string;
   polarity: "positive" | "negative";
+  /** Which of the job's lists the skill is on; null for a phrase about
+   *  experience, role fit or a company need. */
+  skill_group?: "must_have" | "nice_to_have" | null;
   shown_in_row: boolean;
+  /** "project" when only a project's files show it, never the resume. */
+  source?: "resume" | "project";
 }
 
 /** What the resume check holds for a row. `legacy` is a grade carried over
@@ -734,6 +739,12 @@ export interface RankedCandidate {
   validation_answers: ValidationAnswer[];
   /** V-HINT Analysis availability word: Available / Processing / Not available. */
   vhint_report_status?: string;
+  /** Why there is no report to open yet, in one sentence; null once there is. */
+  vhint_report_detail?: string | null;
+  /** "Ready" / "Processing" / "Failed" / "No recording", with its sentence:
+   *  the same words `GET /videos/links/{link_id}` answers with. */
+  video_status?: string;
+  video_status_detail?: string;
   /** Proctoring Report availability word, same vocabulary. */
   proctoring_report_status?: string;
   /** "Within range" / "Above range" / "Below range", or null for "Not

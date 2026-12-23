@@ -16,7 +16,6 @@ import {
   ROLE_COLUMNS,
   acceptInvite,
   addDepartment,
-  adjustReports,
   balance,
   buyPlan,
   byRole,
@@ -41,7 +40,6 @@ import {
   teamOf,
   titleOf,
   transferOwnership,
-  transferOwnershipAsProvider,
   workspaceFor,
   type CompanyRole,
   type StaffMember,
@@ -171,10 +169,9 @@ describe("the team", () => {
     expect(person("p-hr")).toMatchObject({ role: "client", pins: {} });
     expect(() => transferOwnership(s, OWNER, "p-admin")).toThrow(/Only the Company Owner/);
     expect(() => transferOwnership(s, "p-hr", "staff-nila")).toThrow(/active/);
-    expect(() => transferOwnershipAsProvider(s, "staff-omkar", "Priya Sample")).toThrow(/active/);
-    transferOwnershipAsProvider(s, OWNER, "Priya Sample");
+    transferOwnership(s, "p-hr", OWNER);
     expect(owners()).toEqual([OWNER]);
-    expect(s.audit[0]).toMatchObject({ actor: "Priya Sample", target: "Asha Sample" });
+    expect(s.audit[0]).toMatchObject({ actor: "Meera Sample", target: "Asha Sample" });
   });
 
   it("writes every change to the audit log, and nothing for a save that changed nothing", () => {
@@ -191,7 +188,7 @@ describe("the team", () => {
     changes.forEach((change, i) => {
       change();
       expect(s.audit.length).toBe(seen + i + 1);
-      expect(s.audit[0]).toMatchObject({ companyId: NW, team: true, actor: "Asha Sample" });
+      expect(s.audit[0]).toMatchObject({ companyId: NW, actor: "Asha Sample" });
     });
     editStaff(s, "p-recruiter", "p-hr", values("p-hr"));
     expect(s.audit.length).toBe(seen + changes.length);
@@ -282,25 +279,17 @@ describe("reports and plans", () => {
   });
 
   it("never goes below zero: without a report nobody is invited, starts or finishes, on either side", () => {
-    adjustReports(s, NW, -balance(nw()), "Test", "Priya Sample");
+    const { lots } = nw();
+    Object.assign(nw(), { lots: [], ledger: [] });
     const none = /Northwind Example Pvt Ltd has no reports left/;
     expect(() => finishAssessment(s, "app-john-backend")).toThrow(none);
     expect(() => agreeToAssessment(s, "app-john-backend", ["Yes"], false)).toThrow(none);
     expect(() => advance(s, "app-john-frontend")).toThrow(none);
     expect(() => moveStage(s, "app-sam-backend", "Action needed")).toThrow(none);
     expect([balance(nw()), lotsLeft()]).toEqual([0, 0]);
-    adjustReports(s, NW, 1, "Test", "Priya Sample");
+    Object.assign(nw(), { lots, ledger: [{ id: "led-one", at: lots[0].at, event: "added", delta: 1, note: "Test" }] });
     advance(s, "app-john-frontend");
     expect(s.applications.find((item) => item.id === "app-john-frontend")?.stage).toBe("Action needed");
-  });
-
-  it("adjusts with a reason, never below zero", () => {
-    adjustReports(s, NW, 5, "Goodwill", "Priya Sample");
-    adjustReports(s, NW, -57, "Correction", "Priya Sample");
-    expect([balance(nw()), lotsLeft()]).toEqual([0, 0]);
-    expect(() => adjustReports(s, NW, -1, "More", "Priya Sample")).toThrow(/more reports than/);
-    expect(() => adjustReports(s, NW, 1.5, "Half", "Priya Sample")).toThrow(/whole number/);
-    expect(() => adjustReports(s, NW, 5, " ", "Priya Sample")).toThrow(/reason/);
   });
 });
 

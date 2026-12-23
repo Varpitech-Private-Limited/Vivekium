@@ -11,5 +11,5 @@ output "distribution_domain_name" {
 }
 
 output "certificate_arn" {
-  value = aws_acm_certificate_validation.this.certificate_arn
+  value = aws_acm_certificate_validation.wildcard.certificate_arn
 }

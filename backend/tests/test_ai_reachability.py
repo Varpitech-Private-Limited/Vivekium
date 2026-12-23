@@ -207,10 +207,9 @@ IMPORTED_BUT_NOT_EXERCISED: dict[str, str] = {}
 ENTRY_POINTS_WITHOUT_CALLERS: dict[tuple[str, str], str] = {
     # The skills contract landed (migration 0118) ahead of its callers, on
     # purpose. `lock_contract` moved to REQUIRED_CALLERS on 2026-09-24 when the
-    # conversation start began calling it; the bound read below is reached
-    # from `services/vaada_context` (not a route) and from Miti at grading.
-    # The owning directory is `app/services`, so this asks about callers in
-    # routes, workers and scripts.
+    # conversation start began calling it; the bound read
+    # followed on 2026-12-23. The owning directory is `app/services`, so this
+    # asks about callers in routes, workers and scripts.
     # Phase 4 WP-4B2 landed the coding services ahead of their three callers,
     # each owned by another package: the candidate's submit (Phase 3's respond
     # structured branch), the Run and submission-state routes (Phase 4 WP-4C,
@@ -231,11 +230,6 @@ ENTRY_POINTS_WITHOUT_CALLERS: dict[tuple[str, str], str] = {
         "the per-answer reader. Miti reads the whole conversation once through "
         "`for_conversation` (REQUIRED_CALLERS), so this one has no grader "
         "caller; the recruiter view is the candidate for it."
-    ),
-    ("app/services/assessment_contract.py", "load_contract_for_conversation"): (
-        "Vaada (conversation start) and Miti (grading) both read the contract "
-        "bound to the conversation and log its digest; both are wired by the "
-        "assessment and grading phases."
     ),
     # ORPHANED BY A DELETION, AND RECORDED RATHER THAN LEFT TO BE FOUND. The
     # reasoning runner was the only thing that built a `RequestTrace` and
@@ -319,6 +313,10 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
         "app/services/assessment_questions/generate.py, in the transaction "
         "that writes the candidate_questions row, so a question never exists "
         "without its key."
+    ),
+    ("app/services/assessment_contract.py", "load_contract_for_conversation"): (
+        "app/api/assessment_conversation.py, before a start, so a paper written "
+        "for another contract is written again."
     ),
     ("app/services/assessment_contract.py", "lock_contract"): (
         "app/api/assessment_conversation.py, the first start. It binds the "

@@ -1788,7 +1788,8 @@ def yukti_score_profile(profile_id: str):
     link as "Not assessed" by Yukti itself and is NOT a task failure, so the
     retry here is for infrastructure (the database, the dispatch), never a
     second paid reading of the same resume. Dispatched by
-    `pickready.parse_resume` after its commit, and by nothing else.
+    `pickready.parse_resume` after its commit, and by
+    `projects.lifecycle.refresh_matching` when a project was read or removed.
     """
     from app.services import matching
 
@@ -2546,7 +2547,7 @@ def process_candidate_project(project_id: str):
     Only one delivery moves `submitted` to `processing`; a second finds a live
     worker and stands down. `updated_at` is touched every minute while the
     pipeline works, so a quiet `processing` row means a lost worker. A repository
-    that cannot be read (`RepositoryUnavailable`) is COUNTED ON THE ROW, and at
+    or an upload that cannot be fetched right now is COUNTED ON THE ROW, and at
     the bound the project is ended as `failed_extraction` with a sentence the
     candidate can act on, instead of rolling back to an unchanged `submitted`
     row for ever. Below the bound the error is still raised so the runtime's
@@ -2554,6 +2555,7 @@ def process_candidate_project(project_id: str):
     """
     import asyncio
 
+    from app.models.project import EVIDENCE_READY_STATUSES
     from app.services.projects import lifecycle
     from app.services.projects import pipeline as project_pipeline
     from app.services.projects.repository import RepositoryUnavailable
@@ -2587,17 +2589,25 @@ def process_candidate_project(project_id: str):
             try:
                 async with commit_before_model_calls(session):
                     project = await project_pipeline.process_project(session, pid)
+                if project.status in EVIDENCE_READY_STATUSES:
+                    await lifecycle.refresh_matching(session, project.candidate_id)
                 await session.commit()
-            except RepositoryUnavailable as exc:
+            except (RepositoryUnavailable, project_pipeline.SourceUnavailable) as exc:
                 await session.rollback()
                 ended = await lifecycle.record_fetch_failure(session, pid)
                 logger.warning(
-                    "project_evidence.repository_unavailable project_id=%s "
+                    "project_evidence.source_unavailable project_id=%s "
                     "error=%s ended=%s",
                     project_id, type(exc).__name__, ended,
                 )
                 if ended:
                     return  # recorded as a terminal status; nothing to retry
+                raise
+            except Exception:
+                # On the row first, so the candidate is not left watching a
+                # project nobody is reading; then raised for the ledger.
+                await session.rollback()
+                await lifecycle.record_crash(session, pid)
                 raise
             finally:
                 beat.cancel()
@@ -2708,7 +2718,9 @@ def reconcile_project_intake():
                     )
                     requeued += 1
                 elif project.status == STATUS_PARTIALLY_PROCESSED:
-                    runs = int((project.telemetry_json or {}).get("runs", 0))
+                    telemetry = project.telemetry_json or {}
+                    # `runs` counted this before 2026-12-23.
+                    runs = int(telemetry.get("interpretation_runs", telemetry.get("runs", 0)))
                     if runs < MAX_AUTOMATIC_RUNS and not await job_ledger.has_active(
                         session, "candidate_project", project.id
                     ):
@@ -3315,13 +3327,13 @@ def notify_support_message(thread_id: str, message_id: str):
             if message.author_side == SIDE_STAFF:
                 recipients = await _support_customer_recipients(session, thread)
                 template = "support_reply_to_customer"
-                url = f"{get_settings().frontend_url}/org/support/{thread.id}"
+                url = f"{get_settings().frontend_url.rstrip('/')}/org/support"
             else:
                 recipients = await _support_staff_recipients(
                     session, rbac, User, HANDLE_SUPPORT_THREADS
                 )
                 template = "support_message_for_staff"
-                url = f"{get_settings().frontend_url}/admin/support/{thread.id}"
+                url = f"{get_settings().admin_url.rstrip('/')}/admin/support"
 
             notified = 0
             skipped = 0

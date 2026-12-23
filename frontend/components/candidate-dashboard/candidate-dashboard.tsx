@@ -14,7 +14,7 @@
  *   Toolbar: Upload Candidate Data Bank, Run AI matching
  *   Filters: AI Match grade, source, status
  *   Selection bar: Send assessment invitations, directly above the table
- *   Table, then pagination
+ *   Table (cards on a narrow screen), then pagination
  *
  * The browser decides nothing about grades or order: the table's rows, words
  * and order are the server's, and each filter narrows the server's query.
@@ -49,9 +49,11 @@ import { ShareDialog } from "@/components/access/share-dialog";
 import { EmailCompositionModal } from "@/components/email-composition-modal";
 
 import { CandidateToolbar, InvitationBar } from "./candidate-actions";
+import { FollowUpSheet, type FollowUp } from "./follow-up-sheet";
 import { JobSelector, SELECT_CLASS, useJobParam, useVisibleJobs } from "./job-selector";
 import { ReadyPickProfilePanel, StageSheet } from "./panels";
 import type { PanelRow } from "./types";
+import { VideoDialog } from "./video-dialog";
 
 const SOURCES: Array<[value: string, label: string]> = [
   ["applied", "Applied"],
@@ -104,12 +106,12 @@ function JobSummary({ job }: { job: Job }) {
   return (
     <section
       aria-label="Selected job"
-      className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 rounded-xl border border-border bg-surface px-5 py-4"
+      className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 rounded-xl border border-border bg-surface px-5 py-3"
     >
-      <div className="min-w-0">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
         <h2 className="text-subheading font-semibold">{job.title}</h2>
-        <p className="mt-1 text-sm">
-          {[job.department, band, job.requirement_period].filter(Boolean).join(" · ")}
+        <p className="text-sm">
+          {[job.department, band, job.requirement_period].filter(Boolean).join(", ")}
         </p>
       </div>
       <Link
@@ -154,6 +156,8 @@ export function CandidateDashboard() {
   const [emailRows, setEmailRows] = React.useState<RankedCandidate[]>([]);
   const [evidenceRow, setEvidenceRow] = React.useState<PanelRow | null>(null);
   const [integrityRow, setIntegrityRow] = React.useState<PanelRow | null>(null);
+  const [videoRow, setVideoRow] = React.useState<RankedCandidate | null>(null);
+  const [followUp, setFollowUp] = React.useState<FollowUp | null>(null);
   const [shareRow, setShareRow] = React.useState<RankedCandidate | null>(null);
   const [company, setCompany] = React.useState<CompanyProfile | null>(null);
 
@@ -284,6 +288,16 @@ export function CandidateDashboard() {
                 onOpenIntegrity={
                   canDisposition ? (row) => setIntegrityRow(panelRow(row)) : undefined
                 }
+                onOpenVideo={can(CAP.viewDetailedAnalysis) ? setVideoRow : undefined}
+                onOpenMessages={
+                  can(CAP.viewCandidateCommunication)
+                    ? (row) => setFollowUp({ row, tab: "messages" })
+                    : undefined
+                }
+                onOpenBackgroundCheck={
+                  can(CAP.viewBgv) ? (row) => setFollowUp({ row, tab: "verification" }) : undefined
+                }
+                canDownloadReport={canReadReports && can(CAP.downloadReports)}
                 onEmail={canEmail ? setEmailRows : undefined}
                 onSelectionChange={setSelectedRows}
                 canMoveTo={
@@ -315,6 +329,12 @@ export function CandidateDashboard() {
         jobTitle={job?.title}
         can={can}
       />
+      <VideoDialog
+        row={videoRow}
+        canDownload={can(CAP.downloadReports)}
+        onClose={() => setVideoRow(null)}
+      />
+      <FollowUpSheet followUp={followUp} can={can} onClose={() => setFollowUp(null)} />
       <AssessmentTranscriptModal
         open={transcriptRow !== null}
         onOpenChange={(open) => !open && setTranscriptRow(null)}

@@ -34,8 +34,6 @@ export interface StaffMember {
 export interface AuditEntry {
   id: string;
   companyId: string;
-  /** A change to the team. The rest are account changes only the Provider lists. */
-  team: boolean;
   at: string;
   actor: string;
   target: string;
@@ -65,7 +63,7 @@ export interface Purchase {
 export interface Ledger {
   id: string;
   at: string;
-  event: "added" | "used" | "adjusted" | "expired";
+  event: "added" | "used" | "expired";
   delta: number;
   note: string;
   /** On a report used: the role type of the job it was used for. */
@@ -80,9 +78,6 @@ export interface Workspace {
   colour: string;
   /** Added by the Company Owner, and picked from everywhere else. */
   departments: string[];
-  /** The Provider's own notes. */
-  notes: string;
-  archivedAt: string | null;
   createdAt: string;
   lots: Lot[];
   purchases: Purchase[];
@@ -118,35 +113,15 @@ export interface SupportCase {
   messages: SupportMessage[];
 }
 
-export interface BDMember {
-  id: string;
-  name: string;
-  email: string;
-  phone: string;
-  status: "active" | "invited" | "disabled";
-  signedIn: boolean;
-  at: string;
-}
-
 export type Kind = "STEM" | "NON_STEM";
-export interface Classification {
-  jobId: string;
-  kind: Kind;
-  confidence: string;
-  signals: string[];
-  overridden: boolean;
-  at: string;
-}
 
-/** The collections these two portals add to `DemoState`. */
+/** The collections the company workspace adds to `DemoState`. */
 export interface WorkspaceState {
   staff: StaffMember[];
   audit: AuditEntry[];
   workspaces: Workspace[];
   leadership: LeadershipInput[];
   supportThreads: SupportCase[];
-  bdTeam: BDMember[];
-  classifications: Classification[];
 }
 
 const now = () => new Date().toISOString();
@@ -264,7 +239,7 @@ export const findStaff = (s: DemoState, id: string | null) => s.staff.find((memb
 export const teamOf = (s: DemoState, companyId: string) => s.staff.filter((member) => member.companyId === companyId);
 export const ownerOf = (s: DemoState, companyId: string) => s.staff.find((member) => member.companyId === companyId && member.role === "client");
 export const companyName = (s: DemoState, id: string) =>
-  s.companies.find((company) => company.id === id)?.name ?? s.leads.find((lead) => lead.id === id)?.company_name ?? "A former customer";
+  s.companies.find((company) => company.id === id)?.name ?? "A former customer";
 
 export const departmentsOf = (s: DemoState, companyId: string): string[] =>
   s.workspaces.find((item) => item.companyId === companyId)?.departments ?? [];
@@ -339,7 +314,7 @@ function managed(draft: DemoState, actorId: string, targetId: string): { actor: 
 }
 
 const logTeam = (draft: DemoState, actor: string, target: StaffMember, summary: string) =>
-  record(draft, { companyId: target.companyId, team: true, actor, target: target.name, summary });
+  record(draft, { companyId: target.companyId, actor, target: target.name, summary });
 
 export interface StaffValues {
   name: string;
@@ -486,10 +461,6 @@ export function transferOwnership(draft: DemoState, actorId: string, id: string)
   passOwnership(draft, target, actor.name);
 }
 
-export function transferOwnershipAsProvider(draft: DemoState, id: string, by: string): void {
-  passOwnership(draft, findStaff(draft, id) ?? refuse("This person is not in the company."), by);
-}
-
 /* Departments */
 
 /** The company's list, for the one person who may change it. */
@@ -559,13 +530,9 @@ export const balance = (workspace: Workspace | undefined, at = now()) =>
 /** Refuse, in the same words for the company and the candidate, when an assessment could not be paid for. */
 export function needReports(s: DemoState, companyId: string | undefined): void {
   if (companyId && balance(s.workspaces.find((item) => item.companyId === companyId)) <= 0) {
-    refuse(`${companyName(s, companyId)} has no reports left, so assessments are paused until it buys a plan on its Billing page or the Provider adds reports.`);
+    refuse(`${companyName(s, companyId)} has no reports left, so assessments are paused until it buys a plan on its Billing page.`);
   }
 }
-
-/** Reports used by finished assessments, of one role type or of both. Billing, classification and cost all read this. */
-export const reportsUsed = (workspace: Workspace | undefined, kind?: Kind) =>
-  (workspace?.ledger ?? []).filter((row) => row.event === "used" && (!kind || row.kind === kind)).length;
 
 /** Take what is past its term (three months, or 30 days for the Trial) off the balance, with a line in the statement for each. */
 export function expireReports(workspace: Workspace, at = now()): void {
@@ -616,12 +583,10 @@ export function buyPlan(draft: DemoState, actorId: string, planId: string): void
     invoice: `DEMO-${String(count + 1).padStart(4, "0")}`,
   });
   move(workspace, "added", plan.reports, `${plan.name} plan`, at);
-  record(draft, { companyId: actor.companyId, team: false, actor: actor.name, target: `${plan.name} plan`, summary: `Bought, ${plan.reports} reports added. Simulated, nothing charged.` });
 }
 
-/** The role type a job was classified as; the statement keeps it with each report used. */
-export const kindOf = (s: DemoState, job: Job): Kind =>
-  s.classifications.find((item) => item.jobId === job.id)?.kind ?? (["engineering", "data"].includes(job.family) ? "STEM" : "NON_STEM");
+/** The role type of a job; the statement keeps it with each report used. */
+export const kindOf = (job: Job): Kind => (["engineering", "data"].includes(job.family) ? "STEM" : "NON_STEM");
 
 /** A finished assessment uses one report. */
 export function spendReport(draft: DemoState, job: Job | undefined): void {
@@ -630,21 +595,7 @@ export function spendReport(draft: DemoState, job: Job | undefined): void {
   const workspace = workspaceFor(draft, job.companyId);
   expireReports(workspace);
   draw(workspace, 1);
-  move(workspace, "used", -1, "", now(), kindOf(draft, job));
-}
-
-/** The Provider adds or takes away reports, with a reason the customer can read. */
-export function adjustReports(draft: DemoState, companyId: string, change: number, reason: string, by: string): void {
-  if (!Number.isInteger(change) || change === 0 || Math.abs(change) > 1_000) refuse("Enter a whole number of reports, such as 5 or -5, up to 1,000.");
-  if (!reason.trim()) refuse("Enter a reason. The customer sees it in their statement.");
-  const workspace = workspaceFor(draft, companyId);
-  const at = now();
-  expireReports(workspace, at);
-  if (change < 0 && balance(workspace, at) + change < 0) refuse("This would take away more reports than the customer has.");
-  if (change > 0) addLot(workspace, "Adjustment", change, at);
-  else draw(workspace, -change);
-  move(workspace, "adjusted", change, reason.trim(), at);
-  record(draft, { companyId, team: false, actor: by, target: "Reports", summary: `${change > 0 ? "Added" : "Took away"} ${Math.abs(change)}. ${reason.trim()}` });
+  move(workspace, "used", -1, "", now(), kindOf(job));
 }
 
 /** Demo control: everything bought and used so far becomes one month older. */
@@ -810,9 +761,4 @@ export function replySupport(draft: DemoState, id: string, side: "customer" | "s
   thread.messages.push(says(side, name, body));
   thread.status = side === "customer" ? "open" : "awaiting_customer";
   if (side === "staff") thread.assignedTo ??= name;
-}
-
-export function setSupportStatus(draft: DemoState, id: string, status: SupportThreadStatus): void {
-  const thread = draft.supportThreads.find((item) => item.id === id);
-  if (thread) thread.status = status;
 }
