@@ -346,6 +346,17 @@ describe("the clock", () => {
     expect(ended).toHaveBeenCalledWith("completed");
   });
 
+  it("leaves one question open for as long as the paper lasts", async () => {
+    await sit();
+    vi.setSystemTime(Date.now() + 54 * 60_000);
+    // The clock is redrawn each second, so by now a limit of the question's own would have acted.
+    await waitFor(() => expect(screen.getByTestId("paper-clock").textContent).toMatch(/paper:[56]:\d\d/), { timeout: 4_000 });
+    expect(screen.getByRole("heading", { name: "Question 1" })).toBeTruthy();
+    expect(wire.calls.some((call) => JSON.stringify(call).includes("submit"))).toBe(false);
+    choose(1);
+    await waitFor(async () => expect((await view()).question!.saved_answer).toEqual({ selected_option_id: "b" }));
+  });
+
   it("says it runs on while the page is offline, and says so no longer when the connection is back", async () => {
     await sit();
     expect(screen.queryByTestId("offline")).toBeNull();

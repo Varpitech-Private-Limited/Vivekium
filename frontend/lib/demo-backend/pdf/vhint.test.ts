@@ -2,13 +2,14 @@
 // The demo host's V-HINT download is a real PDF: a valid file with a correct
 // cross-reference table, every section in the server's order with the questions
 // and answers last, the running header on every page, and no em dash.
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
 import { DemoRefusal, DemoReply, match } from "../router";
 import { signIn } from "../session";
 import { demoVHintReport } from "../handlers/vhint";
 import "../handlers/vhint-pdf";
 import { vhintPdf } from "./vhint";
+import { Page } from "./writer";
 
 const LINK = "app-meena-data";
 
@@ -87,6 +88,18 @@ describe("the V-HINT PDF on the demo host", () => {
     const items = report.transcript.sections.flatMap((section) => section.items);
     for (const item of items) expect(lines).toContain(`Question ${item.number}. ${item.kind}`);
     expect(lines.filter((line) => line === "Answer")).toHaveLength(items.length);
+  });
+
+  it("draws a radar for the whole and for each parameter, and holds no picture", () => {
+    const report = demoVHintReport(LINK)!;
+    const path = vi.spyOn(Page.prototype, "path");
+    const text = new TextDecoder("latin1").decode(vhintPdf(report));
+    // The line through the grades is the only path this wide: one for each radar.
+    const drawn = path.mock.calls.filter(([, paint]) => paint.width === 1.5).map(([points]) => points.length);
+    path.mockRestore();
+    expect(drawn).toEqual([report.overall.radar.length, ...report.parameters.map((part) => part.chart.length)]);
+    expect(text).not.toMatch(/\/Subtype \/Image|\/XObject| Do\b/);
+    for (const { coverage } of report.parameters) expect(strings(text).join(" ")).toContain(coverage.split(" ").slice(0, 4).join(" "));
   });
 
   it("draws every sample report", () => {
