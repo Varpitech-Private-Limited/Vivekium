@@ -24,7 +24,7 @@ from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
 from app.schemas.vhint_report import VHintReport, VHintReportOut
 from app.services import audit, bgv_workflow, report_access
 from app.services.proctoring import phrasing
-from app.services.vhint import reading
+from app.services.vhint import reading, spec
 from tests.job_access_world import (  # noqa: F401 -- fixtures, re-exported
     API,
     V2,
@@ -247,7 +247,7 @@ def test_every_key_of_the_report_is_decided_for_a_reader_without_the_detail(monk
     assert {key for key in shown if key.rpartition(".")[0] in open_whole} == {
         *(f"header.{k}" for k in ("title", "subtitle", "company", "legal_name", "confidentiality",
                                   "report_date", "candidate_reference", "job_reference")),
-        *(f"job.{k}" for k in ("employer", "title", "level", "location", "reporting_line",
+        *(f"job.{k}" for k in ("employer", "title", "grade_level", "location", "reporting_line",
                                "compensation", "joining_requirement")),
         "scale.grade", "scale.meaning", "overall.radar.key", "overall.radar.label",
         "overall.radar.grade", "parameters.chart.label", "parameters.chart.grade",
@@ -522,6 +522,31 @@ def test_an_assessment_from_before_the_analysis_opens_in_the_same_shape(world: W
     assert world.status("owner", "GET", url(world, "/pdf")) == 200
 
 
+def test_an_earlier_report_and_a_new_one_carry_the_same_header(world: World) -> None:  # noqa: F811
+    """The owner's header on the page and on every sheet of the file, even for
+    a report stored with other words."""
+    consent(world, "consented")
+
+    def head() -> dict:
+        body = world.call("owner", "GET", url(world)).json()
+        sheets = PdfReader(io.BytesIO(world.call("owner", "GET", url(world, "/pdf")).content)).pages
+        for sheet in sheets:
+            top = " ".join(sheet.extract_text().split())
+            for words in (
+                body["candidate"]["name"], f"Position: {body['job']['title']}",
+                "Vivekium / Varpitech Private Limited", "V-HINT Analysis Report",
+            ):
+                assert words in top, words
+        return {key: body["header"][key] for key in spec.REPORT_HEADER}
+
+    graded(world, days_ago=40)
+    earlier = head()
+    store(world, header=payload(1)["header"] | {
+        "subtitle": "Other words.", "confidentiality": "Other words.",
+    })
+    assert earlier == head() == spec.REPORT_HEADER
+
+
 def test_a_version_three_analysis_opens_and_downloads(world: World) -> None:  # noqa: F811
     world.analysis()
     body = world.call("owner", "GET", url(world)).json()
@@ -607,6 +632,28 @@ def test_a_refusal_of_the_earlier_download_text_leaves_the_report_to_read(world:
     )
     _accept_request(world)
     assert world.status("owner", "GET", url(world, "/pdf")) == 200
+
+
+def test_no_message_after_a_refusal_says_the_result_can_be_opened_here() -> None:
+    now = datetime.now(timezone.utc)
+    for word in (report_access.DECLINED, report_access.WITHDRAWN):
+        for version in (1, report_access.VIDEO_VERSION):
+            for request in (None, report_access.REQUEST_PENDING, report_access.REQUEST_DECLINED):
+                shared = report_access.sharing(
+                    report_access.AccessFacts(
+                        report_download=word, request_status=request, decided_at=now,
+                        job_purge_due_at=None, version=version,
+                    ), now,
+                )
+                said = [
+                    refusal[1]
+                    for refusal in (shared.read, shared.download, shared.watch, shared.keep_video)
+                    if refusal is not None
+                ]
+                assert len(said) >= 3
+                for sentence in said:
+                    assert "no current consent" in sentence
+                    assert not re.search(r"\b(view|read|watch|open|candidate)", sentence, re.IGNORECASE), sentence
 
 
 def test_an_application_with_no_recorded_choice_keeps_the_earlier_rule(world: World) -> None:  # noqa: F811

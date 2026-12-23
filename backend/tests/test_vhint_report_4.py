@@ -34,6 +34,7 @@ from app.services.vhint import (
     predictions,
     prose,
     reading,
+    reading,
     sections,
     spec,
     text_rules,
@@ -46,6 +47,7 @@ from tests import paper_world as pw
 from tests.test_miti_paper import candidate  # noqa: F401  (a fixture)
 
 A, B, C, D = (key for key, *_ in spec.REPORT_PARAMETERS)
+LABEL = spec.REPORT_PARAMETERS[0][1]
 
 
 # ── Grades ───────────────────────────────────────────────────────────────────
@@ -572,6 +574,68 @@ def _agrees_with_itself(body) -> None:
         right["faults"] += block["partial"] + block["gaps"]
     assert bool(body["overall"]["strengths"]) is bool(right["aligned"])
     assert bool(body["overall"]["gaps"]) is bool(right["faults"])
+
+
+@pytest.mark.parametrize(
+    ("text", "strengths", "gaps", "said"),
+    [
+        ("Nothing here counts as a strength.", True, True, ["denial"]),
+        ("The answers do not show any clear strength.", True, False, ["denial"]),
+        ("There is no strength to report.", False, True, []),
+        ("There are no gaps, and no weakness either.", True, True, ["denial"]),
+        ("There are no gaps to report.", True, False, []),
+        ("No doubt is left; the strength is judgement under pressure.", True, True, []),
+        ("The strength is judgement, and the gap is escalation.", True, True, []),
+    ],
+)
+def test_a_passage_never_denies_what_its_section_lists(text, strengths, gaps, said) -> None:
+    found = text_rules.check_denial(text, location="remarks", strengths=strengths, gaps=gaps)
+    assert [d.type for d in found] == said
+
+
+@pytest.mark.parametrize("place", ["remarks", "group", "narrative"])
+async def test_a_draft_that_denies_a_listed_strength_is_written_again(
+    seeded, monkeypatch, place
+) -> None:
+    denial = " Nothing in these answers counts as a strength."
+
+    def spoil(kind, n, draft):
+        if n > 1:
+            return draft
+        if place == "narrative" and kind == "overall":
+            return draft | {"narrative": draft["narrative"] + denial}
+        if place != "narrative" and kind == LABEL:
+            if place == "remarks":
+                return draft | {"remarks": draft["remarks"] + denial}
+            return draft | {"groups": {k: v + denial for k, v in draft["groups"].items()}}
+        return draft
+
+    model = Model(spoil=spoil)
+    monkeypatch.setattr(llm_router, "invoke_llm", model)
+    factory, world = await seeded(FULL)
+    await _grade(world)
+    await _monitored(world)
+    await _write(world)
+    (row,) = await _analyses(factory, world)
+    assert denial.strip() not in json.dumps(row.content_json)
+    kind = "overall" if place == "narrative" else LABEL
+    assert len(model.told(kind)) == 2, "the spoiled draft was refused once"
+
+
+async def test_the_written_report_is_what_the_reader_opens(seeded, model) -> None:
+    """The writer's row through the real reader and its strict schema."""
+    factory, world = await seeded(FULL)
+    await _grade(world)
+    await _monitored(world)
+    await _write(world)
+    async with factory() as s:
+        async with cw.superadmin_scope(s):
+            link = await s.get(JobCandidateLink, world.link)
+            shown = await reading.load(s, link, detail=True, findings=False)
+    report = shown.report.model_dump(mode="json")
+    assert report["job"]["grade_level"] in spec.JOB_GRADES
+    assert list(report)[-1] == "transcript"
+    _agrees_with_itself(report)
 
 
 async def test_an_area_is_graded_only_on_what_bears_on_it(seeded, monkeypatch) -> None:
