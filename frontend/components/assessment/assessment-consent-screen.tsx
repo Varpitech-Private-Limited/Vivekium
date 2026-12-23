@@ -3,7 +3,8 @@
 // The one consent screen before the assessment: a single agreement to the
 // Terms of Service and Privacy Policy (owner, 2026-12-21, walkthrough line
 // 1246). Beside it stands what the same tick covers and the Terms do not say:
-// the recording, and the employer's download of the reports for this job only.
+// the recording, and that the report and the video are shared with the hiring
+// team for this job only. There is no separate choice for either.
 // The one tick is the whole consent; the server records it with the versions
 // it names.
 //

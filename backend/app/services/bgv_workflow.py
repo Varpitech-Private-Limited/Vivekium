@@ -82,8 +82,7 @@ class BGVIncomplete(RuntimeError):
     """An offer was attempted before the required verification was complete.
 
     Carries the message the caller shows verbatim, so no route invents its own
-    wording for a refusal the recruiter has to act on. Same shape as
-    `hiring/company_requirements.creation_blocked`.
+    wording for a refusal the recruiter has to act on.
     """
 
     def __init__(self, message: str, status: str) -> None:

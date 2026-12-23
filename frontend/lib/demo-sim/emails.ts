@@ -20,6 +20,8 @@ export const TEMPLATE_LABELS: Record<EmailTemplate, string> = {
   employment_check: "Employment verification",
   account_deleted: "Profile deleted",
   outreach: "Outreach",
+  security_code: "Security code",
+  account_exists: "Existing account",
 };
 
 type Template = (d: Record<string, string>) => RenderedEmail;
@@ -64,7 +66,7 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
     subject: `Next step for ${d.role}: your assessment`,
     heading: "It is your turn",
     paragraphs: [
-      `${d.company} would like you to take the assessment for ${d.role}. It is a conversation about your own work.`,
+      `${d.company} would like you to take the assessment for ${d.role}. It is one paper of up to an hour, with questions about the work of this role.`,
       "Find a quiet place. You will read what is recorded, and agree to it, before anything begins.",
     ],
     action: { label: "Start the assessment", href: `/portal/assessments/${d.application}` },
@@ -116,6 +118,35 @@ const TEMPLATES: Record<EmailTemplate, Template> = {
     heading: d.subject,
     paragraphs: d.body.split(/\n{2,}/).filter(Boolean),
     action: null,
+  }),
+  security_code: (d) => ({
+    subject: "Your Vivekium security code",
+    heading: "Your security code",
+    paragraphs: [
+      d.action === "verify"
+        ? "Use this security code to verify your company email address on Vivekium:"
+        : `Use this security code to ${d.action} your Vivekium password:`,
+      d.code,
+      ...(d.action === "verify"
+        ? [
+            "The code expires in 10 minutes. No account is created until it is entered.",
+            "If you did not start a company registration, you can ignore this email.",
+          ]
+        : [
+            "The code expires in 10 minutes.",
+            "If you did not ask for this, your password has not changed and you can ignore this email. Nobody from Vivekium will ever ask you for this code.",
+          ]),
+    ],
+    action: null,
+  }),
+  account_exists: () => ({
+    subject: "Your Vivekium account",
+    heading: "You already have an account",
+    paragraphs: [
+      "Someone asked to register this email address on Vivekium. This address already has an account, so nothing new was created.",
+      "If you do not remember your password, choose Forgot password on the sign-in page. If it was not you, you do not need to do anything.",
+    ],
+    action: { label: "Sign in", href: "/company/login" },
   }),
 };
 

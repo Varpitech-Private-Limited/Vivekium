@@ -56,9 +56,9 @@ An unreachable endpoint with no timeout does not fail, it hangs, which silently 
 
 | Queue | Holds | Consumed by |
 |---|---|---|
-| `waiting-person` | Work a person watches: security codes, project parsing, question writing, skills drafts, leadership drafts, voice transcription | `worker` (120 s) |
+| `waiting-person` | Work a person watches: security codes, project reading, writing the assessment paper, skills drafts, leadership drafts; voice transcription for an assessment started before the paper | `worker` (120 s) |
 | `mail` | Every outbound message | `worker` (120 s) |
-| `scoring` | Assessment scoring, the proctoring report, coding submissions | `worker-long` (900 s) |
+| `scoring` | The review of code answers, assessment scoring, the proctoring report, the V-HINT Analysis; coding submissions of an assessment started before the paper | `worker-long` (900 s) |
 | `bulk` | Matching, profile scoring, resume parsing, indexing, BGV replies, video processing | `worker-long` (900 s) |
 | `data-duties` | Erasure, maintenance and every timed sweep (the schedules send here) | `worker-long` (900 s) |
 
@@ -70,7 +70,7 @@ Each queue has its own concurrency cap and dead-letter queue (`infra/modules/que
 
 Delivery cannot wait behind an LLM chain because the two kinds of work do not share a queue. `backend/tests/test_email_delivery.py` asserts it against the registry rather than a hand-kept list.
 
-**Every task declares its RLS scope** (`rls="tenant"` or `"bypass"`, no default; a bypass carries `rls_reason`), checked by `tests/test_worker_tenant_session.py`. `resolve_tenant_id` finds the tenant of a task dispatched with a row id. `draft_job_skills`, `transcribe_voice_answer` and `process_assessment_video` run under the tenant scope since 2026-12-22; `execute_coding_submission` stays on bypass until it goes with the sandbox (Q-25).
+**Every task declares its RLS scope** (`rls="tenant"` or `"bypass"`, no default; a bypass carries `rls_reason`), checked by `tests/test_worker_tenant_session.py`. `resolve_tenant_id` finds the tenant of a task dispatched with a row id. `draft_job_skills`, `transcribe_voice_answer` and `process_assessment_video` run under the tenant scope since 2026-12-22.
 
 ## 4. Retries have exactly one owner
 
@@ -104,7 +104,7 @@ The job description is a draft a recruiter is waiting for, so the API function w
 `app/workers/schedule.py` is the source of truth (rebuild task 3.8, CLOUD_WORKLOADS group 4). Two shapes, both sending the dispatch payload to the data-duties queue; giving the scheduler its own entry point would let it fire something the registry does not have:
 
 - **Nightly.** Every sweep in `SCHEDULE` runs once a night at 02:00 India time, except `sweep_background_jobs`, which runs hourly from 08:00 to 21:00 India time (`WORKING_HOURS_EXPRESSION`, owner decision W-38). `infra/modules/schedules` has one rule per entry, and `backend/tests/test_schedule_parity.py` reads both, fails on drift, and refuses any other rule more frequent than nightly.
-- **One-time.** Work due at a known moment calls `schedule_once_after_commit(session, task, at)`. After the commit it creates an EventBridge Scheduler one-time schedule in the module's group, firing one minute after `at` and deleted after it fires. Set today when a skills draft lands (`remind_unsaved_skills`), a device pause opens (`reconcile_proctoring_sessions`) and a recording opens (`reconcile_assessment_recordings`). Under `local` it is a timer thread; under `record` it is remembered for tests. A failure after the commit is logged at ERROR; the nightly rule is the check behind it.
+- **One-time.** Work due at a known moment calls `schedule_once_after_commit(session, task, at)`. After the commit it creates an EventBridge Scheduler one-time schedule in the module's group, firing one minute after `at` and deleted after it fires. Set today when a skills draft lands (`remind_unsaved_skills`), a device pause opens or a proctoring report run fails (`reconcile_proctoring_sessions`), a V-HINT Analysis run first fails (`release_held_assessments`, 30 minutes later), a recording opens (`reconcile_assessment_recordings`) and a paper starts (`reconcile_assessment_papers`, at its deadline; built, release pending). Under `local` it is a timer thread; under `record` it is remembered for tests. A failure after the commit is logged at ERROR; the nightly rule is the check behind it.
 
 The two halves fail differently:
 

@@ -6,8 +6,9 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { Briefcase, FileText, Users } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const place = vi.hoisted(() => ({ path: "/org/hiring-team" }));
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/org/hiring-team",
+  usePathname: () => place.path,
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -49,6 +50,16 @@ describe("AppShell", () => {
     expect(screen.getByRole("combobox", { name: "Search pages, jobs and candidates" })).toBeTruthy();
     expect(screen.queryByText(/Ctrl K|Search pages$/)).toBeNull();
     expect(screen.getByText("asha@acme.example")).toBeTruthy();
+  });
+});
+
+describe("AppShell on an assessment", () => {
+  it("leaves the place of the search to the assessment's own clock", () => {
+    place.path = "/portal/assessments/app-1";
+    render(<AppShell title="Candidate Portal" nav={NAV}><p>content</p></AppShell>);
+    expect(screen.getByText("content")).toBeTruthy();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    place.path = "/org/hiring-team";
   });
 });
 

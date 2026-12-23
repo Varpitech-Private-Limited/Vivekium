@@ -102,7 +102,7 @@ task name to an EXACT count, because "at least once" is what every dispatcher
 gives for free and asserting it proves nothing; the counts that matter are the
 ones a retry would change. And `subunits_total` is the tenant's BALANCE rather
 than the charge: ten credits granted is six hundred sub-units, one completed
-non-STEM assessment costs sixty, so 540 is the statement that exactly one charge
+assessment costs sixty, so 540 is the statement that exactly one charge
 landed. A probe that read a cached total would agree with the cache rather than
 with the ledger, which is why it sums.
 
@@ -282,6 +282,19 @@ it, and refuses a safety scenario that names no prohibited outcome or a fault
 scenario that judges neither degradation nor recovery. A misspelled step name is
 otherwise a run that executes less than it claimed and finds out after a
 database, a migration and several minutes have been spent.
+
+**The real models are checked on the live worker, after a release.** The harness
+scripts its models, and the keys exist only in production. So `ai-check.yml`
+sends `pickready.ai_release_check` to the live `worker-long`, one message for each
+part of `app/scripts/release_samples.PARTS`: a paper for a junior IT role, one for
+a junior role outside IT and one for a manager, three coding reviews (a good
+answer, a weak one and one that addresses its reviewer), a project summary and a
+V-HINT narrative. Every input is invented and nothing is stored. The log shows
+the part, the names of the checks and the seconds, never what was written: it is
+public. `release.yml` calls it when the code that writes these, a prompt or the
+model routing changed since the last release; it undoes nothing, and is red when a
+check fails. Start it by hand to try again. To read whole papers, an operator runs
+`python -m app.scripts.sample_papers`.
 
 **`performance` runs only on a `workflow_dispatch`.** Its regression signal is
 the baseline comparison of `duration_seconds`, not a ceiling inside a scenario:

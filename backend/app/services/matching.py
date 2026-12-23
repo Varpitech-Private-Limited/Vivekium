@@ -61,7 +61,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import commit_before_model_calls
 from app.models import Job, JobCandidateLink, LinkSource, Profile
 from app.models.candidate import SOURCE_TYPE_DATABANK
-from app.services import assessment_contract, hiring_pipeline, locks
+from app.services import (
+    assessment_contract,
+    evaluation_cycles,
+    evaluation_readiness,
+    hiring_pipeline,
+    locks,
+)
 from app.services.embeddings import EmbeddingError, embed, provenance_for
 from app.services.hiring import ontology
 from app.services.yukti import config as yukti_config
@@ -83,6 +89,9 @@ DATABANK_REMARK = "Found in the Vivekium databank by AI Matching"
 # read-only notice follows): the page never composes its own explanation.
 SKILLS_NOT_SAVED = (
     "Save the skills on this job before AI Matching can rank candidates."
+)
+INPUTS_NOT_COMPLETE = (
+    "Complete the inputs listed on this job before AI Matching can rank candidates."
 )
 JOB_NOT_OPEN = (
     "AI Matching runs only on a published job that is not closed or archived."
@@ -339,6 +348,8 @@ async def _backfill_missing_embeddings(
     for profile in rows:
         if (profile.resume_text or "").strip():
             continue
+        if (profile.intake_scan_json or {}).get("refused"):
+            continue  # reading the same file again gives the same answer
         if not profile_has_resume(profile):
             logger.warning(
                 "matching.profile_unparseable profile_id=%s: no stored resume "
@@ -448,6 +459,13 @@ async def _run_matching(
     if not await assessment_contract.skills_saved(session, job.id):
         logger.info("matching.skills_not_saved job_id=%s returning", job_id)
         reporter.skip("understanding", SKILLS_NOT_SAVED)
+        return 0
+    # The run was started by `evaluation_readiness.start_run`, which froze the
+    # cycle. Without one the inputs are not complete, so there is nothing agreed
+    # to judge anybody against.
+    if await evaluation_cycles.current(session, job.id) is None:
+        logger.info("matching.no_cycle job_id=%s returning", job_id)
+        reporter.skip("understanding", INPUTS_NOT_COMPLETE)
         return 0
 
     # ── The JD embedding (stored on the jobs row for reuse). An outage skips
@@ -641,9 +659,10 @@ async def score_profile(session: AsyncSession, profile_id: uuid.UUID | str) -> i
     applicant is ranked without a recruiter re-running AI Matching. A link is
     read when it carries THIS profile, is not archived, and its job is
     published, not closed, not archived and has saved skills; anything else is
-    left for the run that opens it. Per job, because the job context (skills,
-    leadership needs, JD) is built once per job. Commits once; returns the number of
-    links scored.
+    left for the run that opens it. A job whose evaluation inputs are not
+    complete, or moved on since its cycle, waits quietly
+    (`evaluation_readiness.cycle_for_new_resume`). Returns the number of links
+    scored.
     """
     profile_id = uuid.UUID(str(profile_id))
     profile = await session.get(Profile, profile_id)
@@ -667,6 +686,11 @@ async def score_profile(session: AsyncSession, profile_id: uuid.UUID | str) -> i
     for link, job in rows:
         if not await assessment_contract.skills_saved(session, job.id):
             continue
+        if link.evaluation_cycle_id is None:
+            cycle = await evaluation_readiness.cycle_for_new_resume(session, job)
+            await session.commit()
+            if cycle is None:
+                continue
         summary = await yukti_scoring.score_links(session, job, [(link, profile)])
         scored += summary.count(yukti_config.STATUS_SCORED) - len(summary.kept_prior)
     await session.commit()

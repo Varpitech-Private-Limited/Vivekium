@@ -21,7 +21,9 @@ THREE PASSES, AND NOTHING IS WRITTEN UNTIL THE LAST
    applicant at once used to both see `applied`, both insert, and the second
    `apply_transition` raised `InvalidTransition` and 500'd its whole batch.
    Now the second waits for the first, reads `assessment_invited`, and skips
-   that applicant with a reason.
+   that applicant with a reason. So is an applicant no matching run has taken
+   in: the paper, the grade and the report all read the run's frozen inputs
+   (`services/evaluation_cycles`), and there are none for them yet.
 2. ONE CREDIT QUESTION FOR THE WHOLE BATCH. `entitlements.restriction_reason`
    (`send_assessment`, over `credits.can_start_assessment`) with `count` = the
    eligible applicants. It used to ask about ONE report and
@@ -58,9 +60,10 @@ from datetime import datetime, timezone
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.dual_mode import MODE_PAPER
 from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
 from app.models.enums import Role
-from app.services import entitlements
+from app.services import entitlements, evaluation_cycles
 from app.services import hiring_pipeline as pipeline
 from app.services.audit import audit
 from app.workers.dispatch import dispatch_after_commit
@@ -156,7 +159,8 @@ async def invite_batch(
     rows = (
         await session.execute(
             text(
-                "SELECT l.id, l.tenant_id, l.job_id, l.status, c.full_name "
+                "SELECT l.id, l.tenant_id, l.job_id, l.status, l.evaluation_cycle_id, "
+                "       c.full_name "
                 "FROM job_candidate_links l "
                 "JOIN candidates c ON c.id = l.candidate_id "
                 "WHERE l.id = ANY(CAST(:ids AS uuid[])) "
@@ -199,6 +203,15 @@ async def invite_batch(
                 }
             )
             continue
+        if row["evaluation_cycle_id"] is None:
+            skipped.append(
+                {
+                    "link_id": str(link_id),
+                    "name": row["full_name"],
+                    "reason": evaluation_cycles.NOT_MATCHED_DETAIL,
+                }
+            )
+            continue
         eligible.append(link_id)
 
     # ── Pass 2: one credit question for the whole batch ─────────────────────
@@ -225,10 +238,10 @@ async def invite_batch(
             text(
                 """
                 INSERT INTO assessment_conversations
-                    (id, tenant_id, job_id, job_candidate_link_id, grade, status,
+                    (id, tenant_id, job_id, job_candidate_link_id, grade, status, mode,
                      next_question_index, invitation_sent_at, invited_by, created_at)
                 VALUES
-                    (gen_random_uuid(), :tid, :jid, :lid, :grade, 'active', 0,
+                    (gen_random_uuid(), :tid, :jid, :lid, :grade, 'active', :mode, 0,
                      :at, :actor, :at)
                 ON CONFLICT (job_candidate_link_id) DO UPDATE
                 SET grade = CASE
@@ -250,6 +263,7 @@ async def invite_batch(
                 "jid": str(job_id),
                 "lid": str(link_id),
                 "grade": grade,
+                "mode": MODE_PAPER,
                 "at": now,
                 "actor": str(actor_user_id),
             },

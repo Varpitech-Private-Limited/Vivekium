@@ -95,6 +95,10 @@ export interface StoredResume {
   filename?: string | null;
   size_bytes?: number | null;
   uploaded_at?: string | null;
+  /** Why the file on record could not be read, in the server's words. */
+  problem?: string | null;
+  /** Set while the file waits to be read again. It can still be used. */
+  notice?: string | null;
 }
 
 export type ResumeMode = "upload" | "reuse";
@@ -129,7 +133,7 @@ export function ResumeChoice({
   onFileChange: (file: File | null, error: string | null) => void;
   onRetry?: () => void;
 }) {
-  const canReuse = Boolean(stored?.has_resume);
+  const canReuse = Boolean(stored?.has_resume && !stored.problem);
   return (
     <div className="space-y-3">
       {storedLoading ? (
@@ -158,6 +162,8 @@ export function ResumeChoice({
             Upload a New Resume
           </Button>
         </div>
+      ) : stored?.problem ? (
+        <InlineError>Your main resume cannot be used. {stored.problem}</InlineError>
       ) : (
         <p className="text-sm">
           You don&apos;t have a main resume yet, so a resume upload is required.

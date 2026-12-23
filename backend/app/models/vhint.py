@@ -67,6 +67,8 @@ class JobVHintSettings(Base, UUIDPKMixin, CreatedAtMixin):
     locked_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
+    #: The job role `locked_by` locked for, when nobody held it (migration 0166).
+    locked_on_behalf_of: Mapped[str | None] = mapped_column(String(24))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
@@ -125,11 +127,14 @@ class VHintAnalysis(Base, UUIDPKMixin, CreatedAtMixin):
     source_report_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("functional_skills_reports.id", ondelete="CASCADE")
     )
-    report_version: Mapped[str] = mapped_column(String(8), nullable=False, default="3.0", server_default="3.0")
+    report_version: Mapped[str] = mapped_column(String(8), nullable=False, default="4.0", server_default="4.0")
     settings_version: Mapped[int] = mapped_column(Integer, nullable=False)
     overall_phrase: Mapped[str] = mapped_column(String(24), nullable=False)
     recommendation: Mapped[str] = mapped_column(String(32), nullable=False)
     content_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    #: {"Project 1": project id}: what the labels in `content_json` stand for.
+    #: Never sent to a client; `vhint.evidence.with_project_names` reads it.
+    project_ids_json: Mapped[dict | None] = mapped_column(JSONB)
     model_id: Mapped[str | None] = mapped_column(Text)
     prompt_version: Mapped[str | None] = mapped_column(Text)
 

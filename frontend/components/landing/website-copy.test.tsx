@@ -65,6 +65,9 @@ const PAGES: Record<string, () => React.ReactElement> = {
 };
 
 /** Page, then text of the owner's file that is not on it, by reason. */
+/** The sample report's grades: the four matching words replaced these (W-94). */
+const OLD_GRADES = ["Very High", "High", "Medium"];
+
 const OMITTED: Record<string, string[]> = {
   // Notes to the builder, and what belonged to the preview file.
   shell: ["Please enable JavaScript to use the page navigation in this preview."],
@@ -85,7 +88,7 @@ const OMITTED: Record<string, string[]> = {
     "Its conception and design direction were informed by insights gathered through the founder's interactions with Industry, Business and HR Leaders.",
   ],
   // Each page keeps its own subject: human judgement on /why, evidence on /report.
-  report: ["Human judgement remains central", "V-HINT is intended to support informed decisions, not replace the judgement and accountability of the people making them."],
+  report: [...OLD_GRADES, "Human judgement remains central", "V-HINT is intended to support informed decisions, not replace the judgement and accountability of the people making them."],
   demo: [
     "This visual preview does not submit data.",
     // Cal.com's own booking form asks for these; the site holds no second form.
@@ -94,7 +97,7 @@ const OMITTED: Record<string, string[]> = {
     // Labels above a heading, as on Insights.
     "Get started",
   ],
-  home: ["A different starting point", "For organisations", "Start a conversation"],
+  home: [...OLD_GRADES, "A different starting point", "For organisations", "Start a conversation"],
   // The group's own heading, "Additional decision insights", says it once.
   why: [
     "Why Vivekium", "Additional insight", "Evidence and information assurance",
@@ -113,6 +116,8 @@ const OMITTED: Record<string, string[]> = {
   ],
   // The word PLAN above each plan's name.
   pricing: ["PLAN"],
+  // The Terms carry the date of their latest change (LEGAL_PAGES.md section 6).
+  terms: ["Effective date: 22 December 2026"],
 };
 
 const flat = (text: string) => text.replace(/\u2019/g, "'").replace(/ \u2197/g, "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -140,6 +145,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Whose standard the paper is built to (checklist A23). */
+const PUBLISHERS = /\b(Hogan|Korn ?Ferry|Gallup|Aon)\b/i;
+
 describe("the owner's website text", () => {
   it("covers every page of the file", () => {
     expect(Object.keys(COPY).sort()).toEqual(Object.keys(PAGES).sort());
@@ -152,6 +160,12 @@ describe("the owner's website text", () => {
     expect(missing(page, shown)).toEqual([]);
     // Positive control: a page that lost its text would be caught.
     expect(missing(page, "").length).toBeGreaterThan(3);
+  });
+
+  it.each(Object.keys(PAGES))("%s names no assessment publisher, because nothing was compared with one", (page) => {
+    render(PAGES[page]());
+    expect(document.documentElement.textContent).not.toMatch(PUBLISHERS);
+    expect(JSON.stringify(COPY[page])).not.toMatch(PUBLISHERS);
   });
 
   it("omits nothing that is not in the file", () => {

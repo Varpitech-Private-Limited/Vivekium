@@ -49,12 +49,12 @@ Two things wake the database for nobody today and change: the landing page write
 
 ## 3. Group 3: background work
 
-All work is queued in SQS and keeps the `background_jobs` ledger as the status of record. Each queue has a dead-letter queue with an alarm and its own concurrency cap, so bulk work cannot use up the model quota a candidate is waiting on. Idle queue polling costs cents to about a dollar a month (E). Built (3.5): two worker functions run one handler, `worker` (120 s) for waiting-person and mail and `worker-long` (900 s) for scoring, bulk and data-duties, one message per invocation. The pinned task-to-queue table is `backend/tests/test_task_registry.py`; it adds `transcribe_voice_answer` to waiting-person and `execute_coding_submission` to scoring.
+All work is queued in SQS and keeps the `background_jobs` ledger as the status of record. Each queue has a dead-letter queue with an alarm and its own concurrency cap, so bulk work cannot use up the model quota a candidate is waiting on. Idle queue polling costs cents to about a dollar a month (E). Built (3.5): two worker functions run one handler, `worker` (120 s) for waiting-person and mail and `worker-long` (900 s) for scoring, bulk and data-duties, one message per invocation. The pinned task-to-queue table is `backend/tests/test_task_registry.py`; it adds `transcribe_voice_answer` to waiting-person and `review_paper_coding` to scoring.
 
 | Queue | Tasks | Placement | Why |
 |---|---|---|---|
 | **Waiting person** | `send_security_email`, `process_candidate_project`, `generate_candidate_questions`, `draft_job_skills`, `draft_leadership` | Function | A person watches. A container takes about a minute to start (E). Project parsing ran 13 to 26 s on the old pilot (record of 2026-11-02) |
-| **Scoring** | `run_functional_assessment`, `generate_proctoring_report` | Function, one checkpoint per stage | Mostly waiting on models. Total time is unmeasured; if a stage nears 30 minutes it is split per skill, not moved to a container |
+| **Scoring** | `review_paper_coding`, `run_functional_assessment`, `generate_proctoring_report`, `generate_vhint_analysis` | Function, one checkpoint per stage | Mostly waiting on models. Total time is unmeasured; if a stage nears 30 minutes it is split per skill, not moved to a container |
 | **Bulk** | `run_matching`, `yukti_score_profile`, `parse_resume`, `index_document`, `parse_bgv_reply`, `process_assessment_video` (starts its container) | Functions; `run_matching` fans out one message per batch of resumes, each resume judged in its own model call (decided, pending: today one message runs the whole pool within 900 s) | One run over many resumes at up to 120 s a batch can exceed any single limit |
 | **Mail** | `send_email`, `send_lifecycle_email`, `send_application_confirmation`, `send_assessment_invitation`, `send_assessment_reminder`, `notify_candidate_of_message`, `notify_support_message`, `send_bgv_inquiry`, `send_credit_warning_email`, `send_credit_invoice_email` | Function | Short; capped at the mail send rate |
 | **Data duties** | `cascade_erasure`, `release_held_assessments`, `bgv_auto_maintenance` and the timed jobs of group 4 | Function | Short, retried |
@@ -84,7 +84,7 @@ Trade-off: a silently lost task is found within an hour in working hours and by 
 | Video upload | Browser to S3 in parts; the API only signs | Today each candidate pushes about 448 kbit/s through the API | S3 scales | Removes the heaviest backend load |
 | Video processing (`process_assessment_video`) | **On-demand container (Fargate, ARM)**, started by `worker-long` from its bulk-queue message (built, 3.5), only if measurement justifies re-encoding | A long recording is CPU work for many minutes | About 1 minute to start (E); nobody waits | See below |
 | Watching a video | Browser from a signed link (V-31) | No server decoding | Plays as it loads | Download traffic only |
-| Voice to text | Decided 2026-12-08 (A-33), not built: Whisper small on our own compute, one transcription per answer after upload | Amazon Transcribe is not used; the audio is deleted after the transcript is kept | Compute only; the host is chosen by measurement | Cost to be measured on the chosen host (on CPU, Whisper small ran at about 1 times real time on the test PC) |
+| Voice to text | Amazon Transcribe in code, off on production. Only an assessment started before the paper can use it (W-91); no new workload is planned | No new assessment has a spoken answer (W-89) | None | Goes with the earlier assessment |
 | Project parsing (ZIP, GitHub) | Own function, more disk and memory, least permissions | Candidate waits at upload (S-30); each run is isolated, which suits untrusted files | Cold start seconds (E); 100 MB projects fit | Large repositories need strict size caps |
 | Resume reading, report PDF | Bulk queue; PDF inside the API | Short | Fine | none |
 | Models and embeddings | OpenAI and Voyage API calls from the functions above (A-32) | Not a compute workload | Rate limits are the limit | New database starts empty, so nothing is re-embedded at launch |
@@ -104,7 +104,7 @@ A test pattern is not a face, so real recordings may compress. Options: **A** al
 
 ## 6. Removed workloads
 
-The speaker analysis service (P-32); the code sandbox and its tasks `execute_coding_submission`, `reconcile_coding_submissions`, `probe_code_execution` and `verify_code_execution_sandbox` (S-20); batch transcription, `transcribe_voice_answer` (replaced by streaming); demo mode (I-36); OpenAI and Voyage (A-26).
+The speaker analysis service (P-32); the code sandbox and its tasks (S-20; deleted 2026-12-23, never enabled in production, [record](../history/removal-code-sandbox-2026-12-23.md)); `transcribe_voice_answer`, only when the last assessment started before the paper has finished (W-91); demo mode (I-36); OpenAI and Voyage (A-26).
 
 ## 7. Latency a person will feel
 
@@ -124,7 +124,7 @@ The speaker analysis service (P-32); the code sandbox and its tasks `execute_cod
 
 ## 9. Before building: requests and checks
 
-Raise Lambda concurrency and the OpenAI and Voyage rate limits (Transcribe streams are not needed once Whisper replaces Transcribe, A-33); leave the SES sandbox (200 messages a day until approved, D); measure function cold start in Mumbai; load-test 100 concurrent users and 25 concurrent assessments (an engineering assumption); confirm Mumbai prices.
+Raise Lambda concurrency and the OpenAI and Voyage rate limits; leave the SES sandbox (200 messages a day until approved, D); measure function cold start in Mumbai; load-test 100 concurrent users and 25 concurrent assessments (an engineering assumption); confirm Mumbai prices.
 
 ## 10. Choices approved by the owner
 

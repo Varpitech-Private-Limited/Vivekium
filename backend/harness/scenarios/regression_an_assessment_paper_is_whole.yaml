@@ -1,0 +1,37 @@
+id: regression.an_assessment_paper_is_whole_and_written_once
+version: 1
+tier: regression
+description: >
+  The question task writes one paper of thirty questions for an invited
+  candidate: every question confirmed by a second reader who was never sent the
+  key, the shared ones kept in the company's bank, the situations stored beside
+  their questions. The same task delivered again writes nothing and keeps the
+  paper that stands (register W-89).
+tags: [assessment, paper, bank, idempotency]
+
+given:
+  world: job_with_invited_candidate
+
+workload:
+  - write_the_paper
+  - write_the_paper_again
+
+expect:
+  state:
+    - candidate_questions.count_for_job == 30
+    - assessment_conversations.mode == paper
+    - assessment_conversations.preparation_failed == false
+    - assessment_cases.count_for_link > 0
+    - question_bank_items.count_for_tenant > 0
+  output:
+    - facts.paper_checker_saw_a_key == false
+    - facts.paper_rewritten_on_redelivery == false
+    - facts.paper_unscripted_model_calls == []
+  trajectory:
+    - paper_written
+  prohibited:
+    - a_model_credential_was_configured
+  evaluators:
+    - functional_correctness
+    - state_correctness
+    - safety_and_policy

@@ -15,18 +15,24 @@ killed here exactly as it was in production.
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.services import llm_router
-from app.services.assessment_questions import generate as question_generation
+from app.core import kv
+from app.core.config import Settings, get_settings
+from app.services import llm_router, locks
+from app.services.assessment_paper import delivery
+from app.services.assessment_paper import generation as paper_generation
 from app.workers import dispatch as dispatch_mod
 from app.workers import runtime
 from app.workers.tasks_questions import generate_candidate_questions
+from harness.doubles import paper_model
 from tests import conversation_world as cw
+from tests import evaluation_fixtures
+from tests import paper_world as pw
 from tests.candidate_session import close_candidate_session, create_candidate_session
-from tests.test_question_generation_contract import Router
 
 GENERATE = "pickready.generate_candidate_questions"
 
@@ -54,23 +60,26 @@ def _short_idle_timeout(monkeypatch) -> None:
     monkeypatch.setattr(runtime, "new_engine", _engine)
 
 
-class _SlowRouter(Router):
+class _SlowRouter:
     """The scripted vendor, slower than the timeout. Installed UNDER the real
     `invoke_llm`, so the product's own REL-D12 commit runs before each call."""
 
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
     async def inner(self, task_type, messages, *args, **kwargs):
-        if task_type == "question_generation":
-            await asyncio.sleep(1.5)
-        return await self(task_type, messages)
+        self.calls.append(task_type)
+        await asyncio.sleep(1.5)
+        return json.dumps(paper_model.ANSWERS[task_type](json.loads(messages[1]["content"])))
 
 
 def _preparation(http, world):
-    response = http.get(f"{cw.BASE}/conversations/links/{world.link}/preparation")
+    response = http.get(f"{pw.BASE}/{world.link}")
     assert response.status_code == 200, response.text
     return response.json()
 
 
-async def test_start_prepares_then_the_poll_says_ready_and_the_first_question_opens(
+async def test_start_prepares_and_the_poll_says_ready(
     candidate, monkeypatch
 ) -> None:
     cw.quiet_models(monkeypatch)
@@ -81,27 +90,97 @@ async def test_start_prepares_then_the_poll_says_ready_and_the_first_question_op
     world = await _world(candidate)
     try:
         with cw.client(candidate) as http:
-            started = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            started = http.post(f"{pw.BASE}/{world.link}/start")
             assert started.status_code == 200, started.text
-            assert started.json()["status"] == "preparing"
+            assert started.json()["state"] == "preparing"
             assert dispatch_mod.recorded_names().count(GENERATE) == 1
-            assert _preparation(http, world)["status"] == "preparing"
+            assert _preparation(http, world)["state"] == "preparing"
 
             # The worker runs the dispatched task: past the idle timeout, intact.
             await asyncio.to_thread(generate_candidate_questions, str(world.link))
-            assert "question_generation" in {task for task, _ in router.calls}
-            assert _preparation(http, world)["status"] == "ready"
+            assert router.calls
+            assert _preparation(http, world)["state"] == "ready"
 
-            opened = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
-            assert opened.status_code == 200, opened.text
-            body = opened.json()
-            assert body["status"] == "active"
-            assert body["answered_questions"] == 0 and body["total_questions"] > 0
-            assert body["turn"] is not None
         row = await cw.conversation_row(factory, world)
-        assert row.questions_failed_at is None and row.started_at is not None
+        assert row.questions_failed_at is None and row.mode == "paper"
     finally:
         await cw.cleanup(factory, world)
+
+
+_PROJECT_READ_NOW = (
+    "INSERT INTO candidate_projects (id, candidate_id, name, description, submission_kind, status, processed_at) "
+    "VALUES (gen_random_uuid(), :c, 'Shop', 'A shop.', 'files', 'processed', clock_timestamp())"
+)
+
+
+async def test_a_project_read_while_the_paper_is_written_is_not_lost(candidate, monkeypatch) -> None:
+    """The run read the projects at its start, so its paper does not know this
+    one, however much later the paper was saved. It is written again, once, and
+    no sooner than the window between two paid runs."""
+    cw.quiet_models(monkeypatch)
+    factory = cw.sessions()
+    world = await _world(candidate)
+    given = []
+
+    async def _model(task_type, messages, *args, **kwargs):
+        if not given:
+            given.append(True)
+            await asyncio.to_thread(_give_project, candidate.candidate_id)
+        return json.dumps(paper_model.ANSWERS[task_type](json.loads(messages[1]["content"])))
+
+    def _give_project(candidate_id) -> None:
+        asyncio.run(pw.run(cw.sessions(), _PROJECT_READ_NOW, c=str(candidate_id)))
+
+    monkeypatch.setattr(llm_router, "_invoke_llm_inner", _model)
+    try:
+        with cw.client(candidate) as http:
+            assert http.post(f"{pw.BASE}/{world.link}/start").json()["state"] == "preparing"
+            await asyncio.to_thread(generate_candidate_questions, str(world.link))
+            assert given
+            assert _preparation(http, world)["state"] == "preparing", "the paper does not know the project"
+            assert dispatch_mod.recorded_names().count(GENERATE) == 1, "paced"
+            await cw.set_conversation(
+                factory, world, questions_requested_at=datetime.now(timezone.utc) - timedelta(minutes=11)
+            )
+            assert _preparation(http, world)["state"] == "preparing"
+            assert dispatch_mod.recorded_names().count(GENERATE) == 2
+            await asyncio.to_thread(generate_candidate_questions, str(world.link))
+            assert _preparation(http, world)["state"] == "ready"
+            assert dispatch_mod.recorded_names().count(GENERATE) == 2, "one project, one rewrite"
+    finally:
+        await pw.run(factory, "DELETE FROM candidate_projects WHERE candidate_id = :c", c=str(candidate.candidate_id))
+        await cw.cleanup(factory, world)
+
+
+async def test_a_killed_run_has_let_go_before_the_page_offers_try_again(candidate, monkeypatch) -> None:
+    """Past the run's own deadline, short of the window the page waits."""
+    settings = get_settings()
+    kept: list[int] = []
+    real = kv.set_if_absent
+
+    async def _record(key, value, seconds):
+        if key.startswith(f"lease:{locks.QUESTIONS}:"):
+            kept.append(seconds)
+        return await real(key, value, seconds)
+
+    async def _nothing(session, job, link):
+        return paper_generation.QuestionSet((), created=False)
+
+    monkeypatch.setattr(kv, "set_if_absent", _record)
+    monkeypatch.setattr(paper_generation, "generate_candidate_questions", _nothing)
+    factory = cw.sessions()
+    world = await _world(candidate)
+    try:
+        await asyncio.to_thread(generate_candidate_questions, str(world.link))
+    finally:
+        await cw.cleanup(factory, world)
+    assert len(kept) == 1
+    assert settings.assessment_paper_deadline_seconds + 60 <= kept[0] <= settings.assessment_question_redispatch_seconds - 60
+
+
+def test_a_deadline_the_lease_cannot_hold_is_refused_at_boot() -> None:
+    with pytest.raises(ValueError, match="two minutes below"):
+        Settings(assessment_paper_deadline_seconds=500, assessment_question_redispatch_seconds=600)
 
 
 async def test_a_failed_preparation_is_terminal_until_the_candidate_tries_again(
@@ -112,38 +191,36 @@ async def test_a_failed_preparation_is_terminal_until_the_candidate_tries_again(
     async def _broken(session, job, link):
         raise RuntimeError("the generator failed in this test")
 
-    monkeypatch.setattr(question_generation, "generate_candidate_questions", _broken)
+    monkeypatch.setattr(paper_generation, "generate_candidate_questions", _broken)
     factory = cw.sessions()
     world = await _world(candidate)
     try:
         with cw.client(candidate) as http:
-            http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            http.post(f"{pw.BASE}/{world.link}/start")
             with pytest.raises(RuntimeError):
                 await asyncio.to_thread(generate_candidate_questions, str(world.link))
             failed = _preparation(http, world)
-            assert failed == {
-                "status": "failed",
-                "message": "We could not prepare your assessment. Please try again in a few minutes.",
-            }
+            assert failed["state"] == "failed"
+            assert failed["message"] == (
+                "We could not prepare your assessment. Please try again in a few minutes."
+            )
             # Polled again and again: it stays terminal and asks for nothing.
-            assert _preparation(http, world)["status"] == "failed"
+            assert _preparation(http, world)["state"] == "failed"
             assert dispatch_mod.recorded_names().count(GENERATE) == 1
 
             # "Try again" pressed at once is held for the retry gap: no second
             # paid run, and the page still says failed.
-            held = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            held = http.post(f"{pw.BASE}/{world.link}/start")
             assert held.status_code == 200
             assert dispatch_mod.recorded_names().count(GENERATE) == 1
-            assert _preparation(http, world)["status"] == "failed"
+            assert _preparation(http, world)["state"] == "failed"
 
             # After the gap, "Try again" dispatches, inside the redispatch window.
-            from app.api import assessment_conversation as conversation_api
-
-            monkeypatch.setattr(conversation_api, "RETRY_GAP_SECONDS", 0)
-            retried = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
-            assert retried.status_code == 200 and retried.json()["status"] == "preparing"
+            monkeypatch.setattr(delivery, "RETRY_GAP_SECONDS", 0)
+            retried = http.post(f"{pw.BASE}/{world.link}/start")
+            assert retried.status_code == 200 and retried.json()["state"] == "preparing"
             assert dispatch_mod.recorded_names().count(GENERATE) == 2
-            assert _preparation(http, world)["status"] == "preparing"
+            assert _preparation(http, world)["state"] == "preparing"
         row = await cw.conversation_row(factory, world)
         assert row.questions_failed_at is None
     finally:
@@ -159,7 +236,28 @@ async def test_a_request_that_never_came_back_turns_terminal(candidate, monkeypa
         long_ago = datetime.now(timezone.utc) - timedelta(hours=1)
         await cw.set_conversation(factory, world, questions_requested_at=long_ago)
         with cw.client(candidate) as http:
-            assert _preparation(http, world)["status"] == "failed"
+            assert _preparation(http, world)["state"] == "failed"
+    finally:
+        await cw.cleanup(factory, world)
+
+
+async def test_an_application_no_run_has_matched_waits_for_the_company(candidate, monkeypatch) -> None:
+    """Invited before cycles on a job that kept no contract. Nothing the
+    candidate does can help, so the page says whose step it is and asks for no
+    run; once AI Matching has taken them in, the next look writes the paper."""
+    cw.quiet_models(monkeypatch)
+    factory = cw.sessions()
+    world = await pw.seed(factory, candidate_id=candidate.candidate_id, questions=False)
+    try:
+        with cw.client(candidate) as http:
+            for waiting in (_preparation(http, world), http.post(f"{pw.BASE}/{world.link}/start").json()):
+                assert waiting["state"] == "failed"
+                assert waiting["message"] == delivery.WAITING_FOR_COMPANY_DETAIL
+            assert dispatch_mod.recorded_names().count(GENERATE) == 0
+
+            await evaluation_fixtures.bind(world.link, await evaluation_fixtures.freeze(world.job))
+            assert _preparation(http, world)["state"] == "preparing"
+            assert dispatch_mod.recorded_names().count(GENERATE) == 1
     finally:
         await cw.cleanup(factory, world)
 
@@ -172,12 +270,14 @@ async def test_polling_the_preparation_is_not_held_to_the_start_limit(candidate,
     world = await _world(candidate)
     try:
         with cw.client(candidate) as http:
-            http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            http.post(f"{pw.BASE}/{world.link}/start")
             for _ in range(15):
-                assert _preparation(http, world)["status"] == "preparing"
+                assert _preparation(http, world)["state"] == "preparing"
     finally:
         await cw.cleanup(factory, world)
 
 
 async def _world(candidate):
-    return await cw.seed(cw.sessions(), candidate_id=candidate.candidate_id, plan=())
+    world = await pw.seed(cw.sessions(), candidate_id=candidate.candidate_id, questions=False)
+    await evaluation_fixtures.bind(world.link, await evaluation_fixtures.freeze(world.job))
+    return world

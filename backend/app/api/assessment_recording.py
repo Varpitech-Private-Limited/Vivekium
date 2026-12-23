@@ -53,6 +53,7 @@ from app.schemas.videos import (
 from app.services import assessment_consent, job_assessment_retention
 from app.services import assessment_video_access as video_access
 from app.services import capabilities as caps
+from app.services.assessment_paper.delivery import require_open_job
 from app.services.audit import audit
 # PROCTORING IS MANDATORY (proctoring-spec-doc.md, principle P4). The gate is
 # this module's only dependency on the proctoring package, so the scoring
@@ -123,19 +124,21 @@ def _refusal(exc: video_recordings.RecordingRefused) -> HTTPException:
 
 async def _owned_conversation(
     session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID
-) -> AssessmentConversation:
-    """This candidate's own conversation, or 404."""
+) -> tuple[AssessmentConversation, Job]:
+    """This candidate's own conversation and its job, or 404."""
     conversation = await session.get(AssessmentConversation, conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    await _candidate_link(session, user, conversation.job_candidate_link_id)
-    return conversation
+    _link, job = await _candidate_link(session, user, conversation.job_candidate_link_id)
+    return conversation, job
 
 
 async def _open_recording(
     session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID
 ) -> tuple[AssessmentConversation, VideoRecording]:
-    conversation = await _owned_conversation(session, user, conversation_id)
+    conversation, job = await _owned_conversation(session, user, conversation_id)
+    # What was stored goes with `purge_assessment_media`, asked for when the job stopped.
+    require_open_job(job, conversation)
     recording = await video_recordings.active_recording(session, conversation.id)
     if recording is None:
         raise HTTPException(
@@ -216,6 +219,7 @@ async def open_recording_segment(
     recovery, or after a reload. Only while the proctored session is live."""
     conversation, recording = await _open_recording(session, user, conversation_id)
     await proctoring_gate.require_active(session, conversation)
+    await assessment_consent.require_consent(session, conversation)
     try:
         segment = await video_recordings.open_segment(
             session, recording, source_format=body.source_format
@@ -292,15 +296,19 @@ async def finalize_recording(
     dispatches nothing. A tab closed before this call is finalized by the
     hourly sweep instead, from the store's own list of parts.
     """
-    conversation = await _owned_conversation(session, user, conversation_id)
+    conversation, job = await _owned_conversation(session, user, conversation_id)
+    require_open_job(job, conversation)
     recording = await video_recordings.latest_recording(session, conversation.id)
     if recording is None:
         raise HTTPException(
             status_code=409, detail="No recording exists for this assessment."
         )
-    outcome = await video_recordings.finalize_recording(
-        session, recording, ended_at=datetime.now(timezone.utc)
-    )
+    try:
+        outcome = await video_recordings.finalize_recording(
+            session, recording, ended_at=datetime.now(timezone.utc)
+        )
+    except video_recordings.RecordingRefused as exc:
+        raise _refusal(exc) from exc
     if outcome.dispatch:
         # Lost after commit? `pickready.reconcile_assessment_recordings`
         # re-dispatches a recording left in `uploaded` past the grace.
@@ -320,7 +328,7 @@ async def recording_status(
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> RecordingStatusOut:
     """What is happening to the candidate's recording, honestly."""
-    conversation = await _owned_conversation(session, user, conversation_id)
+    conversation, _job = await _owned_conversation(session, user, conversation_id)
     recording = await video_recordings.latest_recording(session, conversation.id)
     if recording is None:
         raise HTTPException(
@@ -358,6 +366,8 @@ async def retry_video_processing(
         raise HTTPException(status_code=404, detail="Recording not found")
     await video_access.require_hiring_team(session, user, job.id)
     await job_assessment_retention.require_readable(session, user, job)
+    if video_access.media_deleted(recording):
+        raise HTTPException(status_code=409, detail=video_access.VIDEO_DELETED_DETAIL)
     if recording.status not in video_lifecycle.RETRYABLE_FAILURES:
         raise HTTPException(
             status_code=409,

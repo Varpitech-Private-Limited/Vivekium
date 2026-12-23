@@ -10,11 +10,8 @@ the route, because a retained module is what makes a new route cheap.
 
 WHAT REPLACED IT
 ------------------
-The Company Profile. `services/hiring/company_requirements` still holds Gate 1
-and still refuses job creation with a message rather than a boolean; what
-changed is which table it asks. The gate itself is tested in
-`test_workflow_gates.py`; what is asserted here is that it no longer touches a
-Company DNA row.
+The Company Profile. Run AI Matching waits for it
+(`services/evaluation_readiness`); creating a job does not.
 
 WHAT DELIBERATELY SURVIVED
 ----------------------------
@@ -125,16 +122,3 @@ def test_the_task_type_is_not_routed_to_a_model() -> None:
 
     assert "company_dna_intake" not in llm_providers.MODEL_FOR_TASK
     assert "company_dna_intake" not in llm_providers.TASK_TIMEOUTS
-
-
-def test_gate_one_reads_the_company_profile() -> None:
-    """The gate survived; its subject changed. Asserted over the source so a
-    future edit cannot quietly repoint it at a table that no longer exists."""
-    import inspect
-
-    from app.services.hiring import company_requirements
-
-    source = inspect.getsource(company_requirements)
-    assert "Company" in source
-    assert "about_company" in source
-    assert not re.search(r"company[ _-]?dna", source, re.I), source

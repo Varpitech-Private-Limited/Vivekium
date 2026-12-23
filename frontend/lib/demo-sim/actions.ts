@@ -1,7 +1,6 @@
 // What the simulated product does when somebody acts. Every function edits the
 // draft handed to it, so call them inside `act` or `update` from `store.ts`.
-import { mustHaveEvidence, sampleReport, withMustHaves } from "./assessment";
-import { JOHN, STAGE_NOTES, blankProfile, newAssessment, parsedResume } from "./seed";
+import { JOHN, STAGE_NOTES, blankProfile, newAssessment } from "./seed";
 import { newId } from "./store";
 import {
   STAGES,
@@ -12,9 +11,10 @@ import {
   type EmailTemplate,
   type Job,
   type Outcome,
+  type Report,
   type Stage,
 } from "./types";
-import { needReports, spendReport } from "./workspace";
+import { needReportsForInvites, spendReport } from "./workspace";
 
 const now = () => new Date().toISOString();
 
@@ -86,7 +86,7 @@ function announce(draft: DemoState, application: Application): void {
 export function moveStage(draft: DemoState, applicationId: string, stage: Stage, outcome: Outcome | null = null): void {
   const application = draft.applications.find((item) => item.id === applicationId);
   if (!application || application.stage === stage) return;
-  if (stage === "Action needed") needReports(draft, findJob(draft, application.jobId)?.companyId);
+  if (stage === "Action needed") needReportsForInvites(draft, findJob(draft, application.jobId));
   application.stage = stage;
   application.outcome = stage === "Closed" ? (outcome ?? "Not proceeding") : null;
   if (stage === "Action needed" && application.assessment.status === "not invited") {
@@ -132,7 +132,6 @@ const ASSESSMENT_CONSENT = "assessment:";
 export function agreeToAssessment(draft: DemoState, applicationId: string, texts: string[], reportDownload: boolean): void {
   const application = draft.applications.find((item) => item.id === applicationId);
   if (!application) return;
-  needReports(draft, findJob(draft, application.jobId)?.companyId);
   const at = now();
   application.assessment.consentedAt = at;
   application.assessment.reportDownload = reportDownload;
@@ -148,29 +147,22 @@ export function agreeToAssessment(draft: DemoState, applicationId: string, texts
   );
 }
 
-export function finishAssessment(draft: DemoState, applicationId: string): void {
+/** `charged` is false for a session that monitoring ended: it uses no report. */
+export function finishAssessment(draft: DemoState, applicationId: string, report: Report, charged = true): void {
   const application = draft.applications.find((item) => item.id === applicationId);
   if (!application) return;
   application.assessment.status = "complete";
   const job = findJob(draft, application.jobId);
-  const { turns } = application.assessment;
-  const skills = job ? (draft.hiring.setups[job.id]?.skills.must ?? job.jd.skills) : [];
-  application.assessment.report = withMustHaves(sampleReport(turns), mustHaveEvidence(skills, findCandidate(draft, application.candidateId)?.profile, turns));
-  spendReport(draft, job);
+  application.assessment.report = report;
+  if (charged) spendReport(draft, job);
   moveStage(draft, applicationId, "Decision");
-}
-
-/** Any file becomes John Doe's sample resume; the file itself is never read. */
-export function replaceResume(draft: DemoState, candidateId: string): void {
-  const candidate = findCandidate(draft, candidateId);
-  if (candidate) candidate.profile = parsedResume(now());
 }
 
 const REPLIES: { heard: RegExp; body: string }[] = [
   { heard: /salary|pay|ctc|compensation/i, body: "Thank you for asking. Pay is agreed at the offer stage, and we will talk it through with you in person before anything is signed." },
   { heard: /when|date|time|long|soon/i, body: "Thank you for checking. The team meets this week, and you will see any change in your applications as soon as it is recorded." },
   { heard: /remote|office|hybrid|location/i, body: "Good question. The working arrangement is the one shown on the job, and the hiring manager can talk through what a normal week looks like." },
-  { heard: /assessment|test|interview/i, body: "The assessment is a conversation about your own work. There is nothing to prepare beyond having a few examples in mind." },
+  { heard: /assessment|test|interview/i, body: "The assessment is one paper of up to an hour, with questions about the work of this role. It runs on one clock, and you can mark a question and come back to it." },
 ];
 const DEFAULT_REPLY = "Thank you for your message. I have shared it with the hiring manager and will come back to you here.";
 
@@ -219,6 +211,7 @@ export function deleteCandidate(draft: DemoState, candidateId: string): void {
   draft.hiring.checks = draft.hiring.checks.filter((check) => check.candidateId !== candidateId);
   const left = new Set(draft.applications.map((a) => a.id));
   draft.hiring.decisions = Object.fromEntries(Object.entries(draft.hiring.decisions).filter(([id]) => left.has(id)));
+  draft.hiring.matchedIn = Object.fromEntries(Object.entries(draft.hiring.matchedIn ?? {}).filter(([id]) => left.has(id)));
   draft.consents = draft.consents.filter((consent) => !consent.key.startsWith(ASSESSMENT_CONSENT));
   sendEmail(draft, { to: email, toName: name, from: "Vivekium", template: "account_deleted", data: {} });
   draft.session.candidate = null;

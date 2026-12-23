@@ -18,6 +18,8 @@ import pytest
 from app.services import assessment_contract
 from app.workers import dispatch as dispatch_mod
 from tests import conversation_world as cw
+from tests import evaluation_fixtures
+from tests import paper_world as pw
 from tests.candidate_session import close_candidate_session, create_candidate_session
 
 GENERATE = "pickready.generate_candidate_questions"
@@ -36,7 +38,7 @@ async def candidate():
 
 
 async def _world(candidate, **kwargs):
-    return await cw.seed(cw.sessions(), candidate_id=candidate.candidate_id, **kwargs)
+    return await pw.seed(cw.sessions(), candidate_id=candidate.candidate_id, **kwargs)
 
 
 def _spy_digests(monkeypatch) -> list[tuple[str, str, str]]:
@@ -65,12 +67,11 @@ async def test_the_first_start_locks_the_contract_and_logs_the_vaada_digest(
     world = await _world(candidate)
     try:
         with cw.client(candidate) as http:
-            started = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            started = http.post(f"{pw.BASE}/{world.link}/start")
         assert started.status_code == 200, started.text
         body = started.json()
-        assert body["status"] == "active"
-        assert body["turn_seq"] == 1
-        assert body["turn"]["kind"] == "base"
+        assert body["state"] == "in_progress"
+        assert body["question"]["number"] == 1
 
         row = await cw.conversation_row(factory, world)
         assert row.started_at is not None
@@ -115,7 +116,7 @@ async def test_vaada_and_miti_log_the_same_digest_for_one_conversation(
     world = await _world(candidate)
     try:
         with cw.client(candidate) as http:
-            started = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            started = http.post(f"{pw.BASE}/{world.link}/start")
         assert started.status_code == 200, started.text
         async with factory() as session:
             async with superadmin_scope(session):
@@ -129,28 +130,25 @@ async def test_vaada_and_miti_log_the_same_digest_for_one_conversation(
 
 
 async def test_a_second_start_neither_relocks_nor_restamps(candidate, monkeypatch) -> None:
-    """A reload is the same session: the same contract, the same start time,
-    the same turn and the same clock."""
+    """A reload is the same session: the same contract, the same start time and
+    the same clock."""
     cw.quiet_models(monkeypatch)
     factory = cw.sessions()
     world = await _world(candidate)
     try:
         with cw.client(candidate) as http:
-            first = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            first = http.post(f"{pw.BASE}/{world.link}/start")
             assert first.status_code == 200, first.text
             before = await cw.conversation_row(factory, world)
             digests = _spy_digests(monkeypatch)
-            second = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            second = http.post(f"{pw.BASE}/{world.link}/start")
         assert second.status_code == 200, second.text
         after = await cw.conversation_row(factory, world)
         assert after.started_at == before.started_at
         assert after.skill_snapshot_id == before.skill_snapshot_id
-        assert after.turn_seq == before.turn_seq == 1
-        assert after.prompt_shown_at == before.prompt_shown_at, (
-            "a reload re-stamped the question clock and handed the candidate "
-            "a fresh allocation"
+        assert second.json()["deadline_at"] == first.json()["deadline_at"], (
+            "a reload handed the candidate a fresh clock"
         )
-        assert second.json()["turn"]["deadline_at"] == first.json()["turn"]["deadline_at"]
         assert digests == [], "a reload logged a second Vaada digest"
         snapshots = await cw.committed(
             factory, "SELECT id FROM job_skill_snapshots WHERE job_id = :j", j=str(world.job)
@@ -171,10 +169,9 @@ async def test_questions_from_another_contract_are_rewritten_before_the_first_an
     world = await _world(candidate, digest=digest)
     try:
         with cw.client(candidate) as http:
-            started = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            started = http.post(f"{pw.BASE}/{world.link}/start")
         assert started.status_code == 200, started.text
-        assert started.json()["status"] == "preparing"
-        assert started.json()["turn_seq"] == 0
+        assert started.json()["state"] == "preparing"
 
         questions = await cw.committed(
             factory,
@@ -216,9 +213,9 @@ async def test_leadership_written_after_the_questions_rewrites_them_before_the_s
         company = fx.World(tenant=world.tenant, job=world.job)
         await lf.save(company, await lf.add_leader(company, "ceo"), goals=lf.CEO_LINE)
         with cw.client(candidate) as http:
-            started = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            started = http.post(f"{pw.BASE}/{world.link}/start")
         assert started.status_code == 200, started.text
-        assert started.json()["status"] == "preparing"
+        assert started.json()["state"] == "preparing"
         row = await cw.conversation_row(factory, world)
         assert row.started_at is None and row.skill_snapshot_id is None
         assert dispatch_mod.recorded_names().count(GENERATE) == 1
@@ -231,13 +228,14 @@ async def test_missing_questions_are_requested_once_per_window(candidate, monkey
     not start another each time."""
     cw.quiet_models(monkeypatch)
     factory = cw.sessions()
-    world = await _world(candidate, plan=())
+    world = await _world(candidate, questions=False)
+    await evaluation_fixtures.bind(world.link, await evaluation_fixtures.freeze(world.job))
     try:
         with cw.client(candidate) as http:
-            first = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
-            second = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            first = http.post(f"{pw.BASE}/{world.link}/start")
+            second = http.post(f"{pw.BASE}/{world.link}/start")
         assert first.status_code == second.status_code == 200, first.text
-        assert first.json()["status"] == second.json()["status"] == "preparing"
+        assert first.json()["state"] == second.json()["state"] == "preparing"
         assert dispatch_mod.recorded_names().count(GENERATE) == 1
     finally:
         await cw.cleanup(factory, world)
@@ -262,9 +260,9 @@ async def test_only_a_stamped_mismatch_is_rewritten_inside_the_window(
             factory, world, questions_requested_at=datetime.now(timezone.utc)
         )
         with cw.client(candidate) as http:
-            started = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            started = http.post(f"{pw.BASE}/{world.link}/start")
         assert started.status_code == 200, started.text
-        assert started.json()["status"] == "preparing"
+        assert started.json()["state"] == "preparing"
         questions = await cw.committed(
             factory,
             "SELECT id FROM candidate_questions WHERE job_candidate_link_id = :l",

@@ -9,8 +9,7 @@ Pure functions, no database and no model call. This module owns:
 * the grades, decided here from the facts (S-01: a model never chooses one);
 * the tenure rows and their source tag, resolved when the report is read.
 
-DRAFT RULES. The grading rules are the owner's draft (O-J1, still open) and
-are built as written in section 18.6. A grade is a word; the counts that make
+THE RULES are the owner's, approved as written in section 18.6 (W-48). A grade is a word; the counts that make
 it never leave this module.
 
 Refusals raise `JoinStayRefused`, a ValueError carrying the server's plain
@@ -36,15 +35,9 @@ from app.services.vhint.text_rules import EM_DASH, word_count
 # ── Locked wording (V-54): used exactly, on screen and in the PDF ────────────
 
 SECTION_KEY = "join_stay"
-TITLE = "Join and Stay"
 JOIN_LINE = "Likely to join"
 FOOTNOTE = "Based on what the candidate told us. Not a promise."
 REASONS_LABEL = "As the candidate stated them. Not verified."
-#: W-87: each of the two paragraphs is detailed, at least this many words.
-PARAGRAPH_MIN_WORDS = 675
-NEXT_QUESTION_MIN = 2
-NEXT_QUESTION_MAX = 3
-NEXT_QUESTION_WORD_LIMIT = 20
 
 #: Grades, best first. Words only. A line with no answer reads NOT_ASSESSED.
 GRADES: tuple[str, ...] = rating.PARAMETER_GRADES
@@ -457,7 +450,7 @@ def own_words(answers: Mapping[str, Any] | None) -> str | None:
     return text or None
 
 
-# ── Grading (code; the owner's draft, O-J1) ──────────────────────────────────
+# ── Grading (code; approved, W-48) ──────────────────────────────────────────
 
 LINES_UP = "Lines up"
 OPEN = "Open"

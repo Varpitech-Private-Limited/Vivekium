@@ -64,10 +64,6 @@ SINGLE_FILES = (".env.example",)
 #: created the columns and the table that survive.
 EXEMPT_PREFIXES: tuple[tuple[str, str], ...] = (
     ("backend/alembic/versions/", "migrations are history"),
-    (
-        "backend/tests/test_question_generation_contract.py",
-        "reads the two surviving columns from the TABLE to prove nothing writes them",
-    ),
 )
 
 #: Files another work package still has to clean, and who. MUST SHRINK TO
@@ -195,7 +191,7 @@ def test_the_generator_writes_no_prefill_and_reads_no_portable_record() -> None:
     window that sized a portable fact's freshness."""
     import ast
 
-    from app.services.assessment_questions import generate
+    from app.services.assessment_paper import generation as generate
 
     tree = ast.parse(inspect.getsource(generate))
     keywords = {

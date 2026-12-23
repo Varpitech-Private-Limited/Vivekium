@@ -1,9 +1,9 @@
 # Vivekium Engineering and System Design
 
-**Status:** current. **Reviewed:** 2026-10-14 against the decision register, the specs it links and the module, table and test names it cites (names were checked to exist; behaviour is described from the specs and prior records, not re-run). **Updated:** 2026-10-30 (A-24); 2026-12-14 (deployment, storage and background sections read against `infra/production/`). Sections that rest on an owner decision not yet built say so.
+**Status:** current. **Reviewed:** 2026-10-14 against the decision register, the specs it links and the module, table and test names it cites (names were checked to exist; behaviour is described from the specs and prior records, not re-run). **Updated:** 2026-10-30 (A-24); 2026-12-14 (deployment, storage and background sections read against `infra/production/`); 2026-12-23 (sections 2, 4, 6, 7 and 9 to 12: the paper, projects, readiness, report 4.0 and the staff host). Sections that rest on an owner decision not yet built say so.
 **Authority:** the latest dated owner decisions ([../decisions/REGISTER.md](../decisions/REGISTER.md)) and the specifications in [../spec/](../spec/); code, migrations and tests are the evidence of what exists. Removed designs are in [../history/](../history/).
 
-The serverless deployment in Mumbai is live ([../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md)). **Decided, pending:** the model layer (A-32) and the new assessment and proctoring rules. See [AI design](AI_DESIGN.md) and the [register](../decisions/REGISTER.md).
+The serverless deployment in Mumbai is live ([../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md)). **Built, release pending (W-89 to W-96):** sections 9 to 12 describe the assessment paper, readiness and report 4.0; production runs the earlier ones until the release. **Decided, pending:** the model layer (I-43). See [AI design](AI_DESIGN.md) and the [register](../decisions/REGISTER.md).
 
 ## 1. Purpose
 
@@ -44,7 +44,7 @@ flowchart TB
     Lambda --> Transcribe
 ```
 
-Four authenticated workspaces (Provider, Company, Candidate, Business Development) plus public token and link workflows. Platform email goes through the Google Workspace SMTP relay, with Amazon SES as failover (register I-60, [EMAIL_DELIVERY.md](EMAIL_DELIVERY.md)). What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md).
+Four authenticated workspaces plus public token and link workflows: Company and Candidate on `app.vivekium.com`, Provider and Business Development on `admin.vivekium.com` only (W-97). Platform email goes through the Google Workspace SMTP relay, with Amazon SES as failover (register I-60, [EMAIL_DELIVERY.md](EMAIL_DELIVERY.md)). What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md).
 
 ## 3. Technology stack
 
@@ -57,10 +57,11 @@ Four authenticated workspaces (Provider, Company, Candidate, Business Developmen
 | Cache and state | DynamoDB on demand (`core/kv.py`, table `vivekium-state`): tenant-keyed caches, auth sessions, context tokens, security codes, rate limits, the web-search breaker, proctoring state and run status (rebuild task 3.4). No Redis in production; the readiness route `/health` still pings Redis at its localhost default (audit L3), and local Compose still runs Redis |
 | Models | OpenAI `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), Voyage `voyage-4` (every embedding) plus a Voyage rerank model; closed mapping, no fallback chain |
 | Identity | Firebase Authentication (Google, email and password) plus application-issued JWT sessions |
+| Syntax of coding answers | `tree-sitter` with one grammar each for JavaScript, TypeScript, Java, C#, C++ and Go, every version pinned exactly; Python by its own parser |
 | Files | Private S3, one object per upload (the sha256 is stored beside it, never the key), SSE-S3 (AES256) |
 | Payments | Razorpay Orders (C-11 plans); subscription webhooks for the retired monthly plans; webhooks deduplicated |
 | Email | Google Workspace SMTP relay, Amazon SES failover; company mailboxes by Gmail API and Microsoft Graph; see section 14 |
-| Speech | Amazon Transcribe in code, switched off on production (`TRANSCRIBE_ENABLED` unset); Whisper small is decided, pending (A-33) |
+| Speech | Amazon Transcribe in code, switched off on production (`TRANSCRIBE_ENABLED` unset). Only an assessment started before the paper can have a spoken answer (W-91) |
 | Web research | Tavily |
 | Containers and IaC | Docker, Docker Compose for local, Terraform in `infra/`, GitHub Actions |
 
@@ -75,7 +76,7 @@ Vivekium/
 └── docs/               all documentation (index: docs/README.md)
 ```
 
-Notable `backend/app/services/` packages: `hiring/` (Sutra, gates, runbook_data), `yukti/`, `miti/`, `siddhi/`, `assessment_pipeline/`, `assessment_conversation/`, `assessment_questions/`, `assessment_formats/`, `proctoring/`, `evidence/`, `rag/`, `tools/`, `agents/`, `projects/`, `leadership/`, `safety/`. Single-file services include `skills.py`, `assessment_contract.py`, `hiring_pipeline.py`, `credits.py`, `monthly_plans.py`, `email_outbox.py`. The resilience harness lives in `backend/harness/` and is never imported by `backend/app/`.
+Notable `backend/app/services/` packages: `hiring/` (Sutra, gates, runbook_data), `yukti/`, `miti/`, `siddhi/`, `assessment_pipeline/`, `assessment_paper/`, `vhint/`, `assessment_conversation/` (only finishes assessments already started), `assessment_formats/`, `proctoring/`, `evidence/`, `rag/`, `tools/`, `agents/`, `projects/`, `leadership/`, `safety/`. Single-file services include `skills.py`, `assessment_contract.py`, `hiring_pipeline.py`, `credits.py`, `monthly_plans.py`, `email_outbox.py`. The resilience harness lives in `backend/harness/` and is never imported by `backend/app/`.
 
 ## 5. Architectural principles
 
@@ -90,12 +91,12 @@ Notable `backend/app/services/` packages: `hiring/` (Sutra, gates, runbook_data)
 
 ## 6. Data architecture
 
-Migrations: linear chain, head `0137_public_demo`; additive and guarded; run as a one-off job before traffic moves, never from every replica.
+Migrations: one linear chain (`backend/alembic/versions/`; the paper, project, cycle and report 4.0 tables are `0165` to `0168`); additive and guarded; run as a one-off job before traffic moves, never from every replica.
 
 - **Identity and tenancy:** users and Firebase mapping, tenants (`tenants.status`: onboarding, active, prospect, archived), company profiles and departments, roles, capabilities and per-user overrides, staff invitations, sessions on the short-lived store (`core/kv.py`), append-only `audit_log`.
-- **Job setup and contract:** `jobs`, `job_competencies` (the Skills store: bucket, priority, hidden evidence line, `authored_by`), `job_skill_snapshots` (insert-only contract), `job_leadership_contexts`, `job_assignments`, `leadership_profiles` (insert-only versions of each leader's three fields).
-- **Candidates and applications:** candidates, reusable profile form, resumes, `job_candidate_links` (source, validation fields, pipeline status mirror, Yukti columns), `pipeline_status` history, interview rounds, team reviews, `candidate_updates`, conversations and messages, `candidate_projects` (derived evidence only).
-- **Assessment:** `assessment_conversations` (the invitation), `candidate_questions`, `assessment_answers`, `assessment_pauses`, `voice_answers`, `video_recordings`, proctoring sessions and events, the evidence ledger (`evidence_items`, claims and links), `evaluations`, `functional_skills_reports` and `report_dimensions` (insert-only), review dispositions, `context_chunks` (retrieval index with provenance).
+- **Job setup and contract:** `jobs`, `job_competencies` (the Skills store: bucket, priority, hidden evidence line, `authored_by`), `job_skill_snapshots` (insert-only contract), `job_leadership_contexts`, `job_assignments`, `job_evaluation_cycles` (insert-only: what a matching run was measured against), `leadership_profiles` (insert-only versions of each leader's three fields).
+- **Candidates and applications:** candidates, reusable profile form, resumes, `job_candidate_links` (source, validation fields, pipeline status mirror, Yukti columns), `pipeline_status` history, interview rounds, team reviews, `candidate_updates`, conversations and messages, `candidate_projects` (the derived record only).
+- **Assessment:** `assessment_conversations` (the invitation, and the paper's clock and state), `candidate_questions`, `assessment_cases` (the situations), `question_bank_items` (one company's reusable questions), `assessment_answers`, `assessment_pauses`, `voice_answers`, `video_recordings`, proctoring sessions and events, the evidence ledger (`evidence_items`, claims and links), `evaluations`, `functional_skills_reports` and `report_dimensions` (insert-only), `vhint_analyses` (insert-only) with `job_vhint_settings` and the decision log, review dispositions, `context_chunks` (retrieval index with provenance).
 - **Verification:** `candidate_employments` (immutable once finalized), `bgv_inquiries`, `bgv_verifications`, `bgv_contact_corrections`, consent catalogue and events.
 - **Commercial:** `credit_ledger` and lots, `credit_purchases`, `billing_transactions`, `monthly_gateway_plans`, subscription columns on `tenants`, reconciliation markers.
 - **Business development:** `bd_leads` (six milestones), AI Reach runs and results, lead-to-tenant linkage.
@@ -103,7 +104,7 @@ Migrations: linear chain, head `0137_public_demo`; additive and guarded; run as 
 
 ## 7. Authentication and sessions
 
-The browser signs in with Firebase (Google, or email and password) and sends the ID token to `/api/v1/auth/firebase/session`. No challenge is drawn and no proof is checked (A-24). The field `captcha_purpose` is only the portal filter (candidate, org, staff). The Vivekium Staff surface (`staff_login`, W-73) admits the Provider and business development accounts and the account's own role picks the console; Google sign-in is offered on the candidate surface only. `captcha_proof` may still be sent by an old client and is not read. The API verifies the token, resolves the account's workspace from its own record (the sign-in form never asks; a chooser appears only when one identity holds several memberships) and issues application sessions with distinct JWT audiences for provider owner, company and candidate; BD sessions use the owner audience with no tenant context. Google never signs in a company role.
+The browser signs in with Firebase (Google, or email and password) and sends the ID token to `/api/v1/auth/firebase/session`. No challenge is drawn and no proof is checked (A-24). The field `captcha_purpose` is only the portal filter (candidate, org, staff). The login page offers Company and Candidate only. Staff sign in on `admin.vivekium.com` alone, which admits the Provider and business development accounts and no other; the API refuses staff sign-in on every other host and company or candidate sign-in there (W-97, [sign-in-across-hosts.md](sign-in-across-hosts.md)); Google sign-in is offered on the candidate surface only. `captcha_proof` may still be sent by an old client and is not read. The API verifies the token, resolves the account's workspace from its own record (the sign-in form never asks; a chooser appears only when one identity holds several memberships) and issues application sessions with distinct JWT audiences for provider owner, company and candidate; BD sessions use the owner audience with no tenant context. Google never signs in a company role.
 
 Cookies (access, refresh, session hint) are httpOnly, Secure on HTTPS, SameSite=Strict, with no Max-Age, so a session ends with the browser. The access JWT lives 15 minutes; a session record on the short-lived store enforces 30 minutes idle, moved only by real user activity. Refresh rotation is atomic (one compare-and-set); logout or password change revokes the server record; a cookie with no session id is refused. Firebase identity is held only in memory. Password reset and change are server-side behind a security code and a single-use ticket. `tenants` and `users` have forced RLS; login, refresh and workspace resolution use the documented identity-resolution bypass. Candidate identity: one person, one record, resolved by `candidates.user_id`. Rules: [../engineering/security.md](../engineering/security.md).
 
@@ -117,9 +118,11 @@ Create Job (draft with JD), Sutra drafts Skills, the team edits and saves them, 
 
 Posting state is derived from publish, end and grace dates (generated columns), archive and closure; public lookup returns nothing after the window; application editing honours the five-day grace. Closing a job withholds then purges its assessment data after 30 days.
 
+**Readiness and cycles (built, release pending, W-92).** `services/evaluation_readiness.py` is the one check before AI Matching: company, people, leadership, hiring team, job, Skills and report inputs. It reads the tables every time and answers 409 with the list when something is missing. An automatic run waits quietly and starts when the last input is saved. `services/evaluation_cycles.py` freezes one insert-only, numbered cycle for each run. Creating, publishing and applying never wait.
+
 ## 10. Candidate intake, files and parsing
 
-An application creates or links the candidate record and snapshots the reusable profile and resume onto the job-candidate link; it writes no assessment. Resumes (PDF and DOCX) are one object per upload in S3, copied to the durable key only if the object is still the one that was checked, served only through authenticated routes, previewed as sanitized HTML. Bulk databank ingestion accepts up to 25 files with per-file results and enters candidates at `sourced`. Resume parsing is dispatched after commit and survives an embedding outage (text committed, vector backfilled). Project Evidence Intelligence turns optional submissions into derived evidence and deletes the originals ([../spec/PROJECT_EVIDENCE_INTELLIGENCE.md](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md)); uploads are hostile input and never executed.
+An application creates or links the candidate record and snapshots the reusable profile and resume onto the job-candidate link; it writes no assessment. Resumes (PDF and DOCX) are one object per upload in S3, copied to the durable key only if the object is still the one that was checked, served only through authenticated routes, previewed as sanitized HTML. Bulk databank ingestion accepts up to 25 files with per-file results and enters candidates at `sourced`. Resume parsing is dispatched after commit and survives an embedding outage (text committed, vector backfilled). Built, release pending: an uploaded PDF or Word file is opened only in a child process without credentials (`services/projects/reading.py`): 20 seconds and 400 MB for one file. A databank batch reads for 75 seconds in all (`DATABANK_SECONDS`, inside the 120 second request); a file not reached is reported as not read yet, with a request to upload it again. A reading that was too slow or stopped is no verdict on the file and is tried again; after six readings of one stored file (`resume_parsing.MAX_READS`, counted in `profiles.intake_scan_json`) the resume is refused with a sentence, matching asks for it no more, and nothing already read is removed. The check of a file on arrival may start three times (`direct_uploads.MAX_CHECKS`). Project Evidence Intelligence turns optional submissions, for every kind of job, into a durable record read back before the originals are deleted ([../spec/PROJECT_EVIDENCE_INTELLIGENCE.md](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md)); uploads are hostile input and never executed.
 
 ### Leadership Intelligence (W-54)
 
@@ -136,14 +139,14 @@ Yukti reads each resume against the job's saved Skills on fixed parts, one model
 Specified in [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md); summary of the structure:
 
 - **Invitation.** One writer (`services/assessment_invitations.invite_batch`), a batch checked for credit once, an email drafted by a worker after commit.
-- **Questions.** `services/assessment_questions`: one per skill, never below the grade floor; mix by largest remainder; written per candidate from the bound snapshot with their rubric by Vaada; formats in [../spec/ASSESSMENT_QUESTION_FORMATS.md](../spec/ASSESSMENT_QUESTION_FORMATS.md).
-- **Conversation.** `services/assessment_conversation`: server-held turn clock and pauses, `turn_seq` on every answer, spoken answers by Transcribe, a mandatory proctoring gate ([../spec/PROCTORING.md](../spec/PROCTORING.md)). Proctoring inference runs in the browser; the server decides every threshold and imports nothing a scorer reads.
-- **Recording.** Segments, a stored purge date, access for the job's hiring team only.
-- **Scoring.** `functional_assessment.run_assessment` orchestrates four stages in `services/assessment_pipeline`: load evidence, Miti grades (sole authority), Siddhi composes (withholds uncited statements), persist an insert-only report. One run per application, serialized by a lease; no transaction is held across a model call (REL-D12).
-- **Coding.** Today the code can run candidate code in a sandbox, switched off. **Decided, pending (S-20):** no sandbox; a static checker and AI review ([../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md)).
-- **Report.** `services/vhint_view` is the one serializer for screen and PDF; the PDF leaves through gate G4 and the candidate's retention consent. The V-HINT Analysis and its Q and A leave through `api/vhint.py` (rendered by `services/vhint/pdf.py`), under the same gate and the download consent of `services/report_access`.
+- **Paper.** `services/assessment_paper`: the shape is a function of the locked contract and the job level; projects are read first; questions come from the company's bank or are written, then checked by code and by a second model call without the key; the paper is saved whole. One server clock, one deadline, one way to close (`delivery.py`), points by code (`scoring.py`).
+- **Coding.** Checked for syntax by a parser in its own process, then reviewed by a model, in a task of its own. Never run ([../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md)).
+- **Monitoring and recording.** A mandatory proctoring gate ([../spec/PROCTORING.md](../spec/PROCTORING.md)). The browser reports, the server decides every threshold, and nothing a scorer reads is imported. Recordings are stored in segments and removed with the job's records.
+- **Scoring.** `functional_assessment.run_assessment` orchestrates load, grade, compose and persist in `services/assessment_pipeline`. Miti is the sole authority; for a paper it is one weighted mean per skill (`miti/paper.py`) with no evaluator and no written prose. One run per application, serialized by a lease; no transaction is held across a model call (REL-D12).
+- **Report.** `services/vhint`: a gate waits for the graded report and the proctoring report, code grades, a model writes the prose, code checks it, and one insert-only row is stored. `schemas/vhint_report.py` is the one shape for the screen and the PDF. `services/report_access.sharing` is the one decision for who may view and download the report and the video.
+- **An assessment started before the paper** finishes on `services/assessment_conversation` with Miti's prose grading and Siddhi's composition (W-91).
 - **AI feedback (W-41).** A company user holding `give_ai_feedback` (every role that reads the Analysis) sends a verdict in words ("Accurate", "Partly accurate", "Not accurate"), optionally on one part, with an optional note: `POST /api/v2/vhint/links/{id}/feedback` (`api/ai_feedback.py`), stored in `ai_feedback` (tenant RLS, insert-only grant, migration 0150). It never changes the Analysis. The developers read it through `GET /api/v1/admin/ai-feedback` in the owner console, with the Analysis's model and prompt provenance.
-- **Agents and gates.** Sutra (Skills), Yukti, Vaada, Miti, Siddhi; gates G1 (a locked, adequate contract), G2 and G3 (loud, non-blocking), G4 (a recorded human decision). Evaluator isolation is a field set, the aggregator calls no model, citation enforcement has no bypass ([../engineering/ai-runtime.md](../engineering/ai-runtime.md)).
+- **Agents and gates.** Sutra (Skills), Yukti, Vaada, Miti, Siddhi; gates G1 (a locked, adequate contract), G2 and G3 (loud, non-blocking). Evaluator isolation is a field set, the aggregator calls no model, citation enforcement has no bypass ([../engineering/ai-runtime.md](../engineering/ai-runtime.md)).
 
 ## 13. Hiring pipeline
 

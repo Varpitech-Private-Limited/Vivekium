@@ -3,9 +3,12 @@
 // payments are off. See ../README.md.
 import { acceptInvite, addOwner, alreadyBought, balance, buyPlan, expireReports, workspaceFor, type Ledger, type Workspace } from "@/lib/demo-sim/workspace";
 import { PLANS, ROLLOVER_MONTHS, TRIAL_DAYS, gstOn, type Plan } from "@/lib/demo-sim/seed-workspace";
+import { sendEmail } from "@/lib/demo-sim/actions";
 import { getState, newId, update } from "@/lib/demo-sim/store";
 import type { DemoState } from "@/lib/demo-sim/types";
-import { refuse, reply, route } from "../router";
+import { invoicePdf } from "../pdf/invoice";
+import { file, refuse, reply, route } from "../router";
+import { accountOf, checkCode, emailCode, issueCode } from "../security-codes";
 import { signIn } from "../session";
 import { requireSession } from "./auth";
 import { change, fields, me, need, passwordRule, workspaceOf, type MoreWorkspace } from "./workspace-shared";
@@ -157,6 +160,26 @@ route("GET", "/billing/purchases", () =>
   })),
 );
 
+route("GET", "/billing/purchases/:id/invoice", ({ params }) => {
+  const { companyId } = reader();
+  const s = getState();
+  const row = workspaceOf(s, companyId)?.purchases.find((item) => item.id === params.id);
+  if (!row) throw refuse(404, "No invoice for this purchase");
+  const validity = planOut(PLANS.find((plan) => plan.id === row.planId) as Plan).validity_days ? `${TRIAL_DAYS} days` : `${ROLLOVER_MONTHS} months`;
+  const pdf = invoicePdf({
+    number: row.invoice,
+    at: row.at,
+    billTo: detailsOut(s, companyId),
+    states: STATES,
+    description: `Vivekium reports: ${row.name}`,
+    quantity: row.reports,
+    subtotal: row.price,
+    total: row.price + row.gst,
+    terms: `Unused reports are valid for ${validity} from the date of this invoice. Payment is due in full at purchase. This is a computer-generated invoice.`,
+  });
+  return file(new Blob([pdf as BlobPart], { type: "application/pdf" }), `${row.invoice}.pdf`, "application/pdf");
+});
+
 async function buy(body: unknown) {
   const viewer = me();
   const planId = fields<{ plan_id: string }>(body).plan_id ?? "";
@@ -198,6 +221,11 @@ route("GET", "/billing/monthly/current", () => {
 route("GET", "/billing/monthly/charges", () => {
   reader();
   return [];
+});
+
+route("GET", "/billing/monthly/charges/:id/invoice", () => {
+  reader();
+  throw refuse(404, "No invoice for this charge");
 });
 
 route("POST", "/billing/monthly/cancel", () => {
@@ -292,9 +320,8 @@ function checkDetails(s: DemoState, body: unknown): Registration {
   if (Object.values(values).some((value) => value === "")) throw refuse(422, "Fill in every field to register your company.");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) throw refuse(422, "Enter a valid email address.");
   if (s.companies.some((item) => item.name.toLowerCase() === values.company_name.toLowerCase())) {
-    throw refuse(409, `${values.company_name} is already registered. Choose another name.`);
+    throw refuse(409, "A company with this name is already registered on Vivekium. If it is yours, sign in instead, or contact us.");
   }
-  if (s.staff.some((member) => member.email.toLowerCase() === values.email)) throw refuse(409, "Someone already uses this email address.");
   return values;
 }
 
@@ -317,6 +344,19 @@ async function createCompany(values: Registration, planId: string) {
   return requireSession();
 }
 
+const CODE_ON_ITS_WAY =
+  "If this email address can be used to register a company, a security code is on its way to it. It expires in ten minutes.";
+
+/** The same answer for every address. One that has an account is told so by email, and gets no code. */
+function sendRegistrationCode(draft: DemoState, email: string): void {
+  const code = issueCode(draft, "company_register", email);
+  const pending = registration(draft);
+  const known = accountOf(draft, email);
+  if (pending?.email !== email) return;
+  if (known) sendEmail(draft, { to: email, toName: known, from: "Vivekium", template: "account_exists", data: {} });
+  else emailCode(draft, email, pending.first_name, code, "verify");
+}
+
 const pendingOrRefuse = (stage: Registration["stage"]) => {
   const pending = registration(getState());
   if (!pending || pending.stage !== stage) throw refuse(409, "Start your registration again from the first step.");
@@ -331,18 +371,29 @@ const saveRegistration = (next: Registration | null) =>
 route("GET", "/company-onboarding/state", () => stateOut(getState()));
 
 route("POST", "/company-onboarding/register", async ({ body }) => {
-  await saveRegistration(checkDetails(getState(), body));
-  return reply(201, stateOut(getState()));
+  const values = checkDetails(getState(), body);
+  await change((draft) => {
+    (draft as WithRegistration).registration = values;
+    sendRegistrationCode(draft, values.email);
+  });
+  return reply(202, { message: CODE_ON_ITS_WAY });
 });
 
-route("POST", "/company-onboarding/code/resend", () =>
-  reply(202, { message: "A new security code is on its way. In the demo, any six digits work." }),
-);
+route("POST", "/company-onboarding/code/resend", async ({ body }) => {
+  await change((draft) => sendRegistrationCode(draft, (fields<{ email: string }>(body).email ?? "").trim().toLowerCase()));
+  return reply(202, { message: CODE_ON_ITS_WAY });
+});
 
 route("POST", "/company-onboarding/code/verify", async ({ body }) => {
   const pending = pendingOrRefuse("verify_email");
-  if (!/^\d{6}$/.test(fields<{ code: string }>(body).code?.trim() ?? "")) {
-    throw refuse(422, "That security code is not right. In the demo, any six digits work.");
+  let right = false;
+  // A wrong code is counted, so the refusal comes after the change is kept.
+  await change((draft) => {
+    right = checkCode(draft, "company_register", pending.email, fields<{ code: string }>(body).code ?? "");
+  });
+  if (!right) throw refuse(400, "That security code is not right or has expired. Check the latest email or ask for a new code.");
+  if (accountOf(getState(), pending.email)) {
+    throw refuse(409, "This email address already has a Vivekium account, so it cannot register a new company. Sign in instead.");
   }
   await saveRegistration({ ...pending, stage: "choose_pack" });
   return stateOut(getState());

@@ -5,13 +5,13 @@
 
 ## 1. Where the text lives
 
-- One source, `frontend/lib/legal/documents.ts`: the Privacy Policy (15 sections, with the Cancellation and Refund Policy as section 14) and the Terms & Conditions (23 sections). The owner's text of 21 December 2026 is kept word for word, checked by `website-copy.test.tsx`; section 5 lists what the 2026-12-22 text adds.
+- One source, `frontend/lib/legal/documents.ts`: the Privacy Policy (15 sections, with the Cancellation and Refund Policy as section 14) and the Terms & Conditions (23 sections). The owner's text of 21 December 2026 is kept word for word, checked by `website-copy.test.tsx`; section 5 lists what the 2026-12-22 text adds and section 6 what the 2026-12-23 text changes.
 - `/privacy` and `/terms` render it, and so does the card the portals open (`components/legal/`). `legal.test.tsx` checks that both read the same, that sections are numbered in order and that each page's contents list links to them.
 - The assessment consent sentence names "Terms of Service" and "Privacy Policy". Those names open the card; the Terms page itself is headed "Terms & Conditions".
 
 ## 2. Versions
 
-A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-22`, terms `2026-12-22`. `consent_version` names the sentence and the statements shown beside it (`2026-12-21.2`); `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
+A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-22`, terms `2026-12-23` (built, release pending; `2026-12-22` live). `consent_version` (`assessment_consent_version`) names the sentence and the statements shown beside it: `2026-12-23.1` (built, release pending with W-96; `2026-12-21.2` live); `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
 
 ## 3. What the new text changes, for the owner and the lawyer
 
@@ -40,12 +40,35 @@ A candidate agrees once per assessment, and the row stores `privacy_policy_versi
 
 | Where | Adds | Evidence |
 |---|---|---|
-| Terms 6 (new; the later sections move up by one) | Assessment rules, session recording, spoken answers, unfinished and ended assessments | `services/proctoring/phrasing.py`, `api/videos.py`, `workers/tasks_voice.py`, `services/proctoring/ingestion.py` |
+| Terms 6 (new; the later sections move up by one) | Assessment rules, session recording, spoken answers (only in an assessment begun earlier), unfinished and ended assessments | `services/proctoring/phrasing.py`, `api/videos.py`, `workers/tasks_voice.py`, `services/proctoring/ingestion.py` |
 | Terms 9 | What background verification asks, whom, and when it is described as confirmed | `services/bgv_autostart.py`, `services/bgv_form.py`, `services/bgv_runs.py` |
 | Terms 10 and Plans & Pricing | What one report is and when it is used | `services/credit_reconciliation.py` |
 | Terms 12 | Vivekium and V-HINT named among the protected materials | |
 | Terms 20 | What happens to data when a company's account closes | `services/tenant_deletion.py` |
 | Privacy 1 and 7 | The recording, the data lifecycle, what a deletion keeps, backups | `services/job_assessment_retention.py`, `services/erasure.py`, `infra/modules/database`, `infra/modules/storage`, `scripts/release/prune-snapshots.sh` |
 | Privacy 11 | What a candidate can do in the portal, and where to write | `api/portal.py` |
+
+## 6. The text of 2026-12-23 (built, release pending, W-89 and W-96)
+
+Terms sections 6 and 10 change, and the Plans & Pricing page with section 10. The lawyer has not reviewed it (O-L1). The effective date (23 December 2026) and `assessment_terms_version` (`2026-12-23`) moved with it; if the release is on a later day, both move to that day.
+
+| Before | After |
+|---|---|
+| "The recording is stored, and the client organisation's hiring team for that job can view it." | "The recording is stored for the client organisation's hiring team for that job." The next sentence says when they can view it |
+| "each question has its own time limit" | "one time limit covers all of its questions" |
+| Nothing about pasting, or about when the time stops | "Copying, cutting, pasting and dragging text are blocked, and each attempt is recorded. The time stops while the assessment is paused for a lost camera or microphone, and it does not stop when the internet connection is lost." |
+| "They can download it only where the candidate's choice about recorded video in the candidate portal allows it." | "They can view and download it only where the candidate's consent allows it." |
+| "Where an assessment offers spoken answers, an answer" | "New assessments have no spoken answers. Where an assessment that began earlier offers them, an answer" |
+| "An assessment is complete when the last question has been answered or its time has run out." | "An assessment is complete when the candidate submits it or its time has run out." |
+| "If a candidate does not open an assessment, or leaves it and does not return, no V-HINT Analysis is prepared from it." | "If a candidate does not open an assessment, no V-HINT Analysis is prepared from it. If a candidate leaves an assessment and does not return, a V-HINT Analysis may be prepared from the answers already given." |
+| Section 10 and the Plans & Pricing page: "the last question has been answered or its time has run out" | "the candidate has submitted it or its time has run out" |
+
+**Why section 10 changes.** A report is charged when a paper is handed in, by the candidate or by the clock, and never when monitoring ended the session (`services/assessment_paper/delivery.finish`; `test_the_candidate_submits_once_and_the_choices_are_scored`, `test_a_session_proctoring_ended_closes_the_paper`). The billing page already said so.
+
+**The Privacy Policy does not change.** Section 7 says an Analysis "the candidate has allowed the employer to download" can still be downloaded after the job closes. That stays true: the consent of W-96 names downloading, and a withdrawal closes it.
+
+**Who is asked to agree again.** Nobody because of the date. The product stores no acceptance of the Terms for an account, and no screen compares versions at sign-in. A candidate agrees once for each assessment, before it starts, and that row stores the new version. A candidate who had agreed and not started is shown the consent again because the consent wording changed (W-96). One who had started is not asked, and keeps the wording and versions already accepted.
+
+## 7. What none of these changes touch
 
 No price, refund term or commercial term changes. Removal of inactive profiles is off (`consent_auto_deletion_enabled`), so the policy does not promise it.

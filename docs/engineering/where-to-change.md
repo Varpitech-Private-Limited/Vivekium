@@ -1,6 +1,6 @@
 # Where to make a change
 
-**Status:** current. **Reviewed:** 2026-10-14. The fastest route from "I want to change X" to the right file and the half of the change people forget.
+**Status:** current. **Reviewed:** 2026-10-14; the assessment, project, report and readiness rows 2026-12-23. The fastest route from "I want to change X" to the right file and the half of the change people forget.
 
 | Adding or changing | Touch | And do not forget |
 |---|---|---|
@@ -12,10 +12,12 @@
 | A background task | `workers/tasks.py` or `workers/tasks_*.py` | `@task(name, route, rls)`; dispatch with `dispatch_after_commit`; a real-Postgres test for `rls="tenant"` |
 | A scheduled sweep | `SCHEDULE` in `workers/schedule.py` and the `nightly` list in `infra/modules/schedules`; work due at a known moment uses `schedule_once_after_commit` | `tests/test_schedule_parity.py` compares both and refuses any rule more frequent than nightly |
 | Public demo mode (A-23) | `DEMO_MODE`, `NEXT_PUBLIC_DEMO_MODE`, `DEMO_MODE_SECRET`, `DEMO_MODE_SECRET_SHA256`, `services/demo_access.py`, and the demo routes | The secret gate (V-50) is the one check, in `demo_access.enabled`. The code default is off; production never sets it (I-36). [../operations/DEMO_MODE.md](../operations/DEMO_MODE.md) |
-| The demo (demo.vivekium.com) | `frontend/lib/demo-backend/` (routes answering the product's API calls in the browser), `lib/demo-sim/` (sample data and actions), `app/(demo)/demo-sim/` (hub and mailbox only) | The demo runs the product's own pages (W-85). A new API call needs a route in `lib/demo-backend/handlers/`; `coverage.test.ts` fails until it has one. Never write a page for the demo |
+| The demo (demo.vivekium.com) | `frontend/lib/demo-backend/` (routes answering the product's API calls in the browser), `lib/demo-sim/` (sample data and actions), `app/(demo)/demo-sim/` (hub and mailbox only) | The demo runs the product's own pages (W-85) and holds the company and candidate workspaces only (W-99, `demo-scope.test.tsx`). A new API call needs a route in `lib/demo-backend/handlers/`; `coverage.test.ts` fails until it has one. Never write a page for the demo |
+| Which host serves a page or a sign-in | `frontend/proxy.ts`, `backend/app/core/admin_host.py` | Staff pages and staff sign-in answer on `admin.vivekium.com` only, and nothing public names it (W-97). [../architecture/sign-in-across-hosts.md](../architecture/sign-in-across-hosts.md) |
 | An LLM call | `config/llm_providers.py` first | Task type, timeout, budget, tokens, retries (no temperature: the models accept only their default, AI-05); register the prompt builder in `tests/test_ctc_never_in_prompt.py` |
 | A prompt | `backend/app/prompts/*.txt` | Bump `# version:`; good, bad and edge examples; sufficiency decided first |
-| The V-HINT Analysis | `services/vhint/`, `api/vhint.py`, `frontend/components/vhint/` | Words are constants in `vhint/spec.py` and `services/rating.py`, mirrored in the 0140 CHECKs; `docs/spec/V_HINT_ANALYSIS.md` first |
+| The V-HINT Analysis | `services/vhint/` (`grading` grades, `prose` writes, `sections` and `legacy` fill in, `gate` decides when, `reading` serves), `schemas/vhint_report.py` (the one shape), `api/vhint.py`, `frontend/components/vhint/` | The screen and `vhint/pdf.py` read the same payload: change both. A model never sees a grade it could move. Words are constants in `vhint/spec.py` and `services/rating.py`. [../spec/V_HINT_ANALYSIS.md](../spec/V_HINT_ANALYSIS.md) first |
+| Who may view or download a report or a video | `services/report_access.py` (`sharing`, the one decision), `services/assessment_consent.py` (the wording) | A change to the wording moves `assessment_consent_version`. Every route asks `sharing` before it signs or serves anything |
 | An Intelligence measure | `services/intelligence_dictionary.py` | The formula, rules and SQL are one entry; raise `CALCULATION_VERSION` when a rule changes; add a hand-computed case to `tests/test_intelligence_formulas.py`. [../spec/INTELLIGENCE_DASHBOARD.md](../spec/INTELLIGENCE_DASHBOARD.md) |
 | Central HR Configuration or recruitment cost | `services/intelligence_config.py` (`KINDS`), `services/intelligence_cost.py` | A shared cost is split once; a new kind says what it unlocks |
 | Requisition facts, positions, what counts as a material change | `services/intelligence_requisitions.py` | Any new writer of a job's requirement calls `record_changes`; a new mandatory field goes in `MANDATORY` |
@@ -31,9 +33,12 @@
 | A candidate notification | `services/candidate_updates.py` | A fixed catalogue entry, never a prompt; no number; relative link only |
 | A client-facing string | The renderer | No number, no em dash, correct names (P-04, P-05) |
 | A proctoring threshold or event | `core/config.py` (`proctoring_*`), `services/proctoring/catalog.py`, `phrasing.py` | Served to the browser from `services/proctoring/config.py`; no literal in the pipeline |
-| A question format | `services/assessment_formats/types.py` | Payload model, answer model, `candidate_view`, the migration CHECK, the frontend dispatcher |
-| Coding questions | `docs/spec/CODING_ASSESSMENT.md` first | Decided design (S-20) differs from the code that exists; read the spec's status table |
-| A retrieval change | `services/rag/` | `test_retrieval_tenant_recall.py` measures recall; a degraded reranker is recorded; the injection screen is owed (A-20) |
+| The assessment paper | `services/assessment_paper/`: `blueprint` (how many of each kind), `writing` (writers), `verify` (checks), `bank`, `delivery` and `clock` (sitting it), `scoring` (points); `schemas/assessment_paper.py` | [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md) first. No answer key leaves the server. A new writer is registered in `test_ctc_never_in_prompt.py`. The demo answers the same routes |
+| An assessment started before the paper | `services/assessment_conversation/` | It only finishes what was started (W-91). Fix it; never extend it |
+| Coding questions | `assessment_paper/writing.py`, `syntax.py`, `coding_review.py` | Code is never run (S-20). A new language needs its pinned grammar in `syntax_child.PARSERS`, the one list. The review is dispatched and ends in "not assessed", never in a guessed mark. [../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md) |
+| Reading a candidate's project | `services/projects/` | The files are hostile input and are never executed. A new outbound host joins the allowlist in `services/egress.py`. [../spec/PROJECT_EVIDENCE_INTELLIGENCE.md](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md) |
+| What AI Matching waits for, and the evaluation cycle | `services/evaluation_readiness.py`, `services/evaluation_cycles.py` | Creating, publishing and applying never wait (W-92). A new input needs a readiness item with its link, and a wake after it is saved |
+| A retrieval change | `services/rag/` | `test_retrieval_tenant_recall.py` measures recall; a degraded reranker is recorded; the injection screen is never bypassed (A-20) |
 | A judge or eval change | `backend/app/evaluation/` only | Never under `app/services/`; `test_judge_isolation.py` |
 | A tool | `services/tools/permissions.py`, `policy.py` | A bounded READ; the refusal runs before the handler |
 | A setting | `backend/app/core/config.py` | `.env.example` or `INTERNAL_ONLY` with a reason |

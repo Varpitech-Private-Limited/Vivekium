@@ -10,12 +10,27 @@ import type { JobAccessState } from "@/lib/use-job-access";
 
 const JOB_WORKFLOWS = ["requisition", "framework"] as const;
 
-export function JobPeople({ jobId, access }: { jobId: string; access: JobAccessState }) {
+export function JobPeople({
+  jobId,
+  access,
+  onChanged,
+}: {
+  jobId: string;
+  access: JobAccessState;
+  /** After the team changed: AI Matching asks who is on it. */
+  onChanged: () => void;
+}) {
   const team = React.useMemo(() => jobTeamClient(jobId), [jobId]);
   const approvals = React.useMemo(() => jobApprovalsClient(jobId), [jobId]);
   return (
     <>
-      <JobTeamCard client={team} onChanged={access.reload} />
+      <JobTeamCard
+        client={team}
+        onChanged={() => {
+          access.reload();
+          onChanged();
+        }}
+      />
       <JobApprovalsCard
         client={approvals}
         workflows={JOB_WORKFLOWS}

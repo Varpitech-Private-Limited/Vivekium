@@ -229,12 +229,10 @@ async def _seed_staff(
 async def _seed_company_profile(
     session: AsyncSession, tenant: uuid.UUID, *, about: str | None
 ) -> None:
-    """The Gate 1 row: `companies.about_company`, asked of the TABLE.
+    """The Company Profile row, one of the inputs Run AI Matching waits for.
 
-    `about` may be None deliberately. A scenario that asserts job creation is
-    refused without a profile needs the row to exist and the section to be
-    empty, because an absent `companies` row and a blank `about_company` are
-    two different states and the gate reads the second.
+    `about` may be None deliberately: a row whose section is empty is a
+    different state from no row at all, and both count as missing.
     """
     await session.execute(
         sa.text(
@@ -804,6 +802,24 @@ async def _job_with_applicant(
         profile=profile,
         status=str(_override(overrides, "link.status", "applied")),
     )
+    await _take_into_a_cycle(session, world, link=world.id("link"))
+
+
+async def _take_into_a_cycle(session: AsyncSession, world: World, *, link: uuid.UUID) -> None:
+    """The cycle a matching run leaves a scored application in. Nobody is
+    invited, and no paper is written, without one."""
+    from app.models.job import Job  # noqa: PLC0415
+    from app.services import evaluation_cycles  # noqa: PLC0415
+
+    job = await session.get(Job, world.id("job"), populate_existing=True)
+    assert job is not None
+    cycle = await evaluation_cycles.freeze(
+        session, job, created_by=world.id("staff"), task_id=None, given_by=[]
+    )
+    await session.execute(
+        sa.text("UPDATE job_candidate_links SET evaluation_cycle_id = :c WHERE id = :l"),
+        {"c": str(cycle.id), "l": str(link)},
+    )
 
 
 async def _job_with_invited_candidate(
@@ -972,9 +988,8 @@ async def _start_under_proctoring(
     """Start the conversation and write the live proctoring session its gate reads.
 
     THE PROCTORING ROW IS NOT OPTIONAL AND IS NOT A CONVENIENCE. Monitoring is
-    mandatory, and `proctoring.gate.require_active` runs FIRST in `respond` and
-    in the coding Run route, so a world without it would make every turn and
-    every Run refused and the scenario would be measuring the gate. Seeding the
+    mandatory, and `proctoring.gate.require_active` runs FIRST in `respond`, so
+    a world without it would make every turn refused and the scenario would be measuring the gate. Seeding the
     row the consent screen would have written is what keeps the path under
     test the path a real candidate takes; stubbing the gate would make the
     scenario pass on a route nobody can reach.
@@ -1052,172 +1067,6 @@ async def _assessment_in_progress(
     await _start_under_proctoring(
         session, world, conversation=conversation, link=link, candidate=candidate
     )
-
-
-#: The answer key of the world's coding question, as SENTINELS: strings that
-#: occur nowhere else in the product, so finding one anywhere a client, a log
-#: line, a prompt or a stored row can reach is proof the key travelled there.
-#: Lower case and free of digits and punctuation, so neither a normaliser nor
-#: the number guard can rewrite one out of existence and make the sweep pass.
-CODING_HIDDEN_STDIN = "zqharnesshiddenstdin"
-CODING_HIDDEN_OUT = "zqharnesshiddenexpected"
-CODING_REFERENCE = "zqharnessreferencesolution"
-CODING_APPROACH = "zqharnessapproachnotes"
-
-#: How many hidden tests the key carries. More than one, so an outcome
-#: sentence has to spell a count out, which the scenarios also read.
-CODING_HIDDEN_TESTS = 3
-
-
-def _coding_draft() -> Any:
-    """The v2 coding question and its answer key, built with the product's types.
-
-    Built through `coding_generation.CodingQuestionDraft`, `keys.HiddenTest`,
-    `keys.hidden_digest` and `payload.LanguageLimits.of`, never as a literal
-    payload: the database refuses a coding payload that carries a key, and a
-    key whose digest does not match its tests is refused when it is loaded, so
-    a hand-written shape would be one of those two refusals waiting to happen.
-    """
-    from app.services.assessment_formats import coding_generation  # noqa: PLC0415
-    from app.services.code_execution import limits as execution_limits  # noqa: PLC0415
-    from app.services.coding_assessment import keys as coding_keys  # noqa: PLC0415
-    from app.services.coding_assessment import payload as coding_payload  # noqa: PLC0415
-
-    hidden = tuple(
-        coding_keys.HiddenTest(
-            key=f"h{index}",
-            stdin=f"{CODING_HIDDEN_STDIN}{'x' * index}\n",
-            expected_stdout=f"{CODING_HIDDEN_OUT}{'x' * index}\n",
-        )
-        for index in range(1, CODING_HIDDEN_TESTS + 1)
-    )
-    title = "Busiest failing endpoint"
-    return coding_generation.CodingQuestionDraft(
-        title=title,
-        statement=(
-            "Read a list of request log lines and print the path with the most "
-            "server errors, or NONE when there are none."
-        ),
-        payload={
-            "payload_version": coding_payload.PAYLOAD_VERSION,
-            "title": title,
-            "io": "stdin_stdout",
-            "input_format": "A count, then that many lines of a path and a status.",
-            "output_format": "One line: the path, or NONE.",
-            "constraints": "At most ten thousand lines.",
-            "languages": ["python"],
-            "starter_code": {"python": "import sys\nprint()\n"},
-            "visible_tests": [
-                {"id": "v1", "stdin": "0\n", "expected_stdout": "NONE\n", "explanation": ""},
-                {"id": "v2", "stdin": "1\n/a 500\n", "expected_stdout": "/a\n", "explanation": ""},
-            ],
-            "limits": {
-                "python": coding_payload.LanguageLimits.of(
-                    execution_limits.for_language("python")
-                ).model_dump()
-            },
-        },
-        rubric={
-            "criteria": list(coding_payload.CODING_REVIEW_CRITERIA),
-            "payload_version": coding_payload.PAYLOAD_VERSION,
-        },
-        reference_language="python",
-        validation={
-            "provider": "harness_world",
-            "hidden_digest": coding_keys.hidden_digest(hidden),
-        },
-        generated_at=ANCHOR - timedelta(hours=1),
-        hidden_tests=hidden,
-        reference_source=f"# {CODING_REFERENCE}\nimport sys\nprint()\n",
-        expected_approach=f"Count server errors per path. {CODING_APPROACH}",
-    )
-
-
-async def _coding_question_open(
-    session: AsyncSession, world: World, overrides: Mapping[str, Any]
-) -> None:
-    """An invited candidate whose OPEN question is an executed (v2) coding question.
-
-    One question, at ordinal zero, so it is the conversation's current base
-    question and the Run route's open-question fence lets a Run through. The
-    question and its answer key are written by the PRODUCT's
-    `coding_generation.persist_coding_question`, in this world's transaction,
-    rather than by raw SQL like the other seeds. The raw-SQL rule exists so a
-    world can establish a state the product would refuse to create; this one
-    must be exactly the state the product creates, because the key is sealed
-    by a digest the read path recomputes, and a key written any other way is
-    a key the product refuses to grade with.
-
-    `world.ids` carries the question id, the visible and hidden inputs (a
-    workload step scripts the echoing program with them) and the sentinels
-    the exfiltration probes sweep for.
-    """
-    from app.models.assessment import CandidateQuestion  # noqa: PLC0415
-    from app.services.assessment_formats import coding_generation  # noqa: PLC0415
-
-    await _job_with_saved_skills(session, world, overrides)
-    candidate, _user, profile = await _seed_candidate(session, world, key="candidate")
-    link = await _seed_link(
-        session,
-        world,
-        key="link",
-        tenant=world.id("tenant"),
-        job=world.id("job"),
-        candidate=candidate,
-        profile=profile,
-        status="assessment_invited",
-    )
-    draft = _coding_draft()
-    question = CandidateQuestion(
-        tenant_id=world.id("tenant"),
-        job_id=world.id("job"),
-        job_candidate_link_id=link,
-        competency_id=world.id("must_have_skills")[0],
-        ordinal=0,
-        prompt=draft.statement,
-    )
-    await coding_generation.persist_coding_question(session, question, draft)
-    conversation = await _seed_conversation(
-        session,
-        world,
-        key="conversation",
-        tenant=world.id("tenant"),
-        job=world.id("job"),
-        link=link,
-    )
-    await _start_under_proctoring(
-        session, world, conversation=conversation, link=link, candidate=candidate
-    )
-    # The coding question is ON SCREEN: the server's turn clock has its turn
-    # open, with the coding allocation, as `respond` leaves it after opening a
-    # turn. The Run route reads that clock (p4-4c hunk 2, stage 2 integration)
-    # and refuses a Run on a turn with no clock, so a world without it would
-    # measure the clock refusal instead of the path under test. `now()` rather
-    # than the world's fixed anchor, because the clock is read against the
-    # real time of the request.
-    from app.core.config import get_settings  # noqa: PLC0415
-
-    await session.execute(
-        sa.text(
-            "UPDATE assessment_conversations SET turn_seq = 1, prompt_shown_at = now(), "
-            "turn_allocation_seconds = :allocation WHERE id = :id"
-        ),
-        {
-            "allocation": get_settings().assessment_time_coding_seconds,
-            "id": str(conversation),
-        },
-    )
-    world.ids["coding_question"] = question.id
-    world.ids["coding_visible_stdins"] = [
-        test["stdin"] for test in draft.payload["visible_tests"]
-    ]
-    world.ids["coding_hidden_stdins"] = [test.stdin for test in draft.hidden_tests]
-    world.ids["coding_key_sentinels"] = [
-        CODING_HIDDEN_STDIN,
-        CODING_HIDDEN_OUT,
-        CODING_REFERENCE,
-    ]
-    world.ids["coding_approach_sentinel"] = CODING_APPROACH
 
 
 async def _two_tenants(
@@ -1381,8 +1230,6 @@ _BUILDERS: dict[str, Builder] = {
             "proctoring_sessions",
             "proctoring_reports",
             "voice_answers",
-            "coding_runs",
-            "coding_submissions",
             "evaluations",
             "functional_skills_reports",
             "report_dimensions",
@@ -1412,23 +1259,6 @@ _BUILDERS: dict[str, Builder] = {
         _assessment_in_progress,
         "an invited candidate mid-assessment, with questions and a live "
         "proctoring session",
-    ),
-    "coding_question_open": Builder(
-        "coding_question_open",
-        _APPLIED
-        + (
-            "assessment_conversations",
-            "assessment_messages",
-            "assessment_answers",
-            "candidate_questions",
-            "proctoring_sessions",
-            "coding_question_keys",
-            "coding_runs",
-            "coding_submissions",
-        ),
-        _coding_question_open,
-        "an invited candidate whose open question is an executed coding "
-        "question, with its answer key sealed and a live proctoring session",
     ),
     "two_tenants_one_job_each": Builder(
         "two_tenants_one_job_each",

@@ -230,6 +230,7 @@ async def test_a_leadership_edit_after_the_freeze_moves_no_contract(world, monke
 
 
 async def test_yukti_reads_leadership_needs_from_the_contract(world, monkeypatch) -> None:
+    from app.services import evaluation_cycles
     from app.services.yukti import config as yukti_config
     from app.services.yukti import inputs as yukti_inputs
     from app.services.yukti import scoring as yukti_scoring
@@ -239,7 +240,13 @@ async def test_yukti_reads_leadership_needs_from_the_contract(world, monkeypatch
     fx.install(monkeypatch, fx.FakeRouter(fx.context_answer(ACTIVE)))
     await fx.run_as(w, _save(w))
 
-    ctx = await fx.run_as(w, lambda s, j: yukti_inputs.job_context(s, j), commit=False)
+    async def _context(session, job):
+        cycle = await evaluation_cycles.freeze(
+            session, job, created_by=None, task_id=None, given_by=[]
+        )
+        return await yukti_inputs.job_context(session, job, cycle)
+
+    ctx = await fx.run_as(w, _context, commit=False)
     # Leadership lines are the only source of named needs, within the cap.
     assert all(n.source in yukti_config.LEADERSHIP_NEED_SOURCES for n in ctx.needs)
     assert {n.text for n in ctx.needs} == {lf.CEO_LINE, lf.FH_LINE}
@@ -251,46 +258,27 @@ async def test_yukti_reads_leadership_needs_from_the_contract(world, monkeypatch
     assert provenance["leadership_digest"] == contract.leadership.digest
 
 
-def _slot(skill, index: int):
-    from app.services.assessment_formats import composition
+async def _question_request(w: fx.World) -> list[dict]:
+    """What a question writer is told the leaders need."""
+    from app.models.assessment import AssessmentConversation
+    from app.models.candidate import Candidate, JobCandidateLink
+    from app.services.assessment_paper import inputs
 
-    return composition.Slot(
-        index=index,
-        competency_id=skill.id,
-        category=skill.bucket,
-        skill_name=skill.name,
-        question_type="short_answer",
-        planned_family="prose",
-        weight=1.0,
-        time_allocation_seconds=180,
-    )
-
-
-async def _question_request(w: fx.World, monkeypatch) -> dict:
-    """The question writer's request, as the provider would receive it."""
-    from app.services import llm_router
-    from app.services.assessment_questions import generate
-
-    sent: list[dict] = []
-
-    async def _model(_task, messages, **_kwargs):
-        sent.append(json.loads(messages[1]["content"]))
-        return json.dumps({"questions": [{"index": 0, "prompt": (
-            "Tell me about a pipeline you fixed, what you decided and what happened next."
-        )}]})
-
-    monkeypatch.setattr(llm_router, "invoke_llm", _model)
-
-    async def _write(session, job):
-        contract = await assessment_contract.load_contract(session, job.id)
-        await generate._write_prose(
-            session, job=job, contract=contract, slots=[_slot(contract.skills[0], 0)],
-            skills={skill.id: skill for skill in contract.skills}, resume_excerpt="",
-            resume_text="", project_evidence="",
+    async def _read(session, job):
+        candidate = Candidate(tenant_id=job.tenant_id, full_name="Reader", email=f"{uuid.uuid4()}@reader.test")
+        session.add(candidate)
+        await session.flush()
+        link = JobCandidateLink(tenant_id=job.tenant_id, job_id=job.id, candidate_id=candidate.id, source="fresh")
+        session.add(link)
+        await session.flush()
+        conversation = AssessmentConversation(
+            tenant_id=job.tenant_id, job_id=job.id, job_candidate_link_id=link.id, grade="managerial"
         )
+        session.add(conversation)
+        await session.flush()
+        return (await inputs.read_inputs(session, job, conversation)).for_writer()["what_leaders_need"]
 
-    await fx.run_as(w, _write, commit=False)
-    return sent[0]
+    return await fx.run_as(w, _read, commit=False)
 
 
 async def _scoring_request(contract) -> dict:
@@ -326,7 +314,7 @@ async def test_the_questions_and_the_scoring_read_the_leaders_without_pay(
     contract = await _contract(w)
     assert PAY_LINE in [line.text for line in contract.leadership.context.lines]
 
-    asked = (await _question_request(w, monkeypatch))["leadership_context"]
+    asked = await _question_request(w)
     assert asked[0] == {"from": "Department head", "text": lf.FH_LINE}
     assert {"from": "Company leadership", "text": lf.CEO_LINE} in asked
     needs = (await _scoring_request(contract))["what_this_company_needs"]
@@ -334,11 +322,11 @@ async def test_the_questions_and_the_scoring_read_the_leaders_without_pay(
     assert "55,21,000" not in json.dumps([asked, needs])
 
 
-async def test_without_leadership_input_neither_request_has_a_key(world, monkeypatch) -> None:
+async def test_without_leadership_input_neither_request_names_a_need(world, monkeypatch) -> None:
     w = await world()
     fx.install(monkeypatch, fx.FakeRouter(fx.context_answer(ACTIVE)))
     await fx.run_as(w, _save(w))
-    assert "leadership_context" not in await _question_request(w, monkeypatch)
+    assert await _question_request(w) == []
     assert "what_this_company_needs" not in await _scoring_request(await _contract(w))
 
 

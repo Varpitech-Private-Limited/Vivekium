@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { advance, agreeToAssessment, finishAssessment, moveStage } from "./actions";
+import { reportOf } from "@/lib/demo-backend/content/reports";
+import { advance, finishAssessment } from "./actions";
 import { STATUS_LABEL } from "@/lib/intelligence";
-import { OVERVIEW, sampleMetric } from "./intelligence";
+import { context, detail, overview } from "./intelligence";
 import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
 import { createSeed } from "./seed";
 import { PLANS, addMonths } from "./seed-workspace";
@@ -27,6 +28,8 @@ import {
   expireReports,
   fileDocument,
   findStaff,
+  needReportToStart,
+  needReportsForNewJob,
   holds,
   inviteStaff,
   openSupport,
@@ -273,23 +276,39 @@ describe("reports and plans", () => {
   });
 
   it("uses the oldest reports first when an assessment finishes", () => {
-    finishAssessment(s, "app-john-backend");
+    finishAssessment(s, "app-john-backend", reportOf("app-jane-backend")!);
     expect(nw().lots.map((lot) => lot.left)).toEqual([3, 48]);
     expect(balance(nw())).toBe(51);
   });
 
-  it("never goes below zero: without a report nobody is invited, starts or finishes, on either side", () => {
+  it("asks before an invitation, a start and a new job, and finishes what was started into the negative", () => {
     const { lots } = nw();
-    Object.assign(nw(), { lots: [], ledger: [] });
-    const none = /Northwind Example Pvt Ltd has no reports left/;
-    expect(() => finishAssessment(s, "app-john-backend")).toThrow(none);
-    expect(() => agreeToAssessment(s, "app-john-backend", ["Yes"], false)).toThrow(none);
-    expect(() => advance(s, "app-john-frontend")).toThrow(none);
-    expect(() => moveStage(s, "app-sam-backend", "Action needed")).toThrow(none);
-    expect([balance(nw()), lotsLeft()]).toEqual([0, 0]);
-    Object.assign(nw(), { lots, ledger: [{ id: "led-one", at: lots[0].at, event: "added", delta: 1, note: "Test" }] });
-    advance(s, "app-john-frontend");
-    expect(s.applications.find((item) => item.id === "app-john-frontend")?.stage).toBe("Action needed");
+    const jobOf = (id: string) => s.jobs.find((job) => job.id === s.applications.find((item) => item.id === id)!.jobId);
+    const open = s.applications.filter((item) => item.stage === "Action needed" && jobOf(item.id)!.companyId === NW).length;
+    const holds = (reports: number) =>
+      Object.assign(nw(), { lots: [{ ...lots[0], left: reports }], ledger: [{ id: "led-one", at: lots[0].at, event: "added", delta: reports, note: "Test" }] });
+
+    // Every open invitation holds a report, so one more needs one more.
+    holds(open);
+    expect(() => advance(s, "app-john-frontend")).toThrow(`${open + 1} reports in all. Current balance: ${open} reports, 1 short.`);
+    expect(() => needReportToStart(s, jobOf("app-john-backend"), "app-john-backend")).not.toThrow();
+    holds(open - 1);
+    expect(() => needReportToStart(s, jobOf("app-john-backend"), "app-john-backend")).toThrow("This assessment cannot be started right now.");
+    expect(() => needReportsForNewJob(s, NW)).not.toThrow();
+    holds(0);
+    expect(() => needReportsForNewJob(s, NW)).toThrow("Your reports are used up, so new jobs cannot be created.");
+
+    finishAssessment(s, "app-john-backend", reportOf("app-jane-backend")!);
+    expect([balance(nw()), lotsLeft()]).toEqual([-1, 0]);
+    // The next plan pays for it first.
+    buyPlan(s, OWNER, "growth");
+    expect(lotsLeft()).toBe(balance(nw()));
+  });
+
+  it("uses no report for a session that monitoring ended", () => {
+    const before = balance(nw());
+    finishAssessment(s, "app-john-backend", reportOf("app-jane-backend")!, false);
+    expect(balance(nw())).toBe(before);
   });
 });
 
@@ -322,7 +341,7 @@ describe("the other pages", () => {
     renameDepartment(s, OWNER, "Engineering", "Technology");
     expect(person("p-functional").department).toBe("Technology");
     expect(s.jobs.find((item) => item.id === "job-backend")?.department).toBe("Technology");
-    expect(s.leadership.map((item) => item.department)).toEqual([null, "Technology"]);
+    expect(s.leadership.map((item) => item.department)).toEqual([null, "Technology", "Finance", "Planning"]);
     expect(departmentsOf(s, "co-saffron")).toEqual(["Finance", "People", "Technology"]);
     setActive(s, OWNER, "p-functional", false);
     removeDepartment(s, OWNER, "Technology");
@@ -336,15 +355,15 @@ describe("the other pages", () => {
     expect(mine).toMatchObject({ version: 2, department: "Engineering" });
     expect(mine?.notUsed.map((line) => line.reason)).toEqual(["not_observable", "protected_attribute"]);
     save("p-staff-md", "Finish what you start.");
-    expect(s.leadership).toHaveLength(3);
+    expect(s.leadership).toHaveLength(5);
     expect(() => save(OWNER, "Anything")).toThrow(/Only your company's leaders/);
     expect(() => save("p-staff-ceo", " ")).toThrow(/at least one of the three/);
   });
 
   it("files and replaces one document in its slot", () => {
-    fileDocument(s, NW, "pan_card", "Asha Sample");
-    fileDocument(s, NW, "pan_card", "Meera Sample");
-    const filed = documentSlots(workspaceFor(s, NW)).filter((slot) => slot.document);
+    fileDocument(s, NW, "pan_card", "Asha Sample", { fileName: "pan-old.pdf", size: 10 });
+    fileDocument(s, NW, "pan_card", "Meera Sample", { fileName: "pan-new.pdf", size: 10 });
+    const filed = documentSlots(workspaceFor(s, NW).documents).filter((slot) => slot.document);
     expect(filed).toHaveLength(3);
     expect(filed.find((slot) => slot.document_type === "pan_card")?.document?.uploaded_by_name).toBe("Meera Sample");
   });
@@ -360,13 +379,16 @@ describe("the other pages", () => {
   });
 
   it("shows seven sections, every status once or more, and a number only where one exists", () => {
-    expect(OVERVIEW.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    const metrics = OVERVIEW.sections.flatMap((section) => section.metrics);
+    const state = createSeed();
+    const sample = context(state, findStaff(state, "p-owner")!);
+    const shown = overview(sample);
+    expect(shown.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    const metrics = shown.sections.flatMap((section) => section.metrics);
     expect(new Set(metrics.map((metric) => metric.status))).toEqual(new Set(Object.keys(STATUS_LABEL)));
     for (const metric of metrics) {
       expect(metric.value !== null, metric.id).toBe(metric.status === "available" || metric.status === "partial");
       if (metric.value === null) expect(metric.status_reason, metric.id).toBeTruthy();
-      expect(sampleMetric(metric.id).definition).toBeTruthy();
+      expect(detail(sample, metric.id, null).definition).toBeTruthy();
     }
   });
 });

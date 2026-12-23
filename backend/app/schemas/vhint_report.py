@@ -1,0 +1,271 @@
+"""V-HINT Analysis report 4.0: the one payload the screen and the PDF are built from
+(docs/architecture/ASSESSMENT_PAPER_DESIGN.md section 4).
+
+Every value is a word. The only number is a transcript item's position, which
+is what the reader calls the question by. `extra="forbid"` is the number ban
+here: a field nobody declared cannot reach a client.
+"""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+Match = Literal["Highly Matching", "Matching", "Partly Matching", "Not Matching", "Not assessed"]
+Confidence = Literal["Strong evidence", "Moderate evidence", "Limited evidence"]
+Likelihood = Literal["Very High", "High", "Medium", "Low", "Not assessed"]
+ParameterKey = Literal[
+    "job_requirements", "functional_alignment", "business_match", "performance_outcomes"
+]
+Result = Literal[
+    "Right", "Partly right", "Wrong",
+    "Strongest choice", "Acceptable choice", "Weak choice", "Harmful choice",
+    "Strong solution", "Workable solution", "Weak solution",
+    "No response recorded",
+]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Evidence(_Strict):
+    source: Literal[
+        "Resume", "Assessment", "Coding", "Project", "Employer input", "Candidate input", "Document"
+    ]
+    status: Literal[
+        "Verified", "Candidate-reported", "Employer-reported", "Document-supported",
+        "Observed in assessment", "Pending", "Contradictory",
+    ]
+    text: str
+
+
+#: The words after the source of an evidence line, as the page says them. What
+#: was seen in the assessment names its own place, so it has none.
+EVIDENCE_STANDING = {
+    "Verified": "verified",
+    "Candidate-reported": "as the candidate stated it",
+    "Employer-reported": "as the employer reported it",
+    "Document-supported": "supported by a document",
+    "Pending": "not confirmed yet",
+    "Contradictory": "does not agree with other evidence",
+}
+
+
+class Line(_Strict):
+    name: str
+    grade: Match
+    finding: str
+    evidence: list[Evidence]
+
+
+class Header(_Strict):
+    title: str
+    subtitle: str
+    company: str
+    legal_name: str
+    confidentiality: str
+    report_date: str
+    candidate_reference: str
+    job_reference: str
+
+
+class LabelledValue(_Strict):
+    label: str
+    value: str
+
+
+class Person(_Strict):
+    name: str
+    headline: str | None
+    facts: list[LabelledValue]
+
+
+class JobBrief(_Strict):
+    employer: str
+    title: str
+    grade_level: str
+    location: str | None
+    reporting_line: str | None
+    compensation: str | None
+    joining_requirement: str | None
+
+
+class ScaleRow(_Strict):
+    grade: Match
+    meaning: str
+
+
+class RadarPoint(_Strict):
+    key: str
+    label: str
+    grade: Match
+
+
+class ChartPoint(_Strict):
+    label: str
+    grade: Match
+
+
+class Overall(_Strict):
+    grade: Match
+    recommendation: str
+    narrative: str
+    confidence: Confidence
+    radar: list[RadarPoint]
+    strengths: list[str]
+    gaps: list[str]
+    focus: list[str]
+    must_have_note: str | None
+
+
+class Group(_Strict):
+    key: str
+    label: str
+    grade: Match
+    remarks: str
+    lines: list[Line]
+
+
+class Parameter(_Strict):
+    key: ParameterKey
+    label: str
+    purpose: str
+    grade: Match
+    confidence: Confidence
+    coverage: str
+    chart: list[ChartPoint]
+    groups: list[Group]
+    aligned: list[str]
+    partial: list[str]
+    gaps: list[str]
+    contradictions: list[str]
+    assumptions: list[str]
+    remarks: str
+    probes: list[str]
+
+
+class Signal(_Strict):
+    label: str
+    reading: str
+
+
+class Prediction(_Strict):
+    grade: Match
+    likelihood: Likelihood
+    statement: str
+    rationale: str
+    signals: list[Signal]
+    unknowns: list[str]
+    probes: list[str]
+    limits: str
+
+
+class ProctoringCheck(_Strict):
+    label: str
+    status: str
+
+
+class ProctoringEvent(_Strict):
+    at: str
+    label: str
+    detail: str
+
+
+class Proctoring(_Strict):
+    status: Literal["No flags observed", "Flagged for review", "Not captured", "Not enabled"]
+    summary: str
+    checks: list[ProctoringCheck]
+    events: list[ProctoringEvent]
+    review_note: str | None
+
+
+class PreviousEmployer(_Strict):
+    employer: str
+    response: str
+    period: str
+    title: str
+    compensation: str
+    education: str
+    address: str
+    identity: str
+
+
+class Background(_Strict):
+    status: str
+    employers: list[PreviousEmployer]
+
+
+class Code(_Strict):
+    language: str
+    text: str
+
+
+class TranscriptItem(_Strict):
+    number: int
+    kind: str
+    case_title: str | None
+    situation: str | None
+    question: str
+    code: Code | None
+    answer: str
+    answer_code: Code | None
+    result: Result | None
+    correct_answer: str | None
+    explanation: str | None
+
+
+class TranscriptSection(_Strict):
+    key: str
+    label: str
+    items: list[TranscriptItem]
+
+
+class Transcript(_Strict):
+    note: str
+    sections: list[TranscriptSection]
+
+
+class VHintReport(_Strict):
+    report_version: Literal["4.0"]
+    from_earlier_assessment: bool
+    header: Header
+    candidate: Person
+    job: JobBrief
+    scale: list[ScaleRow]
+    overall: Overall
+    #: Exactly four, in `ParameterKey` order.
+    parameters: list[Parameter]
+    joining: Prediction
+    stay: Prediction
+    proctoring: Proctoring
+    background: Background
+    transcript: Transcript
+
+
+class RecordedDecision(_Strict):
+    choice: str
+    reason: str | None
+    at: str
+
+
+class DecisionOut(_Strict):
+    """What a reader may do about the report, beside it: the hiring manager's
+    own recommendation. Never part of the PDF."""
+
+    job_id: str
+    decision: RecordedDecision | None
+    can_decide: bool
+
+
+class VHintReportOut(VHintReport, DecisionOut):
+    """`GET /vhint/links/{link_id}`."""
+
+
+class ReportStateOut(_Strict):
+    """Where an application's report stands, in words."""
+
+    state: Literal["ready", "being_written", "waiting", "failed"]
+    message: str
+    #: What has to happen first, one plain sentence each. Empty unless waiting.
+    waiting_for: list[str]

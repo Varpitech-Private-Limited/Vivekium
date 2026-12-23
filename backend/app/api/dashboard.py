@@ -163,7 +163,7 @@ from app.schemas.dashboard import (
 from app.services import assessment_invitations
 from app.services import calibration as calibration_service
 from app.services import dashboard as dashboard_service
-from app.services import rbac, reference_code, team_review
+from app.services import rbac, reference_code, report_access, team_review
 from app.services.hiring import gates as hiring_gates
 
 #: control -> the capability that decides it. Read by the conformance test, so
@@ -183,7 +183,8 @@ STAGE_DISABLED_REASON = (
     "Moving a candidate through the pipeline is not part of this role. "
     "Ask the assigned Recruiter or an HR Manager."
 )
-STAGE_DISABLED_UNDER_REVIEW = "Pending integrity review, HR Manager only"
+STAGE_DISABLED_UNDER_REVIEW = dashboard_service.STAGE_DISABLED_UNDER_REVIEW
+STAGE_DISABLED_NOT_SHARED = dashboard_service.STAGE_DISABLED_NOT_SHARED
 TEAM_REVIEW_DISABLED_REASON = (
     "Adding a Team Review remark is not part of this role."
 )
@@ -454,6 +455,7 @@ async def ready_pick_profile(
     the honest thing.
     """
     link = await _link_or_404(session, job_id, link_id, user.tenant_id)
+    report_access.enforce((await report_access.load_sharing(session, link_id)).read)
     evaluation = await _latest_evaluation(session, link_id)
     if evaluation is None:
         raise HTTPException(
@@ -642,22 +644,25 @@ async def upsert_team_review(
         new_state={"verdict": payload.verdict},
     )
 
-    evaluation = await _latest_evaluation(session, link_id)
-    aggregate = (evaluation or {}).get("aggregate_json") or {}
-    await calibration_service.raise_divergence(
-        session,
-        tenant_id=user.tenant_id,
-        job_id=job_id,
-        evaluation_id=None if evaluation is None else evaluation["id"],
-        team_review_id=review_id,
-        reviewer_user_id=user.user_id,
-        reviewer_role=getattr(user.role, "value", user.role),
-        verdict=payload.verdict,
-        machine_grade=aggregate.get("overall_grade") or None,
-        machine_confidence=(evaluation or {}).get("confidence"),
-        link_id=link_id,
-        candidate_id=link["candidate_id"],
-    )
+    # The record and its audit row hold the grade, which is not copied once the
+    # candidate no longer shares the report.
+    if (await report_access.load_sharing(session, link_id)).read is None:
+        evaluation = await _latest_evaluation(session, link_id)
+        aggregate = (evaluation or {}).get("aggregate_json") or {}
+        await calibration_service.raise_divergence(
+            session,
+            tenant_id=user.tenant_id,
+            job_id=job_id,
+            evaluation_id=None if evaluation is None else evaluation["id"],
+            team_review_id=review_id,
+            reviewer_user_id=user.user_id,
+            reviewer_role=getattr(user.role, "value", user.role),
+            verdict=payload.verdict,
+            machine_grade=aggregate.get("overall_grade") or None,
+            machine_confidence=(evaluation or {}).get("confidence"),
+            link_id=link_id,
+            candidate_id=link["candidate_id"],
+        )
 
     return await _team_review_panel(
         session,
@@ -709,13 +714,17 @@ async def stage_options(
     and the reason why.
     """
     link = await _link_or_404(session, job_id, link_id, user.tenant_id)
-    evaluation = await _latest_evaluation(session, link_id)
-    under_review = await _under_integrity_review(session, evaluation)
+    held = await dashboard_service.integrity_hold(session, link_id)
+    under_review = held is not None
     can_move = await _may(session, user, caps.UPDATE_PIPELINE_STATUS)
     reason: str | None = None
-    if under_review:
+    if held is not None:
         can_move = False
-        reason = STAGE_DISABLED_UNDER_REVIEW
+        reason = held
+        # Without the consent only the person who can lift the lock is told of it.
+        under_review = reason == STAGE_DISABLED_UNDER_REVIEW or await _may(
+            session, user, caps.INTEGRITY_DISPOSITION
+        )
     elif not can_move:
         reason = STAGE_DISABLED_REASON
     options = _stage_options(
@@ -754,9 +763,9 @@ async def move_stage(
     is on the APPLICATION.
     """
     link = await _link_or_404(session, job_id, link_id, user.tenant_id)
-    evaluation = await _latest_evaluation(session, link_id)
-    if await _under_integrity_review(session, evaluation):
-        raise HTTPException(status_code=403, detail=STAGE_DISABLED_UNDER_REVIEW)
+    held = await dashboard_service.integrity_hold(session, link_id)
+    if held is not None:
+        raise HTTPException(status_code=403, detail=held)
 
     previous = hiring_pipeline.normalize(link["status"])
     target = hiring_pipeline.normalize(payload.status)

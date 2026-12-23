@@ -73,7 +73,7 @@ async def test_a_rejected_rewrite_leaves_the_row_and_the_screen_on_the_same_ques
     monkeypatch.setattr(ppi_interview.llm_router, "invoke_llm", _invoke)
 
     factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id)
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
     before = {row.id: row for row in await _rows(factory, world)}
     try:
         with cw.client(candidate) as http:

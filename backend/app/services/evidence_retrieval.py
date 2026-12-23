@@ -54,7 +54,7 @@ to say out loud.
 WHO CALLS WHAT
 --------------
   * Vaada, in the DISPATCHED question-generation step
-    (`assessment_questions/generate.py`, never per interactive turn):
+    (`assessment_paper/inputs.py`, never per interactive turn):
     `resume_passages_for_skill` for each contract skill, and
     `project_evidence_for_candidate` once.
   * Miti, in `items.evaluate_skill`, BEFORE the model call, for Behavioural and

@@ -49,8 +49,7 @@ the axis, so this is the coarsest value that can draw the required chart. The
 licence is narrow and it is enforced narrowly: the exemption applies only to
 those two field names and only on a path that runs through `radar_charts`, so
 the same field name elsewhere in the payload is still a violation. It is never
-displayed as a number, which `tests/test_vhint_report.py` asserts against the
-rendered PDF text rather than against the payload.
+displayed as a number.
 
 VERBATIM CANDIDATE SUBMISSION. The `validation` subtree is the candidate's own
 unrated application data, reproduced exactly as submitted, and it legitimately

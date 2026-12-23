@@ -687,7 +687,7 @@ def priority_weight(priority: int) -> float:
     return 1.0 / float(priority)
 
 
-def _bucket_score(grades: Sequence[SkillGrade]) -> float:
+def bucket_score(grades: Sequence[SkillGrade]) -> float:
     """The priority-weighted mean of the ASSESSED skills in one bucket.
 
     `not_assessed` skills are excluded by the caller, never scored: an outage
@@ -878,7 +878,7 @@ def aggregate(
 
     # ── Category scores ─────────────────────────────────────────────────────
     for category, grades_in_bucket in by_bucket.items():
-        out.category_scores[category] = _bucket_score(grades_in_bucket)
+        out.category_scores[category] = bucket_score(grades_in_bucket)
         out.category_grades[category] = (
             rating.grade_for_percent(out.category_scores[category]) or ""
         )

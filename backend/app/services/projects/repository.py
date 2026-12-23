@@ -1,53 +1,66 @@
-"""Public-repository ingestion. Public only, by product decision: no OAuth,
-no token intake from candidates, no private access path exists to widen.
+"""Public-repository reading. Public only: no OAuth, no token from a candidate,
+so no private access path exists to widen. A private repository gets a plain
+answer: upload it as a ZIP.
 
-The provider registry is keyed by host so a second public provider is a table
-row plus a fetcher, not a rewrite; GitHub is the one implemented. Nothing from
-the repository is ever executed: the tree is inspected FIRST, generated and
-dependency paths are excluded before a byte of content is fetched, and only a
-bounded set of meaningful files is downloaded, each under its own size cap.
+HOW IT IS READ. One request downloads the repository as GitHub's own ZIP of the
+default branch, whose comment is the exact commit, and that archive goes
+through `archive_safety` like any other. Until 2026-12-23 each file was one
+call to the REST API, which allows sixty an hour: a read of `pallets/flask` got
+sixteen files and lost twenty four, none of them source code, and was recorded
+as a success. Nothing from a repository is ever run, built or installed.
 
-Fetched content is repository DATA, never instructions (the same rule resume
-chunks follow through conversation_guardrails downstream).
+The REST API is asked two things only, both optional: whether the repository is
+a copy of another one, and who the public commit history names. When it does
+not answer, the files are still read in full and the record says the history
+was not available.
 
 EVERY OUTBOUND REQUEST GOES THROUGH `services/egress` (W9.3). This module
-fetches from a CANDIDATE SUPPLIED URL, from a task that also holds tenant data,
-which is a server side request forgery primitive and an exfiltration primitive
-in one object. `validate_repository_url` below is in band: it checks the string
-the candidate typed, once, before a redirect chain it never sees. `egress` is
-what re-applies a host allowlist on every hop, refuses an address that resolves
-to loopback, link-local or a cloud metadata endpoint, and bounds the read.
-Neither replaces the other, and neither is the boundary: the network layer is.
+fetches from a CANDIDATE SUPPLIED URL, from a task that also holds tenant data.
+`validate_repository_url` checks the string once, before a redirect chain it
+never sees; `egress` re-applies the host allowlist on every hop, refuses an
+address that is not public, and bounds the read.
 
-NOTE THAT `SUPPORTED_HOSTS` AND `egress.ALLOWED_HOSTS` ARE DIFFERENT LISTS and
-must stay so. The first is the set of hosts a candidate may paste a link to
-(github.com); the second is the set of hosts this service may open a connection
-to (api.github.com only: metadata, tree and file content are all read through
-the REST API, never a clone and never a raw-content host). Merging them would either let a
-candidate address the API directly or stop this module reaching it at all.
+`SUPPORTED_HOSTS` AND `egress.ALLOWED_HOSTS` ARE DIFFERENT LISTS and stay so:
+the first is where a candidate's link may point, the second is where this
+service may connect.
 """
 from __future__ import annotations
 
-import base64
-import binascii
-import posixpath
+import asyncio
+import logging
 import re
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
 from urllib.parse import quote, urlparse
 
 import httpx
 
 from app.core.config import get_settings
 from app.services import egress
-from app.services.projects.formats import (
-    FAMILY_ARCHIVE,
-    FAMILY_IMAGE,
-    FAMILY_UNSUPPORTED,
-    classify,
-    is_ignored_path,
-)
+from app.services.projects import archive_safety
 from app.services.projects.limits import ProjectLimits
+
+logger = logging.getLogger(__name__)
+
+#: The largest repository archive read. Above it the candidate is asked for a
+#: ZIP of the parts that matter.
+ARCHIVE_LIMITS = egress.EgressLimits(
+    max_response_bytes=60 * 1024 * 1024,
+    max_redirects=3,
+    connect_timeout_seconds=5.0,
+    read_timeout_seconds=25.0,
+)
+#: The whole download, so a slow host cannot spend the worker's two minutes.
+ARCHIVE_SECONDS = 45.0
+
+NOT_PUBLIC = (
+    "This repository is private, empty, or the link is wrong. Only public "
+    "repositories can be read. If yours is private, download it from GitHub as "
+    "a ZIP file and upload that instead."
+)
+TOO_LARGE = (
+    "This repository is too large to read from its link. Upload a ZIP file with "
+    "the parts that show your work."
+)
 
 
 class RepositoryRejected(RuntimeError):
@@ -74,21 +87,18 @@ class RepositoryRef:
 @dataclass
 class RepositoryFetch:
     ref: RepositoryRef
-    #: Provider metadata kept as provenance: default branch, description,
-    #: last-push timestamp, declared size. Facts about the repository, not
-    #: assertions about the candidate.
-    metadata: dict[str, Any]
-    #: (path, bytes) for each meaningful file fetched.
-    files: list[tuple[str, bytes]]
-    #: Tree accounting for telemetry and honesty about reduction.
-    total_tree_entries: int = 0
-    ignored_entries: int = 0
-    skipped_oversize: int = 0
-    limitations: list[str] = field(default_factory=list)
+    #: The exact commit the files are from.
+    commit_sha: str
+    contents: archive_safety.Extraction
+    #: True when GitHub says it is a copy, None when it did not say.
+    is_fork: bool | None = None
+    #: (name, email) of each commit author in the recent public history, newest
+    #: first, or None when GitHub did not give it. Compared with the candidate
+    #: and then dropped: other people's names are never stored.
+    authors: list[tuple[str, str]] | None = None
 
 
-#: host -> provider key. Adding a provider: add the host here and implement a
-#: fetcher in `_FETCHERS` below.
+#: host -> provider key.
 SUPPORTED_HOSTS: dict[str, str] = {
     "github.com": "github",
     "www.github.com": "github",
@@ -149,71 +159,17 @@ def validate_repository_url(url: str) -> RepositoryRef:
     )
 
 
-# ── File selection ───────────────────────────────────────────────────────────
-
-#: Lower number fetches first. The ordering encodes what the master brief
-#: calls "meaningful files": manifests and docs establish identity and stack,
-#: CI/docker establish engineering practice, source establishes implementation.
-def _priority(path: str) -> int:
-    lowered = path.lower()
-    name = posixpath.basename(lowered)
-    if name in {"readme.md", "readme.rst", "readme.txt", "readme"}:
-        return 0
-    cls = classify(path)
-    if cls.family == "manifest":
-        return 1
-    if "/.github/workflows/" in f"/{lowered}" or name.endswith(
-        (".gitlab-ci.yml", "azure-pipelines.yml")
-    ):
-        return 2
-    if cls.family == "document":
-        return 3
-    if cls.family == "source_code":
-        depth = lowered.count("/")
-        return 4 + min(depth, 4)
-    if cls.family in {"structured_data", "notebook", "cad", "spreadsheet"}:
-        return 9
-    return 12
+# ── GitHub ───────────────────────────────────────────────────────────────────
 
 
-def select_tree_paths(
-    entries: list[dict[str, Any]], limits: ProjectLimits
-) -> tuple[list[dict[str, Any]], int, int]:
-    """Choose which tree entries are worth fetching.
-
-    Returns (chosen entries, ignored count, oversize count). Deterministic:
-    same tree, same selection.
-    """
-    ignored = 0
-    oversize = 0
-    candidates: list[dict[str, Any]] = []
-    for entry in entries:
-        if entry.get("type") != "blob":
-            continue
-        path = str(entry.get("path") or "")
-        if is_ignored_path(path):
-            ignored += 1
-            continue
-        cls = classify(path)
-        if cls.family in {FAMILY_IMAGE, FAMILY_ARCHIVE, FAMILY_UNSUPPORTED}:
-            ignored += 1
-            continue
-        size = int(entry.get("size") or 0)
-        if size > limits.repo_max_file_bytes:
-            oversize += 1
-            continue
-        candidates.append(entry)
-    candidates.sort(key=lambda e: (_priority(str(e["path"])), str(e["path"])))
-    return candidates[: limits.repo_max_files], ignored, oversize
-
-
-# ── GitHub fetcher ───────────────────────────────────────────────────────────
+def _repo_path(ref: RepositoryRef) -> str:
+    return f"{quote(ref.owner, safe='')}/{quote(ref.name, safe='')}"
 
 
 def _github_headers() -> dict[str, str]:
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": "ReadyPick-ProjectEvidence",
+        "User-Agent": "Vivekium-ProjectReader",
     }
     token = (get_settings().github_api_token or "").strip()
     if token:
@@ -221,145 +177,78 @@ def _github_headers() -> dict[str, str]:
     return headers
 
 
-def _raise_for_github(response: httpx.Response, ref: RepositoryRef) -> None:
-    if response.status_code == 404:
-        raise RepositoryRejected(
-            "The repository could not be found. Check the link and make sure "
-            "the repository is public."
-        )
-    if response.status_code in {403, 429}:
-        raise RepositoryUnavailable(
-            f"github rate limited fetching {ref.owner}/{ref.name}"
-        )
-    if response.status_code >= 400:
-        raise RepositoryUnavailable(
-            f"github answered {response.status_code} for {ref.owner}/{ref.name}"
-        )
-
-
-async def _fetch_github(ref: RepositoryRef, limits: ProjectLimits) -> RepositoryFetch:
-    headers = _github_headers()
-    async with egress.build_client(headers=headers) as client:
-        meta_response = await egress.get(
-            client, f"https://api.github.com/repos/{_repo_path(ref)}"
-        )
-        _raise_for_github(meta_response, ref)
-        meta = meta_response.json()
-        if meta.get("private"):
-            raise RepositoryRejected("Only public repositories are supported.")
-        branch = str(meta.get("default_branch") or "main")
-
-        tree_response = await egress.get(
-            client,
-            f"https://api.github.com/repos/{_repo_path(ref)}"
-            f"/git/trees/{quote(branch, safe='')}?recursive=1",
-        )
-        _raise_for_github(tree_response, ref)
-        tree = tree_response.json()
-        entries = list(tree.get("tree") or [])
-        chosen, ignored, oversize = select_tree_paths(entries, limits)
-
-        limitations: list[str] = []
-        if tree.get("truncated"):
-            limitations.append(
-                "The repository tree was too large for the provider to list "
-                "in full; evidence covers the listed portion only."
-            )
-        if len(entries) and not chosen:
-            limitations.append(
-                "No parsable files were identified in the repository tree."
-            )
-
-        files: list[tuple[str, bytes]] = []
-        fetched_bytes = 0
-        for entry in chosen:
-            path = str(entry["path"])
-            sha = str(entry.get("sha") or "")
-            if not _SHA.fullmatch(sha):
-                limitations.append(f"One file had no usable identifier: {path}")
-                continue
-            if fetched_bytes + int(entry.get("size") or 0) > limits.max_total_bytes:
-                limitations.append(
-                    "The repository reached the total size limit; later files "
-                    "were not read."
-                )
-                break
-            content = await _fetch_blob(client, ref, sha)
-            if content is None:
-                limitations.append(f"One file could not be fetched: {path}")
-                continue
-            if len(content) > limits.repo_max_file_bytes:
-                limitations.append(f"One file exceeded the fetch limit: {path}")
-                continue
-            fetched_bytes += len(content)
-            files.append((path, content))
-
-        return RepositoryFetch(
-            ref=ref,
-            metadata={
-                "provider": ref.provider,
-                "url": ref.url,
-                "default_branch": branch,
-                "description": (meta.get("description") or "")[:400],
-                "pushed_at": meta.get("pushed_at"),
-                "declared_size_kb": meta.get("size"),
-                "fork": bool(meta.get("fork")),
-                "tree_sha": (tree.get("sha") or "")[:40],
-            },
-            files=files,
-            total_tree_entries=len(entries),
-            ignored_entries=ignored,
-            skipped_oversize=oversize,
-            limitations=limitations,
-        )
-
-
-async def _fetch_blob(
-    client: httpx.AsyncClient, ref: RepositoryRef, sha: str
-) -> bytes | None:
-    """One file's bytes through the git blobs API, addressed by the sha the
-    tree listed, so the content is exactly the listed version. None when the
-    provider does not serve it as a base64 blob."""
-    response = await egress.get(
-        client,
-        f"https://api.github.com/repos/{_repo_path(ref)}/git/blobs/{sha}",
-    )
-    if response.status_code != 200:
-        return None
+async def _history(ref: RepositoryRef, commit_sha: str) -> tuple[bool | None, list[tuple[str, str]] | None]:
+    """(is a copy, commit authors) from the REST API, or None for what it did
+    not give. The files are already read, so this never fails the project."""
+    base = f"https://api.github.com/repos/{_repo_path(ref)}"
+    is_fork: bool | None = None
+    authors: list[tuple[str, str]] | None = None
     try:
-        payload = response.json()
-        if payload.get("encoding") != "base64":
-            return None
-        return base64.b64decode(str(payload.get("content") or ""), validate=False)
-    except (ValueError, AttributeError, binascii.Error):
-        return None
+        async with egress.build_client(headers=_github_headers()) as client:
+            about = await egress.get(client, base)
+            if about.status_code == 200:
+                is_fork = bool(about.json().get("fork"))
+            commits = await egress.get(client, f"{base}/commits?sha={commit_sha}&per_page=100")
+            if commits.status_code == 200:
+                authors = [
+                    (str(author.get("name") or ""), str(author.get("email") or ""))
+                    for row in commits.json()
+                    if (author := (row.get("commit") or {}).get("author"))
+                ]
+    except (egress.EgressRefused, httpx.HTTPError, ValueError, AttributeError) as exc:
+        logger.warning("project_reader.history_unavailable error=%s", type(exc).__name__)
+    if authors is None:
+        logger.warning("project_reader.history_not_given")
+    return is_fork, authors
 
 
-def _repo_path(ref: RepositoryRef) -> str:
-    return f"{quote(ref.owner, safe='')}/{quote(ref.name, safe='')}"
-
-
-_FETCHERS = {
-    "github": _fetch_github,
-}
+async def _download(ref: RepositoryRef) -> bytes:
+    # No token here: the archive host is public and is given no credential.
+    async with egress.build_client(
+        headers={"User-Agent": "Vivekium-ProjectReader"}, limits=ARCHIVE_LIMITS
+    ) as client:
+        response = await egress.get(
+            client, f"https://codeload.github.com/{_repo_path(ref)}/zip/HEAD", limits=ARCHIVE_LIMITS
+        )
+    if response.status_code == 404:
+        raise RepositoryRejected(NOT_PUBLIC)
+    if response.status_code != 200:
+        raise RepositoryUnavailable(f"github answered {response.status_code}")
+    return response.content
 
 
 async def fetch_repository(ref: RepositoryRef, limits: ProjectLimits) -> RepositoryFetch:
-    """Fetch metadata plus the bounded meaningful-file set for a public repo."""
-    fetcher = _FETCHERS.get(ref.provider)
-    if fetcher is None:
-        raise RepositoryRejected("That repository provider is not supported yet.")
+    """The repository's files at one exact commit, plus its public history.
+
+    `RepositoryRejected` will not change by waiting; `RepositoryUnavailable`
+    may, and the task's retry owns that wait. There is no partial success: a
+    download that did not finish is an outage, never a small project.
+    """
     try:
-        return await fetcher(ref, limits)
+        async with asyncio.timeout(ARCHIVE_SECONDS):
+            data = await _download(ref)
+    except egress.ResponseTooLarge as exc:
+        raise RepositoryRejected(TOO_LARGE) from exc
     except egress.EgressRefused as exc:
-        # TERMINAL, not retryable, and it becomes a candidate-safe REJECTION
-        # rather than an outage: waiting will not make an off-allowlist host or
-        # a link-local address acceptable, and reporting it as "unavailable"
-        # would retry an attack on a schedule.
-        raise RepositoryRejected(
-            f"The repository link could not be fetched safely. {exc.reason}"
-        ) from exc
-    except httpx.HTTPError as exc:
-        raise RepositoryUnavailable(
-            f"repository fetch failed: {type(exc).__name__}"
-        ) from exc
+        # TERMINAL: waiting will not make an off-allowlist host or a link-local
+        # address acceptable, and retrying would repeat an attack on a schedule.
+        raise RepositoryRejected("The repository link could not be opened safely.") from exc
+    except (httpx.HTTPError, TimeoutError) as exc:
+        raise RepositoryUnavailable(f"repository fetch failed: {type(exc).__name__}") from exc
+    contents = await asyncio.to_thread(
+        archive_safety.extract, data, limits, from_repository=True
+    )
+    commit_sha = commit_of(contents)
+    is_fork, authors = await _history(ref, commit_sha)
+    return RepositoryFetch(
+        ref=ref, commit_sha=commit_sha, contents=contents, is_fork=is_fork, authors=authors
+    )
+
+
+def commit_of(contents: archive_safety.Extraction) -> str:
+    """The commit GitHub built the archive from, which it writes as the ZIP's
+    comment. Without it the record could not say what was read."""
+    comment = contents.comment.decode("ascii", errors="replace").strip()
+    if not _SHA.fullmatch(comment):
+        raise RepositoryUnavailable("the repository archive named no commit")
+    return comment

@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 // The company hiring routes answer in the server's shapes, scope jobs the way
 // the server does, and move candidates through the product's pipeline.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetDemo, update } from "@/lib/demo-sim/store";
+import { getState, resetDemo, update } from "@/lib/demo-sim/store";
+import { holds } from "@/lib/demo-sim/workspace";
 import { handle } from "../backend";
 import { signIn } from "../session";
 
@@ -30,7 +33,28 @@ beforeEach(() => {
 });
 
 describe("company hiring routes", () => {
-  it("lists every job status for the owner, and only the assigned job for a recruiter", async () => {
+  it("says why a stage cannot be moved in the server's words, and offers no move", async () => {
+    const server = readFileSync(resolve(process.cwd(), "../backend/app/api/dashboard.py"), "utf-8");
+    const reason = [...server.match(/STAGE_DISABLED_REASON = \(([^)]*)\)/)![1].matchAll(/"([^"]*)"/g)].map(([, words]) => words).join("");
+    const stage = async () => (await call("GET", "/dashboard/jobs/job-backend/candidates/app-jane-backend/stage")).body;
+    as("p-staff-ceo");
+    expect(await stage()).toMatchObject({ can_move: false, allowed_transitions: [], disabled_reason: reason });
+    as("p-owner");
+    expect(await stage()).toMatchObject({ can_move: true, disabled_reason: null });
+  });
+
+  it("lists the approvals of the jobs a person may open, and no others", async () => {
+    // Divya Sample asked for approvals on many jobs and is on the team of a few of them.
+    as("p-manager");
+    const { items } = (await call("GET", "/approvals")).body;
+    expect(items.length).toBeGreaterThan(0);
+    for (const { job_id } of items) expect((await call("GET", `/jobs/${job_id}`)).status, job_id).toBe(200);
+    as("p-owner");
+    const all = (await call("GET", "/approvals?mine=false")).body.items;
+    expect(all.length).toBeGreaterThan(items.length);
+  });
+
+  it("lists every job status for the owner, and only the assigned jobs for a recruiter", async () => {
     as("p-owner");
     const all = await call("GET", "/jobs?include_archived=true");
     const posting = (id: string) => all.body.find((job: { id: string }) => job.id === id);
@@ -43,7 +67,7 @@ describe("company hiring routes", () => {
     expect((await call("GET", "/jobs")).body.some((job: { id: string }) => job.id === "job-talent")).toBe(false);
 
     as("p-recruiter");
-    expect((await call("GET", "/jobs")).body.map((job: { id: string }) => job.id)).toEqual(["job-backend"]);
+    expect((await call("GET", "/jobs")).body.map((job: { id: string }) => job.id)).toEqual(["job-backend", "job-frontend"]);
     expect((await call("GET", "/jobs/job-data")).status).toBe(404);
   });
 
@@ -68,6 +92,23 @@ describe("company hiring routes", () => {
     expect(invited.body).toMatchObject({ invited: 1 });
   });
 
+  it("answers 402 and invites nobody when the reports do not cover the batch, and creates no job at zero", async () => {
+    as("p-owner");
+    const leave = (reports: number) =>
+      update((draft) => {
+        const pool = draft.workspaces.find((item) => item.companyId === "co-northwind")!;
+        Object.assign(pool, { lots: [], ledger: [{ id: "led-one", at: "2026-12-01T00:00:00.000Z", event: "added", delta: reports, note: "Test" }] });
+      });
+    leave(1);
+    const refused = await call("POST", "/pipeline/jobs/job-backend/select-candidates", { link_ids: ["app-sam-backend"] });
+    expect(refused).toMatchObject({ status: 402, body: { detail: expect.stringMatching(/^Not enough reports\..*Nobody was invited\./) } });
+    expect(getState().applications.find((item) => item.id === "app-sam-backend")!.stage).not.toBe("Action needed");
+    leave(0);
+    for (const path of ["/jobs", "/jobs/generate-jd"]) {
+      expect(await call("POST", path, { title: "Support Engineer", grade: "Junior" })).toMatchObject({ status: 402, body: { detail: expect.stringContaining("reports are used up") } });
+    }
+  });
+
   it("creates a draft, saves its skills and publishes it", async () => {
     as("p-owner");
     const created = await call("POST", "/jobs", {
@@ -82,6 +123,105 @@ describe("company hiring routes", () => {
     const published = await call("POST", `/jobs/${id}/publish`);
     expect(published.body).toMatchObject({ status: "ratified", posting_status: "active" });
     expect((await call("POST", `/jobs/${id}/archive`)).body.archived_at).not.toBeNull();
+  });
+
+  it.each(["recruiter", "hiring_manager"])("lets a %s open the job they created", async (role) => {
+    const maker = getState().staff.find((item) => item.role === role && item.status === "active" && holds(item, "create_job"))!;
+    as(maker.id);
+    const created = await call("POST", "/jobs", { title: "Support Engineer", grade: "Junior", department_id: "Engineering" });
+    expect(created.status).toBe(201);
+    expect((await call("GET", `/jobs/${created.body.id}`)).status).toBe(200);
+    expect((await call("GET", `/jobs/${created.body.id}/access`)).body).toMatchObject({ job_role: role, reach: "assigned" });
+  });
+
+  it("puts a colleague named on the form in their seat", async () => {
+    as("p-owner");
+    const named = getState().staff.find((item) => item.role === "recruiter" && item.status === "active" && item.companyId === getState().staff.find((one) => one.id === "p-owner")!.companyId)!;
+    const created = await call("POST", "/jobs", {
+      title: "Support Engineer", grade: "Junior", department_id: "Engineering",
+      hiring_team: [{ role: "recruiter", name: named.name, email: named.email.toUpperCase() }, { role: "hr_head", name: "Nobody", email: "nobody@example.com" }],
+    });
+    expect(getState().access.assignments.filter((item) => item.jobId === created.body.id).map((item) => [item.staffId, item.role])).toEqual([[named.id, "recruiter"]]);
+  });
+
+  it("puts the person who creates a job on its team, and the colleagues the form names", async () => {
+    const draft = { title: "Support Engineer", department_id: "Engineering", grade: "Junior", jd_markdown: "## About the role\n\nHelp customers.\n\n## Skills\n\n- Linux" };
+    as("p-recruiter");
+    const id = (await call("POST", "/jobs", { ...draft, hiring_team: [] })).body.id;
+    expect((await call("GET", `/jobs/${id}`)).status).toBe(200);
+    expect((await call("GET", `/jobs/${id}/access`)).body).toMatchObject({ job_role: "recruiter", reach: "assigned" });
+    as("p-hr");
+    const manager = getState().staff.find((item) => item.id === "p-manager")!;
+    const named = (await call("POST", "/jobs", { ...draft, hiring_team: [{ role: "hiring_manager", name: manager.name, email: manager.email }] })).body.id;
+    expect((await call("GET", `/jobs/${named}/team`)).body.members.map((item: { job_role: string }) => item.job_role).sort()).toEqual(["head_hr", "hiring_manager"]);
+  });
+
+  it("holds the stage of a candidate with an open integrity finding, with the server's two sentences", async () => {
+    as("p-owner");
+    const at = (app: string, what: string) => `/dashboard/jobs/job-backend/candidates/${app}/${what}`;
+    const shared = "Pending integrity review, HR Manager only";
+    const hidden = "An HR Manager must record a decision before this stage can change.";
+    for (const [app, sentence] of [["app-manav-backend", shared], ["app-harsh-backend", hidden]]) {
+      expect((await call("GET", at(app, "stage"))).body, app).toMatchObject({ can_move: false, allowed_transitions: [], disabled_reason: sentence, under_integrity_review: true });
+      expect(await call("POST", at(app, "stage"), { status: "rejected" }), app).toMatchObject({ status: 403, body: { detail: sentence } });
+      expect(await call("POST", `/pipeline/applications/${app}/change-status`, { status: "rejected" }), app).toMatchObject({ status: 403, body: { detail: sentence } });
+      expect(await call("POST", `/intelligence/applications/${app}/offer`, { event: "joined", on: "2026-12-23" }), app).toMatchObject({ status: 403, body: { detail: sentence } });
+    }
+    expect((await call("GET", at("app-manav-backend", "profile"))).body).toMatchObject({ under_integrity_review: true, open_flags: [{ gate: "G3_integrity", blocking: false }] });
+    // A recruiter is not told of a finding the candidate no longer shares.
+    as("p-recruiter");
+    expect((await call("GET", at("app-harsh-backend", "stage"))).body).toMatchObject({ disabled_reason: hidden, under_integrity_review: false });
+    as("p-owner");
+    expect((await call("POST", at("app-manav-backend", "integrity-disposition"), { disposition: "auto_cleared" })).status).toBe(422);
+    const decided = (await call("POST", at("app-manav-backend", "integrity-disposition"), { disposition: "cleared" })).body;
+    expect(decided).toMatchObject({ disposition: "cleared", under_integrity_review: false, stage: { can_move: true, disabled_reason: null } });
+  });
+
+  it("closes the report, its file, the transcript and the video once the consent to share is withdrawn", async () => {
+    as("p-owner");
+    const NO_REPORT = "This V-HINT Analysis is not available, because there is no current consent to share it with the hiring team for this job.";
+    const NO_VIDEO = "This session video is not available, because there is no current consent to share it with the hiring team for this job.";
+    const id = "app-harsh-backend";
+    for (const path of [`/api/v2/vhint/links/${id}`, `/api/v2/vhint/links/${id}/state`, `/api/v2/vhint/links/${id}/pdf`, `/api/v2/assessments/transcripts/links/${id}`, `/dashboard/jobs/job-backend/candidates/${id}/profile`]) {
+      expect(await call("GET", path), path).toMatchObject({ status: 403, body: { detail: NO_REPORT } });
+    }
+    expect((await call("GET", `/api/v2/report-access/links/${id}`)).body).toMatchObject({ consent: { status: "Withdrawn" }, access: { viewable: false, download_open: false, message: NO_REPORT } });
+    expect((await call("GET", `/videos/links/${id}`)).body).toMatchObject({ video_status: "Not shared", video_status_detail: NO_VIDEO, preview_available: false });
+    expect(await call("POST", `/videos/links/${id}/preview`)).toMatchObject({ status: 403, body: { detail: NO_VIDEO } });
+    // Kiran refused under the earlier wording: read on screen, no file and no video.
+    expect((await call("GET", "/api/v2/vhint/links/app-kiran-backend")).status).toBe(200);
+    expect((await call("GET", "/videos/links/app-kiran-backend")).body.video_status).toBe("Not shared");
+  });
+
+  it("answers a request for approval with the approvals it made", async () => {
+    as("p-recruiter");
+    const [approver] = (await call("GET", "/jobs/job-backend/approvers")).body as { user_id: string }[];
+    const asked = await call("POST", "/jobs/job-backend/approvals", { workflow_type: "requisition", approver_user_ids: [approver.user_id] });
+    expect(asked).toMatchObject({ status: 201, body: { items: [{ job_id: "job-backend", status: "pending" }] } });
+    expect(asked.body.items).toHaveLength(1);
+  });
+
+  it("gives no public link once the posting's 30 days have ended, and gives it again after a renewal", async () => {
+    as("p-owner");
+    const jobs = (await call("GET", "/jobs?include_archived=true")).body as { id: string; posting_status: string | null; public_application_url: string | null }[];
+    for (const job of jobs) expect(Boolean(job.public_application_url), job.id).toBe(job.posting_status === "active");
+    const ended = jobs.find((job) => job.posting_status === "expired" || job.posting_status === "grace_period")!;
+    expect((await call("POST", `/jobs/${ended.id}/renew`)).body.public_application_url).toBeTruthy();
+    expect((await call("GET", `/jobs/public/${ended.id}`)).status).toBe(200);
+  });
+
+  it("adds, renames and moves a skill by the server's rules", async () => {
+    as("p-owner");
+    const id = (await call("POST", "/jobs", { title: "Support Engineer", department_id: "Engineering", grade: "Junior", jd_markdown: "## About the role\n\nHelp customers.\n\n## Skills\n\n- Linux\n- SQL", hiring_team: [] })).body.id;
+    const skills = `/api/v2/assessments/jobs/${id}/skills`;
+    const names = (body: { buckets: Record<string, { name: string }[]> }, bucket: string) => body.buckets[bucket].map((item) => item.name);
+    // A list with a name the bucket holds already keeps the rest.
+    expect(names((await call("POST", `${skills}/bulk`, { bucket: "must_have", names: ["linux", "Docker", " docker "] })).body, "must_have")).toEqual(["Linux", "SQL", "Docker"]);
+    expect(await call("POST", skills, { bucket: "nice_to_have", name: "sql" })).toMatchObject({ status: 409, body: { detail: '"SQL" is already an entry under Must-have on this job.' } });
+    expect(await call("POST", `${skills}/bulk`, { bucket: "must_have", names: ["A", "B", "C"] })).toMatchObject({ status: 409, body: { detail: "Must-have can take two more skills (the limit is five). Nothing was added." } });
+    expect((await call("PATCH", `${skills}/must_have:SQL`, { name: "Docker" })).status).toBe(409);
+    expect(names((await call("PATCH", `${skills}/must_have:SQL`, { bucket: "nice_to_have" })).body, "nice_to_have")).toEqual(["SQL"]);
+    expect((await call("POST", skills, { bucket: "behavioural", name: "Culture fit" })).status).toBe(422);
   });
 
   it("verifies an employer from start to decision", async () => {

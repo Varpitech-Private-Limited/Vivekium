@@ -2,8 +2,7 @@
 // draft edits it, so call it inside `act` or `update`. One that refuses throws
 // an Error whose message is the sentence to show; nothing is then saved.
 // The words of an analysis are in `hiring-report.ts`.
-import { advance, findCandidate, findCompany, findJob, finishAssessment, moveStage, openThread, sendEmail, sendMessage } from "./actions";
-import { nextTurn } from "./assessment";
+import { findCandidate, findCompany, findJob, moveStage, openThread, sendEmail, sendMessage } from "./actions";
 import { day } from "./format";
 import { JOHN } from "./seed";
 import { CHECK_ITEMS, newSetup, type AnalysisSettings, type JobSetup } from "./seed-hiring";
@@ -13,13 +12,19 @@ import { acceptInvite, addOwner, buyPlan, departmentsOf, findStaff, holds, type 
 
 const now = () => new Date().toISOString();
 
-/**
- * The jobs this person may see: their company's, and for a Functional Head
- * their own department's only (docs/ROLES.md). Every page reads jobs, and so
- * candidates and analyses, through this.
- */
+export const seatOn = (state: DemoState, member: StaffMember, jobId: string) =>
+  state.access.assignments.find((item) => item.jobId === jobId && item.staffId === member.id);
+
+/** Whether this job exists for this person: assigned, or company-wide, and inside a department head's department. */
+export function reaches(state: DemoState, member: StaffMember, job: Job): boolean {
+  if (job.companyId !== member.companyId) return false;
+  if (member.role === "functional_head" && member.department && job.department !== member.department) return false;
+  return member.role === "client" || holds(member, "view_all_jobs") || Boolean(seatOn(state, member, job.id));
+}
+
+/** The jobs this person may see. Every page reads jobs, and so candidates and analyses, through this. */
 export const visibleJobs = (state: DemoState, me: StaffMember | undefined): Job[] =>
-  state.jobs.filter((job) => job.companyId === me?.companyId && (me.role !== "functional_head" || job.department === me.department));
+  me ? state.jobs.filter((job) => reaches(state, me, job)) : [];
 
 /** The same, without the archived ones: for summaries. */
 export const currentJobs = (state: DemoState): Job[] => workspace(state).jobs.filter((job) => !setupOf(state, job.id).archivedAt);
@@ -36,9 +41,27 @@ export function workspace(state: DemoState): { me: StaffMember | undefined; comp
 const NO_SETUP = newSetup();
 export const setupOf = (state: DemoState, jobId: string): JobSetup => state.hiring.setups[jobId] ?? NO_SETUP;
 
+/** What this application is assessed, graded and reported on: its cycle's kept
+ *  inputs, or the job as it stands while no run has matched it. The server's
+ *  `evaluation_cycles.inputs_for`. */
+export function inputsFor(state: DemoState, application: Application): { job: Job | undefined; setup: JobSetup; company: string | undefined } {
+  const job = findJob(state, application.jobId);
+  const setup = setupOf(state, application.jobId);
+  const version = state.hiring.matchedIn?.[application.id];
+  const kept = state.hiring.cycles?.[application.jobId]?.find((cycle) => cycle.version === version)?.kept;
+  return kept ? { ...kept, setup: { ...setup, ...kept.setup } } : { job, setup, company: job && findCompany(state, job.companyId)?.name };
+}
+
+/** Whether every step of the newest request of this kind on the job was approved. */
+export function isApproved(state: DemoState, jobId: string, workflow: "requisition" | "framework"): boolean {
+  const asked = state.access.approvals.filter((item) => item.jobId === jobId && item.workflow === workflow);
+  const newest = asked.map((item) => item.requestedAt).sort().at(-1);
+  return asked.length > 0 && asked.every((item) => item.requestedAt !== newest || item.status === "approved");
+}
+
 function edit(draft: DemoState, jobId: string): { job: Job; setup: JobSetup } {
   const job = findJob(draft, jobId);
-  if (!job) throw new Error("This job is no longer in the demo.");
+  if (!job) throw new Error("Not found");
   return { job, setup: (draft.hiring.setups[jobId] ??= newSetup()) };
 }
 
@@ -195,12 +218,7 @@ export function publishJob(draft: DemoState, jobId: string): void {
   const missing = publishBlockers(job, setup);
   if (missing.length) throw new Error(`Before this job can be published, ${missing.join("; ")}.`);
   if (setup.archivedAt) throw new Error("Restore this job before publishing it.");
-  const { policies, approvals } = draft.access;
-  const asked = approvals.filter((item) => item.jobId === jobId && item.workflow === "requisition");
-  // Every step of the newest request, not one of them.
-  const newest = asked.map((item) => item.requestedAt).sort().at(-1);
-  const approved = asked.length > 0 && asked.every((item) => item.requestedAt !== newest || item.status === "approved");
-  if (policies[job.companyId]?.requisition_approval_required && !approved) {
+  if (draft.access.policies[job.companyId]?.requisition_approval_required && !isApproved(draft, jobId, "requisition")) {
     throw new Error("Your company approves a requisition before the job is published. Ask for approval under Team.");
   }
   setup.publishedAt = now();
@@ -218,48 +236,19 @@ export function createApplyLink(draft: DemoState, jobId: string): void {
 
 // The pipeline ----------------------------------------------------------------
 
-/** How many of the must-have skills the profile names, as a word. */
-export function aiMatch(setup: JobSetup, candidate: Candidate | undefined): { grade: Grade; shown: string[] } {
+/** How many of the must-have skills the profile names, as a word. A skill that
+ *  only a project shows counts in part; no project changes nothing. */
+export function aiMatch(setup: JobSetup, candidate: Candidate | undefined, lifted: string[] = []): { grade: Grade; shown: string[] } {
   const profile = candidate?.profile;
   const text = JSON.stringify([profile?.skills, profile?.experience, profile?.summary]).toLowerCase();
   const { must } = setup.skills;
   const shown = must.filter((skill) => text.includes(skill.toLowerCase()));
-  const part = must.length ? shown.length / must.length : 0;
+  const partly = must.filter((skill) => lifted.includes(skill) && !shown.includes(skill));
+  const part = must.length ? (shown.length + partly.length / 2) / must.length : 0;
   return { grade: part >= 1 ? "Very High" : part >= 0.6 ? "High" : part > 0 ? "Medium" : "Low", shown };
 }
 
 export const canInvite = (application: Application) => application.stage === "Applied" || application.stage === "In process";
-
-/** Invite everyone chosen. `moveStage` refuses while the company has no reports. */
-export function inviteToAssessment(draft: DemoState, applicationIds: string[]): void {
-  const chosen = draft.applications.filter((application) => applicationIds.includes(application.id));
-  chosen.forEach((application) => moveStage(draft, application.id, "Action needed"));
-}
-
-/** One for each topic of the conversation, whatever the job. */
-const SAMPLE_ANSWERS = [
-  "I led this with two colleagues. I wrote the plan, did the hardest part myself and checked the result with the people who used it. It has been running since without a manual step.",
-  "I told the people affected first, then put back what worked before. Afterwards I wrote down the cause and changed the step that had let it through.",
-  "I ask who would be hurt if I am wrong and check with them before going ahead. For smaller things a colleague's review is enough for me.",
-  "We each wrote down what we expected to happen, tried it for a week and looked together. I had been wrong about one part, and said so.",
-  "By then I would want to own one piece of work fully and to know who depends on it. My manager should be able to see that from the results.",
-];
-
-/** Demo control: one stage forward, taking the assessment for the candidate when that is the step. */
-export function advanceForCompany(draft: DemoState, applicationId: string): void {
-  const application = draft.applications.find((item) => item.id === applicationId);
-  const job = application && findJob(draft, application.jobId);
-  if (!application || !job) return;
-  if (application.stage !== "Action needed") return advance(draft, applicationId);
-  const { assessment } = application;
-  assessment.consentedAt ??= now();
-  assessment.joinStay ??= {};
-  if (assessment.turns.at(-1)?.answer === null) assessment.turns.pop();
-  for (let turn = nextTurn(job, assessment.turns); turn; turn = nextTurn(job, assessment.turns)) {
-    assessment.turns.push({ ...turn, answer: SAMPLE_ANSWERS[turn.topic] });
-  }
-  finishAssessment(draft, applicationId);
-}
 
 export function writeToCandidate(draft: DemoState, application: Application, body: string): void {
   const thread = openThread(draft, application.candidateId, application.jobId);
@@ -301,8 +290,8 @@ export function draftOutcomes(job: Job): string[] {
 export const NEXT_STEP: Record<Grade, { words: string; choice: string; why: string }> = {
   "Very High": { words: "Proceed", choice: "Proceed to next round", why: "Arrange the next conversation while the candidate is still available." },
   High: { words: "Proceed with focus areas", choice: "Proceed to next round", why: "Arrange the next conversation and spend it on the focus areas." },
-  Medium: { words: "Hold", choice: "Hold", why: "Ask the suggested questions before deciding, because some answers stayed general." },
-  Low: { words: "Do not proceed", choice: "Do not proceed", why: "There is little evidence to go on. Speak to the candidate if you know something the assessment did not hear." },
+  Medium: { words: "Hold", choice: "Hold", why: "Ask the suggested questions before deciding, because parts of the picture are still open." },
+  Low: { words: "Do not proceed", choice: "Do not proceed", why: "The answers do not support this role. Speak to the candidate if you know something the assessment did not hear." },
 };
 
 // Background verification -----------------------------------------------------

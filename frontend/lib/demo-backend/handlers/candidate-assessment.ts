@@ -1,18 +1,18 @@
-// The candidate's assessment, end to end: the invitation link, the one
+// What stands around the candidate's assessment: the invitation link, the one
 // agreement, the optional Join and Stay questions, the proctoring session and
-// its recording, and the questions themselves on the server's clock. On the
-// last answer the application moves on with `finishAssessment`, so the hiring
-// team sees the analysis at once.
+// its recording. The paper itself is `candidate-paper.ts`.
 import { getState } from "@/lib/demo-sim/store";
-import { agreeToAssessment, findCompany, findJob, finishAssessment } from "@/lib/demo-sim/actions";
+import { agreeToAssessment, findCompany, findJob } from "@/lib/demo-sim/actions";
+import { setupOf } from "@/lib/demo-sim/hiring";
 import type { Application, Assessment, DemoState } from "@/lib/demo-sim/types";
-import type { AnswerPayload, RespondBody } from "@/lib/assessment/contracts";
+import type { PauseState } from "@/lib/proctoring/api";
 import type { ProctoringClientConfig } from "@/lib/proctoring/config";
 import { blobUrl, storedBlob } from "../blobs";
-import { refuse, reply, route } from "../router";
+import { LOSSES, MAX_WARNINGS, warningsUsed, type MonitoringEvent, type TypingTotals } from "../proctoring";
+import { refuse, route } from "../router";
 import { sessionUser, signedIn } from "../session";
 import { change, myApplication, now } from "./candidate-common";
-import { allocationOf, questionOut, questionsFor, type DemoQuestion } from "./candidate-questions";
+import type { PaperRecord } from "./candidate-paper";
 
 // ── What the demo keeps beside an application's assessment ─────────────────
 
@@ -33,20 +33,29 @@ export interface Recording {
 
 /** Kept on the application, so a reset of the demo clears it too. */
 export interface Runtime {
-  issuedAt: string | null;
-  draft: AnswerPayload | null;
+  /** Absent until the paper is first asked for. */
+  paper?: PaperRecord;
   joinStay: Record<string, unknown>;
   joinStayFinished: boolean;
   sessionId: string | null;
+  /** The camera or microphone has stopped, and the clock with it. */
+  pause?: { openedAt: string; type: string } | null;
+  pausesUsed?: number;
   recording: Recording | null;
+  /** What the monitoring saw, for the report. */
+  events?: MonitoringEvent[];
+  /** When the page was last heard from. */
+  heardAt?: string;
+  /** How the coding answers were typed, by question id. */
+  typing?: Record<string, TypingTotals>;
+  /** The last warning given. The clock waits until the candidate closes it. */
+  warning?: { at: string; open: boolean };
   downloadWithdrawn: boolean;
 }
 
 type Kept = Assessment & { runtime?: Runtime };
 
 const blankRuntime = (): Runtime => ({
-  issuedAt: null,
-  draft: null,
   joinStay: {},
   joinStayFinished: false,
   sessionId: null,
@@ -59,13 +68,47 @@ export const runtimeOf = (application: Application): Runtime => ((application.as
 /** The runtime to read; never written. */
 export const readRuntime = (application: Application): Runtime => (application.assessment as Kept).runtime ?? blankRuntime();
 
-const conversationId = (linkId: string) => `conv-${linkId}`;
-const linkOf = (id: string) => id.replace(/^(conv|sess|rec)-/, "");
+const NOT_SHARED = (what: string) => `This ${what} is not available, because there is no current consent to share it with the hiring team for this job.`;
 
-function invited(application: Application) {
+/** What the hiring team may do with one application's report and video: null is open, words are why not
+ *  (`services/report_access.py`, `sharing`). A withdrawal closes the report too. A refusal given before
+ *  the tick named the video, Kiran's in the sample, leaves the report readable. */
+export function sharingOf(application: Application): { read: string | null; download: string | null; watch: string | null; keepVideo: string | null } {
+  const { consentedAt, reportDownload, employerRequest } = application.assessment as Kept & { employerRequest?: string };
+  const { downloadWithdrawn } = readRuntime(application);
+  if (!consentedAt) {
+    return {
+      read: null, download: "The candidate consented to view-only access for this assessment.",
+      watch: null, keepVideo: "There is no consent to a copy of the session video, so it can be watched here but not downloaded.",
+    };
+  }
+  if (reportDownload && !downloadWithdrawn) return { read: null, download: null, watch: null, keepVideo: null };
+  const video = NOT_SHARED("session video");
+  if (employerRequest === "Accepted") return { read: null, download: null, watch: video, keepVideo: video };
+  const read = downloadWithdrawn ? NOT_SHARED("V-HINT Analysis") : null;
+  return { read, download: read ?? "This V-HINT Analysis cannot be downloaded, because there is no current consent to download it for this job.", watch: video, keepVideo: video };
+}
+
+const conversationId = (linkId: string) => `conv-${linkId}`;
+export const linkOf = (id: string) => id.replace(/^(conv|sess|rec)-/, "");
+
+const jobClosed = (state: DemoState, application: Application) => {
+  const { closedAt, archivedAt } = setupOf(state, application.jobId);
+  return Boolean(closedAt || archivedAt);
+};
+
+/** A closed job starts no assessment. One that was started can be finished. */
+function startable(state: DemoState, application: Application) {
+  if (application.assessment.status === "invited" && jobClosed(state, application)) {
+    throw refuse(409, "This job has closed, so this assessment can no longer be started.");
+  }
+}
+
+function invited(state: DemoState, application: Application) {
   if (application.assessment.status === "not invited") {
     throw refuse(409, "The hiring team has not invited you to this assessment yet.");
   }
+  startable(state, application);
 }
 
 // ── The one agreement (spec 3.2) ────────────────────────────────────────────
@@ -73,12 +116,12 @@ function invited(application: Application) {
 const TERMS = {
   text: "I agree to Vivekium's Terms of Service and Privacy Policy.",
   statements: [
-    "My camera and microphone record the session, the employer can view the recording and my reports, and any answer I speak is turned into text.",
-    "The employer may download my reports for this job only. They may not use them for another job or purpose within the organisation without my consent.",
+    "My camera and microphone record the session.",
+    "My report and the video of the session are shared with the hiring team for this job. They may view and download both, for this job only, and may not use them for another job or purpose within the organisation without my consent.",
   ],
-  consent_version: "2026-12-21.2",
+  consent_version: "2026-12-23.1",
   privacy_policy_version: "2026-12-22",
-  terms_version: "2026-12-22",
+  terms_version: "2026-12-23",
 };
 
 const consentState = (application: Application) => ({ consented: Boolean(application.assessment.consentedAt), consent: TERMS });
@@ -86,7 +129,7 @@ const consentState = (application: Application) => ({ consented: Boolean(applica
 const CONSENT = "/api/v2/assessments/conversations/links/:id/consent";
 route("GET", CONSENT, ({ params }) => {
   const application = myApplication(getState(), params.id);
-  invited(application);
+  invited(getState(), application);
   return consentState(application);
 });
 route("POST", CONSENT, ({ params, body }) => {
@@ -95,7 +138,7 @@ route("POST", CONSENT, ({ params, body }) => {
   }
   return change((draft) => {
     const application = myApplication(draft, params.id);
-    invited(application);
+    invited(draft, application);
     if (!application.assessment.consentedAt) agreeToAssessment(draft, application.id, [TERMS.text, ...TERMS.statements], true);
     return consentState(application);
   });
@@ -126,7 +169,7 @@ function joinStayState(application: Application) {
     questions: JOIN_STAY_QUESTIONS,
     answers: runtime.joinStay,
     finished: runtime.joinStayFinished,
-    due: !runtime.joinStayFinished && application.assessment.turns.length === 0 && !runtime.issuedAt,
+    due: !runtime.joinStayFinished && application.assessment.status === "invited",
   };
 }
 
@@ -145,13 +188,18 @@ function joinStayWords(answer: unknown): string {
 }
 
 const JOIN_BASE = "/api/v2/assessments/conversations/links/:id/join-stay";
-route("GET", JOIN_BASE, ({ params }) => joinStayState(myApplication(getState(), params.id)));
+route("GET", JOIN_BASE, ({ params }) => {
+  const application = myApplication(getState(), params.id);
+  startable(getState(), application);
+  return joinStayState(application);
+});
 route("PUT", JOIN_BASE, ({ params, body }) => {
   const { key, answer } = (body ?? {}) as { key?: string; answer?: unknown };
   if (!JOIN_STAY_QUESTIONS.some((question) => question.key === key)) throw refuse(422, "That is not one of the questions.");
   if (typeof answer === "string" && answer.trim().split(/\s+/).length > 120) throw refuse(422, "Keep your answer to 120 words or fewer.");
   return change((draft) => {
     const application = myApplication(draft, params.id);
+    startable(draft, application);
     if (application.assessment.status === "complete") throw refuse(409, "The assessment is complete. These answers can no longer change.");
     runtimeOf(application).joinStay[key as string] = answer ?? null;
     return joinStayState(application);
@@ -160,6 +208,7 @@ route("PUT", JOIN_BASE, ({ params, body }) => {
 route("POST", `${JOIN_BASE}/finish`, ({ params }) =>
   change((draft) => {
     const application = myApplication(draft, params.id);
+    startable(draft, application);
     const runtime = runtimeOf(application);
     runtime.joinStayFinished = true;
     application.assessment.joinStay = Object.fromEntries(
@@ -169,151 +218,37 @@ route("POST", `${JOIN_BASE}/finish`, ({ params }) =>
   }),
 );
 
-// ── The questions, on the server's clock ────────────────────────────────────
+// ── The conversation the paper replaced ─────────────────────────────────────
 
-const TIMED_OUT = "No answer was given in the time allowed.";
-/** How long past the deadline an answer still counts as sent in time. */
-const GRACE_MS = 5_000;
-
-function questionsOf(state: DemoState, application: Application): DemoQuestion[] {
-  const job = findJob(state, application.jobId);
-  if (!job) throw refuse(404, "This job is no longer available.");
-  return questionsFor(state, job);
-}
-
-const questionText = (question: DemoQuestion) => (question.template ? `${question.prompt} ${question.template}` : question.prompt);
-
-/** The answer as one line, the way the server records it. */
-function answerWords(question: DemoQuestion, id: string, text: string, payload: AnswerPayload | undefined | null): string {
-  if (!payload || "text" in payload) return (payload && "text" in payload ? payload.text : text).trim();
-  const option = (optionId: string) => question.options?.[Number(optionId.slice(`${id}-o`.length)) - 1] ?? "";
-  if ("selected_option_id" in payload) return option(payload.selected_option_id);
-  if ("selected_option_ids" in payload) return payload.selected_option_ids.map(option).filter(Boolean).join("; ");
-  if ("values" in payload) return payload.values.map((value) => value.trim() || "(left blank)").join(" / ");
-  return "";
-}
-
-function deadlineOf(question: DemoQuestion, runtime: Runtime): number {
-  return new Date(runtime.issuedAt ?? now()).getTime() + allocationOf(question) * 1000;
-}
-
-/** Record one answer and open the next question, or finish. */
-function record(draft: DemoState, application: Application, question: DemoQuestion, answer: string): void {
-  const runtime = runtimeOf(application);
-  application.assessment.turns.push({ topic: question.topic, kind: "main", question: questionText(question), answer: answer || TIMED_OUT });
-  runtime.draft = null;
-  runtime.issuedAt = now();
-  if (application.assessment.turns.length >= questionsOf(draft, application).length) {
-    application.assessment.joinStay ??= {};
-    runtime.issuedAt = null;
-    finishAssessment(draft, application.id);
-  }
-}
-
-/** The conversation as `ConversationOut` carries it. */
-function conversationOut(state: DemoState, application: Application) {
-  const questions = questionsOf(state, application);
-  const total = questions.length;
-  const { turns, status } = application.assessment;
-  const history = turns.map((turn) => ({ question: turn.question, answer: turn.answer ?? "" }));
-  const base = {
-    conversation_id: conversationId(application.id),
-    total_questions: total,
-    is_reask: false,
-    voice_input_available: false,
-    history,
-    answer_message_id: null,
-    termination_message: null,
-  };
-  if (status === "complete" || turns.length >= total) {
-    return { ...base, status: "completed", prompt: null, progress_label: "Conversation complete", answered_questions: total, turn_seq: 0, turn: null, question: null };
-  }
-  const index = turns.length;
-  const question = questions[index];
-  const runtime = readRuntime(application);
-  return {
-    ...base,
-    status: "active",
-    prompt: question.prompt,
-    progress_label: `Question ${index + 1} of ${total}`,
-    answered_questions: index,
-    turn_seq: index + 1,
-    question: questionOut(`${application.id}-q${index + 1}`, question),
-    turn: {
-      kind: question.type,
-      allocation_seconds: allocationOf(question),
-      deadline_at: new Date(deadlineOf(question, runtime)).toISOString(),
-      server_now: now(),
-      paused: false,
-      pause_reason: null,
-    },
-  };
-}
-
-function ready(application: Application) {
-  invited(application);
+/** Invited and agreed: what every step of the assessment itself needs. */
+export function ready(state: DemoState, application: Application) {
+  invited(state, application);
   if (!application.assessment.consentedAt) {
     throw refuse(409, "Before this assessment can begin you need to review and accept the consent terms. Please go back to the consent step and accept them.");
   }
 }
 
-route("POST", "/api/v2/assessments/conversations/links/:id/start", ({ params }) =>
-  change((draft) => {
-    const application = myApplication(draft, params.id);
-    ready(application);
-    const { assessment } = application;
-    if (assessment.status === "complete") return conversationOut(draft, application);
-    assessment.status = "in progress";
-    const runtime = runtimeOf(application);
-    runtime.issuedAt ??= now();
-    // The server's clock ran out while nobody was here: it submits the last
-    // draft it holds, exactly as the product does.
-    const question = questionsOf(draft, application)[assessment.turns.length];
-    if (question && Date.now() > deadlineOf(question, runtime) + GRACE_MS) {
-      const id = `${application.id}-q${assessment.turns.length + 1}`;
-      record(draft, application, question, answerWords(question, id, "", runtime.draft));
-    }
-    return conversationOut(draft, application);
-  }),
-);
-
-route("GET", "/api/v2/assessments/conversations/links/:id/preparation", ({ params }) => {
-  myApplication(getState(), params.id);
-  return { status: "ready", message: null };
-});
+// The product still serves a conversation somebody began before the paper.
+// Nobody in the demo has one, so its calls refuse as the product does.
+const NO_CONVERSATION = "There is no earlier conversation to finish. This assessment is a paper.";
+for (const [method, path] of [
+  ["POST", "/api/v2/assessments/conversations/links/:id/start"],
+  ["POST", "/api/v2/assessments/conversations/:cid/respond"],
+  ["PUT", "/api/v2/assessments/conversations/:cid/draft"],
+  ["POST", "/api/v2/assessments/conversations/:cid/voice/begin"],
+  ["POST", "/api/v2/assessments/conversations/:cid/voice/:vid/upload-link"],
+  ["POST", "/api/v2/assessments/conversations/:cid/voice/:vid/audio"],
+  ["GET", "/api/v2/assessments/conversations/:cid/voice/:vid"],
+  ["POST", "/api/v2/assessments/conversations/:cid/voice/:vid/acknowledge"],
+  ["POST", "/api/v2/assessments/conversations/:cid/coding/:qid/runs"],
+  ["GET", "/api/v2/assessments/conversations/:cid/coding/:qid/runs/:rid"],
+] as const) {
+  route(method, path, () => {
+    throw refuse(409, NO_CONVERSATION);
+  });
+}
 
 const applicationFor = (draft: DemoState, conversation: string) => myApplication(draft, linkOf(conversation));
-
-route("POST", "/api/v2/assessments/conversations/:cid/respond", ({ params, body }) =>
-  change((draft) => {
-    const application = applicationFor(draft, params.cid);
-    ready(application);
-    const sent = (body ?? {}) as RespondBody;
-    const questions = questionsOf(draft, application);
-    const index = application.assessment.turns.length;
-    if (application.assessment.status === "complete" || index >= questions.length) {
-      throw refuse(409, "This assessment is complete. Your answers are saved.");
-    }
-    if (sent.turn_seq !== index + 1) {
-      throw refuse(409, "That question has already been answered. Here is the one you are on now.");
-    }
-    const question = questions[index];
-    const answer = answerWords(question, `${application.id}-q${index + 1}`, sent.answer ?? "", sent.answer_payload);
-    if (!answer && !sent.timed_out) throw refuse(422, "Write or choose an answer before sending it.");
-    record(draft, application, question, answer);
-    return conversationOut(draft, application);
-  }),
-);
-
-route("PUT", "/api/v2/assessments/conversations/:cid/draft", ({ params, body }) =>
-  change((draft) => {
-    const application = applicationFor(draft, params.cid);
-    const sent = (body ?? {}) as { turn_seq?: number; answer?: string; answer_payload?: AnswerPayload };
-    if (sent.turn_seq !== application.assessment.turns.length + 1) throw refuse(409, "That question is no longer the current one.");
-    runtimeOf(application).draft = sent.answer_payload ?? { text: sent.answer ?? "" };
-    return reply(204);
-  }),
-);
 
 // ── The invitation link from the email ──────────────────────────────────────
 
@@ -340,21 +275,23 @@ route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
     context.invited_email_masked = mask(invitedEmail);
     return out("wrong_account", "You are signed in with a different account from the one this invitation was sent to.");
   }
-  const { status, turns } = application.assessment;
+  const { status } = application.assessment;
   if (status === "not invited") return out("not_invited", "The hiring team has not invited this application to an assessment yet.");
   if (status === "complete") return out("completed", "You have already completed this assessment. Your answers are with the hiring team.", `/portal/applications?application=${application.id}`);
   const assessment = `/portal/assessments/${application.id}`;
-  if (turns.length > 0) return out("in_progress", "You have started this assessment. Carry on from the question you are on.", assessment);
-  return out("ready", "Your assessment is ready. It takes about an hour, one question at a time.", assessment);
+  if (status === "in progress") return out("in_progress", "You have started this assessment. Carry on from the question you are on.", assessment);
+  if (jobClosed(state, application)) return out("window_closed", "This job posting has closed, so the assessment is no longer open. Nothing you have already sent is lost.");
+  return out("ready", "Your assessment is ready. It is one paper of up to an hour.", assessment);
 });
 
-// ── Proctoring: every check is answered as passed, nothing is ever flagged ──
+// ── Proctoring: the rules and the session; what is recorded is decided in
+// candidate-paper.ts and worded in ../proctoring.ts ─────────────────────────
 
-const CONFIG: ProctoringClientConfig = {
-  max_warnings: 3,
+export const CONFIG: ProctoringClientConfig = {
+  max_warnings: MAX_WARNINGS,
   focus_loss_ignore_under_seconds: 2,
   display_check_interval_seconds: 5,
-  heartbeat_interval_seconds: 30,
+  heartbeat_interval_seconds: 10,
   integrity_failure_termination_seconds: 60,
   device_glitch_seconds: 5,
   mouse_sample_hz: 10,
@@ -365,14 +302,34 @@ const CONFIG: ProctoringClientConfig = {
 const RULES = [
   "Your camera and microphone record the session for the hiring team and must stay on for the whole assessment. Nothing is judged from the picture or the sound.",
   "Stay in fullscreen and keep this window in front until you finish. Each of these counts as one attempt to break the rules: leaving fullscreen, switching tab or leaving the window, trying to copy or paste, typing far faster than you did earlier, and entering an answer very quickly after a long pause. You are warned for the first three. The assessment is never stopped for them: you can always finish, and every attempt is recorded for the hiring team.",
-  "If your camera or microphone stops, the assessment pauses, its clock stops, and you have two minutes to fix it. This can happen at most twice. A further stop, or not fixing it within two minutes, ends the assessment.",
+  "If your camera or microphone stops, the assessment pauses, its clock stops, and you have about two minutes to fix it. This can happen at most twice. A further stop, or not fixing it within about two minutes, ends the assessment.",
   "Copying, cutting, pasting and dragging text are blocked, and every attempt is noted in the report.",
-  "Questions come one at a time in a fixed order. You cannot skip a question or change an answer once you submit it.",
-  "Each question has its own time limit, measured by our server. When the time runs out, whatever you have written is submitted.",
+  "The paper has 30 questions, shown one at a time. You can mark a question for later and come back to it. Only marked questions open again. An answer you submit is final.",
+  "One clock of 60 minutes covers the whole paper, measured by our server. It keeps running if you lose your internet connection. When the time runs out, your paper is handed in with the answers you have chosen.",
 ];
 
-const NO_PAUSE = { paused: false, message: null, grace_deadline_at: null, pauses_used: 0, max_pauses: 2 };
-const PROCTORING = "/api/v2/proctoring";
+export const MAX_PAUSES = 2;
+const GRACE_MS = 120_000;
+export const graceEnds = (openedAt: string) => Date.parse(openedAt) + GRACE_MS;
+
+/** The pause in the server's words (services/proctoring/phrasing.py). */
+export function pauseState({ pause, pausesUsed = 0 }: Runtime): PauseState {
+  const last =
+    pausesUsed >= MAX_PAUSES
+      ? "This is the last pause allowed: if your camera or microphone stops again, the assessment will end."
+      : "One more pause is allowed after this one. After that, the assessment will end if your camera or microphone stops again.";
+  const lost = LOSSES[pause?.type ?? ""];
+  return {
+    paused: Boolean(pause),
+    message: lost
+      ? `Your ${lost.device} has stopped, so the assessment is paused and its clock has stopped. You have about two minutes to fix it: ${lost.fix}. ${last} Your answers so far are saved.`
+      : null,
+    grace_deadline_at: pause ? new Date(graceEnds(pause.openedAt)).toISOString() : null,
+    pauses_used: pausesUsed,
+    max_pauses: MAX_PAUSES,
+  };
+}
+export const PROCTORING = "/api/v2/proctoring";
 
 route("GET", `${PROCTORING}/config`, () => ({ config: CONFIG, max_warnings: CONFIG.max_warnings, candidate_rules: RULES }));
 
@@ -380,37 +337,22 @@ route("POST", `${PROCTORING}/links/:id/session`, ({ params, body }) => {
   if ((body as { consent?: unknown } | undefined)?.consent !== true) throw refuse(422, "Agree to the monitoring rules before you start.");
   return change((draft) => {
     const application = myApplication(draft, params.id);
-    ready(application);
+    ready(draft, application);
     if (application.assessment.status === "complete") throw refuse(409, "This assessment is complete. Your answers are saved.");
     const runtime = runtimeOf(application);
     runtime.sessionId = `sess-${application.id}`;
+    runtime.heardAt ??= now();
     return {
       session_id: runtime.sessionId,
       conversation_id: conversationId(application.id),
       status: "active",
-      warnings_used: 0,
+      warnings_used: warningsUsed(runtime.events),
       max_warnings: CONFIG.max_warnings,
       consented_at: application.assessment.consentedAt ?? now(),
       config: CONFIG,
-      pause: NO_PAUSE,
+      pause: pauseState(runtime),
     };
   });
-});
-
-const sessionApplication = (sessionId: string) => myApplication(getState(), linkOf(sessionId));
-
-route("POST", `${PROCTORING}/sessions/:sid/events`, ({ params, body }) => {
-  sessionApplication(params.sid);
-  const events = (body as { events?: unknown[] } | undefined)?.events ?? [];
-  return { accepted: events.length, warnings_used: 0, max_warnings: CONFIG.max_warnings, status: "active", warning: null, termination: null, pause: NO_PAUSE };
-});
-route("POST", `${PROCTORING}/sessions/:sid/heartbeat`, ({ params }) => {
-  sessionApplication(params.sid);
-  return { status: "active", warnings_used: 0, server_time: now(), interval_seconds: CONFIG.heartbeat_interval_seconds, termination: null, pause: NO_PAUSE };
-});
-route("POST", `${PROCTORING}/sessions/:sid/warnings/ack`, ({ params }) => {
-  sessionApplication(params.sid);
-  return { acknowledged: true };
 });
 
 // ── The session recording: parts go to the demo's in-tab storage ───────────
@@ -421,7 +363,7 @@ const ASSESSMENTS = "/api/v2/assessments";
 route("POST", `${ASSESSMENTS}/conversations/links/:id/session-media/start`, ({ params }) =>
   change((draft) => {
     const application = myApplication(draft, params.id);
-    ready(application);
+    ready(draft, application);
     const runtime = runtimeOf(application);
     runtime.recording ??= { id: `rec-${application.id}`, startedAt: now(), segments: [], finalizedAt: null };
     return {
@@ -438,7 +380,8 @@ route("POST", `${ASSESSMENTS}/conversations/links/:id/session-media/start`, ({ p
   }),
 );
 
-function recordingOf(application: Application): Recording {
+function recordingOf(state: DemoState, application: Application): Recording {
+  startable(state, application);
   const recording = runtimeOf(application).recording;
   if (!recording || recording.finalizedAt) throw refuse(409, "This recording is closed.");
   return recording;
@@ -449,7 +392,7 @@ const RECORDING = `${ASSESSMENTS}/conversations/:cid/recording`;
 
 route("POST", `${RECORDING}/segments`, ({ params, body }) =>
   change((draft) => {
-    const recording = recordingOf(applicationFor(draft, params.cid));
+    const recording = recordingOf(draft, applicationFor(draft, params.cid));
     const segment = {
       id: `seg-${recording.segments.length + 1}`,
       ordinal: recording.segments.length + 1,
@@ -470,7 +413,7 @@ function segmentOf(recording: Recording, id: string): Segment {
 
 route("POST", `${RECORDING}/segments/:sid/parts/:n`, ({ params }) =>
   change((draft) => {
-    const recording = recordingOf(applicationFor(draft, params.cid));
+    const recording = recordingOf(draft, applicationFor(draft, params.cid));
     const segment = segmentOf(recording, params.sid);
     const key = `recordings/${recording.id}/${segment.id}/${params.n}`;
     const index = Number(params.n) - 1;
@@ -482,7 +425,7 @@ route("POST", `${RECORDING}/segments/:sid/parts/:n`, ({ params }) =>
 
 route("POST", `${RECORDING}/segments/:sid/complete`, ({ params }) =>
   change((draft) => {
-    const segment = segmentOf(recordingOf(applicationFor(draft, params.cid)), params.sid);
+    const segment = segmentOf(recordingOf(draft, applicationFor(draft, params.cid)), params.sid);
     segment.complete = true;
     return segmentOut(segment);
   }),
@@ -490,7 +433,7 @@ route("POST", `${RECORDING}/segments/:sid/complete`, ({ params }) =>
 
 route("POST", `${RECORDING}/finalize`, ({ params }) =>
   change((draft) => {
-    const recording = recordingOf(applicationFor(draft, params.cid));
+    const recording = recordingOf(draft, applicationFor(draft, params.cid));
     recording.finalizedAt = now();
     return { recording_id: recording.id, status: "ready", message: "The recording is saved.", can_retry_upload: false };
   }),

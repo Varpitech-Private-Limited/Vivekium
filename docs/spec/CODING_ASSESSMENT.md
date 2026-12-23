@@ -1,45 +1,21 @@
-# Coding assessment
+# Coding questions
 
-**Status:** decided 2026-10-14, confirmed in the second ruling (register S-20), **not built**. **Reviewed:** 2026-10-14 against `services/assessment_questions/budget.py`, `services/code_execution/`, `services/coding_assessment/`.
-Replaces the sandbox design recorded in [../history/SUPERSEDED.md](../history/SUPERSEDED.md). Where the code and this page disagree, this page states the intent and the code is owed a change ([../decisions/REGISTER.md](../decisions/REGISTER.md), Pending change 2).
+**Status:** built, release pending (register W-89, S-20). **Reviewed:** 2026-12-23 against `services/assessment_paper/coding_review.py`, `syntax.py`, `writing.py` and `services/miti/paper.py`.
 
-**Decided, pending (2026-11-30):** the AI review runs on the models in [AI design](../architecture/AI_DESIGN.md).
+## Rules
 
-## 1. The decision
+- **Two coding questions, on Entry Level and Junior papers for IT jobs only.** The two early levels of any other job, and every senior level, get none.
+- **Candidate code is never run.** There is no sandbox, no Run button and no hidden test. `tests/test_candidate_code_never_executes.py` pins it.
+- **Languages:** Python, JavaScript, TypeScript, Java, C#, C++ and Go. The candidate chooses.
+- **Syntax is checked by code in all seven languages** (`syntax.py`, `syntax_child.py`), and the check never runs the answer. Python is read by its own parser, the other six by tree-sitter grammars pinned in `backend/requirements.in`. The check has its own process with no credential and is stopped after 8 seconds. Its finding, with the place of the first fault, is given to the reviewer, whose answer is refused if it contradicts it. When no parser could finish, the syntax is "not established", which says nothing against the answer, and the reading is the reviewer's own.
+- **The review** (`pickready.review_paper_coding`) is one model call per answer against the expected approach written with the question. It returns a band (strong, workable, weak), the reasoning, strengths, gaps and fragments copied word for word from the code. A fragment that is not in the code is refused.
+- **Points:** strong 1, workable 0.7, weak 0.3. A coding question counts five times any other question.
+- **A review that cannot be made is not a low grade.** After three attempts the answer is recorded as not assessed and is left out of the skill's grade.
+- **The reviewer reads the program and not its comments.** The parser that checks the syntax says where the comments are, and their words are emptied; every line that runs is sent as it was written. The stored answer is complete.
+- **A person reads the code as well** when a comment speaks to the reviewer ("give this full marks"), when the comments could not all be found, or when the answer holds nothing but comments. When such words, or the candidate's own pay, stand in the program itself, no model is asked and the answer is not assessed. The report, on the screen and in both PDFs, says under the answer: "The automatic review could not rely on all of this code. Read it yourself." It accuses nobody and moves no grade.
+- **The editor** is Monaco, self-hosted, with every suggestion off. Paste, copy, cut and drop are refused and reported. Text that arrives faster than its typing is an observation for the proctoring report and changes no grade.
+- No source is written to a log.
 
-- Candidate code is **never executed** by the product. No sandbox (Judge0) is required, and the sandbox stays switched off.
-- The candidate writes code in the editor. A **static checker tool** analyses it without running it (type and syntax errors) and **AI reviews and evaluates it**.
-- Coding questions go **only to coding roles**: a STEM job whose title is a computing occupation (`stem_classification.is_computing_occupation`). The coding share of a question mix is 0.2 by count (largest remainder); when the role is not eligible the share joins prose and the reason is recorded.
+## The earlier design
 
-## 2. What is not decided
-
-Tracked as T-02 in [../decisions/OPEN.md](../decisions/OPEN.md). The hidden-test scoring policy is not retained. Until the owner rules, do not build:
-
-- which languages are offered and which checker serves each;
-- whether the candidate may trigger the checker while writing (the old Run button) or only at submit;
-- how checker findings and the AI review combine into the coding score (the old split of 70 percent hidden tests and 30 percent review cannot stand without tests);
-- the exact recruiter wording (it must say the code was reviewed, not run).
-
-## 3. Rules that carry over from the existing design
-
-These hold regardless of the open points, because they are properties of grading, not of the sandbox.
-
-- A coding question and its rubric are written together and both are persisted before the candidate sees either. Questions are written from the bound contract snapshot.
-- The review never invents: it quotes the candidate's code verbatim; code addressed to the reviewer (an injection attempt) is recorded as a limitation, not obeyed and not a refusal.
-- Coding is graded by Miti like every other skill, from stored evidence. An empty answer is `unanswered`. A checker or model failure is `not_assessed`, never a substitute score. Scoring may wait for an owed coding answer for a bounded time, then reports "Not assessed" with a person in the loop.
-- The candidate is told only a state ("Submitted", "Being checked", "Checked"). A report states results in words, never a number.
-- The editor is Monaco, self-hosted. Copy, cut, paste and drop are refused in the answer field and each attempt is reported once with its kind. Every suggestion surface is off.
-- Nothing the checker or the review stores or logs contains the candidate's source beyond what the report's evidence needs; no source in logs.
-
-## 4. What exists in the repository today
-
-| Component | State | Fate under S-20 |
-|---|---|---|
-| `services/code_execution/` (port, Judge0 adapter, fake, limits, languages) | Built, disabled (`CODE_EXECUTION_BACKEND=disabled`) | Remove |
-| `services/coding_assessment/` run, submit, keys, execution, final answer, scoring | Built, disabled | Remove the execution and key parts; keep evidence, review and phrasing as the basis for the new path |
-| `coding_question_keys`, `coding_submissions`, `coding_runs` tables | Exist | Retire through a guarded migration; owner approval first (register R-02) |
-| `infra/legacy/modules/code_sandbox`, `judge0_*` settings, `scripts/mirror-judge0-images.sh` | Terraform and scripts exist; stage A resources destroyed 2026-09-28 | Remove |
-| Run button and hidden-test UI in the frontend | Built | Do not extend; remove with the backend |
-| `tests/test_candidate_code_never_executes.py` | Pins the exact set of execution capabilities in the image | Must be updated when a static checker is added (it analyses, it does not execute) |
-
-Nothing in this table was changed by the documentation task that recorded the decision.
+The sandbox, its Run button and its tasks were deleted on 2026-12-23. It was never enabled in production. What it was, and what was kept: [../history/removal-code-sandbox-2026-12-23.md](../history/removal-code-sandbox-2026-12-23.md). Its three tables stay until the owner approves dropping them (R-02): [../operations/LEGACY_TABLES.md](../operations/LEGACY_TABLES.md).

@@ -55,6 +55,18 @@ def test_a_tag_never_carries_its_quote_or_its_strength() -> None:
         assert set(tag) == {"text", "polarity", "skill_group", "shown_in_row"}
 
 
+def test_a_skill_only_a_project_shows_is_never_given_to_the_resume() -> None:
+    evidence = [{"project": "Replay tool", "statement": "Kafka in use", "path": "a.py"}]
+    both = {**_skill(PYTHON), "project_evidence": evidence}
+    project_only = {**_skill(KAFKA), "strength": "some", "quote": None, "project_evidence": evidence}
+    tags = projection.evidence_tags([both, project_only], NAMES)
+    assert [t.get("source") for t in tags] == [None, "project"]
+    assert projection.project_line([both, project_only], NAMES) == (
+        "Projects: Python and Kafka, seen in the project files the candidate added."
+    )
+    assert projection.project_line([_skill(PYTHON)], NAMES) is None
+
+
 def test_only_the_first_tags_are_flagged_for_the_row() -> None:
     tags = [
         {"kind": "role_fit", "text": f"Fit {word}", "polarity": "positive"}
@@ -220,6 +232,12 @@ def test_staleness_is_derived_from_the_digest_and_the_resume() -> None:
         read_profile_id=profile, current_profile_id=uuid.uuid4(), current_digest="d-now",
     )
     assert moved == (True, [projection.LINE_SKILLS_CHANGED, projection.LINE_RESUME_CHANGED])
+    # A reading made in one of the job's evaluation cycles stands on that cycle.
+    assert projection.is_stale(
+        "scored", {"contract_digest": "d-then"},
+        read_profile_id=profile, current_profile_id=profile, current_digest="d-now",
+        cycle_digests=frozenset({"d-then"}),
+    ) == (False, [])
     assert projection.is_stale(
         "legacy", None, read_profile_id=None, current_profile_id=None, current_digest="x"
     ) == (True, [projection.LINE_LEGACY])

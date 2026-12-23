@@ -27,20 +27,10 @@ live request path of a candidate mid-assessment, which is the one place this
 module must not add risk. The `key=value` shape matches what `llm_router` and
 `functional_assessment` already emit, so one query pattern covers all of them.
 
-THE SUMMARY DICT IS OPERATOR DATA AND MUST NEVER REACH A CLIENT
----------------------------------------------------------------
-Read this twice. `conversation_summary` returns counts, rates and latency
-percentiles: numbers, deliberately. CLAUDE.md's hardest and oldest rule is that
-NO NUMBER REACHES A CLIENT -- not a score, not a percentage, not a rank, in the
-UI, in an API response, or in an email. This dict is exactly the thing someone
-would be tempted to render on an ops page that a hiring manager can also open,
-or to return from a debug route that later gets exposed.
-
-It is for logs and for a human reading logs. It must never be returned from an
-API route, serialised into a response schema, or rendered anywhere a client
-can see. If a client-facing surface ever needs to say something about interview
-quality, it says it in WORDS, through `services/rating.py`, from a fresh
-function -- not by dressing up this dict.
+THE LINES ARE OPERATOR DATA AND MUST NEVER REACH A CLIENT
+---------------------------------------------------------
+They carry counts and durations. They go to the log and nowhere else: never
+into an API response, a response schema or a page.
 
 WHAT IS LOGGED, AND WHAT IS NEVER LOGGED
 -----------------------------------------
@@ -78,9 +68,8 @@ either.
 from __future__ import annotations
 
 import logging
-import math
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -89,8 +78,6 @@ __all__ = [
     "TurnEvent",
     "record_end",
     "record_turn",
-    "conversation_summary",
-    "emit_summary",
 ]
 
 #: Longest a single logged value may be. A label, a key and a domain are all
@@ -99,12 +86,6 @@ __all__ = [
 #: the blast radius of that mistake to 64 characters instead of leaking a
 #: paragraph of a candidate's answer into Cloud Logging.
 _MAX_VALUE_CHARS = 64
-
-#: Actions that mean the interviewer DEPARTED from the scripted next question.
-#: The adaptivity rate is the share of turns that did one of these, and it is
-#: the number that answers "was this an interview or a form".
-_ADAPTIVE_ACTIONS = frozenset({"followed_up", "rechallenged"})
-
 
 @dataclass(frozen=True)
 class TurnEvent:
@@ -142,13 +123,12 @@ class EndEvent:
     ceiling, or somewhere between them, and `questions_asked` on its own has
     been misread as a quality signal before.
 
-    Numbers here are OPERATOR data, exactly as `conversation_summary`'s are,
-    and they are bounded by the same rule: this line goes to the log and
-    nothing in it may be forwarded to a client.
+    Numbers here are OPERATOR data: this line goes to the log and nothing in
+    it may be forwarded to a client.
     """
 
     conversation_id: str
-    #: One of `interviewer.STOP_CONDITIONS`.
+    #: One of `models.assessment.END_REASON_VALUES`.
     end_reason: str
     #: Base questions the candidate actually reached.
     questions_asked: int
@@ -169,17 +149,6 @@ def _emit_failed(emitter: str, exc: BaseException) -> None:
         emitter,
         type(exc).__name__,
     )
-
-
-def _readable_latency(value: Any) -> int | None:
-    """A turn's duration as an int, or None when it cannot be read as one.
-
-    OverflowError is an infinite float; ValueError is a NaN or a word.
-    """
-    try:
-        return int(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
 
 
 def _scrub(value: Any) -> str:
@@ -250,164 +219,3 @@ def record_end(event: EndEvent) -> None:
         )
     except Exception as exc:  # noqa: BLE001
         _emit_failed("end", exc)
-
-
-def _empty_summary() -> dict[str, Any]:
-    """The shape returned when there is nothing to summarise.
-
-    Rates are None rather than 0.0 on purpose. 0.0 is a claim -- "no turn
-    adapted" -- and a conversation with no turns has made no such claim. A
-    reader who sees 0.0 across a dashboard cannot tell a scripted interview from
-    an interview that never started.
-    """
-    return {
-        "total_turns": 0,
-        "answer_labels": {},
-        "actions": {},
-        "adaptivity_rate": None,
-        "generation_rate": None,
-        "degradation_rate": None,
-        "latency_p50_ms": None,
-        "latency_p95_ms": None,
-        "unreadable_latencies": 0,
-    }
-
-
-def _percentile(sorted_values: list[int], fraction: float) -> int | None:
-    """Nearest-rank percentile over an already sorted list.
-
-    Nearest-rank, not interpolation: every value here is an observed latency of
-    a turn that really happened, and an interpolated p95 is a number no turn
-    took. When the operator question is "how slow was the slow tail", the honest
-    answer is a measurement, not an average of two of them.
-    """
-    if not sorted_values:
-        return None
-    rank = math.ceil(fraction * len(sorted_values))
-    index = min(max(rank, 1), len(sorted_values)) - 1
-    return sorted_values[index]
-
-
-def conversation_summary(events: list[TurnEvent]) -> dict:
-    """Aggregate a conversation's turns into operator counters.
-
-    OPERATOR DATA ONLY. The returned dict contains counts, rates and latency
-    percentiles. It must NEVER be returned from an API route, placed in a
-    response schema, or rendered to a client in any portal -- see the module
-    docstring. CLAUDE.md: no number reaches a client, ever.
-
-    Tolerant of a malformed list by design: a single unusable entry is skipped
-    rather than discarding the whole conversation's counters, because the reason
-    someone is reading this at all is usually that something went wrong.
-    """
-    try:
-        return _summarise(events)
-    except Exception as exc:  # noqa: BLE001
-        # Never raise: a caller reaching for a summary is by definition already
-        # in the reporting path, not the product path, and a broken summary must
-        # not become a broken request. The empty shape is answered with a
-        # WARNING beside it, so "no turns" and "could not count" stay
-        # distinguishable in the log.
-        _emit_failed("summary", exc)
-        return _empty_summary()
-
-
-def _summarise(events: Iterable[Any]) -> dict[str, Any]:
-    total = 0
-    answer_labels: dict[str, int] = {}
-    actions: dict[str, int] = {}
-    adaptive = 0
-    generated = 0
-    degraded = 0
-    latencies: list[int] = []
-    unreadable_latencies = 0
-
-    for event in events or []:
-        label = getattr(event, "answer_label", None)
-        action = getattr(event, "action", None)
-        if label is None and action is None:
-            # Not a turn observation at all (a None, a string, a stray dict).
-            # Counting it would corrupt every rate below it.
-            continue
-        total += 1
-
-        label_key = _scrub(label)
-        answer_labels[label_key] = answer_labels.get(label_key, 0) + 1
-        action_key = _scrub(action)
-        actions[action_key] = actions.get(action_key, 0) + 1
-
-        if action_key in _ADAPTIVE_ACTIONS:
-            adaptive += 1
-        if bool(getattr(event, "generated", False)):
-            generated += 1
-        if bool(getattr(event, "degraded", False)):
-            degraded += 1
-
-        # A turn with an unreadable duration still counts as a turn. It just
-        # contributes nothing to the percentiles, which is better than dropping
-        # the turn from every other counter to save one field, and it is
-        # COUNTED, so a p95 computed over half the turns says so.
-        latency = _readable_latency(getattr(event, "latency_ms", None))
-        if latency is None:
-            unreadable_latencies += 1
-        else:
-            latencies.append(latency)
-
-    if not total:
-        return _empty_summary()
-
-    latencies.sort()
-    return {
-        "total_turns": total,
-        "answer_labels": answer_labels,
-        "actions": actions,
-        "adaptivity_rate": round(adaptive / total, 3),
-        "generation_rate": round(generated / total, 3),
-        "degradation_rate": round(degraded / total, 3),
-        "latency_p50_ms": _percentile(latencies, 0.50),
-        "latency_p95_ms": _percentile(latencies, 0.95),
-        "unreadable_latencies": unreadable_latencies,
-    }
-
-
-def _render_counts(counts: dict[str, int]) -> str:
-    """Fold a count map into one whitespace-free token, e.g. `a:2|b:1`.
-
-    Kept inside the single log line rather than emitted as one line per label:
-    the summary is one event, and splitting it across lines means a reader has
-    to reassemble it by conversation id in a log viewer that may have
-    interleaved another conversation between them.
-    """
-    if not counts:
-        return "none"
-    return "|".join(f"{key}:{value}" for key, value in sorted(counts.items()))
-
-
-def emit_summary(conversation_id: str, events: list[TurnEvent]) -> None:
-    """Log a conversation's summary once, when the conversation ends.
-
-    Same rule as `conversation_summary`: this goes to the LOG. It is not a
-    payload, and nothing in this function's output may be forwarded to a client.
-    """
-    try:
-        summary = conversation_summary(events)
-        logger.info(
-            "interview_telemetry.conversation conversation_id=%s total_turns=%s "
-            "answer_labels=%s actions=%s adaptivity_rate=%s generation_rate=%s "
-            "degradation_rate=%s latency_p50_ms=%s latency_p95_ms=%s "
-            "unreadable_latencies=%s",
-            _scrub(conversation_id),
-            summary["total_turns"],
-            _render_counts(summary["answer_labels"]),
-            _render_counts(summary["actions"]),
-            summary["adaptivity_rate"],
-            summary["generation_rate"],
-            summary["degradation_rate"],
-            summary["latency_p50_ms"],
-            summary["latency_p95_ms"],
-            summary["unreadable_latencies"],
-        )
-    except Exception as exc:  # noqa: BLE001
-        # Emitted at the END of a conversation, which is also where completion
-        # and billing are settled. Nothing here may interrupt that.
-        _emit_failed("conversation", exc)

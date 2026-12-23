@@ -8,6 +8,8 @@ import { VHintJobPanel } from "./job-panel";
 import type { VHintSettings } from "./types";
 
 vi.mock("@/lib/api", () => ({ api: vi.fn() }));
+const granted = vi.hoisted(() => ({ caps: new Set<string>() }));
+vi.mock("@/lib/use-job-access", () => ({ useJobAccess: () => ({ can: (code: string) => granted.caps.has(code), error: null }) }));
 vi.mock("@/lib/direct-upload", () => ({ uploadDirect: vi.fn(async () => "u1") }));
 
 const settings: VHintSettings = {
@@ -37,6 +39,27 @@ const sent = () =>
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe("the candidate list", () => {
+  const asked = () => vi.mocked(api).mock.calls.some(([path]) => path.endsWith("/analyses"));
+
+  it("is neither shown to nor asked for by somebody who may not read the reports", async () => {
+    serve(settings);
+    granted.caps = new Set();
+    render(<VHintJobPanel jobId="j" />);
+    await screen.findByText("Save");
+    expect(screen.queryByRole("heading", { name: "Candidates" })).toBeNull();
+    expect(asked()).toBe(false);
+  });
+
+  it("is shown to somebody who may", async () => {
+    serve(settings);
+    granted.caps = new Set(["view_candidate_reports"]);
+    render(<VHintJobPanel jobId="j" />);
+    expect(await screen.findByRole("heading", { name: "Candidates" })).toBeTruthy();
+    await waitFor(() => expect(asked()).toBe(true));
+  });
 });
 
 describe("Join and Stay settings", () => {

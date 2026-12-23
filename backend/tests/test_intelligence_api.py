@@ -58,7 +58,7 @@ def api(caller, co, monkeypatch) -> Api:  # noqa: F811
         return None
 
     # The credit and company-profile gates have their own suite.
-    monkeypatch.setattr(jobs_api, "_require_create_gates", _open)
+    monkeypatch.setattr(jobs_api, "_require_credit", _open)
     return Api(caller, co)
 
 

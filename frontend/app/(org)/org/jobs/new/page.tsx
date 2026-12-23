@@ -38,7 +38,7 @@ import Link from "next/link";
 
 import { VivekiumAiMark } from "@/components/brand";
 import { apiGet, apiPost } from "@/lib/api";
-import { useAuth } from "@/lib/auth-context";
+import { errorStatus } from "@/lib/job-access";
 import {
   buildJdGeneratePayload,
   buildJobCreatePayload,
@@ -176,16 +176,6 @@ export default function CreateJobPage() {
     credit_cost_per_report: number;
   } | null>(null);
 
-  // Gate 1 (workflow section 18): a client cannot create a job until its
-  // Company Profile says what the company does. The SERVER refuses the create
-  // call; this reads the same field so the recruiter is told before they write a JD
-  // rather than after. `null` means "not answered yet" and blocks nothing --
-  // an unreadable status must not lock the form, because the server is the
-  // gate and it will refuse honestly on submit.
-  const { user } = useAuth();
-  const [requirementsComplete, setRequirementsComplete] =
-    React.useState<boolean | null>(null);
-
   // Operational Hygiene pre-check (add-features spec 2026-09-05): earlier
   // jobs whose applicants still await a status update. A STRONG REMINDER by
   // locked decision, never a gate: it changes what the recruiter is told, not
@@ -251,27 +241,6 @@ export default function CreateJobPage() {
       cancelled = true;
     };
   }, []);
-
-  React.useEffect(() => {
-    const tenantId = user?.tenant_id;
-    if (!tenantId) return;
-    let cancelled = false;
-    // The same question Gate 1 asks server-side: has this organisation said
-    // what it does. Read off the profile the page already serves rather than
-    // through a second endpoint, so the banner and the refusal cannot disagree.
-    apiGet<{ about_company: string | null }>("/companies/me/profile")
-      .then((res) => {
-        if (!cancelled) {
-          setRequirementsComplete(Boolean((res.about_company ?? "").trim()));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setRequirementsComplete(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.tenant_id]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -373,9 +342,13 @@ export default function CreateJobPage() {
       );
     } catch (error) {
       // The LLM router can 503 when every key is unhealthy. Never block the
-      // recruiter: they can still write the description themselves.
+      // recruiter: they can still write the description themselves. A 402 is
+      // the company's plan, not the writer.
       toast({
-        title: "AI drafting is unavailable right now",
+        title:
+          errorStatus(error) === 402
+            ? "No draft was written"
+            : "AI drafting is unavailable right now",
         description: apiErrorMessage(error),
         variant: "destructive",
       });
@@ -511,25 +484,6 @@ export default function CreateJobPage() {
         title="Create a job"
         description="Save the job as a draft. Skills and publishing follow on the job page."
       />
-
-      {requirementsComplete === false ? (
-        <Card className="mb-6 border-navy-200 bg-navy-50">
-          <CardContent className="space-y-3 pt-6">
-            <h2 className="text-subheading font-semibold">
-              Fill in your Company Profile first
-            </h2>
-            <p className="text-sm">
-              Every job this organisation posts is built on what your company
-              does and what working there is like. Until that is on record
-              there is nothing for this role to be drafted from, so job
-              creation waits for it.
-            </p>
-            <Button asChild>
-              <Link href="/org/profile">Open Company Profile</Link>
-            </Button>
-          </CardContent>
-        </Card>
-      ) : null}
 
       {/* Operational Hygiene reminder. Prominent, dismissible, and advisory
           by locked decision: it never disables the form or the publish

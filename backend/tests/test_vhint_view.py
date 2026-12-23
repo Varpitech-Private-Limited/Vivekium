@@ -73,19 +73,19 @@ def test_a_not_assessed_skill_draws_no_spoke_and_a_missing_requirement_no_shape(
 
 
 def test_a_withheld_overall_is_never_recomputed() -> None:
-    word, status = vhint_view._overall(
+    word, status = vhint_view.overall(
         _report(overall_status="not_assessed", overall_score=None), [_row(score=95)]
     )
     assert (word, status) == (vhint_view.NOT_ASSESSED_WORD, "not_assessed")
 
 
 def test_a_pre_0030_overall_is_recomputed_from_its_rows() -> None:
-    word, status = vhint_view._overall(_report(), [_row(score=92), _row(score=90)])
+    word, status = vhint_view.overall(_report(), [_row(score=92), _row(score=90)])
     assert (word, status) == ("Highly Matching", "graded")
 
 
 def test_a_pre_0030_report_with_nothing_assessed_is_not_read_as_not_matching() -> None:
     """The recompute used to fall back to 0 here, which grades Not Matching:
     a verdict about a candidate nobody graded."""
-    word, status = vhint_view._overall(_report(), [])
+    word, status = vhint_view.overall(_report(), [])
     assert (word, status) == (vhint_view.NOT_ASSESSED_WORD, "not_assessed")

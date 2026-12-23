@@ -17,9 +17,10 @@ A tag never carries its quote to the client: the quote is the grounding record,
 kept for the server's own checks, and a resume passage is not something the
 ranked table needs in order to say "Python".
 
-STALENESS IS DERIVED, never stored. A reading is out of date when the job's
-skills (the contract digest) changed after it, or when the application now
-points at a different resume than the one that was read.
+STALENESS IS DERIVED, never stored. A reading is out of date when it was made
+against skills that are neither the job's now nor those of one of its evaluation
+cycles, or when the application now points at a different resume than the one
+that was read.
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import assessment_contract, hiring_pipeline
+from app.services import assessment_contract, evaluation_cycles, hiring_pipeline
 from app.services.yukti import config, ranking
 
 __all__ = [
@@ -158,24 +159,34 @@ def pre_grade_word(status: str | None, pre_score: float | None) -> str | None:
 
 @dataclass(frozen=True)
 class JobSkillsView:
-    """The job's current skill names by id, which list each skill is on
-    (`must_have` or `nice_to_have`), and the current contract digest."""
+    """The job's skill names by id, which list each skill is on (`must_have` or
+    `nice_to_have`), the current contract digest, and the contract digests its
+    evaluation cycles froze."""
 
     names: Mapping[str, str]
     digest: str
+    cycle_digests: frozenset[str] = frozenset()
     groups: Mapping[str, str] = field(default_factory=dict)
 
 
 async def job_skills_view(db: AsyncSession, job_id: uuid.UUID) -> JobSkillsView:
     """Read ONCE per page or per email batch, never per row: the contract the
-    candidates are measured against (snapshot when locked, else live rows)."""
+    candidates are measured against (snapshot when locked, else live rows). A
+    skill only an earlier evaluation cycle had keeps the name and list it had there."""
     contract = await assessment_contract.load_contract(db, job_id)
+    skills: dict[str, assessment_contract.ContractSkill] = {}
+    digests: set[str] = set()
+    for frozen in await evaluation_cycles.contracts(db, job_id):
+        digests.add(frozen.digest)
+        skills.update((str(skill.id), skill) for skill in frozen.skills)
+    skills.update((str(skill.id), skill) for skill in contract.skills)
     return JobSkillsView(
-        names={str(skill.id): skill.name for skill in contract.skills},
+        names={key: skill.name for key, skill in skills.items()},
         digest=contract.digest,
+        cycle_digests=frozenset(digests),
         groups={
-            str(skill.id): skill.bucket
-            for skill in contract.skills
+            key: skill.bucket
+            for key, skill in skills.items()
             if skill.bucket != assessment_contract.BUCKET_BEHAVIOURAL
         },
     )
@@ -223,6 +234,8 @@ def evidence_tags(
             "skill_group": (groups or {}).get(str(tag.get("skill_id"))),
         }
         if polarity == config.POLARITY_POSITIVE:
+            if tag.get("project_evidence") and not tag.get("quote"):
+                shown["source"] = "project"
             positives.append(shown)
         elif polarity == config.POLARITY_NEGATIVE:
             negatives.append(shown)
@@ -230,6 +243,17 @@ def evidence_tags(
     for index, tag in enumerate(ordered):
         tag["shown_in_row"] = index < config.MAX_TAGS_SHOWN_IN_ROW
     return ordered
+
+
+def project_line(tags_json: Any, names: Mapping[str, str]) -> str | None:
+    """Which skills the candidate's projects show, kept apart from the resume."""
+    shown = _dedupe(
+        text
+        for tag in (tags_json if isinstance(tags_json, list) else [])
+        if isinstance(tag, Mapping) and tag.get("project_evidence")
+        and (text := _tag_text(tag, names))
+    )
+    return f"Projects: {_join(shown)}, seen in the project files the candidate added." if shown else None
 
 
 # ── Provenance ───────────────────────────────────────────────────────────────
@@ -287,15 +311,18 @@ def is_stale(
     read_profile_id: Any,
     current_profile_id: Any,
     current_digest: str,
+    cycle_digests: frozenset[str] = frozenset(),
 ) -> tuple[bool, list[str]]:
-    """(needs a refresh, the lines that say why). Derived, never stored."""
+    """(needs a refresh, the lines that say why). Derived, never stored. A
+    reading made in an evaluation cycle stands on that cycle, so a later skills
+    edit does not date it: the job's own changed-inputs notice says that."""
     if status == config.STATUS_LEGACY:
         return True, [LINE_LEGACY]
     if status != config.STATUS_SCORED:
         return False, []
     lines: list[str] = []
     digest = provenance.get("contract_digest") if isinstance(provenance, Mapping) else None
-    if digest != current_digest:
+    if digest != current_digest and digest not in cycle_digests:
         lines.append(LINE_SKILLS_CHANGED)
     if str(read_profile_id or "") != str(current_profile_id or ""):
         lines.append(LINE_RESUME_CHANGED)
@@ -312,6 +339,7 @@ def provenance_words(
     weight_pct: int | float,
     applied: bool,
     stale_lines: Sequence[str] = (),
+    projects: str | None = None,
 ) -> list[str]:
     """Where this row's grade came from, as plain sentences. No number, no
     part name, no weight: the ratio is a word and the parts are "skills",
@@ -333,6 +361,8 @@ def provenance_words(
 
     if status == config.STATUS_SCORED:
         lines.append(_resume_check_line(record))
+        if projects:
+            lines.append(projects)
         lines.append(_answers_line(record, applied=applied))
         if record.get("last_attempt_failed"):
             lines.append(LINE_LAST_ATTEMPT_FAILED)
@@ -364,6 +394,7 @@ def ai_match_fields(
         read_profile_id=row.get("yukti_profile_id"),
         current_profile_id=row.get("profile_id"),
         current_digest=view.digest,
+        cycle_digests=view.cycle_digests,
     )
     pipeline_status = row.get("status")
     return {
@@ -384,6 +415,7 @@ def ai_match_fields(
             weight_pct=weight_pct,
             applied=applicant_label(pipeline_status, row.get("source_type")) is None,
             stale_lines=stale_lines,
+            projects=project_line(row.get("evidence_tags_json"), view.names),
         ),
         "ai_match_stale": stale,
     }
@@ -404,6 +436,7 @@ def ai_score_summary(link: Any, view: JobSkillsView) -> dict[str, Any]:
         read_profile_id=getattr(link, "yukti_profile_id", None),
         current_profile_id=getattr(link, "profile_id", None),
         current_digest=view.digest,
+        cycle_digests=view.cycle_digests,
     )
     return {
         "grade_word": pre_grade_word(status, getattr(link, "yukti_pre_score", None)),
@@ -428,6 +461,7 @@ def ai_score_summary(link: Any, view: JobSkillsView) -> dict[str, Any]:
             )
             is None,
             stale_lines=stale_lines,
+            projects=project_line(getattr(link, "evidence_tags_json", None), view.names),
         ),
     }
 

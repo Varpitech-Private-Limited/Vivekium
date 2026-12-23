@@ -137,9 +137,11 @@ A list withholds what its reader may not see: without `view_candidate_ratings` t
 candidate table carries no grade, tag or provenance, refuses the grade filter and is in
 order of arrival; without `view_bgv` it carries no verification word. The V-HINT Analysis
 without `view_detailed_analysis` keeps grades, summaries and facts, and leaves out answers,
-evidence, sub-parameters and the questions written from them, on the page and in its PDF.
-The Q and A PDF, the assessment report PDF and a recording's download need
-`download_reports` and `view_detailed_analysis`.
+evidence, sub-sections, the questions written from them and the transcript, on the page and in its PDF.
+The V-HINT report PDF and a recording's download need `download_reports`; watching a
+recording needs `view_detailed_analysis`. Both are asked again, with the candidate's consent, for every
+link, and a video link lives 300 seconds (built, release pending; 3 hours to watch and 15 minutes to
+download live).
 
 ---
 
@@ -437,7 +439,12 @@ RBAC 31's closing sentence as a test.
   a rejection even in principle.
 - A candidate row under open integrity review does not MOVE, and reading is
   untouched: a finding must not remove the candidate from anybody's screen, or
-  nobody can review it.
+  nobody can review it. One check, `services/dashboard.py::integrity_hold`, serves
+  every route that moves a stage by hand: the dashboard's stage control, the change
+  of status in the Candidates table, and an offer recorded as joined answer 403. An
+  interview can still be booked, and the stage stays where it is. Only a recorded
+  decision lifts the hold. A withdrawn consent hides the finding and never lifts it
+  (`test_withdrawal_hides_results.py`).
 
 ---
 

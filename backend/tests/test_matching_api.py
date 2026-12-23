@@ -2,7 +2,8 @@
 
 The real-database halves (the audit row read back from a second connection,
 the cross-tenant 404, the dispatch after commit) are in
-`test_matching_task_status_tenancy.py`. These pin the refusals and the payload
+`test_matching_task_status_tenancy.py`, and what a run needs in
+`test_evaluation_readiness.py`. These pin the refusals and the payload
 shaping, which need no database.
 """
 from datetime import datetime, timezone
@@ -15,7 +16,7 @@ from fastapi import HTTPException
 from app.api import matching as matching_api
 from app.api.deps import CurrentUser
 from app.models.enums import JobStatus, Role
-from app.schemas.matching import MatchingTaskStatusOut, RunMatchingOut
+from app.schemas.matching import MatchingTaskStatusOut, RunMatchingIn, RunMatchingOut
 
 
 class _CountResult:
@@ -47,22 +48,16 @@ def _user(job):
 
 @pytest.fixture
 def wired(monkeypatch):
-    """The route with its collaborators replaced; returns what they saw."""
-    seen: dict = {"dispatched": [], "audited": [], "saved": True}
+    """The route with the start replaced; returns what it was asked for."""
+    seen: dict = {"started": [], "refuse": None}
 
-    async def _audit(*_args, **kwargs):
-        seen["audited"].append(kwargs)
+    async def _start_run(_session, job, *, actor_user_id, new_cycle=False):
+        if seen["refuse"] is not None:
+            raise seen["refuse"]
+        seen["started"].append((job.id, actor_user_id, new_cycle))
+        return "task-123"
 
-    async def _skills_saved(_db, _job_id):
-        return seen["saved"]
-
-    def _dispatch_after_commit(session, name, *, args=None, kwargs=None):
-        seen["dispatched"].append((name, args))
-        return SimpleNamespace(id="task-123")
-
-    monkeypatch.setattr(matching_api, "audit", _audit)
-    monkeypatch.setattr(matching_api.assessment_contract, "skills_saved", _skills_saved)
-    monkeypatch.setattr(matching_api, "dispatch_after_commit", _dispatch_after_commit)
+    monkeypatch.setattr(matching_api.evaluation_readiness, "start_run", _start_run)
     return seen
 
 
@@ -73,50 +68,37 @@ def _install_job(monkeypatch, job):
     monkeypatch.setattr(matching_api, "_get_job", _get)
 
 
+@pytest.mark.parametrize(
+    ("body", "new_cycle"), [(None, False), (RunMatchingIn(new_cycle=True), True)]
+)
 @pytest.mark.asyncio
-async def test_run_matching_dispatches_after_commit_and_audits_the_task_id(
-    monkeypatch, wired
-):
+async def test_run_matching_returns_the_run_it_started(monkeypatch, wired, body, new_cycle):
     job = _job()
     _install_job(monkeypatch, job)
-    out = await matching_api.run_matching(job.id, user=_user(job), session=_Session())
-    assert out.task_id == "task-123"
-    assert out.candidate_count == 30
-    assert wired["dispatched"] == [("pickready.run_matching", [str(job.id)])]
-    # The status route proves a task id through this row, so the id must be
-    # on it; without it every poll of a real run would 404.
-    assert wired["audited"][0]["metadata"] == {"task_id": "task-123"}
-    assert wired["audited"][0]["action"] == matching_api.ACTION_MATCHING_TRIGGERED
+    user = _user(job)
+    out = await matching_api.run_matching(job.id, body, user=user, session=_Session())
+    assert (out.task_id, out.candidate_count) == ("task-123", 30)
+    assert wired["started"] == [(job.id, user.user_id, new_cycle)]
 
 
 @pytest.mark.parametrize(
-    "overrides, saved, detail",
+    "overrides, detail",
     [
-        ({"ratified_at": None}, True, matching_api.DETAIL_NOT_PUBLISHED),
-        ({"archived_at": datetime.now(timezone.utc)}, True, matching_api.DETAIL_ARCHIVED),
-        ({"closed_at": datetime.now(timezone.utc)}, True, matching_api.DETAIL_CLOSED),
-        ({}, False, matching_api.DETAIL_SKILLS_NOT_SAVED),
+        ({"archived_at": datetime.now(timezone.utc)}, matching_api.DETAIL_ARCHIVED),
+        ({"closed_at": datetime.now(timezone.utc)}, matching_api.DETAIL_CLOSED),
     ],
 )
 @pytest.mark.asyncio
 async def test_run_matching_refuses_with_the_server_sentence_and_starts_nothing(
-    monkeypatch, wired, overrides, saved, detail
+    monkeypatch, wired, overrides, detail
 ):
     job = _job(**overrides)
     _install_job(monkeypatch, job)
-    wired["saved"] = saved
     with pytest.raises(HTTPException) as refused:
         await matching_api.run_matching(job.id, user=_user(job), session=_Session())
     assert refused.value.status_code == 409
     assert refused.value.detail == detail
-    assert wired["dispatched"] == []
-    assert wired["audited"] == []
-
-
-def test_the_skills_sentence_is_the_one_the_plan_names():
-    assert matching_api.DETAIL_SKILLS_NOT_SAVED == (
-        "Save the skills on this job before running AI Matching."
-    )
+    assert wired["started"] == []
 
 
 async def _status(monkeypatch, run_status, *, started=True):
@@ -129,7 +111,7 @@ async def _status(monkeypatch, run_status, *, started=True):
     async def _read(_run_id):
         return run_status
 
-    monkeypatch.setattr(matching_api, "_task_was_started_for", _started)
+    monkeypatch.setattr(matching_api.evaluation_readiness, "was_started_for", _started)
     monkeypatch.setattr(matching_api.task_status, "read", _read)
     return await matching_api.matching_task_status(
         job.id, "task-123", user=_user(job), session=_Session()

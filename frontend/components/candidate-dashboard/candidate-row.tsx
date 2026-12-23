@@ -54,8 +54,24 @@ export interface RowHandlers {
   menu: Array<{ label: string; icon: LucideIcon; open: OnRow }>;
 }
 
-const ACTION = "h-8 gap-1.5 px-2 max-lg:h-11 max-lg:w-full";
+/** In a table too narrow for the words, each action is its icon alone: a
+ *  square, with its name and state in a tooltip and for screen readers. */
+const COMPACT = "[@container(max-width:903px)]:w-8 [@container(max-width:903px)]:px-0";
+const WORD = "[@container(max-width:903px)]:hidden";
+/** A little less room: the words stay and the space around them shrinks. */
+const TIGHT = "[@container(min-width:904px)_and_(max-width:1055px)]:gap-1 [@container(min-width:904px)_and_(max-width:1055px)]:px-1.5";
+const ACTION = cn("h-8 gap-1.5 px-2 max-lg:h-11 max-lg:w-full", COMPACT, TIGHT);
 const NOT_YET = "border-dashed bg-transparent font-normal shadow-none";
+
+/** What an action is, on hover and on keyboard focus. */
+function Tip({ text, children }: { text: string; children: React.ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent>{text}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 function RowAction({
   icon: Icon,
@@ -79,34 +95,30 @@ function RowAction({
   onClick: () => void;
 }) {
   const { toast } = useToast();
-  const button = (
-    <Button
-      variant="outline"
-      size="sm"
-      className={cn(ACTION, (reason || quiet) && NOT_YET)}
-      aria-label={reason ? `${name}. ${reason}` : name}
-      aria-disabled={reason ? true : undefined}
-      aria-busy={busy || undefined}
-      onClick={() => {
-        if (busy) return;
-        if (reason) toast({ title: `${label} is not available yet`, description: reason });
-        else onClick();
-      }}
-    >
-      {busy ? (
-        <Loader2 className="animate-spin" aria-hidden="true" />
-      ) : (
-        <Icon aria-hidden="true" />
-      )}
-      {label}
-    </Button>
-  );
-  if (!reason) return button;
+  const says = reason ? `${name}. ${reason}` : name;
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent>{reason}</TooltipContent>
-    </Tooltip>
+    <Tip text={says}>
+      <Button
+        variant="outline"
+        size="sm"
+        className={cn(ACTION, (reason || quiet) && NOT_YET)}
+        aria-label={says}
+        aria-disabled={reason ? true : undefined}
+        aria-busy={busy || undefined}
+        onClick={() => {
+          if (busy) return;
+          if (reason) toast({ title: `${label} is not available yet`, description: reason });
+          else onClick();
+        }}
+      >
+        {busy ? (
+          <Loader2 className="animate-spin" aria-hidden="true" />
+        ) : (
+          <Icon aria-hidden="true" />
+        )}
+        <span className={WORD}>{label}</span>
+      </Button>
+    </Tip>
   );
 }
 
@@ -134,6 +146,10 @@ export function RowActions({
   const noReport = row.has_report
     ? null
     : row.vhint_report_detail || "There is no V-HINT Analysis for this candidate yet.";
+  const noVideo =
+    !row.video_status || row.video_status === "No recording"
+      ? row.video_status_detail || "There is no recording for this candidate."
+      : null;
   const resume = row.has_resume
     ? resumeTabUrl({
         profileId: row.profile_id,
@@ -160,16 +176,18 @@ export function RowActions({
   return (
     <div
       data-row-actions
-      className="flex items-center gap-1.5 max-lg:grid max-lg:grid-cols-2 max-lg:gap-2"
+      className="flex items-center gap-1.5 [@container(max-width:1055px)]:gap-1 max-lg:grid max-lg:grid-cols-2 max-lg:gap-2"
     >
       {!handlers.canOpenResume ? null : resume ? (
         // A real link, so middle-click and "open in new window" work.
-        <Button asChild variant="outline" size="sm" className={ACTION}>
-          <a href={resume} target="_blank" rel="noopener" aria-label={`Resume of ${who}, opens in a new tab`}>
-            <FileText aria-hidden="true" />
-            Resume
-          </a>
-        </Button>
+        <Tip text={`Resume of ${who}, opens in a new tab`}>
+          <Button asChild variant="outline" size="sm" className={ACTION}>
+            <a href={resume} target="_blank" rel="noopener" aria-label={`Resume of ${who}, opens in a new tab`}>
+              <FileText aria-hidden="true" />
+              <span className={WORD}>Resume</span>
+            </a>
+          </Button>
+        </Tip>
       ) : (
         <RowAction
           icon={FileText}
@@ -199,12 +217,13 @@ export function RowActions({
         />
       ) : null}
       {handlers.onOpenVideo ? (
-        // Never blocked: the window it opens says what there is to watch, and
-        // keeps looking while a recording is still being prepared.
+        // Open while a recording is being prepared or has failed: the window says
+        // so and keeps looking. Without a recording there is nothing to open.
         <RowAction
           icon={VIDEO_ICON[row.video_status ?? ""] ?? VideoOff}
           label="Video"
-          name={`Video of ${who}. ${row.video_status_detail || row.video_status || "No recording"}`}
+          name={noVideo ? `Video of ${who}` : `Video of ${who}. ${row.video_status_detail || row.video_status}`}
+          reason={noVideo}
           quiet={row.video_status !== "Ready"}
           onClick={() => handlers.onOpenVideo?.(row)}
         />

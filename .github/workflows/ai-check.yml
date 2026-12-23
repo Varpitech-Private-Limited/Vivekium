@@ -1,0 +1,64 @@
+# What the real models write, checked on the live worker (docs/spec/HARNESS.md,
+# section 9). The model keys exist only in production, so the live worker writes
+# invented papers, reviews, a project summary and a narrative, and answers with
+# batchItemFailures when a check fails. Nothing is stored and nothing is undone:
+# a model can have a bad minute. release.yml calls this when the code that
+# writes them changed; start it by hand to try again.
+name: AI check
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check what the live models write
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      id-token: write
+
+    steps:
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-ai-check
+          mask-aws-account-id: true
+
+      # One message for each part, side by side. Only the two log lines named
+      # below are printed: this log is public and the worker's own is not.
+      - name: Write the samples and show the checks
+        env:
+          # Sent once: a second try would pay for the same writing twice.
+          AWS_MAX_ATTEMPTS: "1"
+          # An answer takes minutes, and a silent connection is dropped after four.
+          BOTOCORE_TCP_KEEPALIVE: "true"
+        run: |
+          set -euo pipefail
+          sudo sysctl -qw net.ipv4.tcp_keepalive_time=60 net.ipv4.tcp_keepalive_intvl=60
+          check() { # part file
+            jq -n --arg part "$1" '{Records: [{messageId: "ai-release-check", body: ({run_id: "", task: "pickready.ai_release_check", args: [$part], kwargs: {}} | tojson)}]}' > "$2.event"
+            aws lambda invoke --function-name vivekium-worker-long --qualifier live \
+              --cli-read-timeout 900 --log-type Tail --cli-binary-format raw-in-base64-out \
+              --payload "fileb://$2.event" "$2.out" > "$2.meta" || return 1
+            jq -r '.LogResult // empty' "$2.meta" | base64 -d \
+              | grep -oE '(ai_release_check part|taskrun\.failed task)=[^"]*' || echo "no check line"
+            [ "$(jq -c '.batchItemFailures' "$2.out")" = "[]" ]
+          }
+          parts=("Data Engineer" "Production Chemist" "Finance Manager" "coding review" "project summary" "report narrative")
+          pids=()
+          for n in "${!parts[@]}"; do
+            check "${parts[$n]}" "$RUNNER_TEMP/part-$n" > "$RUNNER_TEMP/part-$n.txt" 2>&1 &
+            pids+=("$!")
+          done
+          failed=0
+          for n in "${!parts[@]}"; do
+            if wait "${pids[$n]}"; then echo "passed: ${parts[$n]}"; else echo "FAILED: ${parts[$n]}"; failed=1; fi
+            cat "$RUNNER_TEMP/part-$n.txt"
+          done
+          [ "$failed" = 0 ] || { echo "::error::A sample did not pass. The release stays; start this workflow by hand to try again."; exit 1; }

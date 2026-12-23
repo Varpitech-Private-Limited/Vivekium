@@ -24,7 +24,7 @@ from app.models.bgv import STATUS_COLLECTED, STATUS_RESPONSE_RECEIVED
 from app.services import llm_router, locks, matching, resume_parsing, web_research
 from app.services.hiring.sutra import SutraUnavailable
 from app.services.llm_router import LLMUnavailableError
-from app.services.projects import repository
+from app.services.projects import archive_safety, repository
 from app.services.vhint import job_settings
 from app.services.vhint.generation import VHintGenerationFailed
 from app.workers import dispatch, tasks, tasks_company, tasks_leadership
@@ -194,7 +194,10 @@ async def test_a_project_holds_no_transaction_across_github_or_the_model(
     async def fetch(ref, _limits):
         await vendor.note()
         return repository.RepositoryFetch(
-            ref=ref, metadata={}, files=[("app.py", b"import django\n")]
+            ref=ref, commit_sha="a" * 40,
+            contents=archive_safety.Extraction(
+                files=[archive_safety.ExtractedFile("app.py", b"import django\n")]
+            ),
         )
 
     monkeypatch.setattr(repository, "fetch_repository", fetch)
@@ -241,16 +244,16 @@ async def test_an_analysis_that_starts_before_scoring_lets_go_is_written(
     world, monkeypatch
 ) -> None:
     link = await _locked_application(world)
-    monkeypatch.setattr(llm_router, "invoke_llm", vh.Model(short_drafts=0))
+    monkeypatch.setattr(llm_router, "invoke_llm", vh.Model())
     async with locks.lease(locks.SCORING, link) as scoring:
         assert scoring
-        await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
+        await asyncio.to_thread(tasks.generate_vhint_analysis, vh.FIRST, str(link))
     assert await _versions(link) == [1]
 
 
 async def test_a_settings_change_during_a_run_still_gets_its_analysis(world, monkeypatch) -> None:
     link = await _locked_application(world)
-    model = vh.Model(short_drafts=0)
+    model = vh.Model()
     changed: list[bool] = []
 
     async def change_then_answer(*args, **kwargs):
@@ -267,22 +270,22 @@ async def test_a_settings_change_during_a_run_still_gets_its_analysis(world, mon
                 ),
             )
             # The run the change dispatches arrives while this one is writing.
-            await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
+            await asyncio.to_thread(tasks.generate_vhint_analysis, vh.FIRST, str(link))
         return await model(*args, **kwargs)
 
     monkeypatch.setattr(llm_router, "invoke_llm", change_then_answer)
-    await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
+    await asyncio.to_thread(tasks.generate_vhint_analysis, vh.FIRST, str(link))
     assert await _versions(link) == [1, 2]
 
 
 async def test_a_duplicate_run_for_the_same_version_pays_for_nothing(world, monkeypatch) -> None:
     link = await _locked_application(world)
-    model = vh.Model(short_drafts=0)
+    model = vh.Model()
     monkeypatch.setattr(llm_router, "invoke_llm", model)
     async with locks.lease(locks.VHINT, f"{link}:1") as held:
         assert held
-        await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
-    assert model.writes == {} and await _versions(link) == []
+        await asyncio.to_thread(tasks.generate_vhint_analysis, vh.FIRST, str(link))
+    assert not model.calls and await _versions(link) == []
 
 
 # -- One BGV inquiry is sent once ----------------------------------------------

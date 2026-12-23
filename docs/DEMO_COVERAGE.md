@@ -1,18 +1,30 @@
 # Demo coverage
 
-**Status:** current. **Updated:** 2026-12-22 (register W-85, W-86).
+**Status:** current. **Updated:** 2026-12-23 (register W-85, W-99). The paper, readiness and report 4.0 in the demo are built, release pending.
 
-`demo.vivekium.com` is the product itself with invented data. It runs the same pages, shell and components as `app.vivekium.com`; on the demo host every API call is answered in the browser from sample data, and nothing leaves the browser. How it works and how to answer a new API call: [frontend/lib/demo-backend/README.md](../frontend/lib/demo-backend/README.md). The sample data and its actions: [frontend/lib/demo-sim/README.md](../frontend/lib/demo-sim/README.md).
+`demo.vivekium.com` is the product itself with invented data. It runs the same pages, shell and components as `app.vivekium.com`; on the demo host every API call is answered in the browser from sample data. One thing leaves the browser: when a visitor adds a public GitHub link, the browser asks GitHub for that repository, by its address alone. How it works and how to answer a new API call: [frontend/lib/demo-backend/README.md](../frontend/lib/demo-backend/README.md). The sample data and its actions: [frontend/lib/demo-sim/README.md](../frontend/lib/demo-sim/README.md).
 
 ## What keeps the demo equal to the product
 
 | Check | What it proves |
 |---|---|
-| `frontend/lib/demo-backend/coverage.test.ts` | Every API path the product's code calls has a demo route. A new call fails CI until the demo answers it |
-| `frontend/lib/demo-backend/content/content.test.ts` | Every sample V-HINT Analysis has the spec's full structure (every sub-parameter, five outcomes, Join and Stay), at least 675 words in each section, 200 in each sub-parameter, 120 in each outcome, and a questionnaire of at least eight questions per parameter, in words only |
+| `frontend/lib/demo-backend/coverage.test.ts` | Every API call the company, candidate and public pages can make, by method and path, has a demo route. A new call fails CI until the demo answers it |
+| `frontend/scripts/demo-walk.mjs` (`npm run qa:demo`) | In a real browser, as every sample person: every page opens and every control can be pressed, and three whole papers are taken from the invitation to the PDF, with no error, no failed or outside request, no empty page, no sideways scroll at 1440 or 360 px, and no word or number the demo may not show. CI runs it in parallel parts (job `demo-walk`) |
+| `frontend/scripts/paper-layout.mjs` | In a real browser at 360, 768, 1024 and 1440 px, on a long case study and a coding question: the time left and the question number stay in view, the monitoring status has a row of its own, no bar covers text and nothing scrolls sideways. Run by hand; it is not in CI |
+| `frontend/lib/demo-backend/content/content.test.ts` | The sample reports cover every sample candidate, all job levels and all overall grades, drop no skill of the job, and hold a missing Must-have against the overall grade. One of them, Suraj Example's, is an older report with its recorded findings (`demo-sim/earlier-report.test.ts`) |
+| `frontend/lib/demo-backend/demo-scope.test.tsx` | Nothing in the demo belongs to Vivekium's own staff: no provider, staff or Business Development page, person or text |
+| `frontend/lib/demo-backend/project-files.test.ts`, `backend/tests/test_demo_project_tables.py` | The demo reads the files of a project as the product does: the same formats, limits, findings and record, held to what the backend's own readers find in the same files |
 | `frontend/proxy.demo.test.ts` | The demo host serves the product's pages, sends sign-in to the hub, and has no API |
 
-A page added to the product appears in the demo with no demo work. A call the demo does not answer returns 501 and logs `[demo] not simulated: METHOD path`; the page shows its own error state.
+A page added to the product appears in the demo with no demo work. An address the product does not have is a 404 in the demo too, with `[demo] no route: METHOD path` on the console, which fails the walk.
+
+## A visitor's own files
+
+A file a visitor uploads is held in that tab's memory and nowhere else, and is never sent. It goes when the tab closes or reloads, when it is removed or replaced, when the account is deleted and on Reset; a resume goes as soon as it is read, and a project ZIP as soon as its record is saved. A ZIP that could not be read is kept for a retry until then. A resume (PDF or Word) is read in the browser, with no model: its headings and dates fill what the product's autofill fills, a file that does not open gets the product's sentence, and a databank person is named by their own resume. A scanned page gives no text. After a reload the page shows the file as not added and asks for it again. What a visitor types is saved in the browser until Reset.
+
+## A project a visitor adds
+
+A ZIP is opened and read in the tab, and a public GitHub repository is read from GitHub at one exact commit, under the product's limits and with its states, refusals and sentences. GitHub allows an address about sixty questions an hour and one reading asks three; past that, or when it does not answer, the project says it could not be reached and can be tried again. The summary, what the files support, the assessment and the interview points are composed from the record that was read (`project-summary.ts`): each names a file, a technology or a name that was found, or says what was looked for and not found. Three things differ from the product. No model runs, so the candidate's own claims are not weighed one by one. A PDF gives its text page by page, but a page packed in a way the reader does not know gives none, and the record says so. Hidden text is found in characters and in Word files, not by its colour or size, nor when a PDF never draws it. The projects of the sample people are prepared.
 
 ## What the demo adds
 
@@ -22,11 +34,11 @@ A page added to the product appears in the demo with no demo work. A call the de
 | `/demo-sim/emails` | Every email the product would have sent, since the demo sends none |
 | The strip at the bottom of each page | Says the data is invented, who you are viewing as, and offers Switch person and Reset |
 
-Sign-in pages (`/login`, `/company/login`) open the hub. Registration pages work without Firebase or email: the security code is shown as a sample.
+Sign-in pages (`/login`, `/company/login`) open the hub. Registration, a forgotten password and Change password work without Firebase or email: a random security code is written to the demo's mailbox (Emails in the strip, which opens in its own tab) and follows the product's rules (`lib/demo-backend/security-codes.ts`): ten minutes, five tries, one a minute, used once. An address that already has an account is told so by email and gets no code.
 
 ## Sample people
 
-Candidate John Doe; Northwind staff in every company role (Company Owner, Company Admin, HR Head, Functional Head, Hiring Manager, Recruiter, Interviewer); Business Development; the Provider. Eight finished V-HINT Analyses follow the V-HINT Analysis Developer Specification and cover every job level and overall phrase: Anaya Example (Entry Level, Matching), Meena Example (Junior, Highly Matching), Omar Example (Junior, Partly Matching), Jane Roe (Managerial, Matching), John Doe (Managerial, Partly Matching), Kiran Example (Managerial, Not Matching), Farhan Example (Leadership, Highly Matching), Radhika Example (CXO, Partly Matching).
+Five candidates: John Doe, who has an application at every stage, and Isha, Riya, Devika and Neha Example, who have other papers to take. Fifteen people at Northwind cover the company roles, from the Company Owner to BGV / Compliance. Asha Sample, Northwind's owner, is also Company Admin at a second company, Bluefinch, so the company switcher can be tried. The lists are `personas` in `frontend/lib/demo-sim/seed.ts` and `WORKSPACE_PERSONAS` in `seed-workspace.ts`. There is no provider, staff or Business Development person (W-99). The sample papers are in `frontend/lib/demo-backend/content/papers/` and the sample reports in `content/reports/`; between them they cover every job level and every overall phrase. Two candidates of the Backend job are held for integrity review: Manav, whose report is shared, and Harsh, who withdrew that consent.
 
 ## Laptop
 

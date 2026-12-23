@@ -4,13 +4,22 @@
 import { getState } from "@/lib/demo-sim/store";
 import type { DemoState } from "@/lib/demo-sim/types";
 import {
-  documentSlots, fileDocument, holds, headsOf, leaderInput, leadersOf, openSupport, removeDocument, replySupport, saveLeadership,
-  titleOf, workspaceFor, type LeadershipInput, type StaffMember, type SupportCase,
+  documentSlots, emptySeats, fileDocument, holds, headsOf, leaderInput, leadersOf, openSupport, removeDocument, replySupport, saveLeadership, saveOnBehalf,
+  seatInput, titleOf, workspaceFor, type LeadershipInput, type StaffMember, type SupportCase,
 } from "@/lib/demo-sim/workspace";
 import { EMPLOYEE_BANDS, type CompanyFacts, type ComplianceDocumentType } from "@/lib/types";
-import { refuse, reply, route } from "../router";
+import { textPdf } from "@/lib/demo-sim/pdf";
+import { findUpload, storedBlob, type DemoUpload } from "../blobs";
+import { file, refuse, reply, route } from "../router";
 import { requireSession } from "./auth";
-import { change, companyOf, fields, me, need, origin, passwordRule, workspaceOf, type MoreWorkspace } from "./workspace-shared";
+import { logoPath, change, companyOf, fields, me, need, origin, passwordRule, workspaceOf, type MoreWorkspace } from "./workspace-shared";
+
+/** The upload a form names, or the refusal the server gives (services/direct_uploads.py). */
+function claimed(form: FormData | null, kind: string): DemoUpload {
+  const upload = findUpload(String(form?.get("upload_id") ?? ""));
+  if (upload?.kind !== kind) throw refuse(404, "That upload was not found. Please upload the file again.");
+  return upload;
+}
 
 /* Company profile */
 
@@ -25,8 +34,7 @@ function profileOut(s: DemoState, companyId: string) {
     headquarters: company.location || null,
     branches: workspace?.branches || null,
     employee_band: workspace?.employeeBand || null,
-    // shortcut: an uploaded logo cannot be shown back (an <img> is not answered by the demo), so none is kept.
-    logo_url: null,
+    logo_url: logoPath(s, companyId),
     about_company: company.about || null,
     work_life: company.culture || null,
     benefits: company.benefits || null,
@@ -71,12 +79,22 @@ route("PATCH", "/companies/me/profile", async ({ body }) => {
   return profileOut(getState(), viewer.companyId);
 });
 
-route("POST", "/companies/me/profile/logo", () => {
-  me();
-  throw refuse(409, "The demo does not keep uploaded logos, so the company shows its initials here. On the product the logo is saved and shown on every job page.");
+/** Set the logo, or clear it; the job page then shows it, or the initials again. */
+async function setLogo(logo: MoreWorkspace["logo"]) {
+  const viewer = me();
+  need(viewer, "edit_company_profile", "Your role can read the company profile but not change it.");
+  await change((draft) => {
+    (workspaceFor(draft, viewer.companyId) as MoreWorkspace).logo = logo;
+  });
+  return profileOut(getState(), viewer.companyId);
+}
+
+route("POST", "/companies/me/profile/logo", ({ form }) => {
+  const upload = claimed(form, "company-logo");
+  return setLogo({ key: upload.key, type: upload.contentType });
 });
 
-route("DELETE", "/companies/me/profile/logo", () => profileOut(getState(), me().companyId));
+route("DELETE", "/companies/me/profile/logo", () => setLogo(undefined));
 
 /** What the research step drafts for a sample company: written for the demo, from the company's own facts. */
 function researched(s: DemoState, companyId: string) {
@@ -116,8 +134,10 @@ route("GET", "/companies/me/profile/research/:task", ({ params }) => {
 
 /* Compliance documents */
 
-const slots = (companyId: string) => documentSlots(workspaceOf(getState(), companyId) ?? undefined);
-const DOCUMENT_TYPES = documentSlots(undefined).map((slot) => slot.document_type);
+/** What the company has filed. A document whose file went with the tab is not filed: the page asks for it again. */
+const filed = (companyId: string) => (workspaceOf(getState(), companyId)?.documents ?? []).filter((item) => !item.key || storedBlob(item.key));
+const slots = (companyId: string) => documentSlots(filed(companyId));
+const DOCUMENT_TYPES = documentSlots([]).map((slot) => slot.document_type);
 
 route("GET", "/companies/me/compliance-documents", () => {
   const viewer = me();
@@ -130,9 +150,10 @@ route("POST", "/companies/me/compliance-documents", async ({ form }) => {
   need(viewer, "manage_compliance_documents", "Your role can read the company's documents but not file them.");
   const type = String(form?.get("document_type") ?? "") as ComplianceDocumentType;
   if (!DOCUMENT_TYPES.includes(type)) throw refuse(422, "Choose one of the six document types.");
-  if (!form?.get("upload_id")) throw refuse(422, "Choose a file to upload.");
-  // The file itself is not kept: every filed document opens the demo's sample page.
-  await change((draft) => fileDocument(draft, viewer.companyId, type, viewer.name));
+  const upload = claimed(form, "compliance-document");
+  await change((draft) =>
+    fileDocument(draft, viewer.companyId, type, viewer.name, { fileName: upload.filename, size: upload.sizeBytes, key: upload.key }),
+  );
   return reply(201, slots(viewer.companyId));
 });
 
@@ -141,6 +162,17 @@ route("DELETE", "/companies/me/compliance-documents/:type", async ({ params }) =
   need(viewer, "manage_compliance_documents", "Your role can read the company's documents but not remove them.");
   await change((draft) => removeDocument(draft, viewer.companyId, params.type as ComplianceDocumentType));
   return slots(viewer.companyId);
+});
+
+route("GET", "/companies/me/compliance-documents/:type/download", ({ params }) => {
+  const viewer = me();
+  need(viewer, "view_compliance_documents", "Your role cannot see the company's documents.");
+  const s = getState();
+  const row = filed(viewer.companyId).find((item) => item.type === params.type);
+  if (!row) throw refuse(404, "Document not found");
+  const label = documentSlots([]).find((slot) => slot.document_type === params.type)?.label ?? "Document";
+  const stored = row.key ? storedBlob(row.key) : undefined;
+  return file(stored ?? textPdf([label, "", companyOf(s, viewer.companyId).name, `Filed by ${row.by}`, "", "Sample document. This company is invented."]), row.fileName, stored?.type || "application/pdf");
 });
 
 /* Leadership Intelligence */
@@ -162,6 +194,7 @@ function profileOfInput(input: LeadershipInput | undefined) {
     ideal_person: input.ideal,
     lines_not_used: input.notUsed,
     used_ai_draft: input.usedDraft,
+    on_behalf: Boolean(input.onBehalf),
   };
 }
 
@@ -220,9 +253,46 @@ route("GET", "/leadership/me/draft/:task", ({ params }) => {
       { key: "company_profile", label: "Your company profile" },
       ...(jobs.length ? [{ key: "open_jobs", label: "Your open jobs" }] : []),
     ],
-    message: "The demo drafts this from your company profile and open jobs. Read it and change it before you save.",
+    message: null,
     generated_by_ai: false,
   };
+});
+
+/** The leadership roles nobody holds, for an administrator to complete. */
+const seatsOut = (s: DemoState, viewer: StaffMember) => ({
+  seats: emptySeats(s, viewer.companyId).map((name) => {
+    const input = seatInput(s, viewer.companyId, name);
+    // What a leader wrote themselves stays theirs: only that it exists, and when.
+    const readable = input?.onBehalf || holds(viewer, "view_leadership_intelligence");
+    return {
+      label: name ? `Head of ${name}` : "Company leader",
+      department: departmentRef(name),
+      saved_at: input?.at ?? null,
+      profile: readable ? profileOfInput(input) : null,
+    };
+  }),
+});
+const NOT_AN_ADMINISTRATOR = "Only a company administrator completes an input for an empty role.";
+
+route("GET", "/leadership/on-behalf", () => {
+  const viewer = me();
+  need(viewer, "complete_evaluation_inputs", NOT_AN_ADMINISTRATOR);
+  return seatsOut(getState(), viewer);
+});
+
+route("PUT", "/leadership/on-behalf", async ({ body }) => {
+  const viewer = me();
+  need(viewer, "complete_evaluation_inputs", NOT_AN_ADMINISTRATOR);
+  const given = fields<{ department_id: string | null; goals: string; requirements: string; ideal_person: string }>(body);
+  await change((draft) =>
+    saveOnBehalf(draft, viewer.id, given.department_id ?? null, {
+      goals: given.goals?.trim() ?? "",
+      requirements: given.requirements?.trim() ?? "",
+      ideal: given.ideal_person?.trim() ?? "",
+      usedDraft: false,
+    }),
+  );
+  return seatsOut(getState(), viewer);
 });
 
 route("GET", "/leadership/company", () => {
@@ -350,25 +420,4 @@ route("DELETE", "/mailboxes/:id", async ({ params }) => {
     if (self) self.mailbox = null;
   });
   return reply(204);
-});
-
-/* Changing a password: the code is simulated, and nothing is stored */
-
-route("POST", "/auth/password-change/request", () => {
-  const { user } = requireSession();
-  return { message: `We sent a six-digit code to ${user.email}. In the demo, any six digits work.` };
-});
-
-route("POST", "/auth/password-change/verify", ({ body }) => {
-  requireSession();
-  if (!/^\d{6}$/.test(fields<{ code: string }>(body).code?.trim() ?? "")) throw refuse(422, "Enter the six-digit code from the email.");
-  return { change_token: "demo-password-change" };
-});
-
-route("POST", "/auth/password-change/complete", ({ body }) => {
-  requireSession();
-  const given = fields<{ change_token: string; password: string }>(body);
-  if (given.change_token !== "demo-password-change") throw refuse(410, "This code has expired. Ask for a new one.");
-  passwordRule(given.password);
-  return { message: "Your password was changed." };
 });

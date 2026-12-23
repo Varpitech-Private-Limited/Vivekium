@@ -41,6 +41,7 @@ Every "is it done" question is derived from the tables, never from a stamp:
 
 - **Sutra's draft** (`pickready.draft_job_skills`, task type `skills_drafting`, prompt version 3): at most five per bucket, at least one Must-have and one Behavioural, from the JD and its required skills (each skill's source is `jd` or `company`). A failed draft is the `failed` state with zero rows: there is no template draft. A redraft over the team's own skills needs their confirmation.
 - **Authorization is per bucket** (`capabilities.SKILL_BUCKET_CAPABILITY`): the target bucket for an add or paste, the row's bucket for a rename or remove, both for a move, all three for a draft, and `finalize_role_definition` plus all three for a save. `can_edit` per bucket and `can_save` ride the payload from the same `rbac.authorize` calls.
+- **Culture is refused as a Behavioural skill**, on an add, a paste, a rename, a move and the save (`ppi.is_forbidden_competency`): "Cultural fit cannot be judged accurately from a single assessment, so Vivekium does not claim to measure it. Please use a competency describing an observable behaviour."
 - **Soft delete under a unique key.** Re-adding a removed name revives the row; a rename onto any occupant, visible or not, is a 409 naming it; a move onto a removed row revives it; a rename clears the evidence line and marks the row the team's. A paste past five in a bucket is refused whole.
 - Any edit un-saves the set; a published job keeps taking applications and cannot invite until re-saved.
 
@@ -54,7 +55,7 @@ Every "is it done" question is derived from the tables, never from a stamp:
 
 ### 2.6 Publish
 
-`POST /api/v1/jobs/{id}/publish` is the only way a job goes live. Today it names every missing step ("Before this job can be published, write and save the job description and save the skills."), writes PUBLISHED, and dispatches `pickready.run_matching` and `pickready.index_document` after the commit, so a rolled-back publish starts nothing. Authorization runs the RBAC chain in the handler so a caller stopped by the job's state is told the missing steps; a scope refusal is never told them.
+`POST /api/v1/jobs/{id}/publish` is the only way a job goes live. Today it names every missing step ("Before this job can be published, write and save the job description and save the skills."), writes PUBLISHED, and dispatches `pickready.run_matching` and `pickready.index_document` after the commit, so a rolled-back publish starts nothing. That automatic matching run waits quietly until the evaluation inputs are complete; publishing itself never waits (built, release pending, W-92: [HIRING_WORKFLOW.md](HIRING_WORKFLOW.md) section 2). Authorization runs the RBAC chain in the handler so a caller stopped by the job's state is told the missing steps; a scope refusal is never told them.
 
 ### 2.7 The freeze and the snapshot
 

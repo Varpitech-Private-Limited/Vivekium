@@ -11,6 +11,7 @@ import json
 import pathlib
 import types
 import uuid
+from dataclasses import replace
 
 import pytest
 from fastapi import HTTPException
@@ -18,9 +19,10 @@ from fastapi import HTTPException
 from app.services import direct_uploads
 from tests import fake_s3
 from tests.direct_upload_fixtures import MemoryKv
+from tests.project_fixtures import docx_bytes, pdf_bytes
 
-PDF = b"%PDF-1.7\n" + b"x" * 200
-DOCX = b"PK\x03\x04" + b"x" * 200
+PDF = pdf_bytes()
+DOCX = docx_bytes()
 PNG = b"\x89PNG\r\n\x1a\n" + b"x" * 200
 ZIP = b"PK\x03\x04" + b"z" * 200
 
@@ -75,7 +77,7 @@ def test_every_kind_has_a_case_here() -> None:
     assert {case[0] for case in CASES} == set(direct_uploads.KINDS)
 
 
-@pytest.mark.parametrize("kind,user,filename,content_type,good,_bad,_words", CASES)
+@pytest.mark.parametrize("kind,user,filename,content_type,good,_bad,_words", CASES, ids=[case[0] for case in CASES])
 def test_a_link_is_signed_for_exactly_the_declared_size_and_type(
     stores, kind, user, filename, content_type, good, _bad, _words
 ) -> None:
@@ -93,7 +95,9 @@ def test_a_link_is_signed_for_exactly_the_declared_size_and_type(
     assert record["state"] == "pending" and record["kind"] == kind
 
 
-@pytest.mark.parametrize("kind,user,filename,content_type,good,_bad,_words", CASES)
+@pytest.mark.parametrize(
+    "kind,user,filename,content_type,good,_bad,_words", CASES, ids=[case[0] for case in CASES]
+)
 def test_a_good_file_is_ready_and_claimed_to_its_durable_key(
     stores, kind, user, filename, content_type, good, _bad, _words
 ) -> None:
@@ -113,6 +117,7 @@ def test_a_good_file_is_ready_and_claimed_to_its_durable_key(
 @pytest.mark.parametrize(
     "kind,user,filename,content_type,_good,bad,words",
     [case for case in CASES if case[5] is not None],
+    ids=[case[0] for case in CASES if case[5] is not None],
 )
 def test_a_bad_file_is_refused_on_arrival_and_deleted(
     stores, kind, user, filename, content_type, _good, bad, words
@@ -205,6 +210,28 @@ def test_an_unknown_object_is_deleted_and_a_repeat_event_is_harmless(stores) -> 
     assert _run(direct_uploads.verify(direct_uploads.incoming_key(upload_id))) == "already_checked"
 
 
+def test_a_file_whose_check_takes_the_worker_down_is_refused_in_the_end(stores, monkeypatch) -> None:
+    class WorkerGone(BaseException):
+        pass
+
+    def gone(*_args):
+        raise WorkerGone
+
+    store, _kv = stores
+    link = _sign("resume", CANDIDATE, "cv.pdf", "application/pdf", len(PDF))
+    key = direct_uploads.incoming_key(link["upload_id"])
+    store.objects[key] = PDF
+    monkeypatch.setitem(
+        direct_uploads.KINDS, "resume", replace(direct_uploads.KINDS["resume"], check=gone)
+    )
+    for _ in range(direct_uploads.MAX_CHECKS):
+        with pytest.raises(WorkerGone):
+            _run(direct_uploads.verify(key))
+    assert _run(direct_uploads.verify(key)) == "rejected"
+    state = _run(direct_uploads.state(uuid.UUID(link["upload_id"]), CANDIDATE))
+    assert state["message"] == direct_uploads.UNCHECKED_DETAIL and key not in store.objects
+
+
 def test_a_key_outside_incoming_is_a_wiring_error(stores) -> None:
     with pytest.raises(ValueError):
         _run(direct_uploads.verify("resumes/abc"))
@@ -259,7 +286,7 @@ def test_bytes_put_after_the_check_are_never_copied_to_the_durable_key(stores) -
     must not ride the first one's check into storage."""
     store, _kv = stores
     upload_id = _upload(store, "resume", CANDIDATE, "cv.pdf", "application/pdf", PDF)
-    swapped = b"%PDF-1.7\n" + b"y" * 200  # same size, same type, other bytes
+    swapped = PDF.replace(b"Bridge", b"Tunnel")  # same size, same type, other bytes
     store.objects[direct_uploads.incoming_key(upload_id)] = swapped
     with pytest.raises(HTTPException) as refused:
         _run(direct_uploads.claim(uuid.UUID(upload_id), kind="resume", user=CANDIDATE))

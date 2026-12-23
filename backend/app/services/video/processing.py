@@ -291,6 +291,36 @@ async def _fail(
     await session.commit()
 
 
+async def _deleted_meanwhile(
+    session: AsyncSession, recording_id: uuid.UUID, key: str
+) -> bool:
+    """Whether the media was deleted while this run worked. If so, the file it
+    has just stored goes as well. If not, the row stays locked until the
+    commit, so a deletion after this one finds that file."""
+    from app.services import assessment_media_retention  # noqa: PLC0415
+
+    row = (
+        await session.execute(
+            select(VideoRecording)
+            .where(VideoRecording.id == recording_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if row is not None and row.media_deleted_at is None:
+        return False
+    if row is not None:
+        await assessment_media_retention.delete_media_for_recording(session, row)
+    elif not storage.delete_verified(key):
+        # Erased with the account: no row is left for a sweep to find it by.
+        raise MediaProcessingError(
+            "The recording was erased, and the file stored after it is still there."
+        )
+    await session.commit()
+    logger.info("video_processing.deleted_meanwhile recording_id=%s", recording_id)
+    return True
+
+
 async def process_recording(session: AsyncSession, recording_id: uuid.UUID) -> None:
     """Drive one uploaded recording to `ready`. The worker task's whole body.
 
@@ -314,6 +344,10 @@ async def process_recording(session: AsyncSession, recording_id: uuid.UUID) -> N
     ).scalars().first()
     if recording is None:
         raise ValueError(f"Video recording {recording_id} not found")
+    if recording.media_deleted_at is not None:
+        logger.info("video_processing.media_deleted recording_id=%s", recording_id)
+        await session.commit()
+        return
     if recording.status in lifecycle.RETRYABLE_FAILURES:
         lifecycle.advance(recording, lifecycle.UPLOADED)
         await session.flush()
@@ -373,6 +407,8 @@ async def process_recording(session: AsyncSession, recording_id: uuid.UUID) -> N
             size = storage.upload_path(
                 key=compressed_key, path=compressed, content_type="video/mp4"
             )
+            if await _deleted_meanwhile(session, recording_id, compressed_key):
+                return
             stored_size = storage.head_size(compressed_key)
             if not stored_size or stored_size != size:
                 raise MediaProcessingError(

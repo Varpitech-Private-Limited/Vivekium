@@ -30,6 +30,7 @@ from app.schemas.jobs import (
 from pydantic import ValidationError
 
 from tests.job_access_doubles import reach_every_job
+from tests.project_fixtures import pdf_bytes
 
 
 def _user(role: Role = Role.recruiter) -> CurrentUser:
@@ -197,9 +198,20 @@ def test_with_public_url_only_when_published(monkeypatch) -> None:
     published = Job(id=uuid.uuid4(), tenant_id=uuid.uuid4(), title="Y",
                     jd_json={}, status=JobStatus.ratified,
                     ratified_at=datetime.now(timezone.utc),
+                    posting_start_date=datetime.now(timezone.utc),
                     created_by=uuid.uuid4(), created_at=datetime.now(timezone.utc))
     assert jobs_api._with_public_url(draft).public_url is None
     assert jobs_api._with_public_url(published).public_url is not None
+
+    # The public page answers 404 from the end of the 30 days, grace included,
+    # and from the moment a job is closed: no link is offered to it.
+    for days in (31, 40):
+        published.posting_start_date = datetime.now(timezone.utc) - timedelta(days=days)
+        out = jobs_api._with_public_url(published)
+        assert out.public_url is None and out.public_application_url is None
+    published.posting_start_date = datetime.now(timezone.utc)
+    published.closed_at = datetime.now(timezone.utc)
+    assert jobs_api._with_public_url(published).public_url is None
 
 
 # ── create → published directly ──────────────────────────────────────────────
@@ -225,18 +237,6 @@ def _stub_create_deps(monkeypatch) -> dict:
         jobs_api, "get_settings",
         lambda: SimpleNamespace(frontend_url="https://app.vivekium.com"),
     )
-    # Gate 1 (workflow section 18): job creation is refused until the client
-    # has filled in its Company Profile. Satisfied here rather than
-    # routed around, the same way `_satisfy_publication_gate` satisfies RBAC 21
-    # -- every test below is about some OTHER property of create_job, and a
-    # fake session cannot answer the gate's query honestly. The gate itself is
-    # tested directly in test_company_requirements_gate.py.
-    from app.services.hiring import company_requirements
-
-    async def _profile_complete(session, tenant_id):
-        return True
-
-    monkeypatch.setattr(company_requirements, "is_complete", _profile_complete)
     return calls
 
 
@@ -726,7 +726,7 @@ def _stub_publish_deps(monkeypatch) -> dict:
 
     async def _fake_publish(session, job):
         job.status = JobStatus.ratified
-        job.ratified_at = datetime.now(timezone.utc)
+        job.ratified_at = job.posting_start_date = datetime.now(timezone.utc)
 
     async def _no_approval(session, job):
         return None
@@ -770,6 +770,11 @@ def _stub_publish_deps(monkeypatch) -> dict:
     monkeypatch.setattr(jobs_api.assessment_contract, "skills_saved", _skills_saved)
     monkeypatch.setattr(jobs_api, "_require_not_frozen", _not_frozen)
     monkeypatch.setattr(jobs_api.skills, "after_jd_saved", _after_jd)
+
+    async def _wake(session, tenant_id):
+        calls["tasks"].append(("wake", tenant_id))
+
+    monkeypatch.setattr(jobs_api.evaluation_readiness, "wake", _wake)
     monkeypatch.setattr(
         jobs_api, "dispatch_after_commit",
         lambda session, name, **k: calls["tasks"].append((name, k.get("args"))),
@@ -806,11 +811,8 @@ async def test_publish_returns_the_public_application_link(monkeypatch) -> None:
     assert out.public_url == expected
     assert calls["audit"]["action"] == "job_published"
     assert calls["audit"]["new_state"] == {"lifecycle_state": "PUBLISHED"}
-    # Matching and the JD index, both AFTER the commit.
-    assert calls["tasks"] == [
-        ("pickready.run_matching", [str(job.id)]),
-        ("pickready.index_document", ["jd", str(job.id)]),
-    ]
+    # The jobs waiting to be matched are looked at again, and the JD is indexed.
+    assert calls["tasks"] == [("wake", job.tenant_id), ("pickready.index_document", ["jd", str(job.id)])]
 
 
 @pytest.mark.asyncio
@@ -894,7 +896,7 @@ def _upload_ids(*names: str) -> list[uuid.UUID]:
     return [
         uuid.UUID(uploads.add(
             "sourced-resume",
-            b"MZ not a pdf" if name.startswith("broken") else b"%PDF-1.4 body " + name.encode(),
+            b"MZ not a pdf" if name.startswith("broken") else pdf_bytes(name),
             name,
             "application/pdf",
         ))
@@ -911,7 +913,7 @@ def _stub_databank_deps(monkeypatch) -> dict:
     async def _fake_audit(session, **kwargs):
         calls["audit"] = kwargs
 
-    def _identity(data, filename):
+    def _identity(data, filename, _reader):
         # "anon-*.pdf" carries no email, which forces the placeholder path.
         if filename.startswith("anon"):
             return {"full_name": None, "email": None, "phone": None}

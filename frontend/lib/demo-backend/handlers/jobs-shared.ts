@@ -1,13 +1,15 @@
 // What the company hiring routes share: who may reach a job and do what on it
 // (the server's `services/job_access.py`), and the job in the product's shape.
-import { demoTeam } from "@/lib/demo-sim/access";
+import { permissions } from "@/lib/demo-sim/access";
 import { findCompany, findJob } from "@/lib/demo-sim/actions";
-import { frozenReason, jobStatus, setupOf } from "@/lib/demo-sim/hiring";
+import { frozenReason, jobStatus, reaches, seatOn, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
 import type { JobSetup } from "@/lib/demo-sim/seed-hiring";
 import { getState } from "@/lib/demo-sim/store";
-import type { DemoState, Job } from "@/lib/demo-sim/types";
+import type { Application, DemoState, Job } from "@/lib/demo-sim/types";
 import { CAPABILITIES, holds, kindOf, type StaffMember } from "@/lib/demo-sim/workspace";
+import type { Approval } from "@/lib/job-access";
 import { refuse } from "../router";
+import { sharingOf } from "./candidate-assessment";
 import { me, origin } from "./workspace-shared";
 
 export const now = () => new Date().toISOString();
@@ -19,23 +21,11 @@ const NATURAL: Record<string, string> = {
   recruitment_manager: "hr_manager", hr_manager: "head_hr", chro: "chro", cxo: "cxo", ceo: "ceo", md: "md", bgv_officer: "bgv_officer",
 };
 
-export const seatOn = (s: DemoState, member: StaffMember, jobId: string) =>
-  s.access.assignments.find((item) => item.jobId === jobId && item.staffId === member.id);
-
-const companyWide = (member: StaffMember) => member.role === "client" || holds(member, "view_all_jobs");
-
-/** Whether this job exists for this person: assigned, or company-wide, and inside a department head's department. */
-export function reaches(s: DemoState, member: StaffMember, job: Job): boolean {
-  if (job.companyId !== member.companyId) return false;
-  if (member.role === "functional_head" && member.department && job.department !== member.department) return false;
-  return companyWide(member) || Boolean(seatOn(s, member, job.id));
-}
-
 /** Everything this person may do on this job. */
-export async function permissionsOn(s: DemoState, member: StaffMember, job: Job): Promise<string[]> {
+export function permissionsOn(s: DemoState, member: StaffMember, job: Job): string[] {
   const seat = seatOn(s, member, job.id);
   if (!seat || member.role === "client") return CAPABILITIES.filter((code) => holds(member, code));
-  const template = new Map((await demoTeam(job.id).template(seat.role)).map((item) => [item.code, item]));
+  const template = new Map(permissions(s, job.companyId, seat.role).map((item) => [item.code, item]));
   return CAPABILITIES.filter((code) => {
     const row = template.get(code);
     if (!row) return holds(member, code);
@@ -44,6 +34,28 @@ export async function permissionsOn(s: DemoState, member: StaffMember, job: Job)
     return holds(member, code) && (NATURAL[member.role] === seat.role || row.allowed);
   });
 }
+
+/** Whether this person may do `capability` on the job, or the application's job, with this id. */
+export function mayOn(s: DemoState, member: StaffMember, id: string, capability: string): boolean {
+  const job = findJob(s, s.applications.find((item) => item.id === id)?.jobId ?? id);
+  return job ? permissionsOn(s, member, job).includes(capability) : holds(member, capability);
+}
+
+/** Why an open integrity finding holds an application's stage, or null (`services/dashboard.py`, `integrity_hold`).
+ *  A withdrawn consent hides the finding and never lifts the lock. */
+export function integrityHold(s: DemoState, app: Application): string | null {
+  const finding = s.hiring.findings?.[app.id];
+  if (!finding || finding.disposition) return null;
+  return sharingOf(app).read ? "An HR Manager must record a decision before this stage can change." : "Pending integrity review, HR Manager only";
+}
+
+/** Approvals as the server lists them: of the jobs this person may see, with a name only for its approver and whoever may read the profile. */
+export const approvalsFor = (s: DemoState, member: StaffMember, items: Approval[]): Approval[] => {
+  const seen = new Set(visibleJobs(s, member).map((job) => job.id));
+  return items
+    .filter((item) => seen.has(item.job_id))
+    .map((item) => (item.mine || mayOn(s, member, item.job_id, "view_review_screen") ? item : { ...item, candidate_name: null }));
+};
 
 /** The job as this person reaches it, or the 404 the server sends for a job that is not theirs. */
 export function reachable(s: DemoState, member: StaffMember, jobId: string): Job {
@@ -63,7 +75,7 @@ export async function onJob(jobId: string, capability?: string, sentence = "Your
 
 /** The jobs this person reaches, newest first. */
 export const jobsFor = (s: DemoState, member: StaffMember) =>
-  s.jobs.filter((job) => reaches(s, member, job)).sort((a, b) => b.postedAt.localeCompare(a.postedAt));
+  visibleJobs(s, member).sort((a, b) => b.postedAt.localeCompare(a.postedAt));
 
 // The job in the product's shape -------------------------------------------------
 
@@ -106,7 +118,7 @@ export function sectionsOf(markdown: string): Partial<Job["jd"]> {
 }
 
 /** "5+ years" or "2 to 5 years" as a band, when the setup has none. */
-function experienceOf(job: Job, setup: JobSetup): [number | null, number | null] {
+export function experienceOf(job: Job, setup: JobSetup): [number | null, number | null] {
   if (setup.experience) return setup.experience;
   const text = job.jd.experience_years;
   const range = /(\d+)\s*(?:to|-)\s*(\d+)/.exec(text);
@@ -164,7 +176,8 @@ export function jobOut(s: DemoState, job: Job) {
   const setup = setupOf(s, job.id);
   const [min, max] = experienceOf(job, setup);
   const published = Boolean(setup.publishedAt);
-  const live = isPublished(setup);
+  // `live_job_url`: no link once the public page answers 404.
+  const live = isPublished(setup) && postingOf(setup).posting_status === "active";
   const [payMin, payMax] = setup.pay ?? [setup.analysis.payMin ? Number(setup.analysis.payMin) : null, setup.analysis.payMax ? Number(setup.analysis.payMax) : null];
   const jd = {
     description: job.jd.description,

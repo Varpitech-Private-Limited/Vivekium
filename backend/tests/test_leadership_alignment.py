@@ -17,16 +17,10 @@ What it pins, through the ONE composer (`siddhi.report.compose_vhint`):
 from __future__ import annotations
 
 import asyncio
-import io
-import re
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
-
-from pypdf import PdfReader
 
 from app.schemas.assessments import FunctionalReportOut, LeadershipAlignmentOut
-from app.services import report_pdf
 from app.services.siddhi import citations, leadership_alignment
 from app.services.siddhi import report as siddhi_report
 from app.services.siddhi import synthesis
@@ -151,24 +145,8 @@ def test_no_context_means_no_section() -> None:
     ) is None
 
 
-def test_the_title_is_one_string_in_every_place_it_is_printed() -> None:
+def test_the_title_is_one_string() -> None:
     assert synthesis.SECTION_TITLES[leadership_alignment.SECTION_KEY] == leadership_alignment.TITLE
-    assert report_pdf.LEADERSHIP_ALIGNMENT_TITLE == leadership_alignment.TITLE
-    source = (
-        Path(__file__).resolve().parents[2] / "frontend" / "components" / "functional-skills-report.tsx"
-    ).read_text(encoding="utf-8")
-    assert f'LEADERSHIP_ALIGNMENT_TITLE = "{leadership_alignment.TITLE}"' in source
-
-
-def test_both_renderers_place_it_directly_after_behavioural() -> None:
-    order = report_pdf.SECTION_ORDER
-    assert order.index("leadership_alignment") == order.index("behavioural") + 1
-    source = (
-        Path(__file__).resolve().parents[2] / "frontend" / "components" / "functional-skills-report.tsx"
-    ).read_text(encoding="utf-8")
-    literal = re.search(r"REPORT_SECTION_ORDER\s*=\s*\[(.*?)\]\s*as const", source, re.S)
-    on_screen = tuple(re.findall(r'"([a-z_]+)"', literal.group(1)))
-    assert on_screen.index("leadership_alignment") == on_screen.index("behavioural") + 1
 
 
 def _delivered(alignment: LeadershipAlignmentOut | None) -> FunctionalReportOut:
@@ -188,7 +166,7 @@ def _delivered(alignment: LeadershipAlignmentOut | None) -> FunctionalReportOut:
     )
 
 
-def test_the_delivered_section_passes_the_number_ban_and_prints() -> None:
+def test_the_delivered_section_passes_the_number_ban() -> None:
     composed = _compose(_payload())
     stored = leadership_alignment.stored_section(
         composed.sections, context_id=CONTEXT_ID, context_version=3, digest="d" * 64
@@ -199,28 +177,4 @@ def test_the_delivered_section_passes_the_number_ban_and_prints() -> None:
     dumped = out.model_dump(mode="json")
     # The stored provenance (id, version, digest) never crosses the boundary.
     assert set(dumped["leadership_alignment"]) == {"note", "groups"}
-
-    pdf = report_pdf.render_report_pdf(
-        dumped,
-        candidate_name="Fixture Candidate",
-        job_title="Platform Engineer",
-        tenant_name="Fixture Tenant",
-        generated_at=datetime(2026, 9, 29, tzinfo=timezone.utc),
-    )
-    text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(pdf)).pages)
-    assert "Leadership Alignment" in text
-    assert "Evidence not demonstrated" in text
-
-
-def test_a_report_without_the_section_prints_no_heading() -> None:
-    dumped = _delivered(None).model_dump(mode="json")
-    assert dumped["leadership_alignment"] is None
-    pdf = report_pdf.render_report_pdf(
-        dumped,
-        candidate_name="Fixture Candidate",
-        job_title="Platform Engineer",
-        tenant_name="Fixture Tenant",
-        generated_at=datetime(2026, 9, 29, tzinfo=timezone.utc),
-    )
-    text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(pdf)).pages)
-    assert "Leadership Alignment" not in text
+    assert "Evidence not demonstrated" in str(dumped["leadership_alignment"])
