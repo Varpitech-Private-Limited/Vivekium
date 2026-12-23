@@ -29,11 +29,12 @@ application still freezes them (CONTRACT v10); a run does not.
 
 FOR ANOTHER READER
 ------------------
-`for_application(session, link_id)` is the entry point: None when the
-application was never matched. `settings` holds the V-HINT settings of the
-cycle, or None on a cycle carried over from before cycles on a job whose
-settings were not locked yet; read the live row then. `settings` holds money:
-never put it in a prompt.
+`inputs_for(session, link_id)` is the ONE reader of the job side of an
+application: its job, V-HINT settings and employer as its cycle froze them.
+Where no cycle recorded one (the application was never matched, or its cycle was
+carried over from before cycles), that reader takes the live row and says so in
+`settings_kept`. Nothing else falls back to a live row. The settings hold money:
+never put them in a prompt.
 """
 from __future__ import annotations
 
@@ -46,15 +47,16 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import Integer, case, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.assessment import FunctionalSkillsReport
 from app.models.candidate import JobCandidateLink
 from app.models.company import Company
 from app.models.evaluation_cycle import JobEvaluationCycle
 from app.models.job import Job
 from app.models.tenant import Tenant
-from app.models.vhint import JobVHintSettings
+from app.models.vhint import JobVHintSettings, VHintAnalysis, VHintDecision
 from app.services import assessment_contract, locks
 from app.services.assessment_contract import AssessmentContract, ContractIntegrityError
 from app.services.leadership import context as leadership_context
@@ -74,8 +76,11 @@ __all__ = [
     "for_links",
     "freeze",
     "in_use",
+    "inputs_for",
     "job_as_frozen",
+    "links_to_analyse_again",
     "note_change",
+    "settings_version",
 ]
 
 ORIGIN_RUN = "run"
@@ -111,7 +116,7 @@ class EvaluationCycle:
     @property
     def job(self) -> Mapping[str, Any] | None:
         """title, department, department_id, assessment_grade, experience band,
-        jd_markdown, jd_json, compensation_json (MONEY). None on a cycle from
+        jd_markdown, jd_json, about_company, compensation_json (MONEY). None on a cycle from
         before cycles."""
         return self.content.get("job")
 
@@ -167,6 +172,115 @@ async def for_application(session: AsyncSession, link_id: uuid.UUID) -> Evaluati
                 .where(JobCandidateLink.id == link_id)
             )
         ).scalar_one_or_none()
+    )
+
+
+@dataclass(frozen=True)
+class Settings:
+    """The V-HINT settings of one application, named as on `JobVHintSettings`."""
+
+    version: int
+    job_grade: str | None
+    outcomes_json: list[dict[str, Any]]
+    join_stay_json: dict[str, Any]
+    pay_min_inr: int | None
+    pay_max_inr: int | None
+    joining_window_days: int | None
+    work_mode: str | None
+    work_location: str | None
+    locked: bool
+
+
+@dataclass(frozen=True)
+class ApplicationInputs:
+    cycle: EvaluationCycle | None
+    job: Any
+    settings: Settings | None
+    #: The settings are the cycle's, so no later edit can change them.
+    settings_kept: bool
+    employer: str | None
+
+    @property
+    def settings_version(self) -> int:
+        """The settings version an Analysis is written against; `settings_version()`
+        is the same rule in SQL. 0 is settings that were never locked, which only
+        an application without a cycle's settings can have: once they are locked
+        it is analysed again, instead of finding the earlier row."""
+        return self.settings.version if self.settings is not None and self.settings.locked else 0
+
+
+async def inputs_for(session: AsyncSession, link_id: uuid.UUID) -> ApplicationInputs:
+    """The job, settings and employer this application is assessed, graded and
+    reported on. The one place a live row stands in for what no cycle holds."""
+    link = await session.get(JobCandidateLink, link_id)
+    if link is None:
+        raise LookupError(f"application {link_id} not found")
+    cycle = await for_application(session, link_id)
+    job = await session.get(Job, link.job_id)
+    kept = cycle is not None and cycle.settings is not None
+    if kept:
+        facts, locked = dict(cycle.settings), True
+    else:
+        row = await job_settings.get(session, link.job_id)
+        facts = None if row is None else _settings_facts(row)
+        locked = row is not None and row.locked_at is not None
+    company = cycle.company if cycle is not None else None
+    if company is None:
+        company = await company_facts(session, link.tenant_id)
+    return ApplicationInputs(
+        cycle=cycle,
+        job=job if cycle is None else job_as_frozen(job, cycle),
+        settings=None if facts is None else Settings(
+            outcomes_json=facts.pop("outcomes"), join_stay_json=facts.pop("join_stay"),
+            locked=locked, **facts,
+        ),
+        settings_kept=kept,
+        employer=company["name"],
+    )
+
+
+def _kept_version() -> Any:
+    return JobEvaluationCycle.content_json["settings"]["version"].astext.cast(Integer)
+
+
+def settings_version() -> Any:
+    """`ApplicationInputs.settings_version` in SQL, for a query that outer joins
+    `JobEvaluationCycle` on the application's own and `JobVHintSettings` on the job."""
+    return func.coalesce(
+        _kept_version(),
+        case((JobVHintSettings.locked_at.is_not(None), JobVHintSettings.version)),
+        0,
+    )
+
+
+async def links_to_analyse_again(session: AsyncSession, job_id: uuid.UUID) -> list[uuid.UUID]:
+    """Graded applications with no decision yet that a lock or a change to the
+    settings orders an Analysis for: those still read on the job's own settings,
+    and those whose Analysis was never written. One written from the settings a
+    cycle kept stands."""
+    link_id = FunctionalSkillsReport.job_candidate_link_id
+    return list(
+        (
+            await session.execute(
+                select(link_id)
+                .join(JobCandidateLink, JobCandidateLink.id == link_id)
+                .outerjoin(
+                    JobEvaluationCycle,
+                    JobEvaluationCycle.id == JobCandidateLink.evaluation_cycle_id,
+                )
+                .where(
+                    FunctionalSkillsReport.job_id == job_id,
+                    or_(
+                        _kept_version().is_(None),
+                        ~exists().where(
+                            VHintAnalysis.job_candidate_link_id == link_id,
+                            VHintAnalysis.settings_version == _kept_version(),
+                        ),
+                    ),
+                    ~exists().where(VHintDecision.job_candidate_link_id == link_id),
+                )
+            )
+        ).scalars().all()
     )
 
 
@@ -273,6 +387,7 @@ def _job_facts(job: Job) -> dict[str, Any]:
         "experience_max_years": job.experience_max_years,
         "jd_markdown": job.jd_markdown,
         "jd_json": job.jd_json,
+        "about_company": job.about_company,
         "compensation_json": job.compensation_json,
     }
 

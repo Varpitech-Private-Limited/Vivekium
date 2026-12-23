@@ -91,7 +91,7 @@ def candidate_brief(candidate: Any, link: Any) -> dict[str, Any]:
     }
 
 
-def job_brief(job: Any, tenant: Any, settings: Any, level: str) -> dict[str, Any]:
+def job_brief(job: Any, employer: str | None, settings: Any, level: str) -> dict[str, Any]:
     """The job as the hiring team supplied it. Pay is shown and never prompted."""
     brief = job.jd_json or {}
     pay = window = place = None
@@ -110,7 +110,7 @@ def job_brief(job: Any, tenant: Any, settings: Any, level: str) -> dict[str, Any
         place = ", ".join(p for p in (settings.work_mode, settings.work_location) if p) or None
     location = brief.get("location")
     return {
-        "employer": tenant.name if tenant is not None else COMPANY,
+        "employer": employer or COMPANY,
         "title": job.title,
         "level": level,
         "location": place or (str(location) if location else None),
