@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
+import { holds } from "@/lib/demo-sim/workspace";
 import { handle } from "../backend";
 import { signIn } from "../session";
 
@@ -122,6 +123,25 @@ describe("company hiring routes", () => {
     const published = await call("POST", `/jobs/${id}/publish`);
     expect(published.body).toMatchObject({ status: "ratified", posting_status: "active" });
     expect((await call("POST", `/jobs/${id}/archive`)).body.archived_at).not.toBeNull();
+  });
+
+  it.each(["recruiter", "hiring_manager"])("lets a %s open the job they created", async (role) => {
+    const maker = getState().staff.find((item) => item.role === role && item.status === "active" && holds(item, "create_job"))!;
+    as(maker.id);
+    const created = await call("POST", "/jobs", { title: "Support Engineer", grade: "Junior", department_id: "Engineering" });
+    expect(created.status).toBe(201);
+    expect((await call("GET", `/jobs/${created.body.id}`)).status).toBe(200);
+    expect((await call("GET", `/jobs/${created.body.id}/access`)).body).toMatchObject({ job_role: role, reach: "assigned" });
+  });
+
+  it("puts a colleague named on the form in their seat", async () => {
+    as("p-owner");
+    const named = getState().staff.find((item) => item.role === "recruiter" && item.status === "active" && item.companyId === getState().staff.find((one) => one.id === "p-owner")!.companyId)!;
+    const created = await call("POST", "/jobs", {
+      title: "Support Engineer", grade: "Junior", department_id: "Engineering",
+      hiring_team: [{ role: "recruiter", name: named.name, email: named.email.toUpperCase() }, { role: "hr_head", name: "Nobody", email: "nobody@example.com" }],
+    });
+    expect(getState().access.assignments.filter((item) => item.jobId === created.body.id).map((item) => [item.staffId, item.role])).toEqual([[named.id, "recruiter"]]);
   });
 
   it("verifies an employer from start to decision", async () => {

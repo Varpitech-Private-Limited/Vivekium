@@ -16,7 +16,7 @@ import type { HiringTeamMember } from "@/lib/types";
 import type { TeamChange, WorkflowType } from "@/lib/job-access";
 import { refuse, reply, route } from "../router";
 import {
-  MODE_OF, frozenOf, isPublished, jobOut, jobsFor, markdownOf, narrativeOf, now, onJob, permissionsOn, postingOf, sectionsOf,
+  MODE_OF, assignCreator, frozenOf, isPublished, jobOut, jobsFor, markdownOf, narrativeOf, now, onJob, permissionsOn, postingOf, sectionsOf, syncNamed,
 } from "./jobs-shared";
 import { attempt, change, fields, me } from "./workspace-shared";
 import "./jobs-candidates";
@@ -122,6 +122,8 @@ route("POST", "/jobs", async ({ body }) => {
       location: given.work_location?.trim() || null,
       hiringTeam: given.hiring_team ?? [],
     });
+    assignCreator(draft, member, id);
+    syncNamed(draft, member, id);
     // The Intelligence Dashboard reads the requisition the Create job page sends with the draft.
     if (given.requisition) saveRequisition(draft, member, id, given.requisition);
   });
@@ -199,7 +201,10 @@ route("PATCH", "/jobs/:id", async ({ params, body }) => {
     if (given.pay_min_inr !== undefined || given.pay_max_inr !== undefined) own.pay = [given.pay_min_inr ?? null, given.pay_max_inr ?? null];
     if (given.work_mode !== undefined) own.workMode = given.work_mode;
     if (given.work_location !== undefined) own.location = given.work_location?.trim() || null;
-    if (given.hiring_team !== undefined) own.hiringTeam = given.hiring_team;
+    if (given.hiring_team !== undefined) {
+      own.hiringTeam = given.hiring_team;
+      syncNamed(draft, me(), found.id);
+    }
     const sections = { ...(own.sections ?? {}) };
     for (const key of ["about_company", "work_life", "benefits"] as const) {
       if (given[key] === undefined) continue;
