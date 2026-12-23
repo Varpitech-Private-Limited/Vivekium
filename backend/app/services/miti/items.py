@@ -117,8 +117,7 @@ UNANSWERED_SCORE = 25
 
 #: The one task type every model-backed item judgement runs under. Terra,
 #: in `config/llm_providers.py`. Named here so no caller can
-#: route a grading call anywhere else. (`behavioral_assessment`, which the
-#: deleted rubric scorer used, keeps only its question-writing caller.)
+#: route a grading call anywhere else.
 EVALUATION_TASK = "answer_evaluation"
 
 #: The registry prompt the rubric and behavioural judgements render.
