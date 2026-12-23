@@ -9,10 +9,6 @@ import type { PaperQuestionType, PaperSectionKey } from "@/lib/assessment/paper"
 
 export type CaseLevel = "strongest" | "acceptable" | "weak" | "harmful";
 
-/** Which of the report's four parameters a question gives evidence for:
- *  candidate profile, functional role, business, goals. */
-export type Topic = 0 | 1 | 2 | 3;
-
 export interface ChoiceOption {
   id: string;
   text: string;
@@ -30,9 +26,10 @@ interface Common {
   id: string;
   number: number;
   section: PaperSectionKey;
-  /** The must-have skill or area of judgement the question reads. */
+  /** What the question tests: a requirement of the job in the job's own words,
+   *  or an area of judgement beside them. Every answer under one name counts
+   *  towards one grade, so one name never covers two subjects. */
   skill: string;
-  topic: Topic;
   prompt: string;
   /** The situation, to stand before the candidate's name: "with bookings failing after a release". */
   when: string;
@@ -108,7 +105,6 @@ function arrange<T>(seed: string, options: T[]): T[] {
 
 interface Asked {
   skill: string;
-  topic: Topic;
   prompt: string;
   code?: { language: string; text: string };
   when: string;
@@ -125,7 +121,7 @@ export function concept(asked: Asked, right: [string, ...Note][], wrong: [string
         section: "conceptual",
         type: right.length > 1 ? "mcq_multi" : "mcq_single",
         skill: asked.skill,
-        topic: asked.topic,
+       
         prompt: asked.prompt,
         when: asked.when,
         ask: asked.ask,
@@ -154,7 +150,7 @@ export function caseStudy(id: string, title: string, situation: string, parts: C
       section: "case_study",
       type: "case_single",
       skill: part.skill,
-      topic: part.topic,
+     
       prompt: part.prompt,
       when: part.when,
       ask: part.ask,
@@ -168,9 +164,15 @@ export function caseStudy(id: string, title: string, situation: string, parts: C
 }
 
 export function coding(
-  question: Pick<CodingQuestion, "skill" | "topic" | "prompt" | "explanation" | "language" | "languages" | "starter" | "constraints" | "looksFor" | "when" | "ask" | "full" | "started">
+  question: Pick<CodingQuestion, "skill" | "prompt" | "explanation" | "language" | "languages" | "starter" | "constraints" | "looksFor" | "when" | "ask" | "full" | "started">
 ): Written {
   return { questions: [{ ...question, section: "coding", type: "coding", caseId: null, casePart: null }] };
+}
+
+/** A question or a case that another paper asks as well, under the
+ *  requirements of this paper's job: one name for each of its questions. */
+export function tagged(item: Written, ...skills: string[]): Written {
+  return { ...item, questions: item.questions.map((question, index) => ({ ...question, skill: skills[index] ?? question.skill })) };
 }
 
 /** Number the questions, order their options and collect the cases. */

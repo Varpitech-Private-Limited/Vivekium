@@ -16,7 +16,7 @@ export const JUNIOR_ACCOUNTS = buildPaper("junior-accounts", "Accounts, Junior",
 ], [
   // ── Conceptual ───────────────────────────────────────────────────────────
   concept(
-    { skill: PAYABLE, topic: 0, prompt: "Before a supplier's invoice for goods is paid, which three documents should agree?", when: "asked which papers must agree before a supplier is paid", ask: "Tell us about an invoice you stopped before payment. What did not match?", explanation: "The order shows what was agreed, the receipt shows what arrived and the invoice shows what is charged. Paying needs all three to agree." },
+    { skill: PAYABLE, prompt: "Before a supplier's invoice for goods is paid, which three documents should agree?", when: "asked which papers must agree before a supplier is paid", ask: "Tell us about an invoice you stopped before payment. What did not match?", explanation: "The order shows what was agreed, the receipt shows what arrived and the invoice shows what is charged. Paying needs all three to agree." },
     [["The purchase order, the goods receipt and the invoice", "matched the order, the goods receipt and the invoice", "Money leaves only for goods that were ordered and have arrived."]],
     [
       ["The invoice, the bank statement and the supplier's price list for the current year", "relied on the invoice, the bank statement and a price list", "Nothing in that set shows whether the goods were ever delivered."],
@@ -25,7 +25,7 @@ export const JUNIOR_ACCOUNTS = buildPaper("junior-accounts", "Accounts, Junior",
     ]
   ),
   concept(
-    { skill: PAYABLE, topic: 0, prompt: "You buy packing material for 1,00,000 rupees plus 18,000 rupees GST, on credit. The GST can be claimed. Which entry is right?", when: "asked to record a purchase on credit whose tax can be claimed", ask: "Explain how you record a purchase with tax, using one you have entered yourself.", explanation: "The tax is recoverable, so it is an asset and not part of the cost. The supplier is owed the whole 1,18,000." },
+    { skill: PAYABLE, prompt: "You buy packing material for 1,00,000 rupees plus 18,000 rupees GST, on credit. The GST can be claimed. Which entry is right?", when: "asked to record a purchase on credit whose tax can be claimed", ask: "Explain how you record a purchase with tax, using one you have entered yourself.", explanation: "The tax is recoverable, so it is an asset and not part of the cost. The supplier is owed the whole 1,18,000." },
     [["Debit purchases 1,00,000 and input GST 18,000; credit the supplier 1,18,000", "kept the claimable tax apart from the cost and owed the supplier the full sum", "Costs stay true and the tax can be claimed back without a search."]],
     [
       ["Debit purchases 1,18,000; credit the supplier 1,18,000", "added the tax to the cost of the material", "Material would look dearer than it is, and the claim could be forgotten."],
@@ -34,7 +34,7 @@ export const JUNIOR_ACCOUNTS = buildPaper("junior-accounts", "Accounts, Junior",
     ]
   ),
   concept(
-    { skill: RECON, topic: 0, prompt: "The bank statement shows 30,000 rupees more than your cash book. Which of these could explain it?", when: "asked why the bank might show more money than the cash book", ask: "Which difference between bank and books took you longest to explain, and what was it?", explanation: "Your book already took the cheque off and the bank has not. Until it is presented, the bank shows more." },
+    { skill: RECON, prompt: "The bank statement shows 30,000 rupees more than your cash book. Which of these could explain it?", when: "asked why the bank might show more money than the cash book", ask: "Which difference between bank and books took you longest to explain, and what was it?", explanation: "Your book already took the cheque off and the bank has not. Until it is presented, the bank shows more." },
     [["A cheque for 30,000 sent to a supplier who has not yet banked it", "pointed to a cheque that the supplier has not banked yet", "Reading the direction of a gap correctly cuts the search to a few lines."]],
     [
       ["A deposit of 30,000 that you recorded today and the bank will show tomorrow", "pointed to a deposit that the bank has still to show", "A deposit on its way makes the bank show less, so the gap would stay open."],
@@ -43,7 +43,7 @@ export const JUNIOR_ACCOUNTS = buildPaper("junior-accounts", "Accounts, Junior",
     ]
   ),
   concept(
-    { skill: RECON, topic: 1, prompt: "While reconciling the bank, which items need a new entry in your own books?", when: "asked which differences with the bank call for an entry in the books", ask: "How do you decide whether a difference needs an entry or only some time?", explanation: "The bank already knows about charges and interest and your books do not. Cheques and deposits on their way are in your books and only need time." },
+    { skill: RECON, prompt: "While reconciling the bank, which items need a new entry in your own books?", when: "asked which differences with the bank call for an entry in the books", ask: "How do you decide whether a difference needs an entry or only some time?", explanation: "The bank already knows about charges and interest and your books do not. Cheques and deposits on their way are in your books and only need time." },
     [
       ["Bank charges shown only on the statement", "recorded the charges that only the statement showed", "The month carries its real banking cost and the balance agrees."],
       ["Interest the bank has added to the account", "recorded the interest that the bank had added", "Income the company has truly earned does not go missing."],
@@ -54,7 +54,7 @@ export const JUNIOR_ACCOUNTS = buildPaper("junior-accounts", "Accounts, Junior",
     ]
   ),
   concept(
-    { skill: GST, topic: 0, prompt: "Your Bengaluru warehouse buys shelves from a supplier in Chennai, who delivers them to Bengaluru. Which tax should the invoice show?", when: "asked which tax belongs on a purchase from a supplier in another state", ask: "How do you check that a supplier has charged the right kind of tax?", explanation: "The goods move from one state to another, so integrated tax applies. Central and state tax together are for a sale within one state." },
+    { skill: GST, prompt: "Your Bengaluru warehouse buys shelves from a supplier in Chennai, who delivers them to Bengaluru. Which tax should the invoice show?", when: "asked which tax belongs on a purchase from a supplier in another state", ask: "How do you check that a supplier has charged the right kind of tax?", explanation: "The goods move from one state to another, so integrated tax applies. Central and state tax together are for a sale within one state." },
     [["IGST", "named the integrated tax for goods that cross a state border", "A wrong invoice is sent back at once and not found at the time of the return."]],
     [
       ["CGST and SGST", "named the pair of taxes for a sale within one state", "The credit would sit under the wrong heading and be questioned later."],
@@ -63,7 +63,7 @@ export const JUNIOR_ACCOUNTS = buildPaper("junior-accounts", "Accounts, Junior",
     ]
   ),
   concept(
-    { skill: GST, topic: 1, prompt: "A supplier's invoice with 18,000 rupees GST is in your books. It does not appear in the credit statement on the GST portal. What do you do for this month's return?", when: "asked how to treat tax credit that the portal does not show yet", ask: "Describe a case where you had to wait for a supplier before you could claim something.", explanation: "Credit is available when the supplier has reported the invoice. Holding it costs a month; claiming it early can cost interest and a notice." },
+    { skill: GST, prompt: "A supplier's invoice with 18,000 rupees GST is in your books. It does not appear in the credit statement on the GST portal. What do you do for this month's return?", when: "asked how to treat tax credit that the portal does not show yet", ask: "Describe a case where you had to wait for a supplier before you could claim something.", explanation: "Credit is available when the supplier has reported the invoice. Holding it costs a month; claiming it early can cost interest and a notice." },
     [["Hold the credit, ask the supplier to report the invoice, and claim it once it appears", "held the credit back and asked the supplier to report the invoice", "The return stands up to a check and the money is only delayed."]],
     [
       ["Claim it now, since the invoice is correct and the goods have already reached the warehouse", "claimed at once because the goods had really come", "Interest and a notice could follow for a credit the portal does not support."],
@@ -72,7 +72,7 @@ export const JUNIOR_ACCOUNTS = buildPaper("junior-accounts", "Accounts, Junior",
     ]
   ),
   concept(
-    { skill: PAYABLE, topic: 1, prompt: "Terms are 30 days from the receipt of goods. The invoice is dated 4 March and the goods arrived on 10 March. When is payment due?", when: "asked to work out a due date that runs from the receipt of goods", ask: "How do you keep track of due dates when suppliers have different terms?", explanation: "The count starts at the receipt, 10 March. Thirty days later is 9 April." },
+    { skill: PAYABLE, prompt: "Terms are 30 days from the receipt of goods. The invoice is dated 4 March and the goods arrived on 10 March. When is payment due?", when: "asked to work out a due date that runs from the receipt of goods", ask: "How do you keep track of due dates when suppliers have different terms?", explanation: "The count starts at the receipt, 10 March. Thirty days later is 9 April." },
     [["9 April", "counted from the day on which the goods arrived", "The supplier is paid on time and the company keeps its cash until then."]],
     [
       ["3 April", "counted from the date printed on the invoice", "Payment would leave the company days earlier than agreed."],
@@ -81,7 +81,7 @@ export const JUNIOR_ACCOUNTS = buildPaper("junior-accounts", "Accounts, Junior",
     ]
   ),
   concept(
-    { skill: RECON, topic: 0, prompt: "A supplier's statement says you owe 2,40,000 rupees. Your ledger says 1,95,000. What is the best first step?", when: "asked how to begin when a supplier's statement and the ledger disagree", ask: "Tell us about a supplier balance you had to sort out. Where did you begin?", explanation: "The two lists hold the same invoices. Ticking them off one by one shows which are on one side only, and that names the reason." },
+    { skill: RECON, prompt: "A supplier's statement says you owe 2,40,000 rupees. Your ledger says 1,95,000. What is the best first step?", when: "asked how to begin when a supplier's statement and the ledger disagree", ask: "Tell us about a supplier balance you had to sort out. Where did you begin?", explanation: "The two lists hold the same invoices. Ticking them off one by one shows which are on one side only, and that names the reason." },
     [["Tick the two lists against each other, invoice by invoice", "ticked the two lists against each other line by line", "The few invoices behind the gap stand out, and the talk with the supplier is short."]],
     [
       ["Pay 1,95,000, since your own ledger is the one that counts", "paid what the ledger showed without looking further", "An invoice missing from the ledger would stay unpaid and unnoticed."],
@@ -90,7 +90,7 @@ export const JUNIOR_ACCOUNTS = buildPaper("junior-accounts", "Accounts, Junior",
     ]
   ),
   concept(
-    { skill: PAYABLE, topic: 2, prompt: "Which of these suggest that an invoice may be a duplicate?", when: "asked which signs point to an invoice that was sent before", ask: "What makes you look twice at an invoice?", explanation: "A number changed slightly on the same amount and a second bill for an order already paid in full are the usual signs. Two orders in one month are ordinary." },
+    { skill: PAYABLE, prompt: "Which of these suggest that an invoice may be a duplicate?", when: "asked which signs point to an invoice that was sent before", ask: "What makes you look twice at an invoice?", explanation: "A number changed slightly on the same amount and a second bill for an order already paid in full are the usual signs. Two orders in one month are ordinary." },
     [
       ["Same supplier, date and amount, with the number `1045` and then `1045-A`", "noticed an invoice number that differed only by an added letter", "That small change is how a double bill slips past the system's own check."],
       ["A second bill for an order that was received and paid in full", "noticed a new bill for an order already paid in full", "Comparing bills with their orders stops money from leaving a second time."],
@@ -101,7 +101,7 @@ export const JUNIOR_ACCOUNTS = buildPaper("junior-accounts", "Accounts, Junior",
     ]
   ),
   concept(
-    { skill: "Month end", topic: 1, prompt: "March's electricity bill arrives in mid April and is usually about 80,000 rupees. The March books close on 3 April. What belongs in March?", when: "asked where a cost belongs when its bill comes after the close", ask: "How do you handle a cost when the bill has not arrived and the month is closing?", explanation: "The electricity was used in March, so its cost belongs there. An estimate is recorded and corrected when the bill comes." },
+    { skill: "Month end", prompt: "March's electricity bill arrives in mid April and is usually about 80,000 rupees. The March books close on 3 April. What belongs in March?", when: "asked where a cost belongs when its bill comes after the close", ask: "How do you handle a cost when the bill has not arrived and the month is closing?", explanation: "The electricity was used in March, so its cost belongs there. An estimate is recorded and corrected when the bill comes." },
     [["An estimated expense of about 80,000, corrected when the bill arrives", "booked an estimate in the month that used the power", "The month shows its real cost and the later correction is small."]],
     [
       ["Nothing, because no bill has been received", "left the cost out because no bill was there", "One month would look too good and the next too bad."],
@@ -110,7 +110,7 @@ export const JUNIOR_ACCOUNTS = buildPaper("junior-accounts", "Accounts, Junior",
     ]
   ),
   concept(
-    { skill: "Accounting basics", topic: 0, prompt: "Which of these is recorded as an asset and not as an expense of the month?", when: "asked to tell something of lasting value from a running cost", ask: "Explain to a colleague from the warehouse why one purchase is an asset and another is not.", explanation: "The forklift will be used for years, so its cost is spread over them. The other three are used up in the month." },
+    { skill: "Accounting basics", prompt: "Which of these is recorded as an asset and not as an expense of the month?", when: "asked to tell something of lasting value from a running cost", ask: "Explain to a colleague from the warehouse why one purchase is an asset and another is not.", explanation: "The forklift will be used for years, so its cost is spread over them. The other three are used up in the month." },
     [["A forklift for 6,00,000 rupees that will be used for ten years", "named the vehicle that will serve for years", "Its cost is spread over the years that benefit from it."]],
     [
       ["Repairs of 40,000 rupees that keep the old forklift running", "named repairs that keep an old vehicle going", "Profit would look higher than it is because upkeep was treated as wealth."],
@@ -120,7 +120,7 @@ export const JUNIOR_ACCOUNTS = buildPaper("junior-accounts", "Accounts, Junior",
   ),
   concept(
     {
-      skill: PAYABLE, topic: 2, prompt: "Today is 20 June, and you can pay 5,00,000 rupees this week. Which invoices do you put forward?",
+      skill: PAYABLE, prompt: "Today is 20 June, and you can pay 5,00,000 rupees this week. Which invoices do you put forward?",
       code: { language: "plaintext", text: `Supplier          Amount     Due       Note
 Asha Packaging    2,60,000   18 June   Only supplier of cartons
 Bharat Fuels      2,20,000   21 June   Stops supply when late
@@ -138,7 +138,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
     ]
   ),
   concept(
-    { skill: RECON, topic: 1, prompt: "Column A of your sheet has your invoice numbers, and the sheet `Portal` has those on the GST portal. Which formula marks the ones the portal does not have?", when: "asked for a formula that finds invoices missing from the portal's list", ask: "How do you compare two long lists without reading them line by line?", explanation: "`COUNTIF` counts how often the number appears in the other list. A count of zero means that it is missing there." },
+    { skill: RECON, prompt: "Column A of your sheet has your invoice numbers, and the sheet `Portal` has those on the GST portal. Which formula marks the ones the portal does not have?", when: "asked for a formula that finds invoices missing from the portal's list", ask: "How do you compare two long lists without reading them line by line?", explanation: "`COUNTIF` counts how often the number appears in the other list. A count of zero means that it is missing there." },
     [["`=COUNTIF(Portal!A:A, A2)=0`", "counted each number in the other list and looked for none", "Hundreds of lines are checked in seconds and only the gaps need a call."]],
     [
       ["`=SUM(Portal!A:A, A2)=0`", "added all the invoice numbers together", "The sum of such numbers means nothing, so no gap would be found."],
@@ -147,7 +147,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
     ]
   ),
   concept(
-    { skill: WRITING, topic: 3, prompt: "Four invoices cannot be paid because a plant head has not approved them. Which message is most likely to get an answer today?", when: "asked for a message that gets approvals from a busy plant head", ask: "Show us how you ask a senior person for something that is late.", explanation: "It names the invoices, says what waits for them and gives a time. The plant head can act from the message alone." },
+    { skill: WRITING, prompt: "Four invoices cannot be paid because a plant head has not approved them. Which message is most likely to get an answer today?", when: "asked for a message that gets approvals from a busy plant head", ask: "Show us how you ask a senior person for something that is late.", explanation: "It names the invoices, says what waits for them and gives a time. The plant head can act from the message alone." },
     [["\"Please approve invoices 811, 812, 815 and 820 by 4 pm. The supplier holds Friday's delivery until they are paid.\"", "listed the invoices, the hour and the delivery that depends on them", "The plant head can approve within a minute and sees why it matters."]],
     [
       ["\"Several invoices are pending at your end. Kindly do the needful at the earliest so that we can process them without any further delay.\"", "wrote at length about pending items without naming them", "The plant head would have to ask which ones, and a day would pass."],
@@ -156,7 +156,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
     ]
   ),
   concept(
-    { skill: "Month end", topic: 3, prompt: "The monthly close takes seven days, and the controller wants it in four. Which changes help without making the books less reliable?", when: "asked how to shorten the monthly close without weakening the books", ask: "What would you move out of the last days of a month, and why?", explanation: "Work that does not depend on the last day can be done before it. The other two make the close quicker by making it wrong." },
+    { skill: "Month end", prompt: "The monthly close takes seven days, and the controller wants it in four. Which changes help without making the books less reliable?", when: "asked how to shorten the monthly close without weakening the books", ask: "What would you move out of the last days of a month, and why?", explanation: "Work that does not depend on the last day can be done before it. The other two make the close quicker by making it wrong." },
     [
       ["Ask for missing invoices in the last week of the month", "collected missing invoices before the month was over", "The waiting is done in advance, so the close can begin with complete papers."],
       ["Reconcile the bank every week instead of once at the end", "reconciled the bank account every week", "Differences are found while people still remember what they were."],
@@ -174,7 +174,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
     "At 11 am an email arrives from Kaveri Steels, a supplier you have paid for three years. It says that their bank account has changed and asks for today's payment of 8,40,000 rupees to go to the new one. The letterhead looks right. The email address ends in `kaveri-steels.co` and the older ones ended in `kaveristeels.com`.\n\nToday's payment file goes to the bank at 3 pm.",
     [
       {
-        skill: PAYABLE, topic: 2, prompt: "What do you do first?",
+        skill: PAYABLE, prompt: "What do you do first?",
         when: "with an email asking for a large payment to a new bank account",
         ask: "How would you check that a supplier's new bank details are real?",
         explanation: "A changed account in an email is the most common payment fraud. A call to a number you already hold reaches the real supplier; the email's own number may not.",
@@ -186,7 +186,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
         ],
       },
       {
-        skill: OWNERSHIP, topic: 3, prompt: "Nobody at Kaveri answers. At 2:15 pm a second email says that they will stop deliveries unless they are paid today. What do you do?",
+        skill: OWNERSHIP, prompt: "Nobody at Kaveri answers. At 2:15 pm a second email says that they will stop deliveries unless they are paid today. What do you do?",
         when: "with the supplier out of reach and a second email threatening to stop deliveries",
         ask: "Tell us about a time when somebody pressed you to hurry. What did you hold on to?",
         explanation: "Pressure and a deadline are part of the trick. A day's delay to a real supplier can be repaired and a payment to a wrong account usually cannot.",
@@ -198,7 +198,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
         ],
       },
       {
-        skill: OWNERSHIP, topic: 2, prompt: "At 4 pm Kaveri's owner calls back. Nothing has changed at their bank. What matters most now?",
+        skill: OWNERSHIP, prompt: "At 4 pm Kaveri's owner calls back. Nothing has changed at their bank. What matters most now?",
         when: "with the supplier confirming that its bank had never changed",
         ask: "Whom would you tell first after a fraud attempt, and what would you keep?",
         explanation: "Someone knows your supplier and the amount. Others in the team and other suppliers may get the same email today, so telling people quickly protects the most.",
@@ -210,7 +210,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
         ],
       },
       {
-        skill: PAYABLE, topic: 3, prompt: "The controller asks what should change so that this never depends on one careful person. What do you suggest?",
+        skill: PAYABLE, prompt: "The controller asks what should change so that this never depends on one careful person. What do you suggest?",
         when: "with the controller asking for a lasting protection against such emails",
         ask: "Which check in your work still depends on one person being careful?",
         explanation: "A rule that a second person confirms every change by phone works on a busy day and with a new colleague. Being careful does not.",
@@ -229,7 +229,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
     "The books close in two days. The bank reconciliation for the main account shows a difference of 42,000 rupees that nobody can explain. The account has about 900 lines a month. Last month it agreed to the rupee.",
     [
       {
-        skill: RECON, topic: 0, prompt: "Where do you look first?",
+        skill: RECON, prompt: "Where do you look first?",
         when: "with an unexplained difference in an account that agreed a month earlier",
         ask: "Describe how you hunted down a difference close to a deadline.",
         explanation: "Last month agreed, so the reason is in this month. Lines of 42,000, or two that make 42,000, and half of it on the wrong side are quick to search for.",
@@ -241,7 +241,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
         ],
       },
       {
-        skill: RECON, topic: 1, prompt: "You find it: a customer's payment of 42,000 is on the bank statement and not in the books, because the bank shows no name. What do you do?",
+        skill: RECON, prompt: "You find it: a customer's payment of 42,000 is on the bank statement and not in the books, because the bank shows no name. What do you do?",
         when: "with money in the bank from a payer nobody can name",
         ask: "What do you do with money when you do not know whom it belongs to?",
         explanation: "The money is in the bank, so the books must show it. Until the customer is known it sits in an account made for that, where it cannot be forgotten.",
@@ -253,7 +253,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
         ],
       },
       {
-        skill: WRITING, topic: 3, prompt: "What do you tell the controller this evening?",
+        skill: WRITING, prompt: "What do you tell the controller this evening?",
         when: "with the account settled and one name still to come from the bank",
         ask: "How do you report something that is almost finished?",
         explanation: "The controller needs to know whether the close is safe, what is still open and when it will be settled.",
@@ -272,7 +272,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
     "The GST return is due in four days. Twelve invoices from one supplier, Mira Plastics, are in your books with 1,26,000 rupees of GST. None is in the portal's credit statement. You still owe Mira 5,10,000 rupees, due next week. Their accountant says, \"We will file soon.\"",
     [
       {
-        skill: GST, topic: 1, prompt: "How do you prepare this month's return?",
+        skill: GST, prompt: "How do you prepare this month's return?",
         when: "with a return due and one supplier's invoices missing from the portal",
         ask: "Tell us about a deadline you met although something was still missing.",
         explanation: "The return must agree with the portal. The credit is not lost; it waits for the month in which the supplier reports the invoices.",
@@ -284,7 +284,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
         ],
       },
       {
-        skill: GST, topic: 2, prompt: "The controller asks how to get Mira to file. What do you propose?",
+        skill: GST, prompt: "The controller asks how to get Mira to file. What do you propose?",
         when: "with a supplier slow to file while its own bill is still unpaid",
         ask: "How have you got somebody outside your company to do something they kept putting off?",
         explanation: "You still owe them more than the tax, which gives a fair reason to ask. Holding back only the tax part, and saying so beforehand, keeps the relationship and the money.",
@@ -296,7 +296,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
         ],
       },
       {
-        skill: OWNERSHIP, topic: 3, prompt: "Next month you want to know about such gaps earlier. What do you set up?",
+        skill: OWNERSHIP, prompt: "Next month you want to know about such gaps earlier. What do you set up?",
         when: "with the wish to hear of missing invoices before the return is due",
         ask: "What do you check early in the month so that the end of it is calm?",
         explanation: "Comparing the books with the portal in the middle of the month leaves time to ask. After the return is due there is none.",
@@ -315,7 +315,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
     "While checking a supplier's statement you see that invoice 7731, for 2,36,000 rupees, was paid on 3 May and again on 17 May. You entered the second payment yourself. The supplier has not said anything.",
     [
       {
-        skill: OWNERSHIP, topic: 2, prompt: "What do you do?",
+        skill: OWNERSHIP, prompt: "What do you do?",
         when: "with an own mistake discovered in a payment made to a supplier twice",
         ask: "Tell us about a mistake you found in your own work before anybody else did.",
         explanation: "The money comes back most easily when it is asked for quickly, and the controller can only help with what she knows.",
@@ -327,7 +327,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
         ],
       },
       {
-        skill: PAYABLE, topic: 3, prompt: "Invoice 7731 had been entered once as `7731` and once as `INV-7731`. What would stop this?",
+        skill: PAYABLE, prompt: "Invoice 7731 had been entered once as `7731` and once as `INV-7731`. What would stop this?",
         when: "with the same invoice entered under two different spellings",
         ask: "Which rule for entering data has saved you from trouble?",
         explanation: "The system refuses a double only when the number is written the same way each time. One rule for how it is typed makes that check work.",
@@ -346,7 +346,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
     "A plant head forwards an invoice for 74,000 rupees for urgent pump repairs. There is no purchase order, because \"there was no time\". The repair is done, the pump runs, and he wants the mechanic paid today.",
     [
       {
-        skill: PAYABLE, topic: 1, prompt: "What do you do?",
+        skill: PAYABLE, prompt: "What do you do?",
         when: "with urgent repairs done, no order, and a mechanic waiting for pay",
         ask: "What do you do when somebody needs a payment that skipped a step?",
         explanation: "The work was real and the mechanic should be paid. A short written approval after the event, from someone allowed to give it, puts the missing check in place.",
@@ -365,7 +365,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
     "Payments above 50,000 rupees need the controller's approval. In one week you get three invoices from the same painter for the same office: 48,000, 49,500 and 47,000 rupees. All three are approved by the same manager.",
     [
       {
-        skill: "Integrity", topic: 2, prompt: "How do you handle them?",
+        skill: "Integrity", prompt: "How do you handle them?",
         when: "with three bills for one job, each just below the approval limit",
         ask: "Have you noticed a pattern in payments that seemed odd? What did you do with it?",
         explanation: "Together they are one job of 1,44,500, which needed the controller. There may be a good reason, and asking is not accusing.",
@@ -384,7 +384,7 @@ Delta Printers    1,90,000   12 July   2 other suppliers` },
     "It is 31 March. The sales head asks you to book a March advertising bill of 3,20,000 rupees in April, \"so that the quarter looks better\". He says that it is only a matter of days and that nobody will mind.",
     [
       {
-        skill: "Integrity", topic: 3, prompt: "What do you answer?",
+        skill: "Integrity", prompt: "What do you answer?",
         when: "with the head of sales asking to move a cost into the next quarter",
         ask: "Has somebody senior asked you to record something in a way that was not right? What did you say?",
         explanation: "The advertising ran in March, so its cost belongs there. Moving it would make the quarter's result untrue for everyone who relies on it.",

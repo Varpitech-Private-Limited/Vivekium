@@ -16,7 +16,7 @@ export const JUNIOR_MARKETING = buildPaper("junior-marketing", "Marketing, Junio
 ], [
   // ── Conceptual ───────────────────────────────────────────────────────────
   concept(
-    { skill: CAMPAIGNS, topic: 1, prompt: "You are asked to \"do something on social media\" for a new product. What do you find out first?", when: "asked for a campaign without a goal or an audience", ask: "What do you ask before you begin work on a campaign?", explanation: "Whom you want to reach and what they should do afterwards decide the channel, the text and the measure of success." },
+    { skill: CAMPAIGNS, prompt: "You are asked to \"do something on social media\" for a new product. What do you find out first?", when: "asked for a campaign without a goal or an audience", ask: "What do you ask before you begin work on a campaign?", explanation: "Whom you want to reach and what they should do afterwards decide the channel, the text and the measure of success." },
     [
       ["Whom the product is for", "asked whom the product is meant for", "The text can speak to a person and not to everybody at once."],
       ["What people should do after seeing it", "asked what readers should do afterwards", "It can later be said whether the campaign has worked."],
@@ -27,7 +27,7 @@ export const JUNIOR_MARKETING = buildPaper("junior-marketing", "Marketing, Junio
     ]
   ),
   concept(
-    { skill: NUMBERS, topic: 0, prompt: "An advertisement was shown 40,000 times and clicked 800 times. What is the click rate?", when: "asked for the click rate of an advertisement", ask: "Which figures do you look at first when a campaign has started?", explanation: "800 divided by 40,000 is 0.02, which is 2 percent." },
+    { skill: NUMBERS, prompt: "An advertisement was shown 40,000 times and clicked 800 times. What is the click rate?", when: "asked for the click rate of an advertisement", ask: "Which figures do you look at first when a campaign has started?", explanation: "800 divided by 40,000 is 0.02, which is 2 percent." },
     [["2 percent", "divided the clicks by the views", "Two advertisements can be compared even if one was shown more often."]],
     [
       ["20 percent", "moved the decimal point by one place", "A weak advertisement would be praised as a rare success."],
@@ -36,7 +36,7 @@ export const JUNIOR_MARKETING = buildPaper("junior-marketing", "Marketing, Junio
     ]
   ),
   concept(
-    { skill: NUMBERS, topic: 0, prompt: "A campaign cost 60,000 rupees and brought 150 new customers. What did one new customer cost?", when: "asked what one new customer has cost", ask: "How do you work out whether a campaign was worth its money?", explanation: "60,000 rupees shared among 150 new customers makes 400 rupees for each." },
+    { skill: NUMBERS, prompt: "A campaign cost 60,000 rupees and brought 150 new customers. What did one new customer cost?", when: "asked what one new customer has cost", ask: "How do you work out whether a campaign was worth its money?", explanation: "60,000 rupees shared among 150 new customers makes 400 rupees for each." },
     [["400 rupees", "divided the cost by the number of new customers", "It can be compared with what a customer brings in."]],
     [
       ["4,000 rupees", "lost a digit in the division", "A good campaign would look far too expensive."],
@@ -46,7 +46,7 @@ export const JUNIOR_MARKETING = buildPaper("junior-marketing", "Marketing, Junio
   ),
   concept(
     {
-      skill: NUMBERS, topic: 3, prompt: "The budget allows only one of these channels next month. The goal is new customers. Which one do you choose?",
+      skill: NUMBERS, prompt: "The budget allows only one of these channels next month. The goal is new customers. Which one do you choose?",
       code: { language: "plaintext", text: `Channel      Cost      Views      Clicks   New customers
 Search      50,000     20,000     1,000             100
 Video       50,000    400,000     2,000              20
@@ -63,7 +63,7 @@ Newsletter  10,000      5,000       500              40` },
     ]
   ),
   concept(
-    { skill: CONTENT, topic: 0, prompt: "Which headline works best for a page that sells lunch boxes to parents of schoolchildren?", when: "asked for a headline aimed at parents of schoolchildren", ask: "Show us a headline you wrote and tell us whom it was for.", explanation: "It names what the parents get out of it, in their own words. The others speak of the company or of nothing in particular." },
+    { skill: CONTENT, prompt: "Which headline works best for a page that sells lunch boxes to parents of schoolchildren?", when: "asked for a headline aimed at parents of schoolchildren", ask: "Show us a headline you wrote and tell us whom it was for.", explanation: "It names what the parents get out of it, in their own words. The others speak of the company or of nothing in particular." },
     [["\"Lunch that is still warm at one o'clock\"", "named what the family gains from the product", "A parent knows within a second why to read on."]],
     [
       ["\"Innovative solutions for modern food transport needs\"", "used large words that fit any product", "Nobody would recognise a child's lunch in such a line."],
@@ -72,7 +72,7 @@ Newsletter  10,000      5,000       500              40` },
     ]
   ),
   concept(
-    { skill: NUMBERS, topic: 1, prompt: "You want to know which of two email subject lines works better. How do you test it?", when: "asked how to compare two subject lines", ask: "Tell us about a test you ran. What did you keep the same?", explanation: "Two random groups at the same hour differ only in the subject line, so the difference can only come from there." },
+    { skill: NUMBERS, prompt: "You want to know which of two email subject lines works better. How do you test it?", when: "asked how to compare two subject lines", ask: "Tell us about a test you ran. What did you keep the same?", explanation: "Two random groups at the same hour differ only in the subject line, so the difference can only come from there." },
     [["Send each to a random half of a group, at the same time", "tested both on random halves at the same time", "The better line is known and not only suspected."]],
     [
       ["Send the first one in the morning and the second one in the evening", "sent the two versions at different hours", "Nobody could say whether the hour or the words had made the difference."],
@@ -81,7 +81,7 @@ Newsletter  10,000      5,000       500              40` },
     ]
   ),
   concept(
-    { skill: "Data privacy", topic: 2, prompt: "People gave you their email address to get an invoice. May you send them your newsletter?", when: "asked whether addresses given for invoices may be used for a newsletter", ask: "How do you make sure that people want to hear from you?", explanation: "They agreed to an invoice and to nothing else. Asking them first is the law, and it also gives a list of people who want to read." },
+    { skill: "Data privacy", prompt: "People gave you their email address to get an invoice. May you send them your newsletter?", when: "asked whether addresses given for invoices may be used for a newsletter", ask: "How do you make sure that people want to hear from you?", explanation: "They agreed to an invoice and to nothing else. Asking them first is the law, and it also gives a list of people who want to read." },
     [["Only if they agree to it first", "asked for permission before using the addresses", "The list is shorter, and everybody on it wants to be there."]],
     [
       ["Yes, they are customers already", "took a purchase for a permission", "Many would mark the letter as unwanted, and later ones would not arrive."],
@@ -90,7 +90,7 @@ Newsletter  10,000      5,000       500              40` },
     ]
   ),
   concept(
-    { skill: "Honest claims", topic: 2, prompt: "A designer writes \"India's No. 1 water filter\" on a poster. What do you ask?", when: "shown a poster that claims the first place in the country", ask: "How do you check a claim before it is printed?", explanation: "A claim needs a source: number one in what, measured by whom and when. Without that it is false advertising." },
+    { skill: "Honest claims", prompt: "A designer writes \"India's No. 1 water filter\" on a poster. What do you ask?", when: "shown a poster that claims the first place in the country", ask: "How do you check a claim before it is printed?", explanation: "A claim needs a source: number one in what, measured by whom and when. Without that it is false advertising." },
     [["\"Which study shows that, and in what are we number one?\"", "asked for the source of the claim", "Only what can be shown to be true goes into print."]],
     [
       ["\"Can we write it a little larger, so that people notice it from across the street?\"", "asked for larger letters", "An unproven claim would be seen by even more people."],
@@ -99,7 +99,7 @@ Newsletter  10,000      5,000       500              40` },
     ]
   ),
   concept(
-    { skill: CAMPAIGNS, topic: 0, prompt: "A campaign has 90,000 rupees for 30 days. After 10 days, 45,000 are spent. What follows?", when: "asked to judge the spending of a running campaign", ask: "How do you keep an eye on a budget while a campaign is running?", explanation: "4,500 a day have been spent where 3,000 were planned. At that pace the money ends on day 20." },
+    { skill: CAMPAIGNS, prompt: "A campaign has 90,000 rupees for 30 days. After 10 days, 45,000 are spent. What follows?", when: "asked to judge the spending of a running campaign", ask: "How do you keep an eye on a budget while a campaign is running?", explanation: "4,500 a day have been spent where 3,000 were planned. At that pace the money ends on day 20." },
     [["At this pace the money is gone after 20 days, so slow down or decide on more", "saw that the money would run out early and asked for a decision", "The last weeks are not lost by accident."]],
     [
       ["All is well, since only half of the money has been spent", "was content that half the money was left", "A third of the time had taken half of the budget."],
@@ -108,7 +108,7 @@ Newsletter  10,000      5,000       500              40` },
     ]
   ),
   concept(
-    { skill: CONTENT, topic: 1, prompt: "Which two things make a text on a phone screen easier to read?", when: "asked how to make a text readable on a phone", ask: "What do you change when a text has to work on a phone?", explanation: "People skim on a phone. Short paragraphs and the main point at the top survive that; small letters and long sentences do not." },
+    { skill: CONTENT, prompt: "Which two things make a text on a phone screen easier to read?", when: "asked how to make a text readable on a phone", ask: "What do you change when a text has to work on a phone?", explanation: "People skim on a phone. Short paragraphs and the main point at the top survive that; small letters and long sentences do not." },
     [
       ["Short paragraphs", "broke the text into short paragraphs", "The eye finds its place again after every interruption."],
       ["The most important point first", "put the main point at the top", "Even a reader who stops early has read what matters."],
@@ -119,7 +119,7 @@ Newsletter  10,000      5,000       500              40` },
     ]
   ),
   concept(
-    { skill: WRITING, topic: 2, prompt: "Your campaign starts on Monday. Which message helps the sales team most?", when: "asked how to tell the sales team about a new campaign", ask: "How do you let other teams know what you have planned?", explanation: "It says when, for whom, what is offered and what callers will ask. The team can prepare for the calls." },
+    { skill: WRITING, prompt: "Your campaign starts on Monday. Which message helps the sales team most?", when: "asked how to tell the sales team about a new campaign", ask: "How do you let other teams know what you have planned?", explanation: "It says when, for whom, what is offered and what callers will ask. The team can prepare for the calls." },
     [["\"From Monday: 15 percent off filters for new customers, until the 30th. Callers will ask about installation; the answers are below.\"", "wrote when it starts, what is offered and what callers will ask", "The team is ready when the first call comes in."]],
     [
       ["\"Exciting things are coming, stay tuned!\"", "announced a surprise without a detail", "Colleagues would learn the offer from the customers."],
@@ -128,7 +128,7 @@ Newsletter  10,000      5,000       500              40` },
     ]
   ),
   concept(
-    { skill: NUMBERS, topic: 3, prompt: "Your campaign ran in December, and sales rose by 30 percent. In December last year, without a campaign, they rose by 28. What do you conclude?", when: "asked what a campaign has added to a strong month", ask: "How do you find out what your campaign added and what would have happened anyway?", explanation: "Sales rise in December in any case. What the campaign may have added is the small difference between the two years." },
+    { skill: NUMBERS, prompt: "Your campaign ran in December, and sales rose by 30 percent. In December last year, without a campaign, they rose by 28. What do you conclude?", when: "asked what a campaign has added to a strong month", ask: "How do you find out what your campaign added and what would have happened anyway?", explanation: "Sales rise in December in any case. What the campaign may have added is the small difference between the two years." },
     [["The campaign may have added a little; most of it was the season", "compared it with the same month of the year before", "The next budget rests on what the campaign really did."]],
     [
       ["The campaign has brought 30 percent more sales", "gave the campaign credit for the whole rise", "Leadership would spend a lot on a very small effect."],
@@ -137,7 +137,7 @@ Newsletter  10,000      5,000       500              40` },
     ]
   ),
   concept(
-    { skill: "Pictures and rights", topic: 0, prompt: "You find the perfect photo through a search engine. May you use it for an advertisement?", when: "asked whether a photo found online may be used", ask: "Where do your pictures come from, and how do you know that you may use them?", explanation: "A photo belongs to whoever took it. Without a licence or a permission the company can be sued." },
+    { skill: "Pictures and rights", prompt: "You find the perfect photo through a search engine. May you use it for an advertisement?", when: "asked whether a photo found online may be used", ask: "Where do your pictures come from, and how do you know that you may use them?", explanation: "A photo belongs to whoever took it. Without a licence or a permission the company can be sued." },
     [["Only with a licence or the owner's permission", "asked for a licence or a permission first", "The picture can stay up for as long as the campaign runs."]],
     [
       ["Yes, if the photographer's name is written below it in small letters", "thought that a name below the photo was enough", "Naming the owner does not replace asking the owner."],
@@ -147,7 +147,7 @@ Newsletter  10,000      5,000       500              40` },
   ),
   concept(
     {
-      skill: NUMBERS, topic: 1, prompt: "1,000 people opened the page of an online shop. Where do you look first?",
+      skill: NUMBERS, prompt: "1,000 people opened the page of an online shop. Where do you look first?",
       code: { language: "plaintext", text: `Opened the page          1,000
 Put something in the cart  300
 Began to pay               280
@@ -164,7 +164,7 @@ Paid                        40` },
     ]
   ),
   concept(
-    { skill: CAMPAIGNS, topic: 3, prompt: "The campaign is over. What belongs in the report?", when: "asked what to put into a report after a campaign", ask: "What does your report after a campaign look like?", explanation: "The goal beside the result shows whether it worked, and what was learned makes the next one better." },
+    { skill: CAMPAIGNS, prompt: "The campaign is over. What belongs in the report?", when: "asked what to put into a report after a campaign", ask: "What does your report after a campaign look like?", explanation: "The goal beside the result shows whether it worked, and what was learned makes the next one better." },
     [
       ["The goal and what was reached", "set the result beside the goal", "Everybody can see whether it was a success without being told."],
       ["What you would do differently next time", "wrote down what to change next time", "The money also buys the experience."],
@@ -182,7 +182,7 @@ Paid                        40` },
     "A company in Pune launches an app for housing societies in four weeks. The budget is 300,000 rupees. The app is for the committee members of societies, not for all residents. Your manager would like to see \"a lot of downloads\". The app is of no use to anyone whose society has not joined.",
     [
       {
-        skill: CAMPAIGNS, topic: 1, prompt: "Which goal do you propose?",
+        skill: CAMPAIGNS, prompt: "Which goal do you propose?",
         when: "with a wish for many downloads of an app that single users cannot use",
         ask: "When did you suggest a different goal from the one you were given?",
         explanation: "A download by a resident whose society has not joined is worth nothing. A committee that joins brings all its residents along.",
@@ -194,7 +194,7 @@ Paid                        40` },
         ],
       },
       {
-        skill: CAMPAIGNS, topic: 0, prompt: "Where do you spend most of the budget?",
+        skill: CAMPAIGNS, prompt: "Where do you spend most of the budget?",
         when: "with a small budget and a very particular audience",
         ask: "How do you choose a channel for a small group of people?",
         explanation: "There are few committee members, and they can be found where societies meet and ask for advice. A wide net pays for thousands of others.",
@@ -206,7 +206,7 @@ Paid                        40` },
         ],
       },
       {
-        skill: CONTENT, topic: 0, prompt: "Which sentence goes at the top of the invitation?",
+        skill: CONTENT, prompt: "Which sentence goes at the top of the invitation?",
         when: "with an invitation to busy volunteers in housing societies",
         ask: "How do you find the one sentence that makes somebody read on?",
         explanation: "Committee members give their free time. The sentence names the work they dislike and what becomes of it.",
@@ -218,7 +218,7 @@ Paid                        40` },
         ],
       },
       {
-        skill: NUMBERS, topic: 3, prompt: "After two weeks 12 societies have joined, 9 of them after an evening. The advertisements took half of the money spent and brought 3. What do you do?",
+        skill: NUMBERS, prompt: "After two weeks 12 societies have joined, 9 of them after an evening. The advertisements took half of the money spent and brought 3. What do you do?",
         when: "with one measure bringing three times as much as the other",
         ask: "Tell us about a plan that you changed while it was running.",
         explanation: "The same money brought three times as many societies through the evenings. The numbers are small, but they all point the same way.",
@@ -237,7 +237,7 @@ Paid                        40` },
     "At 9 am you published a funny post about people who are always late. By 11 am there are 300 angry comments. Many readers point out that the picture shows a real woman with a walking stick, and that the joke is at her expense. Your manager is on a flight until 2 pm.",
     [
       {
-        skill: OWNERSHIP, topic: 2, prompt: "What do you do now?",
+        skill: OWNERSHIP, prompt: "What do you do now?",
         when: "with a hurtful post online and the manager out of reach",
         ask: "Tell us about something you published and regretted. What did you do in the first hour?",
         explanation: "Each hour it hurts more people. Taking it down and saying sorry is within a junior's reach and needs no strategy.",
@@ -249,7 +249,7 @@ Paid                        40` },
         ],
       },
       {
-        skill: WRITING, topic: 2, prompt: "Which apology do you publish?",
+        skill: WRITING, prompt: "Which apology do you publish?",
         when: "with an apology to write for a joke that hurt people",
         ask: "What makes an apology believable?",
         explanation: "It names what was wrong, takes the blame and says what changes. An apology with an \"if\" gives the blame back to the reader.",
@@ -261,7 +261,7 @@ Paid                        40` },
         ],
       },
       {
-        skill: OWNERSHIP, topic: 3, prompt: "The next day it is quiet. What do you change?",
+        skill: OWNERSHIP, prompt: "The next day it is quiet. What do you change?",
         when: "with the storm over and the way of working unchanged",
         ask: "Which habit did you take on after something had gone wrong?",
         explanation: "The mistake was one person looking alone. Another pair of eyes costs five minutes and would have stopped it.",
@@ -280,7 +280,7 @@ Paid                        40` },
     "The board wants to know tomorrow whether the spring campaign worked. The goal was 500 orders. There were 430. Views reached 2 million, twice as many as planned. A colleague advises you, \"Lead with the 2 million. Nobody will ask about the orders.\"",
     [
       {
-        skill: NUMBERS, topic: 3, prompt: "What stands in the first line of your page?",
+        skill: NUMBERS, prompt: "What stands in the first line of your page?",
         when: "with a goal that was missed and an impressive side figure",
         ask: "How do you report a result that is mixed?",
         explanation: "The goal was orders, so the answer is about orders. The views belong below, where they help to explain the result.",
@@ -292,7 +292,7 @@ Paid                        40` },
         ],
       },
       {
-        skill: NUMBERS, topic: 0, prompt: "You look for the reason. 21,500 people came to the shop page, and 430 ordered. In the last campaign it was 5 percent of the visitors. What do you see?",
+        skill: NUMBERS, prompt: "You look for the reason. 21,500 people came to the shop page, and 430 ordered. In the last campaign it was 5 percent of the visitors. What do you see?",
         when: "with many visitors and few orders on the shop page",
         ask: "How do you go from a bad result to its cause?",
         explanation: "430 of 21,500 is 2 percent, less than half of last time. Enough people came; the page or the audience did not fit.",
@@ -311,7 +311,7 @@ Paid                        40` },
     "A cook with 200,000 followers will recommend your spice mix in a video for 80,000 rupees. She writes, \"I would rather not say that it is paid. It looks more natural that way.\" The video is planned for Friday.",
     [
       {
-        skill: "Honest claims", topic: 2, prompt: "What do you answer?",
+        skill: "Honest claims", prompt: "What do you answer?",
         when: "with a paid recommendation that is supposed to look unpaid",
         ask: "What do you agree on with people who advertise for you?",
         explanation: "Paid advertising has to be marked, and viewers have a right to know. A clear note at the start costs little and protects both sides.",
@@ -323,7 +323,7 @@ Paid                        40` },
         ],
       },
       {
-        skill: NUMBERS, topic: 1, prompt: "How will you know whether the 80,000 rupees were well spent?",
+        skill: NUMBERS, prompt: "How will you know whether the 80,000 rupees were well spent?",
         when: "with a paid video whose effect has to be measured",
         ask: "How do you measure something that people only see and hear?",
         explanation: "A code that is used nowhere else ties an order to the video. Likes show that people enjoyed it, not that they bought.",
@@ -342,7 +342,7 @@ Paid                        40` },
     "At 10 am the newsletter went out to 24,000 people. At 10:04 a colleague notices that the button \"Order now\" leads to an empty page. So far 600 people have opened it. The link itself cannot be changed any more, but the empty page belongs to you.",
     [
       {
-        skill: OWNERSHIP, topic: 0, prompt: "What do you do first?",
+        skill: OWNERSHIP, prompt: "What do you do first?",
         when: "with a dead link in a newsletter that has just gone out",
         ask: "Tell us about an error that thousands of people could see. What was your first step?",
         explanation: "The page belongs to the company, so it can send visitors on to the right one. That helps everybody who has not clicked yet.",
@@ -362,7 +362,7 @@ Paid                        40` },
     "It is Wednesday noon. The head of sales needs a leaflet for a trade fair that opens on Friday morning. The head of product wants a new page for the website \"this week\". Each takes a full day. You work alone until Monday.",
     [
       {
-        skill: "Setting priorities", topic: 2, prompt: "What do you do?",
+        skill: "Setting priorities", prompt: "What do you do?",
         when: "with two managers asking for a full day's work each",
         ask: "How do you deal with two people who both want to be first?",
         explanation: "The fair opens without the leaflet if it is late; the page can go online on any day. Saying so early lets the head of product object.",
@@ -381,7 +381,7 @@ Paid                        40` },
     "For the new website you need a quote from a customer. You have a real email from a school principal: \"The software is fine. It took us a while to get used to it, but now it saves the office about two hours a week.\" A colleague suggests, \"Make it: 'Brilliant software! Saves us hours every day!'\"",
     [
       {
-        skill: "Honest claims", topic: 1, prompt: "What do you put on the website?",
+        skill: "Honest claims", prompt: "What do you put on the website?",
         when: "with a modest customer quote that a colleague wants to improve",
         ask: "How far may you change what a customer has said?",
         explanation: "The words belong to the principal. A shorter version is fine if it stays true and the principal has agreed to it.",
@@ -400,7 +400,7 @@ Paid                        40` },
     "Tomorrow a campaign starts in Tamil Nadu. The Tamil text comes from a translation program. Nobody in your team speaks Tamil. Selvi in accounts does. The posters go to print at 5 pm today.",
     [
       {
-        skill: CONTENT, topic: 3, prompt: "What do you do?",
+        skill: CONTENT, prompt: "What do you do?",
         when: "with a machine translation about to be printed on posters",
         ask: "How do you check something that you cannot judge yourself?",
         explanation: "A program can be wrong in a way that only a speaker notices. An hour with Selvi is cheaper than new posters.",

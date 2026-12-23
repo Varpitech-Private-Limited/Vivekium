@@ -16,7 +16,7 @@ export const JUNIOR_SUPPORT = buildPaper("junior-support", "Customer Support, Ju
 ], [
   // ── Conceptual ───────────────────────────────────────────────────────────
   concept(
-    { skill: TROUBLE, topic: 1, prompt: "A customer writes, \"Your app does not work.\" Which two questions help you most?", when: "faced with a complaint that names no detail", ask: "How do you get from a vague complaint to the real problem?", explanation: "What the customer was doing and what the screen showed lead to the cause. The other two lead away from it." },
+    { skill: TROUBLE, prompt: "A customer writes, \"Your app does not work.\" Which two questions help you most?", when: "faced with a complaint that names no detail", ask: "How do you get from a vague complaint to the real problem?", explanation: "What the customer was doing and what the screen showed lead to the cause. The other two lead away from it." },
     [
       ["\"What did you want to do when it happened?\"", "asked what the customer was trying to do", "The search is limited to one step of the app."],
       ["\"What does the screen show now?\"", "asked what the screen shows", "An exact message often names the cause by itself."],
@@ -28,7 +28,7 @@ export const JUNIOR_SUPPORT = buildPaper("junior-support", "Customer Support, Ju
   ),
   concept(
     {
-      skill: TICKETS, topic: 0, prompt: "Four requests are waiting. Which one do you take first?",
+      skill: TICKETS, prompt: "Four requests are waiting. Which one do you take first?",
       code: { language: "plaintext", text: `Ticket  Waiting   Subject
 A       3 hours   "How do I change my profile picture?"
 B       10 min    "Nobody in our shop can take payments"
@@ -46,7 +46,7 @@ D       40 min    "My invoice has the old address"` },
     ]
   ),
   concept(
-    { skill: TALKING, topic: 2, prompt: "A customer shouts on the phone, \"This is the third time I am calling!\" What do you say first?", when: "shouted at by a customer who has called several times", ask: "Tell us about an angry customer. What did you say first?", explanation: "The anger is about not having been heard. Showing that you have understood, and that it ends with you, lets the talk begin." },
+    { skill: TALKING, prompt: "A customer shouts on the phone, \"This is the third time I am calling!\" What do you say first?", when: "shouted at by a customer who has called several times", ask: "Tell us about an angry customer. What did you say first?", explanation: "The anger is about not having been heard. Showing that you have understood, and that it ends with you, lets the talk begin." },
     [["\"Three calls for one problem is too many. I will stay on it until it is solved. What happened today?\"", "acknowledged the three calls and took the matter on", "The customer can stop fighting and start explaining."]],
     [
       ["\"Please calm down first.\"", "told the customer to calm down", "Hardly anybody has ever calmed down after that sentence."],
@@ -55,7 +55,7 @@ D       40 min    "My invoice has the old address"` },
     ]
   ),
   concept(
-    { skill: TICKETS, topic: 0, prompt: "Your team gets 240 requests a day. One agent solves 6 an hour and works 8 hours. How many agents are needed?", when: "asked how many agents a day's requests need", ask: "How do you find out whether a team has enough people for its work?", explanation: "One agent solves 48 a day. 240 divided by 48 is 5." },
+    { skill: TICKETS, prompt: "Your team gets 240 requests a day. One agent solves 6 an hour and works 8 hours. How many agents are needed?", when: "asked how many agents a day's requests need", ask: "How do you find out whether a team has enough people for its work?", explanation: "One agent solves 48 a day. 240 divided by 48 is 5." },
     [["5", "worked out what one agent solves in a day and divided", "The rota fits the work, and nobody waits until the next morning."]],
     [
       ["40", "divided by the requests of a single hour", "Most of the team would have nothing to do."],
@@ -64,7 +64,7 @@ D       40 min    "My invoice has the old address"` },
     ]
   ),
   concept(
-    { skill: TROUBLE, topic: 0, prompt: "The app does not load on a customer's phone. It works on your own. Which step tells you most?", when: "asked for the most useful step when an app fails on one phone only", ask: "How do you find out where a fault lies when you cannot see it yourself?", explanation: "The same phone on another network shows whether the fault is in the network or in the phone. One step rules out half of the causes." },
+    { skill: TROUBLE, prompt: "The app does not load on a customer's phone. It works on your own. Which step tells you most?", when: "asked for the most useful step when an app fails on one phone only", ask: "How do you find out where a fault lies when you cannot see it yourself?", explanation: "The same phone on another network shows whether the fault is in the network or in the phone. One step rules out half of the causes." },
     [["Ask the customer to try it on mobile data and not on Wi-Fi", "changed one thing to see where the fault lies", "Half of the possible causes are ruled out within a minute."]],
     [
       ["Ask the customer to buy a newer phone", "advised buying a new phone", "An expensive step would be taken before a free one."],
@@ -73,7 +73,7 @@ D       40 min    "My invoice has the old address"` },
     ]
   ),
   concept(
-    { skill: WRITING, topic: 0, prompt: "Which answer is best for a customer who cannot log in?", when: "asked for a reply to a customer who cannot log in", ask: "Show us how you would explain a small technical step in writing.", explanation: "It gives one step at a time in plain words and says what to do if it does not help. The customer needs no second message." },
+    { skill: WRITING, prompt: "Which answer is best for a customer who cannot log in?", when: "asked for a reply to a customer who cannot log in", ask: "Show us how you would explain a small technical step in writing.", explanation: "It gives one step at a time in plain words and says what to do if it does not help. The customer needs no second message." },
     [["\"Tap 'Forgot password' and enter your email. A link arrives within 5 minutes. If it does not, reply here and I will send one.\"", "gave plain steps and said what to do if they fail", "The customer is back in without a second message."]],
     [
       ["\"Your session token has probably expired. Kindly re-authenticate your credentials.\"", "answered in technical terms", "The customer would need help with the answer as well."],
@@ -82,7 +82,7 @@ D       40 min    "My invoice has the old address"` },
     ]
   ),
   concept(
-    { skill: "Data privacy", topic: 2, prompt: "A man calls and asks for his wife's delivery address, which she has changed. He knows her name and phone number. What do you do?", when: "asked for a customer's address by a member of the family", ask: "How do you make sure that you speak to the right person?", explanation: "Only the customer may get this address. Being married does not change that, and there can be a serious reason why he does not know it." },
+    { skill: "Data privacy", prompt: "A man calls and asks for his wife's delivery address, which she has changed. He knows her name and phone number. What do you do?", when: "asked for a customer's address by a member of the family", ask: "How do you make sure that you speak to the right person?", explanation: "Only the customer may get this address. Being married does not change that, and there can be a serious reason why he does not know it." },
     [["Say that you can only tell the customer herself, and offer to help her", "kept the address and offered to help the customer herself", "A person who moved for good reasons stays safe."]],
     [
       ["Give him the address, as he knows her phone number", "took a known number as proof of permission", "Everybody who knows the customer has that number."],
@@ -91,7 +91,7 @@ D       40 min    "My invoice has the old address"` },
     ]
   ),
   concept(
-    { skill: TICKETS, topic: 3, prompt: "When is a request really solved?", when: "asked when a request may be closed", ask: "How do you know that a problem will not come back tomorrow?", explanation: "Only the customer can say whether it works again. An answer that was sent is not yet a solution." },
+    { skill: TICKETS, prompt: "When is a request really solved?", when: "asked when a request may be closed", ask: "How do you know that a problem will not come back tomorrow?", explanation: "Only the customer can say whether it works again. An answer that was sent is not yet a solution." },
     [["When the customer can do again what did not work", "took the customer's success as the measure", "The same customer does not have to write again tomorrow."]],
     [
       ["When you have sent an answer", "took a sent answer for a solution", "The number of closed tickets would grow together with the number of calls."],
@@ -101,7 +101,7 @@ D       40 min    "My invoice has the old address"` },
   ),
   concept(
     {
-      skill: TICKETS, topic: 3, prompt: "You may propose one improvement this month. What does the list tell you?",
+      skill: TICKETS, prompt: "You may propose one improvement this month. What does the list tell you?",
       code: { language: "plaintext", text: `Reason for contact        May    June    July
 Password reset            310     320     330
 Invoice hard to read       40      45      40
@@ -119,7 +119,7 @@ Wish for new colours       15      10      20` },
     ]
   ),
   concept(
-    { skill: TALKING, topic: 1, prompt: "You do not know the answer to a customer's question. What do you say?", when: "asked something by a customer without knowing the answer", ask: "What do you do when a customer asks you something you do not know?", explanation: "An honest \"I will find out\" with a time is enough. A guess can cost the customer money." },
+    { skill: TALKING, prompt: "You do not know the answer to a customer's question. What do you say?", when: "asked something by a customer without knowing the answer", ask: "What do you do when a customer asks you something you do not know?", explanation: "An honest \"I will find out\" with a time is enough. A guess can cost the customer money." },
     [["\"I do not know that yet. I will ask and call you by 3 pm.\"", "admitted not knowing and named a time for the answer", "The customer can plan and gets an answer that is right."]],
     [
       ["\"That should be fine.\"", "gave a guess that sounded like an answer", "The customer would act on it and come back with the damage."],
@@ -128,7 +128,7 @@ Wish for new colours       15      10      20` },
     ]
   ),
   concept(
-    { skill: "Handing over", topic: 0, prompt: "You hand a request to the technicians. What do you write down for them?", when: "asked what to pass on to the technicians", ask: "What do you pass on so that nobody has to ask the customer again?", explanation: "They need to see the fault for themselves and to know what has been ruled out. An opinion about the customer helps nobody." },
+    { skill: "Handing over", prompt: "You hand a request to the technicians. What do you write down for them?", when: "asked what to pass on to the technicians", ask: "What do you pass on so that nobody has to ask the customer again?", explanation: "They need to see the fault for themselves and to know what has been ruled out. An opinion about the customer helps nobody." },
     [
       ["The steps that lead to the fault", "described the steps that lead to the fault", "The technicians see it for themselves within minutes."],
       ["What you have already tried", "listed what had already been tried", "Nobody asks the customer to do the same thing twice."],
@@ -139,7 +139,7 @@ Wish for new colours       15      10      20` },
     ]
   ),
   concept(
-    { skill: TALKING, topic: 1, prompt: "A customer asks how to export 200 addresses one at a time. What do you ask?", when: "asked how to do something slow and repetitive", ask: "When did a customer ask for one thing and need another?", explanation: "The question describes the customer's own way out. Knowing the goal may lead to one click in place of two hundred." },
+    { skill: TALKING, prompt: "A customer asks how to export 200 addresses one at a time. What do you ask?", when: "asked how to do something slow and repetitive", ask: "When did a customer ask for one thing and need another?", explanation: "The question describes the customer's own way out. Knowing the goal may lead to one click in place of two hundred." },
     [["\"What do you need the addresses for?\"", "asked what the addresses are needed for", "The customer may get a much shorter way to the same goal."]],
     [
       ["\"Shall I send you the instructions for a single export?\"", "offered instructions for exactly what was asked", "The customer would spend an afternoon on something that takes a minute."],
@@ -148,7 +148,7 @@ Wish for new colours       15      10      20` },
     ]
   ),
   concept(
-    { skill: TICKETS, topic: 0, prompt: "Last week 400 requests came in, and 360 were solved. On Monday morning 25 were already open. How many are open now?", when: "asked how many requests are open after a week", ask: "How do you notice that a queue is slowly growing?", explanation: "25 were open, 400 came and 360 went: 65 are left. The pile has grown by 40 in one week." },
+    { skill: TICKETS, prompt: "Last week 400 requests came in, and 360 were solved. On Monday morning 25 were already open. How many are open now?", when: "asked how many requests are open after a week", ask: "How do you notice that a queue is slowly growing?", explanation: "25 were open, 400 came and 360 went: 65 are left. The pile has grown by 40 in one week." },
     [["65", "added the new ones to those already open and took off the solved ones", "It becomes clear that the pile is growing week by week."]],
     [
       ["40", "forgot the ones that were already open", "The oldest customers of all would have dropped out of sight."],
@@ -157,7 +157,7 @@ Wish for new colours       15      10      20` },
     ]
   ),
   concept(
-    { skill: WRITING, topic: 2, prompt: "The payment service will be down tonight from 1 to 2 am. Which notice do you publish?", when: "asked to announce a short break in the service", ask: "How do you announce bad news to all customers at once?", explanation: "It says what does not work, from when until when, and what still does. That is all a customer needs for the night." },
+    { skill: WRITING, prompt: "The payment service will be down tonight from 1 to 2 am. Which notice do you publish?", when: "asked to announce a short break in the service", ask: "How do you announce bad news to all customers at once?", explanation: "It says what does not work, from when until when, and what still does. That is all a customer needs for the night." },
     [["\"Tonight from 1 to 2 am you cannot pay by card. Orders are saved and can be paid from 2 am.\"", "wrote what does not work, for how long and what still does", "Shops can prepare, and the phones stay quiet."]],
     [
       ["\"Due to scheduled maintenance activities, certain services may be temporarily unavailable.\"", "wrote about certain services and maintenance", "Every reader would have to call and ask which ones."],
@@ -166,7 +166,7 @@ Wish for new colours       15      10      20` },
     ]
   ),
   concept(
-    { skill: OWNERSHIP, topic: 3, prompt: "You solve the same question for the tenth time this week. What do you do besides answering?", when: "asked what to do about a question that keeps coming back", ask: "What have you written down so that others did not have to ask?", explanation: "A short article helps the next customer at once, and telling the product team may remove the question for good." },
+    { skill: OWNERSHIP, prompt: "You solve the same question for the tenth time this week. What do you do besides answering?", when: "asked what to do about a question that keeps coming back", ask: "What have you written down so that others did not have to ask?", explanation: "A short article helps the next customer at once, and telling the product team may remove the question for good." },
     [
       ["Write a short help article", "wrote a help article on it", "The next customer finds the answer without waiting."],
       ["Tell the product team how often it comes up", "told the product team how often it happens", "The cause can be removed and not only its effect."],
@@ -184,7 +184,7 @@ Wish for new colours       15      10      20` },
     "It is Saturday, 11:20 am. Within ten minutes 40 shops report that card payments fail. You are alone in support until 1 pm. A technician is on call and can be reached by phone. The page that shows the state of the service still says \"All systems working\".",
     [
       {
-        skill: TROUBLE, topic: 1, prompt: "What do you do first?",
+        skill: TROUBLE, prompt: "What do you do first?",
         when: "with dozens of shops reporting the same fault at once",
         ask: "Tell us about a day when everything came at once. What did you do first?",
         explanation: "Forty reports in ten minutes are one fault, not forty. Only the technician can repair it, so that call comes before everything else.",
@@ -196,7 +196,7 @@ Wish for new colours       15      10      20` },
         ],
       },
       {
-        skill: WRITING, topic: 2, prompt: "The technician has begun and does not know how long it will take. What do you write on the page?",
+        skill: WRITING, prompt: "The technician has begun and does not know how long it will take. What do you write on the page?",
         when: "with a fault under repair and no end in sight",
         ask: "What do you tell customers when you do not know how long something will take?",
         explanation: "Nobody knows the end, so no time is promised. When the next news comes is something you can promise, and cash is a way to go on selling.",
@@ -208,7 +208,7 @@ Wish for new colours       15      10      20` },
         ],
       },
       {
-        skill: TICKETS, topic: 0, prompt: "The page is up to date, and 60 requests are waiting. 55 are about payments and 5 about other things. How do you go on?",
+        skill: TICKETS, prompt: "The page is up to date, and 60 requests are waiting. 55 are about payments and 5 about other things. How do you go on?",
         when: "with many equal requests and a few different ones waiting",
         ask: "How do you answer many people quickly without sounding like a machine?",
         explanation: "The 55 have the same question and can have the same good answer. The other five need somebody who reads.",
@@ -220,7 +220,7 @@ Wish for new colours       15      10      20` },
         ],
       },
       {
-        skill: OWNERSHIP, topic: 3, prompt: "At 12:40 everything works again. What is left to do for you?",
+        skill: OWNERSHIP, prompt: "At 12:40 everything works again. What is left to do for you?",
         when: "with the fault repaired and many customers still unsure",
         ask: "What do you do after a crisis is over?",
         explanation: "The shops still take cash and do not know that it is over. And the page said that all was well for ten minutes; that should not happen again.",
@@ -239,7 +239,7 @@ Wish for new colours       15      10      20` },
     "Mrs Iyer was promised a refund of 3,200 rupees \"within a week\". That was 24 days ago. She has written four times and got three different answers. In the system you see that the refund was never started, because a colleague forgot one click. You may start refunds of up to 5,000 rupees yourself.",
     [
       {
-        skill: OWNERSHIP, topic: 0, prompt: "What do you do before you answer her?",
+        skill: OWNERSHIP, prompt: "What do you do before you answer her?",
         when: "with a forgotten refund and a customer who has written four times",
         ask: "How do you make sure that a promise is kept this time?",
         explanation: "She has had enough answers. Starting the refund first means that this answer can report something that is done.",
@@ -251,7 +251,7 @@ Wish for new colours       15      10      20` },
         ],
       },
       {
-        skill: TALKING, topic: 2, prompt: "What do you write to her?",
+        skill: TALKING, prompt: "What do you write to her?",
         when: "with an apology owed after weeks of wrong answers",
         ask: "What do you write when the fault was clearly on your side?",
         explanation: "It names the fault, the amount, the date and a person. After three different answers she needs one that she can check.",
@@ -263,7 +263,7 @@ Wish for new colours       15      10      20` },
         ],
       },
       {
-        skill: TICKETS, topic: 3, prompt: "You wonder whether others are waiting as well. What do you do?",
+        skill: TICKETS, prompt: "You wonder whether others are waiting as well. What do you do?",
         when: "with one forgotten case that may not be the only one",
         ask: "Tell us about one mistake that led you to others.",
         explanation: "The same missing click can have hit anybody. A list of approved refunds that were never started shows it in minutes.",
@@ -282,7 +282,7 @@ Wish for new colours       15      10      20` },
     "A caller says that he is the owner of a travel agency. He has a new phone and cannot get the login code. \"I have a group of 40 at the airport and need their tickets now!\" He knows the company's name and address, but not the answer to the security question. The number on file belongs to the old phone.",
     [
       {
-        skill: "Data privacy", topic: 2, prompt: "What do you do?",
+        skill: "Data privacy", prompt: "What do you do?",
         when: "with an urgent caller whose identity cannot be proved",
         ask: "How do you stay firm with somebody who is in a hurry?",
         explanation: "The story may be true, and so may the opposite; thieves are always in a hurry. A call to a number on file, or a mail to the address on file, settles it in minutes.",
@@ -294,7 +294,7 @@ Wish for new colours       15      10      20` },
         ],
       },
       {
-        skill: TROUBLE, topic: 1, prompt: "He is in again and calmer. How do you keep this from happening to him once more?",
+        skill: TROUBLE, prompt: "He is in again and calmer. How do you keep this from happening to him once more?",
         when: "with a customer back in and still open to the same trouble",
         ask: "What do you do for a customer beyond the question that was asked?",
         explanation: "The next new phone will come. Two minutes now for a second way in save him the same fright.",
@@ -313,7 +313,7 @@ Wish for new colours       15      10      20` },
     "A customer writes, \"Please cancel my contract at the end of the month.\" The contract allows it. The page for cancelling exists, but customers often do not find it. Your team is measured by how many customers stay.",
     [
       {
-        skill: TALKING, topic: 1, prompt: "What do you answer?",
+        skill: TALKING, prompt: "What do you answer?",
         when: "with a clear wish to cancel and a team measured on staying",
         ask: "How do you deal with a customer who wants to leave?",
         explanation: "The wish is clear and allowed, so it is carried out. One question about the reason is fair, as long as nothing depends on the answer.",
@@ -325,7 +325,7 @@ Wish for new colours       15      10      20` },
         ],
       },
       {
-        skill: TICKETS, topic: 3, prompt: "In a month 25 customers cancelled. 14 of them wrote that the monthly invoice was wrong. What do you do with that?",
+        skill: TICKETS, prompt: "In a month 25 customers cancelled. 14 of them wrote that the monthly invoice was wrong. What do you do with that?",
         when: "with more than half of the leaving customers naming one cause",
         ask: "What have you done with something that several customers told you?",
         explanation: "More than half name the same cause, and it can be repaired. That is worth more to the company than any talk about staying.",
@@ -344,7 +344,7 @@ Wish for new colours       15      10      20` },
     "Yesterday you told a customer to reset his device. Today he writes that all his saved recipes are gone. You did not know that a reset deletes them. There is a copy on the server, which is kept for 7 days.",
     [
       {
-        skill: OWNERSHIP, topic: 2, prompt: "What do you do?",
+        skill: OWNERSHIP, prompt: "What do you do?",
         when: "with a loss caused by advice given the day before",
         ask: "Tell us about advice you gave that turned out to be wrong.",
         explanation: "The copy is there for six more days, so the damage can be undone. Saying whose mistake it was costs nothing and builds trust.",
@@ -363,7 +363,7 @@ Wish for new colours       15      10      20` },
     "A customer has a real problem with a late delivery. In the chat he has insulted your colleague Meena four times and has now written something about her religion. She asks you to take over.",
     [
       {
-        skill: TALKING, topic: 2, prompt: "What do you do?",
+        skill: TALKING, prompt: "What do you do?",
         when: "with a justified complaint and an insulted colleague",
         ask: "Where does patience with a customer end for you?",
         explanation: "The late delivery deserves help, and the insults do not have to be borne. A clear line and an answer to the problem can stand in the same message.",
@@ -382,7 +382,7 @@ Wish for new colours       15      10      20` },
     "It is Friday, 5:50 pm, and your shift ends at 6. A bakery writes that its order for Sunday's flour is stuck. Orders for Sunday close tonight at 8 pm. The late shift begins at 6. The request needs about half an hour.",
     [
       {
-        skill: "Handing over", topic: 3, prompt: "What do you do?",
+        skill: "Handing over", prompt: "What do you do?",
         when: "with an urgent request shortly before the end of a shift",
         ask: "How do you hand over something urgent at the end of your day?",
         explanation: "The bakery needs an answer before 8 pm, not from a certain person. A spoken handover and one line to the customer make sure that it gets one.",
@@ -401,7 +401,7 @@ Wish for new colours       15      10      20` },
     "A wedding hall received broken plates and asks for 14,000 rupees back. The photos leave no doubt. You may refund up to 5,000 rupees yourself; above that your team lead decides, and she is back at 2 pm. The wedding is tomorrow. It is 11 am, and the shop has the same plates in stock.",
     [
       {
-        skill: TICKETS, topic: 1, prompt: "What do you do?",
+        skill: TICKETS, prompt: "What do you do?",
         when: "with a fair claim that is above the own limit",
         ask: "What do you do when the right answer is more than you are allowed to decide?",
         explanation: "The hall needs plates more than money. Sending new ones today is within reach, and the refund can wait three hours for the person who decides.",

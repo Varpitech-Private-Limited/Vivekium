@@ -154,7 +154,12 @@ describe("the areas of the demo's questions", () => {
     }
   });
 
-  it("name an outcome only by skills that are asked about", () => {
-    for (const [outcome, named] of Object.entries(OUTCOME_SKILLS)) for (const skill of named) expect(skills, outcome).toContain(skill);
+  it("name each outcome of the sample jobs by a skill that its own paper asks about", () => {
+    const outcomes = seed.jobs.flatMap((job) => {
+      const setup = seed.hiring.setups[job.id];
+      return (setup?.analysis.outcomes ?? []).filter((text) => text.trim()).map((text) => ({ text, asked: paperFor(job, setup.analysis.grade || setup.grade).questions.map(({ skill }) => skill) }));
+    });
+    for (const { text, asked } of outcomes) expect(OUTCOME_SKILLS[text]?.some((skill) => asked.includes(skill)), text).toBe(true);
+    expect(Object.keys(OUTCOME_SKILLS).filter((text) => !outcomes.some((item) => item.text === text))).toEqual([]);
   });
 });
