@@ -56,7 +56,7 @@ type Axis = { label: string; grade: Match };
 
 /** The most that fits beside the chart. */
 const LINE = 15;
-const LINES = 3;
+const LINES = 4;
 
 /** Broken between words. A very long name ends in an ellipsis; the list beside the chart has it in full. */
 function wrap(label: string): string[] {
@@ -70,7 +70,7 @@ function wrap(label: string): string[] {
 }
 
 const WIDTH = 420;
-const HEIGHT = 310;
+const HEIGHT = 340;
 const RADIUS = 92;
 
 /**

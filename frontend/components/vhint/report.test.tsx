@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildReport } from "@/lib/demo-sim/hiring-report";
 import { createSeed } from "@/lib/demo-sim/seed";
 import { MATCH_WORDS, type VHintReport } from "@/lib/vhint-report";
+import { RadarChart } from "./grade";
 import { VHintReportView } from "./report";
 
 const state = createSeed();
@@ -72,6 +73,12 @@ describe("VHintReportView", () => {
     for (const axis of report.overall.radar) expect(radar.getAttribute("aria-label")).toContain(`${axis.label}: ${axis.grade}`);
     expect(screen.getAllByRole("img", { name: /radar/ })).toHaveLength(5);
     expect(within(screen.getByRole("list", { name: "Grade for each parameter" })).getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("shows a long skill name whole on the chart", () => {
+    render(<RadarChart name="Skills" axes={["Financial planning and analysis for a growth company", "Integrity", "Clear writing"].map((label) => ({ label, grade: "Matching" }))} />);
+    const shown = [...document.querySelectorAll("svg text")].map((label) => [...label.querySelectorAll("tspan")].map((line) => line.textContent).join(" "));
+    expect(shown).toEqual(["Financial planning and analysis for a growth company", "Integrity", "Clear writing"]);
   });
 
   it("moves the reader and the keyboard focus to a section", () => {
