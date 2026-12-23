@@ -44,3 +44,5 @@ class Readiness(BaseModel):
     cycle: CycleOut | None = None
     inputs_changed: bool = False
     changed: list[str] = []
+    #: Invited candidates whose questions wait for a run, said as a sentence.
+    waiting: str | None = None

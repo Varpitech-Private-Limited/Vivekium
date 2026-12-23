@@ -6,11 +6,14 @@ database; committed state is read from a second connection.
 from __future__ import annotations
 
 import asyncio
+import uuid
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.core.db import get_engine, tenant_scope
+from app.main import app
 from app.models.enums import Role
 from app.services import evaluation_cycles
 from app.services import evaluation_readiness as readiness
@@ -20,6 +23,9 @@ from tests import evaluation_fixtures as ex
 from tests import job_setup_api_fixtures as jx
 from tests import leadership_fixtures as lx
 from tests import skills_fixtures as fx
+from tests.application_fixtures import VALIDATION_PAYLOAD, complete_profile
+from tests.candidate_session import close_candidate_session, create_candidate_session
+from tests.portal_fixtures import fake_asset
 
 CHECK = "/api/v1/jobs/{job}/evaluation-readiness"
 RUN = "/api/v1/matching/jobs/{job}/run"
@@ -124,6 +130,8 @@ async def test_a_complete_job_runs_once_and_freezes_one_cycle() -> None:
         ("UPDATE jobs SET framework_approved_at = NULL WHERE tenant_id = :t", "skills_saved"),
         ("UPDATE jobs SET jd_markdown = '## Description', jd_json = '{}' WHERE tenant_id = :t",
          "job_description"),
+        ("INSERT INTO tenant_access_policies (tenant_id, framework_approval_required) "
+         "VALUES (:t, true)", "skills_approved"),
     ],
 )
 async def test_each_missing_input_stops_the_run_by_name(statement: str, key: str) -> None:
@@ -141,6 +149,22 @@ async def test_unlocked_settings_stop_the_run() -> None:
         await _refused_for(w, "settings_locked")
     finally:
         await jx.drop(w)
+
+
+async def test_a_hiring_manager_who_may_not_set_the_evaluation_does_not_count() -> None:
+    w = await ex.complete(locked=False)
+    try:
+        await jx.overlay(w, "hm", {"edit_job_philosophy": False})
+        async with jx.api(w) as api:
+            body = await _check(api)
+    finally:
+        await jx.drop(w)
+    assert _missing(body) == ["hiring_manager", "settings_locked"]
+    item = _items(body)["hiring_manager"]
+    assert item["owner"] == "Person hm" and item["detail"] == (
+        "Person hm is the Hiring Manager but may not edit the V-HINT settings. "
+        "Allow it on the job's team."
+    )
 
 
 async def _refused_for(w: fx.World, key: str) -> None:
@@ -431,6 +455,95 @@ async def test_applicants_are_visible_on_a_job_that_is_not_ready() -> None:
         await jx.drop(w)
     assert body["ready"] is False
     assert listed.status_code == 200 and str(link) in listed.text
+
+
+async def test_a_job_is_created_published_and_applied_to_with_inputs_missing(monkeypatch) -> None:
+    """B1 over the real routes: only the run waits. The skills are written as
+    Save Skills leaves them, which its own suite pins."""
+    from app.api import portal
+
+    async def _resume(_upload, _user):
+        return fake_asset("early")
+
+    monkeypatch.setattr(portal, "_claim_resume", _resume)
+    w = await fx.seed()
+    await jx.demo(w)
+    person = await create_candidate_session(fx.sessions(), full_name="Early Applicant")
+    await complete_profile(fx.sessions(), person.candidate_id)
+    try:
+        async with jx.api(w) as api:
+            created = await api.http.post(
+                jx.JOBS,
+                json={"title": "Ledger Engineer", "grade": "Junior", "jd_markdown": fx.JD_MARKDOWN},
+            )
+            assert created.status_code == 201, created.text
+            w.job = uuid.UUID(created.json()["id"])
+            await jx.sql(
+                w,
+                "INSERT INTO job_competencies (id, tenant_id, job_id, category, name, required_level, "
+                "ordinal, is_active, authored_by, observable_evidence, description) VALUES "
+                "(gen_random_uuid(), :t, :j, 'must_have', 'Kafka', 82, 1, true, 'sutra', 'Ran it.', 'Ran it.')",
+                t=w.tenant, j=w.job,
+            )
+            await jx.sql(
+                w,
+                "UPDATE jobs SET framework_approved_at = now(), lifecycle_state = 'FINALIZED', "
+                "assessment_context_json = '{\"role_summary\": \"Owns the ledger.\"}' WHERE id = :j",
+                j=w.job,
+            )
+            before = await _check(api)
+            published = await api.http.post(f"{jx.JOBS}/{w.job}/publish")
+        with TestClient(app, cookies=person.cookies()) as portal_client:
+            applied = portal_client.post(
+                f"/api/v1/portal/jobs/{w.job}/apply",
+                data={
+                    "validation": VALIDATION_PAYLOAD, "reuse_previous": "false",
+                    "resume_upload_id": str(uuid.uuid4()),
+                },
+                headers=person.headers(activity=True),
+            )
+        async with jx.api(w) as api:
+            after = await _check(api)
+            listed = await api.http.get(f"/api/v1/jobs/{w.job}/candidates")
+            refused = await _run(api)
+    finally:
+        await get_engine().dispose()
+        await jx.drop(w)
+        await close_candidate_session(fx.sessions(), person)
+    assert before["ready"] is False
+    assert published.status_code == 200, published.text
+    assert applied.status_code == 201, applied.text
+    still = [
+        "company_facts", "company_about", "hiring_manager", "company_leadership",
+        "outcomes", "joining_and_stay", "settings_locked",
+    ]
+    assert _missing(after) == still
+    assert "Early Applicant" in listed.text
+    assert refused.status_code == 409 and _missing(refused.json()["readiness"]) == still
+
+
+async def test_the_job_says_when_an_invited_candidate_waits_for_a_run() -> None:
+    """Applications from before cycles whose job kept no contract (0166)."""
+    w = await ex.complete()
+    try:
+        first, second = await ex.add_application(w), await ex.add_application(w)
+        async with jx.api(w) as api:
+            nobody = (await _check(api))["waiting"]
+            await jx.sql(
+                w, "UPDATE job_candidate_links SET status = 'assessment_invited' WHERE job_id = :j",
+                j=w.job,
+            )
+            both = (await _check(api))["waiting"]
+            cycle = await ex.freeze(w.job)
+            await ex.bind(first, cycle)
+            one = (await _check(api))["waiting"]
+            await ex.bind(second, cycle)
+            none = (await _check(api))["waiting"]
+    finally:
+        await jx.drop(w)
+    assert nobody is None and none is None
+    assert both.startswith("2 invited candidates are waiting for AI Matching. Run it,")
+    assert one.startswith("1 invited candidate is waiting for AI Matching. Run it,")
 
 
 async def test_a_retired_department_with_no_head_asks_nobody() -> None:
