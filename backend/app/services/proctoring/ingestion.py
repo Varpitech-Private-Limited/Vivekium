@@ -52,8 +52,8 @@ WHAT A TERMINATION DOES, IN ORDER
 ---------------------------------
 Records the event, closes the proctoring session with its outcome and reason,
 closes any pause still open, marks the conversation terminated so
-`gate.require_active` refuses the next turn, hands
-`pickready.run_functional_assessment` to the dispatcher to run AFTER the
+`gate.require_active` refuses the next turn, orders the V-HINT Analysis
+(`order_analysis`; an assessment paper is closed first) to run AFTER the
 transaction commits (so the scorer can never read a session the request then
 rolled back), and returns a plain-language message for the candidate's screen.
 It never deletes an answer.
@@ -117,7 +117,7 @@ __all__ = [
     "classify",
     "decide_warning",
     "outcome_for_termination",
-    "enqueue_after_commit",
+    "order_analysis",
     "ingest",
     "apply_server_event",
     "heartbeat",
@@ -257,9 +257,11 @@ def outcome_for_termination(reason_code: str, warnings_used: int) -> str:
     return OUTCOME_TERMINATED_INTEGRITY
 
 
-def enqueue_after_commit(session: AsyncSession, *, paper: bool = False) -> Enqueue:
-    """The default way a termination orders the V-HINT Analysis: score what was
-    answered, AFTER this transaction commits.
+def order_analysis(
+    session: AsyncSession, conversation: AssessmentConversation | None, link_id: str
+) -> None:
+    """Order the V-HINT Analysis of an ended session, AFTER this transaction
+    commits. The one place that chooses how, and `terminate` its one caller.
 
     Dispatching before the commit (what this replaced) let the scorer start
     against a session the request could still roll back, and a request that
@@ -273,16 +275,12 @@ def enqueue_after_commit(session: AsyncSession, *, paper: bool = False) -> Enque
     An assessment paper is closed first (its choices are counted and scored),
     by the sweep that closes every ended paper; that orders its grading.
     """
+    from app.workers.dispatch import dispatch_after_commit
 
-    def _enqueue(link_id: str) -> None:
-        from app.workers.dispatch import dispatch_after_commit
-
-        if paper:
-            dispatch_after_commit(session, "pickready.reconcile_assessment_papers")
-        else:
-            dispatch_after_commit(session, "pickready.run_functional_assessment", args=[link_id])
-
-    return _enqueue
+    if conversation is not None and conversation.mode == MODE_PAPER:
+        dispatch_after_commit(session, "pickready.reconcile_assessment_papers")
+    else:
+        dispatch_after_commit(session, "pickready.run_functional_assessment", args=[link_id])
 
 
 def termination_out(ps: ProctoringSession) -> TerminationOut:
@@ -302,7 +300,8 @@ class _Run:
     ps: ProctoringSession
     config: ProctoringConfig
     now: datetime
-    enqueue: Enqueue
+    #: A caller's own order for the analysis; None is `order_analysis`.
+    enqueue: Enqueue | None
     warnings_used: int
     warned_this_batch: bool = False
     accepted: int = 0
@@ -416,8 +415,10 @@ async def terminate(
         ps.id, reason_code, outcome,
     )
     conversation = await session.get(AssessmentConversation, ps.conversation_id)
-    paper = conversation is not None and conversation.mode == MODE_PAPER
-    (enqueue or enqueue_after_commit(session, paper=paper))(str(ps.job_candidate_link_id))
+    if enqueue is not None:
+        enqueue(str(ps.job_candidate_link_id))
+    else:
+        order_analysis(session, conversation, str(ps.job_candidate_link_id))
     return termination_out(ps)
 
 
@@ -763,12 +764,12 @@ async def _start(
     used = await state.seed_warnings(ps.id, ps.warnings_used)
     run = _Run(
         session=session, ps=ps, config=config, now=now,
-        enqueue=enqueue or enqueue_after_commit(session), warnings_used=used,
+        enqueue=enqueue, warnings_used=used,
     )
     # A pause that ran past its grace is settled before anything in this
     # batch is applied: whatever the batch carries happened after the moment
     # the rules had already ended the session.
-    termination = await enforce_pause(session, ps, now=now, enqueue=run.enqueue)
+    termination = await enforce_pause(session, ps, now=now, enqueue=enqueue)
     if termination is not None:
         run.accepted += 1
         run.termination = termination

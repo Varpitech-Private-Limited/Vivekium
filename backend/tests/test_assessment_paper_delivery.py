@@ -8,9 +8,11 @@ import asyncio
 import inspect
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
+from app.models.assessment import AssessmentConversation
 from app.models.assessment_pause import PAUSE_DEVICE_LOSS, PAUSE_WARNING
 from app.services import assessment_consent, entitlements
 from app.services.assessment_conversation.pauses import Interval
@@ -600,6 +602,115 @@ async def test_a_session_proctoring_ended_closes_the_paper(candidate, world) -> 
     assert dispatch_mod.recorded_names().count(delivery.SCORE_TASK) == 1
 
 
+async def _end_by_ingest(http, tab, world, factory) -> None:
+    """The browser reports that monitoring stopped: the route a live session
+    is really ended by."""
+    session_id = (await cw.committed(
+        factory, "SELECT id FROM proctoring_sessions WHERE conversation_id = :c",
+        c=str(world.conversation),
+    ))[0].id
+    sent = http.post(
+        f"/api/v2/proctoring/sessions/{session_id}/events",
+        json={"events": [{
+            "event_type": "INTEGRITY_CHECK_FAILED", "duration_ms": 61_000,
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
+        }]},
+    )
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["termination"] is not None
+
+
+async def _end_by_clock(http, tab, world, factory) -> None:
+    await pw.age(factory, world, minutes=75)
+    dispatch_mod.dispatch("pickready.reconcile_assessment_papers")
+
+
+async def _end_by_candidate(http, tab, world, factory) -> None:
+    pw.ok(tab.submit())
+
+
+@pytest.mark.parametrize(
+    ("end", "reason"),
+    [
+        (_end_by_ingest, "session_ended"),
+        (_end_by_clock, "time_up"),
+        (_end_by_candidate, "candidate"),
+    ],
+)
+async def test_every_way_a_paper_ends_closes_it_once_and_grades_it_once(
+    candidate, world, monkeypatch, end, reason
+) -> None:
+    """Runs what each ending really dispatched, until nothing is left."""
+    from app.services import functional_assessment
+    from app.workers.tasks import run_functional_assessment
+
+    factory, graded = cw.sessions(), []
+
+    async def _grade(session, job, link):
+        row = await session.get(AssessmentConversation, world.conversation)
+        graded.append(row.submit_reason)
+        return SimpleNamespace(report_id=None)
+
+    monkeypatch.setattr(functional_assessment, "run_assessment", _grade)
+    with cw.client(candidate) as http:
+        tab = pw.Sitting(http, world)
+        tab.start()
+        pw.ok(tab.put(pw.SINGLE, pw.CHOICE, "mark"))
+        dispatch_mod.clear_recorded()
+        await end(http, tab, world, factory)
+    run = {
+        delivery.SCORE_TASK: lambda: run_functional_assessment(str(world.link)),
+        "pickready.reconcile_assessment_papers": reconcile_assessment_papers,
+    }
+    order = []
+    while names := [name for name in dispatch_mod.recorded_names() if name in run]:
+        order += names
+        dispatch_mod.clear_recorded()
+        for name in names:
+            await asyncio.to_thread(run[name])
+        assert len(order) < 10, order
+    assert graded == [reason], order
+    assert (await cw.conversation_row(factory, world)).submit_reason == reason
+    stored = await pw.answers(factory, world)
+    assert (stored[pw.SINGLE].state, stored[pw.SINGLE].auto_score) == ("final", 1.0)
+    await asyncio.to_thread(reconcile_assessment_papers)
+    assert delivery.SCORE_TASK not in dispatch_mod.recorded_names(), "closed twice"
+
+
+async def test_a_paper_nobody_closed_is_refused_and_then_closed_by_the_sweep(
+    candidate, world, monkeypatch
+) -> None:
+    from app.services import functional_assessment
+    from app.workers.tasks import release_held_assessments, run_functional_assessment
+
+    factory, graded = cw.sessions(), []
+
+    async def _grade(session, job, link):
+        graded.append(link.id)
+        return SimpleNamespace(report_id=None)
+
+    monkeypatch.setattr(functional_assessment, "run_assessment", _grade)
+    with cw.client(candidate) as http:
+        tab = pw.Sitting(http, world)
+        tab.start()
+        pw.ok(tab.put(pw.SINGLE, pw.CHOICE, "mark"))
+    # Ended with nothing dispatched, the state a lost message leaves.
+    await cw.set_conversation(factory, world, status="terminated")
+    dispatch_mod.clear_recorded()
+    with pytest.raises(RuntimeError, match="is not closed"):
+        await asyncio.to_thread(run_functional_assessment, str(world.link))
+    assert graded == []
+    assert dispatch_mod.recorded_names() == ["pickready.reconcile_assessment_papers"]
+    await asyncio.to_thread(reconcile_assessment_papers)
+    assert dispatch_mod.recorded_names().count(delivery.SCORE_TASK) == 1
+    # And that message lost as well: the hourly check asks again.
+    dispatch_mod.clear_recorded()
+    await asyncio.to_thread(release_held_assessments, str(world.tenant))
+    assert dispatch_mod.recorded_names() == [delivery.SCORE_TASK]
+    await asyncio.to_thread(run_functional_assessment, str(world.link))
+    assert graded == [world.link]
+
+
 async def test_a_device_pause_past_its_grace_ends_the_paper_in_the_request(
     candidate, world
 ) -> None:
@@ -660,6 +771,90 @@ async def test_typing_timings_of_a_coding_answer_reach_the_proctoring_rules(
     assert (await pw.answers(factory, world))[pw.CODING].state == "final"
 
 
+PASTED = {
+    "language": "python",
+    "code": "\n".join(f"total_{n} = compute_{n}(row_{n}, column_{n})" for n in range(12)),
+}
+#: Six keystrokes: nothing like enough for `PASTED`.
+FEW_KEYS = {"keydown_offsets_ms": [0, 200, 400, 600, 800, 1000], "focus_ms": 1000}
+
+
+async def _typing_events(factory, world) -> list[str]:
+    rows = await cw.committed(
+        factory, "SELECT event_type FROM proctoring_events WHERE question_id = :q "
+        "ORDER BY occurred_at, event_type", q=str(world.questions[pw.CODING]),
+    )
+    return [row.event_type for row in rows]
+
+
+@pytest.mark.parametrize("through_a_draft", [False, True])
+@pytest.mark.parametrize("first", [None, pw.CODE])
+async def test_code_that_appears_after_a_reopen_is_measured(
+    candidate, world, first, through_a_draft
+) -> None:
+    factory = cw.sessions()
+    with cw.client(candidate) as http:
+        tab = pw.Sitting(http, world)
+        _until_coding(tab)
+        url = f"{tab.url}/questions/{world.questions[pw.CODING]}"
+        typed = {"keydown_offsets_ms": list(range(0, 30_000, 300)), "focus_ms": 30_000}
+        pw.ok(http.put(url, json={"answer": first, "action": "mark", "behaviour": typed}))
+        assert await _typing_events(factory, world) == [], "honest typing was noted"
+        pw.ok(tab.open(pw.CODING))
+        if through_a_draft:
+            pw.ok(http.put(url, json={"answer": PASTED, "action": "save"}))
+        pw.ok(http.put(url, json={"answer": PASTED, "action": "submit", "behaviour": FEW_KEYS}))
+    assert await _typing_events(factory, world) == ["LOW_TYPED_RATIO"]
+
+
+async def test_a_small_change_to_a_reopened_answer_is_not_noted(candidate, world) -> None:
+    factory = cw.sessions()
+    longhand = {"keydown_offsets_ms": list(range(0, 180_000, 300)), "focus_ms": 180_000}
+    changed = {**PASTED, "code": PASTED["code"].replace("total_3", "sum_3")}
+    with cw.client(candidate) as http:
+        tab = pw.Sitting(http, world)
+        _until_coding(tab)
+        url = f"{tab.url}/questions/{world.questions[pw.CODING]}"
+        pw.ok(http.put(url, json={"answer": PASTED, "action": "mark", "behaviour": longhand}))
+        before = await _typing_events(factory, world)
+        assert "LOW_TYPED_RATIO" not in before
+        pw.ok(tab.open(pw.CODING))
+        pw.ok(http.put(url, json={"answer": changed, "action": "submit", "behaviour": FEW_KEYS}))
+    assert await _typing_events(factory, world) == before
+
+
+@pytest.mark.parametrize("ending", ["submit", "mark", "time"])
+async def test_code_with_no_typing_timings_is_stated_in_the_proctoring_report(
+    candidate, world, ending
+) -> None:
+    from app.core.db import superadmin_scope
+    from app.services.proctoring import phrasing, report
+
+    factory = cw.sessions()
+    with cw.client(candidate) as http:
+        tab = pw.Sitting(http, world)
+        _until_coding(tab)
+        answered = tab.put(pw.CODING, PASTED, "save" if ending == "time" else ending)
+        assert "TYPING" not in answered.text and pw.ok(answered)["message"] is None
+        assert await _typing_events(factory, world) == (
+            [] if ending == "time" else ["TYPING_TIMINGS_MISSING"]
+        )
+        if ending == "time":
+            await pw.age(factory, world, minutes=75)
+            pw.ok(tab.read())
+        else:
+            pw.ok(tab.submit())
+    assert await _typing_events(factory, world) == ["TYPING_TIMINGS_MISSING"], "once, never twice"
+    async with factory() as s, s.begin(), superadmin_scope(s):
+        ps = await proctoring_gate.load_for_conversation(s, world.conversation)
+        assert ps.warnings_used == 0, "a missing value is not an attempt"
+        ps.outcome, ps.ended_at = "completed", datetime.now(timezone.utc)
+        content = (await report.generate(s, ps)).report_content
+        assert phrasing.TYPING_NOT_RECORDED in content["summary"]
+        assert content["monitoring_was_incomplete"] is True
+        assert content["findings"]["answer_patterns"] == [phrasing.NO_ISSUES]
+
+
 def test_the_rules_read_before_the_start_describe_the_paper() -> None:
     from app.services.proctoring import config, phrasing
 
@@ -706,6 +901,76 @@ async def test_another_candidate_of_any_company_finds_nothing(candidate, world) 
 
 
 # ── The changeover (A21) ─────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("version", "statements"),
+    [
+        ("2026-12-11", 0),
+        ("2026-12-21", 0),
+        ("2026-12-21.2", 2),
+    ],
+)
+async def test_a_candidate_midway_reads_the_rules_and_the_consent_they_agreed_to(
+    candidate, version, statements
+) -> None:
+    """W-91: the old assessment is finished under its own words."""
+    factory = cw.sessions()
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
+    try:
+        await pw.run(
+            factory, "UPDATE assessment_consents SET consent_version = :v, terms_version = 'then', "
+            "report_download_version = 1 WHERE conversation_id = :c",
+            v=version, c=str(world.conversation),
+        )
+        with cw.client(candidate) as http:
+            url = f"{cw.BASE}/conversations/links/{world.link}/consent"
+            shown = http.get(url).json()
+            assert shown["consented"] is True
+            assert shown == http.post(url, json={"agreed": True}).json(), "a second tick renews it"
+            rules = http.get(f"/api/v2/proctoring/config?link_id={world.link}").json()
+        assert shown["consent"]["consent_version"] == version
+        assert shown["consent"]["terms_version"] == "then"
+        assert len(shown["consent"]["statements"]) == statements
+        said = str(shown["consent"])
+        assert assessment_consent.SHARING_TEXT not in said and "download both" not in said
+        assert ("any answer I speak is turned into text" in said) is bool(statements)
+        said = " ".join(rules["candidate_rules"])
+        assert "Each question has its own time limit" in said and "cannot skip" in said
+        assert "marked" not in said and "30 questions" not in said
+        row = await cw.committed(
+            factory, "SELECT consent_version FROM assessment_consents WHERE conversation_id = :c",
+            c=str(world.conversation),
+        )
+        assert [r.consent_version for r in row] == [version]
+    finally:
+        await cw.cleanup(factory, world)
+
+
+async def test_a_candidate_not_started_reads_the_papers_rules_and_the_new_consent(
+    candidate,
+) -> None:
+    """The other half of W-91, for an invitation sent before the paper too."""
+    factory = cw.sessions()
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id)
+    stranger = await create_candidate_session(factory)
+    try:
+        await pw.run(
+            factory, "UPDATE assessment_consents SET consent_version = '2026-12-21.2', "
+            "report_download_version = 1 WHERE conversation_id = :c", c=str(world.conversation),
+        )
+        config = f"/api/v2/proctoring/config?link_id={world.link}"
+        with cw.client(candidate) as http:
+            shown = http.get(f"{cw.BASE}/conversations/links/{world.link}/consent").json()
+            rules = " ".join(http.get(config).json()["candidate_rules"])
+        assert shown["consented"] is False, "the old agreement does not cover the paper"
+        assert shown["consent"]["statements"] == list(assessment_consent.STATEMENTS)
+        assert "30 questions" in rules and "own time limit" not in rules
+        with cw.client(stranger) as http:
+            assert http.get(config).status_code == 404
+    finally:
+        await cw.cleanup(factory, world)
+        await close_candidate_session(factory, stranger)
 
 
 async def test_an_older_invitation_nobody_started_becomes_a_paper(candidate) -> None:

@@ -43,10 +43,13 @@ that contract.
 from __future__ import annotations
 
 import logging
+import re
 import statistics
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from os.path import commonprefix
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -66,6 +69,9 @@ __all__ = [
     "updated_profile",
     "baseline_established",
     "record_answer_behaviour",
+    "count_new_text",
+    "take_untimed",
+    "record_missing_timings",
     "PROFILE_VERSION",
 ]
 
@@ -357,6 +363,64 @@ def updated_profile(
         current["mouse_rates"] = [*current["mouse_rates"], round(summary.mouse_rate, 3)]
     current["version"] = PROFILE_VERSION
     return current
+
+
+# ── Text whose typing has not been judged yet ────────────────────────────────
+# A paper's coding answer is saved many times and can be reopened, so the text
+# that needs keystrokes is what was ADDED since its typing was last judged,
+# drafts included. Only the count is kept, on the session's profile.
+
+_UNTIMED = "untimed_chars"
+
+
+def _new_characters(old: str, new: str) -> int:
+    """Characters in `new` that `old` did not have, whitespace left out. Whole
+    words and signs are compared, so moving code about is not new text."""
+    start = len(commonprefix([old, new]))
+    old, new = old[start:][::-1], new[start:][::-1]
+    end = len(commonprefix([old, new]))
+    added = Counter(re.findall(r"\w+|\S", new[end:])) - Counter(re.findall(r"\w+|\S", old[end:]))
+    return sum(len(token) * times for token, times in added.items())
+
+
+def count_new_text(ps: ProctoringSession, question_id: uuid.UUID, old: str, new: str) -> None:
+    """Add what this write brought. Never more than the answer now holds, so
+    text typed, saved and deleted again asks for no keystrokes."""
+    profile = dict(ps.behaviour_profile_json or _empty_profile())
+    untimed = dict(profile.get(_UNTIMED, {}))
+    key = str(question_id)
+    untimed[key] = min(
+        untimed.get(key, 0) + _new_characters(old, new), len("".join(new.split()))
+    )
+    ps.behaviour_profile_json = {**profile, _UNTIMED: untimed}
+
+
+def take_untimed(ps: ProctoringSession, question_id: uuid.UUID) -> int:
+    """How much text waits to be judged; the count starts again from here."""
+    profile = dict(ps.behaviour_profile_json or _empty_profile())
+    untimed = dict(profile.get(_UNTIMED, {}))
+    waiting = untimed.pop(str(question_id), 0)
+    if waiting:
+        ps.behaviour_profile_json = {**profile, _UNTIMED: untimed}
+    return waiting
+
+
+def record_missing_timings(
+    session: AsyncSession, ps: ProctoringSession, question_id: uuid.UUID, *, characters: int
+) -> None:
+    """State that text arrived with no timings. A fact for the proctoring
+    report: it is no attempt, and nothing that scores reads it."""
+    session.add(
+        ProctoringEvent(
+            tenant_id=ps.tenant_id, proctoring_session_id=ps.id,
+            event_type="TYPING_TIMINGS_MISSING", occurred_at=datetime.now(timezone.utc),
+            path=catalog.PATH_C, warning_issued=False, question_id=question_id,
+            metadata_json={"characters": characters},
+        )
+    )
+    logger.warning(
+        "proctoring.typing_timings_missing session_id=%s question_id=%s", ps.id, question_id
+    )
 
 
 async def record_answer_behaviour(

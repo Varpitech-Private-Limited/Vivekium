@@ -537,35 +537,47 @@ async def answer_question(
         raise HTTPException(status_code=422, detail=ANSWER_NEEDED_DETAIL)
     before = paper.on_screen()
     spent = await _spent_on_screen(paper) if before is question else 0.0
+    coding = question.question_type == question_types.CODING
+    if coding:
+        held = paper.answers.get(question.id)
+        proctoring_behaviour.count_new_text(
+            proctoring, question.id,
+            str((held.answer_json if held else question.payload_json or {}).get(
+                "code" if held else "starter_code") or ""),
+            str((parsed or {}).get("code") or ""),
+        )
     await _store(paper, question, parsed, submitted=action == ACTION_SUBMIT, spent=spent)
     if action != ACTION_SAVE:
         _move_on(paper, question, was=status, submitted=action == ACTION_SUBMIT)
     if before is question or paper.on_screen() is not before:
         paper.conversation.prompt_shown_at = paper.now
     await paper.session.flush()
-    if (
-        behaviour is not None
-        and parsed is not None
-        and action != ACTION_SAVE
-        and question.question_type == question_types.CODING
-    ):
-        await _record_typing(paper, proctoring, question, parsed, behaviour, first=status == CURRENT)
+    if coding and action != ACTION_SAVE:
+        await _record_typing(paper, proctoring, question, behaviour)
 
 
 async def _record_typing(
     paper: Paper, proctoring: ProctoringSession, question: CandidateQuestion,
-    answer: dict[str, Any], behaviour: AnswerBehaviourIn, *, first: bool,
+    behaviour: AnswerBehaviourIn | None,
 ) -> None:
-    """Hand the typing's timings to the proctoring rules. Nothing that scores
-    reads them, and a refusal is logged and never loses the answer."""
-    # How much was typed: indentation the editor adds and the starter code are
-    # not typing. A reopened question was typed earlier, so its length says nothing.
-    starter = str((question.payload_json or {}).get("starter_code") or "")
-    typed = len("".join(str(answer["code"]).split())) - len("".join(starter.split()))
+    """Hand the typing's timings to the proctoring rules, against the text
+    added since they last judged this answer. Nothing that scores reads them,
+    and a refusal is logged and never loses the answer."""
+    added = proctoring_behaviour.take_untimed(proctoring, question.id)
+    if not added:
+        return
+    if behaviour is None or not behaviour.keydown_offsets_ms:
+        # A client that stops sending them must not look clean.
+        proctoring_behaviour.record_missing_timings(
+            paper.session, proctoring, question.id, characters=added
+        )
+    if behaviour is None:
+        await paper.session.flush()
+        return
     try:
         await proctoring_behaviour.record_answer_behaviour(
             paper.session, proctoring, paper.conversation, question.id, behaviour,
-            final_length=max(0, typed) if first else 0,
+            final_length=added,
         )
     except (HTTPException, ValueError) as exc:
         logger.warning(
@@ -641,6 +653,8 @@ async def finish(paper: Paper, reason: str) -> None:
             question.question_type, question.payload_json or {}, answer.answer_json
         )
         review_owed = review_owed or question.question_type == question_types.CODING
+    if review_owed:
+        await _record_unjudged_code(paper)
     conversation.submit_reason = reason
     conversation.pending_question_key = None
     if reason != REASON_SESSION_ENDED:
@@ -672,6 +686,21 @@ async def finish(paper: Paper, reason: str) -> None:
     logger.info("paper.finished conversation_id=%s reason=%s", conversation.id, reason)
 
 
+async def _record_unjudged_code(paper: Paper) -> None:
+    """A draft that counts without having been submitted or marked never had
+    its typing judged. The proctoring report says so."""
+    proctoring = await proctoring_gate.load_for_conversation(paper.session, paper.conversation.id)
+    if proctoring is None:
+        return
+    for question in paper.questions:
+        if question.question_type == question_types.CODING and question.id in paper.answers:
+            added = proctoring_behaviour.take_untimed(proctoring, question.id)
+            if added:
+                proctoring_behaviour.record_missing_timings(
+                    paper.session, proctoring, question.id, characters=added
+                )
+
+
 async def overdue(session: AsyncSession, *, now: datetime, limit: int) -> list[uuid.UUID]:
     """Papers the sweep must look at: the time is over, or proctoring ended the
     session, and nothing has closed the paper."""
@@ -682,7 +711,6 @@ async def overdue(session: AsyncSession, *, now: datetime, limit: int) -> list[u
                 .where(
                     AssessmentConversation.mode == MODE_PAPER,
                     AssessmentConversation.started_at.is_not(None),
-                    AssessmentConversation.completed_at.is_(None),
                     AssessmentConversation.submit_reason.is_(None),
                     or_(
                         AssessmentConversation.deadline_at <= now,

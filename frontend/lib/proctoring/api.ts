@@ -159,8 +159,8 @@ export interface HeartbeatOut {
  * rules nobody was shown is not agreement, and a hard-coded copy here would be
  * a second author of sentences the server already owns.
  */
-export async function fetchClientConfig(): Promise<ClientConfigOut> {
-  const raw = await apiGet<Record<string, unknown>>(`${BASE}/config`);
+export async function fetchClientConfig(linkId: string): Promise<ClientConfigOut> {
+  const raw = await apiGet<Record<string, unknown>>(`${BASE}/config?link_id=${linkId}`);
   const rules = raw.candidate_rules;
   if (
     !Array.isArray(rules) ||

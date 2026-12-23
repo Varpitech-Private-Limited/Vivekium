@@ -24,6 +24,7 @@ rather than whatever the settings say today.
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -63,6 +64,45 @@ SHARING_VERSION = 2
 #: Shown beside the one tick. A change here moves `assessment_consent_version`.
 STATEMENTS: tuple[str, ...] = (SESSION_TEXT, SHARING_TEXT)
 
+_ONE_TICK = "I agree to Vivekium's Terms of Service and Privacy Policy."
+#: What an assessment still in progress may have been agreed under, by
+#: `consent_version`: (text, statements). A candidate midway finishes the old
+#: assessment under the words they accepted (W-91). Goes with the old engine.
+_EARLIER_WORDINGS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "2026-12-11": (
+        "Before you begin the assessment, please understand and agree to the "
+        "following. Your camera and microphone record the whole session, audio "
+        "and video, while you answer. The recording is compressed and stored "
+        "securely, and only the hiring team for this role can view it. It is "
+        "deleted when the job closes. If you choose to speak an answer, your speech is "
+        "converted to text by an automated speech-to-text service (Amazon "
+        "Transcribe); only the text is kept, and that text is your final answer. "
+        "Vivekium collects what you submit during the assessment: your written "
+        "and spoken answers, your responses to multiple-choice, fill-in-the-blank "
+        "and coding questions, and session data such as timings and interaction "
+        "records. Copying and pasting are blocked, and every attempt is recorded. "
+        "Your answers are analyzed by AI as part of your evaluation and may be "
+        "included in the report the hiring team receives about your candidacy. "
+        "If you do not agree, you will not be able to take the assessment.",
+        (),
+    ),
+    "2026-12-21": (_ONE_TICK, ()),
+    "2026-12-21.2": (
+        _ONE_TICK,
+        (
+            "My camera and microphone record the session, the employer can view the "
+            "recording and my reports, and any answer I speak is turned into text.",
+            "The employer may download my reports for this job only. They may not use "
+            "them for another job or purpose within the organisation without my consent.",
+        ),
+    ),
+}
+#: Shown for a wording not held here, rather than words nobody agreed to.
+_EARLIER_UNKNOWN = "You accepted the consent terms when you started this assessment."
+
+
+logger = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True)
 class ConsentTerms:
@@ -89,6 +129,34 @@ def terms_for() -> ConsentTerms:
         consent_version=settings.assessment_consent_version,
         privacy_policy_version=settings.assessment_privacy_policy_version,
         terms_version=settings.assessment_terms_version,
+    )
+
+
+def shown_terms(
+    conversation: AssessmentConversation, consent: AssessmentConsent | None
+) -> ConsentTerms:
+    """The terms this candidate's screen shows: the current ones before the
+    start, and after it the ones the assessment was started under."""
+    current = terms_for()
+    if (
+        conversation.started_at is None
+        or consent is None
+        or consent.consent_version == current.consent_version
+    ):
+        return current
+    if consent.consent_version not in _EARLIER_WORDINGS:
+        logger.error(
+            "consent.wording_not_held version=%s conversation_id=%s",
+            consent.consent_version, conversation.id,
+        )
+    text, statements = _EARLIER_WORDINGS.get(consent.consent_version, (_EARLIER_UNKNOWN, ()))
+    return ConsentTerms(
+        assessment_mode=consent.assessment_mode,
+        text=text,
+        statements=statements,
+        consent_version=consent.consent_version,
+        privacy_policy_version=consent.privacy_policy_version,
+        terms_version=consent.terms_version,
     )
 
 

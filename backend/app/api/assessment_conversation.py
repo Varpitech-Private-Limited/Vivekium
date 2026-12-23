@@ -967,7 +967,7 @@ def _consent_state(
 ) -> ConsentStateOut:
     from app.services import report_access  # noqa: PLC0415
 
-    terms = assessment_consent.terms_for()
+    terms = assessment_consent.shown_terms(conversation, consent)
     choice = consent.report_download if consent is not None else None
     return ConsentStateOut(
         # Before the start an earlier wording is asked again (W-96).
@@ -991,8 +991,8 @@ async def get_assessment_consent(
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ConsentStateOut:
-    """The consent terms exactly as the server will stamp them, and whether
-    this session has accepted them (spec 3.2: the wording is configuration, so
+    """The consent terms exactly as the server will stamp them (after the
+    start, as it stamped them), and whether this session has accepted them (spec 3.2: the wording is configuration, so
     the client renders what it is given and holds no copy of its own)."""
     _link, _job, conversation = await _candidate_conversation(session, user, link_id)
     consent = await assessment_consent.find_consent(session, conversation.id)
