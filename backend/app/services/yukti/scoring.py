@@ -462,6 +462,7 @@ async def score_links(
     EACH LINK IS READ IN ITS OWN CYCLE (`services/evaluation_cycles`): the one
     it was first matched in, or the job's latest, which it joins when this
     reading is written. A job with no cycle has nothing to be read against.
+    An assessment already started on another contract is matched and joins none.
     """
     await db.commit()
     held: dict[Any, str] = {}
@@ -563,11 +564,20 @@ async def _score_links(
             if on_progress is not None:
                 on_progress(done, total)
 
+    joining = [i for i in summary.outcomes if unique[i][0].evaluation_cycle_id is None]
+    apart: set[uuid.UUID] = set()
+    if joining:
+        apart = await evaluation_cycles.on_another_contract(db, joining, cycles[None])
+    if apart:
+        logger.warning(
+            "yukti.not_joined job_id=%s links=%s reason=assessment_started_on_another_contract",
+            job.id, sorted(map(str, apart)),
+        )
     for link_id, outcome in summary.outcomes.items():
         link = unique[link_id][0]
         if not apply_outcome(link, outcome, now=now):
             summary.kept_prior.append(link_id)
-        elif not outcome.is_transient_failure:
+        elif not outcome.is_transient_failure and link_id not in apart:
             # A reading the model never finished has matched nobody yet.
             evaluation_cycles.bind(link, cycles[link.evaluation_cycle_id])
 

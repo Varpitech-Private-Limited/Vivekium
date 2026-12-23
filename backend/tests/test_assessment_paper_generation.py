@@ -66,6 +66,8 @@ class Model:
 class World:
     factory: Any
     tenants: list[uuid.UUID] = field(default_factory=list)
+    #: The cycle each job's applications join, unless a test says otherwise.
+    cycles: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
 
     @asynccontextmanager
     async def session(self):
@@ -118,7 +120,7 @@ class World:
             await s.commit()
         return candidate
 
-    async def application(self, tenant: uuid.UUID, job: uuid.UUID, person: uuid.UUID | None = None, *, invited=True) -> uuid.UUID:
+    async def application(self, tenant: uuid.UUID, job: uuid.UUID, person: uuid.UUID | None = None, *, invited=True, matched=True) -> uuid.UUID:
         person = person or await self.person(tenant)
         link = uuid.uuid4()
         async with self.session() as s:
@@ -134,6 +136,10 @@ class World:
                     tenant_id=tenant, job_id=job, job_candidate_link_id=link, grade="non_managerial", status="active",
                 ))
             await s.commit()
+        if matched:
+            if job not in self.cycles:
+                self.cycles[job] = await evaluation_fixtures.freeze(job)
+            await self.matched(link, self.cycles[job])
         return link
 
     async def write(self, link: uuid.UUID) -> generation.QuestionSet:
@@ -309,7 +315,7 @@ async def test_a_paper_is_written_from_the_cycle_its_application_was_matched_in(
     model = _install(monkeypatch)
     tenant = await world.company()
     job = await world.job(tenant)
-    early, late, unmatched = [await world.application(tenant, job) for _ in range(3)]
+    early, late, unmatched = [await world.application(tenant, job, matched=False) for _ in range(3)]
     states = {
         "first": dict(title="QA Engineer", department="Engineering", level="Junior", skill="zqfirst testing"),
         "second": dict(title="Sales Manager", department="Sales", level="Managerial", skill="zqsecond selling"),
@@ -324,7 +330,7 @@ async def test_a_paper_is_written_from_the_cycle_its_application_was_matched_in(
     await world.matched(late, cycles["second"])
 
     # Written in the other order, so neither can borrow what the other read.
-    for link, name, counts in ((late, "second", (10, 20, 0)), (early, "first", (15, 13, 2)), (unmatched, "live", (10, 20, 0))):
+    for link, name, counts in ((late, "second", (10, 20, 0)), (early, "first", (15, 13, 2))):
         model.calls.clear()
         assert (await world.write(link)).created
         sent = json.dumps(model.writes())
@@ -337,10 +343,20 @@ async def test_a_paper_is_written_from_the_cycle_its_application_was_matched_in(
         assert tuple(sections.count(key) for key in ("conceptual", "case_study", "coding")) == counts
         conversation = await world.conversation(link)
         assert conversation.composition_json["level"] == states[name]["level"]
-        assert conversation.composition_json["cycle_id"] == (str(cycles[name]) if name in cycles else None)
+        assert conversation.composition_json["cycle_id"] == str(cycles[name])
         async with world.session() as s:
             held = await assessment_contract.load_contract_for_conversation(s, conversation.id)
         assert conversation.questions_contract_digest == held.digest
+
+    # The third is in no run, so there is nothing fixed to write from. The task
+    # records it, and the candidate sees a paper that could not be prepared.
+    from app.workers.tasks_questions import generate_candidate_questions
+
+    model.calls.clear()
+    with pytest.raises(evaluation_cycles.NotMatched, match="Run AI Matching first"):
+        await asyncio.to_thread(generate_candidate_questions, str(unmatched))
+    assert model.calls == [] and await world.questions(unmatched) == []
+    assert (await world.conversation(unmatched)).questions_failed_at is not None
 
 
 async def test_a_later_cycle_never_changes_a_paper_already_written(world, monkeypatch) -> None:
@@ -385,30 +401,13 @@ async def test_the_live_rows_stand_in_only_for_what_a_cycle_did_not_record(world
     assert "Selling" not in {skill.name for skill in read.contract.skills}
 
 
-async def test_a_part_written_before_the_application_was_matched_is_not_continued(world, monkeypatch) -> None:
-    _install(monkeypatch, lambda task, request, answer: None if task == paper_model.CHECK_TASK and "inputs" in json.dumps(request) else answer)
-    tenant = await world.company()
-    job = await world.job(tenant)
-    link = await world.application(tenant, job)
-    with pytest.raises(generation.PaperIncomplete):
-        await world.write(link)
-    assert (await world.conversation(link)).composition_json["filled"]
-    async with world.session() as s:
-        await s.execute(text("UPDATE jobs SET jd_markdown = 'Another description.' WHERE id = :j"), {"j": job})
-        await s.commit()
-    await world.matched(link, await evaluation_fixtures.freeze(job))
-    model = _install(monkeypatch)
-    await world.write(link)
-    assert sum(len(r.get("questions", [])) for r in model.writes()) >= 17, "a part from other inputs was kept"
-
-
 async def test_nothing_is_written_without_an_invitation_or_saved_skills(world, monkeypatch) -> None:
     model = _install(monkeypatch)
     tenant = await world.company()
-    uninvited = await world.application(tenant, await world.job(tenant), invited=False)
+    uninvited = await world.application(tenant, await world.job(tenant), invited=False, matched=False)
     with pytest.raises(LookupError):
         await world.write(uninvited)
-    unsaved = await world.application(tenant, await world.job(tenant, saved=False))
+    unsaved = await world.application(tenant, await world.job(tenant, saved=False), matched=False)
     with pytest.raises(ContractNotReady):
         await world.write(unsaved)
     assert model.calls == []
@@ -478,7 +477,8 @@ async def test_a_model_that_is_down_fails_the_task_and_is_recorded(world, monkey
     assert len(conversation.composition_json["missing"]) > 0 and conversation.composition_json["filled"] == {}
 
 
-async def test_a_skills_edit_makes_the_saved_part_worthless(world, monkeypatch) -> None:
+async def test_a_skills_edit_after_the_match_leaves_the_saved_part_good(world, monkeypatch) -> None:
+    """The contract is the cycle's, so an edit is the next cycle's business."""
     _install(monkeypatch, lambda task, request, answer: None if task == paper_model.CHECK_TASK and "inputs" in json.dumps(request) else answer)
     tenant = await world.company()
     job = await world.job(tenant)
@@ -490,10 +490,10 @@ async def test_a_skills_edit_makes_the_saved_part_worthless(world, monkeypatch) 
         await s.commit()
     model = _install(monkeypatch)
     await world.write(link)
-    assert sum(len(r.get("questions", [])) for r in model.writes()) >= 17, "nothing from the old contract was kept"
+    assert len(model.writes()) == 2 and "Ledger control" not in json.dumps(model.writes())
     async with world.session() as s:
-        contract = await assessment_contract.load_contract(s, job)
-    assert (await world.conversation(link)).questions_contract_digest == contract.digest
+        cycle = await evaluation_cycles.for_application(s, link)
+    assert (await world.conversation(link)).questions_contract_digest == cycle.contract_digest
 
 
 # ── What is kept and what is replaced ────────────────────────────────────────
@@ -519,9 +519,10 @@ async def _old_format(world, link: uuid.UUID, *, started: bool) -> None:
 
 
 async def test_a_started_assessment_keeps_its_questions_whatever_their_format(world, monkeypatch) -> None:
+    """One that started before matching runs kept anything is in no cycle (W-91)."""
     model = _install(monkeypatch)
     tenant = await world.company()
-    link = await world.application(tenant, await world.job(tenant))
+    link = await world.application(tenant, await world.job(tenant), matched=False)
     await _old_format(world, link, started=True)
     assert not (await world.write(link)).created
     assert [row.question_type for row in await world.questions(link)] == ["short_answer"]

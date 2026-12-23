@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.services import credits
-from tests import comms_world
+from tests import comms_world, evaluation_fixtures
 
 
 @dataclass
@@ -50,6 +50,7 @@ async def seed(
     assessment_status: str = "ready_for_candidates",
     grant_subunits: int = 0,
     demo: bool = False,
+    matched: bool = True,
 ) -> InviteWorld:
     base = await comms_world.seed(sessions)
     world = InviteWorld(base=base, links=[base.link])
@@ -99,6 +100,8 @@ async def seed(
                 world.extra_candidates.append(candidate)
                 world.candidate_for[link] = candidate
                 world.email_for[link] = email
+            if matched:
+                await evaluation_fixtures.matched(session, base.job, world.links)
             if grant_subunits:
                 await credits.grant(
                     session,
