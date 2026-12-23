@@ -20,6 +20,7 @@ from app.services.assessment_contract import ContractSkill
 from app.services.assessment_formats import types
 from app.services.assessment_paper import blueprint as bp
 from app.services.assessment_paper import inputs, screen, verify, writing
+from app.services.stem_classification import is_it_role
 from harness.doubles import paper_model
 
 LEVELS = ("Entry Level", "Junior", "Managerial", "Leadership", "CXO")
@@ -109,11 +110,52 @@ def test_an_unknown_level_is_refused_and_a_missing_one_is_said() -> None:
     assert bp.level_of(None, "non_managerial") == ("Junior", True)
 
 
-def test_coding_is_for_early_technical_roles_only() -> None:
-    job = lambda title, role: SimpleNamespace(title=title, role_classification=role)  # noqa: E731
-    assert bp.is_it_job(job("Software Engineer", "STEM"))
-    assert not bp.is_it_job(job("Civil Engineer", "STEM"))
-    assert not bp.is_it_job(job("HR Executive", "NON_STEM"))
+@pytest.mark.parametrize("title", [
+    "QA Engineer", "Junior QA Engineer", "QA Automation Engineer", "Quality Assurance Engineer", "SDET", "Software Tester",
+    "Data Analyst", "Marketing Data Analyst", "DevOps Engineer", "Support Engineer", "IT Support Engineer",
+    "Technical Support Engineer", "Production Support Engineer", "Software Engineer", "Banking Software Engineer",
+    "Python Developer", "Network Engineer", "System Administrator", "Database Administrator", "Cyber Security Analyst",
+])
+def test_an_it_title_is_an_it_job(title) -> None:
+    assert is_it_role(title, None, [])
+    assert is_it_role(title, "Engineering", ["Communication", "Problem solving"])
+
+
+@pytest.mark.parametrize("title", [
+    "Sales Executive", "Software Sales Engineer", "HR Executive", "IT Recruiter", "Accounts Executive", "Accountant",
+    "Mechanical Engineer", "Civil Engineer", "Electrical Design Engineer", "Chemical Engineer", "Business Development Executive",
+    "Real Estate Developer", "Data Entry Operator", "Staff Nurse", "Operations Associate", "",
+])
+def test_a_title_outside_it_is_not_an_it_job(title) -> None:
+    assert not is_it_role(title, None, [])
+    assert not is_it_role(title, "Information Technology", ["Microsoft Excel", "Communication"])
+
+
+@pytest.mark.parametrize("title,department,skills,expected", [
+    # The same title, settled by the rest of the job.
+    ("QA Engineer", "Manufacturing", ["GMP audits", "HPLC"], False),
+    ("QA Engineer", "Quality", ["Selenium", "Regression testing"], True),
+    ("QA Engineer", "Production", ["Selenium", "API testing"], True),
+    ("Support Engineer", None, ["HVAC maintenance", "Electrical wiring"], False),
+    ("Support Engineer", "Engineering", ["Linux", "SQL"], True),
+    ("Customer Support Engineer", None, [], False),
+    ("Customer Support Engineer", "IT", ["Linux"], True),
+    ("Curriculum Developer", "Training", ["Lesson planning"], False),
+    ("Graduate Engineer Trainee", "Technology", ["Java", "SQL"], True),
+    ("Graduate Engineer Trainee", "Plant", ["AutoCAD", "Welding"], False),
+    ("Graduate Engineer Trainee", None, [], False),
+    # Tools do not change what a job is.
+    ("Mechanical Engineer", "Technology", ["Python", "MATLAB", "SQL"], False),
+    ("HR Executive", "IT", ["Python", "SQL"], False),
+])
+def test_department_and_skills_settle_a_title_that_does_not(title, department, skills, expected) -> None:
+    assert is_it_role(title, department, skills) is expected
+
+
+@pytest.mark.parametrize("level,coding", [("Entry Level", 2), ("Junior", 2), ("Managerial", 0), ("Leadership", 0), ("CXO", 0)])
+def test_only_an_early_it_job_has_coding(level, coding) -> None:
+    assert bp.blueprint_for(level, is_it=is_it_role("QA Engineer", None, [])).coding == coding
+    assert bp.blueprint_for(level, is_it=is_it_role("Mechanical Engineer", None, [])).coding == 0
 
 
 # ── A finished paper ─────────────────────────────────────────────────────────

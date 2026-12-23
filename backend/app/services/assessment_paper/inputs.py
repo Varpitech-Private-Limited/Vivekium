@@ -23,6 +23,7 @@ from app.services.assessment_paper import blueprint as bp
 from app.services.assessment_paper import screen
 from app.services.assessment_paper.verify import visible_text
 from app.services.leadership.context import SOURCE_LABELS
+from app.services.stem_classification import is_it_role
 
 JD_MAX_CHARS = 6000
 RESUME_MAX_CHARS = 5000
@@ -169,7 +170,7 @@ async def read_inputs(
         title=job.title,
         level=level,
         level_inferred=inferred,
-        is_it=bp.is_it_job(job),
+        is_it=is_it_role(job.title, job.department, [skill.name for skill in contract.skills]),
         role_family=(bp.skill_key(job.department or "") or bp.skill_key(job.title))[:120],
         job_description=job.jd_markdown or "",
         outcomes=tuple(

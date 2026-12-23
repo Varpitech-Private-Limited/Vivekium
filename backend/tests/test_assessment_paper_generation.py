@@ -208,6 +208,9 @@ def _shown(row: CandidateQuestion) -> list[dict]:
 
 @pytest.mark.parametrize("level,title,stem,counts", [
     ("Entry Level", "Software Engineer", "STEM", (15, 13, 2)),
+    # The saved STEM word prices a job; it does not decide who writes code.
+    ("Junior", "QA Engineer", "NON_STEM", (15, 13, 2)),
+    ("Junior", "Mechanical Engineer", "STEM", (15, 15, 0)),
     ("Junior", "HR Executive", "NON_STEM", (15, 15, 0)),
     ("Managerial", "Finance Manager", "NON_STEM", (10, 20, 0)),
     ("CXO", "Chief Risk Officer", "NON_STEM", (10, 20, 0)),

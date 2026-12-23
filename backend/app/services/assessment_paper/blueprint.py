@@ -10,9 +10,7 @@ import re
 from dataclasses import dataclass
 from typing import Iterable, Iterator
 
-from app.models.job import Job
 from app.services.assessment_contract import ContractSkill
-from app.services.stem_classification import is_computing_occupation
 from app.services.vhint import spec
 
 SECTION_CONCEPTUAL = "conceptual"
@@ -98,10 +96,6 @@ class Slot:
 def skill_key(name: str) -> str:
     """The same skill on two jobs, however it was typed."""
     return " ".join(re.findall(r"[a-z0-9+#.]+", name.casefold()))[:255]
-
-
-def is_it_job(job: Job) -> bool:
-    return job.role_classification == "STEM" and is_computing_occupation(job.title or "")
 
 
 def level_of(job_level: str | None, grade: str) -> tuple[str, bool]:
