@@ -201,6 +201,38 @@ const MORE_JOBS: MoreJob[] = [
       education: "B.Com or equivalent", experience_years: "2 to 5 years", skills: ["Payroll", "Statutory compliance", "Excel"],
     },
   },
+  {
+    id: "job-finance", title: "Finance Controller", department: "Finance", location: "Bengaluru", mode: "Office", family: "finance", status: "Open", age: 8,
+    jd: {
+      description: "Keep the books accurate across every depot and give leadership early warning when a cost moves.",
+      responsibilities: ["Close the monthly books", "Own internal controls and audits", "Advise depot heads on cost"],
+      education: "Chartered Accountant", experience_years: "8+ years", skills: ["Financial control", "Audit", "Stakeholder advice"],
+    },
+  },
+  {
+    id: "job-accounts-assistant", title: "Accounts Assistant", department: "Finance", location: "Bengaluru", mode: "Office", family: "finance", status: "Open", age: 9,
+    jd: {
+      description: "Pay suppliers correctly and keep the depots' bank accounts and GST records in order.",
+      responsibilities: ["Check and enter supplier invoices", "Reconcile the bank accounts every month", "Prepare the GST credit list"],
+      education: "B.Com or equivalent", experience_years: "1 to 3 years", skills: ["Accounts payable", "Reconciliation", "GST"],
+    },
+  },
+  {
+    id: "job-payroll-executive", title: "Payroll Executive", department: "Finance", location: "Bengaluru", mode: "Office", family: "finance", status: "Open", age: 9,
+    jd: {
+      description: "Pay the people of every depot correctly and on the same day each month.",
+      responsibilities: ["Run and check the monthly payroll", "Answer employees' pay questions", "Make the statutory payments on time"],
+      education: "B.Com or equivalent", experience_years: "2 to 4 years", skills: ["Payroll", "Statutory compliance", "Excel"],
+    },
+  },
+  {
+    id: "job-recruiter", title: "Recruiter", department: "People", location: "Bengaluru", mode: "Hybrid", family: "people", status: "Open", age: 9,
+    jd: {
+      description: "Find people for the depots and keep every candidate and manager informed.",
+      responsibilities: ["Agree each role's needs with the depot heads", "Run fair first interviews", "Report each week on how hiring stands"],
+      education: "Any degree", experience_years: "1 to 4 years", skills: ["Sourcing", "Interviewing", "Stakeholder updates"],
+    },
+  },
   // Published with applicants, and not matched yet: nobody heads People, and its V-HINT settings are not finished.
   {
     id: "job-onboarding", title: "People Operations Executive", department: "People", location: "Bengaluru", mode: "Hybrid", family: "people", status: "Open", age: 2,
@@ -274,7 +306,7 @@ function backendSetup(job: Job): JobSetup {
 }
 
 /** The other companies' jobs that ask for a lead or a head. */
-const SENIOR_JOBS = ["job-sales", "job-support", "job-finance", "job-people"];
+const SENIOR_JOBS = ["job-sales", "job-support", "job-people"];
 
 /** A job that was already live. */
 function liveSetup(job: Job): JobSetup {
@@ -384,7 +416,7 @@ export function hiringSeed(jobs: Job[], ago: Ago): HiringState {
     },
     sources: { "app-vani-backend": "databank", "app-yash-backend": "sourced", "app-kunal-frontend": "databank" },
     applyInvites: { "app-yash-backend": ago(1) },
-    matchRuns: Object.fromEntries(["job-backend", "job-frontend", "job-data", "job-qa", "job-ops", "job-devops", "job-accounts", "job-talent"].map((id) => [id, ago(1)])),
+    matchRuns: Object.fromEntries(["job-backend", "job-frontend", "job-data", "job-qa", "job-ops", "job-devops", "job-accounts", "job-talent", "job-finance", "job-accounts-assistant", "job-payroll-executive", "job-recruiter"].map((id) => [id, ago(1)])),
     reviews: {
       "app-jane-backend": [
         { id: "review-jane-1", reviewerId: "p-manager", reviewerName: "Divya Sample", rating: "pass", remarks: "Clear on how she designs and runs a service. Worth a second round on leading across teams.", rewritten: null, at: ago(2), updatedAt: ago(2) },
@@ -422,11 +454,27 @@ const MORE_SETTINGS: Partial<Record<string, { pay: [string, string]; days: strin
     pay: ["900000", "1600000"], days: "45",
     outcomes: ["Shortlists include people the usual search does not reach", "Every candidate for a role is asked the same fair questions", "Hiring managers know where each search stands every week", "People who join are still here a year later", "Every candidate gets a clear answer"],
   },
+  "job-finance": {
+    pay: ["2400000", "3600000"], days: "60",
+    outcomes: ["The month closes on the agreed day with every difference explained", "Leadership hears of a cost that moves before the month ends", "The annual audit ends without a repeated finding", "Every payment has a second person's approval behind it", "The finance team can close a month without the controller"],
+  },
+  "job-accounts-assistant": {
+    pay: ["300000", "450000"], days: "30",
+    outcomes: ["Every supplier invoice is checked against its order before it is paid", "The bank accounts agree every month", "Changes to bank details are confirmed by phone", "The GST credit list matches the portal", "Suppliers get an answer to a question the same day"],
+  },
+  "job-payroll-executive": {
+    pay: ["420000", "660000"], days: "30",
+    outcomes: ["Salaries reach everybody on the same day each month", "Overtime from every depot is in before the cut-off", "Statutory payments are made on time and checked afterwards", "Pay questions are answered with the reason and the figures", "Pay records are seen only by those who need them"],
+  },
+  "job-recruiter": {
+    pay: ["480000", "780000"], days: "30",
+    outcomes: ["Each search starts with needs the depot head has agreed", "Every candidate for a role is asked the same questions", "Depot heads know each week where their search stands", "Every candidate gets a clear answer", "People hired are still here after a year"],
+  },
 };
 
 function moreSetup(job: Job, ago: Ago): JobSetup {
   const live = liveSetup(job);
-  const grade = { "job-qa": "Junior", "job-ops": "Junior", "job-devops": "Managerial", "job-accounts": "Entry Level", "job-talent": "Junior", "job-onboarding": "Junior", "job-payroll": "Junior", "job-mobile": "Junior" }[job.id] ?? "Junior";
+  const grade = { "job-qa": "Junior", "job-ops": "Junior", "job-devops": "Managerial", "job-accounts": "Entry Level", "job-talent": "Junior", "job-onboarding": "Junior", "job-finance": "Managerial", "job-payroll": "Junior", "job-mobile": "Junior" }[job.id] ?? "Junior";
   if (job.status === "Draft") {
     return {
       ...newSetup(), grade, reportingTo: job.department === "Finance" ? "Finance Controller" : "Engineering Manager",
@@ -439,7 +487,7 @@ function moreSetup(job: Job, ago: Ago): JobSetup {
   const closed = { "job-accounts": [3, null, "Requirement met: one person has joined, and the second opening was cancelled."], "job-talent": [40, 30, "Filled."] } as Record<string, [number, number | null, string]>;
   const [closedDays, archivedDays, reason] = closed[job.id] ?? [null, null, null];
   return {
-    ...live, grade, reportingTo: { "job-qa": "Engineering Manager", "job-ops": "Head of Planning", "job-devops": "Head of Engineering", "job-accounts": "Finance Controller", "job-talent": "HR Head", "job-onboarding": "HR Head" }[job.id] ?? "",
+    ...live, grade, reportingTo: { "job-qa": "Engineering Manager", "job-ops": "Head of Planning", "job-devops": "Head of Engineering", "job-accounts": "Finance Controller", "job-talent": "HR Head", "job-onboarding": "HR Head", "job-finance": "Chief Financial Officer", "job-accounts-assistant": "Finance Controller", "job-payroll-executive": "Finance Controller", "job-recruiter": "HR Head" }[job.id] ?? "",
     closedAt: closedDays === null ? null : ago(closedDays),
     archivedAt: archivedDays === null ? null : ago(archivedDays),
     closedReason: reason,

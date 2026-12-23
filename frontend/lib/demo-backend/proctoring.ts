@@ -233,7 +233,8 @@ export function proctoringSection(recorded: MonitoringEvent[]): VHintReport["pro
       rank: Math.min(row.rank, event.warning || event.note === "paused" ? 1 : isAttempt(event) || LOSSES[event.type] ? 2 : 3),
     });
   }
-  const said = [...found].sort(([, a], [, b]) => a.rank - b.rank).map(([type, { times, ms }]) => ({ type, group: EVENTS[type].group, text: fill(EVENTS[type].finding, times, ms) }));
+  // A microphone lost in the camera's pause is no new pause, and it still happened once.
+  const said = [...found].sort(([, a], [, b]) => a.rank - b.rank).map(([type, { times, ms }]) => ({ type, group: EVENTS[type].group, text: fill(EVENTS[type].finding, Math.max(times, 1), ms) }));
   const of = (group: Group) => said.filter((row) => row.group === group && row.type !== "BLOCKED_ACTION_ATTEMPTED").map((row) => row.text);
   const blocked = events.filter((event) => event.type === "BLOCKED_ACTION_ATTEMPTED");
   const screen = [
