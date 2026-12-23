@@ -1,6 +1,6 @@
 # Open technical work and debt
 
-**Status:** current. **Reviewed:** 2026-12-14. Seven owner questions are open: O-J4, O-J5, O-V1, O-L1, O-A1, O-A2 and O-I1 (O-J1 to O-J3 were answered on 2026-12-16, W-48, W-49, W-51), from the owner's Join and Stay document of 2026-12-11 (register rows V-53 to V-58). Every other owner question was answered and is recorded in [REGISTER.md](REGISTER.md). The rest of this page lists technical work and debt that no owner answer decides.
+**Status:** current. **Reviewed:** 2026-12-23. Eight owner questions are open: O-J4, O-J5, O-V1, O-V2, O-L1, O-A1, O-A2 and O-I1 (O-J1 to O-J3 were answered on 2026-12-16, W-48, W-49, W-51), from the owner's Join and Stay document of 2026-12-11 (register rows V-53 to V-58). Every other owner question was answered and is recorded in [REGISTER.md](REGISTER.md). The rest of this page lists technical work and debt that no owner answer decides.
 **Rule:** an item here is not decided and is never approved. When the work is done, move the outcome to [REGISTER.md](REGISTER.md) or to [../history/RULINGS.md](../history/RULINGS.md) and delete the row here.
 
 ## Owner questions
@@ -16,13 +16,13 @@ Each is built with the default beside it, and that default is labelled as a defa
 | O-A2 | Should a job team member be limited to named candidates or report sections (specification section 7, "Scope")? It has to hold in every list, count, report and PDF. | Not built; the server refuses a scope. |
 | O-I1 | Which grade words count as a positive joining or stay prediction, and where do post-joining performance facts come from? | Each company's HR states the words; Quality of Hire is not calculated. |
 | O-V1 | V-16 lists "Vivekium Profile" as a retired name for the report. In the product it names something else: the candidate dashboard's evidence panel, which `services/dashboard.py` and its tests keep apart from the report. Rename the panel, and to what? | The panel keeps the name Vivekium Profile. |
+| O-V2 | When a candidate withdraws the consent given on the wording of W-96, may the hiring team still view the report? V-13 let the employer view it whatever the consent; the new wording names viewing as well as downloading. | Withdrawal closes viewing and downloading, of the report and of the video. Chosen in the build, not by the owner, who may reverse it (`services/report_access.sharing`). |
 
 ## A. Unresolved technical work
 
 | ID | Open point |
 |---|---|
 | T-01 | **Job state machine.** The exact database states, allowed transitions, correction and resubmission paths and the migration design for J-17. How the five names map onto the six states in `ck_jobs_lifecycle_state` (J-06). |
-| T-02 | **Coding checks (S-20).** Languages, static-checker tools per language, the scoring proportion between checker and AI review, and what feedback the candidate sees. |
 | T-03 | **Email (I-20, I-60), built.** Open: whether `noreply@vivekium.com` and `contact@vivekium.com` send successfully in production (the `vivekium.com` identity is in `infra/modules/mail`; no live send is recorded, and SES production access is phase 1 task 1.6); what local development sends without AWS credentials (tests use a fake SES client; a local stack fails visibly rather than falling back); where replies to `contact@vivekium.com` and support notices go (inbound routing). Also the back end for the Book Demo request (L-02). |
 | T-04 | **Credit pricing (C-10).** Conversion rates for existing subscribers, treatment of unused plan benefits and rollover credits, customer notification terms, credit price, GST treatment, consumption, expiry and billing transitions. Settled: subscribers keep their paid period and move to credits at their next renewal. Refunds for credits are not yet written (V-24 covers plan refunds). |
 | T-05 | **Scoring policy versioning (S-21).** What a policy version stores, and how a historical score is reproduced after the weights change. Recorded so far: each Yukti provenance carries `weights_version` "S-21" (2026-12-14); rows scored under the earlier six-part weights carry none, and nothing recomputes them. |

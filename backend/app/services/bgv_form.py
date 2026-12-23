@@ -15,8 +15,9 @@ un-expiring form link in a third party's mailbox is a standing credential).
 The TTL is `verification_link_ttl_days`, the same setting the retiring
 system used, because 3 days is the brief's number for both.
 
-THE SEVEN ITEMS ARE DATA, verbatim from the brief in substance, re-set
-without the characters and terms the platform forbids. Six are required;
+THE ITEMS ARE DATA: the brief's seven in substance, re-set without the
+characters and terms the platform forbids, and the identity proof the report
+has a column for (2026-12-23). All but one are required;
 "eligible for rehire" is optional by the brief's own marking. A submission
 that confirms every required item verifies the employment; one that cannot
 is recorded as NOT verified, with what was and was not confirmed stored, and
@@ -44,7 +45,7 @@ class FormItem:
     required: bool = True
 
 
-#: The brief's seven checkbox items. Keys land in `form_answers_json`, so
+#: The checkbox items. Keys land in `form_answers_json`, so
 #: they are permanent identifiers.
 FORM_ITEMS: tuple[FormItem, ...] = (
     FormItem("employment_period_accurate", "The employment period stated is accurate."),
@@ -63,6 +64,10 @@ FORM_ITEMS: tuple[FormItem, ...] = (
     FormItem(
         "address_verified_at_onboarding",
         "Address proof was verified at onboarding.",
+    ),
+    FormItem(
+        "identity_verified_at_onboarding",
+        "Identity proof was verified at onboarding.",
     ),
     FormItem("eligible_for_rehire", "Eligible for rehire.", required=False),
 )

@@ -102,7 +102,7 @@ task name to an EXACT count, because "at least once" is what every dispatcher
 gives for free and asserting it proves nothing; the counts that matter are the
 ones a retry would change. And `subunits_total` is the tenant's BALANCE rather
 than the charge: ten credits granted is six hundred sub-units, one completed
-non-STEM assessment costs sixty, so 540 is the statement that exactly one charge
+assessment costs sixty, so 540 is the statement that exactly one charge
 landed. A probe that read a cached total would agree with the cache rather than
 with the ledger, which is why it sums.
 

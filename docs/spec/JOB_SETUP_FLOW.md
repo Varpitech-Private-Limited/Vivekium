@@ -54,7 +54,7 @@ Every "is it done" question is derived from the tables, never from a stamp:
 
 ### 2.6 Publish
 
-`POST /api/v1/jobs/{id}/publish` is the only way a job goes live. Today it names every missing step ("Before this job can be published, write and save the job description and save the skills."), writes PUBLISHED, and dispatches `pickready.run_matching` and `pickready.index_document` after the commit, so a rolled-back publish starts nothing. Authorization runs the RBAC chain in the handler so a caller stopped by the job's state is told the missing steps; a scope refusal is never told them.
+`POST /api/v1/jobs/{id}/publish` is the only way a job goes live. Today it names every missing step ("Before this job can be published, write and save the job description and save the skills."), writes PUBLISHED, and dispatches `pickready.run_matching` and `pickready.index_document` after the commit, so a rolled-back publish starts nothing. That automatic matching run waits quietly until the evaluation inputs are complete; publishing itself never waits (built, release pending, W-92: [HIRING_WORKFLOW.md](HIRING_WORKFLOW.md) section 2). Authorization runs the RBAC chain in the handler so a caller stopped by the job's state is told the missing steps; a scope refusal is never told them.
 
 ### 2.7 The freeze and the snapshot
 

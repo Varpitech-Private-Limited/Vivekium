@@ -85,6 +85,14 @@ aws lambda invoke --function-name vivekium-migrate --payload fileb://grant.json 
 
 `ap-south-1` is the owner's choice (register I-30, I-44): the product bills in INR and its candidates and their personal data are in India. The region reaches Terraform as `TF_VAR_region` from the repository variable `AWS_REGION` and `infra/production/terraform.tfvars`.
 
+## What the release of the assessment paper carries (W-89 to W-96, not released)
+
+- **Migrations** `0165_assessment_paper` to `0168_vhint_report_4`, so the release takes a snapshot first.
+- **Terraform:** one nightly schedule (`pickready.reconcile_assessment_papers`) and one lifecycle rule on the uploads bucket (`project-intake/`, 30 days).
+- **Settings:** the defaults in `core/config.py` serve; no new secret.
+- **Text:** the effective date of the Terms, `assessment_terms_version` and the text move together ([LEGAL_PAGES.md](../product/LEGAL_PAGES.md) section 2).
+- **Rolling back the functions is not enough** once a paper has started: the earlier version cannot serve it. Fix forward.
+
 ## Not yet proven
 
 - A signed-in journey on production (sign-in, post a job, apply, sit an assessment): owed ([WAVE1_RELEASES_2026-12-10.md](../history/verification/WAVE1_RELEASES_2026-12-10.md)).

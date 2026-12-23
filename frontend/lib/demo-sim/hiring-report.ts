@@ -385,8 +385,7 @@ function background(employers: Facts["employers"], checks: EmploymentCheck[]): V
       compensation: confirmed("pay"),
       education: reported("education"),
       address: reported("address"),
-      // The employer form does not ask about an identity proof.
-      identity: "Not reported",
+      identity: reported("identity"),
     };
   });
   const sent = checks.filter((check) => check.sentAt);
