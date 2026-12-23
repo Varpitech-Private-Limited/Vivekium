@@ -45,7 +45,7 @@ def _written(slots, *, only: str | None = None) -> dict[str, dict]:
         if only and unit.section != only:
             continue
         if unit.section == bp.SECTION_CASE:
-            asked = {"situations": [{"case": unit.slots[0].case, "questions": [
+            asked = {"job": {"level": "Junior"}, "situations": [{"case": unit.slots[0].case, "questions": [
                 {"part": s.part, **writing._asked(s, longest)} for s in unit.slots]}]}
             item = paper_model.write(asked)["situations"][0]
         else:

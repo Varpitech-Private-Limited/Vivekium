@@ -16,6 +16,7 @@ import re
 import uuid
 from collections import Counter
 from datetime import date, datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -390,6 +391,26 @@ def test_the_session_section_says_only_what_was_recorded() -> None:
     )
     checks = {c["label"]: c["status"] for c in blind["checks"]}
     assert checks["Face presence"] == checks["Multiple-face events"] == sections._NOT_FULLY
+
+
+@pytest.mark.parametrize("review", [
+    {"band": "workable", "reasoning": "It reads both files."}, {"band": None, "not_assessed": True},
+])
+def test_code_the_review_could_not_rely_on_asks_for_a_reader_and_moves_no_result(review) -> None:
+    question = SimpleNamespace(
+        id=uuid.uuid4(), question_type="coding", prompt="Return the breaks.", payload_json={}, weight=5.0,
+    )
+    plain, flagged = (
+        sections._item(1, question, SimpleNamespace(
+            answer_json={"language": "python", "code": "x = 1"}, auto_score=None,
+            ai_evaluation_json=review | {"needs_human_review": person},
+        ), None)
+        for person in (False, True)
+    )
+    assert flagged == plain | {"explanation": f"{plain['explanation']} {sections.READ_IT_YOURSELF}"}
+    # The sample company says the same words.
+    demo = pathlib.Path(__file__).resolve().parents[2] / "frontend/lib/demo-sim/hiring-report.ts"
+    assert f'"{sections.READ_IT_YOURSELF}"' in demo.read_text(encoding="utf-8")
 
 
 # ── The whole report, on the database ────────────────────────────────────────
