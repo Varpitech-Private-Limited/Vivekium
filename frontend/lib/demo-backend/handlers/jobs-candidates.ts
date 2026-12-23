@@ -4,7 +4,7 @@
 import { findCandidate, findJob, moveStage, notify, sendEmail } from "@/lib/demo-sim/actions";
 import { freezeCycle, readinessOf, refusalOf } from "@/lib/demo-sim/evaluation";
 import { referenceCode } from "@/lib/demo-sim/format";
-import { aiMatch, employersToAsk, setupOf } from "@/lib/demo-sim/hiring";
+import { aiMatch, employersToAsk, reaches, setupOf } from "@/lib/demo-sim/hiring";
 import { textPdf } from "@/lib/demo-sim/pdf";
 import { JOHN } from "@/lib/demo-sim/seed";
 import type { EmploymentCheck, TeamReview } from "@/lib/demo-sim/seed-hiring";
@@ -16,7 +16,7 @@ import { hiringEvidence, projectsOf } from "../project-reading";
 import { file, refuse, reply, route } from "../router";
 import { photoOf } from "./candidate-profile";
 import { videoState } from "./candidate-misc";
-import { jobsFor, now, onJob, permissionsOn, reaches } from "./jobs-shared";
+import { jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 
 // The product's twelve stages over the demo's five ---------------------------------

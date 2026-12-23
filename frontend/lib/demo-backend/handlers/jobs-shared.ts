@@ -2,7 +2,7 @@
 // (the server's `services/job_access.py`), and the job in the product's shape.
 import { demoTeam } from "@/lib/demo-sim/access";
 import { findCompany, findJob } from "@/lib/demo-sim/actions";
-import { frozenReason, jobStatus, setupOf } from "@/lib/demo-sim/hiring";
+import { frozenReason, jobStatus, reaches, seatOn, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
 import type { JobSetup } from "@/lib/demo-sim/seed-hiring";
 import { getState } from "@/lib/demo-sim/store";
 import type { DemoState, Job } from "@/lib/demo-sim/types";
@@ -18,18 +18,6 @@ const NATURAL: Record<string, string> = {
   recruiter: "recruiter", hiring_manager: "hiring_manager", interview_manager: "interview_manager", coordinator: "coordinator",
   recruitment_manager: "hr_manager", hr_manager: "head_hr", chro: "chro", cxo: "cxo", ceo: "ceo", md: "md", bgv_officer: "bgv_officer",
 };
-
-export const seatOn = (s: DemoState, member: StaffMember, jobId: string) =>
-  s.access.assignments.find((item) => item.jobId === jobId && item.staffId === member.id);
-
-const companyWide = (member: StaffMember) => member.role === "client" || holds(member, "view_all_jobs");
-
-/** Whether this job exists for this person: assigned, or company-wide, and inside a department head's department. */
-export function reaches(s: DemoState, member: StaffMember, job: Job): boolean {
-  if (job.companyId !== member.companyId) return false;
-  if (member.role === "functional_head" && member.department && job.department !== member.department) return false;
-  return companyWide(member) || Boolean(seatOn(s, member, job.id));
-}
 
 /** Everything this person may do on this job. */
 export async function permissionsOn(s: DemoState, member: StaffMember, job: Job): Promise<string[]> {
@@ -63,7 +51,7 @@ export async function onJob(jobId: string, capability?: string, sentence = "Your
 
 /** The jobs this person reaches, newest first. */
 export const jobsFor = (s: DemoState, member: StaffMember) =>
-  s.jobs.filter((job) => reaches(s, member, job)).sort((a, b) => b.postedAt.localeCompare(a.postedAt));
+  visibleJobs(s, member).sort((a, b) => b.postedAt.localeCompare(a.postedAt));
 
 // The job in the product's shape -------------------------------------------------
 

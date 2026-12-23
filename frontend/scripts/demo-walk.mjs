@@ -59,8 +59,8 @@ const WORKSPACE = /^\/(org|portal|apply)\b/;
 const EXPECTED = [
   ["GET", /^\/portal\/me\/photo$/, [404], "a candidate with no photo; the page shows initials"],
   ["GET", /^\/candidates\/[^/]+\/photo$/, [404], "the same, on the hiring team's side"],
+  ["GET", /^\/jobs\/[^/]+\/candidates$/, [403], "the candidate table, for a role on the job that may not read profiles; the page says so"],
   ["GET", /^\/companies\/me\/staff$/, [403], "suggestions for the hiring team; a role that may not list the team types the names"],
-  ["GET", /^\/api\/v2\/vhint\/links\/[^/]+\/pdf$/, [403], "the PDF button, for a role that may not download reports; the notice says so"],
   ["GET", /^\/dashboard\/jobs\/[^/]+\/candidates\/[^/]+\/profile$/, [404], "Candidate evidence before the assessment is complete; the panel says so"],
   ["POST", /\/manager-decision$/, [422], "a decision against the recommendation, sent without its reason"],
   ["POST", /\/settings\/lock$/, [409], "locking the V-HINT settings before the questions are answered; the sentence names them"],
