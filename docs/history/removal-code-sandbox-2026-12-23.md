@@ -10,6 +10,8 @@
 
 **Replaced by.** `services/assessment_paper/coding_review.py` and `paper-coding-answer.tsx`. `tests/test_code_execution_removed.py` keeps it gone.
 
+**Closed with it.** OPEN Q-25: `execute_coding_submission` was the last one-tenant task that bypassed row-level security.
+
 **Kept on purpose.** The three tables ([LEGACY_TABLES.md](../operations/LEGACY_TABLES.md)). The rest of the old engine, for a candidate who had started it (W-91): `services/assessment_conversation/__init__.py` says what stays and when it can go.
 
 **Original text.** `git show 180cc189:backend/app/services/coding_assessment/runs.py`, and the same commit for every other path.
