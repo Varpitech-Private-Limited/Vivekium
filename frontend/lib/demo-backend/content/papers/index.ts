@@ -1,6 +1,6 @@
 // The demo's papers, which of them a job gets, and what an answer is worth.
 // The report side reads the same structure: `DEMO_PAPERS[key]` holds every
-// question with its key, levels, `shows` and explanation, and
+// question with its key, levels, notes and explanation, and
 // `outcomeOf(question, answer)` says how one answer did, in a word.
 import type { AnswerPayload } from "@/lib/assessment/contracts";
 import { GRADES, PARAMETERS, type Grade, type Job, type Report } from "@/lib/demo-sim/types";

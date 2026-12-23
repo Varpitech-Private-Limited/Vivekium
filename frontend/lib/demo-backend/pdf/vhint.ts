@@ -5,7 +5,7 @@
 // the candidate, the position and the company repeated on every page. A row, a
 // card or a question moves to the next page whole; only one longer than a page
 // is cut. Nothing is reworded here.
-import { reach, type Code, type Group, type Match, type Prediction, type ReportParameter, type TranscriptItem, type VHintReport } from "@/lib/vhint-report";
+import { evidenceLead, reach, type Code, type Group, type Match, type Prediction, type ReportParameter, type TranscriptItem, type VHintReport } from "@/lib/vhint-report";
 import { measure, Page, printable, writePdf, type Font, type Rgb } from "./writer";
 
 const hex = (value: string): Rgb => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16)) as unknown as Rgb;
@@ -425,7 +425,7 @@ function groupOut(flow: Flow, group: Group): void {
       group.lines.map((line) => [
         text(line.name, S.tdBold, widths[0] - 4 * MM),
         [chip(line.grade, widths[1] - 4 * MM)],
-        [...text(line.finding, S.td, finding), ...line.evidence.flatMap((row) => [gap(2), ...text(`${row.source}, ${row.status.toLowerCase()}: ${row.text}`, { ...S.tiny, color: MUTED }, finding)])],
+        [...text(line.finding, S.td, finding), ...line.evidence.flatMap((row) => [gap(2), ...text(`${evidenceLead(row)}${row.text}`, { ...S.tiny, color: MUTED }, finding)])],
       ]),
       widths,
     );
