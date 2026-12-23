@@ -491,6 +491,7 @@ async def evaluate_paper(
         (),
         skill_grades=[g for g in skill_grades if g.assessed or paper.needs_a_person(g)],
         must_have_evidence=paper.must_have_evidence(skill_grades),
+        integrity_flags=paper.review_flags(contract.skills, questions, structured),
     )
     outcome.gate_results.append(
         gates.human_review_gate(
