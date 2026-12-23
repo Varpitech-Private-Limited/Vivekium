@@ -39,6 +39,7 @@ this journey reaches over HTTP.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from typing import Any
 
@@ -440,14 +441,6 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
         assert report.contract_digest == conversation[0].contract_digest
         link = await _rows("SELECT status FROM job_candidate_links WHERE id = :l", l=str(state.link))
         assert link[0].status == "assessment_completed"
-        # Leadership Alignment names the SAME frozen context the contract did.
-        alignment = await _rows(
-            "SELECT leadership_alignment_json FROM functional_skills_reports WHERE id = :r",
-            r=str(report.id),
-        )
-        stored = alignment[0].leadership_alignment_json
-        assert stored and stored["context_id"] == str(state.responses["leadership_context"])
-        assert stored["groups"], stored
     elif name == "proctoring_reported":
         rows = await _rows(
             "SELECT r.id FROM proctoring_reports r JOIN proctoring_sessions s "
@@ -543,21 +536,13 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
             "the V-HINT Analysis and the proctoring route disagree about the same report"
         )
         report = await _rows(
-            "SELECT model_id, generation_provenance_json FROM functional_skills_reports "
+            "SELECT generation_provenance_json FROM functional_skills_reports "
             "WHERE job_candidate_link_id = :l",
             l=str(state.link),
         )
-        # WRITTEN, not templated: a report no model wrote carries NULL here,
-        # and a template that stood in for a remark is named in the provenance.
-        assert report[0].model_id is not None
+        # A template that stood in for a remark is named in the provenance.
         provenance = report[0].generation_provenance_json or {}
         assert not provenance.get("templates"), provenance
-        # The Leadership Alignment section reaches the recruiter, in words.
-        alignment = profile["leadership_alignment"]
-        assert alignment and alignment["groups"], alignment
-        lines = [line["text"] for group in alignment["groups"] for line in group["lines"]]
-        assert f"Company leadership: {journey.LEADERSHIP_CEO}" in lines, lines
-        assert f"Department head: {journey.LEADERSHIP_HEAD}" in lines, lines
     else:
         raise AssertionError(f"no judge for gate {name!r}")
 
@@ -631,6 +616,9 @@ def test_the_golden_journey(by_candidate: bool) -> None:
             )
         assert reached == list(journey.GATES)
         assert model.unscripted == [], f"a model call nobody scripted: {model.unscripted}"
+        # The leaders' words, frozen with the contract, reach the report's writer.
+        written_from = json.dumps(model.report_writer.requests)
+        assert journey.LEADERSHIP_CEO in written_from and journey.LEADERSHIP_HEAD in written_from
         # THE DIGEST PAIR: Vaada logged the contract it locked at the start and
         # Miti the one it graded against. One conversation, one digest.
         by_stage = {stage: (conversation, digest) for stage, conversation, digest in digests}

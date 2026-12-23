@@ -386,7 +386,7 @@ def _report_synthesis(model: "GoldenModel", messages: Sequence[Mapping[str, Any]
     if "Return only the remark." in _all_text(messages):
         return _remark(system)
     if isinstance(_user_payload(messages[:2]), Mapping):
-        return VHintModel().answer(messages)  # the V-HINT Analysis, by its own script
+        return model.report_writer.answer(messages)  # the V-HINT Analysis, by its own script
     raise UnscriptedTask("report_synthesis was asked for something other than a report")
 
 
@@ -426,6 +426,8 @@ class GoldenModel:
     script: Mapping[str, Answer] = field(default_factory=lambda: dict(SCRIPT))
     calls: list[str] = field(default_factory=list)
     unscripted: list[str] = field(default_factory=list)
+    #: One for the journey: a report may not repeat a sentence, so it keeps count.
+    report_writer: VHintModel = field(default_factory=VHintModel)
     #: How many follow-ups the scripted interviewer has asked.
     follow_ups: int = 0
 

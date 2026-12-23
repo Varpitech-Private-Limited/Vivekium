@@ -43,7 +43,7 @@ would cost real evidence for no protection: "package" (an npm package),
 WHAT IS MATCHED IS WHAT A MODEL READS
 -------------------------------------
 "sal<zero width space>ary" and full-width letters are the word "salary" to a
-model, so every decision here is made on `safety.screen.plain`, the one
+model, so every decision here is made on `safety.screen.forms`, the one
 normalised form, as well as on the text as written. A caller therefore cannot
 get the order wrong. What is KEPT is returned as it was written.
 
@@ -142,7 +142,7 @@ def strip_keys(value: Any) -> Any:
         return {
             key: strip_keys(item)
             for key, item in value.items()
-            if not any(marker in screen.plain(str(key)).lower() for marker in KEY_MARKERS)
+            if not any(marker in screen.forms(str(key))[1].lower() for marker in KEY_MARKERS)
         }
     if isinstance(value, list):
         return [strip_keys(item) for item in value]
@@ -159,7 +159,7 @@ def mentions_compensation(text: str | None) -> bool:
     # the plain form, which would join them.
     return any(
         _PAY_PHRASES.search(form) or _PAY_AMOUNT.search(form)
-        for form in (text, screen.plain(text))
+        for form in (text, *screen.forms(text))
     )
 
 
