@@ -6,7 +6,7 @@
 // read from that paper, its answers and their outcomes. Words only.
 import { DOSSIERS, EARLIER, gradeOf } from "@/lib/demo-backend/content/reports";
 import { PAPERS } from "@/lib/demo-backend/content/question-sets";
-import { answerText, chosenOptions, credit, outcomeOf, type OutcomeWord } from "@/lib/demo-backend/content/papers";
+import { chosenOptions, credit, outcomeOf, type OutcomeWord } from "@/lib/demo-backend/content/papers";
 import { readPaper, type GroupReading, type SkillReading } from "@/lib/demo-backend/content/papers/reading";
 import type { Axis, CasePart, Dossier, Letter, Paper, Written } from "@/lib/demo-backend/content/types";
 import { readRuntime } from "@/lib/demo-backend/handlers/candidate-assessment";
@@ -104,9 +104,9 @@ function transcript({ conceptual, cases, coding }: Sat): VHintReport["transcript
       kind: right.length > 1 ? "More than one correct answer" : "One correct answer",
       question: item.question,
       code: item.code ?? null,
-      answer: answer[mark]?.join("; ") ?? NO_RESPONSE,
+      answer: answer[mark]?.join("\n") ?? NO_RESPONSE,
       result: FACT_RESULT[mark],
-      correct_answer: right.join("; "),
+      correct_answer: right.join("\n"),
       explanation: item.why,
     };
   });
@@ -490,10 +490,10 @@ function paperTranscript(answers: Answered): VHintReport["transcript"] {
       situation: setting?.situation ?? null,
       question: plain(coding ? `${question.prompt}\n\n${question.constraints}` : question.prompt),
       code: coding ? { language: question.language, text: question.starter } : question.code,
-      answer: result === NO_RESPONSE ? NO_RESPONSE : coding ? "The code is shown as it was written." : plain(answerText(question, answer)),
+      answer: result === NO_RESPONSE ? NO_RESPONSE : coding ? "The code is shown as it was written." : plain(chosenOptions(question, answer).map((option) => option.text).join("\n")),
       answer_code: coding && answer && "code" in answer && result !== NO_RESPONSE ? { language: answer.language, text: answer.code } : null,
       result,
-      correct_answer: coding ? null : plain(best.map((option) => option.text).join("; ")),
+      correct_answer: coding ? null : plain(best.map((option) => option.text).join("\n")),
       explanation: plain(coding ? `${question.explanation} A reviewer looks for this: ${question.looksFor.map(small).join("; ")}.` : question.explanation),
     };
   });

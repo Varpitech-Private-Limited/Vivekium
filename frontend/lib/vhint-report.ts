@@ -182,6 +182,13 @@ export function reach(grade: Match): number {
   return index < 0 ? 0 : MATCH_WORDS.length - index;
 }
 
+/** The options of a question with several correct answers, one a line. Null for any other text: a line break there is the writer's own. */
+export const optionsIn = ({ kind }: TranscriptItem, text: string): string[] | null =>
+  kind === "More than one correct answer" && text.includes("\n") ? text.split("\n") : null;
+
+export const correctLabel = (item: TranscriptItem): string =>
+  item.case_title ? "Strongest choice" : optionsIn(item, item.correct_answer ?? "") ? "Correct answers" : "Correct answer";
+
 /** Blocks of text separated by a blank line. */
 export const paragraphs = (text: string): string[] =>
   text

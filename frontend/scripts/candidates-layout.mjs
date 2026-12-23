@@ -13,6 +13,7 @@
  *   - text is cut short with no way to read all of it;
  *   - Resume, V-HINT, PDF or Video needs a sideways scroll, with the sidebar
  *     open or closed;
+ *   - from 1280 px, the status or a decision button needs one;
  *   - the demo's bar covers a control or text.
  *
  * Usage: start `next dev -p 3917`, then
@@ -28,7 +29,7 @@ const WIDTHS = [1440, 1280, 1024, 768, 360];
 const THEMES = ["light", "dark"];
 const ROW_LIMIT = 64;
 /** Where the four actions must be in view, and where the demo bar is checked. */
-const TABLE_WIDTHS = [1024, 1100, 1211, 1280, 1366, 1440];
+const TABLE_WIDTHS = [1024, 1100, 1211, 1280, 1366, 1440, 1920];
 const BAR_WIDTHS = [360, 768, ...TABLE_WIDTHS];
 
 const LONG_NAME = "Venkatanarasimharajuvaripeta Subrahmanya Chandrashekhar Krishnamoorthy-Balasubramaniam";
@@ -134,7 +135,7 @@ function inspect({ rowLimit, scope }) {
 }
 
 /** How much room each row's four actions have at the unscrolled table. */
-function actionsInView() {
+function actionsInView(decisions) {
   const box = document.querySelector("[role=region][aria-label='Candidate table']");
   box.scrollIntoView({ block: "start" });
   window.scrollBy(0, -120);
@@ -158,6 +159,12 @@ function actionsInView() {
       }
     }
   }
+  let decided = 0;
+  for (const el of decisions ? box.querySelectorAll("tr[data-row] [data-decision] > *") : []) {
+    decided = Math.max(decided, el.parentElement.children.length);
+    if (el.getBoundingClientRect().right > right) faults.add(`${el.ariaLabel || el.textContent} needs a sideways scroll`);
+  }
+  if (decisions && decided < 2) faults.add("no row has two decision buttons to measure");
   return { faults: [...faults], room, words };
 }
 
@@ -193,7 +200,8 @@ function underBar(atEnd) {
   return [...found];
 }
 
-const browser = await chromium.launch({ channel: process.env.PW_CHANNEL });
+// With the scrollbars a reader on Windows has: they take room from the table.
+const browser = await chromium.launch({ channel: process.env.PW_CHANNEL, ignoreDefaultArgs: ["--hide-scrollbars"] });
 for (const width of BAR_WIDTHS) {
   for (const sidebar of width < 768 ? ["none"] : ["open", "closed"]) {
     const context = await browser.newContext({ viewport: { width, height: width < 700 ? 800 : 900 } });
@@ -211,7 +219,7 @@ for (const width of BAR_WIDTHS) {
     const found = [...(await page.evaluate(underBar, false)), ...(await page.evaluate(underBar, true))];
     let measured = "";
     if (width >= 1024) {
-      const actions = await page.evaluate(actionsInView);
+      const actions = await page.evaluate(actionsInView, width >= 1280);
       found.push(...actions.faults);
       measured = `, four actions end ${actions.room}px inside the table, ${actions.words ? "with words" : "as icons"}`;
       const later = page.locator("tr[data-row] [aria-disabled=true]").first();

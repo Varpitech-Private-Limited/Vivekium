@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AnswerPayload } from "@/lib/assessment/contracts";
-import { DEMO_PAPERS, answerText, outcomeOf, type DemoPaper, type PaperEntry } from "@/lib/demo-backend/content/papers";
+import { DEMO_PAPERS, answerText, chosenOptions, outcomeOf, type DemoPaper, type PaperEntry } from "@/lib/demo-backend/content/papers";
 import { paperReport, readPaper } from "@/lib/demo-backend/content/papers/reading";
 import { runtimeOf } from "@/lib/demo-backend/handlers/candidate-assessment";
 import { MATCH_WORDS, type VHintReport } from "@/lib/vhint-report";
@@ -63,7 +63,7 @@ describe("the report of a paper sat in the demo", () => {
       expect(item.question).toContain(question.prompt.replaceAll("`", ""));
       if (outcome === "Not answered") expect([item.answer, item.result]).toEqual(["No response recorded", "No response recorded"]);
       else if (question.type === "coding") expect(item.answer_code?.text).toBe(answerText(question, answers[question.id]));
-      else expect(item.answer).toBe(answerText(question, answers[question.id]).replaceAll("`", ""));
+      else expect(item.answer).toBe(chosenOptions(question, answers[question.id]).map((option) => option.text).join("\n").replaceAll("`", ""));
       if (outcome === "Correct") expect(item.result).toBe("Right");
       if (outcome === "Not correct") expect(item.result).toBe("Wrong");
     });
