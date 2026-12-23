@@ -637,12 +637,18 @@ export function createSeed(now: Date = new Date()): DemoState {
   jane.profile.education = [{ degree: "B.Tech in Information Technology", school: "Sample Institute of Technology, Pune", from: "2016", to: "2020" }];
   const riya = person("cand-riya", "Riya Example", "Data Analyst", "Chennai", ["SQL", "Dashboards"], daysAgo(11));
   riya.profile.projects = [{ name: "Bus delay dashboard", role: "Author", link: "Shown on request", about: "A dashboard of late city buses by route and hour, built from public timetable data." }];
+  const devika = person("cand-devika", "Devika Example", "Finance Manager", "Hyderabad", ["Financial control", "Audit", "Leading a team"], daysAgo(7));
+  devika.profile.experience = [
+    { company: "Charminar Example Foods (example)", title: "Finance Manager", location: "Hyderabad", from: "Apr 2019", to: "Present", work: "Runs a finance team of nine for a packaged food company: the monthly close, the annual audit and the cash forecast the board reads." },
+    { company: "Deccan Sample Textiles (example)", title: "Senior Accountant", location: "Hyderabad", from: "Jun 2013", to: "Mar 2019", work: "Closed the books of two plants and led the move from spreadsheets to one accounting system." },
+  ];
+  devika.profile.education = [{ degree: "Chartered Accountant", school: "Sample Institute of Accountants, Hyderabad", from: "2009", to: "2013" }];
   const candidates = [
     { id: JOHN, profile: parsedResume(daysAgo(16)) },
     jane,
     person("cand-sam", "Sam Sample", "Software Engineer", "Chennai", ["Java", "API design"], daysAgo(16)),
     riya,
-    person("cand-devika", "Devika Example", "Finance Manager", "Hyderabad", ["Financial control", "Audit", "Leading a team"], daysAgo(7)),
+    devika,
     omar,
     { id: "cand-meena", profile: { ...structuredClone(MEENA), resume: { fileName: "meena-example-resume.pdf", updatedAt: daysAgo(9) } } },
     { id: "cand-kiran", profile: { ...structuredClone(KIRAN), resume: { fileName: "kiran-example-resume.pdf", updatedAt: daysAgo(12) } } },
@@ -660,7 +666,7 @@ export function createSeed(now: Date = new Date()): DemoState {
       { id: JOHN, portal: "candidate", name: "John Doe", role: "Candidate", email: john, organisation: "Looking for a role", about: "Has an application at every stage, and an assessment for a senior backend role to take." },
       { id: "cand-isha", portal: "candidate", name: "Isha Example", role: "Candidate, frontend and testing", email: "isha.example@example.com", organisation: "Looking for a role", about: "Has two junior assessments to take, both with coding questions, and no projects on her profile yet." },
       { id: "cand-riya", portal: "candidate", name: "Riya Example", role: "Candidate, data and operations", email: "riya.example@example.com", organisation: "Looking for a role", about: "Has a junior data assessment and an entry level operations assessment to take. Neither asks for code." },
-      { id: "cand-devika", portal: "candidate", name: "Devika Example", role: "Candidate, finance leadership", email: "devika.example@example.com", organisation: "Looking for a role", about: "Has an assessment for a finance controller role to take, about judgement and leading people." },
+      { id: "cand-devika", portal: "candidate", name: "Devika Example", role: "Candidate, finance leadership", email: "devika.example@example.com", organisation: "Looking for a role", about: "Has an assessment for a chief financial officer role to take, about judgement and leading people." },
       { id: "p-owner", portal: "company", name: "Asha Sample", role: "Company Owner", email: "asha.sample@northwind.example", organisation: northwind, about: "Owns the workspace, the plan and every permission in it." },
       { id: "p-admin", portal: "company", name: "Vikram Sample", role: "Company Admin", email: "vikram.sample@northwind.example", organisation: northwind, about: "Runs the workspace day to day and manages the team below." },
       { id: "p-hr", portal: "company", name: "Meera Sample", role: "HR Head", email: "meera.sample@northwind.example", organisation: northwind, about: "Owns hiring across departments and manages the team below." },
@@ -690,7 +696,7 @@ export function createSeed(now: Date = new Date()): DemoState {
       application("app-omar-frontend", "job-frontend", "cand-omar", "Closed", 9, "Selected"),
       application("app-riya-data", "job-data", "cand-riya", "Action needed", 10),
       application("app-riya-trainee", "job-trainee", "cand-riya", "Action needed", 6),
-      application("app-devika-finance", "job-finance", "cand-devika", "Action needed", 5),
+      application("app-devika-cfo", "job-cfo", "cand-devika", "Action needed", 5),
       application("app-meena-data", "job-data", "cand-meena", "Decision", 8),
       application("app-kiran-backend", "job-backend", "cand-kiran", "Closed", 11, "Not proceeding"),
       application("app-anaya-trainee", "job-trainee", "cand-anaya", "Decision", 7),
@@ -719,7 +725,7 @@ export function createSeed(now: Date = new Date()): DemoState {
         ["cand-isha", "app-isha-qa", northwind, "QA Engineer", 3],
         ["cand-riya", "app-riya-data", northwind, "Data Analyst", 8],
         ["cand-riya", "app-riya-trainee", northwind, "Graduate Trainee, Operations", 4],
-        ["cand-devika", "app-devika-finance", saffron, "Finance Controller", 3],
+        ["cand-devika", "app-devika-cfo", northwind, "Chief Financial Officer", 3],
       ].map(([to, id, company, title, age]) => ({
         id: `n-${id}`, to: String(to), title: "Your assessment is ready", body: `${company} invited you to the assessment for ${title}.`, href: `/portal/assessments/${id}`, at: daysAgo(Number(age)), read: false,
       })),
@@ -736,7 +742,7 @@ export function createSeed(now: Date = new Date()): DemoState {
       email("e-5", "candidate_closed", "John Doe", john, bluefinch, 6, { company: bluefinch, role: "Customer Support Lead", application: "app-john-support", outcome: "Not proceeding" }),
       email("e-riya-data", "candidate_action_needed", "Riya Example", "riya.example@example.com", northwind, 8, { company: northwind, role: "Data Analyst", application: "app-riya-data" }),
       email("e-riya-trainee", "candidate_action_needed", "Riya Example", "riya.example@example.com", northwind, 4, { company: northwind, role: "Graduate Trainee, Operations", application: "app-riya-trainee" }),
-      email("e-devika-finance", "candidate_action_needed", "Devika Example", "devika.example@example.com", saffron, 3, { company: saffron, role: "Finance Controller", application: "app-devika-finance" }),
+      email("e-devika-cfo", "candidate_action_needed", "Devika Example", "devika.example@example.com", northwind, 3, { company: northwind, role: "Chief Financial Officer", application: "app-devika-cfo" }),
       email("e-12", "staff_invite", "Nila Sample", "nila.sample@northwind.example", northwind, 3, { company: northwind, inviter: "Asha Sample", staffRole: "Recruiter" }, false),
       email("e-11", "staff_invite", "Leela Sample", "leela.sample@northwind.example", northwind, 15, { company: northwind, inviter: "Asha Sample", staffRole: "Interviewer" }),
       ...hiringEmails(daysAgo),

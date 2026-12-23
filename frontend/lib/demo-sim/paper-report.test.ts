@@ -88,6 +88,36 @@ describe("the report of a paper sat in the demo", () => {
     }
   });
 
+  it("calls evidence limited when no question was about the skills of the job", () => {
+    for (const item of Object.values(DEMO_PAPERS)) {
+      const { report } = sit(item, best);
+      const [job] = report.parameters;
+      const lines = job.groups.flatMap((group) => group.lines);
+      const unasked = lines.filter((line) => line.finding.startsWith("No question named this skill")).length;
+      if (unasked * 2 > lines.length) expect(job.confidence, item.key).toBe("Limited evidence");
+      else if (unasked) expect(job.confidence, item.key).not.toBe("Strong evidence");
+    }
+  });
+
+  it("reads a skill from the questions whose subject holds its name", () => {
+    const paper = Object.values(DEMO_PAPERS)[0];
+    const [{ skill }] = paper.questions;
+    const [held, other] = readSkills(paper, {}, [`${skill} at work`, "Glass blowing"], "work", undefined);
+    expect(held.asked.length).toBeGreaterThan(0);
+    expect(other.asked).toEqual([]);
+  });
+
+  it("is about an application whose company somebody in the demo can open", () => {
+    const { applications, jobs, companies, personas } = createSeed();
+    const readers = personas.filter((persona) => persona.portal === "company").map((persona) => persona.organisation);
+    const invited = applications.filter((item) => item.assessment.status === "invited");
+    expect(invited.length).toBeGreaterThan(0);
+    for (const { id, jobId } of invited) {
+      const { companyId } = jobs.find((job) => job.id === jobId)!;
+      expect(readers, id).toContain(companies.find((company) => company.id === companyId)!.name);
+    }
+  });
+
   it("reports what the monitoring saw, and does not let it move a grade", () => {
     const paper = Object.values(DEMO_PAPERS)[0];
     const { state, application, report } = sit(paper, best);

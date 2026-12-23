@@ -680,7 +680,7 @@ function Navigator({ report, inDialog }: { report: VHintReport; inDialog: boolea
           >
             {list.map((stop) => (
               <option key={stop.id} value={stop.id}>
-                {stop.grade ? `${stop.label}: ${stop.grade}` : stop.label}
+                {stop.label}
               </option>
             ))}
           </select>
