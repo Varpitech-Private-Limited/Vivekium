@@ -4,7 +4,7 @@
 // lays both out with the profile, the employer checks and the job's settings.
 // An assessment that a visitor sits in the demo has no dossier: its report is
 // read from that paper, its answers and their outcomes. Words only.
-import { DOSSIERS, gradeOf } from "@/lib/demo-backend/content/reports";
+import { DOSSIERS, EARLIER, gradeOf } from "@/lib/demo-backend/content/reports";
 import { PAPERS } from "@/lib/demo-backend/content/question-sets";
 import { answerText, chosenOptions, credit, outcomeOf, type OutcomeWord } from "@/lib/demo-backend/content/papers";
 import { readPaper, type GroupReading, type SkillReading } from "@/lib/demo-backend/content/papers/reading";
@@ -29,6 +29,7 @@ import {
   type VHintReport,
 } from "@/lib/vhint-report";
 import { findCandidate, findCompany, findJob } from "./actions";
+import { earlierReport } from "./earlier-report";
 import { referenceCode } from "./format";
 import { NEXT_STEP, setupOf } from "./hiring";
 import type { EmploymentCheck, JobSetup } from "./seed-hiring";
@@ -959,8 +960,9 @@ export function buildReport(state: DemoState, application: Application): VHintRe
   const job = findJob(state, application.jobId);
   const profile = findCandidate(state, application.candidateId)?.profile;
   const dossier = DOSSIERS[application.id];
+  const earlier = EARLIER[application.id];
   const held = paperOf(application);
-  if (!job || !profile || !application.assessment.report || (!dossier && !held)) return null;
+  if (!job || !profile || !application.assessment.report || (!dossier && !earlier && !held)) return null;
 
   const setup = setupOf(state, job.id);
   const { analysis: settings, skills } = setup;
@@ -1009,7 +1011,11 @@ export function buildReport(state: DemoState, application: Application): VHintRe
       joining_requirement: settings.joiningDays ? `Within ${settings.joiningDays} days` : null,
     },
     scale: SCALE,
-    ...(held ? fromPaper(application, held, facts, setup) : written(dossier, PAPERS[job.id], facts, skills, outcomes)),
+    ...(held
+      ? fromPaper(application, held, facts, setup)
+      : earlier
+        ? { ...earlierReport(earlier, profile, skills, outcomes, NEXT_STEP[gradeOf(earlier.grades.overall)].words), proctoring: proctoring(undefined) }
+        : written(dossier, PAPERS[job.id], facts, skills, outcomes)),
     background: background(employers, checks),
   };
 }

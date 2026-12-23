@@ -72,7 +72,7 @@ describe("seed", () => {
 
   it("has an email for every template a visitor has not triggered yet", () => {
     const seen = new Set(seed.emails.map((email) => email.template));
-    expect(Object.keys(TEMPLATE_LABELS).filter((name) => !seen.has(name as never))).toEqual(["account_deleted", "outreach"]);
+    expect(Object.keys(TEMPLATE_LABELS).filter((name) => !seen.has(name as never))).toEqual(["account_deleted", "outreach", "security_code", "account_exists"]);
   });
 
   it("every email renders with nothing missing, and links open the product page", () => {

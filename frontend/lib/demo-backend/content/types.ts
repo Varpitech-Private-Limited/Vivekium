@@ -102,6 +102,36 @@ export interface Dossier {
   flagged?: { summary: string; events: { minute: number; label: string; detail: string }[] };
 }
 
+/** A prediction as the earlier assessment recorded it. */
+export interface EarlierOutlook {
+  likelihood: "Very High" | "High" | "Medium" | "Low";
+  line: string;
+  rationale: string;
+  signals: { label: string; reading: string }[];
+  probes: string[];
+}
+
+type Said = Pick<Written, "remarks" | "probes">;
+
+/** What was recorded of an assessment taken before the paper of today: fewer areas, no case studies, written answers. */
+export interface EarlierDossier {
+  grades: Dossier["grades"];
+  narrative: string;
+  focus: string[];
+  skills: Dossier["skills"];
+  job: Said & { must: [Letter, string]; nice?: [Letter, string]; capabilities: [Letter, string]; background: [string, Letter, string][] };
+  functional: Said & { areas: [string, Letter, string][] };
+  business: Said & { areas: [string, Letter, string][] };
+  outcomes: Said & { results: [Letter, string][] };
+  joining: EarlierOutlook;
+  stay: EarlierOutlook;
+  asked: {
+    key: string;
+    label: string;
+    items: { kind: string; question: string; answer: string; result?: "Right" | "Partly right" | "Wrong"; right?: string; remark: string }[];
+  }[];
+}
+
 /** Compact authoring of a conceptual question. */
 export const ask = (skill: string, question: string, right: string | string[], why: string, wrong: string[], code?: Code): Conceptual => ({
   skill,

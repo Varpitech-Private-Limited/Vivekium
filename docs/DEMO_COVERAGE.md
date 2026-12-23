@@ -11,7 +11,7 @@
 | `frontend/lib/demo-backend/coverage.test.ts` | Every API call the company, candidate and public pages can make, by method and path, has a demo route. A new call fails CI until the demo answers it |
 | `frontend/scripts/demo-walk.mjs` (`npm run qa:demo`) | In a real browser, as every sample person: every page opens and every control can be pressed with no error, no failed or outside request, no empty page, no sideways scroll at 1440 or 360 px, and no word or number the demo may not show. Run by hand before a demo release; it is not in CI |
 | `frontend/scripts/paper-layout.mjs` | In a real browser at 360, 768, 1024 and 1440 px, on a long case study and a coding question: the time left and the question number stay in view, the monitoring status has a row of its own, no bar covers text and nothing scrolls sideways. Run by hand; it is not in CI |
-| `frontend/lib/demo-backend/content/content.test.ts` | The sample reports cover every sample candidate, all job levels and all overall grades, drop no skill of the job, and hold a missing Must-have against the overall grade |
+| `frontend/lib/demo-backend/content/content.test.ts` | The sample reports cover every sample candidate, all job levels and all overall grades, drop no skill of the job, and hold a missing Must-have against the overall grade. One of them, Suraj Example's, is an older report with its recorded findings (`demo-sim/earlier-report.test.ts`) |
 | `frontend/lib/demo-backend/demo-scope.test.tsx` | Nothing in the demo belongs to Vivekium's own staff: no provider, staff or Business Development page, person or text |
 | `frontend/proxy.demo.test.ts` | The demo host serves the product's pages, sends sign-in to the hub, and has no API |
 
