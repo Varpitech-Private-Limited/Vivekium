@@ -12,6 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from app.schemas.assessments import AnswerBehaviourIn
+from app.schemas.proctoring import WarningOut
 
 QuestionState = Literal["current", "unseen", "marked", "submitted", "locked"]
 
@@ -61,6 +62,8 @@ class PaperView(BaseModel):
     deadline_at: datetime | None
     remaining_seconds: int | None
     paused: bool
+    #: The warning this answer raised, once. Everywhere else it is null.
+    warning: WarningOut | None
     sections: list[PaperSectionOut]
     items: list[PaperItemOut]
     question: PaperQuestionOut | None

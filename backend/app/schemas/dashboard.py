@@ -164,7 +164,7 @@ class DashboardRowOut(BaseModel):
     # Availability WORDS only, beside the eight columns: "Video interview" /
     # "Conversational" / "Not started" for the mode, Available / Processing /
     # Not available for the two reports, and Ready / Processing / Failed /
-    # No recording for the video. No score, no lifecycle identifier, no
+    # No recording / Not shared for the video. No score, no lifecycle identifier, no
     # object key; the media itself is reached only through the audited
     # /videos routes.
     assessment_mode: str | None = None

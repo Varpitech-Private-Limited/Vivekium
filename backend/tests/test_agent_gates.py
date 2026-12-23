@@ -470,7 +470,7 @@ def test_the_verdict_confidence_is_arithmetic_not_a_models_opinion() -> None:
 # These tests used to go through an orchestration enforcement layer that
 # wrapped each gate and recorded it against a flow ledger. Nothing on the live
 # path ever called that layer, and it was deleted in the Vivekium release. The
-# gates themselves are what `miti/pipeline.py`, `siddhi/delivery.py` and
+# gates themselves are what `miti/pipeline.py` and
 # `scorecard.require_frozen_matrix` run, so that is what is tested now: one
 # implementation, asserted where it is used.
 #

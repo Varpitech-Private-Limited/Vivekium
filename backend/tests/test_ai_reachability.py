@@ -79,7 +79,7 @@ LIVE: dict[str, str] = {
     ),
     "app.services.siddhi": (
         "functional_assessment composes the V-HINT payload through "
-        "siddhi.synthesis behind the citation chokepoint; report_pdf renders it"
+        "siddhi.synthesis behind the citation chokepoint"
     ),
     "app.services.evidence": (
         "api/assessments.py directly, and miti.tiering underneath the scorer"
@@ -197,9 +197,9 @@ IMPORTED_BUT_NOT_EXERCISED: dict[str, str] = {}
 ENTRY_POINTS_WITHOUT_CALLERS: dict[tuple[str, str], str] = {
     # The skills contract landed (migration 0118) ahead of its callers, on
     # purpose. `lock_contract` moved to REQUIRED_CALLERS on 2026-09-24 when the
-    # conversation start began calling it; the bound read
-    # followed on 2026-12-23. The owning directory is `app/services`, so this
-    # asks about callers in routes, workers and scripts.
+    # conversation start began calling it, and came back with the bound read
+    # when the start moved into a service. The owning directory is
+    # `app/services`, so this asks about callers in routes, workers and scripts.
     ("app/services/assessment_contract.py", "lock_contract"): (
         "reached only through assessment_paper/delivery.py `start`, which the "
         "paper's start route calls; tests/test_start_locks_contract.py proves "
@@ -242,16 +242,6 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
         "the support check never looks in the candidate's other answers, so a "
         "true statement pinned to the wrong answer goes to review as "
         "unsupported and nobody is told where the candidate actually said it."
-    ),
-    ("app/services/siddhi/delivery.py", "gate_delivery"): (
-        "app/api/assessment_reports.py download_report_pdf. For its whole life before "
-        "the Vivekium release G4 had no production caller, so every flagged "
-        "report was downloadable while the gate read as enforced."
-    ),
-    ("app/services/siddhi/delivery.py", "vhint_pdf"): (
-        "the same PDF route, with the clearance gate_delivery minted. A route "
-        "that called report_pdf.render_report_pdf directly would render a "
-        "flagged report with G4 never having run."
     ),
     # A spoken answer's audio whose first deletion could not be confirmed, or
     # whose transcription never reported back. Wired into the hourly

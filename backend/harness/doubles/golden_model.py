@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
 from harness.doubles import paper_model
+from harness.doubles.vhint_model import Model as VHintModel
 
 __all__ = ["GoldenModel", "UnscriptedTask"]
 
@@ -185,15 +186,35 @@ def _yukti(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
 
 # ── Question writing ─────────────────────────────────────────────────────────
 
-#: The objective answer keys. The candidate in `harness.golden_journey`
-#: answers with exactly these.
-MCQ_CORRECT = "b"
-FILL_BLANK_ANSWER = "debit"
-
-
 def _paper(answer: Callable[[Mapping[str, Any]], Any]) -> Answer:
     """The assessment paper's writer and its blind checker (`paper_model`)."""
     return lambda model, messages: answer(_user_payload(messages))
+
+
+# ── Coding: read by the reviewer, never run ─────────────────────────────────
+
+#: What the candidate of `harness.golden_journey` writes for a coding question.
+PAPER_CODE = "line = input()\nwords = line.split()\nprint(len(words))\n"
+
+
+def _coding_review(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
+    request = _user_payload(messages)
+    if not isinstance(request, Mapping) or request.get("code", "").strip() != PAPER_CODE.strip():
+        raise UnscriptedTask("coding_quality_review was asked about code this script did not submit")
+    return {
+        "band": "strong",
+        "syntax_ok": True,
+        "reasoning": (
+            "The program reads the whole line, splits it on any run of spaces and prints how "
+            "many parts there are, which is what the problem asks. Splitting without a "
+            "separator also handles repeated spaces and an empty line, so the unusual cases "
+            "give the expected answer. The names say what each step holds and the program has "
+            "no step it does not need, so another engineer could read and change it easily."
+        ),
+        "strengths": ["Handles repeated spaces", "Reads clearly"],
+        "gaps": [],
+        "citations": ["words = line.split()"],
+    }
 
 
 # ── The conversation (Vaada) ─────────────────────────────────────────────────
@@ -364,7 +385,9 @@ def _report_synthesis(model: "GoldenModel", messages: Sequence[Mapping[str, Any]
     system = next((str(m.get("content") or "") for m in messages if m.get("role") == "system"), "")
     if "Return only the remark." in _all_text(messages):
         return _remark(system)
-    raise UnscriptedTask("report_synthesis was asked for something other than a remark")
+    if isinstance(_user_payload(messages[:2]), Mapping):
+        return VHintModel().answer(messages)  # the V-HINT Analysis, by its own script
+    raise UnscriptedTask("report_synthesis was asked for something other than a report")
 
 
 def _context_prefix(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
@@ -387,6 +410,7 @@ SCRIPT: dict[str, Answer] = {
     "yukti_matching": _yukti,
     "extraction": _extraction,
     **{task: _paper(answer) for task, answer in paper_model.ANSWERS.items()},
+    "coding_quality_review": _coding_review,
     "conversation_turn": _conversation_turn,
     "answer_evaluation": _answer_evaluation,
     "dimension_evaluation": _dimension,

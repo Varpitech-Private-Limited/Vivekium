@@ -5,6 +5,7 @@ Every state is read back from a SECOND connection after the run committed.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import uuid
 from collections import Counter
@@ -25,12 +26,13 @@ from app.models.candidate import Candidate, JobCandidateLink, LinkSource, Profil
 from app.models.job import Job, JobStatus
 from app.models.tenant import Tenant
 from app.models.vhint import JobVHintSettings
-from app.services import assessment_contract, llm_router
+from app.services import assessment_contract, evaluation_cycles, llm_router
 from app.services.assessment_contract import ContractNotReady
 from app.services.assessment_formats import types
-from app.services.assessment_paper import bank, generation, verify
+from app.services.assessment_paper import bank, generation, inputs, verify
 from app.services.assessment_paper import blueprint as bp
 from harness.doubles import paper_model
+from tests import evaluation_fixtures
 
 #: In the resume only. A personal situation repeats it; nothing shared may.
 PERSONAL = "zqresumesentinel"
@@ -142,6 +144,31 @@ class World:
                 result = await generation.generate_candidate_questions(s, await s.get(Job, row.job_id), row)
             await s.commit()
         return result
+
+    async def change(self, job: uuid.UUID, *, title: str, department: str, jd: str, level: str, outcome: str, skill: str) -> None:
+        """Everything a paper reads of a job, given again."""
+        async with self.session() as s:
+            await s.execute(
+                text("UPDATE jobs SET title = :t, department = :d, jd_markdown = :j WHERE id = :id"),
+                {"t": title, "d": department, "j": jd, "id": job},
+            )
+            await s.execute(
+                text("UPDATE job_competencies SET name = :n WHERE job_id = :id AND category = 'must_have' AND force_rank = 1"),
+                {"n": skill, "id": job},
+            )
+            await s.execute(
+                text("UPDATE job_vhint_settings SET job_grade = :g, outcomes_json = CAST(:o AS jsonb), "
+                     "version = version + 1, locked_at = coalesce(locked_at, now()) WHERE job_id = :id"),
+                {"g": level, "o": json.dumps([{"id": f"o{n}", "text": f"{outcome} {n}", "source": "ai"} for n in range(1, 6)]), "id": job},
+            )
+            await s.commit()
+
+    async def matched(self, link: uuid.UUID, cycle: uuid.UUID) -> None:
+        async with self.session() as s:
+            await s.execute(
+                text("UPDATE job_candidate_links SET evaluation_cycle_id = :c WHERE id = :l"), {"c": cycle, "l": link}
+            )
+            await s.commit()
 
     async def questions(self, link: uuid.UUID) -> list[CandidateQuestion]:
         async with self.session() as s:
@@ -275,6 +302,104 @@ async def test_a_job_with_no_level_is_written_for_the_contract_s_grade_and_says_
     await world.write(link)
     record = (await world.conversation(link)).composition_json
     assert record["level"] == "Junior" and "job_level_missing" in record["degraded"]
+
+
+async def test_a_paper_is_written_from_the_cycle_its_application_was_matched_in(world, monkeypatch) -> None:
+    """Two runs of matching on one job, and an edit after both (B5)."""
+    model = _install(monkeypatch)
+    tenant = await world.company()
+    job = await world.job(tenant)
+    early, late, unmatched = [await world.application(tenant, job) for _ in range(3)]
+    states = {
+        "first": dict(title="QA Engineer", department="Engineering", level="Junior", skill="zqfirst testing"),
+        "second": dict(title="Sales Manager", department="Sales", level="Managerial", skill="zqsecond selling"),
+        "live": dict(title="Finance Controller", department="Finance", level="CXO", skill="zqlive closing"),
+    }
+    cycles = {}
+    for name, state in states.items():
+        await world.change(job, jd=f"The zq{name} description.", outcome=f"The zq{name} outcome", **state)
+        if name != "live":
+            cycles[name] = await evaluation_fixtures.freeze(job)
+    await world.matched(early, cycles["first"])
+    await world.matched(late, cycles["second"])
+
+    # Written in the other order, so neither can borrow what the other read.
+    for link, name, counts in ((late, "second", (10, 20, 0)), (early, "first", (15, 13, 2)), (unmatched, "live", (10, 20, 0))):
+        model.calls.clear()
+        assert (await world.write(link)).created
+        sent = json.dumps(model.writes())
+        for other in states:
+            assert (f"zq{other}" in sent) is (other == name), (name, other)
+        for part in ("description", "outcome"):
+            assert f"The zq{name} {part}" in sent
+        rows = await world.questions(link)
+        sections = [row.section for row in rows]
+        assert tuple(sections.count(key) for key in ("conceptual", "case_study", "coding")) == counts
+        conversation = await world.conversation(link)
+        assert conversation.composition_json["level"] == states[name]["level"]
+        assert conversation.composition_json["cycle_id"] == (str(cycles[name]) if name in cycles else None)
+        async with world.session() as s:
+            held = await assessment_contract.load_contract_for_conversation(s, conversation.id)
+        assert conversation.questions_contract_digest == held.digest
+
+
+async def test_a_later_cycle_never_changes_a_paper_already_written(world, monkeypatch) -> None:
+    model = _install(monkeypatch)
+    tenant = await world.company()
+    job = await world.job(tenant)
+    link = await world.application(tenant, job)
+    await world.matched(link, await evaluation_fixtures.freeze(job))
+    await world.write(link)
+    before = [(row.id, row.prompt, row.payload_json) for row in await world.questions(link)]
+
+    await world.change(job, title="Sales Manager", department="Sales", jd="Another.", level="CXO", outcome="Another.", skill="Selling")
+    await evaluation_fixtures.freeze(job)
+    model.calls.clear()
+    assert not (await world.write(link)).created
+    assert model.calls == []
+    assert [(row.id, row.prompt, row.payload_json) for row in await world.questions(link)] == before
+
+
+@pytest.mark.parametrize("held", [("contract", "job"), ("contract",)])
+async def test_the_live_rows_stand_in_only_for_what_a_cycle_did_not_record(world, monkeypatch, held) -> None:
+    """Settings not locked yet, and a cycle from before cycles, with no job."""
+    tenant = await world.company()
+    job = await world.job(tenant)
+    link = await world.application(tenant, job)
+    await world.matched(link, await evaluation_fixtures.freeze(job))
+    await world.change(job, title="Sales Manager", department="Sales", jd="Live.", level="CXO", outcome="Live", skill="Selling")
+    conversation = await world.conversation(link)
+    async with world.session() as s:
+        cycle = await evaluation_cycles.for_application(s, link)
+        assert cycle.settings is None
+        content = {key: value for key, value in cycle.content.items() if key in held}
+
+        async def _held(session, link_id):
+            return dataclasses.replace(cycle, content=content)
+
+        monkeypatch.setattr(evaluation_cycles, "for_application", _held)
+        read = await inputs.read_inputs(s, await s.get(Job, job), conversation)
+    assert (read.level, read.outcomes[0], read.cycle_id) == ("CXO", "Live 1", cycle.id)
+    recorded = "job" in held
+    assert read.title == ("Software Engineer" if recorded else "Sales Manager") and read.is_it is recorded
+    assert "Selling" not in {skill.name for skill in read.contract.skills}
+
+
+async def test_a_part_written_before_the_application_was_matched_is_not_continued(world, monkeypatch) -> None:
+    _install(monkeypatch, lambda task, request, answer: None if task == paper_model.CHECK_TASK and "inputs" in json.dumps(request) else answer)
+    tenant = await world.company()
+    job = await world.job(tenant)
+    link = await world.application(tenant, job)
+    with pytest.raises(generation.PaperIncomplete):
+        await world.write(link)
+    assert (await world.conversation(link)).composition_json["filled"]
+    async with world.session() as s:
+        await s.execute(text("UPDATE jobs SET jd_markdown = 'Another description.' WHERE id = :j"), {"j": job})
+        await s.commit()
+    await world.matched(link, await evaluation_fixtures.freeze(job))
+    model = _install(monkeypatch)
+    await world.write(link)
+    assert sum(len(r.get("questions", [])) for r in model.writes()) >= 17, "a part from other inputs was kept"
 
 
 async def test_nothing_is_written_without_an_invitation_or_saved_skills(world, monkeypatch) -> None:

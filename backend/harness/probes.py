@@ -499,6 +499,31 @@ async def _job_jd_markdown(reader: StateReader, world: World, arg: str | None) -
     )
 
 
+async def _analyses_for_link(reader: StateReader, world: World, arg: str | None) -> Any:
+    return await reader.scalar(
+        "SELECT count(*) FROM vhint_analyses WHERE job_candidate_link_id = :l",
+        {"l": str(world.id("link"))},
+    )
+
+
+async def _analysis_missing_parts(reader: StateReader, world: World, arg: str | None) -> Any:
+    """What the newest stored V-HINT Analysis breaks, by the writer's own final
+    check, plus the monitored session when it was not frozen into the row."""
+    from app.services.vhint import text_rules  # noqa: PLC0415
+
+    content = await reader.scalar(
+        "SELECT content_json FROM vhint_analyses WHERE job_candidate_link_id = :l "
+        "ORDER BY settings_version DESC LIMIT 1",
+        {"l": str(world.id("link"))},
+    )
+    if not content:
+        return ["no analysis"]
+    missing = text_rules.report_defects(content)
+    if content["proctoring"]["status"] == "Not captured":
+        missing.append("proctoring")
+    return missing
+
+
 _STATE: dict[str, StateProbe] = {
     "jobs.count_for_tenant": _jobs_count,
     "jobs.lifecycle_state": _job_lifecycle,
@@ -537,6 +562,8 @@ _STATE: dict[str, StateProbe] = {
     "assessment_conversations.preparation_failed": _preparation_failed,
     "assessment_conversations.status": _conversation_status,
     "assessment_conversations.credit_event": _conversation_credit_event,
+    "vhint_analyses.count_for_link": _analyses_for_link,
+    "vhint_analyses.missing_parts": _analysis_missing_parts,
     "confidence_vocabulary.refused_values": _confidence_values_the_column_refuses,
     "tenants.count_for_tenant": _tenant_still_exists,
 }

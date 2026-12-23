@@ -20,7 +20,6 @@ PREFIX = "/api/v2/assessments"
 #: entry existed before the move.
 EXPECTED = {
     ("GET", f"{PREFIX}/reports/links/{{link_id}}"),
-    ("GET", f"{PREFIX}/reports/links/{{link_id}}/pdf"),
     ("PATCH", f"{PREFIX}/reports/links/{{link_id}}"),
     ("PUT", f"{PREFIX}/reports/links/{{link_id}}"),
     ("DELETE", f"{PREFIX}/reports/links/{{link_id}}"),

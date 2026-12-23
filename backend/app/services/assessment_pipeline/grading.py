@@ -44,6 +44,17 @@ async def grade(
     from app.services import evidence_retrieval
     from app.services.miti import dimensions
     from app.services.miti import live as miti_live
+    from app.services.miti import paper as miti_paper
+
+    if miti_paper.is_paper(inputs.conversation):
+        provenance.not_run(miti_paper.EVALUATORS_NOT_RUN)
+        return await miti_live.evaluate_paper(
+            session,
+            link=inputs.link,
+            conversation_id=inputs.conversation.id,
+            questions=inputs.questions,
+            structured=inputs.structured,
+        )
 
     result = await miti_live.evaluate_application(
         session,

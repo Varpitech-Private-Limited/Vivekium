@@ -384,7 +384,7 @@ def _question_weight(question: Any) -> float:
     return float(getattr(question, "weight", None) or 1.0)
 
 
-def _weighted_mean(items: Sequence[ItemEvaluation]) -> int:
+def weighted_mean(items: Sequence[ItemEvaluation]) -> int:
     """The weighted mean of the SCORED items (graded and unanswered)."""
     scored = [(item.score, item.weight) for item in items if item.score is not None]
     total = sum(max(0.0, weight) for _, weight in scored)
@@ -541,7 +541,7 @@ def _grade_skill(
             retrieval=retrieval.status,
             retrieval_reason=retrieval.reason,
         )
-    score = _weighted_mean(items)
+    score = weighted_mean(items)
     return SkillGrade(
         skill_id=skill.id,
         name=skill.name,

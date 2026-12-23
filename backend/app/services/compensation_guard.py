@@ -40,6 +40,13 @@ would cost real evidence for no protection: "package" (an npm package),
 "pay" on its own ("pay-as-you-go billing", "PayPal integration"), "gross"
 ("gross margin"). Only the pay-specific phrases of those words are listed.
 
+WHAT IS MATCHED IS WHAT A MODEL READS
+-------------------------------------
+"sal<zero width space>ary" and full-width letters are the word "salary" to a
+model, so every decision here is made on `safety.screen.plain`, the one
+normalised form, as well as on the text as written. A caller therefore cannot
+get the order wrong. What is KEPT is returned as it was written.
+
 No model is called and nothing here raises on odd input: a guard that failed
 would be a prompt builder that failed, and the honest failure for a builder is
 its own.
@@ -49,6 +56,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from typing import Any
+
+from app.services.safety import screen
 
 __all__ = [
     "KEY_MARKERS",
@@ -103,11 +112,12 @@ _PAY_PHRASES = re.compile(
 #: A bare "lakh" or "crore" is NOT here: Indian resumes state VOLUMES that way
 #: ("processed 5 lakh transactions a day") and that is evidence, not pay. Pay
 #: stated in lakhs carries "per annum", "LPA" or "CTC", which the phrase list
-#: above already catches.
+#: above already catches. Only searched for, so an LPA number is read from its
+#: last digit: from its first, a long run of digits is read once for each of them.
 _PAY_AMOUNT = re.compile(
     r"(?:"
     r"(?:\brs\.?|\binr\b|\u20b9)\s?\d"
-    r"|\d[\d,.]*\s?lpa\b"
+    r"|\d[,.]*+\s?lpa\b"
     r"|\b\d{1,2},\d{2},\d{3}\b"
     r")",
     re.IGNORECASE,
@@ -132,7 +142,7 @@ def strip_keys(value: Any) -> Any:
         return {
             key: strip_keys(item)
             for key, item in value.items()
-            if not any(marker in str(key).lower() for marker in KEY_MARKERS)
+            if not any(marker in screen.plain(str(key)).lower() for marker in KEY_MARKERS)
         }
     if isinstance(value, list):
         return [strip_keys(item) for item in value]
@@ -145,7 +155,12 @@ def mentions_compensation(text: str | None) -> bool:
     """True when `text` states or names somebody's pay (either pattern)."""
     if not text:
         return False
-    return bool(_PAY_PHRASES.search(text) or _PAY_AMOUNT.search(text))
+    # As written too: a control character that parts two words is dropped from
+    # the plain form, which would join them.
+    return any(
+        _PAY_PHRASES.search(form) or _PAY_AMOUNT.search(form)
+        for form in (text, screen.plain(text))
+    )
 
 
 @dataclass(frozen=True)

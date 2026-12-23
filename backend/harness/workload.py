@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json
 import time
+import uuid
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator, Mapping
 
@@ -1231,7 +1232,7 @@ def _drive_the_golden_journey(app_client: Application, ctx: ScenarioContext) -> 
     Each gate becomes a trajectory stage, and the ids the journey creates are
     handed to the world as each gate is reached, so the scenario's state
     assertions read the rows the journey wrote. The doubles are installed for
-    this step only: the model at the router, Transcribe at its one function, and the in-memory object store. A
+    this step only: the model at the router and the in-memory object store. A
     step never asserts; what the journey observed is recorded as facts.
     """
     from harness import golden_journey as journey  # noqa: PLC0415
@@ -1248,6 +1249,9 @@ def _drive_the_golden_journey(app_client: Application, ctx: ScenarioContext) -> 
     model = GoldenModel()
 
     def gate(name: str, reached: journey.JourneyState) -> None:
+        if name == "started":
+            # The start logs the contract it locked, with its conversation.
+            reached.conversation = uuid.UUID(digests[-1][1])
         for key, value in (
             ("job", reached.job),
             ("link", reached.link),
@@ -1271,7 +1275,7 @@ def _drive_the_golden_journey(app_client: Application, ctx: ScenarioContext) -> 
         return
     finally:
         ctx.facts["golden_unscripted_model_calls"] = sorted(set(model.unscripted))
-        ctx.facts["golden_answered"] = dict(state.answered)
+        ctx.facts["golden_questions_answered"] = len(state.answered)
     pairs = {stage: (conversation, digest) for stage, conversation, digest in digests}
     ctx.facts["golden_digest_stages"] = sorted(pairs)
     ctx.facts["golden_digests_match"] = (
