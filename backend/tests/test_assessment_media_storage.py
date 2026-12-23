@@ -276,7 +276,8 @@ def test_the_retention_query_reads_both_stored_dates_and_skips_deleted_rows() ->
     due = source[source.index("effective_due = func.least("):].split("return list(")[0]
     for stored in (
         "VideoRecording.media_purge_due_at", "Job.closed_at",
-        "case((AssessmentConversation.started_at.is_(None), Job.archived_at))",
+        "AssessmentConversation.started_at.is_(None)",
+        "AssessmentConversation.completed_at.is_(None)", "Job.archived_at",
     ):
         assert stored in due
     assert "VideoRecording.media_deleted_at.is_(None)" in source
