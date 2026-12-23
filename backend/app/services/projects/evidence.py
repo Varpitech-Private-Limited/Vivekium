@@ -35,6 +35,7 @@ from app.services.projects.limits import ProjectLimits
 from app.services.projects.parsers import (
     PARSER_VERSION,
     PLACE,
+    PROSE,
     UNIT_ARCHITECTURE,
     UNIT_DATA,
     UNIT_DOCUMENTATION,
@@ -130,10 +131,10 @@ def screened(text: str) -> str | None:
     """What a person can see of `text` when it may be stored, else None. It is
     also read with its joints opened, so an instruction written as one long
     identifier is still an instruction."""
-    matched = screen.plain(text)
-    for reading in (matched, opened(matched)):
-        if inspect_answer(reading).violation is not None:
-            return None
+    for matched in screen.forms(text):
+        for reading in (matched, opened(matched)):
+            if inspect_answer(reading).violation is not None:
+                return None
     return screen.visible(text)
 
 
@@ -202,7 +203,7 @@ def build_units(
 
     for artifact in artifacts:
         # A path is the candidate's text too, and it is shown beside every unit.
-        path = screen.one(artifact.path) or "a file whose name was not kept"
+        path = screen.one(artifact.path) or UNNAMED_FILE
         for technology in artifact.technologies:
             add(EvidenceUnit(UNIT_TECHNOLOGY, technology + IN_USE, path), 1)
         for finding in artifact.findings:
@@ -265,11 +266,11 @@ def _coverage(artifacts: list[ParsedArtifact], left_out: list[str]) -> dict[str,
     return {
         "sentence": sentence,
         "not_read": [
-            {"path": screened(a.path) or "a file whose name was not kept", "reason": a.limitation}
+            {"path": screened(a.path) or UNNAMED_FILE, "reason": a.limitation}
             for a in not_read[:MAX_LISTED_FILES]
         ],
         "read_in_part": [
-            {"path": screened(a.path) or "a file whose name was not kept", "reason": a.limitation}
+            {"path": screened(a.path) or UNNAMED_FILE, "reason": a.limitation}
             for a in read if a.limitation
         ][:MAX_LISTED_FILES],
         "limits": left_out,
@@ -356,6 +357,31 @@ def place(unit: EvidenceUnit) -> str:
     return f"{unit.source_path}, {unit.source_detail}" if unit.source_detail else unit.source_path
 
 
+#: A name of more words than this is a sentence somebody wrote.
+MAX_LABEL_WORDS = 5
+UNNAMED_FILE = "a file whose name was not kept"
+
+
+def _is_label(name: str) -> bool:
+    return len(opened(name).split()) <= MAX_LABEL_WORDS and screened(name) is not None
+
+
+def reported(unit: EvidenceUnit, project_name: str) -> EvidenceUnit:
+    """THE ONE REDUCTION of a finding before question writing, grading or the
+    report reads it. It says what was found and may name a function, a column
+    or a file. It never repeats what the candidate wrote in prose: a heading, a
+    passage, or a sentence used as a name. The project's name goes too."""
+    return replace(
+        unit,
+        names=() if unit.statement in PROSE else tuple(
+            name for name in unit.names if _is_label(name) and name.casefold() != project_name.casefold()
+        ),
+        source_path=unit.source_path if all(map(_is_label, unit.source_path.split("/"))) else UNNAMED_FILE,
+        excerpt="",
+        also_in=(),
+    )
+
+
 def build_evidence_pack(
     record: dict[str, Any], units: list[EvidenceUnit], limits: ProjectLimits
 ) -> str:
@@ -369,11 +395,11 @@ def build_evidence_pack(
         + ("; ".join(record["project_identity"]["domains"]) or "not clear from the files"),
         "",
         "What the candidate says about it (a claim, not a fact):",
-        *screen.pieces(record["candidate_claims"]["description"]),
+        *screen.pieces(screen.visible(record["candidate_claims"]["description"])),
         "",
     ]
     if record.get("own_words"):
-        head += ["The project's own opening text (its author's words):", *screen.pieces(record["own_words"]), ""]
+        head += ["The project's own opening text (its author's words):", *screen.pieces(screen.visible(record["own_words"])), ""]
     if observed := [*stack["languages"], *stack["technologies"]]:
         head += ["Languages and technologies seen: " + ", ".join(observed), ""]
     gaps = record["potential_gaps"]

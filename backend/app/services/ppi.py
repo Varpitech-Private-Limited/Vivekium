@@ -202,7 +202,7 @@ def required_level_score(label: Any) -> int:
 # What survives in this module is the vocabulary of the three aspects and the
 # one reader of a job's active rows. Saving, locking and snapshotting the rows
 # are `services/skills` and `services/assessment_contract`; the questions are
-# `services/assessment_questions`.
+# `services/assessment_paper`.
 
 
 async def load_framework(session: AsyncSession, job_id: Any) -> list[JobCompetency]:
@@ -231,8 +231,7 @@ def requirement_word(required_level: Any) -> str:
     return GRADE_MATCHING
 
 
-# Import-time integrity checks (the budget half moved to
-# `assessment_questions/budget.py` with the tables it checks).
+# Import-time integrity checks.
 assert set(CATEGORY_LABELS) == set(CATEGORIES)
 assert RUBRIC_SCORED_CATEGORIES < set(CATEGORIES)
 assert set(REQUIRED_LEVEL_SCORES) <= set(GRADES)

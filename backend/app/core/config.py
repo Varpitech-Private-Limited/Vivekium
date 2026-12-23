@@ -716,29 +716,6 @@ class Settings(BaseSettings):
             )
         return self
 
-    # ── Coding question generation (Phase 4, `assessment_formats/coding_generation`)
-    #
-    # A coding question is accepted only after its model-written reference
-    # solution has passed every one of its own tests IN THE SANDBOX. These are
-    # the bounds of what the model is asked for and of the validation.
-    #: Sample tests the candidate sees and may Run against.
-    coding_visible_tests_min: int = 2
-    coding_visible_tests_max: int = 3
-    #: Tests the final submission is graded against. Never shown to anybody.
-    #: The database refuses more than 30 per question.
-    coding_hidden_tests_min: int = 5
-    coding_hidden_tests_max: int = 10
-    #: The generation loop's wall clock, across every attempt. Larger than the
-    #: generic background loop's, because one attempt is a long JSON document
-    #: from the model PLUS sandbox runs of the reference and every starter.
-    coding_generation_deadline_seconds: float = 420.0
-    #: One sandbox validation run (submit, poll, collect) may take this long.
-    coding_validation_deadline_seconds: float = 60.0
-    #: The reference solution may use at most this fraction of a test's CPU
-    #: limit. A reference that nearly times out makes a correct candidate's
-    #: solution fail on a slower moment of the same host.
-    coding_reference_cpu_headroom: float = 0.5
-
     # ── Coding Run, Submit, review and scoring (Phase 4 WP-4B2, `coding_assessment`)
     #
     # Run is interactive and bounded; Submit is final, stored first and
@@ -773,30 +750,20 @@ class Settings(BaseSettings):
     #: One check of the operator verification task may take this long.
     coding_verify_deadline_seconds: float = 45.0
 
-    # ── The question budget and the format mix (Appendix B, PLAN-p3 WP2) ─────
+    # ── The assessment paper and the question bank (W-89, `assessment_paper`) ─
     #
-    # HOW MANY: one question per skill in the contract, never fewer than the
-    # grade's floor. With at most five skills per bucket the budget is 8 to 15.
-    # EVERY ITEM IS ASKED: nothing is pre-filled from a resume or an earlier
-    # employer's record, and nothing is trimmed (supersedes C2 and CR 23).
-    assessment_question_floor_non_managerial: int = 10
-    assessment_question_floor_managerial: int = 10
-    assessment_question_floor_leadership: int = 10
-    assessment_question_floor_cxo: int = 8
-    #: WHAT KIND, BY COUNT, for a coding role (a STEM verdict AND a computing
-    #: occupation AND a working sandbox): prose, coding, objective (multiple
-    #: choice and fill-in-the-blank). Any other role gets no coding question
-    #: and the coding share joins prose. The three must sum to one.
-    assessment_share_prose: float = 0.7
-    assessment_share_coding: float = 0.2
-    assessment_share_objective: float = 0.1
-    #: The time each question is allocated, by family (Appendix B section 3),
-    #: is `assessment_time_prose_seconds`, `assessment_time_objective_seconds`
-    #: and `assessment_time_coding_seconds`: ONE setting each, declared with
-    #: the server's turn clock below (WP2 and WP3 each declared the first two;
-    #: merged at the stage 2 integration). Stamped on the question row when it
-    #: is written; the conversation's clock snapshots its own allocation per
-    #: turn.
+    # How many questions a paper holds is fixed in code (`blueprint`).
+    #: The whole run: bank, writing, checking, refilling. Below the redispatch
+    #: window, so a run that fails says so before the candidate may ask again.
+    assessment_paper_deadline_seconds: float = 480.0
+    #: A bank question is retired after this many papers.
+    question_bank_use_limit: int = 20
+    #: Answers needed (per question) before a bank item can be judged too easy
+    #: or too hard, and the average points, 0 to 1, that retire it. INTERNAL.
+    question_bank_min_answers: int = 15
+    question_bank_too_easy: float = 0.95
+    question_bank_too_hard: float = 0.10
+
     #: The longest a blocking proctoring warning can stop the candidate's
     #: clock for. The pause opens when the warning is issued and closes on the
     #: candidate's acknowledgement, or here, whichever is first
@@ -806,27 +773,9 @@ class Settings(BaseSettings):
     #: coding question now (`services/assessment_conversation/timers`), not a
     #: suggestion, so it reads the owner's table rather than a composition fit.
     assessment_time_coding_seconds: int = 1200
-    #: INTERNAL weight per format, within a matrix item. What makes evidence
-    #: dominance structural rather than stated.
-    assessment_weight_evidence: float = 1.0
-    assessment_weight_short_answer: float = 1.0
-    assessment_weight_mcq_single: float = 0.4
-    assessment_weight_mcq_multi: float = 0.5
-    assessment_weight_fill_blank: float = 0.4
-    assessment_weight_coding: float = 0.8
-    #: How many times the composer may regenerate a mix that fails validation
-    #: before every slot it could not fill soundly becomes a prose question,
-    #: each one recorded as a degradation on the conversation.
-    assessment_composition_attempts: int = 3
     #: The fewest words an AI evaluation's reasoning may carry. A bare verdict
     #: with a sentence attached is not a reasoning a recruiter can act on.
     assessment_evaluation_min_reasoning_words: int = 40
-    #: The shortest quotable resume item an evidence question may anchor to.
-    #: Below this an "anchor" is a single word, which anchors nothing.
-    assessment_anchor_min_chars: int = 12
-    #: The fewest words a distractor's misconception rationale may carry
-    #: before the option counts as a real misconception rather than filler.
-    assessment_misconception_min_words: int = 4
 
     # ── The server's turn clock (Appendix B section 3, PLAN-p3 WP3) ─────────
     #
@@ -1378,42 +1327,17 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def validate_question_mix(self) -> "Settings":
-        """Refuse a question budget or mix that cannot describe an assessment.
-
-        The three shares are apportioned by largest remainder over the budget
-        (`assessment_questions.budget.mix`), which only means something when
-        they are non-negative and sum to one. A floor below one would let a
-        job with one skill be assessed on one question. Refused at boot rather
-        than discovered when the first candidate's questions are written.
-        """
-        shares = (
-            self.assessment_share_prose,
-            self.assessment_share_coding,
-            self.assessment_share_objective,
-        )
-        if any(share < 0 for share in shares) or abs(sum(shares) - 1.0) > 1e-9:
+    def validate_assessment_paper(self) -> "Settings":
+        """Refuse a bank or a clock that cannot work, at boot."""
+        if not 60 < self.assessment_paper_deadline_seconds < self.assessment_question_redispatch_seconds:
             raise ValueError(
-                "ASSESSMENT_SHARE_PROSE, ASSESSMENT_SHARE_CODING and "
-                "ASSESSMENT_SHARE_OBJECTIVE must be non-negative and sum to 1"
+                "ASSESSMENT_PAPER_DEADLINE_SECONDS must be above 60 and below "
+                "ASSESSMENT_QUESTION_REDISPATCH_SECONDS"
             )
-        if self.assessment_share_prose <= 0:
-            raise ValueError("ASSESSMENT_SHARE_PROSE must be above 0")
-        floors = (
-            self.assessment_question_floor_non_managerial,
-            self.assessment_question_floor_managerial,
-            self.assessment_question_floor_leadership,
-            self.assessment_question_floor_cxo,
-        )
-        if any(floor < 1 for floor in floors):
-            raise ValueError("every ASSESSMENT_QUESTION_FLOOR_* must be at least 1")
-        times = (
-            self.assessment_time_prose_seconds,
-            self.assessment_time_objective_seconds,
-            self.assessment_time_coding_seconds,
-        )
-        if any(seconds < 1 for seconds in times):
-            raise ValueError("every ASSESSMENT_TIME_*_SECONDS must be at least 1")
+        if self.question_bank_use_limit < 1 or self.question_bank_min_answers < 1:
+            raise ValueError("QUESTION_BANK_USE_LIMIT and QUESTION_BANK_MIN_ANSWERS must be at least 1")
+        if not 0 <= self.question_bank_too_hard < self.question_bank_too_easy <= 1:
+            raise ValueError("QUESTION_BANK_TOO_HARD must be below QUESTION_BANK_TOO_EASY, both from 0 to 1")
         return self
 
     @model_validator(mode="after")
@@ -1471,26 +1395,6 @@ class Settings(BaseSettings):
         if self.code_execution_wall_seconds < self.code_execution_cpu_seconds:
             raise ValueError("CODE_EXECUTION_WALL_SECONDS must be at least CODE_EXECUTION_CPU_SECONDS")
 
-        # Coding question generation. 30 is `models.coding.HIDDEN_TESTS_MAX`,
-        # the database CHECK; a range the table refuses would fail every
-        # question at INSERT, after the model and the sandbox had been paid.
-        if not 1 <= self.coding_visible_tests_min <= self.coding_visible_tests_max <= 5:
-            raise ValueError(
-                "CODING_VISIBLE_TESTS_MIN and _MAX must satisfy 1 <= min <= max <= 5"
-            )
-        if not 1 <= self.coding_hidden_tests_min <= self.coding_hidden_tests_max <= 30:
-            raise ValueError(
-                "CODING_HIDDEN_TESTS_MIN and _MAX must satisfy 1 <= min <= max <= 30"
-            )
-        if self.coding_generation_deadline_seconds <= self.coding_validation_deadline_seconds:
-            raise ValueError(
-                "CODING_GENERATION_DEADLINE_SECONDS must exceed "
-                "CODING_VALIDATION_DEADLINE_SECONDS"
-            )
-        if self.coding_validation_deadline_seconds <= 0:
-            raise ValueError("CODING_VALIDATION_DEADLINE_SECONDS must be greater than zero")
-        if not 0 < self.coding_reference_cpu_headroom <= 1:
-            raise ValueError("CODING_REFERENCE_CPU_HEADROOM must be in (0, 1]")
         # Coding Run, Submit and scoring. A weight of 0 or 1 would silently
         # drop one of the two halves the contract says a coding score has.
         if not 0 < self.coding_score_test_weight < 1:

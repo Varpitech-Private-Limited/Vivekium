@@ -22,7 +22,6 @@ from app.services.projects import (
     contribution,
     evidence,
     parsers,
-    pipeline,
     repository,
 )
 from app.services.projects.formats import FORMATS, is_ignored_path
@@ -522,7 +521,7 @@ def test_the_context_carries_names_and_never_the_project_or_its_files() -> None:
     )
     project = SimpleNamespace(
         evidence_json=record, evidence_units_json=[u.as_json() for u in units],
-        ai_interpretation_json={"synthesis": "ShopMate is good"},
+        ai_interpretation_json={"synthesis": "ShopMate is good"}, name="ShopMate",
     )
     block = "\n".join(context._project_lines(1, project, 3000))
     assert "Python source code: total_orders" in block

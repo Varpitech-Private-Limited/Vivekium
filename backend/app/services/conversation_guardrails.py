@@ -517,12 +517,13 @@ def violation_spans(text: str) -> list[tuple[int, int]]:
 
     For text that is background rather than an answer (a resume, a project), so
     the caller can drop the lines a match touches: unlike an answer, a line of
-    background is never owed to anyone."""
+    background is never owed to anyone. An anchored pattern applies at every
+    line, because each line may be the one a model takes for a new speaker."""
     patterns = (
         _LABELLED_SECRET, *_CREDENTIAL_PATTERNS, *_INJECTION_PATTERNS, *_INJECTION_FORMATTING_PATTERNS,
         *_RUBRIC_PROBE_PATTERNS, *_ABUSE_PATTERNS,
     )
-    return [match.span() for pattern in patterns for match in pattern.finditer(text)]
+    return [match.span() for pattern in patterns for match in re.compile(pattern.pattern, pattern.flags | re.MULTILINE).finditer(text)]
 
 
 # ── Outbound: nothing numeric, nothing internal, reaches a candidate ────────

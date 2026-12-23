@@ -279,15 +279,15 @@ const SAMPLES: Record<string, ProjectUnderstood> = {
     technologies: ["Excel"],
     findings: [
       found("Document", ["Daily dispatch", "Weekly stock count"], "internship-report.docx", null, "documentation"),
-      found("Spreadsheet columns", ["Date", "Route", "Cases", "Short"], "dispatch-tracker.xlsx", "sheet Dispatch", "data"),
+      found("Spreadsheet columns", ["Dispatch", "Date", "Route", "Cases", "Short"], "dispatch-tracker.xlsx", "sheet 1", "data"),
     ],
   }),
   "Weekly reconciliation sheet": record({
     summary: "Compares counted stock with the system and names the cause of each difference.",
     technologies: ["Excel"],
     findings: [
-      found("Spreadsheet formulas", ["SUMIFS", "XLOOKUP"], "reconciliation.xlsx", "sheet Week"),
-      found("Spreadsheet columns", ["Item", "Counted", "System", "Difference", "Cause"], "reconciliation.xlsx", "sheet Week", "data"),
+      found("Spreadsheet formulas", ["SUMIFS", "XLOOKUP"], "reconciliation.xlsx", null),
+      found("Spreadsheet columns", ["Week", "Item", "Counted", "System", "Difference", "Cause"], "reconciliation.xlsx", "sheet 1", "data"),
     ],
   }),
 };

@@ -37,8 +37,7 @@ from app.models.project import (
     CandidateProject,
 )
 from app.services import compensation_guard
-from app.services.projects.evidence import EvidenceUnit, finding, sendable, within
-from app.services.projects.parsers import README
+from app.services.projects.evidence import EvidenceUnit, finding, reported, sendable, within
 
 #: Ceiling for the question-generation context block, shared evenly between
 #: the projects so the tenth is not cut away by the first.
@@ -97,10 +96,7 @@ def _project_lines(
         unit = EvidenceUnit.from_json(row)
         if unit.unit_type in {"technology", "limitation"}:
             continue
-        # A README's headings are the project's name; its other files are not.
-        lines.append(
-            "Found: " + (unit.statement if unit.statement == README else finding(unit))
-        )
+        lines.append("Found: " + finding(reported(unit, project.name)))
     lines += [f"Not found: {gap}" for gap in (record.get("potential_gaps") or [])[:3]]
     # A payroll or finance project names pay columns, and no pay reaches a prompt.
     return within(

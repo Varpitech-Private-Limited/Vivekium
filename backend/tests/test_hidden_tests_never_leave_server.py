@@ -41,13 +41,13 @@ from sqlalchemy import text
 from app.core.db import superadmin_scope, tenant_scope
 from app.models.assessment import AssessmentConversation, CandidateQuestion
 from app.services import code_execution, llm_router
-from app.services.assessment_formats import coding_generation as gen
 from app.services.assessment_formats import types
 from app.services.code_execution import ExecutionOutcome
 from app.services.code_execution.fake import FakeProvider, ScriptedRun
 from app.services.coding_assessment import final_answer, submissions
 from app.workers import dispatch
 from app.workers.runtime import worker_session
+from harness import coding_seed as gen
 from tests.coding_api_fixtures import (  # noqa: F401  (fixtures)
     CONV,
     _fresh_rate_windows,
