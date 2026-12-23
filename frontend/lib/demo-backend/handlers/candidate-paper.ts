@@ -45,6 +45,7 @@ const PREPARING_MS = 4_000;
 const MAX_CODE = 20_000;
 const LABELS: Record<PaperSectionKey, string> = { conceptual: "Conceptual", case_study: "Case study", coding: "Coding" };
 const PREPARING = "Your questions are being written for this job and this level.";
+const PAUSED = "The assessment is paused because your camera or microphone stopped. Fix it to continue; your answers so far are saved.";
 const NOT_OPEN = "That question is not open. Here is where you are now.";
 const ALREADY = "That question has already been submitted. A submitted answer is final.";
 
@@ -57,6 +58,7 @@ export function paperOf(application: Application): { paper: DemoPaper; record: P
 function mustHave(application: Application): { paper: DemoPaper; record: PaperRecord } {
   const held = paperOf(application);
   if (!held || !held.record.startedAt) throw refuse(409, "Start the assessment first.");
+  if (readRuntime(application).pause) throw refuse(409, PAUSED);
   return held;
 }
 
@@ -190,7 +192,8 @@ function view(state: DemoState, application: Application, shownId?: string): Pap
       case_part: markOf(paper, question) === question.caseId ? question.casePart : null,
       status: places.get(question.id) as PaperItemStatus,
     })),
-    question: shown && (place === "current" || place === "marked") ? candidateView(paper, shown, record, place) : null,
+    // No question is shown while nobody watches it being read.
+    question: !runtime.pause && shown && (place === "current" || place === "marked") ? candidateView(paper, shown, record, place) : null,
     marked_count: [...places.values()].filter((status) => status === "marked").length,
   };
 }
@@ -280,7 +283,7 @@ const PAPER = "/api/v2/assessments/papers/:id";
 route("GET", PAPER, ({ params }) =>
   change((draft) => {
     const application = myApplication(draft, params.id);
-    ready(application);
+    ready(draft, application);
     const runtime = runtimeOf(application);
     const job = findJob(draft, application.jobId);
     // Nothing is written while a project is unread, and a paper written before
@@ -308,7 +311,7 @@ route("GET", PAPER, ({ params }) =>
 route("POST", `${PAPER}/start`, ({ params }) =>
   change((draft) => {
     const application = myApplication(draft, params.id);
-    ready(application);
+    ready(draft, application);
     const runtime = runtimeOf(application);
     if (timeUp(draft, application) || view(draft, application).state !== "ready") return view(draft, application);
     if (!runtime.sessionId) throw refuse(409, "Agree to the rules and check your camera and microphone before you start.");
@@ -383,6 +386,7 @@ route("POST", `${PAPER}/submit`, ({ params, body }) =>
   change((draft) => {
     const application = myApplication(draft, params.id);
     if (timeUp(draft, application) || application.assessment.status === "complete") return view(draft, application);
+    mustHave(application);
     if ((body as { confirm?: unknown } | undefined)?.confirm !== true) throw refuse(422, "Confirm that you want to hand in the paper.");
     finish(draft, application, "candidate");
     return view(draft, application);

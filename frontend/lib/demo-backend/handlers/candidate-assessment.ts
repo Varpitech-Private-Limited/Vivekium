@@ -3,6 +3,7 @@
 // its recording. The paper itself is `candidate-paper.ts`.
 import { getState } from "@/lib/demo-sim/store";
 import { agreeToAssessment, findCompany, findJob } from "@/lib/demo-sim/actions";
+import { setupOf } from "@/lib/demo-sim/hiring";
 import type { Application, Assessment, DemoState } from "@/lib/demo-sim/types";
 import type { PauseState } from "@/lib/proctoring/api";
 import type { ProctoringClientConfig } from "@/lib/proctoring/config";
@@ -70,10 +71,23 @@ export const readRuntime = (application: Application): Runtime => (application.a
 const conversationId = (linkId: string) => `conv-${linkId}`;
 export const linkOf = (id: string) => id.replace(/^(conv|sess|rec)-/, "");
 
-function invited(application: Application) {
+const jobClosed = (state: DemoState, application: Application) => {
+  const { closedAt, archivedAt } = setupOf(state, application.jobId);
+  return Boolean(closedAt || archivedAt);
+};
+
+/** A closed job starts no assessment. One that was started can be finished. */
+function startable(state: DemoState, application: Application) {
+  if (application.assessment.status === "invited" && jobClosed(state, application)) {
+    throw refuse(409, "This job has closed, so this assessment can no longer be started.");
+  }
+}
+
+function invited(state: DemoState, application: Application) {
   if (application.assessment.status === "not invited") {
     throw refuse(409, "The hiring team has not invited you to this assessment yet.");
   }
+  startable(state, application);
 }
 
 // ── The one agreement (spec 3.2) ────────────────────────────────────────────
@@ -94,7 +108,7 @@ const consentState = (application: Application) => ({ consented: Boolean(applica
 const CONSENT = "/api/v2/assessments/conversations/links/:id/consent";
 route("GET", CONSENT, ({ params }) => {
   const application = myApplication(getState(), params.id);
-  invited(application);
+  invited(getState(), application);
   return consentState(application);
 });
 route("POST", CONSENT, ({ params, body }) => {
@@ -103,7 +117,7 @@ route("POST", CONSENT, ({ params, body }) => {
   }
   return change((draft) => {
     const application = myApplication(draft, params.id);
-    invited(application);
+    invited(draft, application);
     if (!application.assessment.consentedAt) agreeToAssessment(draft, application.id, [TERMS.text, ...TERMS.statements], true);
     return consentState(application);
   });
@@ -153,13 +167,18 @@ function joinStayWords(answer: unknown): string {
 }
 
 const JOIN_BASE = "/api/v2/assessments/conversations/links/:id/join-stay";
-route("GET", JOIN_BASE, ({ params }) => joinStayState(myApplication(getState(), params.id)));
+route("GET", JOIN_BASE, ({ params }) => {
+  const application = myApplication(getState(), params.id);
+  startable(getState(), application);
+  return joinStayState(application);
+});
 route("PUT", JOIN_BASE, ({ params, body }) => {
   const { key, answer } = (body ?? {}) as { key?: string; answer?: unknown };
   if (!JOIN_STAY_QUESTIONS.some((question) => question.key === key)) throw refuse(422, "That is not one of the questions.");
   if (typeof answer === "string" && answer.trim().split(/\s+/).length > 120) throw refuse(422, "Keep your answer to 120 words or fewer.");
   return change((draft) => {
     const application = myApplication(draft, params.id);
+    startable(draft, application);
     if (application.assessment.status === "complete") throw refuse(409, "The assessment is complete. These answers can no longer change.");
     runtimeOf(application).joinStay[key as string] = answer ?? null;
     return joinStayState(application);
@@ -168,6 +187,7 @@ route("PUT", JOIN_BASE, ({ params, body }) => {
 route("POST", `${JOIN_BASE}/finish`, ({ params }) =>
   change((draft) => {
     const application = myApplication(draft, params.id);
+    startable(draft, application);
     const runtime = runtimeOf(application);
     runtime.joinStayFinished = true;
     application.assessment.joinStay = Object.fromEntries(
@@ -180,8 +200,8 @@ route("POST", `${JOIN_BASE}/finish`, ({ params }) =>
 // ── The conversation the paper replaced ─────────────────────────────────────
 
 /** Invited and agreed: what every step of the assessment itself needs. */
-export function ready(application: Application) {
-  invited(application);
+export function ready(state: DemoState, application: Application) {
+  invited(state, application);
   if (!application.assessment.consentedAt) {
     throw refuse(409, "Before this assessment can begin you need to review and accept the consent terms. Please go back to the consent step and accept them.");
   }
@@ -239,6 +259,7 @@ route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
   if (status === "complete") return out("completed", "You have already completed this assessment. Your answers are with the hiring team.", `/portal/applications?application=${application.id}`);
   const assessment = `/portal/assessments/${application.id}`;
   if (status === "in progress") return out("in_progress", "You have started this assessment. Carry on from the question you are on.", assessment);
+  if (jobClosed(state, application)) return out("window_closed", "This job posting has closed, so the assessment is no longer open. Nothing you have already sent is lost.");
   return out("ready", "Your assessment is ready. It is one paper of up to an hour.", assessment);
 });
 
@@ -295,7 +316,7 @@ route("POST", `${PROCTORING}/links/:id/session`, ({ params, body }) => {
   if ((body as { consent?: unknown } | undefined)?.consent !== true) throw refuse(422, "Agree to the monitoring rules before you start.");
   return change((draft) => {
     const application = myApplication(draft, params.id);
-    ready(application);
+    ready(draft, application);
     if (application.assessment.status === "complete") throw refuse(409, "This assessment is complete. Your answers are saved.");
     const runtime = runtimeOf(application);
     runtime.sessionId = `sess-${application.id}`;
@@ -321,7 +342,7 @@ const ASSESSMENTS = "/api/v2/assessments";
 route("POST", `${ASSESSMENTS}/conversations/links/:id/session-media/start`, ({ params }) =>
   change((draft) => {
     const application = myApplication(draft, params.id);
-    ready(application);
+    ready(draft, application);
     const runtime = runtimeOf(application);
     runtime.recording ??= { id: `rec-${application.id}`, startedAt: now(), segments: [], finalizedAt: null };
     return {

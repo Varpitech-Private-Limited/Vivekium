@@ -238,7 +238,7 @@ async def test_the_task_grades_a_paper_once_with_no_model_call(candidate, no_mod
 
 
 @pytest.mark.parametrize("flagged", [True, False])
-async def test_code_that_speaks_to_its_reviewer_is_read_by_a_person(
+async def test_code_the_review_could_not_rely_on_is_read_by_a_person(
     candidate, no_model, flagged
 ) -> None:
     """The same grades either way; only the reason for a person differs."""
@@ -268,8 +268,8 @@ async def test_code_that_speaks_to_its_reviewer_is_read_by_a_person(
         assert (report.overall_score, report.needs_human_review) == (100, flagged)
         said = [f["recommendation"] for f in report.review_findings_json or []]
         assert said == ([
-            f"the code written for {cw.SKILLS['behavioural'][0]} holds text addressed to its "
-            "reviewer; read it yourself"
+            f"the code written for {cw.SKILLS['behavioural'][0]} could not be relied on in full by "
+            "the automatic review; read it yourself"
         ] if flagged else [])
     finally:
         await cw.cleanup(factory, world)

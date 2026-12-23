@@ -104,6 +104,7 @@ PREPARATION_FAILED_DETAIL = (
     "We could not prepare your assessment. Please try again in a few minutes."
 )
 NOT_STARTED_DETAIL = "This assessment has not started yet."
+JOB_CLOSED_DETAIL = "This job has closed, so this assessment can no longer be started."
 NOT_FOUND_DETAIL = "That question was not found in this assessment."
 NOT_OPEN_DETAIL = "That question is not open. Your assessment shows the questions you can answer."
 ALREADY_SUBMITTED_DETAIL = "You have already submitted that question, so its answer cannot change."
@@ -293,6 +294,13 @@ def _request_questions(paper: Paper) -> None:
     dispatch_after_commit(paper.session, GENERATE_TASK, args=[str(paper.link.id)])
 
 
+def require_open_job(job: Job, conversation: AssessmentConversation) -> None:
+    """Nothing begins on a closed or archived job. An assessment already
+    started may still be finished (OPEN.md, O-C1)."""
+    if conversation.started_at is None and (job.closed_at or job.archived_at):
+        raise HTTPException(status_code=409, detail=JOB_CLOSED_DETAIL)
+
+
 async def prepare(paper: Paper, *, retry: bool = False) -> tuple[str, str | None]:
     """How far a paper that has not started has got, and what to say.
 
@@ -300,6 +308,7 @@ async def prepare(paper: Paper, *, retry: bool = False) -> tuple[str, str | None
     candidate tries again (`retry`), and that is held for `RETRY_GAP_SECONDS`
     after the failure, because every request is a paid run.
     """
+    require_open_job(paper.job, paper.conversation)
     conversation = paper.conversation
     read_at = (conversation.composition_json or {}).get("projects_read_at") if paper.questions else None
     projects = await project_gate.paper_readiness(
@@ -343,7 +352,7 @@ async def prepare(paper: Paper, *, retry: bool = False) -> tuple[str, str | None
 async def start(paper: Paper) -> tuple[str, str | None]:
     """Start the clock, once. Returns the state the paper is in afterwards.
 
-    In order: the employer can pay, the paper is written for the job as it is,
+    In order: the job is open, the employer can pay, the paper is written for the job as it is,
     proctoring runs, the consent is recorded, the contract is locked. Nothing
     is stamped until all of them hold.
     """
@@ -352,6 +361,7 @@ async def start(paper: Paper) -> tuple[str, str | None]:
         return FINISHED, None
     if conversation.started_at is not None:
         return IN_PROGRESS, None
+    require_open_job(paper.job, conversation)
     refused = await entitlements.restriction_reason(
         paper.session,
         paper.job.tenant_id,
@@ -754,6 +764,11 @@ async def view(paper: Paper, state: str | None = None, message: str | None = Non
     running = state == IN_PROGRESS
     states = paper.statuses() if running else {}
     clock = paper.clock if running else None
+    # The clock stands still for as long as a device is lost, so nothing is
+    # left on screen to think about. A warning lasts seconds and keeps it.
+    device_lost = bool(clock and clock.paused) and await pauses.unclosed_pause(
+        paper.session, conversation.id, pauses.PAUSE_DEVICE_LOSS
+    ) is not None
     counts = {
         key: sum(1 for question in paper.questions if question.section == key)
         for key in SECTION_LABELS
@@ -782,7 +797,7 @@ async def view(paper: Paper, state: str | None = None, message: str | None = Non
             }
             for number, question in enumerate(paper.questions, 1)
         ] if running else [],
-        "question": await _question_view(paper, states) if running else None,
+        "question": await _question_view(paper, states) if running and not device_lost else None,
         "marked_count": sum(1 for status in states.values() if status == MARKED),
         "submitted_count": sum(
             1 for answer in paper.answers.values() if answer.state == ANSWER_FINAL

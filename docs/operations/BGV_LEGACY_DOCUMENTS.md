@@ -12,7 +12,7 @@ What remains, deliberately:
 |---|---|
 | `GET /bgv/me/documents` | A candidate can list files they uploaded earlier (no object key is returned). No screen uses it. |
 | `DELETE /bgv/me/documents/{id}` | A candidate can withdraw one of their own files; the row goes, then the object once no other row names it, confirmed by a HEAD. |
-| `bgv_documents.candidate_document_keys` and `delete_candidate_documents` | Profile deletion (the erasure cascade) reaches the stored bytes. |
+| `bgv_documents.candidate_document_keys` | Profile deletion (`erasure.candidate_object_keys`) reaches the stored bytes. A file another candidate also uploaded stays until the last of them is erased. |
 
 There is no recruiter or company route to these files, and there never was one: no consent record exists for sharing a degree certificate with a customer. Companies see the readiness answer only, never document bytes.
 

@@ -8,12 +8,12 @@ existing rows need:
 * `list_documents` and `delete_document`, so a candidate who uploaded a file
   while the feature existed can still see it and withdraw it (API only; there
   is no screen);
-* `candidate_document_keys` and `delete_candidate_documents`, so profile
-  erasure reaches the BYTES.
+* `candidate_document_keys`, which `erasure.candidate_object_keys` asks, so
+  profile erasure reaches the BYTES.
 
-No file is deleted by this retirement. What happens to the legacy files and
-rows is a retention decision that belongs to the owner:
-`docs/operations/BGV_LEGACY_DOCUMENTS.md` is the plan.
+No file is deleted by this retirement. A file is kept until the candidate
+withdraws it or deletes the profile (V-47,
+`docs/operations/BGV_LEGACY_DOCUMENTS.md`).
 
 There is still no recruiter route to these documents and there never was one:
 the product has no consent record for sharing a degree certificate with a
@@ -165,7 +165,9 @@ async def _drop_object_if_unreferenced(session: AsyncSession, key: str) -> None:
 async def candidate_document_keys(
     session: AsyncSession, candidate_id: uuid.UUID | str
 ) -> tuple[dict[str, str], ...]:
-    """Every object key this candidate's BGV documents own.
+    """Every object key only this candidate's BGV documents name. The key is a
+    content address, so a file another candidate also uploaded is theirs too
+    and stays until the last of them is erased.
 
     Shaped exactly like `erasure.candidate_object_keys` entries,
     `{"key": ..., "kind": ...}`, so the two concatenate without a translation
@@ -183,9 +185,12 @@ async def candidate_document_keys(
     rows = (
         await session.execute(
             text(
-                "SELECT object_key FROM candidate_bgv_documents "
+                "SELECT object_key FROM candidate_bgv_documents mine "
                 "WHERE candidate_id = :cid "
-                "AND object_key IS NOT NULL AND btrim(object_key) <> ''"
+                "AND object_key IS NOT NULL AND btrim(object_key) <> '' "
+                "AND NOT EXISTS (SELECT 1 FROM candidate_bgv_documents other "
+                "WHERE other.object_key = mine.object_key "
+                "AND other.candidate_id <> mine.candidate_id)"
             ),
             {"cid": str(identifier)},
         )
@@ -193,31 +198,3 @@ async def candidate_document_keys(
     return tuple(
         {"key": str(key), "kind": KIND_BGV_DOCUMENT} for (key,) in rows
     )
-
-
-async def delete_candidate_documents(
-    session: AsyncSession, candidate_id: uuid.UUID | str
-) -> int:
-    """Delete this candidate's BGV documents, rows and bytes. Returns the count.
-
-    The rows are deleted first and the objects second, and an object still
-    referenced by ANOTHER candidate's row is left alone: the key is a content
-    address, so two people who uploaded byte-identical files share one object
-    and erasing one person must not remove the other's document.
-
-    An UNCONFIRMED deletion raises `BGVDocumentNotDeleted`. An erasure that
-    reported success while the bytes stayed readable is exactly the failure
-    `erasure.LegacyObjectNotDeletable` exists to make visible, and swallowing
-    it here would reintroduce it one table over.
-    """
-    identifier = uuid.UUID(str(candidate_id))
-    keys = [entry["key"] for entry in await candidate_document_keys(session, identifier)]
-    if not keys:
-        return 0
-    await session.execute(
-        text("DELETE FROM candidate_bgv_documents WHERE candidate_id = :cid"),
-        {"cid": str(identifier)},
-    )
-    for key in dict.fromkeys(keys):
-        await _drop_object_if_unreferenced(session, key)
-    return len(keys)

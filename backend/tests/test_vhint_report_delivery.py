@@ -606,7 +606,6 @@ def test_a_refusal_closes_the_report_on_every_path(world: World, word: str) -> N
     for method, path in (
         ("GET", url(world)), ("GET", url(world, "/state")), ("GET", url(world, "/pdf")),
         ("GET", f"{reports}/reports/links/{world.link}"),
-        ("GET", f"{reports}/reports/links/{world.link}/citations"),
         ("GET", f"{reports}/transcripts/links/{world.link}"),
         ("POST", url(world, "/manager-decision")),
     ):

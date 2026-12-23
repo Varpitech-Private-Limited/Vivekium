@@ -59,6 +59,7 @@ from app.models.deletion import CandidateDeletionRequest
 from app.services import (
     assessment_media_retention,
     audit,
+    bgv_documents,
     chunk_acl,
     deletion_requests,
 )
@@ -778,6 +779,9 @@ async def candidate_object_keys(
     )
     for (key,) in photo.all():
         found.append({"key": str(key), "kind": KIND_CANDIDATE_PHOTO})
+
+    # 6. Verification documents uploaded before that upload was retired (V-47).
+    found.extend(await bgv_documents.candidate_document_keys(session, identifier))
 
     # Deduplicated on (key, kind) while KEEPING ORDER. Two profiles holding the
     # same resume object is the normal case for a candidate who reuses a
