@@ -12,6 +12,7 @@ import { readRepository, RepositoryRejected, repositoryOf, RepositoryUnavailable
 import { ArchiveRejected, openArchive, type Contents } from "./project-archive";
 import { hiddenIn, LIMITS, notRead, readFile, readingOrder, SAYS, type ReadFile } from "./project-files";
 import { buildRecord, buildUnits, contributionOf, mostCommon, type Unit } from "./project-record";
+import { interpret } from "./project-summary";
 
 export interface ProjectRow {
   id: string;
@@ -92,11 +93,15 @@ const STATE: Record<string, string> = {
 
 /** What the hiring team is given (`context.recruiter_overview`). */
 export function hiringEvidence(rows: ProjectRow[]) {
-  const now = rows.map((row) => ({ row, out: projectOut(row) }));
+  const now = rows.map((row) => {
+    const out = projectOut(row);
+    const written = out.status === "processed" ? interpret(row.reading, row.live?.gaps ?? []) : null;
+    return { row, out, written };
+  });
   const stateOf = (status: string) => STATE[status] ?? "failed";
   const count = (state: string) => now.filter(({ out }) => stateOf(out.status) === state).length;
   return {
-    projects: now.flatMap(({ row, out }) =>
+    projects: now.flatMap(({ row, out, written }) =>
       out.understood
         ? [
             {
@@ -108,12 +113,12 @@ export function hiringEvidence(rows: ProjectRow[]) {
               candidate_description: row.description,
               ownership_claim: SAYS.ownership,
               ...out.understood,
-              capabilities: [],
+              capabilities: written?.capabilities ?? [],
               claim_assessments: [],
-              synthesis: null,
-              evidence_strength: null,
+              synthesis: written?.synthesis ?? null,
+              evidence_strength: written?.evidence_strength ?? null,
               potential_gaps: row.live?.gaps ?? [],
-              validation_areas: !row.live && out.status === "processed" ? ["Ask what they did themselves and what the team did."] : [],
+              validation_areas: written?.validation_areas ?? [],
               processed_at: out.processed_at,
             },
           ]
@@ -263,17 +268,18 @@ async function understand(row: ProjectRow, person: { name: string; email: string
   }
   const { units, screenedOut } = buildUnits(files);
   if (screenedOut) limits.push("Some names or passages in the files read like instructions, credentials or abuse, so they were left out.");
-  const { reading, gaps } = buildRecord(files, units);
+  const { reading: built, gaps } = buildRecord(files, units);
+  const reading: ProjectUnderstood = {
+    ...built,
+    limits,
+    read_from: repository ? `Read from the public repository at commit ${repository.commit.slice(0, 10)}.` : "Read from the uploaded files.",
+    contribution: contributionOf(repository, person),
+  };
   return {
     units,
     gaps,
     revision: repository?.commit ?? (await revisionOf(found.sums)),
-    reading: {
-      ...reading,
-      limits,
-      read_from: repository ? `Read from the public repository at commit ${repository.commit.slice(0, 10)}.` : "Read from the uploaded files.",
-      contribution: contributionOf(repository, person),
-    } satisfies ProjectUnderstood,
+    reading: { ...reading, summary: interpret(reading, gaps).summary },
   };
 }
 

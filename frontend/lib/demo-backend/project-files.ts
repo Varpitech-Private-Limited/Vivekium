@@ -3,6 +3,7 @@
 // formats, patterns, names and limits come from the backend's own tables
 // (project-tables.json), and project-files.test.ts holds every reader to what
 // the backend's finds in the same files.
+import { pdfPages } from "./document-text";
 import tables from "./project-tables.json";
 import { inflate, zipEntries, type ZipEntry } from "./unzip";
 
@@ -60,8 +61,6 @@ export function classify(path: string): Format {
   if (tables.manifests.includes(base)) return as("manifest", base, "manifest");
   if (tables.documents.includes(base)) return as("document", "Text", "text");
   const [family, label, reader, reason] = own(FORMATS, extension) ?? ["unsupported", "Unknown", null, tables.unknown_reason];
-  // The one format the product reads and a browser cannot without a library.
-  if (reader === "pdf") return as("document", "PDF", null, "PDF files are not read in the demo. Save it as DOCX to have it read.");
   return as(family!, label!, reader, reason);
 }
 
@@ -517,6 +516,28 @@ async function readDocx(path: string, format: Format, data: Uint8Array): Promise
   return { ...read, note: [read.note, hidden].filter(Boolean).join(" "), document: { ...read.document, hidden: true } };
 }
 
+const MAX_PDF_PAGES = 40;
+
+/** shortcut: text that is stored in a PDF and never drawn is read like any other, not set aside as the product does. */
+async function readPdf(path: string, format: Format, data: Uint8Array): Promise<Document> {
+  // One more than is read, to know whether there are more.
+  const pages = await pdfPages(data, { pages: MAX_PDF_PAGES + 1, chars: 1_000_000 });
+  if (!pages) throw new Error("not a readable PDF");
+  const sections: Section[] = [];
+  let used = 0;
+  for (const [index, page] of pages.slice(0, MAX_PDF_PAGES).entries()) {
+    used += page.length;
+    const [first, ...rest] = page.trim().split("\n");
+    sections.push(first.length <= 80 ? { location: `page ${index + 1}`, heading: first, text: rest.join("\n") } : { location: `page ${index + 1}`, heading: "", text: page });
+    if (used > LIMITS.max_text_chars_per_file) break;
+  }
+  const notes = [
+    pages.length > sections.length && `Only the first ${sections.length} pages were read.`,
+    sections.some(({ heading, text }) => !heading && !text.trim()) && "Some pages gave no text that could be read.",
+  ];
+  return documentOf(path, format, sections, notes.filter(Boolean).join(" ") || null, "Document page");
+}
+
 async function readPptx(path: string, format: Format, data: Uint8Array): Promise<Document> {
   const office = await openOffice(data);
   const slides = office.names.flatMap((name) => /^ppt\/slides\/slide(\d{1,5})\.xml$/.exec(name)?.[1] ?? []).map(Number).sort((a, b) => a - b);
@@ -712,6 +733,7 @@ export function notRead(path: string, reason: string | null): ReadFile {
 
 async function read(path: string, format: Format, data: Uint8Array): Promise<Parts & { note?: string | null; document?: ReadFile["document"] }> {
   switch (format.reader) {
+    case "pdf": return readPdf(path, format, data);
     case "docx": return readDocx(path, format, data);
     case "pptx": return readPptx(path, format, data);
     case "odf": return readOdf(path, format, data);

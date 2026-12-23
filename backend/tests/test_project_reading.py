@@ -541,7 +541,10 @@ REMOVED = re.compile(
 
 def test_the_replaced_reader_is_gone() -> None:
     this_file = pathlib.Path(__file__)
-    assert removal_sweep.sweep(REMOVED, exempt=(this_file,)) == []
+    # The demo's own reader asks GitHub from the visitor's browser.
+    demo = removal_sweep.REPO / "frontend" / "lib" / "demo-backend"
+    exempt = (this_file, demo / "github.ts", demo / "project-reading.test.ts")
+    assert removal_sweep.sweep(REMOVED, exempt=exempt) == []
     assert removal_sweep.sweep(REMOVED, roots=(this_file,)), "the pattern still matches"
 
 

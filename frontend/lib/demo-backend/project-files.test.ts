@@ -53,7 +53,26 @@ describe("the demo's project readers", () => {
     const text = new TextEncoder().encode("not an office file");
     expect(await readFile("a.docx", text)).toMatchObject({ supported: false, limitation: "The archive could not be read as a ZIP file." });
     expect(await readFile("a.ipynb", text)).toMatchObject({ supported: false, limitation: "The file could not be read. It may be damaged or protected." });
-    expect((await readFile("a.pdf", text)).limitation).toBe("PDF files are not read in the demo. Save it as DOCX to have it read.");
+    expect(await readFile("a.pdf", text)).toMatchObject({ supported: false, limitation: "The file could not be read. It may be damaged or protected." });
+  });
+
+  it("reads a PDF page by page, to the product's page limit, and says when it is only pictures", async () => {
+    const pdf = (pages: string[]) => {
+      const kids = pages.map((_, index) => `${10 + index * 2} 0 R`).join(" ");
+      const body = pages.map((text, index) =>
+        `${10 + index * 2} 0 obj\n<< /Type /Page /Parent 2 0 R /Contents ${11 + index * 2} 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n` +
+        `${11 + index * 2} 0 obj\n<< /Length ${text.length} >>\nstream\n${text}\nendstream\nendobj\n`);
+      return new TextEncoder().encode(`%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [${kids}] >>\nendobj\n5 0 obj\n<< /Type /Font /Subtype /Type1 >>\nendobj\n${body.join("")}`);
+    };
+    const page = (text: string) => `BT /F1 12 Tf 72 720 Td (${text}) Tj 0 -20 Td (The body.) Tj ET`;
+    const short = await readFile("study.pdf", pdf([page("Method"), page("Result")]));
+    expect(short).toMatchObject({ supported: true, label: "PDF", limitation: null });
+    expect(short.findings.map(({ statement, location, names, excerpt }) => [statement, location, names, excerpt])).toEqual([
+      ["Document page", "page 1", ["Method"], "The body."],
+      ["Document page", "page 2", ["Result"], "The body."],
+    ]);
+    expect((await readFile("long.pdf", pdf(Array.from({ length: 41 }, () => page("Method"))))).limitation).toContain("Only the first 40 pages were read.");
+    expect((await readFile("scan.pdf", pdf(["q Q"]))).limitation).toBe("No text was found in this file. A scanned or picture-only document cannot be read.");
   });
 
   it("does not open an office file that declares its own entities, or unpacks past the limit", async () => {
