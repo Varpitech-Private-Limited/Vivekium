@@ -59,7 +59,7 @@ describe("V-HINT demo routes", () => {
     expect(report).toMatchObject({ job_id: "job-data", decision: null, can_decide: true, from_earlier_assessment: false });
     expect(report.header).toMatchObject({ company: "Vivekium", legal_name: "Varpitech Private Limited", title: "V-HINT Analysis Report" });
     expect(report.overall).toMatchObject({ grade: "Highly Matching", recommendation: "Proceed", narrative: dossier.narrative, focus: dossier.focus });
-    expect(report.job.level).toBe("Junior");
+    expect(report.job.grade_level).toBe("Junior");
     expect(report.parameters.map((part: { key: string }) => part.key)).toEqual(["job_requirements", "functional_alignment", "business_match", "performance_outcomes"]);
     expect(report.parameters[2]).toMatchObject({ remarks: dossier.business.remarks, probes: dossier.business.probes });
     expect(report.stay).toMatchObject({ likelihood: dossier.stay.likelihood, rationale: dossier.stay.rationale });
@@ -157,7 +157,7 @@ describe("V-HINT demo routes", () => {
       if (status === 404) continue; // another company's
       const settings = (await call("GET", `/api/v2/vhint/jobs/${jobId}/settings`)).body;
       expect(settings.lock_status, jobId).toBe("Locked");
-      expect(report.job.level, id).toBe(settings.job_grade);
+      expect(report.job.grade_level, id).toBe(settings.job_grade);
       expect(report.parameters[3].groups.at(-1).lines.map((line: { name: string }) => line.name), id).toEqual(settings.outcomes.map((item: { text: string }) => item.text));
       const list = (await call("GET", `/api/v2/vhint/jobs/${jobId}/analyses`)).body;
       expect(list.find((row: { link_id: string }) => row.link_id === id), id).toMatchObject({ phrase: report.overall.grade });

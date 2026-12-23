@@ -369,7 +369,7 @@ function opening(flow: Flow, { header, candidate, job, ...report }: VHintReport)
     [
       ...text("The job", S.h2, INNER),
       gap(1.5 * MM),
-      ...labelled([["Employer", job.employer], ["Position", job.title], ["Job level", job.level], ["Location", job.location], ["Reporting to", job.reporting_line], ["Compensation", job.compensation], ["Joining requirement", job.joining_requirement]], 3, INNER),
+      ...labelled([["Employer", job.employer], ["Position", job.title], ["Job level", job.grade_level], ["Location", job.location], ["Reporting to", job.reporting_line], ["Compensation", job.compensation], ["Joining requirement", job.joining_requirement]], 3, INNER),
     ],
     { top: GOLD },
   );
@@ -564,7 +564,7 @@ function background(flow: Flow, { background: block }: VHintReport): void {
   flow.space(3 * MM);
   if (rows.length) {
     flow.put(table);
-    flow.card([...text("How to read this view", S.h3, INNER), gap(MM), ...text("Verified means the previous employer confirmed it. Pending means no answer yet. Not reported means the employer did not say, and it is not a failed check.", S.small, INNER)], { fill: BLUE, edge: null, bar: GOLD });
+    flow.card([...text("How to read this view", S.h3, INNER), gap(MM), ...text("Each entry shows what the previous employer answered. Pending means no answer yet. Not reported means the employer did not say, and it is not a failed check.", S.small, INNER)], { fill: BLUE, edge: null, bar: GOLD });
   }
   flow.space(7 * MM);
 }

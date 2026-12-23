@@ -66,7 +66,7 @@ export const JUNIOR_ACCOUNTS = buildPaper("junior-accounts", "Accounts, Junior",
     { skill: GST, topic: 1, prompt: "A supplier's invoice with 18,000 rupees GST is in your books. It does not appear in the credit statement on the GST portal. What do you do for this month's return?", when: "asked how to treat tax credit that the portal does not show yet", ask: "Describe a case where you had to wait for a supplier before you could claim something.", explanation: "Credit is available when the supplier has reported the invoice. Holding it costs a month; claiming it early can cost interest and a notice." },
     [["Hold the credit, ask the supplier to report the invoice, and claim it once it appears", "held the credit back and asked the supplier to report the invoice", "The return stands up to a check and the money is only delayed."]],
     [
-      ["Claim it now, since the invoice is genuine and the goods have already reached the warehouse", "claimed at once because the goods had really come", "Interest and a notice could follow for a credit the portal does not support."],
+      ["Claim it now, since the invoice is correct and the goods have already reached the warehouse", "claimed at once because the goods had really come", "Interest and a notice could follow for a credit the portal does not support."],
       ["Write the 18,000 off as a cost this month", "wrote the amount off as a cost", "Money that a single request could bring back would be given up."],
       ["Take 18,000 off the amount you owe the supplier without telling them", "took the amount off the supplier's bill in silence", "A supplier who was only late with a form would become an opponent."],
     ]

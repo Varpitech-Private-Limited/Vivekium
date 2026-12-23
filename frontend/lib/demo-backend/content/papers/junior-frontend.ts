@@ -21,7 +21,7 @@ export const JUNIOR_FRONTEND = buildPaper("junior-frontend", "Frontend Engineer,
     {
       skill: TS,
       topic: 0,
-      prompt: "The function below reads the body of a network response. What does its return type guarantee when the program runs?",
+      prompt: "The function below reads the body of a network response. What does its return type ensure when the program runs?",
       code: {
         language: "typescript",
         text: `interface Shipment {
@@ -33,7 +33,7 @@ async function parse(response: Response): Promise<Shipment> {
   return (await response.json()) as Shipment;
 }`,
       },
-      when: "asked what a declared type guarantees about data that arrives from outside",
+      when: "asked what a declared type ensures about data that arrives from outside",
       ask: "Tell us about data from another system that did not look as expected. Where did your code notice?",
       explanation: "Types are erased when the code is compiled. A cast tells the compiler what to assume and checks nothing about the data that arrives.",
     },

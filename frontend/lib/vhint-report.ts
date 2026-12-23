@@ -20,8 +20,8 @@ export type Evidence = {
 
 const STANDING: Record<Exclude<Evidence["status"], "Observed in assessment">, string> = {
   Verified: "verified",
-  "Candidate-reported": "as the candidate states it",
-  "Employer-reported": "as the employer reports it",
+  "Candidate-reported": "as the candidate stated it",
+  "Employer-reported": "as the employer reported it",
   "Document-supported": "supported by a document",
   Pending: "not confirmed yet",
   Contradictory: "does not agree with other evidence",
@@ -122,7 +122,7 @@ export type VHintReport = {
   job: {
     employer: string;
     title: string;
-    level: string;
+    grade_level: string;
     location: string | null;
     reporting_line: string | null;
     compensation: string | null;

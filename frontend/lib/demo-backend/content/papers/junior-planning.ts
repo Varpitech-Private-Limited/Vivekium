@@ -148,7 +148,7 @@ Tirupur        3       200                360             0` },
     [["\"About 980, and very likely between 900 and 1,060.\"", "gave a likely figure and the range around it", "The depot head can staff for the usual case and prepare for the high one."]],
     [
       ["\"983.\"", "gave one exact figure without a range", "It would be taken as certain, and a normal difference would look like a failure."],
-      ["\"It is hard to say, because many things can happen between now and Friday.\"", "said that it was hard to predict", "The depot head would have to guess without the data that planning has."],
+      ["\"It is hard to say, because many things can happen between now and Friday.\"", "said that it was too early to tell", "The depot head would have to guess without the data that planning has."],
       ["\"At least 500.\"", "gave a very low figure that is sure to be passed", "The depot would be unprepared, although nobody could call the forecast wrong."],
     ]
   ),

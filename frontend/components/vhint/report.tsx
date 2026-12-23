@@ -171,7 +171,7 @@ function Header({ report }: { report: VHintReport }) {
           rows={[
             ["Employer", job.employer],
             ["Position", job.title],
-            ["Level", job.level],
+            ["Level", job.grade_level],
             ["Location", job.location],
             ["Reporting to", job.reporting_line],
             ["Compensation", job.compensation],
@@ -488,7 +488,7 @@ function Background({ value }: { value: VHintReport["background"] }) {
             ))}
           </ul>
           <p className="text-body-sm">
-            Verified is written only where an employer&apos;s answer is on record. An employer that has not answered counts
+            Each entry shows what the previous employer answered. An employer that has not answered counts
             neither for nor against the candidate.
           </p>
         </>
