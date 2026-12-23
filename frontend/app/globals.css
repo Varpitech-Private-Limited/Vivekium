@@ -248,8 +248,16 @@
     overflow-x: hidden;
   }
 
+  /* On the demo host the demo's strip is part of the window's bottom edge:
+     the page ends above it, and focus never lands behind it. */
+  :root:has([data-demo-bar]) {
+    --demo-bar: 2.75rem;
+    scroll-padding-bottom: var(--demo-bar);
+  }
+
   body {
     @apply bg-background text-foreground;
+    padding-bottom: var(--demo-bar, 0px);
     /* `clip`, not `hidden`: hidden on both elements makes the body a scroll
        container, and then no sticky header or navigator ever sticks. */
     overflow-x: clip;

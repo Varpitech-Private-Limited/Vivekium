@@ -592,13 +592,9 @@ register(
             "a bounded block for question writing."
         ),
         risk=RiskClass.READ,
-        # A project's evidence changes when a pipeline run finishes, never
-        # during one question-writing pass. The key carries the tenant the
-        # call was made for (executor `_cache_key`), so one employer's cached
-        # read is never served to another even though the rows are
-        # candidate-owned.
+        # Never cached. A project read a minute ago is why a paper is being
+        # written again, and a cached block would be the one from before it.
         idempotent=True,
-        cache_ttl_seconds=300,
         timeout_seconds=3.0,
     )
 )

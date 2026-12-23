@@ -47,13 +47,36 @@ class ProjectReasoningError(RuntimeError):
     """The reasoning call failed or returned an unusable interpretation."""
 
 
+_EM_DASH = re.compile(r"\s*" + chr(8212) + r"\s*")
+
+
+def _text(value: Any, limit: int) -> str:
+    return _EM_DASH.sub(", ", str(value or "").strip())[:limit]
+
+
 def _clean_str_list(value: Any, *, limit: int = 12) -> list[str]:
     if not isinstance(value, list):
         return []
-    return [str(item).strip()[:500] for item in value if str(item).strip()][:limit]
+    return [text for item in value if (text := _text(item, 500))][:limit]
 
 
-def validate_interpretation(payload: Any) -> dict[str, Any]:
+def _capabilities(value: Any, unit_refs: frozenset[str]) -> list[dict[str, Any]]:
+    """Capabilities that cite evidence which exists. One with no real reference
+    is dropped: a capability nothing in the project shows is an invention."""
+    kept = []
+    for entry in value if isinstance(value, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        capability = _text(entry.get("capability"), 200)
+        refs = [r for r in _clean_str_list(entry.get("evidence")) if r in unit_refs]
+        if capability and refs:
+            kept.append({"capability": capability, "evidence": refs})
+    return kept[:12]
+
+
+def validate_interpretation(
+    payload: Any, unit_refs: frozenset[str] = frozenset()
+) -> dict[str, Any]:
     """Deterministic validation of the model's JSON. Raises on anything that
     breaks a vocabulary or the no-numbers rule; drops malformed entries."""
     if not isinstance(payload, dict):
@@ -69,7 +92,7 @@ def validate_interpretation(payload: Any) -> dict[str, Any]:
     for entry in payload.get("claim_assessments") or []:
         if not isinstance(entry, dict):
             continue
-        claim = str(entry.get("claim") or "").strip()
+        claim = _text(entry.get("claim"), 500)
         label = str(entry.get("assessment") or "").strip().lower()
         if not claim:
             continue
@@ -79,18 +102,20 @@ def validate_interpretation(payload: Any) -> dict[str, Any]:
             )
         assessments.append(
             {
-                "claim": claim[:500],
+                "claim": claim,
                 "supporting_evidence": _clean_str_list(entry.get("supporting_evidence")),
                 "limiting_evidence": _clean_str_list(entry.get("limiting_evidence")),
                 "assessment": label,
             }
         )
 
-    synthesis = str(payload.get("synthesis") or "").strip()[:2500]
+    synthesis = _text(payload.get("synthesis"), 2500)
     if not synthesis:
         raise ProjectReasoningError("The interpretation carries no synthesis.")
 
     interpretation = {
+        "what_it_does": _text(payload.get("what_it_does"), 600),
+        "capabilities": _capabilities(payload.get("capabilities"), unit_refs),
         "claim_assessments": assessments,
         "synthesis": synthesis,
         "meaningful_gaps": _clean_str_list(payload.get("meaningful_gaps")),
@@ -105,17 +130,19 @@ def validate_interpretation(payload: Any) -> dict[str, Any]:
     return interpretation
 
 
-async def interpret(evidence_pack: str) -> dict[str, Any]:
-    """Run the reasoning call and return the validated interpretation.
+async def interpret(evidence_pack: str, unit_refs: frozenset[str]) -> dict[str, Any]:
+    """Run the reasoning call and return the validated interpretation, with the
+    version of the prompt that wrote it.
 
     Raises `ProjectReasoningError` (invalid output) or the router's own
     `LLMUnavailableError` (no answer inside the budget); the pipeline maps
     both to `partially_processed`.
     """
+    prompt = registry.load("project_evidence_system")
     raw = await llm_router.invoke_llm(
         TASK_TYPE,
         [
-            {"role": "system", "content": registry.load("project_evidence_system").text},
+            {"role": "system", "content": prompt.text},
             {"role": "user", "content": evidence_pack},
         ],
         response_format_json=True,
@@ -126,4 +153,4 @@ async def interpret(evidence_pack: str) -> dict[str, Any]:
         raise ProjectReasoningError(
             "The interpretation was not valid JSON."
         ) from exc
-    return validate_interpretation(payload)
+    return {**validate_interpretation(payload, unit_refs), "prompt_version": prompt.version}
