@@ -39,7 +39,6 @@ __all__ = [
     "CaseSinglePayload",
     "QUESTION_TYPES",
     "OBJECTIVE_TYPES",
-    "SUBJECTIVE_TYPES",
     "TEXT_TYPES",
     "EVIDENCE_SUB_TYPES",
     "MCQ_OPTIONS_MIN",
@@ -90,9 +89,6 @@ QUESTION_TYPES: tuple[str, ...] = (
 
 #: Scored deterministically on submission, server-side (section 6.1).
 OBJECTIVE_TYPES: frozenset[str] = frozenset({MCQ_SINGLE, MCQ_MULTI, FILL_BLANK, CASE_SINGLE})
-#: AI-evaluated after submission, against the stored rubric (section 6.2).
-SUBJECTIVE_TYPES: frozenset[str] = frozenset({EVIDENCE_BASED, CODING, SHORT_ANSWER})
-#: The minority of the assessment, by construction (section 1).
 #: Answered in prose. These go through the conversational machinery
 #: (classification, re-asks, follow-ups, per-turn rewriting); the others are
 #: delivered verbatim, because their answer key was written with them.

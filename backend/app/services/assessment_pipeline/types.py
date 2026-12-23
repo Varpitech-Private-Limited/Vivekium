@@ -114,7 +114,6 @@ MODE_MITI_PARTIAL = "miti_partial"
 #: What one scoring run ended as (`functional_assessment.RunResult.status`).
 RUN_WRITTEN = "written"
 RUN_NOT_ASSESSED = "not_assessed"
-RUN_ALREADY_WRITTEN = "already_written"
 
 
 @dataclass(frozen=True)

@@ -95,7 +95,6 @@ __all__ = [
     "COVERAGE_UNPROBED",
     "COVERAGE_WEAK",
     "MAX_FOLLOW_UPS",
-    "MAX_FOLLOW_UPS_PER_QUESTION",
     "STOP_CONDITIONS",
     "STOP_EVERY_DIMENSION_COVERED",
     "STOP_EVIDENCE_SUFFICIENT",
@@ -146,11 +145,6 @@ def follow_up_budget(question_count: int) -> int:
     """
     scaled = int(question_count) // QUESTIONS_PER_FOLLOW_UP
     return max(MAX_FOLLOW_UPS, min(MAX_FOLLOW_UPS_CEILING, scaled))
-
-#: One per base question. Two consecutive probes on the same point is where an
-#: interview starts to feel like cross-examination, and it is also what would
-#: let a single evasive candidate consume the whole conversation budget.
-MAX_FOLLOW_UPS_PER_QUESTION = 1
 
 #: How much transcript either graph sees. Enough to refer back without resending
 #: an entire interview on every turn, which would blow the token ceiling on the

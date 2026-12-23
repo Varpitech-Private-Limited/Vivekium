@@ -111,11 +111,6 @@ RUBRIC_SCORED_CATEGORIES: frozenset[str] = frozenset(
     {CATEGORY_MUST_HAVE, CATEGORY_NICE_TO_HAVE}
 )
 
-#: Structural floor: one item per aspect. NOT a count contract -- Draft v4
-#: deliberately removed those. An aspect with no items still gets a grade, a
-#: remark and a radar chart in the report, and there would be nothing behind
-#: any of the three.
-MINIMUM_PER_CATEGORY = 1
 
 
 # ── The Culture refusal (spec §5) ────────────────────────────────────────────
