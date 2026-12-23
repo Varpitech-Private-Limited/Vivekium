@@ -25,8 +25,9 @@ from sqlalchemy import text
 from app.api import portal
 from app.core.db import get_engine, superadmin_scope
 from app.main import app
-from app.services import direct_uploads, document_text, resume_parsing
+from app.services import direct_uploads, document_text, matching, resume_parsing
 from app.services.projects import invisible_text, parsers, reading
+from app.workers import dispatch
 from tests import fake_s3, portal_fixtures
 from tests.candidate_session import close_candidate_session, create_candidate_session
 from tests.direct_upload_fixtures import MemoryKv
@@ -218,9 +219,8 @@ async def test_an_old_stored_file_leaves_a_reason_and_not_a_silent_empty_profile
     assert row["resume_text"] == "" and row["parsed_fields_json"]["skills"] == []
 
     _slow(monkeypatch)
-    with pytest.raises(reading.DocumentRefused):
-        await stored.parse()
-    assert await stored.row() == row, "a slow second try does not lift the refusal"
+    await stored.parse()
+    assert await stored.row() == row, "a second try does not lift the refusal"
 
 
 def _slow(monkeypatch) -> None:
@@ -250,7 +250,7 @@ async def test_a_busy_worker_is_no_verdict_and_the_next_run_reads_the_file(
         assert raised.value.temporary
     row = await stored.row()
     assert row["resume_text"] is None and row["parsed_fields_json"] is None
-    assert row["intake_scan_json"] == {"unread": resume_parsing.UNREAD}
+    assert row["intake_scan_json"] == {"unread": resume_parsing.UNREAD, "reads": 1}
     summary = portal._resume_summary(SimpleNamespace(
         intake_scan_json=row["intake_scan_json"], resume_original_filename="cv.docx",
         resume_size_bytes=1, resume_uploaded_at=None,
@@ -260,7 +260,54 @@ async def test_a_busy_worker_is_no_verdict_and_the_next_run_reads_the_file(
     await stored.parse()
     row = await stored.row()
     assert "Dissolution" in row["resume_text"] and row["parsed_fields_json"]["skills"] == ["Kafka"]
-    assert "unread" not in row["intake_scan_json"]
+    assert not {"unread", "reads", "refused"} & set(row["intake_scan_json"])
+
+
+@pytest.mark.parametrize("fault", [_slow, _dying])
+async def test_a_file_that_always_stops_the_reader_is_refused_after_the_last_try(
+    stored, monkeypatch, fault
+) -> None:
+    await stored.run("UPDATE profiles SET parsed_fields_json = '{\"skills\": [\"SQL\"]}' WHERE id = :p")
+    fault(monkeypatch)
+    for _ in range(resume_parsing.MAX_READS - 1):
+        with pytest.raises(reading.DocumentRefused):
+            await stored.parse()
+        assert "refused" not in (await stored.row())["intake_scan_json"]
+    await stored.parse()  # the last one: recorded, and nothing is left to try again
+    row = await stored.row()
+    assert row["intake_scan_json"] == {"refused": reading.REFUSED["gave_up"]}
+    assert row["parsed_fields_json"] == {"skills": ["SQL"]}, "what was there stays"
+
+    monkeypatch.setattr(reading.Reader, "_start", _never)
+    await stored.parse()
+    assert await stored.row() == row
+    engine, factory = portal_fixtures.engine_and_factory()
+    async with factory() as session:
+        async with superadmin_scope(session):
+            dispatch.clear_recorded()
+            await matching._backfill_missing_embeddings(session, [stored.profile])
+            await session.commit()
+    await engine.dispose()
+    assert dispatch.recorded() == [], "matching asks for a refused file no more"
+
+
+async def test_a_file_that_takes_the_worker_down_is_counted_all_the_same(stored, monkeypatch) -> None:
+    class WorkerGone(BaseException):
+        pass
+
+    def gone(*_args):
+        raise WorkerGone
+
+    monkeypatch.setattr(reading, "read_document", gone)
+    for _ in range(resume_parsing.MAX_READS):
+        with pytest.raises(WorkerGone):
+            await stored.parse()
+    await stored.parse()
+    assert (await stored.row())["intake_scan_json"] == {"refused": reading.REFUSED["gave_up"]}
+
+
+def _never(_self):
+    raise AssertionError("a refused file was given to the reader again")
 
 
 @pytest.mark.parametrize("fault", [_slow, None], ids=["slow", "refused"])

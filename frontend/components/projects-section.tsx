@@ -66,6 +66,7 @@ type ProjectLimits = {
   max_files: number;
   max_file_bytes: number;
   max_total_bytes: number;
+  max_unpacked_bytes: number;
   description_max_words: number;
   supported_repository_hosts: string[];
 };
@@ -489,7 +490,7 @@ export function ProjectsSection() {
                   />
                   <p className="text-xs">
                     {limits
-                      ? `Up to ${Math.floor(limits.max_file_bytes / 1024 / 1024)} MB. `
+                      ? `Up to ${Math.floor(limits.max_file_bytes / 1024 / 1024)} MB. A project that is larger than ${Math.floor(limits.max_unpacked_bytes / 1024 / 1024)} MB once unpacked is refused. `
                       : ""}
                     A file inside it that cannot be read is listed, with the
                     reason, once we have read the project.

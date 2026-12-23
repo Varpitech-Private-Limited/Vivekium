@@ -38,6 +38,7 @@ const LIMITS = {
   max_files: 20,
   max_file_bytes: 25 * 1024 * 1024,
   max_total_bytes: 100 * 1024 * 1024,
+  max_unpacked_bytes: 200 * 1024 * 1024,
   description_max_words: 100,
   supported_repository_hosts: ["github.com"],
 };
@@ -193,6 +194,7 @@ describe("candidate projects section", () => {
     render(<ProjectsSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Add project" }));
     expect(screen.getByText(/private, download it from GitHub as a ZIP/)).toBeTruthy();
+    expect(screen.getByText(/larger than 200 MB once unpacked is refused/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "Gearbox" } });
     fireEvent.change(screen.getByLabelText("What it is and what you did"), { target: { value: "A gearbox." } });
     const zip = new File(["PK"], "gearbox.zip", { type: "application/zip" });

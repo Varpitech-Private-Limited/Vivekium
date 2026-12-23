@@ -2582,12 +2582,14 @@ def process_candidate_project(project_id: str):
     EXECUTION IS CLAIMED AND VISIBLE (2026-11-01, `services/projects/lifecycle`).
     Only one delivery moves `submitted` to `processing`; a second finds a live
     worker and stands down. `updated_at` is touched every minute while the
-    pipeline works, so a quiet `processing` row means a lost worker. A repository
-    or an upload that cannot be fetched right now is COUNTED ON THE ROW, and at
-    the bound the project is ended as `failed_extraction` with a sentence the
-    candidate can act on, instead of rolling back to an unchanged `submitted`
-    row for ever. Below the bound the error is still raised so the runtime's
-    retry and the job ledger both see the failure.
+    pipeline works, so a quiet `processing` row means a lost worker. A lost
+    worker, a repository or an upload that cannot be fetched right now, and a
+    run in which the reader read nothing are COUNTED ON THE ROW, and at the
+    bound the project is ended as `failed_extraction` with a sentence the
+    candidate can act on, instead of staying unread for ever while the
+    assessment waits. Below the bound a failed fetch is still raised so the
+    runtime's retry and the job ledger both see the failure; a failed reading
+    is asked for again as a new job.
     """
     import asyncio
 
@@ -2615,7 +2617,7 @@ def process_candidate_project(project_id: str):
     async def _task():
         async with _worker_session() as session:
             verdict = await lifecycle.claim(session, pid)
-            if verdict in (lifecycle.BUSY, lifecycle.MISSING):
+            if verdict in (lifecycle.BUSY, lifecycle.MISSING, lifecycle.ENDED):
                 logger.warning(
                     "project_evidence.not_claimed project_id=%s verdict=%s",
                     project_id, verdict,
@@ -2628,6 +2630,13 @@ def process_candidate_project(project_id: str):
                 if project.status in EVIDENCE_READY_STATUSES:
                     await lifecycle.refresh_matching(session, project.candidate_id)
                 await session.commit()
+            except project_pipeline.NothingRead:
+                await session.rollback()
+                ended = await lifecycle.record_fetch_failure(session, pid, nothing_read=True)
+                logger.warning(
+                    "project_evidence.nothing_read project_id=%s ended=%s", project_id, ended
+                )
+                return
             except (RepositoryUnavailable, project_pipeline.SourceUnavailable) as exc:
                 await session.rollback()
                 ended = await lifecycle.record_fetch_failure(session, pid)
@@ -2664,7 +2673,7 @@ def process_candidate_project(project_id: str):
     rls_reason="a sweep: one run reads every tenant's rows",
 )
 def reconcile_project_intake():
-    """Hourly sweeper for the two states that must not persist quietly.
+    """Nightly sweeper for the states that must not persist quietly.
 
     1. Temporary originals whose deletion failed: evidence is durable, the
        staged objects should be gone, so retry the verified deletion. This is

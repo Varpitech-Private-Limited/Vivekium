@@ -62,6 +62,10 @@ _EMPTY_PARSED_FIELDS: dict[str, Any] = {
 #: For the candidate, while no try at reading the stored file has had the time.
 UNREAD = "This resume could not be read just now. You can still apply with it, or upload it again."
 
+#: Times one stored file is given to the reader before it is refused: the three
+#: attempts of one task run, and those of a second run.
+MAX_READS = 6
+
 #: The fixed extraction schema (ESD §9): keep in sync with the prompt below.
 PARSED_FIELDS_SCHEMA: dict[str, Any] = {
     "skills": [],
@@ -219,6 +223,21 @@ async def extract_structured_fields(
     }
 
 
+async def _count_read(session: AsyncSession, profile: Profile) -> int | None:
+    """Which reading of this file is about to start. Counted BEFORE it starts, so
+    one that takes the worker down is counted too. None when the file was read
+    or replaced since `profile` was loaded: then there is nothing to do."""
+    wanted = profile.resume_public_id
+    await session.refresh(profile, with_for_update=True)
+    reads = None
+    if not profile.resume_text and profile.resume_public_id == wanted:
+        scan = profile.intake_scan_json or {}
+        reads = int(scan.get("reads", 0)) + 1
+        profile.intake_scan_json = {**scan, "reads": reads}
+    await session.commit()
+    return reads
+
+
 async def _record_refusal(
     session: AsyncSession, profile: Profile, exc: reading.DocumentRefused
 ) -> bool:
@@ -230,12 +249,10 @@ async def _record_refusal(
     if profile.resume_text or profile.resume_public_id != tried:
         await session.commit()
         return False
-    scan = {k: v for k, v in (profile.intake_scan_json or {}).items() if k != "unread"}
     if exc.temporary:
-        if "refused" not in scan:  # a verdict on the same file stands
-            profile.intake_scan_json = {**scan, "unread": UNREAD}
+        profile.intake_scan_json = {**(profile.intake_scan_json or {}), "unread": UNREAD}
     else:
-        profile.intake_scan_json = {**scan, "refused": str(exc)}
+        profile.intake_scan_json = {"refused": str(exc)}
         profile.resume_text = ""
         profile.parsed_fields_json = profile.parsed_fields_json or dict(_EMPTY_PARSED_FIELDS)
     await session.commit()
@@ -261,6 +278,8 @@ async def parse_resume(session: AsyncSession, profile_id: uuid.UUID | str) -> No
     intake_scan: invisible_text.IntakeScan | None = None
     resume_text = profile.resume_text
     if not resume_text:
+        if (profile.intake_scan_json or {}).get("refused"):
+            return  # the verdict on this file stands; a new file clears it
         if not profile_has_resume(profile):
             raise ResumeParsingError(
                 f"Profile {profile_id} has no stored resume file to parse"
@@ -271,11 +290,18 @@ async def parse_resume(session: AsyncSession, profile_id: uuid.UUID | str) -> No
             data = await fetch_resume_bytes(profile)
         except ResumeStorageError as exc:
             raise ResumeParsingError(str(exc)) from exc
+        reads = await _count_read(session, profile)
+        if reads is None:
+            return
         try:
+            if reads > MAX_READS:
+                raise reading.DocumentRefused("gave_up")
             read = await run_in_threadpool(
                 reading.read_document, data, profile.resume_original_filename
             )
         except reading.DocumentRefused as exc:
+            if exc.temporary and reads >= MAX_READS:
+                exc = reading.DocumentRefused("gave_up")
             logger.warning(
                 "resume_parsing.refused profile_id=%s reason=%s", profile_id, exc.reason
             )

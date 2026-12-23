@@ -41,12 +41,17 @@ STOPPED = "The file could not be read. It may be damaged or protected."
 #: How long one PDF or Word file may take, the start of the process included.
 DOCUMENT_SECONDS = 20.0
 _TRY_ANOTHER = "Save it again as a PDF or Word (.docx) file and upload the new copy."
-_TRY_AGAIN = "This file could not be read just now. Please try again in a few minutes."
+_TRY_AGAIN = (
+    "This file could not be read just now. Please try again in a few minutes. If that does not "
+    "help, save it again as a PDF or Word (.docx) file and upload the new copy."
+)
 #: Why there was no time or no process to read the file. Says nothing about it.
 TEMPORARY = {"slow", "stopped"}
 REFUSED = {
     "slow": _TRY_AGAIN,
     "stopped": _TRY_AGAIN,
+    #: The verdict of a caller that counted the temporary refusals of one file.
+    "gave_up": f"This file could not be read after several tries. {_TRY_ANOTHER}",
     "unsafe": f"This file could not be opened safely, so it was not accepted. {_TRY_ANOTHER}",
     "unreadable": f"This file could not be read. It may be damaged or protected by a password. {_TRY_ANOTHER}",
 }
