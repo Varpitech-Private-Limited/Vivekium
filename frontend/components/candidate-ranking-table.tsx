@@ -86,19 +86,20 @@ interface Column {
   key: string;
   label: string;
   /** Pixels. The last column has none and takes what is left over. */
-  width: number;
+  width: number | string;
 }
 
 /** The columns, ONE list for the widths and the headers, so every header sits
  *  over its cells. Actions come before the comparison columns: they are what a
- *  row is opened for, and must be in view without scrolling at desktop width. */
+ *  row is opened for, and must be in view without scrolling from `lg` up,
+ *  with the sidebar open. */
 function columnsFor({ selectable, decides }: { selectable: boolean; decides: boolean }): Column[] {
   return [
     ...(selectable ? [{ key: "select", label: "", width: SELECT_WIDTH }] : []),
     { key: "candidate", label: "Candidate", width: CANDIDATE_WIDTH },
     { key: "ai_match", label: "AI Match", width: 140 },
+    { key: "actions", label: "Actions", width: "var(--actions)" },
     { key: "status", label: "Status", width: 112 },
-    { key: "actions", label: "Actions", width: 384 },
     ...(decides ? [{ key: "decision", label: "Decision", width: 232 }] : []),
     { key: "must", label: "Must-have", width: 224 },
     { key: "nice", label: "Nice-to-have", width: 204 },
@@ -112,6 +113,11 @@ function columnsFor({ selectable, decides }: { selectable: boolean; decides: boo
 
 const SELECT_WIDTH = 44;
 const CANDIDATE_WIDTH = 236;
+
+/** The actions carry their words where the table's box has room for them, and
+ *  are icons where it has not (`COMPACT` in candidate-row.tsx, same width). */
+const ACTIONS_WIDTH =
+  "[--actions:384px] [@container(max-width:827px)]:[--actions:208px]";
 
 /** Cells paint their own background: the pinned ones must hide what scrolls
  *  under them, and one rule for all keeps a hovered row one colour. */
@@ -485,7 +491,9 @@ export function CandidateRankingTable({
   const allOnPageSelected = rows.length > 0 && rows.every((r) => selected.has(r.link_id));
   const selectable = Boolean(onEmail || onSelectionChange);
   const columns = columnsFor({ selectable, decides: Boolean(canMoveTo) });
-  const tableWidth = columns.reduce((sum, column) => sum + column.width, 0);
+  const tableWidth = columns
+    .map(({ width }) => (typeof width === "number" ? `${width}px` : width))
+    .join(" + ");
   const narrow = useIsNarrow();
   const box = React.useRef<HTMLDivElement>(null);
   const showTable = !narrow && (rows.length > 0 || loading);
@@ -695,8 +703,11 @@ export function CandidateRankingTable({
             >
               <table
                 aria-label="Candidate ranking"
-                style={{ width: `max(100%, ${tableWidth}px)` }}
-                className="table-fixed border-separate border-spacing-0 text-table [font-variant-numeric:tabular-nums]"
+                style={{ width: `max(100%, ${tableWidth})` }}
+                className={cn(
+                  ACTIONS_WIDTH,
+                  "table-fixed border-separate border-spacing-0 text-table [font-variant-numeric:tabular-nums]",
+                )}
               >
                 <colgroup>
                   {columns.map((column, index) => (
@@ -776,10 +787,10 @@ export function CandidateRankingTable({
                               <AiMatchCell row={row} onOpen={openCandidateDetail} />
                             </td>
                             <td className={CELL}>
-                              <StageBadge status={row.status} short />
+                              <RowActions row={row} handlers={handlers} />
                             </td>
                             <td className={CELL}>
-                              <RowActions row={row} handlers={handlers} />
+                              <StageBadge status={row.status} short />
                             </td>
                             {canMoveTo ? <td className={CELL}>{decision(row)}</td> : null}
                             <td className={CELL}>
