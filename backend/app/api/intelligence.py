@@ -34,6 +34,7 @@ from app.schemas.intelligence import (
     ReasonIn,
 )
 from app.services import capabilities as caps
+from app.services import dashboard as dashboard_service
 from app.services import (
     email_outbox,
     hiring_pipeline,
@@ -337,6 +338,10 @@ async def record_offer_event(
         await job_access.require_route(
             session, user, hiring_pipeline.transition_capability(hiring_pipeline.JOINED), {"link_id": link_id}
         )
+        # And the same integrity hold as every other route that moves a stage.
+        held = await dashboard_service.integrity_hold(session, link_id)
+        if held is not None:
+            raise HTTPException(status_code=403, detail=held)
     try:
         moved = await intelligence_events.record_offer_event(
             session, tenant_id=user.tenant_id, link_id=link_id, event=body.event, on=body.on, reason=body.reason,

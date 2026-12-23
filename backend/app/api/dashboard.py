@@ -183,9 +183,8 @@ STAGE_DISABLED_REASON = (
     "Moving a candidate through the pipeline is not part of this role. "
     "Ask the assigned Recruiter or an HR Manager."
 )
-STAGE_DISABLED_UNDER_REVIEW = "Pending integrity review, HR Manager only"
-#: The same lock when the finding behind it may not be shown (W-96).
-STAGE_DISABLED_NOT_SHARED = "An HR Manager must record a decision before this stage can change."
+STAGE_DISABLED_UNDER_REVIEW = dashboard_service.STAGE_DISABLED_UNDER_REVIEW
+STAGE_DISABLED_NOT_SHARED = dashboard_service.STAGE_DISABLED_NOT_SHARED
 TEAM_REVIEW_DISABLED_REASON = (
     "Adding a Team Review remark is not part of this role."
 )
@@ -678,13 +677,6 @@ async def upsert_team_review(
 # ── Column 8: Stage ──────────────────────────────────────────────────────────
 
 
-async def _lock_reason(session: AsyncSession, link_id: uuid.UUID) -> str:
-    """Why an open integrity finding holds the stage. A withdrawn consent hides
-    the finding and never lifts the lock."""
-    shared = await report_access.load_sharing(session, link_id)
-    return STAGE_DISABLED_UNDER_REVIEW if shared.read is None else STAGE_DISABLED_NOT_SHARED
-
-
 def _stage_options(status: str, *, can_move: bool, reason: str | None) -> StageOptionsOut:
     stage = hiring_pipeline.dashboard_stage(status)
     return StageOptionsOut(
@@ -722,13 +714,13 @@ async def stage_options(
     and the reason why.
     """
     link = await _link_or_404(session, job_id, link_id, user.tenant_id)
-    evaluation = await _latest_evaluation(session, link_id)
-    under_review = await _under_integrity_review(session, evaluation)
+    held = await dashboard_service.integrity_hold(session, link_id)
+    under_review = held is not None
     can_move = await _may(session, user, caps.UPDATE_PIPELINE_STATUS)
     reason: str | None = None
-    if under_review:
+    if held is not None:
         can_move = False
-        reason = await _lock_reason(session, link_id)
+        reason = held
         # Without the consent only the person who can lift the lock is told of it.
         under_review = reason == STAGE_DISABLED_UNDER_REVIEW or await _may(
             session, user, caps.INTEGRITY_DISPOSITION
@@ -771,9 +763,9 @@ async def move_stage(
     is on the APPLICATION.
     """
     link = await _link_or_404(session, job_id, link_id, user.tenant_id)
-    evaluation = await _latest_evaluation(session, link_id)
-    if await _under_integrity_review(session, evaluation):
-        raise HTTPException(status_code=403, detail=await _lock_reason(session, link_id))
+    held = await dashboard_service.integrity_hold(session, link_id)
+    if held is not None:
+        raise HTTPException(status_code=403, detail=held)
 
     previous = hiring_pipeline.normalize(link["status"])
     target = hiring_pipeline.normalize(payload.status)
