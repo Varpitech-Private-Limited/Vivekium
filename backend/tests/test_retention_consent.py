@@ -282,8 +282,8 @@ async def test_explicit_null_is_refused_once_asked() -> None:
 
 
 async def test_pdf_download_is_refused_without_consent() -> None:
-    """NULL (never asked) blocks the PDF route with 403 and a plain message;
-    the on-screen report stays readable and says the download is off."""
+    """NULL (never asked): the on-screen report stays readable and says the
+    download is off. The file itself is in `test_vhint_report_delivery.py`."""
     from app.api import assessment_reports as assessments_mod
     from app.core.db import superadmin_scope
 
@@ -301,89 +301,6 @@ async def test_pdf_download_is_refused_without_consent() -> None:
                         link_id=fx.link_id, user=staff, session=s
                     )
                     assert report_out.report_download_allowed is False
-
-                    with pytest.raises(HTTPException) as excinfo:
-                        await assessments_mod.download_report_pdf(
-                            request=_http_request(method="GET"),
-                            link_id=fx.link_id, user=staff, session=s
-                        )
-        assert excinfo.value.status_code == 403
-        assert excinfo.value.detail == (
-            "The candidate consented to view-only access for this assessment."
-        )
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-async def test_explicit_false_also_blocks_the_pdf() -> None:
-    from app.api import assessment_reports as assessments_mod
-    from app.core.db import superadmin_scope
-    from app.models import Candidate
-
-    engine, factory = await _factory_or_skip()
-    fx = _Fixture()
-    try:
-        await _seed(factory, fx)
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    candidate = await s.get(Candidate, fx.cand_id)
-                    candidate.retain_assessment_consent = False
-                    candidate.retain_assessment_consented_at = datetime.now(
-                        timezone.utc
-                    )
-
-        staff = _staff_user(fx)
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    with pytest.raises(HTTPException) as excinfo:
-                        await assessments_mod.download_report_pdf(
-                            request=_http_request(method="GET"),
-                            link_id=fx.link_id, user=staff, session=s
-                        )
-        assert excinfo.value.status_code == 403
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-
-
-async def test_explicit_true_serves_the_pdf_and_flags_the_serializer() -> None:
-    """An explicit Yes opens the download: the route answers a real PDF and
-    the on-screen payload advertises the enabled control."""
-    from app.api import assessment_reports as assessments_mod
-    from app.core.db import superadmin_scope
-    from app.models import Candidate
-
-    engine, factory = await _factory_or_skip()
-    fx = _Fixture()
-    try:
-        await _seed(factory, fx)
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    candidate = await s.get(Candidate, fx.cand_id)
-                    candidate.retain_assessment_consent = True
-                    candidate.retain_assessment_consented_at = datetime.now(
-                        timezone.utc
-                    )
-
-        staff = _staff_user(fx)
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    report_out = await assessments_mod.get_report(
-                        link_id=fx.link_id, user=staff, session=s
-                    )
-                    assert report_out.report_download_allowed is True
-
-                    response = await assessments_mod.download_report_pdf(
-                        request=_http_request(method="GET"),
-                        link_id=fx.link_id, user=staff, session=s
-                    )
-        assert response.media_type == "application/pdf"
-        assert response.body.startswith(b"%PDF")
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()
