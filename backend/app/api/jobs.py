@@ -100,6 +100,7 @@ from app.services import skills
 from app.services import status_hygiene
 from app.services import telemetry_events
 from app.services.audit import audit, record_action
+from app.services.projects import reading
 from app.services.vhint import job_settings as vhint_job_settings
 from app.services.vhint import spec as vhint_spec
 from app.workers.dispatch import dispatch_after_commit
@@ -1835,6 +1836,7 @@ async def _store_one_databank_resume(
     user: CurrentUser,
     job: Job,
     upload_id: uuid.UUID,
+    reader: reading.Reader,
 ) -> DatabankUploadResultOut:
     """Link one resume, uploaded straight to storage and checked on arrival
     (rebuild phase 3, task 3.7), to the job. Never raises."""
@@ -1859,9 +1861,12 @@ async def _store_one_databank_resume(
     # Cheap, local identity read so a candidate row can exist NOW. The real
     # parse (LLM extraction + embedding) is still a background task and still runs
     # afterwards; nothing slow happens in this request (claude.md rule 4).
-    identity = await run_in_threadpool(
-        resume_parsing.extract_contact_identity, data, filename
-    )
+    try:
+        identity = await run_in_threadpool(
+            resume_parsing.extract_contact_identity, data, filename, reader
+        )
+    except reading.DocumentRefused as exc:
+        return DatabankUploadResultOut(filename=filename, ok=False, error=str(exc))
     email = identity.get("email")
     identified = bool(email)
     if not identified:
@@ -2012,24 +2017,27 @@ async def upload_databank_candidates(
         )
 
     results: list[DatabankUploadResultOut] = []
-    for upload_id in upload_ids:
-        try:
-            async with session.begin_nested():
+    with reading.Reader() as reader:  # one process for the whole batch
+        for upload_id in upload_ids:
+            try:
+                async with session.begin_nested():
+                    results.append(
+                        await _store_one_databank_resume(
+                            session, user, job, upload_id, reader
+                        )
+                    )
+            except Exception as exc:  # noqa: BLE001 -- one bad file, not a failed batch
+                logger.warning(
+                    "databank.file_failed job_id=%s upload_id=%s error=%s",
+                    job_id, upload_id, type(exc).__name__,
+                )
                 results.append(
-                    await _store_one_databank_resume(session, user, job, upload_id)
+                    DatabankUploadResultOut(
+                        filename="resume",
+                        ok=False,
+                        error="This file could not be processed. Please retry it.",
+                    )
                 )
-        except Exception as exc:  # noqa: BLE001 -- one bad file, not a failed batch
-            logger.warning(
-                "databank.file_failed job_id=%s upload_id=%s error=%s",
-                job_id, upload_id, type(exc).__name__,
-            )
-            results.append(
-                DatabankUploadResultOut(
-                    filename="resume",
-                    ok=False,
-                    error="This file could not be processed. Please retry it.",
-                )
-            )
 
     created = [r for r in results if r.ok]
     for result in created:
