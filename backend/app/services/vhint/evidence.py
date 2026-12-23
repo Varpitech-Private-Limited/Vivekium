@@ -34,10 +34,6 @@ from app.services import compensation_guard, rating
 from app.services.assessment_formats import types as question_types
 from app.services.miti import paper
 from app.services.miti.grades import ANSWER_UNANSWERED
-from app.services.projects.context import ready_projects
-from app.services.projects.contribution import OWNERSHIP_CLAIM
-from app.services.projects.parsers import README
-from app.services.projects.skills import project_evidence_for_skills
 from app.services.vhint import text_rules
 
 SOURCE_ASSESSMENT = "Assessment"
@@ -52,6 +48,7 @@ STATUS_EMPLOYER = "Employer-reported"
 STATUS_CONTRADICTORY = "Contradictory"
 
 NO_RESPONSE = "No response recorded"
+AUTHORSHIP_OPEN = "Who did the work is not established."
 RIGHT = "Right"
 PARTLY_RIGHT = "Partly right"
 WRONG = "Wrong"
@@ -273,18 +270,16 @@ def resume_rows(resume_text: str | None, skill: str) -> list[dict[str, str]]:
 
 @dataclass(frozen=True)
 class ProjectEvidence:
-    """What one project's files show about one skill.
-
-    `label` ("Project 1") stands for the project in every prompt and every
-    draft. The name is the candidate's own text, so it is put in only when the
-    writing is finished (`with_names`).
-    """
+    """What one project's files show about one skill. `label` ("Project 1") is
+    all a prompt, a draft and the stored report know of the project; the name
+    is the candidate's own text and is looked up when the report is read."""
 
     label: str
     found: tuple[str, ...]
     places: tuple[str, ...]
-    #: What the public history shows about who did the work; never proof.
+    #: What this project's own history shows about who did the work.
     history: str
+    claim: str | None
 
     def for_writer(self) -> dict[str, Any]:
         return {"project": self.label, "found": list(self.found), "who_did_it": self.history}
@@ -293,8 +288,9 @@ class ProjectEvidence:
 @dataclass(frozen=True)
 class Projects:
     by_skill: Mapping[str, tuple[ProjectEvidence, ...]]
-    #: {label: the name the reader is shown}
-    names: Mapping[str, str]
+    #: {label: project id}. Stored beside the report; never in a prompt and
+    #: never sent to a client.
+    ids: Mapping[str, str]
 
     def of(self, skill: str) -> tuple[ProjectEvidence, ...]:
         return self.by_skill.get(skill, ())
@@ -306,87 +302,40 @@ class Projects:
             for item in items:
                 entry = merged.setdefault(item.label, item.for_writer() | {"found": []})
                 entry["found"] += [text for text in item.found if text not in entry["found"]]
-        return [merged[label] for label in sorted(merged, key=_label_number)]
+        return list(merged.values())
 
 
-_LABEL = re.compile(r"\bProject (\d+)\b")
-_HISTORY_UNKNOWN = "Nothing is known about who did the work."
+def _history(rows: Sequence[Mapping[str, Any]]) -> str:
+    """One project's statement about who did the work. None, or two that
+    differ, establish nothing."""
+    said = {clean(item["contribution"], _QUOTE_CHARS) for item in rows}
+    return said.pop() if len(said) == 1 and "" not in said else AUTHORSHIP_OPEN
 
 
-def _label_number(label: str) -> int:
-    return int(_LABEL.fullmatch(label).group(1))
-
-
-def _shown_name(name: Any, label: str) -> str:
-    """The candidate's name for the project, quoted. One that states a score or
-    a place on the paper is not repeated: the label is shown instead."""
-    text = clean(name, _NAME_CHARS).replace('"', "'")
-    return f'the project "{text}"' if text and not text_rules.breaks_reader_rules(text) else label
-
-
-def group_projects(
-    rows: Iterable[Mapping[str, Any]], names: Sequence[str]
-) -> Projects:
-    """`rows` as `project_evidence_for_skills` gives them; `names` the names of
-    the read projects in the order it numbers them.
-
-    A row names its project by that name or by its label; either becomes the
-    label here, so no later step can hold the name.
-    """
-    labels = {name: f"Project {n}" for n, name in reversed(list(enumerate(names, 1)))}
+def group_projects(rows: Sequence[Mapping[str, Any]]) -> Projects:
+    """The rows of `project_evidence_for_skills`, by skill and project ID. Two
+    projects may share a name, and the history of one says nothing of the other."""
+    of_project: dict[str, list[Mapping[str, Any]]] = {}
     grouped: dict[str, dict[str, list[Mapping[str, Any]]]] = {}
     for item in rows:
-        label = labels.get(item["project"], item["project"])
-        if not _LABEL.fullmatch(label):
-            raise ValueError("project evidence for a project that is not among the read ones")
-        grouped.setdefault(item["skill"], {}).setdefault(label, []).append(item)
+        of_project.setdefault(item["project_id"], []).append(item)
+        grouped.setdefault(item["skill"], {}).setdefault(item["project_id"], []).append(item)
     return Projects(
         by_skill={
             skill: tuple(
                 ProjectEvidence(
-                    label=label,
-                    # A README's headings are the project's name, so only the fact
-                    # that there is one is told.
-                    found=tuple(dict.fromkeys(
-                        README if text.startswith(README) else text
-                        for text in (clean(i["statement"], _QUOTE_CHARS) for i in items)
-                    )),
+                    label=items[0]["project"],
+                    found=tuple(dict.fromkeys(clean(i["statement"], _QUOTE_CHARS) for i in items)),
                     places=tuple(dict.fromkeys(clean(i["path"], _QUOTE_CHARS) for i in items)),
-                    history=clean(items[0]["contribution"], _QUOTE_CHARS) or _HISTORY_UNKNOWN,
+                    history=_history(of_project[project_id]),
+                    claim=clean(items[0]["ownership_claim"], _QUOTE_CHARS) or None,
                 )
-                for label, items in by_label.items()
+                for project_id, items in by_project.items()
             )
-            for skill, by_label in grouped.items()
+            for skill, by_project in grouped.items()
         },
-        names={f"Project {n}": _shown_name(name, f"Project {n}") for n, name in enumerate(names, 1)},
+        ids={items[0]["project"]: project_id for project_id, items in of_project.items()},
     )
-
-
-async def projects(session: AsyncSession, link: Any) -> Projects:
-    """The read projects that bear on a skill of the locked contract. One still
-    being read, one that failed and none at all are the same here: no row."""
-    read = await ready_projects(session, link.candidate_id)
-    return group_projects(
-        await project_evidence_for_skills(session, link.id), [project.name for project in read]
-    )
-
-
-def with_names(value: Any, names: Mapping[str, str]) -> Any:
-    """`value` with each project's label replaced by the name the reader knows.
-    Runs after the last model call."""
-    if isinstance(value, Mapping):
-        return {key: with_names(item, names) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [with_names(item, names) for item in value]
-    if not isinstance(value, str):
-        return value
-
-    def named(match: re.Match[str]) -> str:
-        name = names.get(match.group(0), match.group(0))
-        opens = not value[: match.start()].strip() or value[: match.start()].rstrip()[-1] in ".!?"
-        return name[0].upper() + name[1:] if opens else name
-
-    return _LABEL.sub(named, value)
 
 
 def project_rows(found: Sequence[ProjectEvidence], skill: str) -> list[dict[str, str]]:
@@ -398,8 +347,45 @@ def project_rows(found: Sequence[ProjectEvidence], skill: str) -> list[dict[str,
         places = [text for text in item.places if not text_rules.breaks_reader_rules(text)]
         shown = "; ".join(usable[:_FINDINGS_PER_ROW]) or f"its files bear on {skill}"
         where = f" Read in {places[0]}." if places else ""
-        rows += [
-            row(SOURCE_PROJECT, STATUS_DOCUMENT, f"{item.label}: {shown}.{where} {item.history}"),
-            row(SOURCE_PROJECT, STATUS_CANDIDATE, f"{item.label}: {OWNERSHIP_CLAIM}"),
-        ]
+        rows.append(
+            row(SOURCE_PROJECT, STATUS_DOCUMENT, f"{item.label}: {shown}.{where} {item.history}")
+        )
+        if item.claim:
+            rows.append(row(SOURCE_PROJECT, STATUS_CANDIDATE, f"{item.label}: {item.claim}"))
     return rows
+
+
+def with_project_names(
+    content: Mapping[str, Any], ids: Mapping[str, str] | None, names: Mapping[str, str]
+) -> dict[str, Any]:
+    """The stored report for a person: each project's label becomes its name.
+
+    `ids` is the analysis's `project_ids_json` ({label: id}) and `names` is
+    `project_names` ({id: name}). A project that was deleted since, and a name
+    that states a score or a place on the paper, keep the label.
+    """
+    shown = {}
+    for label, project_id in (ids or {}).items():
+        name = clean(names.get(project_id), _NAME_CHARS).replace('"', "'")
+        if name and not text_rules.breaks_reader_rules(name):
+            shared = [clean(names.get(i), _NAME_CHARS) for i in ids.values()].count(name) > 1
+            shown[label] = f'the project "{name}"' + (f" ({label})" if shared else "")
+    if not shown:
+        return dict(content)
+    labels = re.compile(
+        rf"(^|[.!?]\s+)?\b({'|'.join(sorted(map(re.escape, shown), key=len, reverse=True))})\b"
+    )
+
+    def named(match: re.Match[str]) -> str:
+        name = shown[match.group(2)]
+        return name if match.group(1) is None else match.group(1) + name[0].upper() + name[1:]
+
+    def resolve(value: Any) -> Any:
+        if isinstance(value, Mapping):
+            return {key: resolve(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [resolve(item) for item in value]
+        return labels.sub(named, value) if isinstance(value, str) else value
+
+    # Only the parts that were written from the evidence can name a project.
+    return dict(content) | {key: resolve(content[key]) for key in ("overall", "parameters")}

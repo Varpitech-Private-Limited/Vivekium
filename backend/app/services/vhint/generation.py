@@ -49,6 +49,7 @@ from app.prompts import registry
 from app.services import assessment_contract, compensation_guard, rating
 from app.services.agent_loop import Defect
 from app.services.miti import paper
+from app.services.projects.skills import project_evidence_for_skills
 from app.services.vhint import (
     evidence,
     facts,
@@ -246,7 +247,7 @@ async def _load(
         is_paper=paper.is_paper(conversation),
         units=tuple(units),
         transcript=transcript,
-        projects=await evidence.projects(session, link),
+        projects=evidence.group_projects(await project_evidence_for_skills(session, link.id)),
         join_stay_answers=(
             await session.execute(
                 select(JoinStayAnswers.answers_json).where(
@@ -436,9 +437,9 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
         },
         history=_history(source.profile),
         projects=tuple(source.projects.for_writer()),
-        # The labels last to first: "Project 10" is taken out before "Project 1".
+        # The longest first: "Project 10" is taken out before "Project 1".
         names=(title, *(s.name for s in skills), *(o["text"] for o in outcomes),
-               *reversed(source.projects.names)),
+               *sorted(source.projects.ids, key=len, reverse=True)),
     )
 
     tags = await prose.tag(session, brief=context.brief, units=source.units, outcomes=outcomes)
@@ -487,9 +488,6 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
         "narrative": sections.OVERALL_NOT_ASSESSED, "strengths": [], "gaps": [],
         "focus": [spec.OPEN_PROBES[spec.JOB_REQUIREMENTS][0]],
     }
-    # The last model call is behind us: the reader gets the projects by name.
-    parameters = evidence.with_names(parameters, source.projects.names)
-    opening = evidence.with_names(opening, source.projects.names)
     used = [prose.TAG_PROMPT] if source.units else []
     used += [prose.WRITE_PROMPT, prose.OVERALL_PROMPT] if assessed else []
     used += [prose.JOIN_STAY_PROMPT] if predicted else []
@@ -546,7 +544,8 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
     ).scalars().first()
     if report is None:
         return None
-    content, prompts = await _build(session, await _load(session, link, report, settings))
+    source = await _load(session, link, report, settings)
+    content, prompts = await _build(session, source)
     content = text_rules.plain_facts(content)
     text_rules.assert_writable(content)
     row = VHintAnalysis(
@@ -559,6 +558,7 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
         overall_phrase=content["overall"]["grade"],
         recommendation=content["overall"]["recommendation"],
         content_json=content,
+        project_ids_json=dict(source.projects.ids) or None,
         model_id=llm_providers.model_for(prose.TASK_TYPE) if prompts else None,
         prompt_version=";".join(registry.load(name).label for name in prompts) or None,
     )

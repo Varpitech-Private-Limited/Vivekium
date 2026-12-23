@@ -130,6 +130,9 @@ class VHintAnalysis(Base, UUIDPKMixin, CreatedAtMixin):
     overall_phrase: Mapped[str] = mapped_column(String(24), nullable=False)
     recommendation: Mapped[str] = mapped_column(String(32), nullable=False)
     content_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    #: {"Project 1": project id}: what the labels in `content_json` stand for.
+    #: Never sent to a client; `vhint.evidence.with_project_names` reads it.
+    project_ids_json: Mapped[dict | None] = mapped_column(JSONB)
     model_id: Mapped[str | None] = mapped_column(Text)
     prompt_version: Mapped[str | None] = mapped_column(Text)
 

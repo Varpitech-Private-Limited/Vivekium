@@ -118,7 +118,7 @@ class Model:
             "groups": {g["key"]: self._prose(spec.GROUP_MIN_WORDS) for g in payload["groups"]},
             "remarks": self._prose(spec.REMARKS_MIN_WORDS + 5),
             "contradictions": [
-                {"line": line["id"], "text": "The resume claims this and the answers do not show it."}
+                {"line": line["id"], "text": "Two readings differ. " + self._sentence()}
                 for line in lines if line["may_contradict"]
             ],
             "assumptions": [],

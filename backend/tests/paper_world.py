@@ -198,6 +198,40 @@ async def add_project(
                 s.add(project)
 
 
+async def contract_evidence(session: Any, link_id: Any) -> list[dict[str, Any]]:
+    """`project_evidence_for_skills` as the project lane agreed it, read from
+    the real rows. `use_contract_evidence` steps aside once the real one is in."""
+    from app.models.candidate import JobCandidateLink
+    from app.services import assessment_contract
+    from app.services.projects.context import ready_projects
+    from app.services.projects.evidence import finding, place
+    from app.services.projects.skills import supporting_units
+
+    link = await session.get(JobCandidateLink, link_id)
+    contract = await assessment_contract.load_contract(session, link.job_id)
+    return [
+        {
+            "skill": skill.name, "project_id": str(project.id), "project": f"Project {number}",
+            "statement": finding(unit), "path": place(unit),
+            "contribution": project.contribution_json.get("statement"),
+            "ownership_claim": project.contribution_json.get("ownership_claim"),
+        }
+        for skill in contract.skills
+        for number, project in enumerate(await ready_projects(session, link.candidate_id), 1)
+        for unit in supporting_units(project, skill.name)
+    ]
+
+
+def use_contract_evidence(monkeypatch: Any) -> None:
+    from app.services.miti import live
+    from app.services.projects import skills
+    from app.services.vhint import generation
+
+    if not hasattr(skills, "project_names"):
+        for module in (live, generation):
+            monkeypatch.setattr(module, "project_evidence_for_skills", contract_evidence)
+
+
 async def drop_projects(factory: Any, candidate_id: uuid.UUID) -> None:
     async with factory() as s:
         async with s.begin():
