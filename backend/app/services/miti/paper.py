@@ -65,8 +65,9 @@ from app.services.miti.grades import (
 
 logger = logging.getLogger(__name__)
 
-#: How long scoring waits for a coding answer's review before it goes on without it.
-REVIEW_MAX_WAIT = timedelta(hours=24)
+#: How long scoring waits for a coding answer's review before it goes on without
+#: it. Two nights: a review lost shortly before one sweep is resent by the next.
+REVIEW_MAX_WAIT = timedelta(hours=48)
 
 __all__ = [
     "CODING_BANDS",

@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 _BATCH = 200
 #: A review still owed this long after the paper ended was lost, not late.
 _REVIEW_LOST_AFTER = timedelta(hours=1)
+#: What a resent review is given to finish, with its retries, before scoring
+#: stops waiting for it. Closer to that moment than this, none is resent.
+_REVIEW_TAKES = timedelta(hours=2)
 
 
 @task(
@@ -43,6 +46,7 @@ def reconcile_assessment_papers():
     from app.models.assessment import AssessmentAnswer, AssessmentConversation
     from app.services.assessment_formats import types as question_types
     from app.services.assessment_paper import delivery
+    from app.services.miti.paper import REVIEW_MAX_WAIT
 
     async def _task():
         now = datetime.now(timezone.utc)
@@ -71,6 +75,7 @@ def reconcile_assessment_papers():
                         AssessmentAnswer.question_type == question_types.CODING,
                         AssessmentAnswer.ai_evaluation_json.is_(None),
                         AssessmentAnswer.submitted_at < now - _REVIEW_LOST_AFTER,
+                        AssessmentAnswer.submitted_at > now - REVIEW_MAX_WAIT + _REVIEW_TAKES,
                     )
                     .distinct()
                     .limit(_BATCH)
