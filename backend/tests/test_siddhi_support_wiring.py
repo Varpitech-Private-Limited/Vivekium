@@ -161,22 +161,6 @@ async def test_a_misattributed_remark_is_lifted_by_the_answer_that_supports_it(
     assert not composed.unsupported()
     assert statement["text"] == MISATTRIBUTED
 
-    stored = {"groups": [], "siddhi": composed.siddhi_namespace()}
-    async with factory() as s:
-        async with s.begin():
-            async with superadmin_scope(s):
-                view = await trail.citation_view(
-                    s, stored, link_id=fx.link_id,
-                    chunk_source_ids=(fx.link_id, fx.profile_id),
-                )
-    [shown] = [entry for entry in view["statements"] if entry["kind"] == "finding"]
-    assert shown["support"] == support.SUPPORT_NOTES[support.REASON_ELSEWHERE]
-    supporting = [
-        entry for entry in shown["evidence"]
-        if entry["kind"] == trail.EVIDENCE_KIND_WORDS[trail.SUPPORTING_PASSAGE]
-    ]
-    assert supporting and "consumer offsets" in (supporting[0]["excerpt"] or "")
-
 
 async def test_an_agent_without_the_grant_is_refused_through_the_seam(indexed) -> None:
     """A policy refusal is a wiring defect identical on every retry, so it

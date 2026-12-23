@@ -56,7 +56,7 @@ export const DATA: Paper = {
           "Compare failures by driver, by address type and by day, to see which explanation the data supports",
           "Take the depot's explanation, because it is closest to the work",
           "Ask both teams for more examples",
-        ], "Each explanation predicts a different pattern in the data."),
+        ], "Each explanation leads to a different pattern in the data."),
         part("SQL", "impact", "Finding what changed", "New drivers fail no more often than others. Failures come from one customer. What next?", [
           "Look at what that customer changed two weeks ago, and check a few of the addresses by hand",
           "Report that the customer is at fault",
@@ -113,7 +113,7 @@ export const DATA: Paper = {
         ], "One agreed list avoids a correction in every report."),
       ],
     },
-    ...earlyCareer("SQL", "Dashboards"),
+    ...earlyCareer("SQL", "Dashboards", { owns: "Ownership" }),
   ],
   coding: [],
 };

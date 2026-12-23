@@ -1,6 +1,6 @@
 # The AI runtime, as built
 
-**Status:** current. **Reviewed:** 2026-10-14; deployment references 2026-12-14. A description of what exists, not a plan. Where something is not built or is only decided, it says so in the same section. Rules that must not break: [../engineering/ai-runtime.md](../engineering/ai-runtime.md). The retrieval specification: [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md). History of the upgrade programme that produced it: [../history/SUPERSEDED.md](../history/SUPERSEDED.md) section B.
+**Status:** current. **Reviewed:** 2026-10-14; deployment references 2026-12-14; the assessment 2026-12-23. The runtime below grades an assessment started before the paper. A paper (W-89, built, release pending) uses the same tool layer to read the resume and projects, is graded by code (`miti/paper.py`), and its report is written by `services/vhint` ([../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md)). A description of what exists, not a plan. Where something is not built or is only decided, it says so in the same section. Rules that must not break: [../engineering/ai-runtime.md](../engineering/ai-runtime.md). The retrieval specification: [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md). History of the upgrade programme that produced it: [../history/SUPERSEDED.md](../history/SUPERSEDED.md) section B.
 
 Read it beside:
 
@@ -51,7 +51,7 @@ Miti and Siddhi import neither `evidence_retrieval` nor `services.rag`; the orch
 
 Retrieval is a ranking prior. A candidate linked to a job is always scored, and the sufficiency signal may never lower a score, move a band or reach the aggregator (`tests/test_retrieval_scoring_isolation.py`). Scope is never broadened on acquisition retry: tenant, source type, source ids and version pin stay exactly as asked.
 
-**Not wired (decided mandatory, register A-20):** the retrieval-time prompt-injection screen (`services/safety/content.screen_chunks`) exists and no live path calls it.
+**Screened (A-20, built 2026-12-14):** `rag.retrieval.retrieve_with_record` quarantines an instruction-shaped chunk before a model sees it ([../engineering/security.md](../engineering/security.md)).
 
 ## Embeddings
 
@@ -73,14 +73,12 @@ A judge result reports MCC, Cohen's kappa, the confusion matrix and the protocol
 
 ## Egress and security
 
-- `services/egress.py`: a host allowlist, no redirect outside it, refusal by resolved address (DNS rebinding cannot walk past a hostname check).
+- `services/egress.py`: a host allowlist (`codeload.github.com` for a public repository's archive; `api.github.com` for the copy flag and the commit authors), no redirect outside it, refusal by resolved address (DNS rebinding cannot walk past a hostname check).
 - Support is native (`services/support`): no candidate identifier, score, grade or evaluation detail may reach `support_messages` (`tests/test_support_candidate_boundary.py`).
 - A hidden-text hit in a resume is provenance, never a rejection. Embeddings are personal data at rest; `pickready.cascade_erasure` reaches vectors and caches.
 
 ## What is not built
 
-- **Retrieval-time injection screen on every path** (A-20): decided, pending.
-- **Coding answers by static checker and AI review** (S-20): decided, pending ([../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md)).
 - **Durable execution for long workflows** (brief item W5.2): not built; no ruling (Q-31).
 - **Shadow evaluation, tenant canary and drift detection** (W10), designed, not built (Q-32). AI evaluation explanations are recruiter-facing only; a candidate receives application status (A-21, decided; V-46: recruiter-facing only, nothing built for candidates).
 - **EEO reporting and impact ratios: refused** (owner, 2026-09-10): no jurisdiction was named, customers are Indian entities, and impact ratios would require the protected-attribute data the layer invariants refuse to infer. A published position, not a gap.

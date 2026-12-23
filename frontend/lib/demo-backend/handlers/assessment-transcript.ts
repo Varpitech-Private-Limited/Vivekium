@@ -6,7 +6,7 @@ import { findCandidate, findJob } from "@/lib/demo-sim/actions";
 import { visibleJobs } from "@/lib/demo-sim/hiring";
 import { buildReport } from "@/lib/demo-sim/hiring-report";
 import { getState } from "@/lib/demo-sim/store";
-import { PARAMETERS, type Application, type DemoState } from "@/lib/demo-sim/types";
+import type { Application, DemoState } from "@/lib/demo-sim/types";
 import { findStaff, holds } from "@/lib/demo-sim/workspace";
 import { refuse, route } from "../router";
 import { signedIn } from "../session";
@@ -45,7 +45,7 @@ function exchangesOf(state: DemoState, application: Application): Exchange[] {
   }
   return application.assessment.turns
     .filter((turn) => turn.answer)
-    .map((turn) => ({ domain: PARAMETERS[turn.topic] ?? "Assessment", question: turn.question, answer: turn.answer!, follow_up: turn.kind === "followup" }));
+    .map((turn) => ({ domain: "Assessment", question: turn.question, answer: turn.answer!, follow_up: turn.kind === "followup" }));
 }
 
 route("GET", "/api/v2/assessments/transcripts/links/:id", ({ params, query }): Transcript => {

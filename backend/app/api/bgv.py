@@ -1362,7 +1362,7 @@ async def _verification_by_form_token(session: AsyncSession, token: str) -> dict
 async def get_employer_checkbox_form(
     token: str, session: AsyncSession = Depends(get_public_db, scope="function")
 ) -> dict:
-    """What the employer's HR sees: who this is about, and the seven items."""
+    """What the employer's HR sees: who this is about, and the items."""
     row = await _verification_by_form_token(session, token)
     return {
         "candidate_name": row["full_name"],

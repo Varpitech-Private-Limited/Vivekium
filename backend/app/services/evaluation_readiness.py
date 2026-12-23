@@ -293,7 +293,10 @@ def _settings_items(
             ReadinessItem(
                 key="settings_locked", label="V-HINT settings confirmed and locked",
                 complete=locked,
-                detail=None if locked else "A V-HINT Analysis is written only from locked settings.",
+                detail=None if locked else (
+                    "Everybody this run matches gets a V-HINT Analysis written from the "
+                    "locked settings."
+                ),
                 **shared,
             )
         ],
@@ -524,16 +527,20 @@ async def start_waiting(session: AsyncSession, tenant_id: uuid.UUID | None = Non
     waiting = _waiting().order_by(Job.created_at, Job.id)
     if tenant_id is not None:
         waiting = waiting.where(Job.tenant_id == tenant_id)
-    started = 0
+    started = still_waiting = 0
     for job in (await session.execute(waiting)).scalars().all():
         try:
             await start_run(session, job, actor_user_id=None)
             started += 1
         except NotReady:
-            pass  # Still waiting: the checklist on the job says for what.
+            # The checklist on the job says for what.
+            still_waiting += 1
         except assessment_contract.ContractIntegrityError as exc:
             # One damaged job must not keep every other one waiting.
             logger.error("matching.waiting_contract_unreadable job_id=%s error=%s", job.id, exc)
         await session.commit()
-    logger.info("matching.waiting_started tenant_id=%s started=%d", tenant_id, started)
+    logger.info(
+        "matching.waiting_started tenant_id=%s started=%d still_waiting=%d",
+        tenant_id, started, still_waiting,
+    )
     return started

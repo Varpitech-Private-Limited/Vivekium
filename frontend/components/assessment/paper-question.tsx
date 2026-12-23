@@ -58,7 +58,7 @@ function Situation({ item }: { item: PaperCase }) {
   return (
     <section
       aria-label={`Situation: ${item.title}`}
-      className="rounded-xl border border-border bg-surface p-5 xl:sticky xl:top-40 xl:max-h-[calc(100vh-12rem)] xl:overflow-y-auto"
+      className="rounded-xl border border-border bg-surface p-5 xl:sticky xl:top-40 xl:max-h-[calc(100vh-14rem-var(--demo-bar,0px))] xl:overflow-y-auto"
     >
       <h3 className="text-subheading">{item.title}</h3>
       <Paragraphs text={item.situation} className="mt-3 text-body" />

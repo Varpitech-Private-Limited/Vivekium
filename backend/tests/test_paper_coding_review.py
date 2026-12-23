@@ -6,13 +6,17 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
+import time
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from app.services import llm_router
-from app.services.assessment_paper import coding_review, delivery
+from app.prompts import registry
+from app.services.assessment_formats import types
+from app.services.assessment_paper import coding_review, delivery, syntax
 from app.workers import dispatch as dispatch_mod
 from app.workers.tasks_paper import review_paper_coding
 from tests import conversation_world as cw
@@ -89,16 +93,90 @@ async def test_a_review_that_breaks_its_contract_is_asked_again(monkeypatch, bad
     assert len(router.sent) == 2
 
 
-async def test_syntax_is_read_without_running_the_code(monkeypatch, tmp_path) -> None:
+#: A whole answer in each language offered: a function on its own, as asked.
+ANSWERS = {
+    "python": "def total(items):\n    return sum(item['amount'] for item in items)\n",
+    "javascript": "const total = (items) => {\n  return items.reduce((sum, x) => sum + (x?.amount ?? 0), 0);\n};\n",
+    "typescript": "export function total(items: readonly { amount: number }[]): number {\n  return items.reduce((s, x) => s + x.amount, 0);\n}\n",
+    "java": "public static int total(List<Item> items) {\n  int sum = 0;\n  for (var item : items) { sum += item.amount(); }\n  return sum;\n}\n",
+    "csharp": "public static int Total(IEnumerable<Item> items)\n{\n    return items.Sum(item => item.Amount);\n}\n",
+    "cpp": "#include <vector>\nint total(const std::vector<Item>& items) {\n  int sum = 0;\n  for (const auto& item : items) sum += item.amount;\n  return sum;\n}\n",
+    "go": "func total(items []Item) int {\n\tsum := 0\n\tfor _, item := range items {\n\t\tsum += item.Amount\n\t}\n\treturn sum\n}\n",
+}
+#: The header of the function and nothing in it.
+STARTERS = {
+    "python": "def total(items):\n    # your code here\n    pass\n",
+    "javascript": "function total(items) {\n  // your code here\n}\n",
+    "typescript": "function total(items: Item[]): number {\n  // your code here\n}\n",
+    "java": "class Solution {\n  int total(List<Item> items) {\n    // your code here\n  }\n}\n",
+    "csharp": "public class Solution\n{\n    public int Total(List<Item> items)\n    {\n        // your code here\n    }\n}\n",
+    "cpp": "int total(std::vector<Item> items) {\n  // your code here\n}\n",
+    "go": "package main\n\nfunc total(items []Item) int {\n\t// your code here\n}\n",
+}
+
+
+def test_one_list_says_what_is_offered_written_for_and_checked() -> None:
+    assert set(syntax.LANGUAGES) == set(ANSWERS) == set(STARTERS) <= set(types.CODING_LANGUAGES)
+    prompt = registry.render(
+        "assessment_paper_coding", languages=syntax.LANGUAGES_IN_WORDS, authority_text_is_data="", candidate_text_is_data=""
+    )
+    assert "Python, JavaScript, TypeScript, Java, C#, C++, Go." in prompt
+    with pytest.raises(ValueError):
+        syntax.check("sql", "SELECT 1")
+
+
+@pytest.mark.parametrize("language", ANSWERS)
+def test_the_syntax_of_every_language_offered_is_checked(language) -> None:
+    whole = ANSWERS[language]
+    assert syntax.check(language, whole) == syntax.Syntax(True, "it parses")
+    assert syntax.check(language, STARTERS[language]).parses is True
+    cut = whole.rindex(")")
+    broken = syntax.check(language, whole[:cut] + whole[cut + 1:])
+    assert broken.parses is False
+    assert re.fullmatch(r"it does not parse: (a '.' is missing|the part that begins) near line [a-z-]+( cannot be read)?", broken.fact)
+    unfinished = syntax.check(language, whole.rstrip().rstrip("};)"))
+    assert unfinished.parses is False
+
+
+@pytest.mark.parametrize("language", ANSWERS)
+def test_no_nesting_a_candidate_writes_harms_the_worker(monkeypatch, language) -> None:
+    """Each is either read or given up on in time, and the next one is read."""
+    monkeypatch.setattr(syntax, "PARSE_SECONDS", 4.0)
+    size = types.MAX_CODE_CHARS
+    for code in ("(" * size, "[" * (size // 2) + "]" * (size // 2), "{" * size, "a<" * (size // 2), "\"'" * (size // 2), "-" * (size - 1) + "1"):
+        began = time.monotonic()
+        assert syntax.check(language, code).fact.startswith(("not established", "it ")) and time.monotonic() - began < 10
+    assert syntax.check(language, ANSWERS[language]).parses is not False
+
+
+def test_an_answer_too_deep_or_too_slow_to_read_is_not_called_broken(monkeypatch) -> None:
+    assert syntax.check("python", "1" + "+1" * 9000) == syntax.NOT_ESTABLISHED
+    monkeypatch.setattr(syntax, "PARSE_SECONDS", 0.001)
+    assert syntax.check("python", ANSWERS["python"]) == syntax.NOT_ESTABLISHED
+
+
+def test_a_fault_is_placed_in_words() -> None:
+    assert syntax.check("java", "class A {\n  int f() {\n    return (1;\n  }\n}\n").fact == "it does not parse: a ')' is missing near line three"
+    late = syntax.check("python", "x = 1\n" * 40 + "def broken(:\n").fact
+    assert late == "it does not parse: the part that begins after line thirty cannot be read"
+
+
+async def test_the_syntax_is_a_fact_for_the_reviewer_and_the_code_is_never_run(monkeypatch, tmp_path) -> None:
     marker = tmp_path / "ran"
-    code = f"open({str(marker)!r}, 'w').close()\n"
-    assert coding_review.python_syntax_ok(code) is True
+    assert syntax.check("python", f"open({str(marker)!r}, 'w').close()\n").parses is True
     assert not marker.exists(), "the candidate's code was executed"
-    assert coding_review.python_syntax_ok("def broken(:\n") is False
-    router = Router(_answer(syntax_ok=False, citations=["def broken(:"]))
-    record = await _review(monkeypatch, router, _input("def broken(:\n"))
-    assert record["syntax_ok"] is False
-    assert json.loads(router.sent[0][1]["content"])["syntax_fact"] == "it does not parse"
+    # A broken answer keeps the band the reviewer gave it.
+    code = "function total(items) {\n  return items.length;\n"
+    router = Router(_answer(syntax_ok=False, citations=["return items.length;"]))
+    record = await _review(monkeypatch, router, _input(code, "javascript"))
+    assert (record["band"], record["syntax_ok"], record["syntax_checked"]) == ("workable", False, True)
+    assert json.loads(router.sent[0][1]["content"])["syntax_fact"].startswith("it does not parse: a '}' is missing")
+
+
+async def test_a_syntax_nobody_established_is_the_reviewers_and_says_so(monkeypatch) -> None:
+    monkeypatch.setattr(syntax, "check", lambda *_: syntax.NOT_ESTABLISHED)
+    record = await _review(monkeypatch, Router(_answer(syntax_ok=False)), _input())
+    assert (record["syntax_ok"], record["syntax_checked"]) == (False, False)
 
 
 async def test_code_that_talks_to_the_reviewer_is_flagged_and_stays_data(monkeypatch) -> None:

@@ -95,7 +95,7 @@ export const BookingSlotCalendar = React.forwardRef<HTMLDivElement, BookingSlotC
           </div>
         </div>
 
-        <div key={weekStart} className={cn("mt-3 grid grid-cols-7", ENTER)}>
+        <div key={`week-${weekStart}`} className={cn("mt-3 grid grid-cols-7", ENTER)}>
           {days.map((d) => (
             <div key={d} className="flex flex-col items-center gap-1">
               <span aria-hidden className="text-meta">
@@ -128,7 +128,7 @@ export const BookingSlotCalendar = React.forwardRef<HTMLDivElement, BookingSlotC
             <SlotSkeletons />
           </div>
         ) : day ? (
-          <div key={day} className={cn("mt-4", ENTER)}>
+          <div key={`day-${day}`} className={cn("mt-4", ENTER)}>
             <p className="text-label">
               {formatDay(day, { weekday: "long", day: "numeric", month: "short" })}, times in IST
             </p>

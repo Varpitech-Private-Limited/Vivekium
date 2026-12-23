@@ -313,6 +313,43 @@ describe("an attempt to break the rules", () => {
     expect(await left()).toMatchObject({ remaining_seconds: 3570 });
   });
 
+  it("comes with the answer when code is typed very quickly after a long wait", async () => {
+    const first = await begin("Junior");
+    const code = "return rows.filter((row) => row.open).map((row) => row.name).sort().join(separator).trim().concat(ending); ".repeat(2);
+    let view = await reach(first, first.items.find((item) => item.section === "coding")!.id);
+    const answer = { language: (view.question!.payload as { language: string }).language, code };
+    const behaviour = { keydown_offsets_ms: Array.from({ length: code.length }, (_, index) => 95_000 + index * 80), backspace_offsets_ms: [] };
+    const sent = { action: "submit", answer, behaviour };
+    const id = view.question!.id;
+    view = (await call("PUT", `${PAPER}/questions/${id}`, sent)).body;
+    expect(view).toMatchObject({ state: "in_progress", paused: true, warning: { number: 1, event_type: "QUICK_ANSWER_AFTER_GAP", final: false } });
+    // The same answer again is a retry, and the warning is not given twice.
+    expect((await call("PUT", `${PAPER}/questions/${id}`, sent)).body.warning).toBeNull();
+    expect((await left()).warning).toBeNull();
+    await call("POST", `${session}/warnings/ack`);
+    expect((await left()).paused).toBe(false);
+  });
+
+  it("flags code that was not typed and a lost connection, and closes the paper for neither", async () => {
+    const first = await begin("Junior");
+    const view = await reach(first, first.items.find((item) => item.section === "coding")!.id);
+    const answer = { language: (view.question!.payload as { language: string }).language, code: "const grouped = orders.reduce((days, order) => add(days, order.day, order), new Map()); ".repeat(4) };
+    await call("PUT", `${PAPER}/questions/${view.question!.id}`, { action: "save", answer });
+    expect((await call("PUT", `${PAPER}/questions/${view.question!.id}`, { action: "submit", answer, behaviour: { keydown_offsets_ms: [5, 90], backspace_offsets_ms: [] } })).body).toMatchObject({ state: "in_progress", warning: null });
+    await call("POST", `${session}/heartbeat`, {});
+    vi.advanceTimersByTime(25_000);
+    await call("POST", `${session}/heartbeat`, {});
+    const before = (await left()).remaining_seconds!;
+    vi.advanceTimersByTime(60_000);
+    await call("POST", `${session}/heartbeat`, {});
+    expect((await left()).remaining_seconds).toBe(before - 60);
+    await call("POST", `${PAPER}/submit`, { confirm: true });
+    signIn({ portal: "company", personaId: "p-owner" });
+    const { proctoring } = (await call<VHintReport>("GET", `/api/v2/vhint/links/${LINK}`)).body;
+    expect(proctoring.events.map((event) => event.label)).toEqual(["A coding answer arrived without a record of its typing", "Monitoring was interrupted"]);
+    expect(proctoring.summary).toContain("Monitoring was interrupted for about a minute during the assessment.");
+  });
+
   it("is in the report the hiring team reads", async () => {
     await begin();
     await paste();

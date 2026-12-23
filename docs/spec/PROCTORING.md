@@ -1,6 +1,6 @@
 # Proctoring
 
-**Status:** current. **Reviewed:** 2026-12-21. Implemented 2026-09-02 from the owner's proctoring specification v1.0 (owner: Manju, Hanulisa Technologies LLP); made browser-only on 2026-12-11 (register P-32, P-33). This file records where each rule is enforced.
+**Status:** current. **Reviewed:** 2026-12-23. What it says of the assessment paper and of report 4.0 is built, release pending (W-89, W-95). Implemented 2026-09-02 from the owner's proctoring specification v1.0 (owner: Manju, Hanulisa Technologies LLP); made browser-only on 2026-12-11 (register P-32, P-33). This file records where each rule is enforced.
 
 Current behaviour in one paragraph: proctoring is browser integrity. Nothing is derived from picture or sound; the camera and microphone only feed the session recording ([SESSION_RECORDING.md](SESSION_RECORDING.md)). Each browser-detected malpractice is one of three warned attempts; nothing a candidate does pauses or ends the assessment (owner 2026-12-21, register W-57), and every attempt and the recording go to the hiring team. A lost camera or microphone pauses the assessment (Path P). Every paused second is a row the server wrote in `assessment_pauses`.
 
@@ -10,8 +10,8 @@ Current behaviour in one paragraph: proctoring is browser integrity. Nothing is 
 |---|---|---|
 | P1 | Assessment media is stored; the PROCTORING module stores none | Media is written by ONE pipeline, `services/video/`, onto ONE table, `video_recordings`, encrypted at rest, retrievable only by an authorized hiring-team member inside the tenant, and reachable by candidate erasure and the job-closure purge. `backend/tests/test_proctoring_no_media.py` fails the build on a media write outside that pipeline, on a bucket name or object key crossing an API boundary, and on a scorer reaching the media package. |
 | P2 | No person acts during a live session | There is no live proctor route and no staff write on a running session. `tests/test_assessment_hold_removed.py` keeps the removed hold routes gone. |
-| P3 | Proctoring never affects any score or ranking | Nothing under `services/proctoring/` is imported by any scorer, by Miti, by Siddhi, by the dashboard or by any ranking query. `backend/tests/test_proctoring_scoring_isolation.py` asserts the import graph. The report is appended to the V-HINT Analysis as its final, informational section and read nowhere else. |
-| P4 | Proctoring is mandatory | `services/proctoring/gate.require_active` runs first in both `start_conversation` and `respond`. There is no enable flag and no role bypass. The earlier optional screen-capture consent component was removed because it contradicted this principle and P1. |
+| P3 | Proctoring never affects any score or ranking | Nothing under `services/proctoring/` is imported by any scorer, by Miti, by Siddhi, by the dashboard or by any ranking query. `backend/tests/test_proctoring_scoring_isolation.py` asserts the import graph. The report is a section of the V-HINT Analysis, for information, and is read nowhere else. A concern is shown and never holds the Analysis or its PDF (W-95). |
+| P4 | Proctoring is mandatory | `services/proctoring/gate` runs before a paper starts and before every answer, and the same way for an assessment started before the paper. There is no enable flag and no role bypass. The earlier optional screen-capture consent component was removed because it contradicted this principle and P1. |
 | P5 | The candidate is always informed | The rules screen renders the server's `candidate_rules` (`GET /proctoring/config`, composed by `phrasing.candidate_rules` from the same numbers the pipeline applies; no fallback text when they cannot load), and the consent screen requires an explicit "I understand and agree" and the timestamp lands on `proctoring_sessions.consented_at`, which is NOT NULL. |
 | P6 | Recruiter-facing language has zero internal terminology | `services/proctoring/phrasing.py` is a lookup table; `tests/test_proctoring_report.py` sweeps every generated sentence for the forbidden words. |
 | P7 | Never state or imply certainty of cheating | The phrasing library describes what was detected, never what it means, and adds context sentences where a finding could be misread. |
@@ -29,8 +29,7 @@ browser
 backend
   services/proctoring/ingestion.py  classifies, counts attempts (authoritative,
                                     short-lived store), ends sessions
-  services/proctoring/behaviour.py  judges typing at answer submission
-  services/proctoring/hold.py       the recruiter's decision
+  services/proctoring/behaviour.py  judges typing when an answer is submitted
   services/proctoring/report.py     writes the report once, after the session
 ```
 
@@ -47,7 +46,8 @@ The Path B events: `FULLSCREEN_EXITED`, `WINDOW_FOCUS_LOST` (a tab or window swi
 Fairness rules (engineering choices, not owner statements):
 
 - One act counts once: a Path B event within `proctoring_attempt_merge_seconds` (5) of the counted one, or in the same batch, is recorded and not counted. Other blocked keys are recorded only.
-- A spoken answer is never judged as typing.
+- Typing is judged on the code answers of a paper, which send timings and never characters. Text that arrives without its timings is recorded as `TYPING_TIMINGS_MISSING` (Path C): a gap in the record, not a finding.
+- In an assessment started before the paper, every typed answer is judged and a spoken one never is.
 - Fast typing is judged against the candidate's own pace. `QUICK_ANSWER_AFTER_GAP` is no keystroke for `quick_answer_gap_seconds` (90), then at least `quick_answer_min_chars` (100) within `quick_answer_max_seconds` (20). The numbers are starting points, not tuned on samples.
 
 All three attempts show a warning that holds the clock until acknowledged; the third says it is the last. Every later attempt is recorded with `no_warning_left` and the assessment carries on. The store of the counter being unreachable answers 503 rather than silently counting nothing.
@@ -97,8 +97,8 @@ number.
 three reasons written today: `device_loss` (above), `warning` (a Path B warning that does
 not end the session opens one; `POST /proctoring/sessions/{id}/warnings/ack`
 closes it, capped at `assessment_warning_pause_max_seconds`, 30) and
-`transcription` (a spoken answer being transcribed). The turn timer reads the
-union; overlaps count once. `expires_at` is a cap every reader applies; a
+`transcription` (a spoken answer being transcribed, only in an assessment
+started before the paper). The paper clock and the turn timer read the union; overlaps count once. `expires_at` is a cap every reader applies; a
 close may be scheduled and only ever brought forward; the partial UNIQUE index
 `uq_assessment_pauses_open` allows one open row per reason. The module imports
 nothing from proctoring. This replaces the client-reported `paused_ms`.
@@ -113,35 +113,36 @@ nothing from proctoring. This replaces the client-reported `paused_ms`.
 
 ## The report (spec section 7)
 
-Generated once by `pickready.generate_proctoring_report` after the V-HINT
-report is written (completion or termination) or by the hourly
-`pickready.reconcile_proctoring_sessions` sweep for abandoned sessions.
+Generated once by `pickready.generate_proctoring_report`, ordered when the
+assessment ends (submitted, out of time or terminated), or by the hourly
+`pickready.reconcile_proctoring_sessions` sweep when that was lost. The V-HINT
+Analysis of a monitored session waits for it and includes it (W-95,
+`services/vhint/gate.py`), so a missing one is repaired by the sweep and never
+shown as an empty section.
 Stored on `proctoring_reports.report_content` as WORDS: counts are spelled
 out, durations are approximate ("about half a minute"), and the only digits
-are clock times in the date line and the activity log. That is what lets the
-report travel inside `FunctionalReportOut` under the serialiser-level number
-ban unchanged. The section order of the V-HINT Analysis is now eight entries,
-with `proctoring` last, written once per renderer and pinned by
-`tests/test_vhint_report.py` as before. `GET /proctoring/links/{id}/report`
-calls `job_assessment_retention.require_readable` after the tenant check and
-before loading, so a closed job answers 410 exactly as the V-HINT Analysis does.
-A termination orders the V-HINT Analysis after commit.
+are clock times in the date line and the activity log. Where it sits in the
+report: [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 3.
+`GET /proctoring/links/{id}/report` calls
+`job_assessment_retention.require_readable` after the tenant check and before
+loading, so a closed job answers 410 exactly as the V-HINT Analysis does. A
+termination closes the paper through the reconcile task and orders its grading.
 
 **Why there is no report is stated, not implied (2026-11-01).**
-`FunctionalReportOut.proctoring_state` (`{state, message}`, words only) is
+The proctoring state (`{state, message}`, words only) is
 built by `report.load_state` from the session and report rows, never from the
 absence of events. The states: `no_session` (no monitoring session exists),
 `in_progress` (the session has not ended), `generating` (ended, report not
 there yet), `failed` (ended more than `proctoring_report_overdue_minutes` ago
 and still no report; the hourly sweep is retrying), `partially_unavailable`
 (report exists with `monitoring_was_incomplete`), `no_events` (report exists,
-monitoring complete, nothing recorded) `ready` (no message) and `awaiting_decision` (the exam is held for the recruiter). A renderer
+monitoring complete, nothing recorded) and `ready` (no message). A renderer
 shows the message instead of a clean-looking blank, and above a partial report.
 `failed` is a time-based reading: there is no durable failure row, so a session
 with a permanently unreportable cause stays `failed` until it leaves the
 sweep's window.
 
-`pickready.reconcile_proctoring_sessions` has these jobs: end a held session whose job closed; close
+`pickready.reconcile_proctoring_sessions` has these jobs: close
 an active session whose conversation completed (re-dispatch the report); settle
 a device pause past its grace; abandon a silent session (its report is ordered
 AFTER the commit with `dispatch_after_commit`, so the task cannot read the
@@ -168,11 +169,11 @@ at that date, whichever is earlier; nothing stamps one now. The preview URL
 tells the browser not to store the file, and the page plays it from memory
 and releases it when the player closes (V-49).
 
-What a reviewer sees of the recording (`GET /videos/links/{link_id}`): the four dashboard words plus `video_stage` (recording, uploaded, compressing, storing, ready, missing, failed, stalled), a sentence saying what it means and what to do, and when the pipeline last reported. `stalled` uses the repair sweep's own bounds (`video_orphan_grace_minutes`, `processing_stall_after`). The page polls while the stage is in progress and the tab is visible. Preview needs the hiring team and `view_review_screen`; download additionally re-reads the candidate's `retain_video_consent` on every request; each minted URL writes an audit row; deleted media answers 409 with the deletion sentence; no bucket or key leaves the API.
+What a reviewer sees of the recording (`GET /videos/links/{link_id}`): the four dashboard words plus `video_stage` (recording, uploaded, compressing, storing, ready, missing, failed, stalled), a sentence saying what it means and what to do, and when the pipeline last reported. `stalled` uses the repair sweep's own bounds (`video_orphan_grace_minutes`, `processing_stall_after`). The page polls while the stage is in progress and the tab is visible. Preview needs the hiring team and `view_detailed_analysis`, download needs `download_reports`; both ask `services/report_access.sharing` on every request (built, release pending, W-96: [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 11); each minted URL writes an audit row; deleted media answers 409 with the deletion sentence; no bucket or key leaves the API.
 
 ## What is honest about the limits
 
-Detection runs on the candidate's machine, so every integrity signal (focus loss, full-screen exit, a blocked paste or copy, the integrity self-check, the heartbeat's device flags) is **browser-reported, not server-proven** (FE-07). A candidate who controls their own browser can keep the heartbeat flowing and never send an event; the server would then see a quiet session. The heartbeat, the self-check and server-side counting raise the effort for a determined technical candidate; they do not stop one. What the server does know on its own: the clock (it is server-authoritative and the stored draft is submitted at the deadline), heartbeat gaps, answer timing and draft cadence, and recording continuity. No server-side detection exists beyond that, and none is claimed.
+Detection runs on the candidate's machine, so every integrity signal (focus loss, full-screen exit, a blocked paste or copy, the integrity self-check, the heartbeat's device flags) is **browser-reported, not server-proven** (FE-07). A candidate who controls their own browser can keep the heartbeat flowing and never send an event; the server would then see a quiet session. The heartbeat, the self-check and server-side counting raise the effort for a determined technical candidate; they do not stop one. What the server does know on its own: the clock (it is server-authoritative and the paper is handed in at the deadline), heartbeat gaps, answer timing and draft cadence, and recording continuity. No server-side detection exists beyond that, and none is claimed.
 
 Report wording follows from this. A session with no events reads "the candidate's browser reported no issues", never "no issues detected" or "clean": the absence of a report line is not evidence of good conduct. A monitoring gap is reported as a gap, never as a clean period. A hiring decision must not rest on the absence of events.
 

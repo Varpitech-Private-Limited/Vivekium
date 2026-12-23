@@ -47,18 +47,18 @@ is drawn from.
 | Portal | Who | What they are doing |
 |---|---|---|
 | **Customer** (`/org`) | CHRO, Recruitment Manager, Recruiter, Hiring Manager | Posting roles, reviewing candidates, reading reports, making a decision about a person |
-| **Candidate** (`/portal`) | Applicants | Applying, and answering one long conversational assessment — **usually on a phone** |
-| **Provider** (`/admin`) | Vivekium's own owner | Customers, compliance, billing. Read-only over customer data by design |
-| **Business Development** (`/bd`) | Vivekium's sales team | Leads, AI Reach, converting a signed agreement into a tenant |
+| **Candidate** (`/portal`) | Applicants | Applying, and sitting one timed paper of 30 questions, **often on a phone** |
+| **Provider** (`/admin`, staff host only) | Vivekium's own owner | Customers, compliance, billing. Read-only over customer data by design |
+| **Business Development** (`/bd`, staff host only) | Vivekium's sales team | Leads, AI Reach, converting a signed agreement into a tenant |
 
 The two that matter most for design are **Customer** and **Candidate**, and they
 pull in opposite directions:
 
 - A **recruiter** works at a desk, scans a dense table, and wants information
   density. Padding is not kindness to them.
-- A **candidate** answers on a phone, is nervous, is being assessed, and cannot
-  see how many questions remain (deliberately). Their surface is calm, one
-  question at a time, and mobile-first.
+- A **candidate** often answers on a phone, is nervous and is being assessed
+  against one clock. They always see the time left and the state of each
+  question. Their surface is calm, one question at a time, and mobile-first.
 
 ## Operating Context
 
@@ -67,7 +67,7 @@ job (JD) → Skills drafted by Sutra, edited and saved by the team → the job i
 published (an HR approval step before publish is decided and not yet built) →
 candidates arrive by public application, third-party sourcing, or recruiter
 databank upload → resume reading and ranking → recruiter selects who gets
-assessed → one invitation-gated, proctored conversational assessment → the
+assessed → one invitation-gated, proctored paper on one clock → the
 V-HINT Analysis → interview, offer, and pipeline through to outcome.
 
 Structural facts that shape the surfaces:
@@ -84,7 +84,7 @@ Structural facts that shape the surfaces:
   compliance documents.
 - The recruiter's environment is a desk, a dense candidate table, and a
   decision to make. The candidate's environment is usually a phone, mid
-  application, answering questions they cannot see the end of.
+  application or mid paper, with the clock running.
 
 ## What is at stake on each screen
 
@@ -117,8 +117,8 @@ These are not style preferences and none of them is negotiable:
 5. **No em dashes in any string**, including seeded and generated content.
 6. **No flag ever auto-rejects.** Every flag routes to a human with the evidence
    attached, and a person's decision is recorded.
-7. **The Validation section is the candidate's own words, exactly as
-   submitted.** Never re-worded, never summarised, never scored.
+7. **What the candidate answered is shown exactly as submitted.** Never
+   re-worded, never summarised as something they said.
 8. **Never name a storage vendor in user-facing copy.** Candidates are told the
    file limits, not where the bytes land.
 

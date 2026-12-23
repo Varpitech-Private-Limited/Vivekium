@@ -20,11 +20,13 @@ from app.services import bgv_form
 # ── The pure half ────────────────────────────────────────────────────────────
 
 
-def test_the_items_are_the_briefs_seven():
-    assert len(bgv_form.FORM_ITEMS) == 7
-    assert len(bgv_form.REQUIRED_KEYS) == 6
+def test_every_item_but_rehire_is_required():
+    assert len(bgv_form.FORM_ITEMS) == 8
+    assert len(bgv_form.REQUIRED_KEYS) == 7
     optional = [item for item in bgv_form.FORM_ITEMS if not item.required]
     assert [item.key for item in optional] == ["eligible_for_rehire"]
+    assert {"education_verified_at_onboarding", "address_verified_at_onboarding",
+            "identity_verified_at_onboarding"} <= set(bgv_form.REQUIRED_KEYS)
 
 
 def test_status_from_answers_is_all_or_not_verified():
@@ -195,7 +197,7 @@ def test_the_form_round_trip_and_the_single_use_latch(monkeypatch) -> None:
                     )
             assert form["candidate_name"] == "Form Subject"
             assert form["employer_name"] == "Prior Corp"
-            assert len(form["items"]) == 7
+            assert len(form["items"]) == 8
             # The statements say "stated", so the form shows what was stated.
             assert form["designation"] == "Engineer"
             assert str(form["started_on"]) == "2021-01-01"

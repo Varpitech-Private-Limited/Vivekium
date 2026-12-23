@@ -1,6 +1,6 @@
 "use client";
 
-// One application's V-HINT report wherever it opens: the job's report page and
+// One application's V-HINT Analysis wherever it opens: the job's report page and
 // the dialog in the candidate table. It loads the report, offers the download,
 // and keeps the work that follows a reading under it: the decision, approvals,
 // background checks, the session video and feedback on the analysis.

@@ -9,8 +9,7 @@ Pure functions, no database and no model call. This module owns:
 * the grades, decided here from the facts (S-01: a model never chooses one);
 * the tenure rows and their source tag, resolved when the report is read.
 
-DRAFT RULES. The grading rules are the owner's draft (O-J1, still open) and
-are built as written in section 18.6. A grade is a word; the counts that make
+THE RULES are the owner's, approved as written in section 18.6 (W-48). A grade is a word; the counts that make
 it never leave this module.
 
 Refusals raise `JoinStayRefused`, a ValueError carrying the server's plain
@@ -451,7 +450,7 @@ def own_words(answers: Mapping[str, Any] | None) -> str | None:
     return text or None
 
 
-# ── Grading (code; the owner's draft, O-J1) ──────────────────────────────────
+# ── Grading (code; approved, W-48) ──────────────────────────────────────────
 
 LINES_UP = "Lines up"
 OPEN = "Open"

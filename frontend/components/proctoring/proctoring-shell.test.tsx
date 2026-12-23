@@ -167,6 +167,7 @@ function PausedProbe() {
       <p>The first question</p>
       <p data-testid="bridge-paused">{bridge.paused ? "held" : "running"}</p>
       <button onClick={() => bridge.onConversationEnded("completed")}>Hand in</button>
+      <button onClick={() => bridge.onWarning({ number: 2, max_warnings: 3, event_type: "QUICK_ANSWER_AFTER_GAP", message: "Please type your answers yourself.", final: false })}>Typed</button>
     </>
   );
 }
@@ -361,6 +362,20 @@ describe("the running session", () => {
     // The server measured the hold; the acknowledgement is what ends it.
     expect(acknowledgeWarning).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.getByTestId("bridge-paused").textContent).toBe("running"));
+  });
+
+  it("opens the same window for a warning the player was given, and holds until the server has heard", async () => {
+    let heard: () => void = () => undefined;
+    acknowledgeWarning.mockReturnValue(new Promise<void>((resolve) => { heard = resolve; }));
+    await startSession();
+    fireEvent.click(screen.getByRole("button", { name: "Typed" }));
+    expect(await screen.findByText("Please type your answers yourself.")).toBeTruthy();
+    expect(screen.getByText("Two warnings used, one left")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: WARNING_ACKNOWLEDGE }));
+    // The clock of the server still stands, so reading it now would show it stopped.
+    expect(screen.getByTestId("bridge-paused").textContent).toBe("held");
+    await act(async () => heard());
+    expect(screen.getByTestId("bridge-paused").textContent).toBe("running");
   });
 
   it("unmounts the assessment and explains the ending when the server terminates", async () => {

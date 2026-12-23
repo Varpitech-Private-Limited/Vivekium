@@ -60,9 +60,7 @@ actually typed. So a node now also carries `locators`, durable addresses of the
 rows it was built from (`assessment_messages:<uuid>`,
 `candidate_questions:<uuid>`, `context_chunks:<uuid>`, `employer:<slug>`),
 persisted in the trail beside the ref. A locator is an
-address and never text: resolving it to an excerpt happens at READ time,
-behind the capability that guards the transcript
-(`siddhi.trail.resolve_evidence`), so the stored trail stays a record anyone
+address and never text, so the stored trail stays a record anyone
 can audit without it becoming a copy of the transcript.
 
 `content` is the node's full text, IN MEMORY ONLY, for the support check in
@@ -91,9 +89,7 @@ __all__ = [
     "passage_node",
 ]
 
-#: Durable address prefixes. `siddhi.trail` resolves the first three at read
-#: time; the employer address is its own ref and carries no
-#: text to resolve.
+#: Durable address prefixes.
 LOCATOR_MESSAGE = "assessment_messages"
 LOCATOR_QUESTION = "candidate_questions"
 LOCATOR_CHUNK = "context_chunks"

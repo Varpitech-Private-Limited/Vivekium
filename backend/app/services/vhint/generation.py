@@ -12,9 +12,14 @@ WHAT DECIDES WHAT
 * The rest (header, briefs, transcript, the frozen proctoring section): code
   (`vhint.sections`), from the records.
 
-A JOB WITHOUT LOCKED V-HINT SETTINGS STILL GETS ITS REPORT, from the locked
-skills contract. It is stored under settings version 0, states what it was not
-told, and a later lock writes version 1 beside it.
+The job, its settings and the employer are read through one reader,
+`evaluation_cycles.inputs_for`: an application matched in a cycle is reported on
+the locked settings that cycle kept, whatever the job says today.
+
+An application no cycle kept settings for STILL GETS ITS REPORT, from the locked
+skills contract. The report states what it was read from. On settings that are
+not locked it is stored under version 0, and a later lock writes version 1
+beside it.
 
 `suggest_outcomes` and `suggest_role_offer` serve the job set-up screens,
 before the lock.
@@ -43,10 +48,9 @@ from app.models.assessment import (
 )
 from app.models.candidate import Candidate, JobCandidateLink, Profile
 from app.models.job import Job
-from app.models.tenant import Tenant
-from app.models.vhint import JobVHintSettings, JoinStayAnswers, VHintAnalysis
+from app.models.vhint import JoinStayAnswers, VHintAnalysis
 from app.prompts import registry
-from app.services import assessment_contract, compensation_guard, rating
+from app.services import assessment_contract, compensation_guard, evaluation_cycles, rating
 from app.services.agent_loop import Defect
 from app.services.miti import paper
 from app.services.projects.skills import project_evidence_for_skills
@@ -54,7 +58,6 @@ from app.services.vhint import (
     evidence,
     facts,
     grading,
-    job_settings,
     join_stay,
     predictions,
     prose,
@@ -155,11 +158,9 @@ class _Source:
     """Everything read before the first model call, so none is read during."""
 
     link: JobCandidateLink
-    job: Job
-    tenant: Tenant | None
+    given: evaluation_cycles.ApplicationInputs
     candidate: Candidate | None
     profile: Profile | None
-    settings: JobVHintSettings | None
     report: FunctionalSkillsReport
     contract: assessment_contract.AssessmentContract
     dimensions: tuple[ReportDimension, ...]
@@ -171,8 +172,16 @@ class _Source:
     proctoring: dict[str, Any]
 
     @property
+    def job(self) -> Any:
+        return self.given.job
+
+    @property
+    def settings(self) -> evaluation_cycles.Settings | None:
+        return self.given.settings
+
+    @property
     def locked(self) -> bool:
-        return self.settings is not None and self.settings.locked_at is not None
+        return self.settings is not None and self.settings.locked
 
     @property
     def level(self) -> str:
@@ -183,7 +192,7 @@ class _Source:
 
 async def _load(
     session: AsyncSession, link: JobCandidateLink, report: FunctionalSkillsReport,
-    settings: JobVHintSettings | None,
+    given: evaluation_cycles.ApplicationInputs,
 ) -> _Source:
     conversation = (
         await session.execute(
@@ -236,11 +245,9 @@ async def _load(
         transcript = sections.earlier_transcript([(e.question, e.answer) for e in exchanges])
     return _Source(
         link=link,
-        job=await session.get(Job, link.job_id),
-        tenant=await session.get(Tenant, link.tenant_id),
+        given=given,
         candidate=await session.get(Candidate, link.candidate_id),
         profile=await session.get(Profile, link.profile_id) if link.profile_id else None,
-        settings=settings,
         report=report,
         contract=contract,
         dimensions=dimensions,
@@ -391,6 +398,12 @@ def _assumptions(source: _Source) -> list[str]:
             "The V-HINT settings of this job were not locked, so no expected outcomes were "
             "confirmed and none are graded."
         )
+    elif not source.given.settings_kept:
+        said.append(
+            "The job's inputs were not kept when this candidate was matched, so the job level, "
+            "the outcomes and the joining and stay inputs are the ones the job had on the day "
+            "this analysis was written."
+        )
     if not source.is_paper:
         said.append(
             "This assessment was a conversation, so each skill is read from its recorded "
@@ -504,7 +517,7 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
         "from_earlier_assessment": not source.is_paper,
         "header": sections.header(source.link, today=today),
         "candidate": sections.candidate_brief(source.candidate, source.link),
-        "job": sections.job_brief(source.job, source.tenant, settings, level),
+        "job": sections.job_brief(source.job, source.given.employer, settings, level),
         "scale": [dict(row) for row in sections.SCALE],
         "overall": {
             "grade": result.grade,
@@ -534,8 +547,8 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
     link = await session.get(JobCandidateLink, link_id)
     if link is None:
         return None
-    settings = await job_settings.get(session, link.job_id)
-    version = job_settings.report_version(settings)
+    given = await evaluation_cycles.inputs_for(session, link.id)
+    version = given.settings_version
     existing = (
         await session.execute(
             select(VHintAnalysis).where(
@@ -553,7 +566,7 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
     ).scalars().first()
     if report is None:
         return None
-    source = await _load(session, link, report, settings)
+    source = await _load(session, link, report, given)
     content, prompts = await _build(session, source)
     content = text_rules.plain_facts(content)
     text_rules.assert_writable(content)

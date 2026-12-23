@@ -76,12 +76,12 @@ export const HEAD_ENGINEERING: Paper = {
           "Start a programme that splits the database for all six teams",
           "Buy a larger database with a standby copy",
         ], "The most costly dependency goes first, and the rest follows a plan."),
-        part(PLAN, "delivery", "Funding resilience beside features", "The work needs two teams for a quarter. How do you pay for it?", [
+        part("Judgement under pressure", "delivery", "Funding resilience beside features", "The work needs two teams for a quarter. How do you pay for it?", [
           "Show the board the cost of both failures, name the two features that will move, and ask for the choice",
           "Do it beside the planned work",
           "Ask for contractors",
         ], "The cost of failure makes the trade plain."),
-        part(LEAD, "impact", "Leading after a failure", "What do you say to the customers who waited?", [
+        part("Judgement under pressure", "impact", "Leading after a failure", "What do you say to the customers who waited?", [
           "Say what failed, what has already changed and what will be different by a named date",
           "Say that all systems are working again",
         ], "A customer stays when the next failure is clearly less likely."),
@@ -140,7 +140,7 @@ export const HEAD_ENGINEERING: Paper = {
           "See the full code",
           "See the list of features and the plan",
         ], "Those show what joining costs and whom it depends on."),
-        part(LEAD, "agenda", "Giving leaders a usable answer", "You think that it will take a year. How do you tell the chief executive?", [
+        part("Clear writing", "agenda", "Giving leaders a usable answer", "You think that it will take a year. How do you tell the chief executive?", [
           "Give the year, the three reasons and what could run side by side from the first month",
           "Say that three months is not realistic",
           "Agree to six months as a middle way",

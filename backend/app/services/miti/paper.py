@@ -46,7 +46,6 @@ from typing import Any, Mapping, Sequence
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.models.assessment import AssessmentAnswer, CandidateQuestion
 from app.services import rating
 from app.services.assessment_contract import BUCKET_MUST_HAVE, ContractSkill
@@ -65,6 +64,9 @@ from app.services.miti.grades import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: How long scoring waits for a coding answer's review before it goes on without it.
+REVIEW_MAX_WAIT = timedelta(hours=24)
 
 __all__ = [
     "CODING_BANDS",
@@ -142,12 +144,9 @@ async def scoring_waits(session: AsyncSession, conversation_id: uuid.UUID) -> in
     """How many coding answers scoring must still wait for.
 
     The review's own completion dispatches scoring again. An answer older than
-    `coding_execution_max_wait_hours` stops being waited for and reads "Not
-    assessed", as an owed coding submission does on the earlier engine.
+    `REVIEW_MAX_WAIT` stops being waited for and reads "Not assessed".
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(
-        hours=get_settings().coding_execution_max_wait_hours
-    )
+    cutoff = datetime.now(timezone.utc) - REVIEW_MAX_WAIT
     rows = (
         await session.execute(
             select(CandidateQuestion, AssessmentAnswer)

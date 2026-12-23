@@ -94,7 +94,6 @@ export interface Candidate {
 }
 
 export interface Turn {
-  topic: number;
   kind: "main" | "followup";
   question: string;
   answer: string | null;
@@ -103,7 +102,8 @@ export interface Turn {
 export interface Report {
   overall: Grade;
   summary: string;
-  parameters: Record<Parameter, { grade: Grade; note: string }>;
+  /** A grade is null when the assessment had no question on that part. */
+  parameters: Record<Parameter, { grade: Grade | null; note: string }>;
 }
 
 export interface Assessment {

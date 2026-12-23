@@ -1,6 +1,7 @@
 "use client";
 
-// One dispatcher, one contract, six implementations (assessment spec 5.1).
+// One dispatcher, one contract, five implementations (assessment spec 5.1).
+// Coding is asked by the paper only (`paper-coding-answer.tsx`).
 //
 // The table is the whole of the dispatch. A format is added by writing a
 // component against `AnswerComponentProps` and naming it here; nothing else
@@ -11,7 +12,6 @@
 
 import * as React from "react";
 
-import { CodingAnswer } from "@/components/assessment/coding-answer";
 import { EvidenceAnswer } from "@/components/assessment/evidence-answer";
 import { FillBlankAnswer } from "@/components/assessment/fill-blank-answer";
 import { McqMultiAnswer } from "@/components/assessment/mcq-multi-answer";
@@ -19,13 +19,12 @@ import { McqSingleAnswer } from "@/components/assessment/mcq-single-answer";
 import { ShortAnswer } from "@/components/assessment/short-answer";
 import type { AnswerComponentProps, QuestionType } from "@/lib/assessment/contracts";
 
-const COMPONENTS: Record<QuestionType, React.ComponentType<AnswerComponentProps>> = {
+const COMPONENTS: Partial<Record<QuestionType, React.ComponentType<AnswerComponentProps>>> = {
   evidence_based: EvidenceAnswer,
   short_answer: ShortAnswer,
   mcq_single: McqSingleAnswer,
   mcq_multi: McqMultiAnswer,
   fill_blank: FillBlankAnswer,
-  coding: CodingAnswer,
 };
 
 export function QuestionRenderer(props: AnswerComponentProps) {

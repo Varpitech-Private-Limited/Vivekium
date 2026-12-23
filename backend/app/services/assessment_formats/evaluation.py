@@ -7,12 +7,9 @@ refuses an output that lacks any of them. The score folds into the skill
 through Miti's item stage (`miti.items`) and is projected to a word at the
 boundary; the reasoning is what the recruiter's Q&A view shows.
 
-CODING IS NOT EVALUATED HERE ANY MORE (PLAN-p5 WP5-D, the p4-4f hunk). A
-coding answer is graded from what the sandbox RAN, 70 parts hidden tests and
-30 parts the code-quality review (`coding_assessment.review` and
-`coding_assessment.evidence`). The read-only coding evaluator and its
-"not executed" note are deleted, and `evaluate` REFUSES a coding answer, so a
-caller that still routes one here fails loudly instead of grading by reading.
+CODING IS NOT EVALUATED HERE. A paper's coding answer is reviewed by
+`assessment_paper.coding_review`, and `evaluate` REFUSES one, so a caller that
+routes it here fails loudly.
 
 CITATIONS ARE VERBATIM OR THEY ARE REJECTED. A citation is a phrase copied
 from the answer; the check is a normalised substring test, so a model that
@@ -174,13 +171,12 @@ async def evaluate(
     the score, the per-criterion scores, the reasoning, the verbatim
     citations and the rubric used.
 
-    RAISES `ValueError` for a coding answer: coding is graded from the
-    sandbox run and `coding_assessment.review`, never by reading the code.
+    RAISES `ValueError` for a coding answer: `assessment_paper.coding_review`
+    reviews those.
     """
     if question_type == types.CODING:
         raise ValueError(
-            "a coding answer is graded from its sandbox run and "
-            "coding_assessment.review, never evaluated by reading the code"
+            "a coding answer is reviewed by assessment_paper.coding_review, never here"
         )
     criteria = rubric_for(question_type)
     conf = format_config.get_config()

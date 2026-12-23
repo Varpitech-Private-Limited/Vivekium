@@ -28,7 +28,7 @@ export const DEVOPS: Paper = {
           "Name a lead, compare a depot that works with one that does not, and test the certificate as the first suspect",
           "Put last night's certificate back straight away",
         ], "The comparison takes a minute and shows whether the certificate is the cause."),
-        part("Incident response", "stakeholders", "Telling people what to do meanwhile", "What do the depots hear from you at quarter past seven?", [
+        part("Clear writing", "stakeholders", "Telling people what to do meanwhile", "What do the depots hear from you at quarter past seven?", [
           "Say what is failing, that paper loading sheets are to be used from eight, and when they will hear again",
           "Say that the team is looking into a sign-in problem",
         ], "A depot needs an instruction and a time, not only a status."),
@@ -95,7 +95,7 @@ export const DEVOPS: Paper = {
         ], "One plan serves both goals, and the limits are said aloud."),
       ],
     },
-    ...engineeringLead("Incident response", "AWS"),
+    ...engineeringLead("Incident response", "AWS", "Ownership", "Clear writing"),
   ],
   coding: [],
 };

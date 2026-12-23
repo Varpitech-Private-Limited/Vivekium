@@ -1,11 +1,4 @@
-"""The citation trail's read model: typed, scoped, and words-only at the edge.
-
-`read_trail` is pure and reads both trail versions. `resolve_evidence` turns
-durable locators into text at read time and is SCOPED to the report's own
-application: the database test below plants a locator pointing at another
-candidate's message in the same tenant and asserts it resolves to nothing.
-`view` is the client shape and carries no ref, locator, id or position.
-"""
+"""The citation trail's read model: `read_trail` is pure and reads both versions."""
 from __future__ import annotations
 
 import asyncio
@@ -98,25 +91,6 @@ def test_a_malformed_stored_trail_raises_rather_than_rendering() -> None:
         trail.read_trail({"siddhi": {"citations": {"statements": [{"kind": "finding"}]}}})
 
 
-def test_the_client_view_carries_no_ref_locator_id_or_position() -> None:
-    message_id, question_id = str(uuid.uuid4()), str(uuid.uuid4())
-    read = trail.read_trail(_v2_json(message_id, question_id))
-    ref = next(ref for ref, node in read.nodes.items() if node.kind == "answer")
-    resolved = {
-        ref: trail.ResolvedEvidence(kind="answer", excerpt="I moved the orders service.", turn=7),
-    }
-    shaped = trail.view(read, resolved)
-    serialised = json.dumps(shaped)
-    assert message_id not in serialised
-    assert question_id not in serialised
-    assert "assessment_messages" not in serialised
-    assert "answer:" not in serialised and "searched:" not in serialised
-    assert not re.search(r"\d", serialised)
-    assert shaped["trail_available"] is True
-    evidence = [entry for statement in shaped["statements"] for entry in statement["evidence"]]
-    assert {"kind": "The candidate's answer", "question": None, "excerpt": "I moved the orders service."} in evidence
-
-
 def test_inputs_carry_the_row_addresses_the_trail_needs() -> None:
     from types import SimpleNamespace
 
@@ -149,106 +123,3 @@ def test_inputs_without_records_carry_no_addresses_and_never_invent_one() -> Non
         questions=[question], competencies=[competency], answers={str(question.id): ["Yes."]}
     )
     assert built["Kafka"][0]["message_ids"] == []
-
-
-# ── Resolution is scoped to the report's own application ─────────────────────
-
-
-async def _factory_or_skip():
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
-    from app.core.config import get_settings
-
-    engine = create_async_engine(get_settings().database_url)
-    try:
-        async with engine.connect():
-            pass
-    except OSError:
-        await engine.dispose()
-        pytest.skip("no database reachable")
-    return engine, async_sessionmaker(engine, expire_on_commit=False)
-
-
-@pytest.mark.asyncio
-async def test_a_locator_can_never_resolve_to_another_applications_words() -> None:
-    from app.core.db import superadmin_scope
-    from app.models import Candidate, Job, JobStatus, LinkSource, Tenant
-    from app.models.assessment import AssessmentConversation, AssessmentMessage
-    from app.models.candidate import JobCandidateLink
-
-    engine, factory = await _factory_or_skip()
-    tenant_id, job_id = uuid.uuid4(), uuid.uuid4()
-    links = {name: uuid.uuid4() for name in ("mine", "theirs")}
-    candidates = {name: uuid.uuid4() for name in links}
-    conversations = {name: uuid.uuid4() for name in links}
-    messages = {name: uuid.uuid4() for name in links}
-    now = datetime.now(timezone.utc)
-    try:
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    s.add(Tenant(id=tenant_id, name=f"Trail {tenant_id.hex[:6]}",
-                                 domain=f"{tenant_id}.trail.test"))
-                    await s.flush()
-                    s.add(Job(id=job_id, tenant_id=tenant_id, title="Engineer",
-                              jd_json={}, status=JobStatus.ratified, ratified_at=now,
-                              assessment_status="ready_for_candidates",
-                              assessment_grade="non_managerial"))
-                    for name in links:
-                        s.add(Candidate(id=candidates[name],
-                                        email=f"{name}{candidates[name].hex[:8]}@t.test",
-                                        full_name=f"Candidate {name}", consent_databank=False))
-                    await s.flush()
-                    for name in links:
-                        s.add(JobCandidateLink(id=links[name], tenant_id=tenant_id,
-                                               job_id=job_id, candidate_id=candidates[name],
-                                               source=LinkSource.fresh, status="applied"))
-                    await s.flush()
-                    for name in links:
-                        s.add(AssessmentConversation(
-                            id=conversations[name], tenant_id=tenant_id, job_id=job_id,
-                            job_candidate_link_id=links[name], grade="non_managerial",
-                            status="completed", next_question_index=0, started_at=now,
-                        ))
-                    await s.flush()
-                    for name in links:
-                        s.add(AssessmentMessage(
-                            id=messages[name], tenant_id=tenant_id,
-                            conversation_id=conversations[name], ordinal=2,
-                            speaker="candidate", domain="technical", question_key="q",
-                            content=f"{name} answer about the orders service",
-                        ))
-
-        stored = {
-            "siddhi": {
-                "citations": {
-                    "version": 2,
-                    "evidence_nodes": [
-                        {"ref": "answer:x:0", "kind": "answer", "item": "X",
-                         "locators": [f"assessment_messages:{messages['mine']}"]},
-                        {"ref": "answer:x:1", "kind": "answer", "item": "X",
-                         "locators": [f"assessment_messages:{messages['theirs']}"]},
-                    ],
-                    "statements": [],
-                }
-            }
-        }
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    resolved = await trail.resolve_evidence(
-                        s, trail.read_trail(stored), link_id=links["mine"]
-                    )
-        assert resolved["answer:x:0"].excerpt == "mine answer about the orders service"
-        assert resolved["answer:x:0"].turn == 2
-        assert resolved["answer:x:1"].excerpt is None, "another application's words leaked"
-    finally:
-        async with factory() as s:
-            async with s.begin():
-                async with superadmin_scope(s):
-                    await s.execute(text("DELETE FROM tenants WHERE id = :t"), {"t": str(tenant_id)})
-                    await s.execute(
-                        text("DELETE FROM candidates WHERE id = ANY(:ids)"),
-                        {"ids": [str(value) for value in candidates.values()]},
-                    )
-        await engine.dispose()

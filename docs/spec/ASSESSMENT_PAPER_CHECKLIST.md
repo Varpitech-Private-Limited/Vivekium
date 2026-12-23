@@ -51,13 +51,13 @@
 - [ ] C6. The candidate sees each project's state, the reason for a failure, and can retry or remove it.
 - [ ] C7. An optional prompt before the assessment: Add Projects or Continue Without Projects.
 - [ ] C8. The assessment waits until every submitted project is read. No project never blocks and never lowers a grade.
-- [ ] C9. Project evidence is used in AI matching, questions, grading and the report.
+- [ ] C9. Project evidence is used in AI matching, questions, grading and the report. In grading and the report it explains a grade and never lowers one.
 
 ## D. V-HINT Analysis report
 
 - [ ] D1. Sections in the owner's order: header, candidate, job brief, Overall Analysis, Job-based Requirements, Functional Alignment, Business Match, Performance Outcomes, Joining Prediction, Stay Prediction, Proctoring, Background Verification, transcript.
 - [ ] D2. No candidate photograph.
-- [ ] D3. Highly Matching, Matching, Partly Matching or Not Matching on every section, every sub-section and every single skill.
+- [ ] D3. Highly Matching, Matching, Partly Matching or Not Matching on every section, every sub-section and every single skill. A Must-have skill that could not be assessed limits Job-based Requirements, and the overall grade, to Matching.
 - [ ] D4. Words and charts only. No index, count or percentage.
 - [ ] D5. Radar chart and coverage view for the overall section and each parameter.
 - [ ] D6. Each parameter: evidence with its source, what aligns, what is partial, gaps, remarks of at least 75 words, and 3 to 5 probing questions.

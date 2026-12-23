@@ -5,8 +5,6 @@ export const MEENA: Dossier = {
   grades: { overall: "H", job: "H", functional: "M", business: "H", outcomes: "H" },
   narrative:
     "Meena is the kind of analyst planners come back to. She tests two explanations against the data before she believes either, and then looks at a few real addresses by hand. When a forecast was ignored she wanted to sit with a planner through one round, because a correct figure that nobody uses changes nothing.\n\nHer SQL is excellent and her dashboards start from the decision and not from the data. For a junior post she is experienced, and that is the real topic for the next talk. She has led clients and coached colleagues. The company should be clear about what this role can become, or somebody else will be.",
-  strengths: ["Tests an explanation before she reports it", "Builds reports around the decision a planner has to take", "Writes definitions that others can use"],
-  gaps: ["Looks for the cause before she warns the people affected", "Softens a finding that is uncomfortable for her own team"],
   focus: ["Whether a junior post is large enough for her", "Pay, which is near the top of the range"],
   skills: {
     SQL: ["H", "Every problem was solved, including totals inflated by a join and rows lost by a filter. She checks real cases after the query.", "Senior analyst for three retail clients. Traced a regional rise in claims to a date field at Harbour Insurance."],
@@ -34,7 +32,7 @@ export const MEENA: Dossier = {
   },
   functional: {
     remarks:
-      "Meena has a clear method. She sets two explanations against each other, asks what each would predict and looks at the pattern. Her messages to planners say what is missing, which decision it touches and when the figure will be there. Twice she was slower to speak than to work. When a depot was missing from the morning report she wanted to find the cause before telling anybody, with the meeting half an hour away. When her own team had caused an error she described it as a technical change. A good manager will help her to trust the early message.",
+      "Meena has a clear method. She sets two explanations against each other, asks what each would lead to and looks at the pattern. Her messages to planners say what is missing, which decision it touches and when the figure will be there. Twice she was slower to speak than to work. When a depot was missing from the morning report she wanted to find the cause before telling anybody, with the meeting half an hour away. When her own team had caused an error she described it as a technical change. A good manager will help her to trust the early message.",
     aligned: ["Compares explanations before choosing one", "Writes for the decision at hand"],
     partial: ["Warning people before the cause is known", "Saying plainly that her own team was at fault"],
     gaps: [],
@@ -115,8 +113,6 @@ export const LATA: Dossier = {
   grades: { overall: "M", job: "M", functional: "M", business: "M", outcomes: "P" },
   narrative:
     "Lata knows this work from the inside. She writes the queries behind daily depot dashboards at a logistics company and explains them in plain words. When a depot was missing from the report she told the planners at once and gave them the last good figure, marked as such. She was the only one of the data candidates to treat festival weeks properly.\n\nShe keeps things running and seldom changes how they run. If data is missing she asks the depots to call, and if nobody reads a report she stops it and waits for complaints. With a lead who asks for a lasting repair each time, she can become very good in this role.",
-  strengths: ["Warns people at once and in useful words", "Knows how volume behaves in a logistics company", "Steady in dashboards and definitions"],
-  gaps: ["Relies on people where a check would do", "Python for data work"],
   focus: ["One process she has improved for good", "How she would learn Python"],
   skills: {
     SQL: ["M", "Finds double counting and latest records. She did not see that a filter removed the shipments without a delivery record.", "Writes the SQL behind daily depot dashboards since 2021."],

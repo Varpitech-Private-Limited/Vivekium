@@ -20,7 +20,6 @@ from app.services import (
     assessment_media_retention,
     llm_router,
     report_access,
-    resume_parsing,
 )
 from app.services.vhint import evidence, generation, job_settings, spec
 from app.workers import tasks
@@ -29,6 +28,7 @@ from tests import fake_s3
 from tests import job_setup_api_fixtures as http
 from tests import skills_fixtures as fx
 from tests.direct_upload_fixtures import FakeUploads
+from tests.project_fixtures import pdf_bytes
 from tests.test_vhint_core import (
     JOIN_STAY,
     PAY,
@@ -123,10 +123,7 @@ async def test_a_kpi_file_is_condensed_into_the_outcomes_then_deleted_at_the_loc
     w = world
     store = fake_s3.install(monkeypatch)
     uploads = FakeUploads(store).install(monkeypatch)
-    upload_id = uploads.add("kpi-file", b"%PDF-1.4 kpis", "kpis.pdf", tenant_id=w.tenant)
-    monkeypatch.setattr(
-        resume_parsing, "extract_text", lambda data, _name: "KPI: cut delivery time by a third."
-    )
+    upload_id = uploads.add("kpi-file", pdf_bytes("KPI: cut delivery time by a third."), "kpis.pdf", tenant_id=w.tenant)
     seen: list[dict] = []
     model = Model()
 
@@ -230,9 +227,9 @@ async def test_the_employer_asks_with_the_undertaking_once(world) -> None:
         "assessment_mode, consent_status, consented_at, consent_version, "
         "privacy_policy_version, terms_version, report_download, report_download_version, "
         "report_download_digest) SELECT :i, tenant_id, candidate_id, id, 'conversational', "
-        "'granted', now(), 'v1', 'v1', 'v1', 'declined', :v, :d "
+        "'granted', now(), 'v1', 'v1', 'v1', 'declined', 1, 'd' "
         "FROM job_candidate_links WHERE id = :l",
-        i=uuid.uuid4(), l=link, v=report_access.TICK_VERSION, d=report_access.tick_digest(),
+        i=uuid.uuid4(), l=link,
     )
     url = f"/api/v2/report-access/links/{link}/request"
     async with http.api(w) as api:

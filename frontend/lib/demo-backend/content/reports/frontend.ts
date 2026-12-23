@@ -28,8 +28,6 @@ export const OMAR: Dossier = {
   grades: { overall: "P", job: "M", functional: "P", business: "P", outcomes: "P" },
   narrative:
     "Omar builds interfaces that everybody can use, and he knows why this matters. He made every menu work from the keyboard before a deadline, and he understands what a screen reader says and where the focus belongs when a dialog opens. His code is tidy and correct. For a junior post that is a good base.\n\nHis view ends at the edge of the component. When the screen was slow he cut the images before he measured, when a colleague disagreed about focus lines he added his own without a word, and when he found a wrong figure he took it to his manager while the meeting drew closer. He needs a team that talks to him often, and he says so himself.",
-  strengths: ["Thorough knowledge of accessible interfaces", "Clean TypeScript with careful types", "Has built a shared component library with a designer"],
-  gaps: ["Changes things before he measures them", "Avoids an open word when he disagrees"],
   focus: ["How he works with a designer who sees it differently", "What he does when he notices a mistake"],
   skills: {
     TypeScript: ["H", "Narrows types correctly and prefers a type that has to be checked for data from outside. His function for depot totals was correct and easy to read.", "Uses TypeScript daily at Backwater Example Technologies."],

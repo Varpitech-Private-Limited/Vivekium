@@ -30,7 +30,7 @@ describe("the demo host", () => {
   });
 
   it("sends the sign-in pages to the hub", () => {
-    for (const path of ["/login", "/company/login", "/portal/login"]) {
+    for (const path of ["/login", "/company/login", "/portal/login", "/demo"]) {
       expect(location(go(`http://web.internal${path}`, "demo.vivekium.com"))).toBe("/");
     }
   });

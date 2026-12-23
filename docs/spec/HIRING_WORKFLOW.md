@@ -1,6 +1,6 @@
 # End-to-end hiring workflow
 
-**Status:** current. **Reviewed:** 2026-10-14. Normative for the surfaces it names; ranks with the Candidate Dashboard Specification, below the RBAC Specification and the Runbook, above the PRD and the ESD. Gates 3 and 4 (job preparation and publishing) are specified in [JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md), including the approval flow decided on 2026-10-14 and not yet built.
+**Status:** current. **Reviewed:** 2026-10-14; the assessment, the report and the wait before AI Matching 2026-12-23 (built, release pending, W-89 to W-96). Normative for the surfaces it names; ranks with the Candidate Dashboard Specification, below the RBAC Specification and the Runbook, above the PRD and the ESD. Gates 3 and 4 (job preparation and publishing) are specified in [JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md), including the approval flow decided on 2026-10-14 and not yet built.
 
 This document specifies the journey a candidate and a client each take through Vivekium, and the eight gates that hold that journey together, so the sequence can be read in one place.
 
@@ -9,8 +9,8 @@ Where this document describes something that already had a name in the codebase,
 | The workflow calls it | The product calls it | Why they are the same thing |
 |---|---|---|
 | Company Hiring Requirements | **Company Profile** (`companies.about_company`, `work_life`, `benefits_text`) | A company-level statement of what this organisation is, editable afterwards and read by every job this client posts. Every new job snapshots it at creation. |
-| Executive Profile | **V-HINT Analysis** (`services/siddhi/`) | The consolidated, decision-oriented view of one candidate, produced once their assessment completes. It is immutable and has a fixed section order. |
-| Pre-Assessment Report | **AI Match** (Yukti, `services/yukti/`) | The resume-stage reading against the job's saved Skills, before any assessment; its frozen snapshot is the first section of the V-HINT Analysis. |
+| Executive Profile | **V-HINT Analysis** (`services/vhint/`) | The consolidated, decision-oriented view of one candidate, produced once their assessment completes. It is immutable and has a fixed section order. |
+| Pre-Assessment Report | **AI Match** (Yukti, `services/yukti/`) | The resume-stage reading against the job's saved Skills, before any assessment; it ranks who is invited. |
 
 **No fourth artifact was created for any of them.** One implementation per
 concept: a second free-text "hiring requirements" box beside the Company
@@ -42,7 +42,7 @@ would force a choice about which one a recruiter is looking at.
                      Candidate APPLIES
                             |
                             v
-                    Matching + pre-screen
+              Matching (waits for complete inputs)
                             |
                             v
                      AI pre-ranking
@@ -77,7 +77,7 @@ applicant until they complete the flow themselves.
 Each gate is a real check with tests, not documentation. Where it lives is
 named, because a gate whose enforcement nobody can find is a paragraph.
 
-### Gate 1 — the Company Profile before a job can be created
+### Gate 1: the Company Profile before a job can be created
 
 A client cannot create a job until their Company Profile says what the company
 does.
@@ -101,7 +101,7 @@ does.
   posting candidates are already applying to.
 - **Tests:** `tests/test_workflow_gates.py`.
 
-### Gate 2 — the experience band spans at most five years
+### Gate 2: the experience band spans at most five years
 
 - **Enforced by** `ExperienceBandMixin._span_within_ceiling` in
   `schemas/jobs.py`, so create, patch and JD generation all inherit it. A
@@ -120,15 +120,22 @@ does.
 - **Tests:** `tests/test_workflow_gates.py`. Mirrored in the Create Job form so
   the recruiter is told before they submit; the server is the gate.
 
-### Gate 3 — the Hiring Manager prepares the role definition
+### Gate 3: the Hiring Manager prepares the role definition
 
 The Hiring Manager (or HR and Recruitment Managers) owns the Skills. Sutra drafts the Skills from the JD; the team edits and saves them; Save Skills writes the hidden context in one Sutra call before any row changes. A job cannot publish without a publishable JD and saved Skills. The contract a candidate is assessed against is the immutable snapshot taken at the first genuine application, and a later revision cannot rewrite it. Company Profile supplies company-level context through the job's snapshotted narrative. **Decided, not built (J-17 to J-21):** the job passes Draft, Technical Review, HR Review and Approved before publishing. Detail: [JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md).
 
-### Gate 4 — the recruiter posts, and only with everything in place
+### Gate 4: the recruiter posts, and only with everything in place
 
 `POST /jobs/{id}/publish` is the only way a job goes live; Create Job always saves a DRAFT. **Decided 2026-10-14, not built:** HR or Recruitment Manager approval of the exact revision is required first, and only the Recruiter publishes ([JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md) section 7, register J-10 to J-15). Today's lifecycle: `DRAFT -> FINALIZED (Save Skills) -> PUBLISHED -> CANDIDATE_APPLICATIONS -> HIRING_PROCESS -> CLOSED_ARCHIVED`.
 
-### Gate 5 — a databank candidate must onboard before counting as an applicant
+### Before matching: the readiness check (W-92, built, release pending)
+
+- **Enforced by** `services/evaluation_readiness.check`, called by `POST /matching/jobs/{id}/run`. 409 with the list of missing inputs: company, people, leadership, hiring team, job, Skills and report.
+- **Each item names** what is missing, who owes it and the page that takes it. When nobody holds a role, a company administrator (`complete_evaluation_inputs`) gives its input, and the record says so.
+- **Creating a job, publishing, applying and seeing applicants never wait.** A run that would have started by itself waits quietly and starts when the last input is saved.
+- **A run freezes a cycle** (`services/evaluation_cycles.py`, insert-only). Later changes never alter it; the job says its inputs changed and a new cycle can be started.
+
+### Gate 5: a databank candidate must onboard before counting as an applicant
 
 - **Enforced by a MISSING EDGE.** `hiring_pipeline.SOURCED` is the first
   pipeline stage and its only forward edge is `applied`. A sourced candidate
@@ -153,13 +160,14 @@ The Hiring Manager (or HR and Recruitment Managers) owns the Skills. Sutra draft
   confusion the stage exists to end.
 - **Tests:** `tests/test_databank_onboarding.py`.
 
-### Gate 6 — only candidates the hiring team selects are assessed
+### Gate 6: only candidates the hiring team selects are assessed
 
 Already built. `POST /pipeline/jobs/{id}/select-candidates`. The
 `assessment_conversations` row IS the invitation, so an uninvited candidate
-cannot reach the questions by guessing a URL.
+cannot reach the questions by guessing a URL. The assessment itself:
+[ASSESSMENT_FLOW.md](ASSESSMENT_FLOW.md).
 
-### Gate 7 — the final ranking incorporates the assessment
+### Gate 7: the final ranking incorporates the assessment
 
 - **Enforced by** `services/yukti/ranking.rank_score_sql`, the one ordering key, derived in SQL at read time and never stored: for an assessed candidate a weighted blend of the assessment and Yukti's resume reading (the weight is `tenants.yukti_assessment_weight_pct`, default 70); for an unassessed one the resume reading; a candidate Yukti could not read sorts last but is listed, never hidden. A failed Must-have caps the result outermost. A total order (`created_at`, `id`) keeps pagination stable.
 - **The point:** a candidate who ranked first on their resume can move down after a poor assessment.
@@ -167,7 +175,7 @@ cannot reach the questions by guessing a URL.
 - The Candidate Dashboard reads the same key, so two surfaces cannot order a job two ways. Detail: [RETRIEVAL.md](RETRIEVAL.md).
 - **Tests:** `tests/test_yukti_rank_expression.py`, `tests/test_ranked_candidates_api.py`.
 
-### Gate 8 — the client closes the job when the requirement is met
+### Gate 8: the client closes the job when the requirement is met
 
 - **Enforced by** `POST /jobs/{id}/close` and `jobs.closed_at`. The 30 days are
   the LONGEST a posting runs, never the shortest.
@@ -180,7 +188,7 @@ cannot reach the questions by guessing a URL.
   Old, and both are read as history.
 - **Terminal for candidates, invisible to the team.** No new applications, no
   public link, the job leaves every board. The ranked list, the reports, the
-  pipeline stages and anybody mid-assessment continue untouched —
+  pipeline stages and anybody mid-assessment continue untouched:
   `can_edit_application` deliberately takes no `closed_at`, so somebody already
   invited can finish work the client has already been charged for.
 - **No reopen.** RBAC 22 asks for a controlled revision mechanism, and

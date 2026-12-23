@@ -35,7 +35,7 @@ from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
 #: The CHECK on `assessment_conversations.end_reason`: Vaada's six named stop
 #: conditions, spelled out here and again in migration 0116.
 #:
-#: LITERALS RATHER THAN AN IMPORT OF `interviewer.STOP_CONDITIONS`, which is
+#: LITERALS RATHER THAN AN IMPORT OF `interviewer`'s `STOP_*` words, which is
 #: where the vocabulary is authored. A model module reading an attribute off a
 #: service module at import time is the exact shape `tests/test_import_graph`
 #: exists to refuse: `interviewer` sits on the service graph, and the read
@@ -154,7 +154,7 @@ class CandidateQuestion(Base, UUIDPKMixin, CreatedAtMixin):
 
     THE MESSAGE KEY IS THIS ROW'S OWN ID, NOT ITS COMPETENCY ID. This docstring
     said `question_key = str(CandidateQuestion.competency_id)` and had been
-    wrong since the unified conversation landed: `api/assessments._conversation_prompts`
+    wrong since the unified conversation landed: `turns.conversation_prompts`
     stamps `str(question.id)`, and `functional_assessment._score_item` looks the
     answer up with `answers.get(str(question.id))`. Those two agree, which is
     why nothing was broken -- but a reader who trusts this sentence writes a
@@ -403,7 +403,7 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     # table, and the second is a truncated interview while the first is the
     # feature working.
     #
-    # One of `interviewer.STOP_CONDITIONS`, mirrored by a CHECK constraint.
+    # One of `END_REASON_VALUES`, mirrored by a CHECK constraint.
     # NULL means NOT RECORDED, never "no reason": every row written before
     # this column existed carries NULL, and so does a video-mode session,
     # whose completion is the end of a processing pipeline rather than a
