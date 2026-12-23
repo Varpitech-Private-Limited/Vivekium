@@ -464,6 +464,37 @@ async def test_what_was_confirmed_is_kept_and_a_retry_writes_only_the_rest(world
     assert kept <= {row.prompt for row in await world.questions(link)}
 
 
+async def test_a_retry_after_a_project_was_read_writes_the_personal_parts_again(world, monkeypatch) -> None:
+    """What the first run kept did not know that project."""
+    down = [True]
+
+    def bend(task, request, answer):
+        coding = "questions" in request and any("inputs" in q for q in request["questions"])
+        return None if task == paper_model.CHECK_TASK and coding and down[0] else answer
+
+    model = _install(monkeypatch, bend)
+    tenant = await world.company()
+    person = await world.person(tenant)
+    link = await world.application(tenant, await world.job(tenant), person)
+    with pytest.raises(generation.PaperIncomplete):
+        await world.write(link)
+    async with world.session() as s:
+        await s.execute(text(
+            "INSERT INTO candidate_projects (id, candidate_id, name, description, submission_kind, status, processed_at) "
+            "VALUES (gen_random_uuid(), :c, 'Shop', 'A shop.', 'files', 'processed', clock_timestamp())"
+        ), {"c": person})
+        await s.commit()
+    down[0] = False
+    model.calls.clear()
+    try:
+        assert (await world.write(link)).created
+    finally:
+        async with world.session() as s:
+            await s.execute(text("DELETE FROM candidate_projects WHERE candidate_id = :c"), {"c": person})
+            await s.commit()
+    assert any("background_of_the_reader" in request for request in model.writes())
+
+
 async def test_a_model_that_is_down_fails_the_task_and_is_recorded(world, monkeypatch) -> None:
     from app.workers.tasks_questions import generate_candidate_questions
 

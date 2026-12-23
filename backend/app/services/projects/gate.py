@@ -43,8 +43,8 @@ class PaperReadiness:
     state: str
     #: What to tell the candidate while it is not READY.
     detail: str | None = None
-    #: False when a project was read after the given paper was written, so the
-    #: paper must be written again. True when no paper was given.
+    #: False when a project was read after the given paper's run read them, so
+    #: the paper must be written again. True when no paper was given.
     knows_latest: bool = True
 
     @property
@@ -57,16 +57,15 @@ async def paper_readiness(
     job: Job,
     candidate_id: uuid.UUID,
     *,
-    written_at: datetime | None = None,
-    requested_at: datetime | None = None,
+    projects_read_at: datetime | None = None,
 ) -> PaperReadiness:
     waiting = await waiting_on(session, job, candidate_id)
     if waiting == FAILED:
         return PaperReadiness(FAILED, FAILED_DETAIL)
     if waiting == READING:
         return PaperReadiness(READING, READING_LABEL)
-    stale = written_at is not None and await parsed_after(
-        session, job, candidate_id, written_at, requested_at
+    stale = projects_read_at is not None and await parsed_after(
+        session, candidate_id, projects_read_at
     )
     return PaperReadiness(READY, knows_latest=not stale)
 
@@ -88,20 +87,14 @@ async def waiting_on(session: AsyncSession, job: Job, candidate_id: uuid.UUID) -
     return READING if statuses else None
 
 
-async def parsed_after(
-    session: AsyncSession,
-    job: Job,
-    candidate_id: uuid.UUID,
-    written_at: datetime,
-    requested_at: datetime | None,
-) -> bool:
-    """Whether a project was read after the questions were written, so they do
-    not know about it. A reading older than the last generation request has had
-    its rewrite already, so one reading rewrites at most once."""
+async def parsed_after(session: AsyncSession, candidate_id: uuid.UUID, moment: datetime) -> bool:
+    """Whether a project was read after `moment`, which is when a run read the
+    projects and not when its paper was saved: writing takes minutes, and a
+    project read meanwhile is not in the paper."""
     latest = await session.scalar(
         select(func.max(CandidateProject.processed_at)).where(
             CandidateProject.candidate_id == candidate_id,
             CandidateProject.status.in_(sorted(EVIDENCE_READY_STATUSES)),
         )
     )
-    return latest is not None and latest > max(written_at, requested_at or written_at)
+    return latest is not None and latest > moment

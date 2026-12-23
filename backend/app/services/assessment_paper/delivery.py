@@ -316,10 +316,10 @@ async def prepare(paper: Paper, *, retry: bool = False) -> tuple[str, str | None
     """
     require_open_job(paper.job, paper.conversation)
     conversation = paper.conversation
+    read_at = (conversation.composition_json or {}).get("projects_read_at") if paper.questions else None
     projects = await project_gate.paper_readiness(
         paper.session, paper.job, paper.link.candidate_id,
-        written_at=min((question.created_at for question in paper.questions), default=None),
-        requested_at=conversation.questions_requested_at,
+        projects_read_at=datetime.fromisoformat(read_at) if read_at else None,
     )
     if not projects.may_write:
         if not paper.questions:

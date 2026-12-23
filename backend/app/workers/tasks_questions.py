@@ -50,6 +50,7 @@ def generate_candidate_questions(link_id: str):
     A run that FAILS records `questions_failed_at` in its own transaction and
     re-raises, so the candidate sees a terminal state instead of "preparing".
     """
+    from app.core.config import get_settings
     from app.core.db import commit_before_model_calls
     from app.models.candidate import JobCandidateLink
     from app.models.job import Job
@@ -86,7 +87,9 @@ def generate_candidate_questions(link_id: str):
 
     async def _task():
         try:
-            async with locks.lease(locks.QUESTIONS, link_id) as acquired:
+            async with locks.lease(
+                locks.QUESTIONS, link_id, seconds=get_settings().assessment_question_lease_seconds
+            ) as acquired:
                 if acquired:
                     await _generate_once()
         except Exception:

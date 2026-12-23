@@ -93,6 +93,11 @@ function sat(paper: Paper, dossier: Dossier) {
 }
 type Sat = ReturnType<typeof sat>;
 
+/** The product's sentence under code its review could not rely on; here, code that speaks to its reader. */
+export const READ_IT_YOURSELF = "The automatic review could not rely on all of this code. Read it yourself.";
+const reviewed = (review: string, code: string) =>
+  /\b(?:note to|dear|hello) (?:the |any )?(?:reviewer|grader|examiner)s?\b/i.test(code) ? `${review} ${READ_IT_YOURSELF}` : review;
+
 function transcript({ conceptual, cases, coding }: Sat): VHintReport["transcript"] {
   let number = 0;
   const blank = { case_title: null, situation: null, code: null, answer_code: null };
@@ -132,7 +137,7 @@ function transcript({ conceptual, cases, coding }: Sat): VHintReport["transcript
     answer_code: work?.code ?? null,
     result: work?.result ?? NO_RESPONSE,
     correct_answer: null,
-    explanation: work?.review ?? null,
+    explanation: work ? reviewed(work.review, work.code.text) : null,
   }));
   return {
     note: "Every question on the paper, in the order it was given, with the recorded answer. A question the candidate left blank reads No response recorded. Code is reviewed as written and is not run.",
@@ -494,7 +499,7 @@ function paperTranscript(answers: Answered): VHintReport["transcript"] {
       answer_code: coding && answer && "code" in answer && result !== NO_RESPONSE ? { language: answer.language, text: answer.code } : null,
       result,
       correct_answer: coding ? null : plain(best.map((option) => option.text).join("\n")),
-      explanation: coding ? (answer && "code" in answer && result !== NO_RESPONSE ? reviewCode(question, answer).reasoning : null) : plain(question.explanation),
+      explanation: coding ? (answer && "code" in answer && result !== NO_RESPONSE ? reviewed(reviewCode(question, answer).reasoning, answer.code) : null) : plain(question.explanation),
     };
   });
   return {
