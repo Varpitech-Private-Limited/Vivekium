@@ -10,7 +10,7 @@ import { JOHN, blankProfile } from "@/lib/demo-sim/seed";
 import type { EmploymentCheck, TeamReview } from "@/lib/demo-sim/seed-hiring";
 import { getState, newId } from "@/lib/demo-sim/store";
 import { GRADES, PARAMETERS, type Application, type Candidate, type DemoState, type Grade, type Job, type Stage } from "@/lib/demo-sim/types";
-import { findStaff, needReportsToInvite, type StaffMember } from "@/lib/demo-sim/workspace";
+import { findStaff, needReportsForInvites, type StaffMember } from "@/lib/demo-sim/workspace";
 import { PIPELINE_LABELS, PIPELINE_STATUSES, type PipelineStage } from "@/lib/types";
 import { hiringEvidence, projectsOf } from "../project-reading";
 import { liftedBy, projectEvidenceForSkills } from "../project-skills";
@@ -359,7 +359,7 @@ route("POST", "/pipeline/jobs/:id/select-candidates", async ({ params, body }) =
     }
   }
   await change((draft) => {
-    if (ready.length) needReportsToInvite(draft, findJob(draft, params.id), ready.length);
+    if (ready.length) needReportsForInvites(draft, findJob(draft, params.id), ready.length);
     ready.forEach((id) => moveTo(draft, id, "assessment_invited", null, member.name));
   });
   return { invited: ready.length, skipped };
