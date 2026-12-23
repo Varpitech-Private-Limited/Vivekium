@@ -1,10 +1,8 @@
 """Candidate code never executes in any Vivekium process. A static check.
 
-Candidate code, starter code and the model-written reference solution run in
-the sandbox and nowhere else (PLAN-p4 principle 2). The sandbox is a separate
-host reached over HTTP through `code_execution.judge0`; this module asks the
-other half of the question: can ANY process this repository ships start a
-program or evaluate a string?
+Candidate code is checked for syntax and reviewed by AI, and is never run
+(S-20, W-89). This module asks whether ANY process this repository ships can
+start a program or evaluate a string.
 
 The process is the backend image (API, worker functions and the on-demand
 Fargate task all run `backend/app`). Every module under it is parsed, and every EXECUTION CAPABILITY is found: an import of a
@@ -28,9 +26,7 @@ WHAT IS PINNED
    detector that quietly stopped matching fails rather than passing.
 
 Comments never reach the AST and docstrings are skipped, so prose may say
-"subprocess" while code may not reach it. `test_code_execution_architecture`
-and `test_coding_key_confinement` pin the narrower rules for the coding
-packages themselves; this is the whole-product statement.
+"subprocess" while code may not reach it.
 """
 from __future__ import annotations
 
@@ -61,8 +57,7 @@ EVALUATING_BUILTINS = frozenset({"exec", "eval", "compile", "__import__"})
 
 #: Names a module holding candidate code would use. The media runner may use none.
 CODE_HOLDING_NAMES = frozenset({
-    "coding_assessment", "code_execution", "coding", "CodingRun", "CodingSubmission",
-    "CodingQuestionKey", "answer_json", "reference_source", "starter_code",
+    "coding_review", "coding", "CodingPayload", "answer_json", "reference_source", "starter_code",
 })
 MEDIA_BINARIES = frozenset({"ffmpeg", "ffprobe"})
 
@@ -196,7 +191,7 @@ def test_the_sweeps_catch_what_they_are_for() -> None:
     assert capabilities(documented) == set()
 
     handed_code = ast.parse(
-        "from app.models.coding import CodingRun\n"
+        "from app.services.assessment_paper import coding_review\n"
         "def _run_tool(argv): return subprocess.run(argv, shell=True)\n"
         "def run(run): _run_tool(['python', run.source])\n"
     )

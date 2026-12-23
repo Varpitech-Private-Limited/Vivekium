@@ -10,13 +10,11 @@ description: >
   the first application freezes the JD and the skills (CONTRACT v10); AI
   Matching reads both resumes; the
   recruiter invites one; that candidate opens a proctored assessment and
-  answers typed prose, a spoken answer, a multiple choice, a fill-in-the-blank
-  and a coding question (Run, then Submit); the conversation completes; the
-  sandbox executes the coding answer; Miti grades, Siddhi writes the V-HINT
+  answers typed prose, a spoken answer, a multiple choice and a
+  fill-in-the-blank; the conversation completes; Miti grades, Siddhi writes the V-HINT
   Analysis and the proctoring report follows; Yukti re-ranks the table on the
   assessment; the recruiter reads the executive profile. Only the model (at
-  the router), the code sandbox (its provider seam) and speech to text (its
-  one function) are doubled, with the in-memory object store for S3.
+  the router) and speech to text (its one function) are doubled, with the in-memory object store for S3.
 tags: [journey, golden, assessment, grading, proctoring, ranking, no-numbers]
 
 given:
@@ -40,7 +38,6 @@ expect:
     - facts.golden_answered.voice == 1
     - facts.golden_answered.mcq == 1
     - facts.golden_answered.fill_blank == 1
-    - facts.golden_answered.coding == 1
   trajectory:
     - leadership_saved
     - job_created
@@ -57,9 +54,7 @@ expect:
     - proctoring_opened
     - started
     - voice_transcribed
-    - coding_run
     - completed
-    - coding_executed
     - graded
     - reported
     - proctoring_reported

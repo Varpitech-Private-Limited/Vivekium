@@ -143,9 +143,8 @@ SPEC_B3_ASSIGNMENT = {
     # call. Both reason, so both sit on the reasoning tier.
     "assessment_paper_writing": llm_providers.MODEL_TERRA,
     "assessment_paper_check": llm_providers.MODEL_TERRA,
-    # Phase 4 WP-4B2: the code-quality review of a final coding answer. It
-    # JUDGES (four criteria and an overall score beside the hidden tests), so
-    # it sits on the reasoning tier with `answer_evaluation`.
+    # The paper's coding review (W-89) judges against reviewer notes, so it
+    # sits on the reasoning tier with `answer_evaluation`.
     "coding_quality_review": llm_providers.MODEL_TERRA,
     # Web research, both halves. BOTH WERE ON THE EXTRACTION TIER under the
     # `extraction` hint until 2026-09-08, which is the one place a task DID

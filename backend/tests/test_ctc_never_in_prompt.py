@@ -116,11 +116,6 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         CANARY,
         "PaperInputs.for_writer and screen.prepare redact every free text",
     ),
-    "app/services/coding_assessment/review.py::review_code_quality.execute": Builder(
-        "Phase 4 WP-4B2",
-        "the coding question, the candidate's program and its test outcome words",
-        REVIEWED,
-    ),
     "app/services/assessment_paper/coding_review.py::review.execute": Builder(
         "W-89 the assessment paper",
         "the coding question, its reviewer notes and the candidate's program",

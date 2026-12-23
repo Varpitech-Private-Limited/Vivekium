@@ -16,10 +16,7 @@ is who is calling and who judges:
 
 WHAT IS FAKE, AND ONLY THAT
 -----------------------------
-The model, at the router (`harness.doubles.golden_model`); the code execution
-provider, at its provider seam (`code_execution.override_provider` with the
-product's own `FakeProvider`, scripted by lookup and never executing); and
-speech to text, at `video.transcribe.run_transcription`, the one function that
+The model, at the router (`harness.doubles.golden_model`), and speech to text, at `video.transcribe.run_transcription`, the one function that
 calls Amazon Transcribe. Object storage is the harness's in-memory S3, because
 it is infrastructure the CI job does not run, like the database it does.
 Everything else is the product: the routes, `require_capability`, RLS, the
@@ -157,9 +154,7 @@ GATES = (
     "proctoring_opened",
     "started",
     "voice_transcribed",
-    "coding_run",
     "completed",
-    "coding_executed",
     "graded",
     "reported",
     "proctoring_reported",
@@ -305,7 +300,6 @@ class Deployment:
     """The doubles installed for one journey, so a judge can read them."""
 
     store: Any
-    sandbox: Any
     transcriptions: list[str] = field(default_factory=list)
 
 
@@ -338,16 +332,12 @@ def _swap(module: Any, name: str, value: Any) -> Iterator[None]:
 def deployment() -> Iterator[Deployment]:
     """Install the journey's doubles and deployment data, and restore every
     one of them on the way out, whatever happened inside."""
-    from app.core.config import get_settings  # noqa: PLC0415
-    from app.services import code_execution, object_storage  # noqa: PLC0415
-    from app.services.code_execution.fake import FakeProvider  # noqa: PLC0415
+    from app.services import object_storage  # noqa: PLC0415
     from app.services.video import transcribe  # noqa: PLC0415
-    from harness.doubles.golden_model import script_sandbox  # noqa: PLC0415
     from harness.doubles.storage import InMemoryObjectStore  # noqa: PLC0415
 
     store = InMemoryObjectStore()
-    sandbox = FakeProvider()
-    installed = Deployment(store=store, sandbox=sandbox)
+    installed = Deployment(store=store)
 
     def _transcribe(**kwargs: Any) -> dict[str, Any]:
         installed.transcriptions.append(str(kwargs.get("audio_key") or ""))
@@ -362,8 +352,6 @@ def deployment() -> Iterator[Deployment]:
         )
         stack.enter_context(_swap(object_storage, "_client", store))
         stack.enter_context(_swap(transcribe, "run_transcription", _transcribe))
-        script_sandbox(sandbox, get_settings().code_execution_language_list)
-        stack.enter_context(code_execution.override_provider(sandbox))
         yield installed
 
 
@@ -583,35 +571,6 @@ def _speak(client: Client, state: JourneyState, turn_seq: int, gate: Gate) -> di
     return {"turn_seq": turn_seq, "answer": "", "voice_answer_id": voice_id}
 
 
-def _code(client: Client, state: JourneyState, question_id: str, turn_seq: int, gate: Gate) -> dict[str, Any]:
-    """Press Run on the visible samples, then send the same program as the
-    final answer through `respond`, exactly as the editor does."""
-    from harness.doubles.golden_model import CODING  # noqa: PLC0415
-
-    base = f"{ASSESS}/conversations/{state.conversation}/coding/{question_id}"
-    status, body = client.call(
-        "coding_run",
-        "POST",
-        f"{base}/runs",
-        json={"language": "python", "source": CODING.candidate, "client_token": "golden-journey-run"},
-    )
-    _expect("coding_run", status, body, 202)
-    run_id = body["run_id"]
-    for _poll in range(5):
-        status, body = client.call("coding_run_poll", "GET", f"{base}/runs/{run_id}")
-        _expect("coding_run_poll", status, body, 200)
-        if body.get("status") != "queued":
-            break
-    state.responses["coding_run"] = body
-    gate("coding_run", state)
-    _count(state, "coding")
-    return {
-        "turn_seq": turn_seq,
-        "answer": "",
-        "answer_payload": {"language": "python", "code": CODING.candidate},
-    }
-
-
 def _answer_every_turn(client: Client, state: JourneyState, opened: dict[str, Any], gate: Gate) -> None:
     from app.services.assessment_formats import types  # noqa: PLC0415
     from harness.doubles.golden_model import FILL_BLANK_ANSWER, MCQ_CORRECT  # noqa: PLC0415
@@ -631,8 +590,6 @@ def _answer_every_turn(client: Client, state: JourneyState, opened: dict[str, An
         elif kind == types.FILL_BLANK:
             body = {"turn_seq": turn_seq, "answer_payload": {"values": [FILL_BLANK_ANSWER]}}
             _count(state, "fill_blank")
-        elif kind == types.CODING:
-            body = _code(client, state, str(question["id"]), turn_seq, gate)
         elif "voice" not in state.answered and turn.get("voice_input_available"):
             body = _speak(client, state, turn_seq, gate)
         else:
@@ -827,10 +784,6 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
     gate("completed", state)
 
     # ── The work completion asked for, in the order the product needs it ──
-    # The coding answer is executed first: scoring holds while a submission
-    # is owed, and the submission's own completion dispatches scoring again.
-    _run_dispatched(state, "pickready.execute_coding_submission")
-    gate("coding_executed", state)
     _run_dispatched(state, "pickready.index_document")
     _run_dispatched(state, "pickready.run_functional_assessment")
     gate("graded", state)

@@ -1155,7 +1155,6 @@ def run_functional_assessment(link_id: str):
     from app.models.job import Job
     from app.services import entitlements, locks
     from app.services.assessment_pipeline import persistence
-    from app.services.coding_assessment import submissions as coding_submissions
     from app.services.functional_assessment import run_assessment
 
     async def _task():
@@ -1176,9 +1175,8 @@ def run_functional_assessment(link_id: str):
                     raise ValueError(f"Application {link_id} not found")
                 # A SECOND RUN IS A NO-OP (CONTRACT v1 "Grading"). The report is
                 # immutable and insert-only; under the lock, an existing one means
-                # the work is done, and a redelivered dispatch, the retry sweep or
-                # a coding completion racing the conversation's own dispatch all
-                # land here and return.
+                # the work is done, and a redelivered dispatch and the retry
+                # sweep both land here and return.
                 if await persistence.report_exists(session, link.id):
                     logger.info(
                         "functional_assessment.already_written link_id=%s", link_id
@@ -1203,24 +1201,6 @@ def run_functional_assessment(link_id: str):
                     dispatch_after_commit(session, "pickready.reconcile_assessment_papers")
                     await session.commit()
                     raise RuntimeError(f"the paper of application {link_id} is not closed")
-                # SCORING WAITS FOR AN OWED CODING ANSWER (CONTRACT v2 P4, v8).
-                # Answering the last question completes the conversation and
-                # dispatches scoring while a final coding submission may still be
-                # executing. Held, not failed: the submission's own completion
-                # dispatches scoring again (`coding_submissions` hands it over when
-                # the last open one closes), and once every open one is older than
-                # `coding_execution_max_wait_hours` this proceeds and the evidence
-                # reads unavailable, which Miti states as Not assessed.
-                if conversation is not None:
-                    hold = await coding_submissions.scoring_hold(
-                        session, conversation_id=conversation.id
-                    )
-                    if hold.hold:
-                        logger.info(
-                            "functional_assessment.held_for_coding link_id=%s open=%d",
-                            link_id, hold.open_submissions,
-                        )
-                        return
                 if await entitlements.restriction_reason(
                     session, link.tenant_id, entitlements.ACTION_BILLABLE_AI_WORK
                 ) is not None:
@@ -3451,9 +3431,6 @@ async def _support_staff_recipients(session, rbac, User, capability) -> list[str
 from app.workers import tasks_media, tasks_proctoring, tasks_questions, tasks_voice  # noqa: E402,F401
 from app.workers import tasks_invitations  # noqa: E402,F401
 from app.workers import tasks_paper  # noqa: E402,F401
-# Phase 4 WP-4B2: the coding submission, its sweep, the sandbox probe and the
-# operator's sandbox verification. Registered by the same import rule.
-from app.workers import coding_tasks  # noqa: E402,F401
 # The semantic index repair sweep (PLAN-p5 WP5-E), registered the same way.
 from app.workers import tasks_retrieval  # noqa: E402,F401
 # The platform security email (auth hardening, 2026-09-29), registered the

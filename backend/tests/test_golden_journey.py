@@ -14,9 +14,8 @@ this module and the harness scenario drive the same journey.
 WHAT IT PROVES, GATE BY GATE: job setup to publish, two applications, AI
 Matching, the batch invitation, questions written in every format, the
 proctoring session and consent, the start that binds the frozen contract, typed
-prose, a spoken answer, a multiple choice, a fill-in-the-blank and a coding
-Run and Submit, completion, the sandbox execution of the coding answer, Miti's
-evaluation and Siddhi's report (neither templated), the proctoring report,
+prose, a spoken answer, a multiple choice and a fill-in-the-blank, completion,
+Miti's evaluation and Siddhi's report (neither templated), the proctoring report,
 Yukti's re-rank putting the assessed candidate above the rival, and the
 recruiter reading only words. Then, over the whole run: Vaada and Miti logged
 the same contract digest, no number and no em dash reached any response, and
@@ -357,12 +356,6 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
         )
         assert rows[0].status == "transcribed" and rows[0].audio_deleted_at is not None
         assert rows[0].transcript_text == journey.SPOKEN_ANSWER
-    elif name == "coding_run":
-        rows = await _rows(
-            "SELECT count(*) AS n FROM coding_runs WHERE conversation_id = :c",
-            c=str(state.conversation),
-        )
-        assert rows[0].n == 1
     elif name == "completed":
         rows = await _rows(
             "SELECT status, completed_at, credit_event FROM assessment_conversations WHERE id = :c",
@@ -378,16 +371,6 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
         assert "voice" in inputs, inputs
         assert state.answered.get("voice") == 1 and state.answered.get("typed", 0) >= 1
         assert state.answered.get("mcq") == 1 and state.answered.get("fill_blank") == 1
-        assert state.answered.get("coding") == 1
-    elif name == "coding_executed":
-        rows = await _rows(
-            "SELECT execution_status, review_status FROM coding_submissions "
-            "WHERE conversation_id = :c",
-            c=str(state.conversation),
-        )
-        assert [(row.execution_status, row.review_status) for row in rows] == [
-            ("complete", "complete")
-        ], rows
     elif name == "graded":
         rows = await _rows(
             "SELECT status, superseded_at, contract_digest FROM evaluations WHERE link_id = :l",

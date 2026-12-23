@@ -103,16 +103,6 @@ LIVE: dict[str, str] = {
         "as the scoring backfill. The conversation's per-answer call is wired by "
         "the assessment phase."
     ),
-    "app.services.coding_assessment": (
-        "Phase 4 WP-4B2. workers/coding_tasks.py registers "
-        "pickready.execute_coding_submission and "
-        "pickready.verify_code_execution_sandbox, "
-        "which call submissions, sweeps and review."
-    ),
-    "app.services.code_execution": (
-        "Phase 4. Reached through coding_assessment from the coding tasks; the "
-        "port is the only way a program reaches the sandbox."
-    ),
     "app.services.yukti": (
         "Vivekium release, Phase 2. api/jobs.py's ranked table -> "
         "job_candidates -> yukti.ranking (the one rank key and its words), and "
@@ -210,27 +200,6 @@ ENTRY_POINTS_WITHOUT_CALLERS: dict[tuple[str, str], str] = {
     # conversation start began calling it; the bound read
     # followed on 2026-12-23. The owning directory is `app/services`, so this
     # asks about callers in routes, workers and scripts.
-    # Phase 4 WP-4B2 landed the coding services ahead of their three callers,
-    # each owned by another package: the candidate's submit (Phase 3's respond
-    # structured branch), the Run and submission-state routes (Phase 4 WP-4C,
-    # now wired and moved to REQUIRED_CALLERS) and the grader (Phase 5's Miti
-    # coding sub-stage and scoring hold). The tasks that DO call into the
-    # package are in REQUIRED_CALLERS below.
-    #
-    # `accept_final` is reached through `final_answer.accept_structured_answer`
-    # (4C), which lives in the same package, so it has no caller OUTSIDE the
-    # package BY DESIGN: the turn engine calls the hook, and the hook calls
-    # `accept_final`. The hook and `latest_draft` moved to REQUIRED_CALLERS at
-    # the stage 2 integration, when the turn engine started calling them.
-    ("app/services/coding_assessment/submissions.py", "accept_final"): (
-        "the only writer of coding_submissions, reached only through "
-        "final_answer.accept_structured_answer inside its own package."
-    ),
-    ("app/services/coding_assessment/evidence.py", "evidence_for_answer"): (
-        "the per-answer reader. Miti reads the whole conversation once through "
-        "`for_conversation` (REQUIRED_CALLERS), so this one has no grader "
-        "caller; the recruiter view is the candidate for it."
-    ),
     ("app/services/assessment_contract.py", "lock_contract"): (
         "reached only through assessment_paper/delivery.py `start`, which the "
         "paper's start route calls; tests/test_start_locks_contract.py proves "
@@ -262,21 +231,12 @@ ENTRY_POINTS_WITHOUT_CALLERS: dict[tuple[str, str], str] = {
 #: while `context_chunks` stayed empty in every environment.
 REQUIRED_CALLERS: dict[tuple[str, str], str] = {
     # The grading split (PLAN-p5 WP5-D). Each of these guards a path that
-    # fails SILENTLY without its caller: scoring would run over an executing
-    # coding answer, Miti would grade coding by reading the code, and the
-    # support check would never look past the cited answer. The four
+    # fails SILENTLY without its caller: the support check would never look
+    # past the cited answer. The four
     # `evidence_retrieval` entry points live at the `app/services` root, so
     # their callers are "inside the package" to this check by construction;
     # `tests/test_evidence_rag_wiring.py` pins each of those call sites
     # instead.
-    ("app/services/coding_assessment/submissions.py", "scoring_hold"): (
-        "app/workers/tasks.py, pickready.run_functional_assessment, before the "
-        "credit check and before anything is spent."
-    ),
-    ("app/services/coding_assessment/evidence.py", "for_conversation"): (
-        "app/services/assessment_pipeline/evidence.py load_inputs, handed to "
-        "Miti's item stage as the 70 / 30 sandbox result per coding answer."
-    ),
     ("app/services/siddhi/support.py", "statement_passage_source"): (
         "app/services/assessment_pipeline/composition.py compose. Without it "
         "the support check never looks in the candidate's other answers, so a "
@@ -292,17 +252,6 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
         "the same PDF route, with the clearance gate_delivery minted. A route "
         "that called report_pdf.render_report_pdf directly would render a "
         "flagged report with G4 never having run."
-    ),
-    # The one line that hands a final v2 coding answer to execution (p4-4c
-    # hunk 1, wired at the stage 2 integration). Without a caller a final
-    # coding answer is stored and never executed, and nothing fails.
-    ("app/services/coding_assessment/final_answer.py", "accept_structured_answer"): (
-        "app/services/assessment_conversation/turns.py, submit_turn's "
-        "structured branch, after the answer row is written."
-    ),
-    ("app/services/coding_assessment/submissions.py", "latest_draft"): (
-        "app/services/assessment_conversation/turns.py: an expired coding turn "
-        "with no answer in hand submits the latest Run's code."
     ),
     # A spoken answer's audio whose first deletion could not be confirmed, or
     # whose transcription never reported back. Wired into the hourly
@@ -363,15 +312,6 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
         "outage, or embedded by a retired model, stays keyword-only for ever: "
         "the reconcile sweep sees a document that HAS chunks and moves on."
     ),
-    # Phase 4 WP-4B2: the coding tasks. Without the first, a final coding
-    # answer is stored and never executed; without the second, the sandbox is
-    # switched on unverified.
-    ("app/services/coding_assessment/submissions.py", "execute_submission"): (
-        "app/workers/coding_tasks.py, pickready.execute_coding_submission."
-    ),
-    ("app/services/coding_assessment/sweeps.py", "verify_sandbox"): (
-        "app/workers/coding_tasks.py, pickready.verify_code_execution_sandbox."
-    ),
     # Vivekium release, Phase 2. The two doors to the ranked table: without a
     # caller of `score_links` no link is ever read and every row stays "Not
     # checked yet"; without a caller of `order_by_sql` the page is ordered by
@@ -387,41 +327,6 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
     ("app/services/yukti/ranking.py", "rank_score_sql"): (
         "app/services/job_candidates.py and app/services/dashboard.py: the "
         "ranked table and the Candidate Dashboard read one key."
-    ),
-    # Phase 4 WP-4F: the code-execution port's two doors. Every program that
-    # reaches the sandbox asks `get_provider` for it, and every answer is
-    # judged by `outputs_match` in the application, never by the sandbox.
-    # Without a caller of the first, the package is importable and runs
-    # nothing; without the second, a hidden test is graded somewhere else.
-    ("app/services/code_execution/provider.py", "get_provider"): (
-        "app/services/coding_assessment/runs.py (Run) and submissions.py "
-        "(the final answer), both reached from app/api/assessment_coding.py "
-        "and app/workers/coding_tasks.py."
-    ),
-    ("app/services/code_execution/provider.py", "outputs_match"): (
-        "app/services/coding_assessment/execution.py and keys.py, the only "
-        "places a program's output is compared with an expected one."
-    ),
-    # Phase 4 WP-4C: the candidate's Run button and the final answer's state.
-    # Without the first two the editor can only fail; without the third the
-    # candidate cannot tell a stored final answer from a lost one.
-    ("app/services/coding_assessment/runs.py", "start_run"): (
-        "app/api/assessment_coding.py, POST .../coding/{qid}/runs. The only "
-        "writer of coding_runs."
-    ),
-    ("app/services/coding_assessment/runs.py", "refresh_run"): (
-        "app/api/assessment_coding.py, GET .../runs/{run_id}. Without it a "
-        "queued run is never collected and the button spins until its deadline."
-    ),
-    ("app/services/coding_assessment/runs.py", "candidate_results"): (
-        "app/api/assessment_coding.py, the Run poll route's response."
-    ),
-    ("app/services/coding_assessment/submissions.py", "candidate_state_word"): (
-        "app/api/assessment_coding.py, GET .../coding/{qid}/submission."
-    ),
-    ("app/services/coding_assessment/transcript.py", "recruiter_views"): (
-        "app/api/assessment_reports.py, the recruiter transcript. Without it an "
-        "executed coding answer reads as nothing beside the candidate's code."
     ),
     ("app/services/rag/sources.py", "pending"): (
         "app/workers/tasks.py, from pickready.reconcile_context_index. This is "
