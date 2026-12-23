@@ -114,6 +114,7 @@ const EXPECTED = [
   ["GET", /^\/bgv\/form\//, [409], "an employment form that was already sent back"],
   ["POST", /^\/api\/v2\/assessments\/jobs\/[^/]+\/skills$/, [409], "adding a skill that is already on the list; the walk types the same words everywhere"],
   ["POST", /\/skills\/save$/, [409], "saving the skills of a job that has no must-have skill"],
+  ["POST", /^\/jobs\/generate-jd$/, [402], "drafting a job at Bluefinch, whose reports are used up; the sentence says so"],
   ["POST", /^\/auth\/firebase\/session$/, [403], "joining by signing in, with an address that has no account yet"],
 ];
 

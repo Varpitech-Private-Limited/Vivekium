@@ -13,42 +13,37 @@
   - Demo: `handlers/candidate-paper.test.ts` "starts the clock once"; `paper-player.test.tsx` "leaves one question open for as long as the paper lasts" (the screen both use).
 - [ ] A2. Entry Level and Junior IT jobs: 15 conceptual, 13 case study, 2 coding.
   - Product: `test_every_level_gets_its_exact_paper`, `test_only_an_early_it_job_has_coding`, `test_an_it_title_is_an_it_job`, `test_department_and_skills_settle_a_title_that_does_not`, `test_a_first_candidate_gets_a_whole_paper`.
-  - Demo: `content/papers/papers.test.ts` "fit every job in the seed".
-  - **Open:** the demo has its own rule for what an IT job is (`content/papers/index.ts`, `isComputing`). The product gives a Data Analyst two coding questions, the demo gives none, and the demo's test holds that difference in place.
+  - Demo: `content/papers/compose.test.ts` "of a %s paper, IT %s, are the server's", "hold in the paper of a %s"; `content/papers/it-role.test.ts` "holds the server's patterns and technologies", "answers the server's own cases".
 - [ ] A3. Entry Level and Junior jobs outside IT: 15 conceptual, 15 case study.
   - Product: `test_every_level_gets_its_exact_paper`, `test_a_title_outside_it_is_not_an_it_job`.
-  - Demo: `content/papers/papers.test.ts` "fit every job in the seed".
-  - **Open:** the demo's Data Analyst, as in A2.
+  - Demo: the tests of A2.
 - [ ] A4. Managerial, Leadership and CXO, any field: 10 conceptual, 20 case study, no coding.
   - Product: `test_every_level_gets_its_exact_paper`, `test_only_an_early_it_job_has_coding`.
-  - Demo: `content/papers/papers.test.ts` "fit every job in the seed".
+  - Demo: the tests of A2.
 - [ ] A5. Conceptual questions are a mix of single correct (radio buttons) and multiple correct (check boxes), and the screen says which.
   - Product: `test_every_level_gets_its_exact_paper`; `paper-player.test.tsx` "offers check boxes and says so when several answers are right".
-  - Demo: the same screen.
-  - **Open:** the product asks 5 multiple correct questions (4 above Junior); the demo's papers hold 2 to 4 and no demo test counts them.
+  - Demo: the same screen; the tests of A2 count them.
 - [ ] A6. For technical roles, conceptual questions include reading code: its output, its error, the idea behind it.
   - Product: `test_every_level_gets_its_exact_paper`, `test_a_code_question_must_show_code`. Six on an Entry Level or Junior IT paper; none above, by A22.
-  - Demo: `content/papers/junior-software.ts`, `junior-frontend.ts`, `junior-mobile.ts`.
-  - **Open:** the demo's IT papers hold 2 or 3 questions with code, not 6, and no demo test counts them.
+  - Demo: the tests of A2 count them.
 - [ ] A7. Questions fit the real work of the role at its level, not years of experience: fundamentals for Entry Level and Junior; delegation, scale, design and people for the levels above. No rare trivia.
   - Product: `test_the_levels_are_the_job_form_s_own`, `test_the_prompt_s_own_good_example_passes_the_rules`, `test_a_situation_for_another_level_is_refused_by_a_reader_who_was_not_told`.
   - Demo: `content/papers/papers.test.ts` "ask a department's own questions, with the four levels behind every case".
-  - **Open:** whether the questions are good rests on the prompts. Every test uses a scripted model, and no paper written by the real model is recorded in `docs/verification/`.
+  - **Open:** whether the questions are good rests on the prompts. Every test uses a scripted model. `ai-check.yml` has the live models write three invented papers after a release and checks them; no run of it is recorded in `docs/verification/`.
 - [ ] A8. Case studies are single choice. Every option is sensible, and each carries a hidden level (strongest, acceptable, weak, harmful) and what it shows about the person.
   - Product: `test_an_unsound_question_is_refused_with_its_reason`, `test_the_points_of_a_case_choice`, `test_the_browser_is_sent_nothing_that_gives_an_answer_away`, `test_nothing_that_says_how_an_answer_is_judged_reaches_the_browser`.
   - Demo: `content/papers/papers.test.ts` "give every choice question four options, one key and a reason for each"; `handlers/candidate-paper.test.ts` "never sends a key, a level or a reason to the screen".
   - **Open:** the sense of the options from the real model, as in A7.
 - [ ] A9. Case studies mix linked situations (several questions on one developing situation) and single ones.
   - Product: `test_every_level_gets_its_exact_paper`, `test_a_linked_case_opens_part_by_part_and_is_marked_whole`.
-  - Demo: `content/papers/papers.test.ts` "keep linked parts together, in order".
+  - Demo: `content/papers/papers.test.ts` "keep linked parts together, in order"; `compose.test.ts` "hold in the paper of a %s".
 - [ ] A10. Case studies draw on the resume, projects, job description, leadership and hiring inputs. They never name or ask about the candidate's own project.
   - Product: `test_the_second_candidate_shares_the_bank_and_gets_their_own_situations`, `test_the_company_s_words_never_pass_a_candidate_s_to_another`, `test_a_paper_is_written_from_the_cycle_its_application_was_matched_in`, `test_a_project_name_is_found_whatever_its_accents_or_hidden_characters`.
-  - Demo: `content/papers/index.ts`, `paperFor`.
-  - **Open:** the demo picks a fixed paper by title, department and level. Nothing in it comes from the resume, projects, job description or leadership inputs.
+  - Demo: `content/papers/compose.test.ts` "is in part this person and this company, and never the name of a project, an employer or somebody's pay", "takes no line about pay from the leaders".
 - [ ] A11. Every kind of role works, not only software: finance, pharma, management and others.
   - Product: `test_every_level_gets_its_exact_paper`, `test_a_title_outside_it_is_not_an_it_job`, `test_the_sample_script_writes_and_checks_a_paper_for_every_level`.
-  - Demo: `content/papers/papers.test.ts` "ask about every requirement of every job, and about each must-have in a case or a coding question" (the sample jobs).
-  - **Open:** no real model paper is on record for any field. In the demo a job a visitor creates in a field without a paper (pharma, nursing, civil engineering) gets the general operations or business paper.
+  - Demo: `content/papers/compose.test.ts` "is every requirement and outcome of the job, and each must-have in a case or a coding question" (the sample jobs), "is a welder's own work, though the demo has no questions about welding" (any other field).
+  - **Open:** no real model paper is on record for any field, as in A7.
 - [ ] A12. Coding questions are fundamental. The candidate picks a language and types the code. A parser for that language checks the syntax, AI reviews it, and it is never run.
   - Product: `test_the_syntax_of_every_language_offered_is_checked`, `test_one_list_says_what_is_offered_written_for_and_checked`, `test_the_syntax_is_a_fact_for_the_reviewer_and_the_code_is_never_run`, `test_a_review_is_a_band_with_reasons_and_citations`, `test_the_reviewer_model_never_reads_a_comment`, `test_code_the_review_could_not_rely_on_is_read_by_a_person`; `paper-player.test.tsx` "gives code a language and an editor, and says it is reviewed and not run".
   - Demo: `content/papers/code-review.test.ts` "are the server's own, in its order" (the seven languages), "names what is there and what is missing", "finds an empty shell weak, however long it is and whatever its comments promise", "says a fault in the syntax and lowers nothing for it"; `demo-sim/paper-report.test.ts` "asks the hiring team to read code that speaks to its reviewer, and no other code". No model and no parser runs in the browser: the demo looks for the signs of each point the question asks for, and checks brackets, quotes and blocks.
@@ -76,8 +71,7 @@
   - Demo: nothing to show, as in A18.
 - [ ] A20. A candidate never meets the same question twice.
   - Product: `test_one_person_never_meets_a_question_twice`, `test_two_papers_of_one_person_written_together_take_different_items`. Held inside one company; papers at two companies are not compared.
-  - Demo: `content/papers/`.
-  - **Open:** in the demo one person can meet the same question on the papers of two of their jobs: John 13, Devika 12, Riya 7, Isha 3, Neha 3. No demo test forbids it.
+  - Demo: `content/papers/compose.test.ts` "to anybody, in the papers of all their applications and one more for any other job", "in any pair of jobs", "after a finished paper of the sample either".
 - [ ] A21. Typed interview answers, voice answers and AI follow-ups are removed. A candidate already midway finishes the old assessment; everybody else gets the new paper.
   - Product: `test_the_earlier_routes_can_no_longer_begin_an_assessment`, `test_a_started_conversation_stays_on_the_earlier_routes`, `test_an_older_invitation_nobody_started_becomes_a_paper`, `test_an_assessment_begun_before_the_paper_is_finished_and_graded`.
   - Demo: `handlers/candidate-paper.test.ts` "offers no earlier conversation to finish".
@@ -107,8 +101,7 @@
   - Demo: `handlers/evaluation-readiness.test.ts` "keeps the empty role's form for administrators".
 - [ ] B5. A successful run freezes one immutable, versioned snapshot. Questions, assessment, grading and report all use it.
   - Product: `test_a_complete_job_runs_once_and_freezes_one_cycle`, `test_the_database_refuses_to_rewrite_a_cycle`, `test_paper_grade_and_report_stay_in_the_cycle_the_person_was_matched_in`, `test_nobody_is_invited_before_a_matching_run_has_taken_them_in`, `test_an_application_no_run_has_matched_waits_for_the_company`.
-  - Demo: `handlers/evaluation-readiness.test.ts` "has a job that is ready, with the cycle its last run froze", "keeps every cycle, and an earlier result on the inputs of its own" (the match and the report), "names everybody it did not invite, as the server does".
-  - **Open:** in the demo the paper is chosen by the title and level the job has when the candidate opens it, not by those the cycle kept (`handlers/candidate-paper.ts`, `paperFor`). Once the assessment has started it stays.
+  - Demo: `handlers/evaluation-readiness.test.ts` "has a job that is ready, with the cycle its last run froze", "keeps every cycle, and an earlier result on the inputs of its own" (the match and the report), "names everybody it did not invite, as the server does". The paper is written from the same kept inputs (`handlers/candidate-paper.ts`, `writePaper`).
 - [ ] B6. Later changes never alter a snapshot. The job says its inputs changed and a new cycle can be started; old results stay with their own snapshot.
   - Product: `test_a_later_edit_never_touches_the_cycle_and_a_person_starts_the_next`, `test_a_later_cycle_never_changes_a_paper_already_written`, `test_a_later_cycle_does_not_throw_a_written_paper_away`.
   - Demo: `handlers/evaluation-readiness.test.ts` "names what changed after a run, and starts a new cycle only when asked", "keeps every cycle, and an earlier result on the inputs of its own".
@@ -131,11 +124,10 @@
   - **Open:** the GitHub App waits for the owner.
 - [ ] C3. Real files are read, not only the README, with parsers for software and for other fields. An unsupported file is said to be unsupported.
   - Product: `test_every_format_has_a_reader_or_a_reason`, `test_every_readable_format_reads_a_real_file`, `test_software_is_read_as_code_with_its_place`, `test_finance_is_read_as_sheets_columns_and_formulas`, `test_mechanical_and_civil_design_give_names_and_say_metadata_only`, `test_a_file_that_is_not_read_says_why`.
-  - Demo: `project-files.test.ts` "reads %s as the product does", held to what the backend's own readers find (`test_the_demo_holds_the_tables_of_the_readers`, `test_the_golden_files_hold_what_the_readers_find`).
-  - **Open:** the demo lists a PDF inside a project as not read, see G1.
+  - Demo: `project-files.test.ts` "reads %s as the product does", held to what the backend's own readers find (`test_the_demo_holds_the_tables_of_the_readers`, `test_the_golden_files_hold_what_the_readers_find`), "reads a PDF page by page, to the product's page limit, and says when it is only pictures".
 - [ ] C4. A durable record per project: commit or checksum, structure, technologies, evidence with file paths, contribution evidence kept apart, coverage and limits.
   - Product: `test_the_record_says_exactly_what_was_read_and_the_deletion_is_audited`, `test_a_repository_is_read_in_one_download_at_one_commit`, `test_the_history_is_compared_and_other_people_are_not_kept`, `test_every_unit_carries_provenance`.
-  - Demo: `project-files.test.ts` "makes the product's record of them"; `project-reading.test.ts` "says what the history shows, for a shared repository and for a copy".
+  - Demo: `project-files.test.ts` "makes the product's record of them"; `project-reading.test.ts` "says what the history shows, for a shared repository and for a copy"; `project-summary.test.ts` "is plainly different for two projects, and names what was read in each".
 - [ ] C5. The temporary copy is deleted only after the record is saved and read back.
   - Product: `test_happy_path_persists_evidence_then_deletes_the_original`, `test_a_record_that_does_not_read_back_keeps_the_original`, `test_a_failed_deletion_is_recorded_and_retryable`.
   - Demo: `project-reading.test.ts` "reads what a ZIP really holds, lists what it did not read, and forgets the file". The file never leaves the visitor's browser.
@@ -150,8 +142,7 @@
   - Demo: `handlers/candidate-paper.test.ts` "waits for a failed project until it is retried and read, then writes the paper".
 - [ ] C9. Project evidence is used in AI matching, questions, grading and the report. In grading and the report it explains a grade and never lowers one.
   - Product: `test_matching_reads_the_projects_and_keeps_them_apart`, `test_grading_and_the_report_get_one_list`, `test_a_project_explains_the_report_and_never_moves_a_grade`; for the questions `test_a_paper_knows_only_the_projects_read_before_its_run_read_them`, `test_a_retry_after_a_project_was_read_writes_the_personal_parts_again`.
-  - Demo: `project-reading.test.ts` "names the finding, its file and the history, and nothing for a skill it does not show", "lifts nothing when the history names only others, and still shows the finding" (matching); `demo-sim/report-agreement.test.ts` "stand beside a skill they show, and change no grade and no other word" (report).
-  - **Open:** the demo's questions do not use a project, as in A10.
+  - Demo: `project-reading.test.ts` "names the finding, its file and the history, and nothing for a skill it does not show", "lifts nothing when the history names only others, and still shows the finding" (matching); `demo-sim/report-agreement.test.ts` "stand beside a skill they show, and change no grade and no other word" (report); `content/papers/compose.test.ts` "is in part this person and this company, and never the name of a project, an employer or somebody's pay" (questions).
 
 ## D. V-HINT Analysis report
 
@@ -230,14 +221,13 @@
 - [ ] G1. No screen or button in the demo says it is not simulated. That message is removed from the code.
   - Product: `coverage.test.ts` "answers every API call the product makes"; `scripts/demo-walk.mjs` looks for the old message.
   - Demo: `demo-scope.test.tsx` "never tells a visitor that something is not simulated" reads the whole demo source; `security-codes.test.ts` (the emailed codes that took the place of the notices).
-  - **Open:** one sentence is left, and the sweep makes an exception for it: a PDF inside a project says it is not read in the demo (`project-files.ts`). The projects lane has the change (`8bd59aee`), not joined yet.
 - [ ] G2. Everything on this page works in the demo, including the new paper, readiness, projects, video, report and PDF, and looks and behaves the same as the product.
   - Demo: the demo proofs above; `resume-reading.test.ts` (an uploaded PDF or Word resume is read and fills the profile); `workspace.test.ts` and `handlers/candidate-paper.test.ts` (reports are used as the server uses them).
-  - **Open:** every line above with something open for the demo.
+  - **Open:** no line above has a gap of the demo left; the walk of G3 has to pass.
 - [x] G4. The demo holds the company workspace and the candidate workspace only. No provider, staff or Business Development page, person, text or route, and no mention of the administration site.
 - [ ] G3. An automated walk opens every page and presses every control for every demo person, and fails on any unanswered call.
   - Demo: `scripts/demo-walk.mjs` (`npm run qa:demo`) opens every page it finds, for every person, presses every control, and takes three whole papers from the invitation to the PDF. It exits with an error on a fault. CI runs it in eight parts (job `demo-walk`).
-  - **Open:** no full run is recorded.
+  - **Open:** no clean run is recorded. The first in CI (51311534623, on an earlier state of the branch) found faults in several parts.
 
 ## H. Finishing
 
@@ -245,7 +235,7 @@
   - Product: `test_nothing_names_the_sandbox`, `test_old_question_writer_removed.py`, `test_the_replaced_reader_is_gone`, `test_the_retired_report_parts_are_gone`, `test_there_is_no_mode_route`. The four records of 2026-12-23 in [docs/history](../history/README.md).
   - **Open:** the old conversation engine stays until the last assessment begun on it is finished (W-91).
 - [ ] H2. Full backend, frontend and end to end suites pass.
-  - **Open:** no full run on the release branch is recorded.
+  - **Open:** no clean full run on the release branch is recorded; 51311534623 had failures.
 - [ ] H3. Merged, released and checked on vivekium.com, app, admin and demo, with a record in `docs/verification/`.
   - **Open:** sections E and F are released ([record](../verification/STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md)); the rest is not.
 - [ ] H4. Register, specifications and this checklist match what is live.
