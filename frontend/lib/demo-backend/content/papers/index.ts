@@ -126,25 +126,27 @@ const NOTES: Record<Grade, string> = {
   Low: "Few answers in this area were sound.",
 };
 
+/** The grade that the answers to some of a paper's questions support. */
+export function gradeAnswers(questions: PaperEntry[], answers: Record<string, AnswerPayload | null>): Grade {
+  let earned = 0;
+  let possible = 0;
+  for (const question of questions) {
+    const weight = question.type === "coding" ? CODING_WEIGHT : 1;
+    earned += weight * credit(question, answers[question.id] ?? null);
+    possible += weight;
+  }
+  return gradeOf(possible ? earned / possible : 0);
+}
+
 /** The demo's report for a finished paper, in words only. */
 export function paperReport(paper: DemoPaper, answers: Record<string, AnswerPayload | null>): Report {
-  const share = (questions: PaperEntry[]) => {
-    let earned = 0;
-    let possible = 0;
-    for (const question of questions) {
-      const weight = question.type === "coding" ? CODING_WEIGHT : 1;
-      earned += weight * credit(question, answers[question.id] ?? null);
-      possible += weight;
-    }
-    return possible ? earned / possible : 0;
-  };
-  const overall = gradeOf(share(paper.questions));
+  const overall = gradeAnswers(paper.questions, answers);
   return {
     overall,
     summary: SUMMARIES[overall],
     parameters: Object.fromEntries(
       PARAMETERS.map((name, topic) => {
-        const grade = gradeOf(share(paper.questions.filter((question) => question.topic === topic)));
+        const grade = gradeAnswers(paper.questions.filter((question) => question.topic === topic), answers);
         return [name, { grade, note: NOTES[grade] }];
       })
     ) as Report["parameters"],

@@ -2,8 +2,7 @@
 // draft edits it, so call it inside `act` or `update`. One that refuses throws
 // an Error whose message is the sentence to show; nothing is then saved.
 // The words of an analysis are in `hiring-report.ts`.
-import { advance, findCandidate, findCompany, findJob, finishAssessment, moveStage, openThread, sendEmail, sendMessage } from "./actions";
-import { nextTurn } from "./assessment";
+import { findCandidate, findCompany, findJob, moveStage, openThread, sendEmail, sendMessage } from "./actions";
 import { day } from "./format";
 import { JOHN } from "./seed";
 import { CHECK_ITEMS, newSetup, type AnalysisSettings, type JobSetup } from "./seed-hiring";
@@ -234,31 +233,6 @@ export const canInvite = (application: Application) => application.stage === "Ap
 export function inviteToAssessment(draft: DemoState, applicationIds: string[]): void {
   const chosen = draft.applications.filter((application) => applicationIds.includes(application.id));
   chosen.forEach((application) => moveStage(draft, application.id, "Action needed"));
-}
-
-/** One for each topic of the conversation, whatever the job. */
-const SAMPLE_ANSWERS = [
-  "I led this with two colleagues. I wrote the plan, did the hardest part myself and checked the result with the people who used it. It has been running since without a manual step.",
-  "I told the people affected first, then put back what worked before. Afterwards I wrote down the cause and changed the step that had let it through.",
-  "I ask who would be hurt if I am wrong and check with them before going ahead. For smaller things a colleague's review is enough for me.",
-  "We each wrote down what we expected to happen, tried it for a week and looked together. I had been wrong about one part, and said so.",
-  "By then I would want to own one piece of work fully and to know who depends on it. My manager should be able to see that from the results.",
-];
-
-/** Demo control: one stage forward, taking the assessment for the candidate when that is the step. */
-export function advanceForCompany(draft: DemoState, applicationId: string): void {
-  const application = draft.applications.find((item) => item.id === applicationId);
-  const job = application && findJob(draft, application.jobId);
-  if (!application || !job) return;
-  if (application.stage !== "Action needed") return advance(draft, applicationId);
-  const { assessment } = application;
-  assessment.consentedAt ??= now();
-  assessment.joinStay ??= {};
-  if (assessment.turns.at(-1)?.answer === null) assessment.turns.pop();
-  for (let turn = nextTurn(job, assessment.turns); turn; turn = nextTurn(job, assessment.turns)) {
-    assessment.turns.push({ ...turn, answer: SAMPLE_ANSWERS[turn.topic] });
-  }
-  finishAssessment(draft, applicationId);
 }
 
 export function writeToCandidate(draft: DemoState, application: Application, body: string): void {

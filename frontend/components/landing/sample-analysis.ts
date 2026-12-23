@@ -2,9 +2,10 @@
  * The data behind the illustrative V-HINT Analysis render on the public site
  * (LANDING_PAGE.md section 8). Grades are words only, and it names nobody.
  */
+import { MATCH_WORDS } from "@/lib/vhint-report";
 
-/** Parameter grade words (V-18). */
-export const GRADE_WORDS = ["Very High", "High", "Medium", "Low"] as const;
+/** The words the real report grades with, best first. */
+export const GRADE_WORDS = MATCH_WORDS;
 export type GradeWord = (typeof GRADE_WORDS)[number];
 
 /** The four parameters in their fixed order. */
@@ -26,5 +27,5 @@ export type InsightKey = (typeof INSIGHTS)[number]["key"];
 
 export const SAMPLE_ANALYSIS: { overall: string; grades: Record<ParameterKey, GradeWord> } = {
   overall: "Matching",
-  grades: { job: "High", function: "Very High", business: "Medium", outcomes: "High" },
+  grades: { job: "Matching", function: "Highly Matching", business: "Partly Matching", outcomes: "Matching" },
 };

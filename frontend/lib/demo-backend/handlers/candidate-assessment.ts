@@ -40,6 +40,8 @@ export interface Runtime {
   pause?: { openedAt: string; device: "camera" | "microphone" } | null;
   pausesUsed?: number;
   recording: Recording | null;
+  /** What the monitoring saw, for the report. */
+  events?: { type: string; at: string }[];
   downloadWithdrawn: boolean;
 }
 

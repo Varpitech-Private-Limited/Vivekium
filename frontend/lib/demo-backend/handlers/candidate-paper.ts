@@ -2,7 +2,7 @@
 // (docs/architecture/ASSESSMENT_PAPER_DESIGN.md section 2): one clock that
 // starts once, a final submit, a mark that takes a whole linked case with it,
 // and a paper that hands itself in when the time is up.
-import { finishAssessment, findJob } from "@/lib/demo-sim/actions";
+import { findCandidate, finishAssessment, findJob } from "@/lib/demo-sim/actions";
 import { setupOf } from "@/lib/demo-sim/hiring";
 import type { Application, DemoState } from "@/lib/demo-sim/types";
 import type { AnswerPayload } from "@/lib/assessment/contracts";
@@ -15,6 +15,7 @@ import type {
   PaperView,
 } from "@/lib/assessment/paper";
 import { answerText, DEMO_PAPERS, paperFor, paperReport, type DemoPaper, type PaperEntry } from "../content/papers";
+import { heldBack, readSkills } from "../content/papers/reading";
 import { projectsHold, projectsOf } from "../project-reading";
 import { refuse, route } from "../router";
 import { CONFIG, graceEnds, linkOf, MAX_PAUSES, pauseState, PROCTORING, readRuntime, ready, runtimeOf } from "./candidate-assessment";
@@ -190,7 +191,9 @@ function finish(draft: DemoState, application: Application, reason: NonNullable<
     question: question.prompt,
     answer: answerText(question, record.answers[question.id] ?? null) || "Not answered.",
   }));
-  finishAssessment(draft, application.id, paperReport(paper, record.answers));
+  const { must } = setupOf(draft, application.jobId).skills;
+  const needed = readSkills(paper, record.answers, must, "work", findCandidate(draft, application.candidateId)?.profile);
+  finishAssessment(draft, application.id, heldBack(paperReport(paper, record.answers), needed));
 }
 
 /** Hand the paper in when its time has gone, or when a pause has outlasted
@@ -349,11 +352,15 @@ const ENDINGS = {
 };
 
 /** What the monitoring session is told, after the events it sent. */
-function monitored(sid: string, events: { event_type?: string }[]) {
+function monitored(sid: string, events: { event_type?: string; occurred_at?: string }[]) {
   return change((draft) => {
     const application = myApplication(draft, linkOf(sid));
     const runtime = runtimeOf(application);
     let ended: keyof typeof ENDINGS | null = null;
+    // Kept for the report's proctoring section.
+    if (events.length && application.assessment.status !== "complete") {
+      runtime.events = [...(runtime.events ?? []), ...events.map(({ event_type = "", occurred_at }) => ({ type: event_type, at: occurred_at ?? now() }))];
+    }
     if (runtime.pause && timeUp(draft, application)) ended = "DEVICE_RECOVERY_TIMED_OUT";
     for (const { event_type = "" } of application.assessment.status === "complete" ? [] : events) {
       const used = runtime.pausesUsed ?? 0;
@@ -381,7 +388,7 @@ function monitored(sid: string, events: { event_type?: string }[]) {
 }
 
 route("POST", `${PROCTORING}/sessions/:sid/events`, ({ params, body }) => {
-  const events = (body as { events?: { event_type?: string }[] } | undefined)?.events ?? [];
+  const events = (body as { events?: { event_type?: string; occurred_at?: string }[] } | undefined)?.events ?? [];
   return { ...monitored(params.sid, events), accepted: events.length, max_warnings: CONFIG.max_warnings, warning: null };
 });
 route("POST", `${PROCTORING}/sessions/:sid/heartbeat`, ({ params }) => ({

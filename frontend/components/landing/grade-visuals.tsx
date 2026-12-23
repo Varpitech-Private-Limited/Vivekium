@@ -88,11 +88,17 @@ export function KiteChart({
         const [dx, dy] = DIRECTIONS[i];
         const lx = CENTRE + dx * (REACH + 8);
         const y = CENTRE + dy * (REACH + (dy < 0 ? 30 : 22));
+        // Beside the kite there is room for one word a line.
+        const words = dy === 0 ? grades[p.key].split(" ") : [grades[p.key]];
         const anchor = dx > 0 ? "start" : dx < 0 ? "end" : "middle";
         return (
           <text key={p.key} x={lx} y={dy === 0 ? y - 6 : y} textAnchor={anchor} fontSize="14" className="fill-ink">
             <tspan x={lx} fontWeight={p.key === active ? 600 : 400}>{p.short}</tspan>
-            <tspan x={lx} dy="16" fontWeight="600">{grades[p.key]}</tspan>
+            {words.map((word) => (
+              <tspan key={word} x={lx} dy="16" fontWeight="600">
+                {word}
+              </tspan>
+            ))}
           </text>
         );
       })}

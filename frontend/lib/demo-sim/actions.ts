@@ -1,6 +1,5 @@
 // What the simulated product does when somebody acts. Every function edits the
 // draft handed to it, so call them inside `act` or `update` from `store.ts`.
-import { mustHaveEvidence, sampleReport, withMustHaves } from "./assessment";
 import { JOHN, STAGE_NOTES, blankProfile, newAssessment, parsedResume } from "./seed";
 import { newId } from "./store";
 import {
@@ -150,14 +149,12 @@ export function agreeToAssessment(draft: DemoState, applicationId: string, texts
 }
 
 /** `report`: what a paper earned. Without one the answers in `turns` are read. */
-export function finishAssessment(draft: DemoState, applicationId: string, report?: Report): void {
+export function finishAssessment(draft: DemoState, applicationId: string, report: Report): void {
   const application = draft.applications.find((item) => item.id === applicationId);
   if (!application) return;
   application.assessment.status = "complete";
   const job = findJob(draft, application.jobId);
-  const { turns } = application.assessment;
-  const skills = job ? (draft.hiring.setups[job.id]?.skills.must ?? job.jd.skills) : [];
-  application.assessment.report = withMustHaves(report ?? sampleReport(turns), mustHaveEvidence(skills, findCandidate(draft, application.candidateId)?.profile, turns));
+  application.assessment.report = report;
   spendReport(draft, job);
   moveStage(draft, applicationId, "Decision");
 }
