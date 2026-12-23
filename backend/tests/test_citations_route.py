@@ -16,8 +16,8 @@ obligations as the transcript it quotes from:
   false), which is a different answer from an empty trail.
 
 Reuses the retention-consent fixture for the tenant, job, application and
-report, and replaces the seeded report with one carrying a trail the way
-`test_vhint_pdf_g4.py` does: a report is never UPDATEd.
+report, and replaces the seeded report with one carrying a trail, because a
+report is never UPDATEd.
 """
 from __future__ import annotations
 
@@ -28,11 +28,11 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi import HTTPException
 
-from tests.test_vhint_pdf_g4 import _audit_rows, _http_request
 from tests.test_retention_consent import (
     _cleanup,
     _factory_or_skip,
     _Fixture,
+    _http_request,
     _seed,
     _staff_user,
 )
@@ -43,6 +43,28 @@ ANSWER = (
 )
 REMARK = "Described owning the orders migration end to end, rollback included."
 SKILL = "Event streaming"
+
+
+async def _audit_rows(factory, fx: _Fixture, action: str) -> list:
+    """Committed audit rows for this application, read from a SECOND session
+    after the route's transaction ended: a row that answered and then rolled
+    back is invisible to an assertion on the response."""
+    from sqlalchemy import text
+
+    from app.core.db import superadmin_scope
+
+    async with factory() as s:
+        async with superadmin_scope(s):
+            return (
+                await s.execute(
+                    text(
+                        "SELECT action, target_type, application_id, candidate_id, "
+                        "request_method FROM audit_log "
+                        "WHERE application_id = :a AND action = :action"
+                    ),
+                    {"a": str(fx.link_id), "action": action},
+                )
+            ).all()
 
 
 async def _seed_trail(factory, fx: _Fixture) -> uuid.UUID:

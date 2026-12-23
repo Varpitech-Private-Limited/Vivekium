@@ -16,10 +16,8 @@ There is not one.
 It is NOT the scorer. Every grade it states was decided upstream, and it never
 recomputes one: a report that could disagree with the evaluation it describes
 would make a rubric problem indistinguishable from a rendering problem. It is
-also NOT the renderer. Section order, the header and the three-chart rule live
-where they always have, in `report_pdf` and in the frontend component, because a
-report is immutable and those rules have to hold for a report written a year ago
-as well as one written today.
+also NOT the renderer: `services/vhint/reading` turns the stored row into the
+document a reader opens.
 
 TATVA ASSESSMENT IS THE PROCESS. THE V-HINT ANALYSIS IS THE DOCUMENT
 -------------------------------------------------------------------
@@ -94,10 +92,7 @@ _STATUS_NOT_ASSESSED = "not_assessed"
 #: The report's section keys and the heading each one prints. Restated here
 #: rather than imported from `ppi`: `ppi` is not a leaf, this package sits on the
 #: cycle with it, and reading a `ppi` constant at import time is the pattern
-#: `gap_analysis` already had to remove. The ORDER these are rendered in is not
-#: here and must not be: it lives once per renderer, in `report_pdf.SECTION_ORDER`
-#: and in `components/functional-skills-report.tsx`, and a test reads both out of
-#: source and compares them.
+#: `gap_analysis` already had to remove.
 SECTION_TITLES: dict[str, str] = {
     "ai_score": "AI Score",
     "overall": "Overall Assessment",
@@ -860,8 +855,7 @@ def _compose_validation(
 #:
 #: Restated here rather than imported, because `services/dashboard` is not a
 #: leaf and Siddhi must stay importable from the report side. The two names are
-#: pinned to each other by a test that reads both, which is the same technique
-#: `report_pdf.SECTION_ORDER` and the frontend's `REPORT_SECTION_ORDER` use.
+#: pinned to each other by a test that reads both.
 READY_PICK_NOTE_KEY = "why_this_candidate"
 
 _SENTENCE = re.compile(r"[^.!?]+[.!?]")

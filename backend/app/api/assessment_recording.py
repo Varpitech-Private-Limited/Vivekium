@@ -216,6 +216,7 @@ async def open_recording_segment(
     recovery, or after a reload. Only while the proctored session is live."""
     conversation, recording = await _open_recording(session, user, conversation_id)
     await proctoring_gate.require_active(session, conversation)
+    await assessment_consent.require_consent(session, conversation)
     try:
         segment = await video_recordings.open_segment(
             session, recording, source_format=body.source_format

@@ -93,6 +93,7 @@ __all__ = [
     "SOURCE_MEMORY",
     "SOURCE_REQUIREMENT",
     "SOURCE_JD",
+    "SOURCE_PROJECT",
     "SOURCE_REGISTRY",
     "EvidenceSource",
     "DimensionConfidence",
@@ -161,6 +162,9 @@ SOURCE_MEMORY = "memory"
 #: The requirement the hiring team set on the skill: the BAR, never proof.
 SOURCE_REQUIREMENT = "requirement"
 SOURCE_JD = "jd"
+#: What was read in a project the candidate added. Like `bgv`, not a ledger
+#: source type: it lives in `candidate_projects` and is never copied out of it.
+SOURCE_PROJECT = "project"
 
 _GROUP_CANDIDATE = "candidate"
 _GROUP_EMPLOYER = "employer"
@@ -204,6 +208,14 @@ SOURCE_REGISTRY: tuple[EvidenceSource, ...] = (
     EvidenceSource(
         key=SOURCE_VALIDATION,
         label="Application details",
+        originator=_GROUP_CANDIDATE,
+        evidences_candidate=True,
+    ),
+    EvidenceSource(
+        # The candidate chose it and says it is theirs, so it is their own
+        # account: beside an answer it never adds a second originator.
+        key=SOURCE_PROJECT,
+        label="Project files",
         originator=_GROUP_CANDIDATE,
         evidences_candidate=True,
     ),

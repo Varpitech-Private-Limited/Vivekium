@@ -12,7 +12,6 @@
     inputs        Siddhi's inputs from what the pipeline already read
     provenance    the two facts Siddhi records about how text was made
     numbers       the serialiser-level number ban (spec-doc6 D8)
-    delivery      gate G4, then the PDF
     claim_evidence, validation_points
                   the two 0107 sections, built for the composer
 
@@ -20,12 +19,8 @@ Tatva Assessment is the PROCESS. The V-HINT Analysis is the DOCUMENT it produces
 Neither name is ever used for the other, here or in any string this package
 writes.
 
-The V-HINT Analysis's structure, header, section order and three-chart rule are
-unchanged and live where they always have: `report_pdf.SECTION_ORDER`,
-`report_pdf.RENDERED_CHART_KEYS` and `components/functional-skills-report.tsx`.
-A report is immutable, so those rules have to hold for a report written a year
-ago as well as one written today, which is why they sit at the RENDERER and not
-here. This package holds what spec-doc5 §A.3 and spec-doc6 §4.5 add: citation
+How the graded report reaches a reader is `services/vhint/reading`, for one
+written a year ago as well as one written today. This package holds what spec-doc5 §A.3 and spec-doc6 §4.5 add: citation
 enforcement implemented "in code, not in a prompt", and a number ban implemented
 at the serialiser rather than at the generator.
 

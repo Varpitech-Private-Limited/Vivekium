@@ -54,9 +54,10 @@ def test_the_two_sets_move_together_at_every_point() -> None:
         assert rating.GRADES.index(phrase) == rating.PARAMETER_GRADES.index(word), f"at {score}"
 
 
-def test_the_vhint_grader_uses_the_parameter_set() -> None:
+def test_the_vhint_grader_uses_the_match_words() -> None:
     for score in SCORES:
-        assert grading.grade_word(score) == rating.parameter_grade_for_percent(score), f"at {score}"
+        assert grading.match_word(score) == rating.grade_for_percent(score), f"at {score}"
+    assert grading.match_word(None) == "Not assessed"
 
 
 def test_none_in_none_out() -> None:

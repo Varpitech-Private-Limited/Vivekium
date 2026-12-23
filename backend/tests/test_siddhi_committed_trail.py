@@ -1,8 +1,8 @@
 """Siddhi's surface against a REAL database, read back from a SECOND connection.
 
 What the grading orchestrator (WP5-D) writes and what the report API (WP5-F)
-reads meet in one place: `functional_skills_reports.gap_analysis_json["siddhi"]`
-and `review_dispositions`. Everything here is WRITTEN AND COMMITTED through one
+reads meet in one place: `functional_skills_reports.gap_analysis_json["siddhi"]`.
+Everything here is WRITTEN AND COMMITTED through one
 engine and READ through another, under the tenant's own RLS session, because a
 value that answered correctly inside the writing transaction and did not
 survive the commit (or the JSONB round trip) is invisible to any assertion made
@@ -15,22 +15,19 @@ before the commit, and this repository has shipped exactly that.
   * `resolve_evidence` resolves locators only inside the report's own
     application, under the tenant's RLS session: another application's
     message, another source's chunk and another tenant's chunk all resolve to
-    nothing;
-  * G4 reads the committed dispositions: none blocks, one recorded BEFORE the
-    report was written does not clear it, one on another application does not
-    clear it, one recorded after it does.
+    nothing.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import select, text
 
-from app.services.siddhi import delivery, quality_gate, support, trail
+from app.services.siddhi import quality_gate, support, trail
 from app.services.siddhi import report as siddhi_report
 
 pytestmark = pytest.mark.asyncio
@@ -389,86 +386,6 @@ async def test_resolution_is_scoped_to_this_application_under_the_tenants_rls() 
         await _cleanup(factory, fx)
         await engine.dispose()
         await second.dispose()
-
-
-async def _add_disposition(factory, fx: _Fx, *, link: str, created_at: datetime | None) -> None:
-    from app.core.db import superadmin_scope
-    from app.models.hiring import ReviewDisposition
-
-    async with factory() as s:
-        async with s.begin():
-            async with superadmin_scope(s):
-                fields = dict(tenant_id=fx.tenant_id, job_id=fx.job_id,
-                              link_id=fx.links[link], disposition="rejected",
-                              decided_by=fx.decider_id)
-                if created_at is not None:
-                    fields["created_at"] = created_at
-                s.add(ReviewDisposition(**fields))
-
-
-async def _gate(second_factory, fx: _Fx):
-    from app.core.db import tenant_scope
-
-    row = await _read_report(second_factory, fx)
-    async with second_factory() as s:
-        async with s.begin():
-            async with tenant_scope(s, fx.tenant_id):
-                return await delivery.clearance_or_reason(s, row)
-
-
-async def test_g4_reads_the_committed_dispositions_and_only_a_later_one_clears() -> None:
-    engine, factory = await _engine_or_skip()
-    second, second_factory = await _engine_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        await _compose_and_commit(factory, fx)
-
-        clearance, reason = await _gate(second_factory, fx)
-        assert clearance is None and reason == delivery.PDF_BLOCKED_REASON
-
-        # A decision about ANOTHER application clears nothing here.
-        await _add_disposition(factory, fx, link="theirs", created_at=None)
-        clearance, reason = await _gate(second_factory, fx)
-        assert clearance is None and reason == delivery.PDF_BLOCKED_REASON
-
-        # A decision recorded BEFORE this report existed was about something
-        # else (an earlier evaluation), so nobody has read this report yet.
-        await _add_disposition(
-            factory, fx, link="mine", created_at=fx.written_at - timedelta(hours=1)
-        )
-        clearance, reason = await _gate(second_factory, fx)
-        assert clearance is None and reason == delivery.PDF_BLOCKED_REASON
-
-        # A decision after it clears, whatever it decided: G4 asks whether a
-        # human decided, not whether they approved.
-        await _add_disposition(
-            factory, fx, link="mine", created_at=fx.written_at + timedelta(minutes=5)
-        )
-        clearance, reason = await _gate(second_factory, fx)
-        assert reason is None
-        assert clearance.needed_review is True
-        assert clearance.disposition == "rejected"
-        assert clearance.as_dict()["decided_by"] == str(fx.decider_id)
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-        await second.dispose()
-
-
-async def test_an_unflagged_report_clears_without_a_disposition_and_a_linkless_one_refuses() -> None:
-    from types import SimpleNamespace
-
-    clearance = await delivery.gate_delivery(
-        None, SimpleNamespace(needs_human_review=False, job_candidate_link_id=None, id=None)
-    )
-    assert clearance.needed_review is False and clearance.disposition is None
-    with pytest.raises(ValueError):
-        await delivery.gate_delivery(
-            None, SimpleNamespace(needs_human_review=True, job_candidate_link_id=None, id=None)
-        )
-    with pytest.raises(TypeError):
-        delivery.DeliveryClearance(needed_review=False)
 
 
 async def test_the_one_read_call_serves_the_committed_trail_words_only() -> None:

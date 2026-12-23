@@ -437,7 +437,7 @@ export default function BillingPage() {
           {/* ── Usage this month ───────────────────────────────────────── */}
           <Section
             title="This month"
-            description="Only completed assessments use reports. Incomplete attempts and no-shows do not."
+            description="One completed assessment uses one report. It is complete when the candidate submits it or its time runs out. No-shows and assessments that stop before that use none."
           >
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-xl border border-border bg-surface p-4">

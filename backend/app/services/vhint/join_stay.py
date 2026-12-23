@@ -36,15 +36,9 @@ from app.services.vhint.text_rules import EM_DASH, word_count
 # ── Locked wording (V-54): used exactly, on screen and in the PDF ────────────
 
 SECTION_KEY = "join_stay"
-TITLE = "Join and Stay"
 JOIN_LINE = "Likely to join"
 FOOTNOTE = "Based on what the candidate told us. Not a promise."
 REASONS_LABEL = "As the candidate stated them. Not verified."
-#: W-87: each of the two paragraphs is detailed, at least this many words.
-PARAGRAPH_MIN_WORDS = 675
-NEXT_QUESTION_MIN = 2
-NEXT_QUESTION_MAX = 3
-NEXT_QUESTION_WORD_LIMIT = 20
 
 #: Grades, best first. Words only. A line with no answer reads NOT_ASSESSED.
 GRADES: tuple[str, ...] = rating.PARAMETER_GRADES

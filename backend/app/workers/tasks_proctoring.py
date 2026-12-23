@@ -90,6 +90,13 @@ def generate_proctoring_report(link_id: str):
                 ps.updated_at = now
                 await session.flush()
             await proctoring_report.generate(session, ps)
+            # D9: the V-HINT Analysis needs this report and the graded one, and
+            # is ordered by whichever commits last. `vhint.gate` decides.
+            dispatch_after_commit(
+                session, "pickready.generate_vhint_analysis", args=[str(link_id)],
+                resource_type="job_candidate_link", resource_id=ps.job_candidate_link_id,
+                idempotent=True,
+            )
             await session.commit()
     _run(_task())
 

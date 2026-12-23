@@ -42,6 +42,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import assessment_video_access as video_access
+from app.services import report_access
 from app.services.yukti import projection, ranking
 
 #: Spec section 2.4: 25 rows per page.
@@ -429,6 +430,7 @@ async def ranked_candidates(
                     sess.status             AS conversation_status,
                     vid.status              AS video_recording_status,
                     vid.media_deleted_at    AS video_media_deleted_at,
+                    {report_access.CONSENT_COLUMNS},
                     EXISTS (
                         SELECT 1 FROM proctoring_reports pr
                         JOIN proctoring_sessions psess
@@ -476,6 +478,7 @@ async def ranked_candidates(
                     ORDER BY vr.created_at DESC, vr.id DESC
                     LIMIT 1
                 ) vid ON TRUE
+                {report_access.CONSENT_JOIN.format(link="l")}
                 WHERE l.job_id = :job_id {archived_filter} {age_filter} {arrival}
                 ORDER BY {ranking.order_by_sql() if grades_visible else _ARRIVAL_ORDER}
                 LIMIT :limit OFFSET :offset
@@ -541,13 +544,21 @@ def _row_payload(
         statuses=list(row.get("bgv_statuses") or []),
     )
     source_type = row["source_type"] or SOURCE_TYPE_APPLIED
-    vhint_status = video_access.vhint_status_word(
-        has_report=row["report_id"] is not None,
+    shared = report_access.row_sharing(row)
+    has_report = row["report_id"] is not None
+    if has_report and shared.read:
+        has_report = False
+        vhint_status, vhint_detail = video_access.REPORT_NOT_AVAILABLE, shared.read[1]
+    else:
+        vhint_status = video_access.vhint_status_word(
+            has_report=has_report, conversation_status=row.get("conversation_status")
+        )
+        vhint_detail = video_access.VHINT_STATUS_DETAIL[vhint_status]
+    video_status, video_detail = video_access.video_words(
+        row.get("video_recording_status"),
+        media_deleted=row.get("video_media_deleted_at") is not None,
         conversation_status=row.get("conversation_status"),
-    )
-    media_deleted = row.get("video_media_deleted_at") is not None
-    video_status = video_access.video_status_word(
-        row.get("video_recording_status"), media_deleted=media_deleted
+        withheld=shared.watch[1] if shared.watch else None,
     )
     validation = row.get("validation") if isinstance(row.get("validation"), dict) else None
     return {
@@ -589,20 +600,17 @@ def _row_payload(
         "has_resume": bool(row["resume_url"]),
         "resume_filename": row["resume_filename"],
         "resume_mime_type": row["resume_mime_type"],
-        # The V-HINT Analysis button is only actionable once a report exists.
-        "has_report": row["report_id"] is not None,
+        # The V-HINT Analysis button is only actionable once a report exists
+        # and may be read.
+        "has_report": has_report,
         "report_ready_at": row["report_ready_at"],
         # Report availability words, derived server-side from row presence
         # alone. `.get()` rather than indexing: the absent-key state IS the
         # honest empty state.
         "vhint_report_status": vhint_status,
-        "vhint_report_detail": video_access.VHINT_STATUS_DETAIL[vhint_status],
+        "vhint_report_detail": vhint_detail,
         "video_status": video_status,
-        "video_status_detail": video_access.video_status_detail(
-            video_status,
-            media_deleted=media_deleted,
-            conversation_status=row.get("conversation_status"),
-        ),
+        "video_status_detail": video_detail,
         "proctoring_report_status": video_access.proctoring_status_word(
             has_proctoring_report=bool(row.get("has_proctoring_report")),
             has_proctoring_session=bool(row.get("has_proctoring_session")),

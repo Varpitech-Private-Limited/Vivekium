@@ -1,70 +1,50 @@
-"""The V-HINT Analysis's read routes: the report, its PDF, its citations and the
-recruiter's transcript (PLAN-p5 WP5-F, the Vivekium release).
+"""The assessment's read routes: the report it was graded into, its citations and
+the recruiter's transcript (PLAN-p5 WP5-F, the Vivekium release).
 
 Moved here from `api/assessments.py` with every URL byte-identical: this
 router is mounted under the same `/api/v2/assessments` prefix, so a report link
-already sitting in somebody's inbox still resolves. The payload is built by
-ONE serializer, `services/vhint_view.report_out`, which the PDF route shares,
-so the screen and the downloaded document cannot state different grades.
+already sitting in somebody's inbox still resolves. The one download is
+`GET /vhint/links/{link_id}/pdf` (`api/vhint.py`); nothing here is a file.
 
-THREE READS ARE AUDITED, each in the ONE insert `record_action` makes inside
-the request's transaction: the PDF download (the copy that leaves the
-product), the transcript (the candidate's raw answers) and the citation view
-(which resolves report statements back to those answers). The on-screen
-report is not audited per open; it is the reading surface a reviewer works
-from.
+TWO READS ARE AUDITED, each in the ONE insert `record_action` makes inside
+the request's transaction: the transcript (the candidate's raw answers) and
+the citation view (which resolves report statements back to those answers).
+The on-screen report is not audited per open; it is the reading surface a
+reviewer works from.
 
 The route paths still say `assessments` and `reports`; the user-visible names
 are Tatva Assessment and V-HINT Analysis, and a route is quoted in already-issued
 links, so the path is not renamed.
 """
 import logging
-import re
 import uuid
-from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import (
     CurrentUser,
     get_tenant_db,
     require_capability,
 )
-from app.models.assessment import (
-    AssessmentAnswer,
-    AssessmentConversation,
-    AssessmentMessage,
-    CandidateQuestion,
-    FunctionalSkillsReport,
-    JobCompetency,
-)
+from app.models.assessment import FunctionalSkillsReport
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
-from app.models.tenant import Tenant
 from app.schemas.assessments import (
     FunctionalReportOut,
     ReportCitationsOut,
-    TranscriptAnswerDetailOut,
-    TranscriptExchangeOut,
     TranscriptOut,
 )
 from app.services import job_access
 from app.services import audit
 from app.services import capabilities as caps
 from app.services import (
+    assessment_transcript,
     job_assessment_retention,
-    ppi_interview,
-    vhint_view,
     report_access,
+    vhint_view,
 )
-from app.services.assessment_formats import rendering as format_rendering
-from app.services.assessment_formats import scoring as format_scoring
-from app.services.assessment_formats import types as question_types
-from app.services.coding_assessment import payload as coding_payload
-from app.services.coding_assessment import transcript as coding_transcript
 
 logger = logging.getLogger(__name__)
 
@@ -102,10 +82,11 @@ async def _require_assessment_records_readable(
 async def _application_in_tenant(
     session: AsyncSession, user: CurrentUser, link_id: uuid.UUID, *, not_found: str
 ) -> JobCandidateLink:
-    """The application, or 404, then the closure gate (410). Cross-tenant reads
-    answer 404, never 403."""
+    """The application, or 404, then the closure gate (410), then the consent to
+    share it (403, W-96). Cross-tenant reads answer 404, never 403."""
     link = await _application_in_scope(session, user, link_id, not_found=not_found)
     await _require_assessment_records_readable(session, user, link)
+    report_access.enforce((await report_access.load_sharing(session, link.id)).read)
     return link
 
 
@@ -138,6 +119,28 @@ def _actor_role(user: CurrentUser) -> str | None:
     return getattr(user.role, "value", user.role)
 
 
+async def record_transcript_read(
+    session: AsyncSession, user: CurrentUser, link: JobCandidateLink, request: Request,
+    **metadata: int,
+) -> None:
+    """The candidate's questions and answers were handed to this reader."""
+    await audit.record_action(
+        session,
+        action=audit.ASSESSMENT_TRANSCRIPT_VIEWED,
+        actor_user_id=user.user_id,
+        actor_role=_actor_role(user),
+        tenant_id=user.tenant_id,
+        resource_type="job_candidate_link",
+        resource_id=link.id,
+        job_id=link.job_id,
+        application_id=link.id,
+        candidate_id=link.candidate_id,
+        request_method=request.method,
+        request_path=request.url.path,
+        metadata=metadata or None,
+    )
+
+
 # ── The V-HINT Analysis ─────────────────────────────────────────────────────────
 
 
@@ -150,89 +153,6 @@ async def get_report(
     link = await _application_in_tenant(session, user, link_id, not_found="Report not found")
     report = await _report_for(session, link)
     return await vhint_view.report_out(session, link, report)
-
-
-@router.get("/reports/links/{link_id}/pdf")
-async def download_report_pdf(
-    link_id: uuid.UUID,
-    request: Request,
-    user: CurrentUser = Depends(require_capability(caps.DOWNLOAD_REPORTS)),
-    session: AsyncSession = Depends(get_tenant_db, scope="function"),
-) -> Response:
-    """Download the immutable report: consent, then G4, then the number ban.
-
-    GATE G4, THEN THE PDF (P5-D7). A report routed to a person is not
-    downloaded until somebody has recorded a decision on it. The on-screen
-    report above is deliberately NOT gated: it is where that person reads the
-    report. `vhint_pdf` takes the clearance G4 mints and runs the number ban on
-    its own input, so neither can be skipped from here.
-    """
-    from app.services.siddhi import delivery  # noqa: PLC0415
-
-    # This document IS the detailed analysis: a copy needs both permissions.
-    await job_access.require_route(
-        session, user, caps.VIEW_DETAILED_ANALYSIS, {"link_id": link_id}
-    )
-    link = await _application_in_scope(session, user, link_id, not_found="Report not found")
-    # V-13 and V-21: an application with the download tick follows its own
-    # window, which stays open for the 30 days after closure. One without it
-    # keeps the closure withholding and the earlier consent rule.
-    if not await report_access.governs(session, link.id):
-        await _require_assessment_records_readable(session, user, link)
-    candidate = await session.get(Candidate, link.candidate_id)
-    await report_access.require_download(session, link.id, candidate)
-    report = await _report_for(session, link)
-    try:
-        clearance = await delivery.gate_delivery(session, report)
-    except delivery.DeliveryBlocked:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=delivery.PDF_BLOCKED_REASON,
-        ) from None
-    report_out = await vhint_view.report_out(session, link, report)
-    job = await session.get(Job, link.job_id)
-    tenant = await session.get(Tenant, link.tenant_id)
-    candidate_name = (candidate.full_name if candidate else None) or "Candidate"
-    job_title = (job.title if job else None) or "Role"
-    tenant_name = (tenant.name if tenant else None) or "Vivekium customer"
-    payload = await run_in_threadpool(
-        lambda: delivery.vhint_pdf(
-            clearance,
-            report_out,
-            candidate_name=candidate_name,
-            job_title=job_title,
-            tenant_name=tenant_name,
-            generated_at=report_out.synthesized_at,
-        )
-    )
-    # Written only once the bytes exist: a refused or failed render downloaded
-    # nothing, and a row saying otherwise would be a false record.
-    await audit.record_action(
-        session,
-        action=audit.REPORT_PDF_DOWNLOADED,
-        actor_user_id=user.user_id,
-        actor_role=_actor_role(user),
-        tenant_id=user.tenant_id,
-        resource_type="functional_skills_report",
-        resource_id=report.id,
-        job_id=link.job_id,
-        application_id=link.id,
-        candidate_id=link.candidate_id,
-        request_method=request.method,
-        request_path=request.url.path,
-        metadata={"gate": clearance.as_dict()},
-    )
-    safe_name = re.sub(r"[^A-Za-z0-9_-]+", "-", candidate_name).strip("-") or "candidate"
-    return Response(
-        content=payload,
-        media_type="application/pdf",
-        headers={
-            # USER-VISIBLE, so it follows the copy name, not the code name.
-            "Content-Disposition": f'attachment; filename="v-hint-analysis-{safe_name}.pdf"',
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
 
 
 @router.get("/reports/links/{link_id}/citations", response_model=ReportCitationsOut)
@@ -339,127 +259,6 @@ TRANSCRIPT_MAX_LIMIT = 200
 TRANSCRIPT_DEFAULT_LIMIT = 100
 
 
-async def _criterion_labels(
-    session: AsyncSession, link: JobCandidateLink, questions: list[CandidateQuestion]
-) -> dict[str, str]:
-    """{question_key: human label} for every key this candidate could produce.
-
-    The scorer keys on a row id, so the raw transcript is a wall of UUIDs. This
-    resolves them in a fixed number of queries rather than one per exchange --
-    the N+1 here would be 60 round trips on an ordinary interview.
-
-    TWO key shapes, because a transcript outlives the design that wrote it:
-
-      CandidateQuestion.id  what the unified conversation stamps today
-      JobCompetency.id      what PPI questions were keyed on before Draft v4
-
-    Both are resolved rather than only the current one. A recruiter opening a
-    report written last month is the exact case this screen exists for, and an
-    unresolved key renders as a UUID beside the answer it labels. A third shape,
-    the retired per-candidate technical track's row id, is gone with its table
-    (migration 0128): it held no row anywhere it was dropped, so no stored
-    transcript carries one.
-    """
-    labels: dict[str, str] = {}
-    competencies = (
-        await session.execute(
-            select(JobCompetency.id, JobCompetency.name).where(
-                JobCompetency.job_id == link.job_id
-            )
-        )
-    ).all()
-    by_competency = {competency_id: name for competency_id, name in competencies}
-    for competency_id, name in by_competency.items():
-        labels[str(competency_id)] = name
-
-    for question in questions:
-        name = by_competency.get(question.competency_id)
-        if name:
-            labels[str(question.id)] = name
-
-    return labels
-
-
-def _answer_key(row: CandidateQuestion) -> dict[str, Any]:
-    """What the recruiter sees BESIDE the candidate's choice: the correct
-    option ids, the accepted answers per blank, the approach a LEGACY coding
-    answer was read against. Prose and identifiers; never a score.
-
-    An executed (v2) coding question has NO key here, deliberately: its hidden
-    tests, reference solution and approach notes live in the answer-key table
-    that no response reads, and what the recruiter reads instead is the
-    outcome sentence and the code review (`coding_transcript`, Phase 4 WP-4C).
-    """
-    payload = dict(row.payload_json or {})
-    if row.question_type == question_types.MCQ_SINGLE:
-        return {"correct_option_id": payload.get("correct_option_id")}
-    if row.question_type == question_types.MCQ_MULTI:
-        return {"correct_option_ids": list(payload.get("correct_option_ids") or [])}
-    if row.question_type == question_types.FILL_BLANK:
-        return {
-            "accepted": [
-                list(blank.get("accepted") or [])
-                for blank in sorted(payload.get("blanks") or [], key=lambda item: item.get("index", 0))
-            ]
-        }
-    if row.question_type == question_types.CODING:
-        if coding_payload.is_v2(payload):
-            return {}
-        return {"expected_approach": payload.get("expected_approach")}
-    return {}
-
-
-def _answer_detail(
-    row: CandidateQuestion,
-    record: AssessmentAnswer | None,
-    coding: coding_transcript.RecruiterView | None = None,
-) -> TranscriptAnswerDetailOut | None:
-    """The per-format view of one answer (assessment-spec-doc 7).
-
-    Correctness is a WORD, time spent is a PHRASE, and the AI evaluation is
-    its reasoning and citations. `auto_score`, the per-criterion numbers and
-    the seconds all stay on the row. None for a pre-format short-answer row
-    with no structured record, which is every exchange written before 0076.
-
-    `coding` is the executed coding answer's recruiter view: the outcome
-    SENTENCE (counts spelled out), the compiler's message when it did not
-    compile, and the code review's reasoning and citations. None for every
-    other answer, including a legacy coding answer that was read, not run,
-    whose `not_executed_note` still comes from its stored evaluation.
-    """
-    if record is None and row.question_type == question_types.SHORT_ANSWER:
-        return None
-    evaluation = dict(getattr(record, "ai_evaluation_json", None) or {})
-    detail = TranscriptAnswerDetailOut(
-        time_spent=format_rendering.time_spent_phrase(
-            record.time_spent_seconds if record is not None else None
-        ),
-    )
-    if question_types.is_structured(row.question_type):
-        detail.payload = question_types.candidate_view(row.id, row.question_type, row.payload_json)
-        detail.answer = dict(record.answer_json or {}) if record is not None else {}
-        detail.answer_key = _answer_key(row)
-    if row.question_type in question_types.OBJECTIVE_TYPES:
-        detail.blank_results = [str(item) for item in evaluation.get("blank_results") or []]
-        detail.correctness = (
-            format_scoring.NOT_ASSESSED
-            if format_scoring.RESULT_NOT_ASSESSED in detail.blank_results
-            else format_scoring.correctness_word(
-                record.auto_score if record is not None else None
-            )
-        )
-    if row.question_type in (question_types.EVIDENCE_BASED, question_types.CODING):
-        detail.evaluation_reasoning = evaluation.get("reasoning") or None
-        detail.evaluation_citations = [str(item) for item in evaluation.get("citations") or []]
-        detail.not_executed_note = evaluation.get("not_executed_note") or None
-    if coding is not None:
-        detail.coding_outcome = coding.outcome
-        detail.compile_error = coding.compile_error
-        detail.review_reasoning = coding.review_reasoning
-        detail.review_citations = list(coding.review_citations)
-    return detail
-
-
 @router.get("/transcripts/links/{link_id}", response_model=TranscriptOut)
 async def get_transcript(
     link_id: uuid.UUID,
@@ -483,28 +282,8 @@ async def get_transcript(
     )
     # AUDITED after the gates and before anything is read: a refused request
     # read nothing, and every request that reaches here reads the answers.
-    await audit.record_action(
-        session,
-        action=audit.ASSESSMENT_TRANSCRIPT_VIEWED,
-        actor_user_id=user.user_id,
-        actor_role=_actor_role(user),
-        tenant_id=user.tenant_id,
-        resource_type="job_candidate_link",
-        resource_id=link.id,
-        job_id=link.job_id,
-        application_id=link.id,
-        candidate_id=link.candidate_id,
-        request_method=request.method,
-        request_path=request.url.path,
-        metadata={"offset": offset, "limit": limit},
-    )
-    conversation = (
-        await session.execute(
-            select(AssessmentConversation).where(
-                AssessmentConversation.job_candidate_link_id == link.id
-            )
-        )
-    ).scalars().first()
+    await record_transcript_read(session, user, link, request, offset=offset, limit=limit)
+    conversation = await assessment_transcript.conversation_for(session, link.id)
     candidate_name = (
         await session.execute(select(Candidate.full_name).where(Candidate.id == link.candidate_id))
     ).scalar_one_or_none()
@@ -528,72 +307,7 @@ async def get_transcript(
             offset=offset,
         )
 
-    messages = (
-        await session.execute(
-            select(AssessmentMessage)
-            .where(AssessmentMessage.conversation_id == conversation.id)
-            .order_by(AssessmentMessage.ordinal)
-        )
-    ).scalars().all()
-    questions = await ppi_interview.load_for_link(session, link.id)
-    labels = await _criterion_labels(session, link, questions)
-    rows_by_key = {str(question.id): question for question in questions}
-    coding_views = await coding_transcript.recruiter_views(session, conversation.id)
-    records = {
-        str(record.question_id): record
-        for record in (
-            await session.execute(
-                select(AssessmentAnswer).where(
-                    AssessmentAnswer.conversation_id == conversation.id
-                )
-            )
-        ).scalars().all()
-    }
-
-    # Pair each agent line with the candidate line that answered it. Walking the
-    # ordinals rather than zipping alternate rows: the last question of an
-    # abandoned assessment has no answer, and zipping would silently pair it
-    # with someone else's.
-    exchanges: list[TranscriptExchangeOut] = []
-    seen_keys: set[str] = set()
-    pending: AssessmentMessage | None = None
-    for message in messages:
-        if message.speaker == "agent":
-            pending = message
-            continue
-        if pending is None:
-            continue
-        key = pending.question_key or ""
-        # A follow-up or re-ask reuses its parent's key by design, which is
-        # exactly how the scorers file it as more evidence for one question. It
-        # is therefore also how we recognise one here, with no extra column.
-        follow_up = key in seen_keys
-        if key:
-            seen_keys.add(key)
-        row = rows_by_key.get(key)
-        exchanges.append(
-            TranscriptExchangeOut(
-                ordinal=len(exchanges) + 1,
-                domain=pending.domain,
-                question=pending.content,
-                answer=message.content,
-                criterion=labels.get(key),
-                follow_up=follow_up,
-                asked_at=pending.created_at,
-                question_type=row.question_type if row is not None else None,
-                resume_anchor=row.resume_anchor if row is not None else None,
-                # The structured record belongs to the BASE exchange; a
-                # follow-up is more evidence for the same question and shows
-                # the anchor, never a second copy of the detail.
-                detail=(
-                    _answer_detail(row, records.get(key), coding_views.get(row.id))
-                    if row is not None and not follow_up
-                    else None
-                ),
-            )
-        )
-        pending = None
-
+    exchanges = await assessment_transcript.load(session, link, conversation)
     total = len(exchanges)
     return TranscriptOut(
         job_candidate_link_id=link.id,

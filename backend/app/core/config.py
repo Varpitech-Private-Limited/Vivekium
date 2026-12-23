@@ -602,6 +602,9 @@ class Settings(BaseSettings):
     proctoring_baseline_answers: int = 2
     proctoring_fast_entry_multiplier: float = 3.5
     proctoring_fast_entry_sustained_seconds: int = 10
+    # Nobody types this fast for a whole burst window: 25 keys a second is 300
+    # words a minute, twice a very fast typist.
+    proctoring_fast_entry_max_keys_per_second: int = 25
     # P-33 (2026-11-30). One act counts once: an attempt-worthy event within
     # this many seconds of the attempt just counted is the same act (switching
     # tab also leaves full screen). "Answering in a very short time after a
@@ -913,12 +916,11 @@ class Settings(BaseSettings):
     video_ffmpeg_timeout_seconds: int = 1800
     #: Presigned delivery-URL lifetimes for the Company Workspace (video spec
     #: sections 16 and 18). A presigned URL is a bearer token once it leaves
-    #: the page, so both are short by default. Preview must outlive a full
-    #: watch-through of the longest permitted interview because the player's
-    #: seek issues range requests against the same URL; download only needs to
-    #: cover the click and a slow connection's head start.
-    video_preview_url_ttl_seconds: int = 3 * 3600
-    video_download_url_ttl_seconds: int = 900
+    #: the page, so both live minutes: a withdrawn consent must take effect
+    #: (W-96). Each covers the click and a slow connection's head start; a
+    #: transfer already running is not cut off.
+    video_preview_url_ttl_seconds: int = 300
+    video_download_url_ttl_seconds: int = 300
 
     # ── Project Evidence Intelligence limits ────────────────────────────────
     #

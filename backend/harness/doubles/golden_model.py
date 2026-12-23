@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
 from harness.doubles import paper_model
+from harness.doubles.vhint_model import Model as VHintModel
 
 __all__ = ["GoldenModel", "UnscriptedTask"]
 
@@ -185,127 +186,35 @@ def _yukti(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
 
 # ── Question writing ─────────────────────────────────────────────────────────
 
-#: The objective answer keys. The candidate in `harness.golden_journey`
-#: answers with exactly these.
-MCQ_CORRECT = "b"
-FILL_BLANK_ANSWER = "debit"
-
-
 def _paper(answer: Callable[[Mapping[str, Any]], Any]) -> Answer:
     """The assessment paper's writer and its blind checker (`paper_model`)."""
     return lambda model, messages: answer(_user_payload(messages))
 
 
-# ── Coding: the problem, its tests and every program the sandbox runs ───────
+# ── Coding: read by the reviewer, never run ─────────────────────────────────
 
-
-@dataclass(frozen=True)
-class CodingProblem:
-    """One executed coding question, and every program the journey runs.
-
-    The model double returns it; `script_sandbox` scripts the code execution
-    double with each program's output on each input, so the reference proves
-    the tests, each starter runs and solves nothing, and the candidate's Run
-    and Submit pass. Nothing executes: the double answers by lookup."""
-
-    visible: tuple[tuple[str, str, str], ...]
-    hidden: tuple[tuple[str, str], ...]
-    reference: str
-    candidate: str
-    starters: Mapping[str, str]
-
-
-CODING = CodingProblem(
-    visible=(
-        ("2\nHDFC 500\nHDFC -500\n", "BALANCED\n", "Both HDFC entries cancel out."),
-        ("3\nAXIS 200\nSBI -50\nAXIS -20\n", "AXIS 180\nSBI -50\n", "AXIS and SBI are left open."),
-    ),
-    hidden=(
-        ("0\n", "BALANCED\n"),
-        ("1\nICICI 75\n", "ICICI 75\n"),
-        ("2\nKOTAK -10\nKOTAK -15\n", "KOTAK -25\n"),
-        ("3\nYES 5\nBOB 7\nYES -5\n", "BOB 7\n"),
-        ("2\nPNB 1\nCANARA 2\n", "CANARA 2\nPNB 1\n"),
-    ),
-    reference=(
-        "import sys\n"
-        "from collections import defaultdict\n\n"
-        "def main():\n"
-        "    data = sys.stdin.read().split()\n"
-        "    n = int(data[0])\n"
-        "    net = defaultdict(int)\n"
-        "    for i in range(n):\n"
-        "        net[data[1 + 2 * i]] += int(data[2 + 2 * i])\n"
-        "    open_banks = sorted(b for b, v in net.items() if v != 0)\n"
-        "    if not open_banks:\n"
-        "        print('BALANCED')\n"
-        "        return\n"
-        "    for bank in open_banks:\n"
-        "        print(bank, net[bank])\n\n"
-        "main()\n"
-    ),
-    candidate=(
-        "import sys\n\n"
-        "lines = sys.stdin.read().splitlines()\n"
-        "count = int(lines[0])\n"
-        "totals = {}\n"
-        "for line in lines[1:count + 1]:\n"
-        "    bank, amount = line.split()\n"
-        "    totals[bank] = totals.get(bank, 0) + int(amount)\n"
-        "unsettled = [bank for bank in sorted(totals) if totals[bank] != 0]\n"
-        "print('\\n'.join(bank + ' ' + str(totals[bank]) for bank in unsettled) or 'BALANCED')\n"
-    ),
-    starters={
-        "python": "import sys\n\ndef main():\n    data = sys.stdin.read().split()\n    # write your solution here\n    print()\n\nmain()\n",
-        "java": (
-            "import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n"
-            "        Scanner in = new Scanner(System.in);\n        // write your solution here\n"
-            "        System.out.println();\n    }\n}\n"
-        ),
-        "cpp": "#include <iostream>\nint main() {\n    // write your solution here\n    std::cout << std::endl;\n    return 0;\n}\n",
-        "javascript": (
-            "const data = require('fs').readFileSync(0, 'utf8').split(/\\s+/);\n"
-            "// write your solution here\nconsole.log('');\n"
-        ),
-    },
-)
-
-#: The fragment of the candidate's program the reviewer cites, verbatim.
-CODING_CITATION = "totals[bank] = totals.get(bank, 0) + int(amount)"
+#: What the candidate of `harness.golden_journey` writes for a coding question.
+PAPER_CODE = "line = input()\nwords = line.split()\nprint(len(words))\n"
 
 
 def _coding_review(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
-    from app.services.coding_assessment.review import CRITERIA  # noqa: PLC0415
-
-    if CODING_CITATION not in _all_text(messages):
+    request = _user_payload(messages)
+    if not isinstance(request, Mapping) or request.get("code", "").strip() != PAPER_CODE.strip():
         raise UnscriptedTask("coding_quality_review was asked about code this script did not submit")
     return {
-        "score": 82,
-        "criteria": {name: 0.8 for name in CRITERIA},
+        "band": "strong",
+        "syntax_ok": True,
         "reasoning": (
-            "The program nets every bank in a single pass with a dictionary and prints the "
-            "unsettled banks in sorted order, which is exactly what the problem asks. It "
-            "handles an empty file and a fully balanced file through the same fallback word. "
-            "Reading the whole input once is idiomatic and cheap, although it assumes the "
-            "input carries no blank lines between entries, which the problem never promises."
+            "The program reads the whole line, splits it on any run of spaces and prints how "
+            "many parts there are, which is what the problem asks. Splitting without a "
+            "separator also handles repeated spaces and an empty line, so the unusual cases "
+            "give the expected answer. The names say what each step holds and the program has "
+            "no step it does not need, so another engineer could read and change it easily."
         ),
-        "citations": [CODING_CITATION],
+        "strengths": ["Handles repeated spaces", "Reads clearly"],
+        "gaps": [],
+        "citations": ["words = line.split()"],
     }
-
-
-def script_sandbox(provider: Any, languages: Sequence[str]) -> None:
-    """Script the code execution double for every program the journey runs:
-    the reference and the candidate on every test, and each starter on every
-    hidden input (it runs cleanly and prints nothing, so it solves nothing)."""
-    from app.services.code_execution.fake import ScriptedRun  # noqa: PLC0415
-
-    every = [(stdin, out) for stdin, out, _why in CODING.visible] + list(CODING.hidden)
-    for stdin, out in every:
-        provider.script(CODING.reference, stdin, ScriptedRun(stdout=out))
-        provider.script(CODING.candidate, stdin, ScriptedRun(stdout=out))
-    for key in languages:
-        for stdin, _out in CODING.hidden:
-            provider.script(CODING.starters[key], stdin, ScriptedRun(stdout="\n"))
 
 
 # ── The conversation (Vaada) ─────────────────────────────────────────────────
@@ -476,7 +385,9 @@ def _report_synthesis(model: "GoldenModel", messages: Sequence[Mapping[str, Any]
     system = next((str(m.get("content") or "") for m in messages if m.get("role") == "system"), "")
     if "Return only the remark." in _all_text(messages):
         return _remark(system)
-    raise UnscriptedTask("report_synthesis was asked for something other than a remark")
+    if isinstance(_user_payload(messages[:2]), Mapping):
+        return VHintModel().answer(messages)  # the V-HINT Analysis, by its own script
+    raise UnscriptedTask("report_synthesis was asked for something other than a report")
 
 
 def _context_prefix(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:

@@ -26,7 +26,7 @@ from app.services import intelligence_dictionary as dictionary
 from app.services.hiring_pipeline import PIPELINE_ORDER, STAGE_LABELS
 from app.services.intelligence_config import ACTION_TYPES, CHANNELS, Configuration
 from app.services.intelligence_dictionary import METRICS, SECTIONS, Input, Metric
-from app.services.rating import GRADES
+from app.services.rating import GRADES, PARAMETER_GRADES
 from app.services.vhint.spec import NOT_ASSESSED, PARAMETERS
 
 RECORDS_LIMIT = 100
@@ -159,6 +159,10 @@ def duration_sql(unit: str, start: str, end: str, business: bool) -> str:
 
 
 # ── Relations ────────────────────────────────────────────────────────────────
+
+
+#: A parameter grade recorded before version 4.0, in the words used since.
+_GRADE_TODAY = dict(zip(PARAMETER_GRADES, GRADES))
 
 
 def _case(column: str, labels: dict[str, str], otherwise: str) -> str:
@@ -308,14 +312,20 @@ _RELATIONS: dict[str, tuple[tuple[str, ...], str]] = {
         LEFT JOIN job_assignments ja ON ja.job_id = reqs.job_id AND ja.active AND ja.assignment_role = 'recruiter'"""),
     "analyses": (("apps",), f"""
         SELECT DISTINCT ON (apps.link_id) apps.*, va.overall_phrase AS phrase, va.content_json -> 'parameters' AS parameters,
-               NULLIF(va.content_json #>> '{{join_stay,join,grade}}', '{NOT_ASSESSED}') AS join_word,
-               NULLIF(va.content_json #>> '{{join_stay,stay,grade}}', '{NOT_ASSESSED}') AS stay_word
+               NULLIF(COALESCE(va.content_json #>> '{{joining,likelihood}}',
+                               va.content_json #>> '{{join_stay,join,grade}}'), '{NOT_ASSESSED}') AS join_word,
+               NULLIF(COALESCE(va.content_json #>> '{{stay,likelihood}}',
+                               va.content_json #>> '{{join_stay,stay,grade}}'), '{NOT_ASSESSED}') AS stay_word
         FROM vhint_analyses va JOIN apps ON apps.link_id = va.job_candidate_link_id
         ORDER BY apps.link_id, va.settings_version DESC, va.created_at DESC"""),
     "parameters": (("analyses",), f"""
-        SELECT analyses.*, p.label || ': ' || (analyses.parameters -> p.key ->> 'grade') AS word
-        FROM analyses CROSS JOIN (VALUES {", ".join(f"('{k}', '{label}')" for k, label in PARAMETERS)}) AS p(key, label)
-        WHERE analyses.parameters -> p.key ->> 'grade' IS NOT NULL"""),
+        SELECT analyses.*, p.label || ': ' || {_case("g.grade", _GRADE_TODAY, "g.grade")} AS word
+        FROM analyses CROSS JOIN (VALUES {", ".join(f"({i}, '{k}', '{label}')" for i, (k, label) in enumerate(PARAMETERS))}) AS p(position, key, label)
+        -- A report since version 4.0 lists its parameters in order; an earlier one names them A to D.
+        CROSS JOIN LATERAL (SELECT CASE jsonb_typeof(analyses.parameters)
+                                   WHEN 'array' THEN analyses.parameters -> p.position ->> 'grade'
+                                   ELSE analyses.parameters -> p.key ->> 'grade' END AS grade) g
+        WHERE g.grade IS NOT NULL"""),
     "joiners": (("apps",), """
         SELECT apps.*, w.days AS window_days, w.n = 1 AS is_first_window, seen.exited_on,
                apps.joined_on + w.days <= apps.today AS matured,
@@ -569,7 +579,7 @@ def _judge_words(metric: Metric, row: dict[str, Any]) -> Result:
     links = int(row["links"])
     if metric.id == "vhint_parameter_result":
         return Result(dictionary.AVAILABLE, sample_size=links, value=f"{links} analysed", text=f"{links} analysed")
-    top = max(words, key=lambda word: (words[word], -GRADES.index(word)))
+    top = max(words, key=lambda word: (words[word], -(*GRADES, NOT_ASSESSED).index(word)))
     return Result(
         dictionary.AVAILABLE, value=top, sample_size=links, numerator=words[top], denominator=links,
         text=f"{top} ({words[top]} of {links})",
