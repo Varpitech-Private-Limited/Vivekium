@@ -12,12 +12,16 @@
  * Three whole assessments are taken as well (`PAPERS`): the hiring team sends
  * the invitation, the candidate opens the email, answers every question, comes
  * back to a marked one and hands in, and the hiring team reads the report and
- * downloads its PDF.
+ * downloads its PDF. And a candidate adds projects (`projects`): a public GitHub
+ * link and a ZIP that are read, a link GitHub does not show, a GitHub that does
+ * not answer, and an assessment that waits for the reading. GitHub's two
+ * addresses are answered here, in the browser, so the walk never asks GitHub.
  *
  * It fails on:
  *   - a console error or warning, or an unhandled error or rejection;
  *   - a 4xx or 5xx answer, from the server or from the demo backend;
- *   - a request to any other host;
+ *   - a request to any other host; the two of GitHub are allowed only once a
+ *     visitor has added a project link, and only without a cookie or a referrer;
  *   - an error screen, or a page with an empty main area;
  *   - "not simulated", "in the demo", "sample result" and the like outside the
  *     demo's own foot bar; "undefined", "NaN", an em dash;
@@ -30,7 +34,7 @@
  *   node scripts/demo-walk.mjs [baseUrl] [screenshot folder]
  * PW_CHANNEL=chrome uses the installed Chrome instead of Playwright's own.
  * PEOPLE=p-owner,cand-john walks only those people, PEOPLE=papers only the
- * three assessments. PAGES=/org/jobs walks only pages that start so.
+ * three assessments, PEOPLE=projects only the project steps. PAGES=/org/jobs walks only pages that start so.
  * BROWSERS=2 runs fewer side by side (3 is the most).
  * WIDTH=360 presses the controls on a phone's width; both widths are always looked at.
  * SHARD=2/6 does the second of six parts, which together are the whole walk: the
@@ -45,7 +49,7 @@ const SHOTS = process.argv[3];
 const ONLY = process.env.PEOPLE?.split(",");
 const PAGES = process.env.PAGES;
 const BROWSERS = Math.min(3, Number(process.env.BROWSERS ?? 3));
-const WIDTH = Number(process.env.WIDTH ?? 1440);
+const SCREEN = Number(process.env.WIDTH ?? 1440);
 const [SHARD, SHARDS] = (process.env.SHARD ?? "1/1").split("/").map(Number);
 /** Presses on one page before the walk says it is stuck. */
 const LIMIT = 3000;
@@ -63,6 +67,21 @@ const PAPERS = [
   { id: "paper-junior-office", job: "job-accounts-assistant", title: "Accounts Assistant", candidate: "cand-isha", team: "p-owner" },
   { id: "paper-senior", job: "job-backend", title: "Senior Backend Engineer", candidate: "cand-devika", team: "p-owner" },
 ];
+
+/** The visitor's repository as GitHub would give it: at one commit, with two files. */
+const GITHUB = /^https:\/\/(api\.github|raw\.githubusercontent)\.com\//;
+const COMMIT = "4f1c2d3e4a5b6c7d8e9f0a1b2c3d4e5f60718293";
+const FILES = {
+  "README.md": "# Shop\n\nA small shop that takes orders and sends invoices.\n",
+  "src/orders.py": "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n\n@router.post('/orders')\ndef create_order(order: dict):\n    return order\n",
+};
+const repository = (url) => {
+  const { host, pathname } = new URL(url);
+  if (host.startsWith("raw.")) return FILES[pathname.split(`/${COMMIT}/`)[1]];
+  if (/\/commits$/.test(pathname)) return JSON.stringify([{ sha: COMMIT, commit: { author: { name: "Sample Author", email: "author@example.com" } } }]);
+  if (/\/git\/trees\//.test(pathname)) return JSON.stringify({ truncated: false, tree: Object.entries(FILES).map(([path, text]) => ({ path, mode: "100644", type: "blob", size: text.length })) });
+  return JSON.stringify({ fork: false });
+};
 
 /** Pages with no link to them from inside: an email or another person sends them. */
 const DOORS = {
@@ -118,7 +137,9 @@ function record() {
   const watch = (current) => async (input, init) => {
     const method = (init?.method ?? input?.method ?? "GET").toUpperCase();
     const url = new URL(input?.url ?? input, location.href);
-    seen.pending += 1;
+    // A page is quiet while a project is still read behind it.
+    const counts = url.origin === location.origin ? 1 : 0;
+    seen.pending += counts;
     try {
       const response = await current(input, init);
       if (response.status >= 400) {
@@ -127,7 +148,7 @@ function record() {
       }
       return response;
     } finally {
-      seen.pending -= 1;
+      seen.pending -= counts;
     }
   };
   // The demo waits 150 to 400 ms before it answers, as a server would. The walk need not.
@@ -226,7 +247,8 @@ async function fill(page) {
 const OPENING = "opening the page";
 const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
-const ZIP = Buffer.from("UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==", "base64");
+/** A README.md and an orders.py. */
+const ZIP = Buffer.from("UEsDBBQAAAAIAAAAIVz6bgRFKgAAACgAAAAJAAAAUkVBRE1FLm1kU1YIzsgv4OJyVCjOTczJUSjOyC9QKMlILFEoScxOLVbIL0pJLSrW4wIAUEsDBBQAAAAIAAAAIVyTowOdJQAAACgAAAAJAAAAb3JkZXJzLnB5S0lNUyjJL0nM0cjJzEst1rTiUlBQUChKLSktylMoLs2FCnMBAFBLAQIUABQAAAAIAAAAIVz6bgRFKgAAACgAAAAJAAAAAAAAAAAAAACAAQAAAABSRUFETUUubWRQSwECFAAUAAAACAAAACFck6MDnSUAAAAoAAAACQAAAAAAAAAAAAAAgAFRAAAAb3JkZXJzLnB5UEsFBgAAAAACAAIAbgAAAJ0AAAAAAA==", "base64");
 const sample = (accept = "") =>
   /zip/.test(accept) ? { name: "sample.zip", mimeType: "application/zip", buffer: ZIP }
   : /pdf/.test(accept) || !accept ? { name: "sample.pdf", mimeType: "application/pdf", buffer: PDF }
@@ -241,7 +263,7 @@ const quiet = async (page) => {
   await page.waitForTimeout(20);
 };
 
-async function walk(browser, { person, part = 0, parts = 1, paper, team }, first) {
+async function walk(browser, { person, part = 0, parts = 1, paper, team, projects, width: WIDTH = SCREEN }, first) {
   const faults = new Map();
   const visited = new Set();
   let presses = 0;
@@ -273,12 +295,25 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team }, first
   });
   page.on("pageerror", (error) => fault("page error", error.message));
   page.on("filechooser", (chooser) => void chooser.element().getAttribute("accept").then((accept) => chooser.setFiles(sample(accept ?? ""))).catch(() => undefined));
+  /** How GitHub answers now: "nobody asked", "yes", "missing" or "down"; `held` keeps it waiting. */
+  const github = { says: "nobody asked", held: Promise.resolve() };
+  if (projects) {
+    await context.route(GITHUB, async (route) => {
+      const { says, held } = github;
+      const sent = await route.request().allHeaders();
+      if (sent.cookie || sent.referer) fault("other host", `GitHub was sent ${sent.cookie ? "a cookie" : sent.referer}`);
+      await held;
+      const status = { yes: 200, missing: 404, down: 503 }[says] ?? 503;
+      await route.fulfill({ status, headers: { "access-control-allow-origin": "*" }, body: status === 200 ? repository(route.request().url()) : "{}" }).catch(() => undefined);
+    });
+  }
   context.on("request", (request) => {
     const url = request.url();
+    if (GITHUB.test(url) && github.says !== "nobody asked") return;
     if (!/^(data|blob|about):/.test(url) && new URL(url).host !== new URL(BASE).host) fault("other host", `${request.method()} ${url}`);
   });
   context.on("response", (response) => {
-    if (response.status() >= 400) fault("status", `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`);
+    if (response.status() >= 400 && !GITHUB.test(response.url())) fault("status", `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`);
   });
 
   const collect = async () => {
@@ -288,13 +323,15 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team }, first
     }).catch(() => []);
     for (const { kind, text } of got) {
       if (kind === "status" && EXPECTED.some(([method, path, statuses]) => statuses.some((status) => text.startsWith(`${status} ${method} `) && path.test(text.split(" ")[2])))) continue;
+      // GitHub's own refusals, which the project steps ask for.
+      if (kind === "status" && projects && / GET \/repos\//.test(text)) continue;
       // Each page starts from the untouched data, where what a press made is not there yet.
       if (kind === "status" && made.has(where) && /^40[34] GET /.test(text)) continue;
       fault(kind, text);
     }
     for (const [kind, text] of await page.evaluate(inspect).catch(() => [])) fault(kind, text);
   };
-  const shot = async (name) => SHOTS && page.screenshot({ path: join(SHOTS, `${paper?.id ?? person.id}${name.replace(/[^\w-]+/g, "_").slice(0, 90)}.png`) }).catch(() => undefined);
+  const shot = async (name) => SHOTS && page.screenshot({ path: join(SHOTS, `${paper?.id ?? projects ?? person.id}${name.replace(/[^\w-]+/g, "_").slice(0, 90)}.png`) }).catch(() => undefined);
 
   /** Sign in as somebody without touching what the demo holds so far. */
   const become = (who) => page.evaluate((next) => localStorage.setItem("vivekium-demo-who", JSON.stringify(next)), { portal: who.portal, personaId: who.id });
@@ -317,6 +354,35 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team }, first
 
   /** Sit the paper that is open, by the way forward each screen offers. */
   const FORWARD = [/^Submit answer$/, /^Submit the paper$/, /^Start the clock$/, /^Start the assessment/i, /^Agree\b/i, /\bagree\b/i, /^Finish and continue$/, /^Save and continue$/, /^Continue to the assessment$/, /^Continue Without Projects$/, /^Continue$/, /^Yes/];
+  /** A choice, code or words, before the button that needs them. */
+  const answer = async (turn) => {
+    const choices = page.locator('main [role="radio"]:visible,main [role="checkbox"]:visible,main input[type="radio"]:visible,main input[type="checkbox"]:visible');
+    const chosen = await choices.evaluateAll((items) => items.some((item) => item.checked || item.getAttribute("aria-checked") === "true")).catch(() => true);
+    if ((await choices.count()) && !chosen) await choices.nth(turn % (await choices.count())).click({ timeout: 2000 }).catch(() => undefined);
+    const editor = page.locator(".monaco-editor:visible").first();
+    if (await editor.count()) {
+      await editor.click({ timeout: 2000 }).catch(() => undefined);
+      await page.keyboard.type("answer = 1");
+    }
+    await fill(page);
+  };
+  /** Press on, by the same ways forward, until the screen says something. */
+  const sitUntil = async (words) => {
+    const end = Date.now() + 120_000;
+    while (Date.now() < end) {
+      const text = await page.locator("main").innerText({ timeout: 2000 }).catch(() => "");
+      if (words.test(text)) return collect();
+      await answer(0);
+      for (const name of FORWARD) {
+        const button = page.getByRole("button", { name }).last();
+        if (!(await button.isVisible().catch(() => false)) || !(await button.isEnabled().catch(() => false))) continue;
+        await press(button, await button.innerText());
+        break;
+      }
+      await page.waitForTimeout(300);
+    }
+    fault("project", `the assessment did not say ${words.source} but "${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 200)}"`);
+  };
   const sit = async () => {
     const main = () => page.locator("main").innerText({ timeout: 2000 }).catch(() => "");
     let steps = 0;
@@ -336,16 +402,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team }, first
         if (process.env.VERBOSE) console.log(`  ${person.id} ${where}: ${questions} questions, ${steps} presses`);
         return steps;
       }
-      // A choice, or code, before the button that needs it.
-      const choices = page.locator('main [role="radio"]:visible,main [role="checkbox"]:visible,main input[type="radio"]:visible,main input[type="checkbox"]:visible');
-      const chosen = await choices.evaluateAll((items) => items.some((item) => item.checked || item.getAttribute("aria-checked") === "true")).catch(() => true);
-      if ((await choices.count()) && !chosen) await choices.nth(steps % (await choices.count())).click({ timeout: 2000 }).catch(() => undefined);
-      const editor = page.locator(".monaco-editor:visible").first();
-      if (await editor.count()) {
-        await editor.click({ timeout: 2000 }).catch(() => undefined);
-        await page.keyboard.type("answer = 1");
-      }
-      await fill(page);
+      await answer(steps);
       let went = false;
       const mark = !kept && questions === 1 ? /^Mark (the whole case )?for later$/ : /Review before you hand in/.test(text) ? /^Open question/ : null;
       for (const name of mark ? [mark, ...FORWARD] : FORWARD) {
@@ -375,6 +432,104 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team }, first
     return steps;
   };
 
+  const press = async (target, name) => {
+    last = name;
+    await target.click({ timeout: 10_000 }).catch((error) => fault("cannot be pressed", `${name}: ${error.message.split("\n")[0]}`));
+    presses += 1;
+    await quiet(page);
+    await collect();
+  };
+
+  /** Projects added, read, refused, tried again and removed; and a paper that waits for one. */
+  if (projects) {
+    const NOT_PUBLIC = "This repository is private, empty, or the link is wrong.";
+    const NO_ANSWER = "We could not reach your repository after several tries.";
+    const card = (name) => page.locator("#projects div.rounded-md.border").filter({ has: page.getByText(name, { exact: true }) });
+    const says = async (name, words) => {
+      last = `waiting for "${words}"`;
+      await card(name).getByText(words).first().waitFor({ timeout: 45_000 }).catch(async () => fault("project", `${name} did not say "${words}" but "${(await card(name).innerText({ timeout: 1000 }).catch(() => "nothing")).replace(/\s+/g, " ").slice(0, 200)}"`));
+      await collect();
+      const over = await page.evaluate(wide).catch(() => null);
+      if (over) fault("sideways scroll", `at ${WIDTH}px by ${over}`);
+    };
+    const give = async (name, { link, zip }) => {
+      where = `${projects}: ${name}`;
+      await press(page.locator("#projects").getByRole("button", { name: /^Add (another )?project$/ }), "Add project");
+      await page.locator("#project-name").fill(name);
+      await page.locator("#project-description").fill("I built this shop on my own, from the orders to the invoices.");
+      if (link) await page.locator("#project-repo").fill(link);
+      if (zip) await page.locator("#project-files").setInputFiles(sample(".zip"));
+      await press(page.locator("#projects").getByRole("button", { name: "Add project", exact: true }), "Add project, with the form filled in");
+    };
+    const hold = () => {
+      let release;
+      github.held = new Promise((done) => (release = done));
+      return release;
+    };
+
+    await open("/portal/profile");
+    let release = hold();
+    github.says = "yes";
+    await give("Shop from a link", { link: "https://github.com/sample-visitor/shop" });
+    await says("Shop from a link", "Getting your project files.");
+    release();
+    await says("Shop from a link", "Your project has been read.");
+    await press(card("Shop from a link").getByText("What we understood from it"), "What we understood from it");
+    await says("Shop from a link", "src/orders.py");
+    await shot("_link");
+
+    github.says = "nobody asked";
+    await give("Shop from a ZIP", { zip: true });
+    await says("Shop from a ZIP", "Your project has been read.");
+    await press(card("Shop from a ZIP").getByText("What we understood from it"), "What we understood from it");
+    await says("Shop from a ZIP", "Read from the uploaded files.");
+
+    github.says = "missing";
+    await give("Shop nobody can see", { link: "https://github.com/sample-visitor/private-shop" });
+    await says("Shop nobody can see", NOT_PUBLIC);
+    // The page also says it in a dialog, once.
+    await page.keyboard.press("Escape");
+    await shot("_refused");
+    github.says = "yes";
+    await press(card("Shop nobody can see").getByRole("button", { name: "Retry" }), "Retry");
+    await says("Shop nobody can see", "Your project has been read.");
+    // The second is John's own sample, which failed too: the paper would wait for it.
+    for (const name of ["Shop nobody can see", "Queue consumer sample"]) {
+      await press(card(name).getByRole("button", { name: "Remove" }), `Remove ${name}`);
+      await press(page.getByRole("alertdialog").getByRole("button", { name: "Remove" }), "Remove, confirmed");
+      await card(name).waitFor({ state: "detached", timeout: 10_000 }).catch(() => fault("project", `${name} was removed and is still listed`));
+    }
+
+    github.says = "down";
+    await give("Shop out of reach", { link: "https://github.com/sample-visitor/far-shop" });
+    await says("Shop out of reach", NO_ANSWER);
+    await page.keyboard.press("Escape");
+    await shot("_out_of_reach");
+
+    // The reading runs in this tab, so the assessment is reached by links and not by a new load.
+    where = `${projects}: an assessment that waits`;
+    release = hold();
+    github.says = "yes";
+    await press(card("Shop out of reach").getByRole("button", { name: "Retry" }), "Retry");
+    if (WIDTH < 1024) await press(page.getByRole("button", { name: "Open menu" }), "Open menu");
+    await press(page.locator('nav a[href="/portal/applications"]:visible').first(), "Applied Jobs");
+    await press(page.getByRole("button", { name: "Start assessment" }), "Start assessment");
+    await sitUntil(/Your project is still being read|Your questions draw on the projects you added/);
+    await shot("_waits");
+    if (/Question \d+ of \d+/.test(await page.locator("main").innerText())) fault("project", "the paper started while a project was being read");
+    release();
+    await sitUntil(/Question \d+ of \d+/);
+
+    // Nothing is asked of GitHub again by opening the page.
+    where = `${projects}: the page opened again`;
+    last = OPENING;
+    github.says = "nobody asked";
+    await load("/portal/profile");
+    await says("Shop out of reach", "Your project has been read.");
+    await context.close();
+    return { person: projects, pages: 3, presses, faults: [...faults.values()] };
+  }
+
   /** One assessment from the invitation to the PDF, on one set of sample data. */
   if (paper) {
     const { job, title, id } = paper;
@@ -395,13 +550,6 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team }, first
     where = `${id}: sending the invitation`;
     await load(`/org/candidates?job=${job}`);
     const row = page.getByRole("checkbox", { name: new RegExp(person.name, "i") }).first();
-    const press = async (target, name) => {
-      last = name;
-      await target.click({ timeout: 10_000 }).catch((error) => fault("cannot be pressed", `${name}: ${error.message.split("\n")[0]}`));
-      presses += 1;
-      await quiet(page);
-      await collect();
-    };
     await press(row, `tick ${person.name}`);
     await press(page.getByRole("button", { name: "Send assessment invitations" }), "Send assessment invitations");
     await shot("_invited");
@@ -666,6 +814,7 @@ await first.close();
 
 const named = (id) => people.find((person) => person.id === id);
 const units = [
+  ...(!ONLY || ONLY.includes("projects") ? [1440, 360].map((width) => ({ person: named("cand-john"), projects: `projects-${width}`, width })) : []),
   ...(!ONLY || ONLY.includes("papers") ? PAPERS.map((paper) => ({ person: named(paper.candidate), team: named(paper.team), paper })) : []),
   ...people
     .filter((person) => !ONLY || ONLY.includes(person.id))
@@ -682,7 +831,7 @@ await Promise.all(
     const browser = await launch();
     for (let unit = todo.shift(); unit; unit = todo.shift()) {
       const { person } = unit;
-      const result = await walk(browser, unit, person.id === people.find((item) => item.portal === person.portal).id).catch((error) => ({ person: unit.paper?.id ?? person.id, pages: 0, presses: 0, faults: [{ kind: "walk stopped", text: error.stack, page: "", after: "", person: person.id, times: 1 }] }));
+      const result = await walk(browser, unit, person.id === people.find((item) => item.portal === person.portal).id).catch((error) => ({ person: unit.paper?.id ?? unit.projects ?? person.id, pages: 0, presses: 0, faults: [{ kind: "walk stopped", text: error.stack, page: "", after: "", person: person.id, times: 1 }] }));
       results.push(result);
       console.log(`${result.faults.length ? "FAIL" : "PASS"} ${result.person}: ${result.pages} pages, ${result.presses} presses, ${result.faults.length} faults, ${Math.round((Date.now() - started) / 1000)}s`);
     }
