@@ -348,15 +348,10 @@ def test_a_candidate_can_withdraw_their_own_document(
 # -- The erasure hook -------------------------------------------------------
 
 
-def test_profile_erasure_deletes_the_bytes(world: World, client: TestClient, storage):
-    """V-47, through the profile's own erasure. The assertion is a HEAD against
-    the store, never a row count. A file another candidate also uploaded is one
-    shared object, and it stays."""
-    own = _seed_document(world, "academic_certificate", _png(b"erase-a"))
-    shared = _seed_document(world, "address_proof", _png(b"erase-b"))
-    other = uuid.uuid4()
+def _share(world: World, key: str, other: uuid.UUID) -> None:
+    """Another candidate who uploaded the same bytes: a second row, one object."""
 
-    async def _erase() -> tuple[dict[str, str], ...]:
+    async def _insert() -> None:
         async with _sessions()() as session:
             async with session.begin():
                 async with superadmin_scope(session):
@@ -377,29 +372,70 @@ def test_profile_erasure_deletes_the_bytes(world: World, client: TestClient, sto
                             " sha256, uploaded_at, created_at "
                             "FROM candidate_bgv_documents WHERE object_key = :key"
                         ),
-                        {"other": str(other), "key": shared},
+                        {"other": str(other), "key": key},
                     )
-                    keys = await erasure.candidate_object_keys(session, world.candidate)
-                    await session.execute(
-                        sa.text("DELETE FROM candidates WHERE id = :id"),
-                        {"id": str(world.candidate)},
-                    )
-        outcome = await erasure.delete_candidate_objects(keys)
-        assert outcome.remaining == () and outcome.failure is None
+
+    _run(_insert())
+
+
+def _erase(*people: uuid.UUID) -> None:
+    """The erasure's own steps: name the files, delete the rows, then the files."""
+
+    async def _go() -> None:
         async with _sessions()() as session:
             async with session.begin():
                 async with superadmin_scope(session):
-                    last = await erasure.candidate_object_keys(session, other)
-                    await session.execute(
-                        sa.text("DELETE FROM candidates WHERE id = :id"),
-                        {"id": str(other)},
-                    )
-        assert [entry["key"] for entry in last] == [shared]
-        return keys
+                    named = [
+                        await erasure.candidate_object_keys(session, person)
+                        for person in people
+                    ]
+                    for person in people:
+                        await session.execute(
+                            sa.text("DELETE FROM candidates WHERE id = :id"),
+                            {"id": str(person)},
+                        )
+                    for keys in named:
+                        outcome = await erasure.delete_candidate_objects(session, keys)
+                        assert outcome.remaining == () and outcome.failure is None
 
-    assert _run(_erase()) == ({"key": own, "kind": bgv_documents.KIND_BGV_DOCUMENT},)
+    _run(_go())
+
+
+def test_profile_erasure_deletes_the_bytes(world: World, client: TestClient, storage):
+    """V-47. The assertion is a HEAD against the store, never a row count."""
+    own = _seed_document(world, "academic_certificate", _png(b"erase-a"))
+    shared = _seed_document(world, "address_proof", _png(b"erase-b"))
+    other = uuid.uuid4()
+    _share(world, shared, other)
+    _erase(world.candidate)
     assert object_storage.exists(own) is False
     assert object_storage.exists(shared) is True
+    _erase(other)
+    assert object_storage.exists(shared) is False
+
+
+def test_two_people_erased_together_leave_no_shared_file(
+    world: World, client: TestClient, storage
+):
+    shared = _seed_document(world, "address_proof", _png(b"together"))
+    other = uuid.uuid4()
+    _share(world, shared, other)
+    _erase(world.candidate, other)
+    assert object_storage.exists(shared) is False
+
+
+def test_withdrawing_a_shared_file_leaves_it_for_the_other_person(
+    world: World, client: TestClient, storage
+):
+    shared = _seed_document(world, "address_proof", _png(b"withdraw-shared"))
+    other = uuid.uuid4()
+    _share(world, shared, other)
+    document_id = client.get(f"{BGV}/me/documents").json()["documents"][0]["id"]
+    removed = client.delete(f"{BGV}/me/documents/{document_id}")
+    assert removed.status_code == 200 and removed.json()["documents"] == []
+    assert object_storage.exists(shared) is True
+    _erase(other)
+    assert object_storage.exists(shared) is False
 
 
 def test_documents_gate_nothing_for_a_fresher(world: World, client: TestClient, storage):

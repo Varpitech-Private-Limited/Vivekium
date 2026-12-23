@@ -56,12 +56,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import cache, kv
 from app.models.deletion import CandidateDeletionRequest
+from app.models.tenant import TENANT_DELETED
 from app.services import (
     assessment_media_retention,
     audit,
     bgv_documents,
     chunk_acl,
     deletion_requests,
+    locks,
 )
 
 logger = logging.getLogger(__name__)
@@ -675,6 +677,51 @@ def _in_current_store(provider: str | None, url: str | None) -> bool:
     return resume_storage.is_in_current_store(provider, url)
 
 
+def resume_entry(key: str, provider: str | None, url: str | None) -> dict[str, str]:
+    """One resume as a deletion entry, naming the store it is in."""
+    current = _in_current_store(provider, url)
+    return {"key": str(key), "kind": KIND_RESUME if current else KIND_RESUME_LEGACY}
+
+
+#: A resume that is the COMPANY's own (W-43): a file it sourced, for a person it
+#: added who never opened an account. Anyone with an account owns their profile,
+#: and their files go when they delete it. For `profiles p JOIN candidates c`.
+COMPANY_RESUME = "c.user_id IS NULL AND c.tenant_id = p.source_tenant_id"
+
+#: A deleted company's rows stay (W-43), so its own resumes stop counting once
+#: its files are due for erasure.
+_RESUME_NAMED = (
+    "SELECT EXISTS (SELECT 1 FROM profiles p "
+    "JOIN candidates c ON c.id = p.candidate_id "
+    f"LEFT JOIN tenants gone ON gone.id = c.tenant_id AND {COMPANY_RESUME} "
+    f"AND gone.status = '{TENANT_DELETED}' AND gone.objects_erase_due_at <= now() "
+    "WHERE p.resume_public_id = :key AND gone.id IS NULL)"
+)
+
+#: The kinds several rows may name, and the question "does a row still name
+#: this object".
+_STILL_NAMED = {
+    KIND_RESUME: _RESUME_NAMED,
+    KIND_RESUME_LEGACY: _RESUME_NAMED,
+    bgv_documents.KIND_BGV_DOCUMENT: (
+        "SELECT EXISTS (SELECT 1 FROM candidate_bgv_documents WHERE object_key = :key)"
+    ),
+}
+
+
+async def _still_named(session: AsyncSession, entry: dict[str, str]) -> bool:
+    """Whether somebody else's row still names this object. Asked at the moment
+    of deletion, after the leaving rows are gone, and under a lock held to the
+    caller's commit: two people who share a file and leave at the same moment
+    would otherwise each see the other's row and neither would delete it."""
+    question = _STILL_NAMED.get(entry.get("kind") or "")
+    if question is None:
+        return False
+    key = str(entry.get("key") or "")
+    await locks.advisory_xact_lock(session, locks.STORED_OBJECT, key)
+    return bool(await session.scalar(text(question), {"key": key}))
+
+
 async def candidate_object_keys(
     session: AsyncSession, candidate_id: uuid.UUID | str
 ) -> tuple[dict[str, str], ...]:
@@ -684,6 +731,9 @@ async def candidate_object_keys(
     objects except the rows `cascade_erasure` is about to delete, so an
     enumeration run afterwards returns an empty tuple and a caller acting on it
     would report a complete deletion of nothing.
+
+    An object another person's row also names is listed too: whether it may go
+    is decided when it is deleted (`_still_named`), never here.
 
     Raw SQL for the same reason the cascade uses it: several of these tables
     have no ORM relationship to `candidates` and one of them (the conversation
@@ -698,29 +748,18 @@ async def candidate_object_keys(
     params = {"candidate_id": str(identifier)}
     found: list[dict[str, str]] = []
 
-    # 1. Resumes. The key is `resume_public_id`; `resume_storage_provider`
-    # says which store it is in, and a row written before the AWS migration is
-    # named rather than silently mishandled (see LegacyObjectNotDeletable).
+    # 1. Resumes. A row written before the AWS migration is named rather than
+    # silently mishandled (see LegacyObjectNotDeletable).
     resumes = await session.execute(
         text(
             "SELECT resume_public_id, resume_storage_provider, resume_url "
             "FROM profiles "
             "WHERE candidate_id = :candidate_id "
-            "AND resume_public_id IS NOT NULL AND btrim(resume_public_id) <> '' "
-            # Resume objects are content-addressed: identical bytes on another
-            # candidate's profile are the SAME object, which is not ours to
-            # delete (SEC-A07). The last reference's erasure removes it.
-            "AND NOT EXISTS (SELECT 1 FROM profiles other "
-            "WHERE other.resume_public_id = profiles.resume_public_id "
-            "AND other.candidate_id <> profiles.candidate_id)"
+            "AND resume_public_id IS NOT NULL AND btrim(resume_public_id) <> ''"
         ),
         params,
     )
-    for key, provider, url in resumes.all():
-        legacy = not _in_current_store(provider, url)
-        found.append(
-            {"key": str(key), "kind": KIND_RESUME_LEGACY if legacy else KIND_RESUME}
-        )
+    found.extend(resume_entry(*row) for row in resumes.all())
 
     # 2. Assessment media: the compressed recording, every raw segment (with the
     # upload still open on it, if any) and every spoken answer. Asked of the
@@ -832,12 +871,17 @@ def delete_object_verified(entry: dict[str, str]) -> bool:
 
 
 async def delete_candidate_objects(
+    session: AsyncSession,
     entries: Sequence[dict[str, str]],
 ) -> deletion_requests.ObjectDeletionOutcome:
     """One pass over the enumerated objects. Deletes, verifies, counts.
 
-    NEVER RAISES, and that is the difference between this and every other
-    function in this module. The rest of an erasure is one transaction and
+    An object another row still names is KEPT and counts as done: nothing is
+    owed for it, and whoever names it last deletes it (`_still_named`).
+    Call it after the leaving rows are deleted, in a bypass scope.
+
+    THE STORE NEVER RAISES HERE, and that is the difference between this and
+    every other function in this module. The rest of an erasure is one transaction and
     raising is how a half-written one is rolled back; this half has no
     transaction to roll back and no way to undo the objects it already
     removed, so an outage part way through must leave a SHORTER remaining
@@ -851,7 +895,11 @@ async def delete_candidate_objects(
     remaining: list[dict[str, str]] = []
     deleted = 0
     failure: str | None = None
-    for entry in entries:
+    # In key order, so two passes sharing several files cannot wait on each other.
+    for entry in sorted(entries, key=lambda row: str(row.get("key") or "")):
+        if await _still_named(session, entry):
+            deleted += 1
+            continue
         try:
             gone = await run_in_threadpool(delete_object_verified, entry)
         except Exception as exc:  # noqa: BLE001 -- recorded, never swallowed
@@ -946,7 +994,7 @@ async def run_object_deletion(
         return deletion_requests.ObjectDeletionOutcome(deleted=0, remaining=())
 
     entries = [dict(entry) for entry in (request.object_keys_json or [])]
-    outcome = await delete_candidate_objects(entries)
+    outcome = await delete_candidate_objects(session, entries)
     now = datetime.now(timezone.utc)
     request.object_keys_json = [dict(entry) for entry in outcome.remaining]
     request.objects_deleted = int(request.objects_deleted or 0) + outcome.deleted
