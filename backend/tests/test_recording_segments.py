@@ -600,6 +600,7 @@ async def test_every_enumerator_names_the_segment_objects(monkeypatch) -> None:
     from app.core.db import superadmin_scope
     from app.models.dual_mode import VideoRecordingSegment
     from app.services import assessment_media_retention as media_retention
+    from app.services import erasure
 
     engine, factory = await factory_or_skip()
     world = World()
@@ -612,9 +613,7 @@ async def test_every_enumerator_names_the_segment_objects(monkeypatch) -> None:
             async with superadmin_scope(s):
                 row = await s.get(VideoRecordingSegment, segment.segment_id)
                 by_job = await media_retention.object_keys_for_job(s, world.job_id)
-                by_candidate = await media_retention.object_keys_for_candidate(
-                    s, world.cand_id
-                )
+                by_candidate = await erasure.candidate_object_keys(s, world.cand_id)
         for entries in (by_job, by_candidate):
             entry = next(e for e in entries if e["key"] == row.s3_key)
             assert entry["kind"] == media_retention.OBJECT_KIND_RAW
