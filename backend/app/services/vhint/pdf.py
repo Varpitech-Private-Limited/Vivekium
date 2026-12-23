@@ -48,6 +48,7 @@ from app.schemas.vhint_report import (
 )
 from app.services import rating
 from app.services.vhint.pdf_text import BOLD, MONO, SANS, markup, plain_lines, register
+from app.services.vhint.sections import SEVERAL
 
 # The palette of the owner's sample.
 NAVY = colors.HexColor("#172B46")
@@ -167,11 +168,8 @@ def _pieces(part: str, *, letters: int = 2400, lines: int = 25) -> list[str]:
     return [*out, part] if part else out
 
 
-def _bullets(title: str, items: Sequence[str], *, numbered: bool = False) -> list[Any]:
-    """Rows for a card. The title shares a row with the first item."""
-    if not items:
-        return []
-    rows = [
+def _bullet_rows(items: Sequence[str], *, numbered: bool = False) -> list[Any]:
+    return [
         Paragraph(
             markup(piece, _STYLES["bullet"]), _STYLES["bullet"],
             bulletText=(f"{number}." if numbered else "\u2022") if at == 0 else None,
@@ -179,6 +177,13 @@ def _bullets(title: str, items: Sequence[str], *, numbered: bool = False) -> lis
         for number, item in enumerate(items, start=1)
         for at, piece in enumerate(_pieces(item) or [""])
     ]
+
+
+def _bullets(title: str, items: Sequence[str], *, numbered: bool = False) -> list[Any]:
+    """Rows for a card. The title shares a row with the first item."""
+    if not items:
+        return []
+    rows = _bullet_rows(items, numbered=numbered)
     return [[_p(title, "h3"), rows[0]], *rows[1:], Spacer(1, 2 * mm)]
 
 
@@ -820,6 +825,15 @@ def _code(code: Code) -> list[Any]:
     return [*out, Spacer(1, 2 * mm)]
 
 
+def _options(item: TranscriptItem, text: str, style: str) -> list[Any]:
+    """An answer. The options of a question with several are one on each line; the
+    lines of any other answer are the candidate's own."""
+    lines = text.split("\n")
+    if item.kind != SEVERAL or len(lines) == 1:
+        return _paras(text, style)
+    return [*_bullet_rows(lines), Spacer(1, 1.6 * mm)]
+
+
 def _item(item: TranscriptItem, *, situation: bool) -> list[Any]:
     out: list[Any] = [
         _columns(
@@ -834,12 +848,16 @@ def _item(item: TranscriptItem, *, situation: bool) -> list[Any]:
     out += _paras(item.question, "value")
     if item.code:
         out += _code(item.code)
-    out += [_p("ANSWER", "label"), *_paras(item.answer)]
+    out += [_p("CANDIDATE'S ANSWER", "label"), *_options(item, item.answer, "body")]
     if item.answer_code:
         out += _code(item.answer_code)
     if item.correct_answer:
-        label = "STRONGEST CHOICE" if item.case_title else "CORRECT ANSWER"
-        out += [_p(label, "label"), *_paras(item.correct_answer, "small")]
+        several = item.kind == SEVERAL and "\n" in item.correct_answer
+        label = (
+            "STRONGEST CHOICE" if item.case_title
+            else "CORRECT ANSWERS" if several else "CORRECT ANSWER"
+        )
+        out += [_p(label, "label"), *_options(item, item.correct_answer, "small")]
     if item.explanation:
         out += [_p("WHY", "label"), *_paras(item.explanation, "small")]
     return out

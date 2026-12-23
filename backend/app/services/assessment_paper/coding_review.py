@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import llm_providers
 from app.models.assessment import AssessmentAnswer, AssessmentConversation, CandidateQuestion
 from app.prompts import fragments, registry
-from app.services import agent_loop, conversation_guardrails, llm_router
+from app.services import agent_loop, compensation_guard, conversation_guardrails, llm_router
 from app.services.assessment_formats import config as format_config
 from app.services.assessment_formats import types as question_types
 from app.services.assessment_paper import syntax
@@ -99,6 +100,21 @@ def _evaluator(code_seen: str, parses: bool | None, min_words: int):
     return evaluate
 
 
+#: A line that holds only a comment, in the languages offered.
+_COMMENT = re.compile(r"\s*(?:#|//|--|/\*|\*)")
+
+
+def _without_pay(question: str, code: str) -> str:
+    """The program without a comment line that states pay. A line that runs is
+    never taken out, because the review would then judge a different program."""
+    if compensation_guard.mentions_compensation(question):
+        return code
+    return "\n".join(
+        line for line in code.split("\n")
+        if not (_COMMENT.match(line) and compensation_guard.mentions_compensation(line))
+    )
+
+
 async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, Any] | None:
     """One answer's review, or None when the model could not write one."""
     if not answer.code.strip():
@@ -116,6 +132,7 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
         candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
         min_words=min_words,
     )
+    code = _without_pay(f"{answer.prompt} {answer.constraints} {answer.expected_approach}", guard.sanitized)
     user = json.dumps(
         {
             "problem": answer.prompt,
@@ -123,7 +140,7 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
             "reviewer_notes": answer.expected_approach,
             "language": answer.language,
             "syntax_fact": found.fact,
-            "code": guard.sanitized,
+            "code": code,
         },
         ensure_ascii=False,
     )
@@ -140,7 +157,7 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
     result = await agent_loop.run_loop(
         name=PROMPT_NAME,
         execute=execute,
-        evaluate=_evaluator(guard.sanitized, found.parses, min_words),
+        evaluate=_evaluator(code, found.parses, min_words),
         fallback=None,
         max_attempts=agent_loop.BACKGROUND_ATTEMPTS,
         deadline_seconds=agent_loop.BACKGROUND_DEADLINE,

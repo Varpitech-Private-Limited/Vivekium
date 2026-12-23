@@ -4,6 +4,7 @@
 // this module loads. See ../README.md.
 import { getState } from "@/lib/demo-sim/store";
 import { apply, findCompany, findJob } from "@/lib/demo-sim/actions";
+import { setupOf } from "@/lib/demo-sim/hiring";
 import type { DemoState, Notice } from "@/lib/demo-sim/types";
 import { removeBlob } from "../blobs";
 import { readUpload } from "../resume-reading";
@@ -45,8 +46,8 @@ route("GET", "/portal/jobs/:id", ({ params }) => {
 route("GET", "/jobs/public/:id", ({ params }) => {
   const state = getState();
   const job = findJob(state, params.id);
-  if (!job || job.status !== "Open") throw refuse(404, "Job not found");
-  if (postingWindow(job).status !== "active") throw refuse(404, "This job posting has expired");
+  if (!job || job.status === "Draft" || setupOf(state, job.id).archivedAt) throw refuse(404, "Job not found");
+  if (job.status !== "Open" || postingWindow(job).status !== "active") throw refuse(404, "This job posting has expired");
   const out = jobOut(state, job);
   return {
     id: out.id,

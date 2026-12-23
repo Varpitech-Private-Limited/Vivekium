@@ -1,6 +1,6 @@
 // What the company hiring routes share: who may reach a job and do what on it
 // (the server's `services/job_access.py`), and the job in the product's shape.
-import { demoTeam } from "@/lib/demo-sim/access";
+import { permissions } from "@/lib/demo-sim/access";
 import { findCompany, findJob } from "@/lib/demo-sim/actions";
 import { frozenReason, jobStatus, reaches, seatOn, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
 import type { JobSetup } from "@/lib/demo-sim/seed-hiring";
@@ -20,10 +20,10 @@ const NATURAL: Record<string, string> = {
 };
 
 /** Everything this person may do on this job. */
-export async function permissionsOn(s: DemoState, member: StaffMember, job: Job): Promise<string[]> {
+export function permissionsOn(s: DemoState, member: StaffMember, job: Job): string[] {
   const seat = seatOn(s, member, job.id);
   if (!seat || member.role === "client") return CAPABILITIES.filter((code) => holds(member, code));
-  const template = new Map((await demoTeam(job.id).template(seat.role)).map((item) => [item.code, item]));
+  const template = new Map(permissions(s, job.companyId, seat.role).map((item) => [item.code, item]));
   return CAPABILITIES.filter((code) => {
     const row = template.get(code);
     if (!row) return holds(member, code);
@@ -31,6 +31,12 @@ export async function permissionsOn(s: DemoState, member: StaffMember, job: Job)
     if (code in seat.permissions) return seat.permissions[code];
     return holds(member, code) && (NATURAL[member.role] === seat.role || row.allowed);
   });
+}
+
+/** Whether this person may do `capability` on the job, or the application's job, with this id. */
+export function mayOn(s: DemoState, member: StaffMember, id: string, capability: string): boolean {
+  const job = findJob(s, s.applications.find((item) => item.id === id)?.jobId ?? id);
+  return job ? permissionsOn(s, member, job).includes(capability) : holds(member, capability);
 }
 
 /** The job as this person reaches it, or the 404 the server sends for a job that is not theirs. */

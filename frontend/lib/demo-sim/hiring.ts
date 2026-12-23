@@ -223,13 +223,15 @@ export function createApplyLink(draft: DemoState, jobId: string): void {
 
 // The pipeline ----------------------------------------------------------------
 
-/** How many of the must-have skills the profile names, as a word. */
-export function aiMatch(setup: JobSetup, candidate: Candidate | undefined): { grade: Grade; shown: string[] } {
+/** How many of the must-have skills the profile names, as a word. A skill that
+ *  only a project shows counts in part; no project changes nothing. */
+export function aiMatch(setup: JobSetup, candidate: Candidate | undefined, lifted: string[] = []): { grade: Grade; shown: string[] } {
   const profile = candidate?.profile;
   const text = JSON.stringify([profile?.skills, profile?.experience, profile?.summary]).toLowerCase();
   const { must } = setup.skills;
   const shown = must.filter((skill) => text.includes(skill.toLowerCase()));
-  const part = must.length ? shown.length / must.length : 0;
+  const partly = must.filter((skill) => lifted.includes(skill) && !shown.includes(skill));
+  const part = must.length ? (shown.length + partly.length / 2) / must.length : 0;
   return { grade: part >= 1 ? "Very High" : part >= 0.6 ? "High" : part > 0 ? "Medium" : "Low", shown };
 }
 

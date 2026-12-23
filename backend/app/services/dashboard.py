@@ -61,6 +61,7 @@ from app.services.job_access import JobScope
 from app.services.hiring import gates as hiring_gates
 from app.services.miti import aggregation as miti_aggregation
 from app.services.miti import dimensions as miti_dimensions
+from app.services.vhint import reading as vhint_reading
 from app.services.yukti import config as yukti_config
 from app.services.yukti import projection as yukti_projection
 from app.services.yukti import ranking as yukti_ranking
@@ -719,7 +720,7 @@ _UNDER_REVIEW_SQL = """
 #: page stays one query with no per-row read.
 _ASSESSMENT_VIDEO_JOINS = """
     LEFT JOIN LATERAL (
-        SELECT ac.mode, ac.status
+        SELECT ac.mode, ac.status, ac.submit_reason
         FROM assessment_conversations ac
         WHERE ac.job_candidate_link_id = link.id
         ORDER BY ac.created_at DESC, ac.id DESC
@@ -963,7 +964,8 @@ async def candidates_page(
                     vid.status             AS video_recording_status,
                     vid.media_deleted_at   AS video_media_deleted_at,
                     {report_access.CONSENT_COLUMNS},
-                    (rep.id IS NOT NULL)   AS has_vhint_report,
+                    (rep.id IS NOT NULL OR conv.status = 'completed'
+                     OR conv.submit_reason IS NOT NULL) AS assessment_finished,
                     EXISTS (
                         SELECT 1 FROM proctoring_reports pr
                         JOIN proctoring_sessions psess
@@ -983,8 +985,9 @@ async def candidates_page(
         )
     ).mappings().all()
 
+    standing = await vhint_reading.standing(session, [row["link_id"] for row in rows])
     return DashboardPage(
-        rows=tuple(assemble_row(row) for row in rows),
+        rows=tuple(assemble_row({**row, **standing.of(row["link_id"])}) for row in rows),
         total=int(total or 0),
         page=resolved_page,
         page_size=resolved_size,
@@ -1099,10 +1102,11 @@ def assemble_row(row: Mapping[str, Any]) -> DashboardRow:
         # empty state (no session, no recording), never an error.
         assessment_mode=row.get("assessment_mode"),
         assessment_mode_label=video_access.mode_label(row.get("assessment_mode")),
-        vhint_report_status=video_access.vhint_status_word(
-            has_report=bool(row.get("has_vhint_report")),
-            conversation_status=row.get("conversation_status"),
-        ) if shared.read is None else video_access.REPORT_NOT_AVAILABLE,
+        vhint_report_status=video_access.vhint_status(
+            opens=bool(row.get("report_opens")),
+            finished=bool(row.get("assessment_finished")),
+            given_up=row.get("report_given_up"),
+        )[0] if shared.read is None else video_access.REPORT_NOT_AVAILABLE,
         proctoring_report_status=video_access.proctoring_status_word(
             has_proctoring_report=bool(row.get("has_proctoring_report")),
             has_proctoring_session=bool(row.get("has_proctoring_session")),

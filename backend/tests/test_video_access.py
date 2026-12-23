@@ -70,24 +70,23 @@ def test_mode_labels_are_the_specified_words() -> None:
 
 def test_vhint_word_derivation_matches_the_report_presence() -> None:
     assert (
-        video_access.vhint_status_word(has_report=True, conversation_status=None)
-        == "Available"
+        video_access.vhint_status(opens=True, finished=True, given_up="never read")
+        == ("Available", None)
     )
     # Finished assessment, synthesis not delivered yet: in flight.
     assert (
-        video_access.vhint_status_word(
-            has_report=False, conversation_status="completed"
-        )
+        video_access.vhint_status(opens=False, finished=True)[0]
         == "Processing"
     )
     # An unfinished assessment is not a report in flight.
     assert (
-        video_access.vhint_status_word(has_report=False, conversation_status="active")
+        video_access.vhint_status(opens=False, finished=False)[0]
         == "Not available"
     )
+    # One nothing orders any more says so, and is not in flight either.
     assert (
-        video_access.vhint_status_word(has_report=False, conversation_status=None)
-        == "Not available"
+        video_access.vhint_status(opens=False, finished=True, given_up="It could not be written.")
+        == ("Not available", "It could not be written.")
     )
 
 

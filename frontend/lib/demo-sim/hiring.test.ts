@@ -101,6 +101,9 @@ describe("applying by link", () => {
     const jane = s.candidates.find((person) => person.id === "cand-jane");
     expect(aiMatch(setup(s, "job-backend"), jane)).toEqual({ grade: "Medium", shown: ["Python"] });
     expect(aiMatch(setup(s, "job-backend"), undefined).grade).toBe("Low");
+    // A project adds a part to what the resume does not show, and nothing to what it does.
+    expect(aiMatch(setup(s, "job-backend"), undefined, ["Python"])).toEqual({ grade: "Medium", shown: [] });
+    expect(aiMatch(setup(s, "job-backend"), jane, ["Python"])).toEqual(aiMatch(setup(s, "job-backend"), jane));
     expect([familyFor("Data Analyst", "Engineering"), familyFor("Team Lead", "Finance"), familyFor("Architect", "Platform")]).toEqual(["data", "finance", "engineering"]);
   });
 });

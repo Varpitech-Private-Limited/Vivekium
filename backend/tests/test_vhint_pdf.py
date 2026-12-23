@@ -164,12 +164,24 @@ def test_long_names_and_unbroken_strings_stay_on_the_page() -> None:
     assert _flat(unbroken) in "".join(_pages(reader))
 
 
+def test_the_line_breaks_of_a_written_answer_are_not_a_list() -> None:
+    report = payload(6)
+    written = report["transcript"]["sections"][-1]["items"][-1]
+    assert written["kind"].startswith("Written answer")
+    written["answer"] = "First I split the two.\nThen I kept the payment key."
+    text = "".join(_pages(_render(report)))
+    assert _flat("First I split the two. Then I kept the payment key.") in text
+
+
 def test_an_evidence_line_says_where_it_comes_from_in_words() -> None:
     text = "".join(_pages(_render(payload(4))))
     for words in (
         "Case study, Slow orders every morning: Strongest choice",
         "Resume, as the candidate stated it: Lists a cluster migration in 2024.",
-        "STRONGEST CHOICE", "CORRECT ANSWER",
+        "STRONGEST CHOICE", "CORRECT ANSWER", "CANDIDATE'S ANSWER",
+        # Several options are a list, one on each line.
+        "CORRECT ANSWERS \u2022 A message can arrive twice \u2022 The consumer has to be safe to repeat"
+        " \u2022 Order is not promised",
     ):
         assert _flat(words) in text, words
     # The stored label is not a reader's words.

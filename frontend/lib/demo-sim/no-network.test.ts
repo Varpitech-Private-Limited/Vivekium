@@ -10,6 +10,8 @@ import { describe, expect, it } from "vitest";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const DEMO = [join(ROOT, "app", "(demo)"), join(ROOT, "lib", "demo-sim"), join(ROOT, "lib", "demo-backend")];
 const FORBIDDEN = /^(firebase(\/|$)|axios$)|^lib\/(api|auth-context|firebase|firebase-session|direct-upload|user-activity|razorpay)\.tsx?$/;
+/** The one file that sends a request to another site: a public repository, by its address alone. */
+const GITHUB = "lib/demo-backend/github.ts";
 /** The only files that may call `fetch` or name XMLHttpRequest: they answer requests, they do not send them. */
 const ANSWERERS = ["lib/demo-backend/install.ts", "lib/demo-backend/links.ts", "lib/demo-backend/backend.ts", "lib/demo-backend/blobs.ts"];
 
@@ -63,12 +65,24 @@ describe("the demo stays in the browser", () => {
 
   it("makes no request of its own and names no other origin", () => {
     for (const file of own) {
-      if (ANSWERERS.includes(name(file))) continue;
+      if (ANSWERERS.includes(name(file)) || name(file) === GITHUB) continue;
       const source = readFileSync(file, "utf8");
       expect(source, name(file)).not.toMatch(/\b(fetch|sendBeacon)\s*\((?!\s*["'`]\/demo\/)|new XMLHttpRequest|WebSocket|EventSource/);
       // Addresses only parsed or shown as text: the reserved .invalid names, the demo host, a sample company site, a sample repository.
       expect(source, name(file)).not.toMatch(/https?:\/\/(?!www\.w3\.org|[a-z.]*\.invalid|demo\.vivekium\.com|github\.com\/(?:you|johndoe-sample)\/|\$\{site\})/);
     }
+  });
+
+  it("asks GitHub alone for a repository, and tells it nothing about the visitor", () => {
+    const source = readFileSync(join(ROOT, GITHUB), "utf8").replace(/^\s*\/\/.*$/gm, "");
+    const calls = source.match(/\b(fetch|sendBeacon|XMLHttpRequest|WebSocket|EventSource)\b.*/g);
+    expect(calls).toEqual(['fetch(url, { signal, credentials: "omit", referrerPolicy: "no-referrer" });']);
+    // Every address it builds: the repository, its commit and the path of a file in it.
+    expect(source.match(/`https:[^`]*`/g)).toEqual([
+      "`https://${url.hostname}/${owner}/${name}`",
+      "`https://api.github.com/repos/${owner}/${name}`",
+      '`https://raw.githubusercontent.com/${owner}/${name}/${commit}/${path.split("/").map(encodeURIComponent).join("/")}`',
+    ]);
   });
 
   it("never names an internal agent", () => {

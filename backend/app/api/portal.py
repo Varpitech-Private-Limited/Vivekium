@@ -1591,6 +1591,8 @@ class ProjectLimitsOut(BaseModel):
     max_files: int
     max_file_bytes: int
     max_total_bytes: int
+    #: Everything in the project once its ZIP is opened.
+    max_unpacked_bytes: int
     description_max_words: int
     supported_repository_hosts: list[str]
 
@@ -1606,7 +1608,8 @@ class ProjectsOut(BaseModel):
 _PROJECT_RETENTION_NOTICE = (
     "Adding projects is optional. We read the files you add and keep a record "
     "of what they show. Your original files are deleted once that record is "
-    "saved, so they are not stored."
+    "saved, and the last copy of them is gone within about two days. If a project "
+    "could not be read, its files are kept until you remove it, for 30 days at most."
 )
 
 
@@ -1658,6 +1661,7 @@ def _project_limits_out() -> ProjectLimitsOut:
         max_files=limits.max_files,
         max_file_bytes=limits.max_file_bytes,
         max_total_bytes=limits.max_total_bytes,
+        max_unpacked_bytes=limits.max_extracted_bytes,
         description_max_words=limits.description_max_words,
         supported_repository_hosts=sorted(
             {
@@ -1797,7 +1801,7 @@ async def add_project(
     # `reconcile_project_intake` sweep re-enqueues anything that never ran.
     dispatch_after_commit(
         session, "pickready.process_candidate_project", args=[str(project.id)],
-        resource_type="candidate_project", resource_id=project.id,
+        resource_type="candidate_project", resource_id=project.id, idempotent=True,
     )
     await audit(
         session,
@@ -1856,7 +1860,7 @@ async def reprocess_my_project(
     # Same rule as `add_project`: after the commit, repaired by the sweep.
     dispatch_after_commit(
         session, "pickready.process_candidate_project", args=[str(project.id)],
-        resource_type="candidate_project", resource_id=project.id,
+        resource_type="candidate_project", resource_id=project.id, idempotent=True,
     )
     return _project_out(project)
 

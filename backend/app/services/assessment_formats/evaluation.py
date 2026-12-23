@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.prompts import fragments, registry
-from app.services import agent_loop, llm_router
+from app.services import agent_loop, compensation_guard, llm_router
 from app.services.assessment_formats import config as format_config
 from app.services.assessment_formats import types
 
@@ -178,12 +178,14 @@ async def evaluate(
         raise ValueError(
             "a coding answer is reviewed by assessment_paper.coding_review, never here"
         )
+    # Before the prompt and the check of its quotes, so both read the same text.
+    answer_text = compensation_guard.redact_answer(prompt, answer_text)
     criteria = rubric_for(question_type)
     conf = format_config.get_config()
     system = registry.render(
         _PROMPT_FOR_TYPE[question_type],
         item_name=item_name,
-        resume_anchor=resume_anchor or "not recorded",
+        resume_anchor=compensation_guard.redact_text(resume_anchor) or "not recorded",
         question=prompt,
         candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
         criteria=_criteria_block(criteria),

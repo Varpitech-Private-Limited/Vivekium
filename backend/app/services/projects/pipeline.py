@@ -65,7 +65,7 @@ from app.services.projects import (
 from app.services.projects.formats import reading_order
 from app.services.projects.limits import ProjectLimits, from_settings
 from app.services.projects.parsers import ParsedArtifact, not_read
-from app.services.projects.reading import Reader
+from app.services.projects.reading import STOPPED, TOO_SLOW, Reader
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +73,7 @@ logger = logging.getLogger(__name__)
 #: download, the reading and the interpretation.
 FILE_SECONDS = 15.0
 READING_SECONDS = 40.0
+NO_TIME_LEFT = "There was no time left to read this file."
 
 DETAIL_FETCHING = "Getting your project files."
 DETAIL_READING = "Reading your project files."
@@ -86,6 +87,11 @@ class ProjectNotFound(RuntimeError):
 
 class SourceUnavailable(RuntimeError):
     """An uploaded original could not be fetched right now. Retryable."""
+
+
+class NothingRead(RuntimeError):
+    """No file was read, and for at least one the reader had no time or stopped.
+    Retryable: that is as likely a busy worker as a bad file."""
 
 
 def _now() -> datetime:
@@ -166,7 +172,7 @@ def _read_each(found: archive_safety.Extraction, limits: ProjectLimits) -> list[
             left = deadline - time.monotonic()
             artifacts.append(
                 reader.read(item.path, item.data, min(left, FILE_SECONDS)) if left > 0
-                else not_read(item.path, len(item.data), "There was no time left to read this file.")
+                else not_read(item.path, len(item.data), NO_TIME_LEFT)
             )
     artifacts.extend(not_read(item.path, item.size, item.reason) for item in found.skipped)
     return artifacts
@@ -293,11 +299,22 @@ async def process_project(
             session, project, STATUS_FAILED_SECURITY, "archive_rejected", exc.reason, telemetry
         )
 
+    if sum(len(item.data) for item in found.files) > limits.max_extracted_bytes:
+        # The uploads, what was packed in them and the repository, together:
+        # all of it stays in memory beside the process that reads it.
+        return await _fail(
+            session, project, STATUS_FAILED_EXTRACTION, "project_too_large",
+            "The files of this project are too large to read together. Add fewer or smaller files.",
+            telemetry,
+        )
+
     # 2. Read them.
     await _stage(session, project, DETAIL_READING)
     artifacts = await _read_files(found, limits)
     readable = [a for a in artifacts if a.supported]
     if not readable:
+        if any(a.limitation in (TOO_SLOW, STOPPED, NO_TIME_LEFT) for a in artifacts):
+            raise NothingRead("the reader gave no answer for any file")
         reasons = Counter(a.limitation for a in artifacts if a.limitation)
         why = f" {reasons.most_common(1)[0][0]}" if reasons else " It holds no files."
         return await _fail(

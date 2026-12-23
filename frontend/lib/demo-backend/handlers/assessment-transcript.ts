@@ -7,10 +7,11 @@ import { visibleJobs } from "@/lib/demo-sim/hiring";
 import { buildReport } from "@/lib/demo-sim/hiring-report";
 import { getState } from "@/lib/demo-sim/store";
 import type { Application, DemoState } from "@/lib/demo-sim/types";
-import { findStaff, holds } from "@/lib/demo-sim/workspace";
+import { findStaff } from "@/lib/demo-sim/workspace";
 import { refuse, route } from "../router";
 import { signedIn } from "../session";
 import { requireSession } from "./auth";
+import { mayOn } from "./jobs-shared";
 
 /** The application a person may read: the candidate's own, or one on a job the staff member sees. */
 function readable(state: DemoState, linkId: string): Application {
@@ -24,7 +25,7 @@ function readable(state: DemoState, linkId: string): Application {
   }
   const member = findStaff(state, who?.personaId ?? null);
   if (!member || !visibleJobs(state, member).some((job) => job.id === application.jobId)) throw refuse(404, "Application not found");
-  if (!holds(member, "view_candidate_reports")) throw refuse(403, "You do not have permission to do this.");
+  if (!mayOn(state, member, linkId, "view_candidate_reports")) throw refuse(403, "You do not have permission to do this.");
   return application;
 }
 

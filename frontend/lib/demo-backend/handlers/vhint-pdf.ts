@@ -1,17 +1,21 @@
 // Demo backend route: the one V-HINT download, built in the browser
 // (backend/app/api/vhint.py `get_pdf`; the layout is ../pdf/vhint.ts, the same
 // document as backend/app/services/vhint/pdf.py). Nothing leaves the browser.
+import { getState } from "@/lib/demo-sim/store";
 import { vhintPdf } from "../pdf/vhint";
 import { file, refuse, route } from "../router";
 import { requireSession } from "./auth";
+import { mayOn } from "./jobs-shared";
 import { demoReportAccess, demoVHintReport } from "./vhint";
+import { me } from "./workspace-shared";
 
 const part = (text: string) => text.replace(/[^\p{L}\p{N}_-]+/gu, "-").replace(/^-+|-+$/g, "");
 
 route("GET", "/api/v2/vhint/links/:id/pdf", ({ params }) => {
-  const { capabilities } = requireSession();
-  const holds = (capability: string) => capabilities.includes(capability) || capabilities.includes("*");
-  if (!holds("download_reports") || !holds("view_candidate_reports")) throw refuse(403, "You do not have permission to do this.");
+  requireSession();
+  const state = getState();
+  const member = me();
+  if (!mayOn(state, member, params.id, "download_reports") || !mayOn(state, member, params.id, "view_candidate_reports")) throw refuse(403, "You do not have permission to do this.");
   const report = demoVHintReport(params.id);
   if (!report) throw refuse(404, "The V-HINT Analysis is not ready yet.");
   const access = demoReportAccess(params.id)?.access;

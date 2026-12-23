@@ -1,11 +1,17 @@
-// The demo's stand-in for reading a project (services/projects/pipeline.py):
-// the same states, sentences and record shape. A project moves through its
-// states by the time since it was added, so a reload does not lose its place.
-// A ZIP's own file list is read in the browser; a link is not opened, and the
-// record says so.
+// Reading a project in the demo, by the product's rules (services/projects/
+// pipeline.py, lifecycle.py): the same states, sentences and record. A ZIP is
+// opened and read in this tab; a public GitHub link is read by github.ts. The
+// sample people's projects are prepared, and move through the same states by
+// the time since they were added.
 import type { ProjectUnderstood } from "@/components/project-understood";
 import type { Candidate } from "@/lib/demo-sim/types";
 import { JOHN } from "@/lib/demo-sim/seed";
+import { getState, update } from "@/lib/demo-sim/store";
+import { storedBlob } from "./blobs";
+import { readRepository, RepositoryRejected, repositoryOf, RepositoryUnavailable, type Repository } from "./github";
+import { ArchiveRejected, openArchive, type Contents } from "./project-archive";
+import { hiddenIn, LIMITS, notRead, readFile, readingOrder, SAYS, type ReadFile } from "./project-files";
+import { buildRecord, buildUnits, contributionOf, mostCommon, type Unit } from "./project-record";
 
 export interface ProjectRow {
   id: string;
@@ -20,23 +26,32 @@ export interface ProjectRow {
   /** Why this reading ends without a record, or null when it succeeds. */
   failure: { detail: string; status: "failed_extraction" | "failed_security"; retryable: boolean } | null;
   reading: ProjectUnderstood;
+  /** A project a visitor added. A prepared one of the sample people has none. */
+  live?: {
+    status: "submitted" | "processing" | "processed";
+    detail: string;
+    /** The last sign of the tab that reads it. */
+    at: string;
+    /** The uploads, held in this tab until the record is saved. */
+    keys: string[];
+    /** The commit, or the checksum of the upload. */
+    revision: string | null;
+    units: Unit[];
+    gaps: string[];
+  };
 }
 
 const FETCHING_MS = 2_000;
 const READING_MS = 5_000;
 const READ_MS = 9_000;
 const SUMMARY_MS = 13_000;
+const RECEIVED = "Received. Waiting to be read.";
 
-export const NOT_PUBLIC =
-  "This repository is private, empty, or the link is wrong. Only public repositories can be read. If yours is private, download it from GitHub as a ZIP file and upload that instead.";
-const OUTAGE =
-  "We could not reach your repository after several tries. Check that the link is correct and the repository is public, then try again.";
-export const BAD_ZIP = "The file could not be read as a ZIP. Make the ZIP again and upload it once more.";
-const NOTHING_READ = "No file in this ZIP is of a kind we can read. Add the source files or documents of the project.";
+const held = (row: ProjectRow) => Boolean(row.live?.keys.some((key) => storedBlob(key)));
 
 /** The project as its owner sees it at this moment. */
 export function projectOut(row: ProjectRow) {
-  const { reading, failure, started_at, ...stored } = row;
+  const { reading, failure, started_at, live, ...stored } = row;
   const age = Date.now() - Date.parse(started_at);
   const at = (status: string, status_detail: string | null) => ({
     ...stored,
@@ -47,21 +62,25 @@ export function projectOut(row: ProjectRow) {
     understood: null as ProjectUnderstood | null,
     processed_at: null as string | null,
   });
-  if (age < FETCHING_MS) return at("submitted", null);
-  if (age < READING_MS) return at("processing", "Getting your project files.");
+  if (live) {
+    if (failure) return { ...at(failure.status, failure.detail), failure_code: "source_unavailable", can_retry: Boolean(row.repository_url) || held(row) };
+    return live.status === "processed" ? { ...at("processed", live.detail), understood: reading, processed_at: live.at } : at(live.status, live.detail);
+  }
+  if (age < FETCHING_MS) return at("submitted", RECEIVED);
+  if (age < READING_MS) return at("processing", SAYS.fetching);
   if (failure) {
     return { ...at(failure.status, failure.detail), failure_code: "source_unavailable", can_retry: failure.retryable };
   }
-  if (age < READ_MS) return at("processing", "Reading your project files.");
+  if (age < READ_MS) return at("processing", SAYS.reading);
   const read = { understood: reading, processed_at: new Date(Date.parse(started_at) + READ_MS).toISOString() };
   if (age < SUMMARY_MS) {
     return {
-      ...at("partially_processed", "Your project has been read. We are writing a short summary of it."),
+      ...at("partially_processed", SAYS.read),
       ...read,
       understood: { ...reading, summary: null },
     };
   }
-  return { ...at("processed", "Your project has been read."), ...read };
+  return { ...at("processed", SAYS.ready), ...read };
 }
 
 const STATE: Record<string, string> = {
@@ -87,14 +106,14 @@ export function hiringEvidence(rows: ProjectRow[]) {
               submission_kind: row.submission_kind,
               repository_url: row.repository_url,
               candidate_description: row.description,
-              ownership_claim: "The candidate added this project as their own work.",
+              ownership_claim: SAYS.ownership,
               ...out.understood,
               capabilities: [],
               claim_assessments: [],
               synthesis: null,
               evidence_strength: null,
-              potential_gaps: [],
-              validation_areas: out.status === "processed" ? ["Ask what they did themselves and what the team did."] : [],
+              potential_gaps: row.live?.gaps ?? [],
+              validation_areas: !row.live && out.status === "processed" ? ["Ask what they did themselves and what the team did."] : [],
               processed_at: out.processed_at,
             },
           ]
@@ -106,7 +125,7 @@ export function hiringEvidence(rows: ProjectRow[]) {
       state: stateOf(out.status),
       status_detail: out.status_detail,
       submitted_at: row.created_at,
-      updated_at: out.processed_at ?? row.started_at,
+      updated_at: out.processed_at ?? row.live?.at ?? row.started_at,
       processed_at: out.processed_at,
     })),
     counts: {
@@ -130,11 +149,182 @@ export function projectsHold(rows: ProjectRow[]): string | null {
   return statuses.some((status) => status === "submitted" || status === "processing") ? "Your project is still being read" : null;
 }
 
-// ── What a reading holds ────────────────────────────────────────────────────
+// ── Reading what a visitor adds ─────────────────────────────────────────────
 
-const UPLOADED = "The project was uploaded as files, which carry no history of who did the work.";
+/** A reading that ends without a record, in words for the person who added it. */
+class Ended extends Error {
+  constructor(detail: string, readonly status: "failed_extraction" | "failed_security" = "failed_extraction") {
+    super(detail);
+  }
+}
 
-const record = (over: Partial<ProjectUnderstood>): ProjectUnderstood => ({
+type Holder = Candidate & { extra?: { projects?: ProjectRow[] } };
+const rowOf = (candidates: Candidate[], candidateId: string, id: string) =>
+  (candidates.find((item) => item.id === candidateId) as Holder | undefined)?.extra?.projects?.find((row) => row.id === id);
+
+/** Change a stored project. One that was removed meanwhile, or lost to "Reset", stays gone. */
+function amend(candidateId: string, id: string, change: (row: ProjectRow) => void): void {
+  if (!rowOf(getState().candidates, candidateId, id)) return;
+  update((draft) => {
+    const row = rowOf(draft.candidates, candidateId, id);
+    if (row) change(row);
+  });
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const hex = async (data: BufferSource) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+
+interface Source extends Contents { sums: { filename: string; sha256: string }[] }
+
+async function openUploads(row: ProjectRow): Promise<Source> {
+  const found: Source = { files: [], skipped: [], sums: [] };
+  const budget = { bytes: 0, files: 0 }; // one for the whole project, not one for each archive
+  for (const [index, key] of row.live!.keys.entries()) {
+    const blob = storedBlob(key);
+    // Held in this tab's memory only: a reload ends it.
+    if (!blob) throw new Ended(SAYS.upload_gave_up);
+    const bytes = await blob.arrayBuffer();
+    const { filename } = row.files[index];
+    found.sums.push({ filename, sha256: await hex(bytes) });
+    const inside = await openArchive(bytes, budget);
+    // The archive's own name is only useful when there are several.
+    const placed = <T extends { path: string }>(file: T): T => ({ ...file, path: row.files.length > 1 ? `${filename}/${file.path}` : file.path });
+    found.files.push(...inside.files.map(placed));
+    found.skipped.push(...inside.skipped.map(placed));
+  }
+  return found;
+}
+
+async function revisionOf(sums: Source["sums"]): Promise<string | null> {
+  if (sums.length < 2) return sums[0]?.sha256 ?? null;
+  return hex(new TextEncoder().encode(sums.map((sum) => `${sum.sha256}  ${sum.filename}`).sort().join("\n")));
+}
+
+/** The repository, tried again a counted number of times when GitHub does not answer. */
+async function fetchRepository(url: string, stage: (status: "submitted" | "processing", detail: string) => void): Promise<Repository> {
+  for (let failures = 1; ; failures += 1) {
+    try {
+      return await readRepository(repositoryOf(url));
+    } catch (error) {
+      if (!(error instanceof RepositoryUnavailable)) throw error;
+      if (failures >= LIMITS.fetch_failures) throw new Ended(SAYS.repository_gave_up);
+      stage("submitted", SAYS.retrying);
+      await wait(1000 * 2 ** (failures - 1));
+      stage("processing", SAYS.fetching);
+    }
+  }
+}
+
+async function readAll(found: Contents): Promise<ReadFile[]> {
+  const read: ReadFile[] = [];
+  const deadline = performance.now() + LIMITS.reading_seconds * 1000;
+  let rested = performance.now();
+  for (const file of found.files.sort((a, b) => readingOrder(a.path, b.path))) {
+    if (performance.now() - rested > 50) {
+      await wait(0); // the page stays usable while it reads
+      rested = performance.now();
+    }
+    // shortcut: one slow file is not stopped, only the files after it; read in a Worker if one ever is.
+    read.push(performance.now() < deadline ? await readFile(file.path, file.data) : notRead(file.path, SAYS.no_time));
+  }
+  return [...read, ...found.skipped.map(({ path, reason }) => notRead(path, reason))];
+}
+
+const reasonIn = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Everything read about one project. */
+async function understand(row: ProjectRow, person: { name: string; email: string }, stage: (status: "submitted" | "processing", detail: string) => void) {
+  stage("processing", SAYS.fetching);
+  const found = await openUploads(row);
+  const limits: string[] = [];
+  let repository: Repository | null = null;
+  if (row.repository_url) {
+    try {
+      repository = await fetchRepository(row.repository_url, stage);
+      found.files.push(...repository.files);
+      found.skipped.push(...repository.skipped);
+    } catch (error) {
+      if (!(error instanceof RepositoryRejected) || !found.files.length) throw error;
+      limits.push(`The repository link was not used. ${error.message}`);
+    }
+  }
+  if (found.files.reduce((sum, file) => sum + file.data.length, 0) > LIMITS.max_extracted_bytes) {
+    throw new Ended("The files of this project are too large to read together. Add fewer or smaller files.");
+  }
+  stage("processing", SAYS.reading);
+  const files = await readAll(found);
+  if (!files.some((file) => file.supported)) {
+    const [reason = "It holds no files."] = mostCommon(files.flatMap((file) => file.limitation ?? []));
+    throw new Ended(`Nothing in this project could be read. ${reason}`);
+  }
+  if (files.some((file) => file.document?.hidden) || hiddenIn(row.description)) {
+    limits.push("This submission contains content a person reading it would not see. The visible content was used to build this evidence and the hidden content was set aside. A human should review the submission.");
+  }
+  const { units, screenedOut } = buildUnits(files);
+  if (screenedOut) limits.push("Some names or passages in the files read like instructions, credentials or abuse, so they were left out.");
+  const { reading, gaps } = buildRecord(files, units);
+  return {
+    units,
+    gaps,
+    revision: repository?.commit ?? (await revisionOf(found.sums)),
+    reading: {
+      ...reading,
+      limits,
+      read_from: repository ? `Read from the public repository at commit ${repository.commit.slice(0, 10)}.` : "Read from the uploaded files.",
+      contribution: contributionOf(repository, person),
+    } satisfies ProjectUnderstood,
+  };
+}
+
+const running = new Set<string>();
+
+/** Read a project now, in this tab. The result is on its row; this never fails. */
+export async function readProject(candidateId: string, id: string): Promise<void> {
+  const candidate = getState().candidates.find((item) => item.id === candidateId);
+  const row = rowOf(getState().candidates, candidateId, id);
+  if (!candidate || !row?.live || running.has(id)) return;
+  running.add(id);
+  const stage = (status: "submitted" | "processing", detail: string) =>
+    amend(candidateId, id, (item) => Object.assign(item.live!, { status, detail, at: new Date().toISOString() }));
+  try {
+    const { reading, ...kept } = await understand(row, { name: candidate.profile.name, email: candidate.profile.email }, stage);
+    amend(candidateId, id, (item) => {
+      item.failure = null;
+      item.reading = reading;
+      // The uploads are named nowhere after this, so storage forgets them (blobs.ts).
+      Object.assign(item.live!, { ...kept, keys: [], status: "processed", detail: SAYS.ready, at: new Date().toISOString() });
+    });
+  } catch (error) {
+    const known = error instanceof Ended || error instanceof ArchiveRejected || error instanceof RepositoryRejected;
+    if (!known) console.error("The demo could not read a project.", error);
+    amend(candidateId, id, (item) => {
+      item.live!.at = new Date().toISOString();
+      item.failure = {
+        detail: known ? reasonIn(error) : SAYS.crashed,
+        status: error instanceof ArchiveRejected ? "failed_security" : "failed_extraction",
+        retryable: true,
+      };
+    });
+  } finally {
+    running.delete(id);
+  }
+}
+
+/** A reading a reload cut off is started again once its tab has been quiet for the product's lease. */
+export function resumeReadings(candidateId: string, rows: ProjectRow[]): void {
+  for (const { id, live, failure } of rows) {
+    if (live && !failure && live.status !== "processed" && Date.now() - Date.parse(live.at) > LIMITS.lease_seconds * 1000) void readProject(candidateId, id);
+  }
+}
+
+/** What a new or retried project waits with. */
+export const waiting = (keys: string[], detail = RECEIVED): NonNullable<ProjectRow["live"]> => ({
+  status: "submitted", detail, at: new Date().toISOString(), keys, revision: null, units: [], gaps: [],
+});
+
+/** A reading with nothing in it yet; also what a prepared one starts from. */
+export const record = (over: Partial<ProjectUnderstood>): ProjectUnderstood => ({
   summary: null,
   own_words: null,
   domains: [],
@@ -145,9 +335,11 @@ const record = (over: Partial<ProjectUnderstood>): ProjectUnderstood => ({
   files_not_read: [],
   files_read_in_part: [],
   limits: [],
-  contribution: UPLOADED,
+  contribution: SAYS.contribution.no_history,
   ...over,
 });
+
+// ── The sample people's projects ────────────────────────────────────────────
 
 const found = (statement: string, names: string[], path: string, location: string | null = null, kind = "implementation") => ({
   kind,
@@ -157,97 +349,7 @@ const found = (statement: string, names: string[], path: string, location: strin
   location,
 });
 
-/** Extension to what the file is, for the kinds a demo ZIP is likely to hold. */
-const KINDS: Record<string, string> = {
-  py: "Python source code", js: "JavaScript source code", ts: "TypeScript source code", tsx: "TypeScript source code",
-  jsx: "JavaScript source code", java: "Java source code", go: "Go source code", cs: "C# source code", sql: "SQL queries",
-  r: "R source code", tf: "Cloud infrastructure written as code", yml: "Configuration", yaml: "Configuration", json: "Data or configuration",
-  toml: "Configuration", html: "Web page", css: "Style sheet", md: "Written notes", txt: "Written notes", docx: "Document", pdf: "Document",
-  odt: "Document", pptx: "Presentation", xlsx: "Spreadsheet", csv: "Data table", ipynb: "Notebook", step: "3D model (STEP)",
-  stp: "3D model (STEP)", stl: "3D mesh (STL)", dxf: "Drawing (DXF)", ifc: "Building model (IFC)",
-};
-const PICTURES = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "heic"]);
-const IGNORED = /(^|\/)(node_modules|\.git|__pycache__|dist|build|\.venv)\//;
-
-/** The file names in a ZIP, from its own directory, or null when it is not one. */
-export function zipNames(bytes: ArrayBuffer): string[] | null {
-  const view = new DataView(bytes);
-  let end = bytes.byteLength - 22;
-  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end -= 1;
-  if (end < 0) return null;
-  const names: string[] = [];
-  let at = view.getUint32(end + 16, true);
-  for (let left = view.getUint16(end + 10, true); left > 0; left -= 1) {
-    if (at + 46 > bytes.byteLength || view.getUint32(at, true) !== 0x02014b50) return null;
-    const length = view.getUint16(at + 28, true);
-    names.push(new TextDecoder().decode(new Uint8Array(bytes, at + 46, length)));
-    at += 46 + length + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
-  }
-  return names.filter((name) => !name.endsWith("/"));
-}
-
-type Read = Pick<ProjectRow, "reading" | "failure">;
-
-const fails = (detail: string, retryable: boolean): Read => ({
-  failure: { detail, status: "failed_extraction", retryable },
-  reading: record({}),
-});
-
-/** Read one uploaded ZIP by the names of the files in it. */
-export function readZip(bytes: ArrayBuffer | null): Read {
-  const names = bytes && zipNames(bytes);
-  if (!names) return fails(BAD_ZIP, false);
-  const extension = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
-  const kept = names.filter((name) => !IGNORED.test(name));
-  const read = kept.filter((name) => KINDS[extension(name)]);
-  if (read.length === 0) return fails(NOTHING_READ, false);
-  const skipped = kept.filter((name) => !KINDS[extension(name)]);
-  return {
-    failure: null,
-    reading: record({
-      findings: read.slice(0, 40).map((name) => {
-        const base = name.split("/").pop() ?? name;
-        return found(KINDS[extension(name)], [base.replace(/\.[^.]+$/, "")], name);
-      }),
-      coverage: skipped.length
-        ? `${read.length >= skipped.length ? "Most" : "Some"} of the files were read. The rest are listed with the reason.`
-        : "Every file in the project was read.",
-      files_not_read: skipped.map((path) => ({
-        path,
-        reason: PICTURES.has(extension(path)) ? "Pictures are not read." : "Files of this kind are not read.",
-      })),
-      limits: ["This demo goes by the names of the files. The product opens each one and reads what is inside."],
-    }),
-  };
-}
-
-/** A link is not opened by the demo: a believable sample reading, marked as one. */
-export function readRepository(url: string): Read {
-  const repository = url.replace(/\/+$/, "").split("/").pop() ?? "project";
-  if (/private/i.test(repository)) return fails(NOT_PUBLIC, true);
-  return {
-    failure: null,
-    reading: record({
-      summary: "A small service with its own tests and setup notes.",
-      technologies: ["Docker", "FastAPI", "PostgreSQL", "Python"],
-      findings: [
-        found("REST API endpoints", ["GET /items", "POST /items"], "src/app.py", "line 18"),
-        found("Database queries", [], "src/store.py", "line 9"),
-        found("Error handling", [], "src/app.py", "line 41"),
-        found("Automated tests in Python", ["test_create_item", "test_missing_item"], "tests/test_app.py", "line 7", "testing"),
-        found("Continuous integration workflow", ["test"], ".github/workflows/ci.yml", null, "infrastructure"),
-        found("Project README", ["Setup", "Running the tests"], "README.md", "line 1", "documentation"),
-      ],
-      read_from: "Read from the public repository.",
-      limits: ["This is a sample reading. The demo does not open links; the product reads the real files."],
-      contribution: "The recent public commit history names only the candidate.",
-    }),
-  };
-}
-
-// ── The sample people's projects ────────────────────────────────────────────
-
-const SAMPLES: Record<string, ProjectUnderstood> = {
+export const SAMPLES: Record<string, ProjectUnderstood> = {
   "Ledger replay tool": record({
     summary: "Rebuilds account balances from stored events and lists where they differ from the ledger.",
     technologies: ["PostgreSQL", "Python"],
@@ -264,15 +366,15 @@ const SAMPLES: Record<string, ProjectUnderstood> = {
     findings: [
       found("Statistical analysis", ["difference_in_means"], "analysis/price_test.ipynb", "cell 6"),
       found("Data table", ["store_group", "week", "units", "price"], "data/weekly_sales.csv", null, "data"),
-      found("Document", ["Design of the test", "What we found"], "report.docx", null, "documentation"),
+      found("Document section", ["Design of the test", "What we found"], "report.docx", null, "documentation"),
     ],
   }),
   "dbt migration": record({
     summary: "Rebuilds client reports as tested dbt models.",
     technologies: ["SQL", "dbt"],
     findings: [
-      found("SQL queries", ["orders", "customers"], "models/marts/orders.sql", "line 1"),
-      found("Data tests", ["not_null", "unique"], "models/schema.yml", null, "testing"),
+      found("SQL source code", ["orders", "customers"], "models/marts/orders.sql", "line 1"),
+      found("Structured data or settings in YAML", ["not_null", "unique"], "models/schema.yml", null, "testing"),
       found("Project README", ["Running the models"], "README.md", "line 1", "documentation"),
     ],
   }),
@@ -288,8 +390,8 @@ const SAMPLES: Record<string, ProjectUnderstood> = {
     summary: "Notes and a daily tracker from a warehouse internship.",
     technologies: ["Excel"],
     findings: [
-      found("Document", ["Daily dispatch", "Weekly stock count"], "internship-report.docx", null, "documentation"),
-      found("Spreadsheet columns", ["Dispatch", "Date", "Route", "Cases", "Short"], "dispatch-tracker.xlsx", "sheet 1", "data"),
+      found("Document section", ["Daily dispatch", "Weekly stock count"], "internship-report.docx", null, "documentation"),
+      found("Spreadsheet sheet", ["Dispatch", "Date", "Route", "Cases", "Short"], "dispatch-tracker.xlsx", "sheet 1", "data"),
     ],
   }),
   "Weekly reconciliation sheet": record({
@@ -297,16 +399,34 @@ const SAMPLES: Record<string, ProjectUnderstood> = {
     technologies: ["Excel"],
     findings: [
       found("Spreadsheet formulas", ["SUMIFS", "XLOOKUP"], "reconciliation.xlsx", null),
-      found("Spreadsheet columns", ["Week", "Item", "Counted", "System", "Difference", "Cause"], "reconciliation.xlsx", "sheet 1", "data"),
+      found("Spreadsheet sheet", ["Week", "Item", "Counted", "System", "Difference", "Cause"], "reconciliation.xlsx", "sheet 1", "data"),
+    ],
+  }),
+  "Rolling cash forecast": record({
+    summary: "Forecasts the cash of a packaged food company thirteen weeks ahead and shows what moved since the last forecast.",
+    domains: ["Data analysis"],
+    findings: [
+      found("Spreadsheet formulas", ["SUMIFS", "XLOOKUP", "EOMONTH"], "cash-forecast.xlsx", null, "engineering_domain"),
+      found("Spreadsheet sheet", ["Forecast", "Week", "Receipts", "Payments", "Closing cash"], "cash-forecast.xlsx", "sheet 1", "data"),
+      found("Document section", ["What the board reads each month"], "board-note.docx", "section 1", "engineering_domain"),
+    ],
+  }),
+  "Supplier payment tracker": record({
+    summary: "Lists supplier bills by due date and marks those that wait for a goods receipt or an approval.",
+    domains: ["Data analysis"],
+    findings: [
+      found("Spreadsheet formulas", ["COUNTIFS", "XLOOKUP"], "supplier-payments.xlsx", null, "engineering_domain"),
+      found("Spreadsheet sheet", ["Bills", "Supplier", "Due date", "Goods received", "Approved by"], "supplier-payments.xlsx", "sheet 1", "data"),
+      found("Document section", ["How a bill is checked"], "steps.docx", "section 1", "engineering_domain"),
     ],
   }),
   "Bus delay dashboard": record({
     summary: "Shows which city bus routes run late, by hour and by day.",
     technologies: ["Excel", "SQL"],
     findings: [
-      found("SQL queries", ["late_trips", "routes"], "queries/late_trips.sql", "line 1"),
+      found("SQL source code", ["late_trips", "routes"], "queries/late_trips.sql", "line 1"),
       found("Spreadsheet formulas", ["COUNTIFS", "AVERAGEIFS"], "dashboard.xlsx", "sheet Summary"),
-      found("Written notes", ["Where the data comes from"], "notes.md", "line 1", "documentation"),
+      found("Written document", ["Where the data comes from"], "notes.md", "line 1", "documentation"),
     ],
   }),
 };
@@ -327,15 +447,15 @@ const JOHNS: Pick<ProjectRow, "name" | "description" | "repository_url" | "failu
       ],
       read_from: "Read from the public repository at commit 4be1d07a92.",
       coverage: "Most of the files were read. The rest are listed with the reason.",
-      files_not_read: [{ path: "docs/diagram.png", reason: "Pictures are not read." }],
-      contribution: "The recent public commit history names only the candidate.",
+      files_not_read: [{ path: "docs/diagram.png", reason: "Pictures, sound and video are listed but not looked at or listened to." }],
+      contribution: SAYS.contribution.sole_author,
     }),
   },
   {
     name: "Queue consumer sample",
     description: "A consumer that is safe to run twice on the same message.",
     repository_url: "https://github.com/johndoe-sample/queue-consumer",
-    failure: { detail: OUTAGE, status: "failed_extraction", retryable: true },
+    failure: { detail: SAYS.repository_gave_up, status: "failed_extraction", retryable: true },
     reading: record({
       summary: "Reads messages from a queue and ignores one it has already handled.",
       technologies: ["PostgreSQL", "Python"],
@@ -345,7 +465,7 @@ const JOHNS: Pick<ProjectRow, "name" | "description" | "repository_url" | "failu
         found("Automated tests in Python", ["test_same_message_twice"], "tests/test_consumer.py", "line 5", "testing"),
       ],
       read_from: "Read from the public repository at commit 91c3e5f0ab.",
-      contribution: "The recent public commit history names only the candidate.",
+      contribution: SAYS.contribution.sole_author,
     }),
   },
 ];
