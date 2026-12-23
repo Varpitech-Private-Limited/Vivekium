@@ -7,7 +7,7 @@ import type { Application, Assessment, DemoState } from "@/lib/demo-sim/types";
 import type { PauseState } from "@/lib/proctoring/api";
 import type { ProctoringClientConfig } from "@/lib/proctoring/config";
 import { blobUrl, storedBlob } from "../blobs";
-import { LOSSES, MAX_WARNINGS, warningsUsed, type MonitoringEvent } from "../proctoring";
+import { LOSSES, MAX_WARNINGS, warningsUsed, type MonitoringEvent, type TypingTotals } from "../proctoring";
 import { refuse, route } from "../router";
 import { sessionUser, signedIn } from "../session";
 import { change, myApplication, now } from "./candidate-common";
@@ -43,6 +43,10 @@ export interface Runtime {
   recording: Recording | null;
   /** What the monitoring saw, for the report. */
   events?: MonitoringEvent[];
+  /** When the page was last heard from. */
+  heardAt?: string;
+  /** How the coding answers were typed, by question id. */
+  typing?: Record<string, TypingTotals>;
   /** The last warning given. The clock waits until the candidate closes it. */
   warning?: { at: string; open: boolean };
   downloadWithdrawn: boolean;
@@ -238,7 +242,7 @@ export const CONFIG: ProctoringClientConfig = {
   max_warnings: MAX_WARNINGS,
   focus_loss_ignore_under_seconds: 2,
   display_check_interval_seconds: 5,
-  heartbeat_interval_seconds: 30,
+  heartbeat_interval_seconds: 10,
   integrity_failure_termination_seconds: 60,
   device_glitch_seconds: 5,
   mouse_sample_hz: 10,
@@ -288,6 +292,7 @@ route("POST", `${PROCTORING}/links/:id/session`, ({ params, body }) => {
     if (application.assessment.status === "complete") throw refuse(409, "This assessment is complete. Your answers are saved.");
     const runtime = runtimeOf(application);
     runtime.sessionId = `sess-${application.id}`;
+    runtime.heardAt ??= now();
     return {
       session_id: runtime.sessionId,
       conversation_id: conversationId(application.id),

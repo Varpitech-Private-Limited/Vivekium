@@ -19,7 +19,7 @@ import { answerText, DEMO_PAPERS, paperFor, type DemoPaper, type PaperEntry } fr
 import { paperReport, readPaper } from "../content/papers/reading";
 import { projectsHold, projectsOf } from "../project-reading";
 import { refuse, route } from "../router";
-import { ENDINGS, isAttempt, LOSSES, MAX_WARNINGS, quickAnswer, SAME_ACT_MS, WARNING_HOLD_MS, warningFor, warningsUsed, type Ending, type MonitoringEvent } from "../proctoring";
+import { ENDINGS, isAttempt, LOSSES, MAX_WARNINGS, countNewText, fastAnswer, judgeTyping, quickAnswer, SAME_ACT_MS, SILENCE_MS, uniformAnswer, WARNING_HOLD_MS, warningFor, warningsUsed, type Ending, type MonitoringEvent } from "../proctoring";
 import { CONFIG, graceEnds, linkOf, MAX_PAUSES, pauseState, PROCTORING, readRuntime, ready, runtimeOf, type Runtime } from "./candidate-assessment";
 import { change, me, myApplication, now } from "./candidate-common";
 
@@ -158,6 +158,7 @@ function view(state: DemoState, application: Application, shownId?: string): Pap
     deadline_at: null,
     remaining_seconds: null,
     paused: Boolean(runtime.pause) || (Boolean(runtime.warning?.open) && heldMs(runtime) < WARNING_HOLD_MS),
+    warning: null,
     sections: sectionsOf(paper),
     items: [],
     question: null,
@@ -199,7 +200,10 @@ function finish(draft: DemoState, application: Application, reason: NonNullable<
   const held = paperOf(application);
   if (!held) return;
   const { paper, record } = held;
-  runtimeOf(application).pause = null;
+  const runtime = runtimeOf(application);
+  runtime.pause = null;
+  // Code that was still open is judged by what is known of its typing.
+  for (const id of Object.keys(runtime.typing ?? {})) if (record.answers[id]) typed(runtime, id, null, true);
   record.finishedAt = now();
   record.submitReason = reason;
   application.assessment.joinStay ??= {};
@@ -231,6 +235,25 @@ function timeUp(draft: DemoState, application: Application): boolean {
   if (!deadline || Date.now() < Date.parse(deadline) + heldMs(runtime)) return false;
   finish(draft, application, "time_up");
   return true;
+}
+
+/** Judge how a coding answer was typed. Typing no hand can do, and a quick answer
+ *  after a long wait, are attempts; the rest is for the hiring team to read. */
+function typed(runtime: Runtime, id: string, behaviour: AnswerBehaviour | null, final: boolean): WarningOut | null {
+  const held = runtime.typing?.[id];
+  if (!held) return null;
+  const { totals, found } = judgeTyping(held, behaviour, final);
+  runtime.typing![id] = totals;
+  let warning: WarningOut | null = null;
+  if (behaviour && held.fresh) {
+    for (const [type, durationMs] of [["FAST_TEXT_ENTRY", fastAnswer(behaviour)], ["QUICK_ANSWER_AFTER_GAP", quickAnswer(behaviour)]] as const) {
+      if (durationMs !== null) warning = attempt(runtime, { type, at: now(), durationMs }) ?? warning;
+    }
+    const uniform = uniformAnswer(behaviour);
+    if (uniform !== null) (runtime.events ??= []).push({ type: "UNIFORM_TEXT_ENTRY", at: now(), durationMs: uniform });
+  }
+  if (found) (runtime.events ??= []).push({ type: found, at: now() });
+  return warning;
 }
 
 /** The same shapes the server accepts, and nothing else. */
@@ -327,31 +350,32 @@ route("PUT", `${PAPER}/questions/:qid`, ({ params, body }) =>
     }
     if (place !== "current" && place !== "marked") throw refuse(409, NOT_OPEN);
 
+    const runtime = runtimeOf(application);
+    if (question.type === "coding") {
+      const code = (from: AnswerPayload | null | undefined) => (from && "code" in from ? from.code : null);
+      (runtime.typing ??= {})[question.id] = countNewText(runtime.typing?.[question.id], code(record.answers[question.id]) ?? question.starter, code(answer) ?? "");
+    }
     if (sent.action === "save") {
       record.answers[question.id] = answer;
       return view(draft, application, question.id);
     }
-    const typedIn = question.type === "coding" && answer && sent.behaviour ? quickAnswer(sent.behaviour) : null;
-    if (typedIn !== null) {
-      const runtime = runtimeOf(application);
-      // Nothing on the page shows this warning, so it must not hold the clock.
-      if (attempt(runtime, { type: "QUICK_ANSWER_AFTER_GAP", at: now(), durationMs: typedIn })) runtime.warning!.open = false;
-    }
     const group = markOf(paper, question);
     if (sent.action === "mark") {
+      const warning = typed(runtime, question.id, sent.behaviour ?? null, false);
       record.answers[question.id] = answer;
       if (!record.marked.includes(group)) record.marked.push(group);
-      return view(draft, application);
+      return { ...view(draft, application), warning };
     }
     if (sent.action !== "submit") throw refuse(422, "Submit the answer, mark it for later or save it.");
     if (!answer) throw refuse(422, "Choose or write an answer before you submit it.");
+    const warning = typed(runtime, question.id, sent.behaviour ?? null, true);
     record.answers[question.id] = answer;
     record.submitted.push(question.id);
     // A marked case stays marked until its last part is in, and its next part
     // is what opens now.
     const next = paper.questions.find((item) => markOf(paper, item) === group && !record.submitted.includes(item.id));
     if (!next) record.marked = record.marked.filter((item) => item !== group);
-    return view(draft, application, place === "marked" ? next?.id : undefined);
+    return { ...view(draft, application, place === "marked" ? next?.id : undefined), warning };
   })
 );
 
@@ -447,6 +471,17 @@ route("POST", `${PROCTORING}/sessions/:sid/events`, ({ params, body }) => {
   return { ...monitored(params.sid, events), accepted: events.length, max_warnings: MAX_WARNINGS };
 });
 route("POST", `${PROCTORING}/sessions/:sid/heartbeat`, ({ params }) => {
+  // A lost connection is a silence: it is told in the report and stops no clock.
+  change((draft) => {
+    const application = myApplication(draft, linkOf(params.sid));
+    const runtime = runtimeOf(application);
+    const heard = runtime.heardAt ?? now();
+    const silent = Date.now() - Date.parse(heard);
+    if (application.assessment.status !== "complete") {
+      if (silent > SILENCE_MS) (runtime.events ??= []).push({ type: "MONITORING_INTERRUPTED", at: heard, durationMs: silent });
+      runtime.heardAt = now();
+    }
+  });
   const { status, warnings_used, termination, pause } = monitored(params.sid, []);
   return { status, warnings_used, termination, pause, server_time: now(), interval_seconds: CONFIG.heartbeat_interval_seconds };
 });

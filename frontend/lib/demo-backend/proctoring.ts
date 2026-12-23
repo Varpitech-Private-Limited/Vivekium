@@ -9,7 +9,7 @@ import type { ClientEventType } from "@/lib/proctoring/catalog";
 import type { VHintReport } from "@/lib/vhint-report";
 
 /** Events only the server records. */
-type ServerEventType = "QUICK_ANSWER_AFTER_GAP" | "DEVICE_PAUSE_LIMIT_EXCEEDED" | "DEVICE_RECOVERY_TIMED_OUT";
+type ServerEventType = "FAST_TEXT_ENTRY" | "QUICK_ANSWER_AFTER_GAP" | "UNIFORM_TEXT_ENTRY" | "LOW_TYPED_RATIO" | "TYPING_TIMINGS_MISSING" | "MONITORING_INTERRUPTED" | "DEVICE_PAUSE_LIMIT_EXCEEDED" | "DEVICE_RECOVERY_TIMED_OUT";
 export type EventType = ClientEventType | ServerEventType;
 
 export interface MonitoringEvent {
@@ -42,11 +42,32 @@ export const EVENTS: Record<EventType, Kind> = {
   MIC_PERMISSION_LOST: { group: "audio", finding: "Microphone access was switched off {times} during the assessment.", activity: "Microphone access was switched off" },
   MIC_STREAM_FAILED: { group: "audio", finding: "The microphone stopped working {times} during the assessment.", activity: "The microphone stopped working" },
   MIC_STREAM_INTERRUPTED: { group: "audio", finding: "The microphone stream was interrupted {times}, for {duration}, and recovered.", activity: "The microphone stream was interrupted and recovered" },
+  FAST_TEXT_ENTRY: {
+    group: "answers",
+    finding: "{answers} entered faster than a person can usually type, or far faster than the candidate's own typing elsewhere in the assessment. This can also happen with an assistive input method.",
+    activity: "An answer was entered much faster than typing usually is",
+  },
   QUICK_ANSWER_AFTER_GAP: {
     group: "answers",
     finding: "{answers} typed in a very short time after a long stretch with no typing. This can also happen when a candidate thinks an answer through before writing it.",
     activity: "An answer was typed very quickly after a long stretch with no typing",
   },
+  UNIFORM_TEXT_ENTRY: {
+    group: "answers",
+    finding: "{answers} entered in a single uninterrupted stretch with almost no corrections, which is unusual. This can also happen when a candidate has planned their answer in advance.",
+    activity: "An answer was typed in one uninterrupted stretch",
+  },
+  LOW_TYPED_RATIO: {
+    group: "answers",
+    finding: "{subject} contained more text than the recorded keystrokes would produce. This can happen with dictation software or an assistive input method as well as with text brought in from elsewhere.",
+    activity: "An answer contained more text than was typed",
+  },
+  TYPING_TIMINGS_MISSING: {
+    group: "system",
+    finding: "For at least one coding answer, few or none of the keystrokes were recorded, so how it was entered could not be checked. This can happen when the page is reloaded, when a phone keyboard or an input method is used or when the time runs out, as well as with text brought in from elsewhere.",
+    activity: "A coding answer arrived without a record of its typing",
+  },
+  MONITORING_INTERRUPTED: { group: "system", finding: "Monitoring was interrupted for {duration} during the assessment.", activity: "Monitoring was interrupted" },
   DEVICE_RECOVERED: { group: "system", finding: "The camera and microphone were restored {times} after the assessment had paused.", activity: "The camera and microphone were restored" },
   DEVICE_PAUSE_LIMIT_EXCEEDED: {
     group: "system",
@@ -127,6 +148,7 @@ export const WARNINGS: Record<string, [what: string, please: string]> = {
   FULLSCREEN_EXITED: ["The assessment left fullscreen", "return to fullscreen and stay there"],
   WINDOW_FOCUS_LOST: ["You left the assessment window", "keep this window in front until you finish"],
   BLOCKED_ACTION_ATTEMPTED: ["Copying and pasting are blocked in this assessment", "type your answers yourself"],
+  FAST_TEXT_ENTRY: ["Your last answer was entered much faster than typing usually is", "type your answers yourself as you think them through"],
   QUICK_ANSWER_AFTER_GAP: ["Your last answer was entered very quickly after a long pause", "type your answers yourself as you think them through"],
 };
 
@@ -155,6 +177,17 @@ export function warningFor(type: string, number: number): WarningOut {
   };
 }
 
+/** A silence from the page longer than this is in the report. The clock runs on. */
+export const SILENCE_MS = 30_000;
+
+/** How long a typed answer took, when any five seconds of it hold more keys than
+ *  a hand can press, twenty-five a second. Null when none do. */
+export function fastAnswer({ keydown_offsets_ms }: AnswerBehaviour): number | null {
+  const keys = [...keydown_offsets_ms].sort((a, b) => a - b);
+  // Key 126 within five seconds of the first of them is one too many.
+  return keys.some((at, index) => index >= 125 && at - keys[index - 125] <= 5_000) ? keys[keys.length - 1] - keys[0] : null;
+}
+
 /** How long a typed answer took, when it came very quickly after a long pause: no key for
  * ninety seconds, then a hundred characters within twenty. Null when it did not.
  * The product also compares typing with the candidate's first two typed answers;
@@ -167,6 +200,66 @@ export function quickAnswer({ keydown_offsets_ms, backspace_offsets_ms }: Answer
   const typed = keys.length - start - backspace_offsets_ms.filter((at) => at >= keys[start]).length;
   const took = keys[keys.length - 1] - keys[start];
   return gaps[start] >= 90_000 && typed >= 100 && took <= 20_000 ? keys[keys.length - 1] - keys[0] : null;
+}
+
+/** How long a typed answer took, when two hundred keys came with no wait of
+ *  more than a second and fewer than five corrections. Null when they did not. */
+export function uniformAnswer({ keydown_offsets_ms, backspace_offsets_ms }: AnswerBehaviour): number | null {
+  const keys = [...keydown_offsets_ms].sort((a, b) => a - b);
+  let best = { from: 0, to: 0 };
+  for (let from = 0, to = 1; to <= keys.length; to += 1) {
+    if (to < keys.length && keys[to] - keys[to - 1] <= 1_000) continue;
+    if (to - from > best.to - best.from) best = { from, to };
+    from = to;
+  }
+  const corrections = backspace_offsets_ms.filter((at) => at >= keys[best.from] && at <= keys[best.to - 1]).length;
+  return best.to - best.from >= 200 && corrections < 5 ? keys[keys.length - 1] - keys[0] : null;
+}
+
+/** One coding answer's running counts: characters it gained, keys pressed for
+ *  them, and those gained since timings last came (behaviour.py). */
+export interface TypingTotals { added: number; keys: number; fresh: number }
+
+// Words and signs. An editor may write whitespace and closing brackets by itself.
+const words = (text: string): string[] => text.match(/[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_)\]}]/gu) ?? [];
+const size = (text: string) => words(text).reduce((sum, word) => sum + word.length, 0);
+
+/** Characters `next` has that `old` did not. Moving code about adds none. */
+export function newCharacters(old: string, next: string): number {
+  let start = 0;
+  while (start < Math.min(old.length, next.length) && old[start] === next[start]) start += 1;
+  let end = 0;
+  while (end < Math.min(old.length, next.length) - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end += 1;
+  const had = words(old.slice(start, old.length - end));
+  return words(next.slice(start, next.length - end)).reduce((sum, word) => {
+    const at = had.indexOf(word);
+    if (at < 0) return sum + word.length;
+    had.splice(at, 1);
+    return sum;
+  }, 0);
+}
+
+export function countNewText(totals: TypingTotals = { added: 0, keys: 0, fresh: 0 }, old: string, next: string): TypingTotals {
+  const brought = newCharacters(old, next);
+  const holds = size(next);
+  return { ...totals, added: Math.min(totals.added + brought, holds), fresh: Math.min(totals.fresh + brought, holds) };
+}
+
+/** Take the timings that came with an answer, null when none came, and judge
+ *  the counts once they are long enough or the answer is final. */
+export function judgeTyping(
+  { added, keys, fresh }: TypingTotals,
+  behaviour: AnswerBehaviour | null,
+  final: boolean
+): { totals: TypingTotals; found: EventType | null } {
+  if (behaviour && fresh) {
+    keys = Math.min(keys + Math.max(0, behaviour.keydown_offsets_ms.length - behaviour.backspace_offsets_ms.length), added);
+    fresh = 0;
+  }
+  const long = added > 150;
+  if (!long && !final) return { totals: { added, keys, fresh }, found: null };
+  const found = added < 20 ? null : keys < added * 0.5 ? "TYPING_TIMINGS_MISSING" : long && keys < added * 0.85 ? "LOW_TYPED_RATIO" : null;
+  return { totals: { added: 0, keys: 0, fresh: 0 }, found };
 }
 
 // ── The report ──────────────────────────────────────────────────────────────
@@ -187,7 +280,8 @@ const fill = (sentence: string, times: number, ms: number) =>
   sentence
     .replace("{times}", countWord(times))
     .replace("{duration}", durationPhrase(ms))
-    .replace("{answers}", times <= 1 ? "One answer was" : `${capital(numberWord(times))} answers were`);
+    .replace("{answers}", times <= 1 ? "One answer was" : `${capital(numberWord(times))} answers were`)
+    .replace("{subject}", times <= 1 ? "One answer" : `${capital(numberWord(times))} answers`);
 
 const clock = (at: string) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }).format(new Date(at));
 
@@ -212,8 +306,10 @@ function gapsOf(events: MonitoringEvent[]): string[] {
   const tail = ended ? ", and it did not continue after the last pause." : resumed < paused ? "." : paused === 1 ? ", and it resumed." : ", and it resumed each time.";
   return [
     ...(paused ? [`The assessment was paused ${countWord(paused)} while the camera or microphone was restored${tail}`] : []),
+    ...events.filter((event) => event.type === "MONITORING_INTERRUPTED").map((event) => fill(EVENTS.MONITORING_INTERRUPTED.finding, 1, event.durationMs ?? 0)),
     ...(events.some((event) => event.type === "SESSION_QUALITY_DEGRADED") ? [EVENTS.SESSION_QUALITY_DEGRADED.finding] : []),
     ...(events.some((event) => event.type === "INTEGRITY_CHECK_WARNING") ? ["Part of the monitoring stopped responding for a time and recovered, so some activity may not have been checked during that period."] : []),
+    ...(events.some((event) => event.type === "TYPING_TIMINGS_MISSING") ? [EVENTS.TYPING_TIMINGS_MISSING.finding] : []),
   ];
 }
 
