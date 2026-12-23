@@ -13,7 +13,7 @@ The sample data and behaviour behind the demo. `demo.vivekium.com` runs the prod
 
 ## Data
 
-One object, `DemoState` in `types.ts`, saved in `localStorage` under `vivekium-demo-v5`. Change the key when the seed changes in a way a returning visitor must see.
+One object, `DemoState` in `types.ts`, saved in `localStorage` under `vivekium-demo-v6`. Change the key when the seed changes in a way a returning visitor must see.
 
 | Call | Use |
 |---|---|

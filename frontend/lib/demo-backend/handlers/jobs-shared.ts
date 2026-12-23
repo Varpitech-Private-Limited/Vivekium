@@ -167,7 +167,8 @@ export function jobOut(s: DemoState, job: Job) {
   const setup = setupOf(s, job.id);
   const [min, max] = experienceOf(job, setup);
   const published = Boolean(setup.publishedAt);
-  const live = isPublished(setup);
+  // `live_job_url`: no link once the public page answers 404.
+  const live = isPublished(setup) && postingOf(setup).posting_status === "active";
   const [payMin, payMax] = setup.pay ?? [setup.analysis.payMin ? Number(setup.analysis.payMin) : null, setup.analysis.payMax ? Number(setup.analysis.payMax) : null];
   const jd = {
     description: job.jd.description,

@@ -156,6 +156,58 @@ describe("company hiring routes", () => {
     expect((await call("GET", `/jobs/${named}/team`)).body.members.map((item: { job_role: string }) => item.job_role).sort()).toEqual(["head_hr", "hiring_manager"]);
   });
 
+  it("holds the stage of a candidate with an open integrity finding, with the server's two sentences", async () => {
+    as("p-owner");
+    const at = (app: string, what: string) => `/dashboard/jobs/job-backend/candidates/${app}/${what}`;
+    const shared = "Pending integrity review, HR Manager only";
+    const hidden = "An HR Manager must record a decision before this stage can change.";
+    for (const [app, sentence] of [["app-manav-backend", shared], ["app-harsh-backend", hidden]]) {
+      expect((await call("GET", at(app, "stage"))).body, app).toMatchObject({ can_move: false, allowed_transitions: [], disabled_reason: sentence, under_integrity_review: true });
+      expect(await call("POST", at(app, "stage"), { status: "rejected" }), app).toMatchObject({ status: 403, body: { detail: sentence } });
+    }
+    expect((await call("GET", at("app-manav-backend", "profile"))).body).toMatchObject({ under_integrity_review: true, open_flags: [{ gate: "G3_integrity", blocking: false }] });
+    // A recruiter is not told of a finding the candidate no longer shares.
+    as("p-recruiter");
+    expect((await call("GET", at("app-harsh-backend", "stage"))).body).toMatchObject({ disabled_reason: hidden, under_integrity_review: false });
+    as("p-owner");
+    expect((await call("POST", at("app-manav-backend", "integrity-disposition"), { disposition: "auto_cleared" })).status).toBe(422);
+    const decided = (await call("POST", at("app-manav-backend", "integrity-disposition"), { disposition: "cleared" })).body;
+    expect(decided).toMatchObject({ disposition: "cleared", under_integrity_review: false, stage: { can_move: true, disabled_reason: null } });
+  });
+
+  it("closes the report, its file, the transcript and the video once the consent to share is withdrawn", async () => {
+    as("p-owner");
+    const NO_REPORT = "This V-HINT Analysis is not available, because there is no current consent to share it with the hiring team for this job.";
+    const NO_VIDEO = "This session video is not available, because there is no current consent to share it with the hiring team for this job.";
+    const id = "app-harsh-backend";
+    for (const path of [`/api/v2/vhint/links/${id}`, `/api/v2/vhint/links/${id}/state`, `/api/v2/vhint/links/${id}/pdf`, `/api/v2/assessments/transcripts/links/${id}`, `/dashboard/jobs/job-backend/candidates/${id}/profile`]) {
+      expect(await call("GET", path), path).toMatchObject({ status: 403, body: { detail: NO_REPORT } });
+    }
+    expect((await call("GET", `/api/v2/report-access/links/${id}`)).body).toMatchObject({ consent: { status: "Withdrawn" }, access: { viewable: false, download_open: false, message: NO_REPORT } });
+    expect((await call("GET", `/videos/links/${id}`)).body).toMatchObject({ video_status: "Not shared", video_status_detail: NO_VIDEO, preview_available: false });
+    expect(await call("POST", `/videos/links/${id}/preview`)).toMatchObject({ status: 403, body: { detail: NO_VIDEO } });
+    // Kiran refused under the earlier wording: read on screen, no file and no video.
+    expect((await call("GET", "/api/v2/vhint/links/app-kiran-backend")).status).toBe(200);
+    expect((await call("GET", "/videos/links/app-kiran-backend")).body.video_status).toBe("Not shared");
+  });
+
+  it("answers a request for approval with the approvals it made", async () => {
+    as("p-recruiter");
+    const [approver] = (await call("GET", "/jobs/job-backend/approvers")).body as { user_id: string }[];
+    const asked = await call("POST", "/jobs/job-backend/approvals", { workflow_type: "requisition", approver_user_ids: [approver.user_id] });
+    expect(asked).toMatchObject({ status: 201, body: { items: [{ job_id: "job-backend", status: "pending" }] } });
+    expect(asked.body.items).toHaveLength(1);
+  });
+
+  it("gives no public link once the posting's 30 days have ended, and gives it again after a renewal", async () => {
+    as("p-owner");
+    const jobs = (await call("GET", "/jobs?include_archived=true")).body as { id: string; posting_status: string | null; public_application_url: string | null }[];
+    for (const job of jobs) expect(Boolean(job.public_application_url), job.id).toBe(job.posting_status === "active");
+    const ended = jobs.find((job) => job.posting_status === "expired" || job.posting_status === "grace_period")!;
+    expect((await call("POST", `/jobs/${ended.id}/renew`)).body.public_application_url).toBeTruthy();
+    expect((await call("GET", `/jobs/public/${ended.id}`)).status).toBe(200);
+  });
+
   it("adds, renames and moves a skill by the server's rules", async () => {
     as("p-owner");
     const id = (await call("POST", "/jobs", { title: "Support Engineer", department_id: "Engineering", grade: "Junior", jd_markdown: "## About the role\n\nHelp customers.\n\n## Skills\n\n- Linux\n- SQL", hiring_team: [] })).body.id;

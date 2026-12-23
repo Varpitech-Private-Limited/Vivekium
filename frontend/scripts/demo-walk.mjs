@@ -108,6 +108,7 @@ const EXPECTED = [
   ["GET", /^\/jobs\/[^/]+\/candidates$/, [403], "the candidate table, for a role on the job that may not read profiles; the page says so"],
   ["GET", /^\/companies\/me\/staff$/, [403], "suggestions for the hiring team; a role that may not list the team types the names"],
   ["GET", /^\/dashboard\/jobs\/[^/]+\/candidates\/[^/]+\/profile$/, [404], "Candidate evidence before the assessment is complete; the panel says so"],
+  ["GET", /^\/(api\/v2\/(vhint|assessments\/transcripts)\/links\/|dashboard\/jobs\/[^/]+\/candidates\/[^/]+\/profile$)/, [403], "the report of a candidate who withdrew the consent to share it; the page says so", "there is no current consent to share it with the hiring team for this job"],
   ["PUT", /^\/leadership\/on-behalf$/, [409], "saving a leader's sections with nothing written"],
   ["POST", /\/manager-decision$/, [422], "a decision against the recommendation, sent without its reason"],
   ["POST", /\/settings\/lock$/, [409], "locking the V-HINT settings before the questions are answered; the sentence names them"],

@@ -122,6 +122,8 @@ export interface HiringState {
   cycles?: Record<string, EvaluationCycle[]>;
   /** The version of the cycle an application was first matched in, by application id. */
   matchedIn?: Record<string, number>;
+  /** An integrity finding on an application. It holds the stage until a person records a decision. */
+  findings?: Record<string, { reasons: string[]; disposition?: string }>;
 }
 
 export const newAnalysis = (): AnalysisSettings => ({
@@ -422,6 +424,8 @@ export function hiringSeed(jobs: Job[], ago: Ago): HiringState {
     },
     sources: { "app-vani-backend": "databank", "app-yash-backend": "sourced", "app-kunal-frontend": "databank" },
     applyInvites: { "app-yash-backend": ago(1) },
+    // Two held stages: one whose report is shared, and one whose candidate withdrew that consent.
+    findings: Object.fromEntries(["app-manav-backend", "app-harsh-backend"].map((id) => [id, { reasons: ["Cross-source consistency is material. A person should read the disagreement and its evidence."] }])),
     matchRuns: Object.fromEntries(["job-backend", "job-frontend", "job-data", "job-qa", "job-ops", "job-devops", "job-accounts", "job-talent", "job-finance", "job-accounts-assistant", "job-payroll-executive", "job-recruiter", "job-platform"].map((id) => [id, ago(1)])),
     reviews: {
       "app-jane-backend": [
@@ -629,20 +633,25 @@ function northwindApplications(ago: Ago): Application[] {
   };
   const inProgress = app("app-pranav-backend", "job-backend", "cand-pranav", "Action needed", 3);
   inProgress.assessment = {
-    ...inProgress.assessment, status: "in progress", consentedAt: ago(0, 2),
+    ...inProgress.assessment, status: "in progress", consentedAt: ago(0, 2), reportDownload: true,
     turns: [{ kind: "main", question: "Tell me about a service you built that other people depended on. What did it do, and what was your part in it?", answer: "I run the alerting for our payment services. I set up the dashboards and the on-call rota, and I wrote the first recovery scripts." }],
+  };
+  /** The candidate took back the consent to share the report, on their own page (`candidate-assessment.ts`). */
+  const withdrew = (item: Application): Application => {
+    Object.assign(item.assessment, { reportDownload: false, runtime: { joinStay: {}, joinStayFinished: false, sessionId: null, recording: null, downloadWithdrawn: true } });
+    return item;
   };
   /** Finished, and its report cannot be read yet: one sample of each state, on a quiet job. */
   const unwritten = (state: Assessment["unwritten"], id: string, candidateId: string, age: number): Application => {
     const out = app(id, "job-qa", candidateId, "Decision", age);
-    out.assessment = { ...out.assessment, status: "complete", consentedAt: ago(0, 3), unwritten: state };
+    out.assessment = { ...out.assessment, status: "complete", consentedAt: ago(0, 3), reportDownload: true, unwritten: state };
     return out;
   };
   return [
     app("app-anita-backend", "job-backend", "cand-anita", "Decision", 9),
     app("app-farid-backend", "job-backend", "cand-farid", "Decision", 10),
     app("app-grace-backend", "job-backend", "cand-grace", "Decision", 12),
-    app("app-harsh-backend", "job-backend", "cand-harsh", "Decision", 14),
+    withdrew(app("app-harsh-backend", "job-backend", "cand-harsh", "Decision", 14)),
     app("app-manav-backend", "job-backend", "cand-manav", "Decision", 8),
     app("app-uday-backend", "job-backend", "cand-uday", "Closed", 7, "Not proceeding"),
     app("app-vani-backend", "job-backend", "cand-vani", "Applied", 2),

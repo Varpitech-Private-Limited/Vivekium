@@ -305,7 +305,7 @@ async def get_posting_preview(
         _company_sections,
         _publication_blocked,
         jd_markdown_for,
-        public_job_url,
+        live_job_url,
         resolve_jd_sections,
     )
     from app.models.tenant import Tenant  # noqa: PLC0415
@@ -334,9 +334,7 @@ async def get_posting_preview(
         benefits=resolved["benefits"],
         skills_saved=await assessment_contract.skills_saved(session, job.id),
         published=published,
-        public_application_url=(
-            public_job_url(job.id) if published and job.archived_at is None else None
-        ),
+        public_application_url=live_job_url(job),
         publish_blocked_reason=(
             None if published else await _publication_blocked(session, job)
         ),

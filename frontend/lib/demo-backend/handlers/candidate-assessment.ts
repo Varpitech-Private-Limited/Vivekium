@@ -68,6 +68,27 @@ export const runtimeOf = (application: Application): Runtime => ((application.as
 /** The runtime to read; never written. */
 export const readRuntime = (application: Application): Runtime => (application.assessment as Kept).runtime ?? blankRuntime();
 
+const NOT_SHARED = (what: string) => `This ${what} is not available, because there is no current consent to share it with the hiring team for this job.`;
+
+/** What the hiring team may do with one application's report and video: null is open, words are why not
+ *  (`services/report_access.py`, `sharing`). A withdrawal closes the report too. A refusal given before
+ *  the tick named the video, Kiran's in the sample, leaves the report readable. */
+export function sharingOf(application: Application): { read: string | null; download: string | null; watch: string | null; keepVideo: string | null } {
+  const { consentedAt, reportDownload, employerRequest } = application.assessment as Kept & { employerRequest?: string };
+  const { downloadWithdrawn } = readRuntime(application);
+  if (!consentedAt) {
+    return {
+      read: null, download: "The candidate consented to view-only access for this assessment.",
+      watch: null, keepVideo: "There is no consent to a copy of the session video, so it can be watched here but not downloaded.",
+    };
+  }
+  if (reportDownload && !downloadWithdrawn) return { read: null, download: null, watch: null, keepVideo: null };
+  const video = NOT_SHARED("session video");
+  if (employerRequest === "Accepted") return { read: null, download: null, watch: video, keepVideo: video };
+  const read = downloadWithdrawn ? NOT_SHARED("V-HINT Analysis") : null;
+  return { read, download: read ?? "This V-HINT Analysis cannot be downloaded, because there is no current consent to download it for this job.", watch: video, keepVideo: video };
+}
+
 const conversationId = (linkId: string) => `conv-${linkId}`;
 export const linkOf = (id: string) => id.replace(/^(conv|sess|rec)-/, "");
 

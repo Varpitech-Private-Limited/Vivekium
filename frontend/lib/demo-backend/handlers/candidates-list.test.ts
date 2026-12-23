@@ -31,7 +31,7 @@ beforeEach(() => {
 describe("the demo's candidates list", () => {
   it("answers each row's video words exactly as the player does", async () => {
     const list = await rows();
-    expect(new Set(list.map((row) => row.video_status))).toEqual(new Set(["Ready", "Processing", "No recording"]));
+    expect(new Set(list.map((row) => row.video_status))).toEqual(new Set(["Ready", "Processing", "No recording", "Not shared"]));
     for (const row of list) {
       const opened = (await call("GET", `/videos/links/${row.link_id}`)) as Record<string, unknown>;
       expect([opened.video_status, opened.video_status_detail]).toEqual([row.video_status, row.video_status_detail]);

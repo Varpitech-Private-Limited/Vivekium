@@ -17,6 +17,7 @@ import { liftedBy, projectEvidenceForSkills } from "../project-skills";
 import { removeBlob } from "../blobs";
 import { UNREADABLE, profileFrom, readUpload, type TakenResume } from "../resume-reading";
 import { file, refuse, reply, route } from "../router";
+import { sharingOf } from "./candidate-assessment";
 import { photoOf } from "./candidate-profile";
 import { videoState, WRITING_FAILED } from "./candidate-misc";
 import { jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
@@ -193,7 +194,8 @@ function rowOf(s: DemoState, job: Job, app: Application) {
   const source = sourceOf(s, app);
   const match = matchOf(s, app, candidate);
   const report = app.assessment.report;
-  const withheld = Boolean(setup.closedAt);
+  const { read } = sharingOf(app);
+  const withheld = Boolean(setup.closedAt) || read !== null;
   const old = Boolean(setup.renewedAt && app.appliedAt < setup.renewedAt);
   const ran = s.hiring.matchRuns?.[job.id];
   const bgv = bgvOf(s, app.candidateId).status;
@@ -255,7 +257,7 @@ function rowOf(s: DemoState, job: Job, app: Application) {
       reportWord === "Available"
         ? null
         : withheld
-          ? "This job is closed, so its V-HINT Analysis is no longer available."
+          ? read ?? "This job is closed, so its V-HINT Analysis is no longer available."
           : reportWord === "Processing"
             ? "The assessment is finished. The V-HINT Analysis is being written."
             : failed
@@ -263,7 +265,7 @@ function rowOf(s: DemoState, job: Job, app: Application) {
               : "The candidate has not completed the assessment yet.",
     video_status: video.word,
     video_status_detail: video.detail,
-    proctoring_report_status: report && !withheld ? "Available" : app.assessment.status === "in progress" ? "Processing" : "Not available",
+    proctoring_report_status: report && !withheld ? "Available" : !read && app.assessment.status === "in progress" ? "Processing" : "Not available",
     ctc_match_label: null,
     notice_period_label: NOTICE[profile?.preferences.noticePeriod ?? ""] ?? null,
     education_match_label: profile?.education.length ? "Match" : null,
@@ -494,9 +496,14 @@ const QUESTION: Record<string, string> = {
   "Performance outcomes": "Have they delivered results like the ones this role is judged on?",
 };
 
+const DISPOSITIONS = ["cleared", "escalated", "overridden", "rejected"];
+
 route("GET", "/dashboard/jobs/:id/candidates/:link/profile", async ({ params }) => {
-  const { app, job } = await onLink(params.link, "view_candidate_reports", "Your role on this job does not read candidate reports.");
+  const { app, job, s } = await onLink(params.link, "view_detailed_analysis", "Your role on this job does not read candidate reports.");
+  const { read } = sharingOf(app);
+  if (read) throw refuse(403, read);
   const report = app.assessment.report;
+  const finding = s.hiring.findings?.[app.id];
   if (!report || setupOf(getState(), job.id).closedAt) {
     throw refuse(404, "There is no Candidate Evidence for this candidate yet. It is written once the Tatva Assessment is complete.");
   }
@@ -517,39 +524,58 @@ route("GET", "/dashboard/jobs/:id/candidates/:link/profile", async ({ params }) 
     confidence: null,
     insufficient_dimensions: [],
     authenticity_findings: [],
-    open_flags: [],
-    under_integrity_review: false,
-    needs_human_review: false,
+    open_flags: finding ? [{ gate: "G3_integrity", blocking: false, reasons: finding.reasons }] : [],
+    under_integrity_review: Boolean(finding && !finding.disposition),
+    needs_human_review: Boolean(finding),
     scorecard_version: null,
     evaluated_at: app.history.find((item) => item.stage === "Decision")?.at ?? null,
     scoring_mode: null,
   };
 });
 
+/** Why an open integrity finding holds the stage (`_lock_reason`). A withdrawn consent hides the finding and never lifts the lock. */
+function lockReason(s: DemoState, app: Application): string | null {
+  const finding = s.hiring.findings?.[app.id];
+  if (!finding || finding.disposition) return null;
+  return sharingOf(app).read ? "An HR Manager must record a decision before this stage can change." : "Pending integrity review, HR Manager only";
+}
+
 async function stageOptions(linkId: string) {
   const { app, s, member, job } = await onLink(linkId);
   const status = statusOf(s, app);
   const allowed = await permissionsOn(s, member, job);
-  const can = allowed.includes("update_pipeline_status");
+  const locked = lockReason(s, app);
+  const can = !locked && allowed.includes("update_pipeline_status");
   return {
     stage: status, stage_label: PIPELINE_LABELS[status], stored_status: status, allowed_transitions: can ? optionsFrom(status) : [],
     can_move: can,
     // `STAGE_DISABLED_REASON` of api/dashboard.py.
-    disabled_reason: can ? null : "Moving a candidate through the pipeline is not part of this role. Ask the assigned Recruiter or an HR Manager.",
-    under_integrity_review: false,
+    disabled_reason: can ? null : locked ?? "Moving a candidate through the pipeline is not part of this role. Ask the assigned Recruiter or an HR Manager.",
+    // Without the consent only the person who can lift the lock is told of the finding.
+    under_integrity_review: locked !== null && (!sharingOf(app).read || allowed.includes("integrity_disposition")),
   };
 }
 
 route("GET", "/dashboard/jobs/:id/candidates/:link/stage", ({ params }) => stageOptions(params.link));
 
 route("POST", "/dashboard/jobs/:id/candidates/:link/stage", async ({ params, body }) => {
+  const { s, app } = await onLink(params.link, "update_pipeline_status", "Your role on this job does not make this move.");
+  const locked = lockReason(s, app);
+  if (locked) throw refuse(403, locked);
   await changeStatus(params.link, String(fields<{ status: string }>(body).status ?? ""), null);
   return stageOptions(params.link);
 });
 
-route("POST", "/dashboard/jobs/:id/candidates/:link/integrity-disposition", async ({ params }) => {
-  await onLink(params.link, "integrity_disposition", "Your role does not decide integrity findings.");
-  throw refuse(409, "No integrity finding is open for this candidate, so there is nothing to decide.");
+route("POST", "/dashboard/jobs/:id/candidates/:link/integrity-disposition", async ({ params, body }) => {
+  const { app } = await onLink(params.link, "integrity_disposition", "Your role does not decide integrity findings.");
+  const { disposition } = fields<{ disposition: string }>(body);
+  if (!disposition || !DISPOSITIONS.includes(disposition)) throw refuse(422, `Unknown disposition; expected one of [${DISPOSITIONS.map((item) => `'${item}'`).join(", ")}]`);
+  if (!app.assessment.report) throw refuse(404, "Not found");
+  await change((draft) => {
+    const finding = draft.hiring.findings?.[app.id];
+    if (finding) finding.disposition = disposition;
+  });
+  return { disposition, under_integrity_review: false, stage: await stageOptions(app.id) };
 });
 
 // Lifecycle emails --------------------------------------------------------------------------

@@ -195,7 +195,7 @@ describe("V-HINT demo routes", () => {
   it("carries the locked settings into the report, one line for each outcome", async () => {
     for (const { id, jobId } of getState().applications.filter((item) => DOSSIERS[item.id])) {
       const { body: report, status } = await call("GET", `/api/v2/vhint/links/${id}`);
-      if (status === 404) continue; // another company's
+      if (status !== 200) continue; // another company's, or no longer shared
       const settings = (await call("GET", `/api/v2/vhint/jobs/${jobId}/settings`)).body;
       expect(settings.lock_status, jobId).toBe("Locked");
       expect(report.job.grade_level, id).toBe(settings.job_grade);
