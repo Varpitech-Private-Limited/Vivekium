@@ -6,7 +6,8 @@
  * and on each page fills the forms and presses every button, tab, menu,
  * disclosure, select, option and dialog control. Each page starts from the
  * untouched sample data, so one press never spoils the next page, and is opened
- * again until a fresh page offers nothing that was not pressed. Then it goes
+ * again until a fresh page offers nothing that was not pressed. A page that only
+ * a press leads to, such as the job it created, starts from what the demo held then. Then it goes
  * through the navigation once more by clicking, and signs out.
  *
  * Three whole assessments are taken as well (`PAPERS`): the hiring team sends
@@ -56,7 +57,7 @@ const LIMIT = 3000;
 /** From this many controls on, a page is shared out by control and not by address. */
 const SHARED = 40;
 /** How many parts the pages of a company person are shared out into: more for those who reach every job. */
-const REACH = { "p-owner": 8, "p-hr": 8, "p-admin": 8, "p-chro": 4 };
+const REACH = { "p-owner": 8, "p-hr": 8, "p-admin": 8, "p-chro": 8 };
 const partsOf = (person) => (person.portal !== "company" ? 1 : Number(process.env.PARTS ?? (SHARDS > 1 ? (REACH[person.id] ?? 2) : 1)));
 
 /**
@@ -114,7 +115,7 @@ const EXPECTED = [
   ["GET", /^\/portal\/jobs\/[^/]+$/, [403], "the same page asks the candidate's own route next, which a company person may not read"],
   ["GET", /^\/companies\/invites\//, [410], "an invitation that was already used; the page says so"],
   ["GET", /^\/bgv\/form\//, [409], "an employment form that was already sent back"],
-  ["POST", /^\/api\/v2\/assessments\/jobs\/[^/]+\/skills$/, [409], "adding a skill that is already on the list; the walk types the same words everywhere"],
+  ["POST", /^\/api\/v2\/assessments\/jobs\/[^/]+\/skills(\/bulk)?$/, [409], "adding a skill that is already in another list; the walk types the same words everywhere", "is already an entry under"],
   ["POST", /\/skills\/save$/, [409], "saving the skills of a job that has no must-have skill"],
   ["POST", /^\/(auth\/password-(change|reset)|company-onboarding\/code)\//, [400, 429], "a security code that is wrong, or asked for twice within a minute"],
   ["POST", /^\/jobs\/generate-jd$/, [402], "a company whose plan is used up; the page shows this sentence", "Your reports are used up, so new jobs cannot be created."],
@@ -231,7 +232,10 @@ async function fill(page) {
     // A search box would hide the rows still to be pressed.
     if (about.type === "search" || /search|filter/.test(about.says)) continue;
     const value =
-      about.type === "email" || /email/.test(about.says) ? "sample.person@northwind.example"
+      /config-outcome_window-days/.test(about.says) ? "30, 90"
+      : /config-priority_values-names/.test(about.says) ? "High, Medium, Low"
+      : /public github link/.test(about.says) ? "https://github.com/sample-visitor/shop"
+      : about.type === "email" || /email/.test(about.says) ? "sample.person@northwind.example"
       : about.type === "url" || /https?:|website|link/.test(about.says) ? "https://www.example.com"
       : about.type === "date" ? "2027-01-15"
       : about.type === "month" ? "2024-05"
@@ -276,8 +280,8 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
   let looked = 0;
   let where = "";
   const from = {};
-  /** Addresses that appeared only after a press, such as the page of a job just published. */
-  const made = new Set();
+  /** What the demo held when a press first led to an address, such as the page of a job just created. */
+  const made = new Map();
   let last = "";
   const fault = (kind, text) => {
     const clean = text.replaceAll(BASE, "");
@@ -303,16 +307,14 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
   page.on("filechooser", (chooser) => void chooser.element().getAttribute("accept").then((accept) => chooser.setFiles(sample(accept ?? ""))).catch(() => undefined));
   /** How GitHub answers now: "nobody asked", "yes", "missing" or "down"; `held` keeps it waiting. */
   const github = { says: "nobody asked", held: Promise.resolve() };
-  if (projects) {
-    await context.route(GITHUB, async (route) => {
-      const { says, held } = github;
-      const sent = await route.request().allHeaders();
-      if (sent.cookie || sent.referer) fault("other host", `GitHub was sent ${sent.cookie ? "a cookie" : sent.referer}`);
-      await held;
-      const status = { yes: 200, missing: 404, down: 503 }[says] ?? 503;
-      await route.fulfill({ status, headers: { "access-control-allow-origin": "*" }, body: status === 200 ? repository(route.request().url()) : "{}" }).catch(() => undefined);
-    });
-  }
+  await context.route(GITHUB, async (route) => {
+    const { says, held } = github;
+    const sent = await route.request().allHeaders();
+    if (sent.cookie || sent.referer) fault("other host", `GitHub was sent ${sent.cookie ? "a cookie" : sent.referer}`);
+    await held;
+    const status = { yes: 200, missing: 404, down: 503 }[says] ?? 503;
+    await route.fulfill({ status, headers: { "access-control-allow-origin": "*" }, body: status === 200 ? repository(route.request().url()) : "{}" }).catch(() => undefined);
+  });
   context.on("request", (request) => {
     const url = request.url();
     if (GITHUB.test(url) && github.says !== "nobody asked") return;
@@ -331,8 +333,6 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
       if (kind === "status" && EXPECTED.some(([method, path, statuses, , sentence = ""]) => text.includes(sentence) && statuses.some((status) => text.startsWith(`${status} ${method} `) && path.test(text.split(" ")[2])))) continue;
       // GitHub's own refusals, which the project steps ask for.
       if (kind === "status" && projects && / GET \/repos\//.test(text)) continue;
-      // Each page starts from the untouched data, where what a press made is not there yet.
-      if (kind === "status" && made.has(where) && /^40[34] GET /.test(text)) continue;
       fault(kind, text);
     }
     for (const [kind, text] of await page.evaluate(inspect).catch(() => [])) fault(kind, text);
@@ -346,15 +346,23 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     await page.waitForSelector("main", { timeout: 60_000 }).catch(() => undefined);
     await quiet(page);
   };
-  /** Open a page on untouched sample data, signed in as this person. */
+  /** Remember what the demo holds, for the addresses that only this press led to. */
+  const keep = async (paths) => {
+    if (!paths.length) return;
+    const held = await page.evaluate(() => ({ ...localStorage }));
+    for (const path of paths) made.set(path, held);
+  };
+  /** Open a page on untouched sample data, or on what the press that led to it left, signed in as this person. */
   const open = async (path) => {
+    if (!projects && !made.has(path)) github.says = "nobody asked";
     if (!page.url().startsWith(BASE)) await page.goto(`${BASE}/demo-sim/emails`, { waitUntil: "commit" });
-    await page.evaluate((who) => {
+    await page.evaluate(({ who, held }) => {
       localStorage.clear();
       sessionStorage.clear();
+      Object.entries(held).forEach(([key, value]) => localStorage.setItem(key, value));
       localStorage.setItem("vivekium-demo-who", JSON.stringify(who));
       localStorage.setItem("pickready-theme", "light");
-    }, { portal: person.portal, personaId: person.id });
+    }, { who: { portal: person.portal, personaId: person.id }, held: made.get(path) ?? {} });
     await load(path);
   };
 
@@ -611,6 +619,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     const links = await page.evaluate(() => [...document.querySelectorAll("a[href]")].filter((item) => item.checkVisibility() && !item.closest("[data-demo-bar]")).map((item) => item.href)).catch(() => []);
     // The mailbox holds everyone's emails; a link in one is for the person it was sent to.
     const theirs = !where.startsWith("/demo-sim/emails") || (await page.locator("main article").innerText({ timeout: 500 }).catch(() => "")).includes(person.email);
+    const news = [];
     for (const link of links) {
       const url = new URL(link);
       if (/admin\.vivekium/.test(url.host)) fault("provider side", link);
@@ -620,10 +629,11 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
       if (!visited.has(path) && !queue.includes(path)) {
         queue.push(path);
         from[path] = where;
-        if (last !== OPENING) made.add(path);
+        if (last !== OPENING || made.has(where)) news.push(path);
         if (last !== OPENING || found.has(where)) found.add(path);
       }
     }
+    await keep(news);
   };
 
   /** Open a page, take its links and, when it is this part's, look at it at both widths. */
@@ -690,7 +700,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
       if (went.startsWith("/") && !HUB.test(went) && !NOT_THEIRS[person.portal].test(went) && !visited.has(went) && !queue.includes(went)) {
         queue.push(went);
         found.add(went);
-        made.add(went);
+        await keep([went]);
         from[went] = `${path}, ${last}`;
       }
       await restart();
@@ -702,6 +712,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
       if (!filled.has(`${layer} ${fields}`) && !layer.startsWith("menu") && !layer.startsWith("listbox")) {
         filled.add(`${layer} ${fields}`);
         await fill(page);
+        if (await page.locator("#project-repo:visible").count()) github.says = "yes";
       }
       // The security code is where a person finds it: in the newest email.
       if (codes) {

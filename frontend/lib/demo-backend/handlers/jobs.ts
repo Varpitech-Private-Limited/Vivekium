@@ -1,7 +1,7 @@
 // Demo backend routes: the company's jobs. Creating, editing, the Skills, the
 // posting, publishing, closing and archiving, and each job's team and access.
 // The candidates of a job are in `jobs-candidates.ts`. See ../README.md.
-import { demoJobApprovals, demoTeam } from "@/lib/demo-sim/access";
+import { demoJobApprovals, demoTeam, openTeam } from "@/lib/demo-sim/access";
 import { findCompany } from "@/lib/demo-sim/actions";
 import {
   closeJob, createJob, draftJd, draftSkills, publishBlockers, publishJob, saveDetails, saveJd, saveSkills, setArchived, setupOf,
@@ -122,6 +122,7 @@ route("POST", "/jobs", async ({ body }) => {
       location: given.work_location?.trim() || null,
       hiringTeam: given.hiring_team ?? [],
     });
+    openTeam(draft, id, given.hiring_team ?? []);
     // The Intelligence Dashboard reads the requisition the Create job page sends with the draft.
     if (given.requisition) saveRequisition(draft, member, id, given.requisition);
   });
@@ -348,11 +349,9 @@ async function editSkills(jobId: string, bucket: Bucket, recipe: (skills: JobSet
   const { frozen_reason } = frozenOf(s, jobId);
   if (frozen_reason) throw refuse(409, frozen_reason);
   await onSetup(jobId, (setup) => {
+    const before = JSON.stringify(setup.skills);
     recipe(setup.skills);
-    for (const key of Object.keys(setup.skills) as Bucket[]) {
-      if (setup.skills[key].length > MAX) throw new Error(`A bucket holds at most ${MAX} skills. Remove one before adding another.`);
-    }
-    setup.skillsSaved = false;
+    if (JSON.stringify(setup.skills) !== before) setup.skillsSaved = false;
   });
   return skillsOut(jobId);
 }
@@ -368,13 +367,49 @@ function skillId(id: string): { bucket: Bucket; name: string } {
   return { bucket: bucketOf(id.slice(0, at)), name: id.slice(at + 1) };
 }
 
-const addTo = (skills: JobSetup["skills"], bucket: Bucket, names: string[]) => {
-  const taken = new Set(Object.values(skills).flat().map((name) => name.toLowerCase()));
-  for (const name of names.map((item) => item.trim()).filter(Boolean)) {
-    if (taken.has(name.toLowerCase())) throw new Error(`${name} is already in the skills.`);
-    skills[bucket].push(name);
-    taken.add(name.toLowerCase());
+// The rules and the words of services/skills.py, `add_many`, `rename` and `move`.
+const BUCKET_LABEL: Record<Bucket, string> = { must: "Must-have", nice: "Nice-to-have", behavioural: "Behavioural" };
+const COUNT = ["none", "one", "two", "three", "four", "five"];
+const cleanName = (name: unknown) => String(name ?? "").split(/\s+/).filter(Boolean).join(" ");
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+function skillName(name: unknown, bucket: Bucket): string {
+  const clean = cleanName(name);
+  if (!clean) throw refuse(422, "A skill needs a name.");
+  if (clean.length > 255) throw refuse(422, "That name is too long for a skill. Shorten it.");
+  if (bucket === "behavioural" && /\b(culture|cultural)\b/i.test(clean)) {
+    throw refuse(422, "Culture is not assessable as a Behavioural Competency. Cultural fit cannot be judged accurately from a single assessment, so PPI does not claim to measure it. Please use a competency describing an observable behaviour.");
   }
+  return clean;
+}
+
+/** The same name in another bucket, or in `own` too when a rename would meet it there. */
+function noClash(skills: JobSetup["skills"], name: string, elsewhere: Bucket[]) {
+  for (const bucket of elsewhere) {
+    const other = skills[bucket].find((item) => same(item, name));
+    if (other) throw refuse(409, `"${other}" is already an entry under ${BUCKET_LABEL[bucket]} on this job.`);
+  }
+}
+
+function room(skills: JobSetup["skills"], bucket: Bucket, wanted: number) {
+  const fits = MAX - skills[bucket].length;
+  if (wanted <= fits) return;
+  throw refuse(409, fits <= 0
+    ? `${BUCKET_LABEL[bucket]} already holds ${COUNT[MAX]} skills, the most a bucket can hold. Remove one first. Nothing was added.`
+    : `${BUCKET_LABEL[bucket]} can take ${COUNT[fits]} more skill${fits === 1 ? "" : "s"} (the limit is ${COUNT[MAX]}). Nothing was added.`);
+}
+
+const BUCKETS = Object.keys(BUCKET_LABEL) as Bucket[];
+const others = (bucket: Bucket) => BUCKETS.filter((item) => item !== bucket);
+
+/** A name the bucket already holds is left as it is; a list that does not fit is refused whole. */
+const addTo = (skills: JobSetup["skills"], bucket: Bucket, names: string[]) => {
+  const wanted = names.filter(cleanName).map((name) => skillName(name, bucket)).filter((name, index, all) => all.findIndex((item) => same(item, name)) === index);
+  if (!wanted.length) throw refuse(422, "Add at least one name.");
+  wanted.forEach((name) => noClash(skills, name, others(bucket)));
+  const added = wanted.filter((name) => !skills[bucket].some((item) => same(item, name)));
+  room(skills, bucket, added.length);
+  skills[bucket].push(...added);
 };
 
 route("GET", `${V2}/:id/skills`, ({ params }) => skillsOut(params.id));
@@ -396,12 +431,20 @@ route("PATCH", `${V2}/:id/skills/:skill`, ({ params, body }) => {
   const given = fields<{ name: string; bucket: string }>(body);
   return editSkills(params.id, bucket, (skills) => {
     const index = skills[bucket].indexOf(name);
-    if (index < 0) throw new Error("This skill is no longer on the job.");
-    if (given.bucket) {
+    if (index < 0) throw refuse(404, "That skill is not on this job.");
+    const target = given.bucket ? bucketOf(given.bucket) : bucket;
+    let held = name;
+    if (given.name !== undefined && given.name !== null) {
+      held = skillName(given.name, bucket);
+      noClash({ ...skills, [bucket]: skills[bucket].filter((_, at) => at !== index) }, held, [bucket, ...others(bucket)]);
+      skills[bucket][index] = held;
+    }
+    if (target !== bucket) {
+      skillName(held, target);
+      room(skills, target, 1);
+      noClash(skills, held, [target]);
       skills[bucket].splice(index, 1);
-      skills[bucketOf(given.bucket)].push(name);
-    } else if (given.name?.trim()) {
-      skills[bucket][index] = given.name.trim();
+      skills[target].push(held);
     }
   });
 });
