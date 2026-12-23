@@ -44,7 +44,7 @@ The candidate's page reads `GET /assessments/papers/{link_id}`. The state is one
 - **One run has a deadline** (`assessment_paper_deadline_seconds`, 480) below the window after which a lost run is noticed (`assessment_question_redispatch_seconds`, 600). Progress is kept in `composition_json`, so a second run continues.
 - **Failure is a state.** The candidate reads one sentence and Try again, which waits 60 seconds after a failure because each run is paid.
 - **An invitation that had not started when the paper was released becomes a paper.**
-- **Nothing begins on a closed or archived job** (a default, [O-C1](../decisions/OPEN.md)). Until `started_at` is set, the consent, joining and stay, the proctoring session, the recording and its parts, the paper and the start all answer 409: "This job has closed, so this assessment can no longer be started." The invitation link answers `window_closed`. Video stored before the job stopped is deleted at once by `pickready.purge_assessment_media`. A paper already started can be finished.
+- **Nothing begins on a closed or archived job** (a default, [O-C1](../decisions/OPEN.md)). Until `started_at` is set, the consent, joining and stay, the proctoring session, the recording and its parts, the paper and the start all answer 409: "This job has closed, so this assessment can no longer be started." The invitation link answers `window_closed`. Video stored before the job stopped is deleted at once by `pickready.purge_assessment_media`, and nothing can be added to that recording again: after a restore, starting the recording opens a new one. A paper already started can be finished.
 
 ## 4. The start
 
