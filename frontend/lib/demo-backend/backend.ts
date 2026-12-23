@@ -50,6 +50,6 @@ export async function handle(request: Request): Promise<Response> {
     }
     // The cause goes to the console; the page gets one plain sentence.
     console.error(`[demo] ${method} ${path} failed`, error);
-    return json(500, { detail: "Something went wrong in the demo. Try again, or reset the demo data." });
+    return json(500, { detail: "Something went wrong. Try again, or choose Reset below." });
   }
 }

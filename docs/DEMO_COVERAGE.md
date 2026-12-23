@@ -11,7 +11,7 @@
 | `frontend/lib/demo-backend/coverage.test.ts` | Every API call the company, candidate and public pages can make, by method and path, has a demo route. A new call fails CI until the demo answers it |
 | `frontend/scripts/demo-walk.mjs` (`npm run qa:demo`) | In a real browser, as every sample person: every page opens and every control can be pressed with no error, no failed or outside request, no empty page, no sideways scroll at 1440 or 360 px, and no word or number the demo may not show. Run by hand before a demo release; it is not in CI |
 | `frontend/scripts/paper-layout.mjs` | In a real browser at 360, 768, 1024 and 1440 px, on a long case study and a coding question: the time left and the question number stay in view, the monitoring status has a row of its own, no bar covers text and nothing scrolls sideways. Run by hand; it is not in CI |
-| `frontend/lib/demo-backend/content/content.test.ts` | The sample reports cover every sample candidate, all job levels and all overall grades, drop no skill of the job, and hold a missing Must-have against the overall grade |
+| `frontend/lib/demo-backend/content/content.test.ts` | The sample reports cover every sample candidate, all job levels and all overall grades, drop no skill of the job, and hold a missing Must-have against the overall grade. One of them, Suraj Example's, is an older report with its recorded findings (`demo-sim/earlier-report.test.ts`) |
 | `frontend/lib/demo-backend/demo-scope.test.tsx` | Nothing in the demo belongs to Vivekium's own staff: no provider, staff or Business Development page, person or text |
 | `frontend/lib/demo-backend/project-files.test.ts`, `backend/tests/test_demo_project_tables.py` | The demo reads the files of a project as the product does: the same formats, limits, findings and record, held to what the backend's own readers find in the same files |
 | `frontend/proxy.demo.test.ts` | The demo host serves the product's pages, sends sign-in to the hub, and has no API |
@@ -20,7 +20,7 @@ A page added to the product appears in the demo with no demo work. An address th
 
 ## A visitor's own files
 
-A file a visitor uploads is held in that tab's memory and nowhere else, and is never sent. It goes when the tab closes or reloads, when it is removed or replaced, when the account is deleted and on Reset; a resume goes as soon as it is read, and a project ZIP as soon as its record is saved. A ZIP that could not be read is kept for a retry until then. After a reload the page shows the file as not added and asks for it again. What a visitor types is saved in the browser until Reset.
+A file a visitor uploads is held in that tab's memory and nowhere else, and is never sent. It goes when the tab closes or reloads, when it is removed or replaced, when the account is deleted and on Reset; a resume goes as soon as it is read, and a project ZIP as soon as its record is saved. A ZIP that could not be read is kept for a retry until then. A resume (PDF or Word) is read in the browser, with no model: its headings and dates fill what the product's autofill fills, a file that does not open gets the product's sentence, and a databank person is named by their own resume. A scanned page gives no text. After a reload the page shows the file as not added and asks for it again. What a visitor types is saved in the browser until Reset.
 
 ## A project a visitor adds
 
@@ -34,7 +34,7 @@ A ZIP is opened and read in the tab, and a public GitHub repository is read from
 | `/demo-sim/emails` | Every email the product would have sent, since the demo sends none |
 | The strip at the bottom of each page | Says the data is invented, who you are viewing as, and offers Switch person and Reset |
 
-Sign-in pages (`/login`, `/company/login`) open the hub. Registration pages work without Firebase or email: the security code is shown as a sample.
+Sign-in pages (`/login`, `/company/login`) open the hub. Registration, a forgotten password and Change password work without Firebase or email: a random security code is written to the demo's mailbox (Emails in the strip, which opens in its own tab) and follows the product's rules (`lib/demo-backend/security-codes.ts`): ten minutes, five tries, one a minute, used once. An address that already has an account is told so by email and gets no code.
 
 ## Sample people
 

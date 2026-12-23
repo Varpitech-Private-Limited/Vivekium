@@ -162,7 +162,9 @@ export type EmailTemplate =
   | "staff_invite"
   | "employment_check"
   | "account_deleted"
-  | "outreach";
+  | "outreach"
+  | "security_code"
+  | "account_exists";
 
 export interface DemoEmail {
   id: string;

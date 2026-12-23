@@ -284,7 +284,7 @@ const RULES = [
   "If your camera or microphone stops, the assessment pauses, its clock stops, and you have about two minutes to fix it. This can happen at most twice. A further stop, or not fixing it within about two minutes, ends the assessment.",
   "Copying, cutting, pasting and dragging text are blocked, and every attempt is noted in the report.",
   "The paper has 30 questions, shown one at a time. You can mark a question for later and come back to it. Only marked questions open again. An answer you submit is final.",
-  "One clock of 60 minutes covers the whole paper, measured by our server. When the time runs out, your paper is handed in with the answers you have chosen.",
+  "One clock of 60 minutes covers the whole paper, measured by our server. It keeps running if you lose your internet connection. When the time runs out, your paper is handed in with the answers you have chosen.",
 ];
 
 export const MAX_PAUSES = 2;

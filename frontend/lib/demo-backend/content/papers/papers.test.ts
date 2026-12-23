@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { AnswerPayload } from "@/lib/assessment/contracts";
 import { createSeed } from "@/lib/demo-sim/seed";
 import { newSetup } from "@/lib/demo-sim/seed-hiring";
-import { DEMO_PAPERS, credit, outcomeOf, paperFor, type ChoiceQuestion, type PaperEntry } from "./index";
+import { DEMO_PAPERS, credit, outcomeOf, paperFor, shareOf, type ChoiceQuestion, type PaperEntry } from "./index";
 import { paperReport, readPaper, sameSkill } from "./reading";
 
 const papers = Object.values(DEMO_PAPERS);
@@ -254,6 +254,14 @@ describe("what an answer earns", () => {
     expect(credit(multi, { selected_option_ids: [ids(true)[0], ids(false)[0]] })).toBe(0);
     expect(credit(multi, { selected_option_ids: ["a", "b", "c", "d"] })).toBe(0);
     expect(outcomeOf(multi, { selected_option_ids: ids(true).slice(0, 1) })).toBe("Partly correct");
+  });
+
+  it("counts a coding question as five multiple choice questions", () => {
+    const code = questions.find((question) => question.type === "coding")!;
+    const five = choices(questions).filter((question) => question.type === "mcq_single").slice(0, 5);
+    expect(five).toHaveLength(5);
+    expect(shareOf([code, ...five], { [code.id]: best(code) })).toBe(credit(code, best(code)) / 2);
+    expect(shareOf([code, ...five], Object.fromEntries(five.map((question) => [question.id, best(question)])))).toBe(0.5);
   });
 
   it("gives nothing for an answer left open or for the starter code", () => {

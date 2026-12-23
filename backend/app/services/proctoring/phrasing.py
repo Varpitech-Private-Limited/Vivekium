@@ -791,8 +791,8 @@ _PAPER_RULES = (
     "for later and come back to it. Only marked questions open again. An answer "
     "you submit is final.",
     "One clock of 60 minutes covers the whole paper, measured by our server. "
-    "When the time runs out, your paper is handed in with the answers you have "
-    "chosen.",
+    "It keeps running if you lose your internet connection. When the time runs "
+    "out, your paper is handed in with the answers you have chosen.",
 )
 _CONVERSATION_RULES = (
     "Questions come one at a time in a fixed order. You cannot skip a question "

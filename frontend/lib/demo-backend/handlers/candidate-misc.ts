@@ -10,6 +10,7 @@ import { EMAIL, findStaff } from "@/lib/demo-sim/workspace";
 import type { Application } from "@/lib/demo-sim/types";
 import { blobUrl, createUpload, fileUrl, findUpload, storedBlob } from "../blobs";
 import { refuse, reply, route } from "../router";
+import { accountOf, checkCode, emailCode, issueCode, mintTicket, redeemTicket } from "../security-codes";
 import { signedIn } from "../session";
 import { enterCandidate, requireSession } from "./auth";
 import { addDays, change, field, now } from "./candidate-common";
@@ -77,12 +78,12 @@ route("POST", "/auth/demo/session", ({ body }) => {
   return enterCandidate(email, name);
 });
 
-// ── Changing and resetting a password (no password exists in the demo) ─────
+// ── Changing and resetting a password (api/auth.py). No password is kept: the
+// code, its email and the refusals are the product's.
 
-const CODE_SENT = "We have sent a six-digit code to your email. In the demo, any six digits are accepted.";
-const sixDigits = (body: unknown) => {
-  if (!/^\d{6}$/.test(field(null, body, "code"))) throw refuse(422, "Enter the six-digit code from the email.");
-};
+const CODE_REFUSED = "That security code is not valid or has expired. Check the latest email, or ask for a new code.";
+const TICKET_REFUSED = "This password change has expired. Start again and ask for a new security code.";
+const masked = (email: string) => email.replace(/^(.)[^@]*@/, "$1***@");
 const strong = (body: unknown) => {
   const password = field(null, body, "password");
   if (password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) {
@@ -90,33 +91,48 @@ const strong = (body: unknown) => {
   }
 };
 
+/** Exchange a right code for a ticket. A wrong one is counted, so the refusal comes after the change is kept. */
+function verified(purpose: "password_change" | "password_reset", subject: string, body: unknown): string {
+  const ticket = change((draft) =>
+    checkCode(draft, purpose, subject, field(null, body, "code")) ? mintTicket(draft, purpose, subject) : null,
+  );
+  if (!ticket) throw refuse(400, CODE_REFUSED);
+  return ticket;
+}
+
 route("POST", "/auth/password-change/request", () => {
-  requireSession();
-  return { message: CODE_SENT };
+  const { user } = requireSession();
+  const email = user.email ?? "";
+  change((draft) => emailCode(draft, email, user.full_name ?? "", issueCode(draft, "password_change", user.id), "change"));
+  return { message: `We sent a security code to ${masked(email)}.` };
 });
-route("POST", "/auth/password-change/verify", ({ body }) => {
-  requireSession();
-  sixDigits(body);
-  return { change_token: `change-${crypto.randomUUID()}` };
-});
+route("POST", "/auth/password-change/verify", ({ body }) => ({
+  change_token: verified("password_change", requireSession().user.id, body),
+}));
 route("POST", "/auth/password-change/complete", ({ body }) => {
-  requireSession();
-  if (!field(null, body, "change_token")) throw refuse(422, "Start again: the code was not confirmed.");
+  const { user } = requireSession();
   strong(body);
-  return { message: "Your password has been changed." };
+  if (change((draft) => redeemTicket(draft, "password_change", field(null, body, "change_token"))) !== user.id) throw refuse(400, TICKET_REFUSED);
+  return { message: "Your password has been changed. Other devices have been signed out." };
 });
 route("POST", "/auth/password-reset/request", ({ body }) => {
-  if (!EMAIL.test(field(null, body, "email"))) throw refuse(422, "Enter a valid email address.");
-  return { message: "If an account uses this address, we have sent it a six-digit code. In the demo, any six digits are accepted." };
+  const email = field(null, body, "email").toLowerCase();
+  if (!EMAIL.test(email)) throw refuse(422, "Enter a valid email address.");
+  // The same answer either way; only an address with an account is written to.
+  change((draft) => {
+    const code = issueCode(draft, "password_reset", email);
+    const name = accountOf(draft, email);
+    if (name) emailCode(draft, email, name, code, "reset");
+  });
+  return { message: "If an account uses this address, we have sent a security code to it. Check your inbox and your spam folder." };
 });
-route("POST", "/auth/password-reset/verify", ({ body }) => {
-  sixDigits(body);
-  return { reset_token: `reset-${crypto.randomUUID()}` };
-});
+route("POST", "/auth/password-reset/verify", ({ body }) => ({
+  reset_token: verified("password_reset", field(null, body, "email").toLowerCase(), body),
+}));
 route("POST", "/auth/password-reset/complete", ({ body }) => {
-  if (!field(null, body, "reset_token")) throw refuse(422, "Start again: the code was not confirmed.");
   strong(body);
-  return { message: "Your password has been reset. Sign in with your new password." };
+  if (!change((draft) => redeemTicket(draft, "password_reset", field(null, body, "reset_token")))) throw refuse(400, TICKET_REFUSED);
+  return { message: "Your password has been changed. Sign in with your new password." };
 });
 
 // ── The session recording, for the hiring team (videos.py) ──────────────────
