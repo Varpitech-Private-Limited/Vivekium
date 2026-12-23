@@ -65,7 +65,7 @@ async def complete(
     await jx.sql(
         w,
         "UPDATE tenants SET industry = 'Lending', headquarters = 'Pune', "
-        "employee_band = '51-200', is_demo = true WHERE id = :t",
+        "employee_band = '51 to 200', is_demo = true WHERE id = :t",
         t=w.tenant,
     )
     await jx.company_profile(w, "We run payment rails for small lenders.")
@@ -89,7 +89,7 @@ async def give_everything(tenant: uuid.UUID, job: uuid.UUID, author: uuid.UUID) 
             async with superadmin_scope(session):
                 for statement, params in (
                     ("UPDATE tenants SET industry = 'Lending', headquarters = 'Pune', "
-                     "employee_band = '51-200' WHERE id = :t", {}),
+                     "employee_band = '51 to 200' WHERE id = :t", {}),
                     ("INSERT INTO companies (id, tenant_id, about_company) "
                      "VALUES (gen_random_uuid(), :t, 'We run payment rails.')", {}),
                     ("INSERT INTO leadership_profiles (id, tenant_id, author_user_id, "

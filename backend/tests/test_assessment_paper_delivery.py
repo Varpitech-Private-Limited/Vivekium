@@ -265,43 +265,35 @@ async def test_a_paper_for_another_contract_is_thrown_away_with_its_situations(
     assert dispatch_mod.recorded_names().count(GENERATE) == 1
 
 
-async def test_a_second_evaluation_cycle_does_not_rewrite_a_paper_already_written(
-    candidate, world
-) -> None:
-    """The paper belongs to the cycle its application was matched in. Skills
-    edited for the next cycle are the next applicants' and not this one's."""
-    from app.core.db import superadmin_scope
-    from app.models.candidate import JobCandidateLink
-    from app.models.job import Job
-    from app.services import evaluation_cycles
+async def test_a_later_cycle_does_not_throw_a_written_paper_away(candidate, world) -> None:
+    """The start compares the paper with its own application's cycle (B5)."""
+    from app.services import assessment_contract, evaluation_cycles
+    from tests import evaluation_fixtures
 
     factory = cw.sessions()
-
-    async def freeze(*, bind: bool):
-        async with factory() as s, s.begin(), superadmin_scope(s):
-            cycle = await evaluation_cycles.freeze(
-                s, await s.get(Job, world.job), created_by=None, task_id=None, given_by=[]
-            )
-            if bind:
-                evaluation_cycles.bind(await s.get(JobCandidateLink, world.link), cycle)
-            return await evaluation_cycles.contract_of(s, cycle)
-
-    first = await freeze(bind=True)
-    await cw.set_conversation(factory, world, questions_contract_digest=first.digest)
+    own = await evaluation_fixtures.freeze(world.job)
     await pw.run(
-        factory, "UPDATE job_competencies SET name = 'Another skill' WHERE id = :s",
-        s=str(world.skills["must_have"]),
+        factory, "UPDATE job_candidate_links SET evaluation_cycle_id = :c WHERE id = :l", c=str(own), l=str(world.link)
     )
-    second = await freeze(bind=False)
-    assert second.digest != first.digest
+    async with factory() as s:
+        async with cw.superadmin_scope(s):
+            cycle = await evaluation_cycles.for_application(s, world.link)
+    await cw.set_conversation(
+        factory, world, questions_contract_digest=cycle.contract_digest, composition_json='{"level": "Junior"}'
+    )
+    await pw.run(
+        factory, "UPDATE job_competencies SET name = 'Another skill' WHERE job_id = :j AND category = 'must_have'",
+        j=str(world.job),
+    )
+    assert await evaluation_fixtures.freeze(world.job) != own
+    async with factory() as s:
+        async with cw.superadmin_scope(s):
+            assert (await assessment_contract.load_contract(s, world.job)).digest != cycle.contract_digest
     with cw.client(candidate) as http:
-        assert pw.ok(pw.Sitting(http, world).start())["state"] == "in_progress"
-    assert GENERATE not in dispatch_mod.recorded_names()
-    bound = await cw.committed(
-        factory, "SELECT s.digest FROM job_skill_snapshots s JOIN assessment_conversations c "
-        "ON c.skill_snapshot_id = s.id WHERE c.id = :c", c=str(world.conversation),
-    )
-    assert [row.digest for row in bound] == [first.digest]
+        started = pw.ok(pw.Sitting(http, world).start())
+    assert started["state"] == "in_progress" and started["level"] == "Junior"
+    row = await cw.conversation_row(factory, world)
+    assert row.contract_digest == cycle.contract_digest and row.skill_snapshot_id == cycle.snapshot_id
 
 
 # ── Answering (A13 to A15) ───────────────────────────────────────────────────

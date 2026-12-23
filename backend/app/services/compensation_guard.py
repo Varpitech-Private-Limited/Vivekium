@@ -112,11 +112,12 @@ _PAY_PHRASES = re.compile(
 #: A bare "lakh" or "crore" is NOT here: Indian resumes state VOLUMES that way
 #: ("processed 5 lakh transactions a day") and that is evidence, not pay. Pay
 #: stated in lakhs carries "per annum", "LPA" or "CTC", which the phrase list
-#: above already catches.
+#: above already catches. Only searched for, so an LPA number is read from its
+#: last digit: from its first, a long run of digits is read once for each of them.
 _PAY_AMOUNT = re.compile(
     r"(?:"
     r"(?:\brs\.?|\binr\b|\u20b9)\s?\d"
-    r"|\d[\d,.]*\s?lpa\b"
+    r"|\d[,.]*+\s?lpa\b"
     r"|\b\d{1,2},\d{2},\d{3}\b"
     r")",
     re.IGNORECASE,

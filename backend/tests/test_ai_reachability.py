@@ -207,9 +207,9 @@ IMPORTED_BUT_NOT_EXERCISED: dict[str, str] = {}
 ENTRY_POINTS_WITHOUT_CALLERS: dict[tuple[str, str], str] = {
     # The skills contract landed (migration 0118) ahead of its callers, on
     # purpose. `lock_contract` moved to REQUIRED_CALLERS on 2026-09-24 when the
-    # conversation start began calling it; the bound read
-    # followed on 2026-12-23. The owning directory is `app/services`, so this
-    # asks about callers in routes, workers and scripts.
+    # conversation start began calling it, and came back with the bound read
+    # when the start moved into a service. The owning directory is
+    # `app/services`, so this asks about callers in routes, workers and scripts.
     # Phase 4 WP-4B2 landed the coding services ahead of their three callers,
     # each owned by another package: the candidate's submit (Phase 3's respond
     # structured branch), the Run and submission-state routes (Phase 4 WP-4C,

@@ -283,21 +283,21 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
         )
         assert frozen_context[0].leadership_context_id == state.responses["leadership_context"]
     elif name == "inputs_completed":
-        assert not await _rows(
-            "SELECT id FROM job_evaluation_cycles WHERE job_id = :j", j=job
-        ), "a refused run froze a cycle"
-        settings = await _rows(
-            "SELECT locked_at FROM job_vhint_settings WHERE job_id = :j", j=job
+        # Nobody held the Hiring Manager's seat, so the administrator did.
+        locked = await _rows(
+            "SELECT locked_at, locked_by FROM job_vhint_settings WHERE job_id = :j", j=job
         )
-        assert [row.locked_at is not None for row in settings] == [True]
+        assert [row.locked_by for row in locked] == [state.staff] and locked[0].locked_at
+        assert not await _rows("SELECT id FROM job_evaluation_cycles WHERE job_id = :j", j=job)
     elif name == "matched":
-        # The run froze one cycle, and both applications are in it.
-        cycles = await _rows("SELECT id FROM job_evaluation_cycles WHERE job_id = :j", j=job)
-        assert len(cycles) == 1, cycles
-        members = await _rows(
-            "SELECT DISTINCT evaluation_cycle_id FROM job_candidate_links WHERE job_id = :j", j=job
+        cycles = await _rows(
+            "SELECT id, version FROM job_evaluation_cycles WHERE job_id = :j", j=job
         )
-        assert [row.evaluation_cycle_id for row in members] == [cycles[0].id]
+        assert [row.version for row in cycles] == [1], "one run freezes one cycle"
+        bound = await _rows(
+            "SELECT evaluation_cycle_id FROM job_candidate_links WHERE job_id = :j", j=job
+        )
+        assert {row.evaluation_cycle_id for row in bound} == {cycles[0].id}
         rows = await _rows(
             "SELECT id, yukti_status, yukti_pre_score FROM job_candidate_links WHERE job_id = :j",
             j=job,
