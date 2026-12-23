@@ -635,8 +635,8 @@ def test_a_situation_for_another_level_is_refused_by_a_reader_who_was_not_told()
     slot, question = unit.slots[0], content["questions"][0]
     ranking = [next(o["id"] for o in question["payload"]["options"] if o["level"] == level) for level in types.CASE_LEVELS]
 
-    def said(level, **read):
-        return verify.disagreement(slot, question, {**CLEAR, "ranking": ranking, **read}, level=level)
+    def said(asked, **read):
+        return verify.disagreement(slot, question, {**CLEAR, "ranking": ranking, **read}, level=asked)
 
     fits = {(asked, read) for asked in LEVELS for read in LEVELS if said(asked, level=read) is None}
     early = {"Entry Level", "Junior"}
