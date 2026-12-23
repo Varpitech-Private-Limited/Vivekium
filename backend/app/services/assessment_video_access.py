@@ -251,7 +251,11 @@ def media_deleted(recording: VideoRecording | None) -> bool:
 def can_retry(recording: VideoRecording | None) -> bool:
     """Whether the staff retry endpoint would accept this recording. Mirrors
     `lifecycle.RETRYABLE_FAILURES` so the UI never offers a button that 409s."""
-    return recording is not None and recording.status in lifecycle.RETRYABLE_FAILURES
+    return (
+        recording is not None
+        and recording.status in lifecycle.RETRYABLE_FAILURES
+        and recording.media_deleted_at is None
+    )
 
 
 async def latest_recording(

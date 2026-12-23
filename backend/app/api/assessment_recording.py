@@ -366,6 +366,8 @@ async def retry_video_processing(
         raise HTTPException(status_code=404, detail="Recording not found")
     await video_access.require_hiring_team(session, user, job.id)
     await job_assessment_retention.require_readable(session, user, job)
+    if video_access.media_deleted(recording):
+        raise HTTPException(status_code=409, detail=video_access.VIDEO_DELETED_DETAIL)
     if recording.status not in video_lifecycle.RETRYABLE_FAILURES:
         raise HTTPException(
             status_code=409,
