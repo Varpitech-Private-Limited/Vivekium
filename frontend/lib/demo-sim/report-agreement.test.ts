@@ -57,7 +57,7 @@ const observed = (line: Line) => line.evidence.filter((row) => row.status === "O
 
 describe("every report of the demo", () => {
   it("covers the written ones and every candidate who can sit a paper", () => {
-    expect(written).toHaveLength(20);
+    expect(written).toHaveLength(19);
     expect(new Set(sat.map(({ id }) => id))).toContain("app-john-backend");
     expect(new Set(sat.map(({ id }) => id))).toContain("app-devika-cfo");
   });
@@ -139,6 +139,27 @@ describe("every report of the demo", () => {
     const { leadership, stakeholder_influence: influence } = Object.fromEntries(open(id, "written").parameters[1].groups.map((group) => [group.key, group.lines.map((line) => line.name)]));
     expect(leadership).toEqual(parts.filter((part) => part.axis === "leadership").map((part) => part.label));
     expect(influence).toEqual(parts.filter((part) => part.axis === "stakeholders").map((part) => part.label));
+  });
+});
+
+describe("the projects in a report", () => {
+  it("stand beside a skill they show, and change no grade and no other word", () => {
+    const state = createSeed();
+    const without = structuredClone(state);
+    for (const candidate of without.candidates) Object.assign(candidate, { extra: { projects: [] } });
+    const rows: string[] = [];
+    for (const application of state.applications) {
+      const report = buildReport(state, application);
+      if (!report) continue;
+      for (const line of report.parameters.flatMap((part) => part.groups.flatMap((group) => group.lines))) {
+        rows.push(...line.evidence.filter((item) => item.source === "Project").map((item) => item.text));
+        line.evidence = line.evidence.filter((item) => item.source !== "Project");
+      }
+      expect(report, application.id).toEqual(buildReport(without, application));
+    }
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.join("\n")).toMatch(/^The project "[^"]+": .+ Read in .+\./);
+    expect(rows.join("\n")).toContain("The candidate added this project as their own work.");
   });
 });
 

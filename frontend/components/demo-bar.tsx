@@ -39,7 +39,8 @@ export function DemoBar() {
       <Link className={link} href="/" onClick={() => signOut()}>
         <Users className="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" /> <span className={label}>Switch person</span>
       </Link>
-      <Link className={link} href="/demo-sim/emails">
+      {/* Its own tab, as a mailbox is: a page that waits for a code from an email keeps its place. */}
+      <Link className={link} href="/demo-sim/emails" target="_blank">
         <Mail className="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" /> <span className={label}>Emails</span>
       </Link>
       <button

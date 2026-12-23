@@ -61,7 +61,7 @@ export function isApproved(state: DemoState, jobId: string, workflow: "requisiti
 
 function edit(draft: DemoState, jobId: string): { job: Job; setup: JobSetup } {
   const job = findJob(draft, jobId);
-  if (!job) throw new Error("This job is no longer in the demo.");
+  if (!job) throw new Error("Not found");
   return { job, setup: (draft.hiring.setups[jobId] ??= newSetup()) };
 }
 
@@ -236,23 +236,19 @@ export function createApplyLink(draft: DemoState, jobId: string): void {
 
 // The pipeline ----------------------------------------------------------------
 
-/** How many of the must-have skills the profile names, as a word. */
-export function aiMatch(setup: JobSetup, candidate: Candidate | undefined): { grade: Grade; shown: string[] } {
+/** How many of the must-have skills the profile names, as a word. A skill that
+ *  only a project shows counts in part; no project changes nothing. */
+export function aiMatch(setup: JobSetup, candidate: Candidate | undefined, lifted: string[] = []): { grade: Grade; shown: string[] } {
   const profile = candidate?.profile;
   const text = JSON.stringify([profile?.skills, profile?.experience, profile?.summary]).toLowerCase();
   const { must } = setup.skills;
   const shown = must.filter((skill) => text.includes(skill.toLowerCase()));
-  const part = must.length ? shown.length / must.length : 0;
+  const partly = must.filter((skill) => lifted.includes(skill) && !shown.includes(skill));
+  const part = must.length ? (shown.length + partly.length / 2) / must.length : 0;
   return { grade: part >= 1 ? "Very High" : part >= 0.6 ? "High" : part > 0 ? "Medium" : "Low", shown };
 }
 
 export const canInvite = (application: Application) => application.stage === "Applied" || application.stage === "In process";
-
-/** Invite everyone chosen. `moveStage` refuses while the company has no reports. */
-export function inviteToAssessment(draft: DemoState, applicationIds: string[]): void {
-  const chosen = draft.applications.filter((application) => applicationIds.includes(application.id));
-  chosen.forEach((application) => moveStage(draft, application.id, "Action needed"));
-}
 
 export function writeToCandidate(draft: DemoState, application: Application, body: string): void {
   const thread = openThread(draft, application.candidateId, application.jobId);

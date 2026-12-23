@@ -38,8 +38,8 @@ export default function DemoHub() {
         <Logo height={38} />
         <h1 className="mt-8 type-section-title">Try Vivekium as anyone in the story</h1>
         <p className="mt-4 type-lead">
-          Choose a portal and a person. Everything works and nothing leaves this browser: the people, companies and
-          emails are all invented.
+          Choose a portal and a person. Everything works, and the people, companies and emails are all invented. What
+          you add stays in this browser. If you add a public GitHub link, your browser asks GitHub for that repository.
         </p>
 
         {loaded ? (

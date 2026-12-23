@@ -4,7 +4,7 @@ The sample data and behaviour behind the demo. `demo.vivekium.com` runs the prod
 
 ## Rules
 
-- No request leaves the browser. Do not import `lib/api`, `lib/auth-context`, Firebase, or a module that does. `no-network.test.ts` follows every import and fails; the demo's content security policy also blocks other origins.
+- No request leaves the browser, but one: `lib/demo-backend/github.ts` asks GitHub for a public repository a visitor names, by its address alone. Do not import `lib/api`, `lib/auth-context`, Firebase, or a module that does. `no-network.test.ts` follows every import and fails; the demo's content security policy also blocks every other origin.
 - Never write a page for the demo. A product page that needs data gets a route in `lib/demo-backend/handlers/`.
 - Links in emails and notifications are product paths (`/portal/...`, `/org/...`, `/join`, `/verify-employment/...`).
 - Grades are the words in `GRADES`. No number stands beside a person's assessment.
@@ -53,7 +53,7 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `workspace.t
 - A company leader has their own leadership input; a department has one, whoever heads it. Read it with `leaderInput(state, leader)`. It is for ranking and the assessment, never for creating or publishing a job.
 - `companyHome(state, id)` is where a person lands: a leader on Leadership Intelligence.
 - `staff` is the source for a person's name and role. Call `syncPersona` after changing one, so the persona switcher agrees. `acceptInvite(draft, staffId)` turns an invitation into a persona.
-- `balance(workspace)` is the sum of the statement. Finishing an assessment calls `spendReport`.
+- `balance(workspace)` is the sum of the statement. `finishAssessment` calls `spendReport`, except for a session that monitoring ended.
 - `intelligence.ts` holds the Intelligence Dashboard's sample history and the counting over it; the filters change what is counted.
 
 ## Hiring
@@ -66,9 +66,9 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `workspace.t
 - `seed-hiring.ts`: types and sample data. It imports no actions, or the store would load before its seed.
 - A job reaches candidates only while its `status` is `Open`; `hiring.ts` keeps that in step with publishing, closing and archiving.
 - A `staff_invite` email links to `company/join` by its own id. Add the person with `inviteStaff`, or a new company's owner with `addOwner`; the email, the join page and the Staff page then show the same person.
-- `moveStage` refuses to invite, and an assessment refuses to start or finish, while the company has no reports. Finishing one uses a report, and the statement keeps its role type.
+- The balance is asked about as `services/entitlements.py` asks: once for a whole batch of invitations, at the start of a paper and before a new job, each answered with 402. Open invitations and running assessments hold a report each. An assessment that has started always finishes and uses a report, into the negative if need be; a session that monitoring ended uses none. The statement keeps the role type.
 - Read jobs through `workspace(state).jobs`, or `currentJobs(state)` without the archived ones. Both leave out what a Functional Head may not see.
 
 ## John Doe's resume
 
-`resume.json` is both the parsed profile and the source of the PDF. After editing it, run `node scripts/make-demo-resume.mjs` in `frontend/` to rewrite `public/demo/john-doe-resume.pdf`. An uploaded file is never opened; it is always replaced by this resume.
+`resume.json` is both the parsed profile and the source of the PDF. After editing it, run `node scripts/make-demo-resume.mjs` in `frontend/` to rewrite `public/demo/john-doe-resume.pdf`. A resume a visitor uploads is read in their browser by `lib/demo-backend/resume-reading.ts` and never becomes John's; a sample person keeps the work history their analyses were written from.

@@ -306,9 +306,11 @@ SECTION_LABELS = (
     ("case_study", "Case study questions"),
     ("coding", "Coding questions"),
 )
+#: The one kind whose answers are lists: one option on each line.
+SEVERAL = "More than one correct answer"
 _KIND = {
     question_types.MCQ_SINGLE: "One correct answer",
-    question_types.MCQ_MULTI: "More than one correct answer",
+    question_types.MCQ_MULTI: SEVERAL,
     question_types.CASE_SINGLE: "Case study",
     question_types.CODING: "Coding",
 }
@@ -338,7 +340,7 @@ def _item(number: int, question: Any, record: Any, case: Any) -> dict[str, Any]:
             payload.get("correct_option_id")
             or next((o["id"] for o in payload["options"] if o.get("level") == "strongest"), None)
         ]
-        correct = "; ".join(evidence.options_text(payload, keys))
+        correct = "\n".join(evidence.options_text(payload, keys))
         explanation = payload.get("explanation") or None
     stimulus = payload.get("code")
     answer = (record.answer_json if record is not None else None) or {}
@@ -352,7 +354,7 @@ def _item(number: int, question: Any, record: Any, case: Any) -> dict[str, Any]:
         "answer": (
             evidence.NO_RESPONSE if blank
             else "The candidate's code is shown below." if coding
-            else "; ".join(evidence.options_text(payload, evidence.chosen_ids(record)))
+            else "\n".join(evidence.options_text(payload, evidence.chosen_ids(record)))
         ),
         "answer_code": (
             {"language": answer["language"], "text": answer["code"]} if coding and not blank else None

@@ -19,6 +19,7 @@ import type { ReportState, VHintReport, VHintReportResponse } from "@/lib/vhint-
 import { refuse, reply, route } from "../router";
 import { signedIn } from "../session";
 import { requireSession } from "./auth";
+import { WRITING_FAILED } from "./candidate-misc";
 import { readRuntime } from "./candidate-assessment";
 import { mayOn } from "./jobs-shared";
 import "./assessment-transcript";
@@ -345,22 +346,44 @@ route("GET", `${V}/jobs/:id/analyses`, ({ params }): VHintListRow[] => {
     .map(({ row }) => row);
 });
 
-/** For somebody who may read the report and not the detailed analysis (services/vhint/reading.py `without_detail`). */
+/** What the candidate said about themselves (`_STATED_FACTS`): any other line beside the name was read out of the resume. */
+const STATED_FACTS = ["Total experience", "Last or current role", "Last or current employer", "Notice period", "Preferred work mode"];
+type Shown = true | string | { [key: string]: Shown };
+const PREDICTION: Shown = { grade: true, likelihood: true, statement: true, rationale: true, limits: true };
+/** `_WITHOUT_DETAIL` of services/vhint/reading.py: true is shown, a sentence stands in place of the value, and a key that is not here is emptied. */
+const WITHOUT_DETAIL: { [key: string]: Shown } = {
+  report_version: true,
+  from_earlier_assessment: true,
+  header: true,
+  candidate: { name: true, headline: true, facts: { label: true, value: true } },
+  job: true,
+  scale: true,
+  overall: { grade: true, recommendation: true, narrative: true, confidence: true, radar: true, must_have_note: true },
+  parameters: {
+    key: true, label: true, purpose: true, grade: true, confidence: true,
+    coverage: "The findings behind this grade are part of the detailed analysis.",
+    chart: true, remarks: true,
+    groups: { key: true, label: true, grade: true, lines: { name: true, grade: true } },
+  },
+  joining: PREDICTION,
+  stay: PREDICTION,
+  proctoring: { status: true, summary: true, checks: true, review_note: true },
+  background: true,
+  transcript: { note: "The questions and answers are part of the detailed analysis, which your access does not include." },
+};
+
+function only(value: unknown, shown?: Shown): unknown {
+  if (shown === true) return value;
+  if (typeof shown === "string") return shown;
+  if (Array.isArray(value)) return shown ? value.map((part) => only(part, shown)) : [];
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, part]) => [key, only(part, shown?.[key])]));
+  return typeof value === "string" ? "" : null;
+}
+
+/** For somebody who may read the report and not the detailed analysis (`without_detail`). */
 function withoutDetail(report: VHintReport): VHintReport {
-  const outlook = { signals: [], unknowns: [], probes: [] };
-  return {
-    ...report,
-    overall: { ...report.overall, strengths: [], gaps: [] },
-    parameters: report.parameters.map((part) => ({
-      ...part,
-      chart: [], groups: [], aligned: [], partial: [], gaps: [], contradictions: [], assumptions: [], probes: [],
-      coverage: "The findings behind this grade are part of the detailed analysis.",
-    })),
-    joining: { ...report.joining, ...outlook },
-    stay: { ...report.stay, ...outlook },
-    proctoring: { ...report.proctoring, events: [] },
-    transcript: { note: "The questions and answers are part of the detailed analysis, which your access on this job does not include.", sections: [] },
-  };
+  const out = only(report, WITHOUT_DETAIL) as VHintReport;
+  return { ...out, candidate: { ...out.candidate, facts: out.candidate.facts.filter((fact) => STATED_FACTS.includes(fact.label)) } };
 }
 
 function reportFor(state: DemoState, member: StaffMember, application: Application): VHintReport {
@@ -409,7 +432,11 @@ route("GET", `${V}/links/:id/state`, ({ params }): ReportState => {
   need(state, member, "view_candidate_reports", params.id);
   const { assessment } = employerApplication(state, member, params.id);
   if (assessment.report) return { state: "ready", message: "The V-HINT Analysis is ready.", waiting_for: [] };
-  if (assessment.status === "complete") return { state: "being_written", message: "The V-HINT Analysis is being written.", waiting_for: [] };
+  if (assessment.unwritten === "failed") return { state: "failed", message: WRITING_FAILED, waiting_for: [] };
+  if (assessment.status === "complete") {
+    const first = assessment.unwritten === "session" ? " The record of the assessment session is added first." : "";
+    return { state: "being_written", message: `The V-HINT Analysis is being written.${first}`, waiting_for: [] };
+  }
   return {
     state: "waiting",
     message: "There is no V-HINT Analysis yet.",

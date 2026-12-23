@@ -244,6 +244,15 @@ def test_a_clean_completion_says_so_plainly_and_positively() -> None:
     assert sentence == "Assessment completed. The candidate's browser reported no issues."
 
 
+def test_the_all_clear_counts_the_notes_beside_it() -> None:
+    assert phrasing.no_concern(0) == phrasing.NO_EVENTS_AT_ALL
+    assert phrasing.no_concern(1) == "No concern was found. One note was recorded."
+    assert phrasing.no_concern(2) == "No concern was found. Two notes were recorded."
+    assert phrasing.outcome_sentence(
+        OUTCOME_COMPLETED, warnings=0, termination_reason=None, recorded=2
+    ) == "Assessment completed."
+
+
 def test_a_completion_with_warnings_states_how_many_in_words() -> None:
     sentence = phrasing.outcome_sentence(OUTCOME_COMPLETED, warnings=2, termination_reason=None)
     assert "completed" in sentence and "twice" in sentence

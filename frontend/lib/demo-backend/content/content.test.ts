@@ -8,7 +8,7 @@ import { buildReport } from "@/lib/demo-sim/hiring-report";
 import { createSeed } from "@/lib/demo-sim/seed";
 import type { VHintReport } from "@/lib/vhint-report";
 import { PAPERS } from "./question-sets";
-import { DOSSIERS } from "./reports";
+import { DOSSIERS, EARLIER } from "./reports";
 
 const state = createSeed();
 const cases = Object.entries(DOSSIERS).map(([id, dossier]) => {
@@ -23,7 +23,7 @@ const written = ({ overall, parameters, joining, stay, proctoring }: VHintReport
 
 describe("the demo's reports", () => {
   it("cover every sample candidate with a report, all levels and all overall grades", () => {
-    expect(state.applications.filter((item) => item.assessment.report).map((item) => item.id).sort()).toEqual(Object.keys(DOSSIERS).sort());
+    expect(state.applications.filter((item) => item.assessment.report).map((item) => item.id).sort()).toEqual(Object.keys({ ...DOSSIERS, ...EARLIER }).sort());
     expect(new Set(cases.map(({ report }) => report.job.grade_level))).toEqual(new Set(["Entry Level", "Junior", "Managerial", "Leadership", "CXO"]));
     expect(new Set(cases.map(({ report }) => report.overall.grade))).toEqual(new Set(["Highly Matching", "Matching", "Partly Matching", "Not Matching"]));
     expect(cases.filter(({ report }) => report.proctoring.status === "Flagged for review").map(({ id }) => id)).toEqual(["app-farid-backend"]);

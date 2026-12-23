@@ -4,14 +4,16 @@
 // lays both out with the profile, the employer checks and the job's settings.
 // An assessment that a visitor sits in the demo has no dossier: its report is
 // read from that paper, its answers and their outcomes. Words only.
-import { DOSSIERS, gradeOf } from "@/lib/demo-backend/content/reports";
+import { DOSSIERS, EARLIER, gradeOf } from "@/lib/demo-backend/content/reports";
 import { PAPERS } from "@/lib/demo-backend/content/question-sets";
-import { answerText, chosenOptions, credit, outcomeOf, type OutcomeWord } from "@/lib/demo-backend/content/papers";
+import { chosenOptions, credit, outcomeOf, type OutcomeWord } from "@/lib/demo-backend/content/papers";
 import { readPaper, type GroupReading, type SkillReading } from "@/lib/demo-backend/content/papers/reading";
 import type { Axis, CasePart, Dossier, Letter, Paper, Written } from "@/lib/demo-backend/content/types";
 import { readRuntime } from "@/lib/demo-backend/handlers/candidate-assessment";
 import { proctoringSection } from "@/lib/demo-backend/proctoring";
 import { paperOf } from "@/lib/demo-backend/handlers/candidate-paper";
+import { projectsOf } from "@/lib/demo-backend/project-reading";
+import { projectEvidenceForSkills, projectRows, type ProjectEvidence } from "@/lib/demo-backend/project-skills";
 import {
   LEGAL_NAME,
   MATCH_WORDS,
@@ -29,6 +31,7 @@ import {
   type VHintReport,
 } from "@/lib/vhint-report";
 import { findCandidate } from "./actions";
+import { earlierReport } from "./earlier-report";
 import { referenceCode } from "./format";
 import { inputsFor, NEXT_STEP } from "./hiring";
 import type { EmploymentCheck, JobSetup } from "./seed-hiring";
@@ -101,9 +104,9 @@ function transcript({ conceptual, cases, coding }: Sat): VHintReport["transcript
       kind: right.length > 1 ? "More than one correct answer" : "One correct answer",
       question: item.question,
       code: item.code ?? null,
-      answer: answer[mark]?.join("; ") ?? NO_RESPONSE,
+      answer: answer[mark]?.join("\n") ?? NO_RESPONSE,
       result: FACT_RESULT[mark],
-      correct_answer: right.join("; "),
+      correct_answer: right.join("\n"),
       explanation: item.why,
     };
   });
@@ -150,8 +153,8 @@ function went(good: boolean[], word: string, none: string): string {
   return share === 1 ? `${word} throughout` : share >= 0.6 ? `mostly ${word}` : share > 0 ? `${word} only in part` : none;
 }
 
-/** What stands behind one skill: the resume, the paper and any code. */
-function skillEvidence(name: string, paper: Sat, profile: CandidateProfile, resume: string | undefined): Evidence[] {
+/** What stands behind one skill: the resume, the paper, any code and the projects. */
+function skillEvidence(name: string, paper: Sat, { profile, projects }: Facts, resume: string | undefined): Evidence[] {
   const facts = paper.conceptual.filter(({ item }) => item.skill === name).map(({ mark }) => mark === "R");
   const choices = paper.cases.filter(({ part }) => part.skill === name).map(({ mark }) => mark === "S" || mark === "A");
   const said = [
@@ -163,17 +166,18 @@ function skillEvidence(name: string, paper: Sat, profile: CandidateProfile, resu
     ...(said.length ? [observed("Assessment", said.join(" "))] : []),
     ...paper.coding.flatMap(({ task, work }) => (task.skill === name && work ? [observed("Coding", work.review)] : [])),
     { source: "Resume", status: "Candidate-reported", text: resume ?? (onList ? "Named in the list of skills, without an example." : "Not mentioned.") },
+    ...projectRows(projects, name),
   ];
 }
 
 /** The server's own words (services/vhint/sections.py). */
 const NO_EVIDENCE = "Insufficient evidence. The assessment had no question on this, so it is not graded and it is not held against the candidate.";
 
-function skillGroups(dossier: Dossier, paper: Sat, profile: CandidateProfile, skills: JobSetup["skills"]): Group[] {
+function skillGroups(dossier: Dossier, paper: Sat, facts: Facts, skills: JobSetup["skills"]): Group[] {
   const lines = (names: string[]): Line[] =>
     names.map((name) => {
       const [letter, finding, resume] = dossier.skills[name] ?? (["U", NO_EVIDENCE] as [Letter, string, string?]);
-      return { name, grade: WORD[letter], finding, evidence: skillEvidence(name, paper, profile, resume) };
+      return { name, grade: WORD[letter], finding, evidence: skillEvidence(name, paper, facts, resume) };
     });
   const { must, nice, capabilities } = dossier.job.groups;
   return (
@@ -298,6 +302,8 @@ interface Facts {
   settings: JobSetup["analysis"];
   answers: Record<string, string>;
   employers: { employer: string; title: string; from: string; to: string }[];
+  /** What the candidate's projects show. It supports a grade and never sets one. */
+  projects: ProjectEvidence[];
 }
 
 const quoted = ({ answers }: Facts, about: RegExp) => {
@@ -484,10 +490,10 @@ function paperTranscript(answers: Answered): VHintReport["transcript"] {
       situation: setting?.situation ?? null,
       question: plain(coding ? `${question.prompt}\n\n${question.constraints}` : question.prompt),
       code: coding ? { language: question.language, text: question.starter } : question.code,
-      answer: result === NO_RESPONSE ? NO_RESPONSE : coding ? "The code is shown as it was written." : plain(answerText(question, answer)),
+      answer: result === NO_RESPONSE ? NO_RESPONSE : coding ? "The code is shown as it was written." : plain(chosenOptions(question, answer).map((option) => option.text).join("\n")),
       answer_code: coding && answer && "code" in answer && result !== NO_RESPONSE ? { language: answer.language, text: answer.code } : null,
       result,
-      correct_answer: coding ? null : plain(best.map((option) => option.text).join("; ")),
+      correct_answer: coding ? null : plain(best.map((option) => option.text).join("\n")),
       explanation: plain(coding ? `${question.explanation} A reviewer looks for this: ${question.looksFor.map(small).join("; ")}.` : question.explanation),
     };
   });
@@ -583,7 +589,10 @@ const UNSEEN: Record<string, string> = {
   expected_outcomes: "could not be graded, because no question reached that far",
 };
 
-function linesOf(story: Story, place: string, readings: SkillReading[], answers: Answered, resume: string | null): Line[] {
+/** What stands beside the answers for a skill of the job. */
+interface Beside { resume: string; projects: ProjectEvidence[] }
+
+function linesOf(story: Story, place: string, readings: SkillReading[], answers: Answered, beside: Beside | null): Line[] {
   return readings.map(({ name, grade, asked }) => {
     const own = answers.filter(({ question }) => asked.includes(question));
     return {
@@ -591,15 +600,15 @@ function linesOf(story: Story, place: string, readings: SkillReading[], answers:
       grade: wordOf(grade),
       // An outcome is read from skills that have their own findings in the sections before it.
       finding: place === LIST_LABELS.expected_outcomes && own.length ? `Read from the answers on ${listed(unique(own.map(({ question }) => question.skill)))}, which are described above.` : finding(story, place, name, own),
-      evidence: [...evidenceOf(own), ...(resume === null ? [] : [{ source: "Resume", status: "Candidate-reported", text: resume.includes(name.toLowerCase()) ? "Named there." : "Not mentioned." } as const])],
+      evidence: [...evidenceOf(own), ...(beside ? [{ source: "Resume", status: "Candidate-reported", text: beside.resume.includes(name.toLowerCase()) ? "Named there." : "Not mentioned." } as const, ...projectRows(beside.projects, name)] : [])],
     };
   });
 }
 
 /** One list of the job: its skills, or the outcomes expected of the role. */
-function listGroup(story: Story, { key, grade, lines: readings }: GroupReading, answers: Answered, resume: string | null): Group {
+function listGroup(story: Story, { key, grade, lines: readings }: GroupReading, answers: Answered, beside: Beside | null): Group {
   const label = LIST_LABELS[key];
-  const lines = linesOf(story, label, readings, answers, resume);
+  const lines = linesOf(story, label, readings, answers, beside);
   const unseen = namesOf(lines, (word) => word === "Not assessed");
   const said = LIST_REMARKS[key](story.name, namesOf(lines, (word) => rank(word) < 2), namesOf(lines, (word) => word !== "Not assessed" && rank(word) > 1));
   return { key, label, grade: wordOf(grade), remarks: [...said, unseen.length ? `${key === "expected_outcomes" ? quotedList(unseen) : listed(unseen)} ${UNSEEN[key]}.` : ""].filter(Boolean).join(" "), lines };
@@ -872,7 +881,7 @@ function fromPaper(application: Application, held: Held, facts: Facts, setup: Jo
   const parameters = reading.parameters.map(({ grade, groups: read }, index) => {
     const { key } = PARTS[index];
     const groups = read.map((group, place) =>
-      group.key in LIST_LABELS ? listGroup(story, group, answers, key === "job_requirements" ? resume : null) : areaGroup(story, AXES[key as keyof typeof AXES][place], place, group, answers),
+      group.key in LIST_LABELS ? listGroup(story, group, answers, key === "job_requirements" ? { resume, projects: facts.projects } : null) : areaGroup(story, AXES[key as keyof typeof AXES][place], place, group, answers),
     );
     return paperParameter(story, index, wordOf(grade), paper.role[index], groups, behind[index]);
   });
@@ -927,7 +936,7 @@ function written(dossier: Dossier, paper: Paper, facts: Facts, skills: JobSetup[
   /** How many answers bear on the areas of one parameter. */
   const count = (key: keyof typeof AXES) => AXES[key].reduce((sum, [axis]) => sum + answers.cases.filter(({ part }) => part.axis === axis).length, 0);
   const parameters = [
-    parameter(0, WORD[grades.job], dossier.job, skillGroups(dossier, answers, facts.profile, skills), paper.conceptual.length),
+    parameter(0, WORD[grades.job], dossier.job, skillGroups(dossier, answers, facts, skills), paper.conceptual.length),
     parameter(1, WORD[grades.functional], dossier.functional, groupsOf("functional_alignment", dossier.functional.groups), count("functional_alignment")),
     parameter(2, WORD[grades.business], dossier.business, groupsOf("business_match", dossier.business.groups), count("business_match")),
     parameter(3, WORD[grades.outcomes], dossier.outcomes, [...groupsOf("performance_outcomes", dossier.outcomes.groups), ...outcomeGroup(dossier.outcomes.results, outcomes)], count("performance_outcomes")),
@@ -957,17 +966,21 @@ const money = (amount: string) => `Rs. ${Number(amount).toLocaleString("en-IN")}
 /** The V-HINT Analysis of one application, or null before its assessment is graded. */
 export function buildReport(state: DemoState, application: Application): VHintReport | null {
   const { job, setup, company } = inputsFor(state, application);
-  const profile = findCandidate(state, application.candidateId)?.profile;
+  const candidate = findCandidate(state, application.candidateId);
+  const profile = candidate?.profile;
   const dossier = DOSSIERS[application.id];
+  const earlier = EARLIER[application.id];
   const held = paperOf(application);
-  if (!job || !profile || !application.assessment.report || (!dossier && !held)) return null;
+  if (!job || !profile || !application.assessment.report || (!dossier && !earlier && !held)) return null;
 
   const { analysis: settings, skills } = setup;
   const checks = state.hiring.checks.filter((check) => check.candidateId === application.candidateId);
   const employers = profile.experience.length ? profile.experience.map(({ company, title, from, to }) => ({ employer: company, title, from, to })) : checks.map(({ employer, title, from, to }) => ({ employer, title, from, to }));
-  const facts: Facts = { job, profile, settings, employers, answers: application.assessment.joinStay ?? {} };
   const outcomes = settings.outcomes.filter((text) => text.trim());
   const at = new Date(application.history.find((event) => event.stage === "Decision")?.at ?? application.appliedAt);
+  const named = [...skills.must, ...skills.nice, ...skills.behavioural];
+  const projects = projectEvidenceForSkills(projectsOf(candidate), named, at.getTime());
+  const facts: Facts = { job, profile, settings, employers, answers: application.assessment.joinStay ?? {}, projects };
   const last = employers[0];
   const started = Number(employers.at(-1)?.from.match(/\d{4}/)?.[0]);
   const years = started ? at.getFullYear() - started : 0;
@@ -1008,7 +1021,11 @@ export function buildReport(state: DemoState, application: Application): VHintRe
       joining_requirement: settings.joiningDays ? `Within ${settings.joiningDays} days` : null,
     },
     scale: SCALE,
-    ...(held ? fromPaper(application, held, facts, setup) : written(dossier, PAPERS[job.id], facts, skills, outcomes)),
+    ...(held
+      ? fromPaper(application, held, facts, setup)
+      : earlier
+        ? { ...earlierReport(earlier, profile, skills, outcomes, NEXT_STEP[gradeOf(earlier.grades.overall)].words), proctoring: proctoring(undefined) }
+        : written(dossier, PAPERS[job.id], facts, skills, outcomes)),
     background: background(employers, checks),
   };
 }

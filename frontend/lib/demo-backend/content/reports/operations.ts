@@ -1,4 +1,4 @@
-import type { Dossier } from "../types";
+import type { Dossier, EarlierDossier } from "../types";
 
 export const ANAYA: Dossier = {
   marks: { conceptual: "RRRRRRRPRRRRWRR", cases: "AASKSKAAAAKASAK" },
@@ -110,8 +110,8 @@ export const ANAYA: Dossier = {
   },
 };
 
-export const SURAJ: Dossier = {
-  marks: { conceptual: "RRRRWRRPRRRRRWR", cases: "AKKAKKAKKAKKKAK" },
+/** Suraj took the assessment before the paper of today, so this is what was recorded then. */
+export const SURAJ: EarlierDossier = {
   grades: { overall: "P", job: "M", functional: "P", business: "P", outcomes: "P" },
   narrative:
     "Suraj has planned routes and volumes for six depots since 2019, and his knowledge is solid. He knows that customers' receiving hours limit a city route long before distance does, that a festival week is no base for an ordinary one and which rows a query leaves out.\n\nHis decisions do less than his knowledge promises. He told the shops about a delay after the delivery, planned a festival without the depot lead who had doubts and judged a depot's room by its number of vans. He plans well on paper and brings people in late. The next conversation should find out whether that is habit or the way his present company works.",
@@ -126,72 +126,55 @@ export const SURAJ: Dossier = {
   job: {
     remarks:
       "The three must-have skills are there and they belong together in Suraj's work. He can write a query for each depot, turn it into a forecast and plan routes with it. His knowledge of route cost is good and includes the way back, which many planners forget. The gaps are small: spare capacity in a plan, what a depot needs to see beside a forecast and the silent reasons for a wrong count. With experience in six depots he could begin without long training. In clear writing and in taking the lead he has shown less so far.",
-    aligned: ["Cost and limits of a route", "Forecasts corrected against what happened", "Daily SQL"],
-    partial: ["Room for surprises in a plan", "Reasons for a wrong count"],
-    gaps: ["Early messages to customers"],
     probes: [
       "How much room do you leave in a daily plan, and who decides it?",
       "Which forecast of yours was furthest from what happened?",
       "How do you check a count that looks right?",
     ],
-    groups: {
-      must: ["M", "Route planning, forecasting and SQL are all at a good working level."],
-      capabilities: ["P", "The plan is his. The conversations around it are left to others."],
-    },
+    must: ["M", "Route planning, forecasting and SQL are all at a good working level."],
+    capabilities: ["P", "The plan is his. The conversations around it are left to others."],
+    background: [
+      ["Qualification", "H", "A degree in industrial engineering, where the job asks for a numerate subject."],
+      ["Experience in years", "H", "Has planned for one employer since 2019, which is more than the job asks for."],
+      ["Responsibilities", "M", "Builds route plans and forecasts today. Agreeing changes with depot leads is the thin part."],
+    ],
   },
   functional: {
     remarks:
       "When a van did not start, Suraj sent the other six and ran the last route once a van was free. It works, though the clinics' medicine could have been on that route. The shops heard about it afterwards. A depot lead who refused to plan for the festival was left out of the plan. In each case the work was done and somebody was missing from it. As a planner he depends on people who follow his plan, so this matters more than one more point of accuracy. He is not difficult to work with. He is simply quiet at the wrong moments.",
-    aligned: ["Keeps the routes moving"],
-    partial: ["Forecasting a peak from more than one year"],
-    gaps: ["Telling customers in time", "Winning over a doubtful depot"],
     probes: [
       "When did a depot refuse your plan, and what did you do?",
       "Which goods would you protect first on a day with too few vans?",
       "How do your customers learn about a delay today?",
     ],
-    groups: {
-      depth: ["M", "Builds on last year and adds a margin."],
-      leadership: ["P", "Plans around a person who disagrees."],
-      execution: ["M", "A practical first step that missed the most urgent goods."],
-      stakeholders: ["P", "Customers hear the news when it is over."],
-    },
+    areas: [
+      ["Function knowledge", "M", "Builds on last year and adds a margin."],
+      ["Practices and process fit", "M", "A practical first step that missed the most urgent goods."],
+      ["Working with the function's stakeholders", "P", "Customers hear the news when it is over, and a depot lead who disagrees is planned around."],
+    ],
   },
   business: {
     remarks:
       "Suraj knows the trade, and he sees it mostly through the plan. With a shorter route that nobody drove, he asked the drivers to follow the tool for another week, although they had a good reason. To judge the saving he would ask them which route they like. To choose his next improvement he counted complaints, which shows who is loud and not what is lost. When a depot closed he looked at no customer in particular, since the service would stay the same. Two of them collect their goods themselves and would have been surprised.",
-    aligned: ["Long experience with several depots"],
-    partial: ["Listening to drivers before trusting the tool"],
-    gaps: ["Judging a saving by hours and failed deliveries", "Noticing which customers a change affects"],
     probes: [
       "What have drivers taught you that the tool did not know?",
       "How would you prove that a new route saves money?",
       "Which customers would notice first if a depot closed?",
     ],
-    groups: {
-      sector: ["M", "Knows the road through experience, and trusts the tool a little too long."],
-      model: ["P", "Asks for opinions where hours and failures would tell."],
-      stage: ["P", "Expects a depot closure to affect nobody."],
-      agenda: ["P", "Follows complaints and not losses."],
-    },
+    areas: [
+      ["Business context", "M", "Knows the road through experience, and trusts the tool a little too long."],
+      ["Business priorities", "P", "Follows complaints and not losses, and expects a depot closure to affect nobody."],
+      ["Working environment", "U", "The earlier assessment asked nothing about this."],
+    ],
   },
   outcomes: {
     remarks:
       "A planner is judged by what happens at the depot, and here Suraj's choices were cautious. Between a low and a high forecast he hired for the middle, which is wrong in both cases. After a breakdown he would have the vans serviced more often, which helps and does not answer what to do when one fails anyway. He looked at the number of vans to decide whether a larger depot could take over a smaller one, though the doors at the busiest hour run out first. Six years of planning must hold better examples than these. We would like to hear them.",
-    aligned: ["Moves quickly once a plan is made"],
-    partial: ["Reading his own work twice before it goes out"],
-    gaps: ["Deciding under uncertainty", "Finding the real limit of a depot", "A plan for the next breakdown"],
     probes: [
       "Which decision of yours saved a peak week?",
       "What is the tightest hour at your busiest depot?",
       "What happens at your depots today when a van does not start?",
     ],
-    groups: {
-      impact: ["P", "Takes the middle between two forecasts."],
-      delivery: ["M", "Would move a depot in one weekend."],
-      scale: ["P", "Counts vans where the loading doors decide."],
-      sustain: ["P", "Prevents some breakdowns and prepares for none."],
-    },
     results: [
       ["M", "Plans are ready each day, with little room for surprises."],
       ["M", "Corrects a steady error in his forecast."],
@@ -202,18 +185,122 @@ export const SURAJ: Dossier = {
   },
   joining: {
     likelihood: "Medium",
-    statement: "Suraj may join, and his notice could take two months.",
+    line: "Likely to join",
     rationale: "He lives in Chennai and would not have to move. His notice runs up to sixty days. We do not know his expected pay or what he wants to change after six years in one place.",
-    unknowns: ["Expected pay", "His reason for leaving now"],
+    signals: [
+      { label: "Notice period", reading: "Maximum of 60 days. Within the joining window." },
+      { label: "Way of working", reading: "Hybrid. The job is in the office." },
+    ],
     probes: ["Why now, after six years?", "Could your notice be shortened?"],
   },
   stay: {
     likelihood: "High",
-    statement: "Suraj is likely to stay.",
+    line: "Likely to stay two years",
     rationale: "He has worked for one employer since 2019 and the job is in his own city. He does not appear to change often or lightly. The question is less whether he stays than whether he grows.",
-    unknowns: ["What he would like to do next"],
+    signals: [
+      { label: "In the candidate's own words", reading: "I like planning, and I would like to do it for a larger network." },
+      { label: "Banyan Example Freight", reading: "Since Oct 2019, the present employer. (From the resume)" },
+    ],
     probes: ["What would you like to do better than you do today?", "Would you like to lead planners one day?"],
   },
+  asked: [
+    {
+      key: "must_have",
+      label: "Must-have skills",
+      items: [
+        {
+          kind: "Multiple choice, one answer",
+          question: "What limits the number of customers on a city route first on most days?",
+          answer: "The hours in which customers receive goods",
+          result: "Right",
+          right: "The hours in which customers receive goods",
+          remark: "In a city the receiving hours run out long before the distance does.",
+        },
+        {
+          kind: "Written answer",
+          question: "A van could visit fourteen customers a day and not eleven. What do you check before you plan it?",
+          answer: "I look at the receiving hours of each customer first, then the time to unload, then the way back to the depot because that is fuel and hours too. If the day still has time left at the end, that is good, the driver has a shorter day.",
+          remark: "Names the real limits and counts the way back. Reads spare time as a shorter day and not as room for surprises.",
+        },
+        {
+          kind: "Written answer about the resume",
+          question: "Your resume says that you forecast the volume for six depots. How did you correct a forecast that was too low every week?",
+          answer: "Two depots were under by about the same amount each Monday. I compared eight weeks, saw it was always Monday, and added the weekend orders which came in after my cut-off. After that it was close.",
+          remark: "Found the pattern, then the cause, and corrected the cause.",
+        },
+        {
+          kind: "Written answer",
+          question: "How do you forecast the week of a festival?",
+          answer: "I take the same festival week from last year, not a normal week, and add a little for growth.",
+          remark: "Chooses the right base week. One year and a small margin is thin for a peak.",
+        },
+        {
+          kind: "Fill in the blanks",
+          question: "To count the deliveries of each depot in one query, the rows are put together with ____ BY.",
+          answer: "GROUP",
+          result: "Right",
+          right: "GROUP",
+          remark: "The clause that gives one row for each depot.",
+        },
+        {
+          kind: "Multiple choice, more than one answer",
+          question: "Which of these can make a count of deliveries wrong without any error message?",
+          answer: "A join to a table with several rows for each delivery; A filter that drops rows with an empty value",
+          result: "Partly right",
+          right: "A join to a table with several rows for each delivery; A filter that drops rows with an empty value; One depot spelled in two ways",
+          remark: "Saw the double counting and the dropped rows, and missed the two spellings.",
+        },
+      ],
+    },
+    {
+      key: "behavioural",
+      label: "Capabilities",
+      items: [
+        {
+          kind: "Written answer",
+          question: "At seven in the morning one of your seven vans does not start. What do you do in the first hour?",
+          answer: "I send the other six as planned. The first van that is free takes the last route. After the deliveries I tell the shops why they were late.",
+          remark: "The routes keep moving. The customers hear of the delay when it is over.",
+        },
+        {
+          kind: "Follow-up question",
+          question: "What was on the route that waited?",
+          answer: "Mostly groceries, and medicine for three clinics. I did not change the order for that.",
+          remark: "The most urgent goods were on the last route, and he did not move them.",
+        },
+        {
+          kind: "Written answer",
+          question: "A depot lead says that planning for the festival is a waste of time. How do you go on?",
+          answer: "I make the plan for his depot myself and send it to him, so that it is ready.",
+          remark: "The work gets done, and the person who must carry it out is not part of it.",
+        },
+        {
+          kind: "Written answer",
+          question: "A new tool gives a shorter route and the drivers do not follow it. What do you do next?",
+          answer: "I ask them to follow the tool for one more week. Then I ask them which route they like better.",
+          remark: "Does not ask why they left the route, and would judge the saving by opinion.",
+        },
+        {
+          kind: "Written answer",
+          question: "You have time to improve one thing next month. How do you choose it?",
+          answer: "I count the complaints of the last month and take the one that comes up most.",
+          remark: "Shows who is loud and not what is lost. He would not look at hours or failed deliveries.",
+        },
+        {
+          kind: "Written answer",
+          question: "One forecast asks for ten extra people in the peak week and another for thirty. How many do you arrange?",
+          answer: "Twenty. It is in the middle.",
+          remark: "Twenty is wrong in both cases. He names no sign that would tell him which forecast is coming true.",
+        },
+        {
+          kind: "Written answer",
+          question: "A small depot closes and a larger one takes over its customers. What do you check?",
+          answer: "The number of vans at the larger depot. For the customers nothing changes, the service is the same. I would move everything in one weekend.",
+          remark: "Counts vans where the loading doors run out first, and overlooks customers who collect their goods themselves.",
+        },
+      ],
+    },
+  ],
 };
 
 export const TANYA_OPS: Dossier = {
