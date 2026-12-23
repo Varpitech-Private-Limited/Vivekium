@@ -74,6 +74,10 @@ def _said(answers: Mapping[str, Any], key: str) -> str | None:
     return evidence.clean(text, _OWN_WORDS_CHARS) or None if text else None
 
 
+def _own(text: str | None) -> evidence.FromCandidate | None:
+    return evidence.FromCandidate(text) if text else None
+
+
 def _quote(answers: Mapping[str, Any], key: str) -> str:
     said = _said(answers, key)
     return f'The candidate says: "{said}"' if said else NOT_EVIDENCED
@@ -116,8 +120,8 @@ def joining(
             "likelihood": result.grade,
             # Pay stays out: neither an amount nor how the ask compares (A-09).
             "facts": [fact.word for fact in result.facts if fact.key != "pay"],
-            "reason_looking_now": _said(answers, "reason_looking_now"),
-            "interest_in_role": _said(answers, "interest_in_role"),
+            "reason_looking_now": _own(_said(answers, "reason_looking_now")),
+            "interest_in_role": _own(_said(answers, "interest_in_role")),
         },
         missing=missing,
     )
@@ -156,12 +160,12 @@ def stay(answers: Mapping[str, Any], inputs: Mapping[str, Any] | None) -> Readin
             "likelihood": result.grade,
             "facts": [fact.word for fact in result.facts if fact.key != "driver:pay_path"],
             "drivers": [{"label": d["label"], "fit": d["fit"]} for d in drivers],
-            "own_words": evidence.clean(join_stay.own_words(answers), _OWN_WORDS_CHARS) or None,
-            "want_next_3_years": _said(answers, "want_next_3_years"),
-            "leave_in_first_year": _said(answers, "leave_in_first_year"),
+            "own_words": _own(evidence.clean(join_stay.own_words(answers), _OWN_WORDS_CHARS)),
+            "want_next_3_years": _own(_said(answers, "want_next_3_years")),
+            "leave_in_first_year": _own(_said(answers, "leave_in_first_year")),
             "past_jobs": [
-                {"employer": evidence.clean(job["employer"]), "from": job["from"],
-                 "to": job["to"], "reason": evidence.clean(job["reason"])}
+                {"employer": _own(evidence.clean(job["employer"])), "from": job["from"],
+                 "to": job["to"], "reason": _own(evidence.clean(job["reason"]))}
                 for job in join_stay.tenure_rows(answers)
             ],
             "manager_notes": [

@@ -311,11 +311,10 @@ async def test_the_sweep_picks_up_a_paper_the_system_ended(candidate) -> None:
     ],
 )
 async def test_a_project_is_recorded_beside_the_answers_and_moves_no_grade(
-    candidate, no_model, bank, monkeypatch, status, asked, unasked
+    candidate, no_model, bank, status, asked, unasked
 ) -> None:
     """The same paper with a read project, a failed one and none: the same
     grades to the decimal, and a skill nobody asked about stays not assessed."""
-    pw.use_contract_evidence(monkeypatch)
     factory = cw.sessions()
     world = await pw.seed(
         factory, candidate_id=candidate.candidate_id,

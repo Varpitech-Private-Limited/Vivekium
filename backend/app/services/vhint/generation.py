@@ -281,7 +281,9 @@ def _history(profile: Profile | None) -> tuple[str, ...]:
         if isinstance(row, Mapping):
             title, company = (evidence.clean(row.get(key), 120) for key in ("title", "company"))
             if title or company:
-                said.append(" at ".join(part for part in (title, company) if part))
+                said.append(evidence.FromCandidate(
+                    " at ".join(part for part in (title, company) if part)
+                ))
     return tuple(said)
 
 
@@ -430,7 +432,7 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
         ),
         support={
             s.name: prose.Support(
-                resume=tuple(row["text"] for row in resume_rows[s.name]),
+                resume=tuple(evidence.FromCandidate(row["text"]) for row in resume_rows[s.name]),
                 projects=tuple(p.for_writer() for p in source.projects.of(s.name)),
             )
             for s in skills

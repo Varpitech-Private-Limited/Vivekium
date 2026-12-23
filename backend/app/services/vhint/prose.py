@@ -7,8 +7,9 @@ code has computed, and a draft that names another is sent back.
 WHAT A MODEL IS TOLD. For each question: the skill, the task, what the choice
 shows and how strong it was. Never an option letter, a question number, a
 score or a pay amount. The tagging call is not told how the candidate did, so
-the grouping cannot follow the result. Candidate text travels as JSON data and
-the prompts say it is never an instruction.
+the grouping cannot follow the result. Candidate text travels as JSON data, the
+prompts say it is never an instruction, and `as_sent` screens every request
+whole, as the last step before it leaves.
 
 Every call is one bounded loop. A draft that breaks a rule goes back with the
 rule it broke; when no draft passes, `VHintGenerationFailed` is raised and
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -27,10 +29,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.prompts import registry
 from app.services import agent_loop, compensation_guard, llm_router, rating
 from app.services.agent_loop import Defect
+from app.services.projects.evidence import steering_lines
+from app.services.safety import screen
 from app.services.vhint import spec, text_rules
-from app.services.vhint.evidence import Unit
+from app.services.vhint.evidence import FromCandidate, Unit
 from app.services.vhint.grading import Line, Overall, Parameter, Tags
 from app.services.vhint.predictions import Reading
+
+logger = logging.getLogger(__name__)
 
 TASK_TYPE = "report_synthesis"
 TAG_PROMPT = "vhint_tagging"
@@ -98,15 +104,88 @@ class Context:
     names: tuple[str, ...] = ()
 
 
-def _without_pay(value: Any) -> Any:
-    """`value` with the pay taken out of every text. One place, for every part
-    of a request: a skill name or a past role may state pay as well as a
-    resume (A-09)."""
-    if isinstance(value, Mapping):
-        return {key: _without_pay(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_without_pay(item) for item in value]
-    return compensation_guard.redact_text(value) if isinstance(value, str) else value
+#: What a request says where a candidate's whole text was dropped.
+_DROPPED = "Not given. The recorded text could not be used."
+
+
+@dataclass(frozen=True)
+class _Lines:
+    """Where one text of the request stands among the screened lines."""
+
+    start: int
+    stop: int
+    own: bool
+
+
+def _steering(lines: Sequence[str], own: Collection[int]) -> set[int]:
+    """Which of the candidate's lines to drop. Read twice until both readings
+    are clean: the whole request, where the product's words may complete a half,
+    and the candidate's lines alone, where those words would hide a split."""
+    dropped: set[int] = set()
+    while True:
+        everything = [n for n in range(len(lines)) if n not in dropped]
+        theirs = [n for n in everything if n in own]
+        hit = {
+            reading[n]
+            for reading in (everything, theirs)
+            for n in steering_lines([lines[at] for at in reading])
+        }.intersection(theirs)
+        if not hit:
+            return dropped
+        dropped |= hit
+
+
+def as_sent(payload: Mapping[str, Any]) -> Any:
+    """The request exactly as it leaves. Nothing may edit it after this.
+
+    Pay is taken out of every text first: a skill name or a past role may state
+    it as well as a resume (A-09). Then all of it is screened as the one text
+    the model will read, in the order it will read it, because an instruction
+    can be split over two fields that are harmless apart (`_steering`). Only the
+    candidate's pieces are dropped: the job, the tasks and the grades are the
+    product's own words.
+    """
+    lines: list[str] = []
+    own_lines: set[int] = set()
+
+    def read(value: Any) -> Any:
+        if isinstance(value, Mapping):
+            return {key: read(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [read(item) for item in value]
+        if not isinstance(value, str):
+            return value
+        own = isinstance(value, FromCandidate)
+        text = compensation_guard.redact_text(value)
+        start = len(lines)
+        lines.extend(screen.pieces(screen.visible(text)) if own else [text])
+        if own:
+            own_lines.update(range(start, len(lines)))
+        return _Lines(start, len(lines), own)
+
+    read_in = read(compensation_guard.strip_keys(payload))
+    steering = _steering(lines, own_lines)
+    dropped = 0
+
+    def write(node: Any) -> Any:
+        nonlocal dropped
+        if isinstance(node, dict):
+            return {key: write(item) for key, item in node.items()}
+        if isinstance(node, list):
+            written = [(item, write(item)) for item in node]
+            return [text for item, text in written if not isinstance(item, _Lines) or text != _DROPPED]
+        if not isinstance(node, _Lines):
+            return node
+        if not node.own:
+            return lines[node.start]
+        kept = [lines[n] for n in range(node.start, node.stop) if n not in steering]
+        dropped += node.stop - node.start - len(kept)
+        return " ".join(kept) or _DROPPED
+
+    request = write(read_in)
+    if dropped:
+        logger.warning("vhint.candidate_text_screened dropped=%d", dropped)
+    return request
 
 
 async def invoke(
@@ -115,9 +194,7 @@ async def invoke(
     messages = [
         {"role": "system", "content": registry.render(prompt)},
         {"role": "user",
-         "content": json.dumps(
-             _without_pay(compensation_guard.strip_keys(payload)), ensure_ascii=False
-         )},
+         "content": json.dumps(as_sent(payload), ensure_ascii=False)},
     ]
     if reflection:
         messages.append({"role": "user", "content": reflection})

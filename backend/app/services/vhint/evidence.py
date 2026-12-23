@@ -74,6 +74,12 @@ _PROJECTS_PER_LINE = 2
 _FINDINGS_PER_ROW = 3
 
 
+class FromCandidate(str):
+    """Text a candidate wrote, or that was read from what they wrote. In a
+    request it can be dropped by the screen (`prose.as_sent`); the rest of the
+    request is only read beside it."""
+
+
 @dataclass(frozen=True)
 class Unit:
     """One assessed piece of evidence. `score` is internal and never leaves
@@ -204,7 +210,10 @@ def paper_units(
                 weight=item.weight,
                 strength=(result_word(question, record) or "Not assessed").lower(),
                 task=clean(task, _TASK_CHARS),
-                shows=clean(_shows(question, record), _SHOWS_CHARS),
+                # A review quotes the candidate's code; an option is the paper's own.
+                shows=(FromCandidate if coding else str)(
+                    clean(_shows(question, record), _SHOWS_CHARS)
+                ),
             )
         )
     return units
@@ -228,7 +237,7 @@ def earlier_units(
             weight=1.0,
             strength=(rating.grade_for_percent(dim.score) or "Not assessed").lower(),
             task=clean(" ".join(asked.get(dim.name, ())), _TASK_CHARS),
-            shows=clean(dim.remark, _SHOWS_CHARS),
+            shows=FromCandidate(clean(dim.remark, _SHOWS_CHARS)),
         )
         for index, dim in enumerate(dimensions, 1)
     ]
@@ -282,7 +291,10 @@ class ProjectEvidence:
     claim: str | None
 
     def for_writer(self) -> dict[str, Any]:
-        return {"project": self.label, "found": list(self.found), "who_did_it": self.history}
+        return {
+            "project": self.label, "found": [FromCandidate(text) for text in self.found],
+            "who_did_it": FromCandidate(self.history),
+        }
 
 
 @dataclass(frozen=True)
