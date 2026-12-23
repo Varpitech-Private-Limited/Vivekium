@@ -5,6 +5,7 @@
 // other than Flate give no text; use a PDF library if real files need them.
 import { expand, inflate, zipEntries } from "./unzip";
 
+/** What one file may unpack to. For a PDF it is also the most drawing that is gone through, a stream shared by many pages counted for each. */
 const MOST = 20 * 1024 * 1024;
 
 /** The text, "" when the file holds none, or null when it cannot be opened (damaged, or locked by a password). */
@@ -49,6 +50,8 @@ const plain = (text: string) => windows.decode(Uint8Array.from(text, (letter) =>
 interface Pdf {
   objects: Map<number, string>;
   stream(id: number): Promise<string>;
+  /** Take from what this file may still cost; false when nothing is left. A small file must not hold the tab. */
+  spend(cost: number): boolean;
 }
 
 async function openPdf(bytes: Uint8Array): Promise<Pdf | null> {
@@ -56,6 +59,8 @@ async function openPdf(bytes: Uint8Array): Promise<Pdf | null> {
   if (!raw.slice(0, 1024).includes("%PDF-") || /\/Encrypt\s+\d+\s+\d+\s+R/.test(raw)) return null;
   const objects = new Map<number, string>();
   const data = new Map<number, number>();
+  let left = MOST;
+  const spend = (cost: number) => (left -= cost) > 0;
   const opening = /(\d+)\s+\d+\s+obj\b/g;
   for (let found = opening.exec(raw); found; found = opening.exec(raw)) {
     const start = opening.lastIndex;
@@ -64,19 +69,22 @@ async function openPdf(bytes: Uint8Array): Promise<Pdf | null> {
     const stream = /\bstream\r?\n/.exec(body);
     objects.set(Number(found[1]), stream ? body.slice(0, stream.index) : body);
     if (stream) data.set(Number(found[1]), start + stream.index + stream[0].length);
-    if (end > 0) opening.lastIndex = end;
+    if (end < 0) break;
+    opening.lastIndex = end;
   }
   const streamBytes = async (id: number): Promise<string> => {
     const dict = objects.get(id) ?? "";
     const from = data.get(id);
-    if (from === undefined) return "";
+    if (from === undefined || left <= 0) return "";
     const length = /\/Length\s+(\d+)(\s+\d+\s+R)?/.exec(dict);
     const stated = length && (length[2] ? Number.parseInt(objects.get(Number(length[1])) ?? "", 10) : Number(length[1]));
     const until = stated || raw.indexOf("endstream", from) - from;
     const packed = bytes.subarray(from, from + Math.max(0, until));
-    if (!/\/Filter/.test(dict)) return binary(packed);
+    if (!/\/Filter/.test(dict)) return spend(packed.length) ? binary(packed) : "";
     if (!/\/Filter\s*\[?\s*\/FlateDecode\s*\]?\s*(\/|>>)/.test(dict)) return "";
-    const whole = await expand(packed, "deflate", MOST);
+    const whole = await expand(packed, "deflate", left);
+    // A stream that is damaged or too long may have cost as much as a whole one.
+    spend(whole ? whole.length : MOST / 4);
     return whole ? binary(whole) : "";
   };
   // Newer files keep most objects packed together in streams of their own.
@@ -89,7 +97,7 @@ async function openPdf(bytes: Uint8Array): Promise<Pdf | null> {
       if (!objects.has(places[at])) objects.set(places[at], text.slice(first + places[at + 1], places[at + 3] === undefined ? undefined : first + places[at + 3]));
     }
   }
-  return { objects, stream: streamBytes };
+  return { objects, stream: streamBytes, spend };
 }
 
 /** A font's codes as text. Two bytes a letter when its map says so. */
@@ -117,7 +125,7 @@ function widthsOf(pdf: Pdf, dict: string): Pick<Font, "widths" | "usual"> {
   if (list) below = pdf.objects.get(Number(list[1])) ?? "";
   for (const [, from, each, to, one] of array(below, "W").replace(/^\s*\[/, "").matchAll(/(\d+)\s*(?:\[([^\]]*)\]|(\d+)\s+([\d.]+))/g)) {
     if (each !== undefined) (each.match(/[\d.]+/g) ?? []).forEach((width, at) => widths.set(Number(from) + at, Number(width)));
-    else for (let code = Number(from); code <= Math.min(Number(to), Number(from) + 0xffff); code += 1) widths.set(code, Number(one));
+    else for (let code = Number(from); code <= Math.min(Number(to), Number(from) + 0xffff) && pdf.spend(8); code += 1) widths.set(code, Number(one));
   }
   return { widths, usual: Number(/\/DW\s+(\d+)/.exec(below)?.[1] ?? 1000) };
 }
@@ -139,7 +147,7 @@ async function fontOf(pdf: Pdf, id: number): Promise<Font> {
       const first = Number.parseInt(from, 16);
       const last = Math.min(Number.parseInt(to, 16), first + 0xffff);
       const each = list?.match(/[\da-f]+/gi);
-      for (let code = first; code <= last; code += 1) {
+      for (let code = first; code <= last && pdf.spend(8); code += 1) {
         const target = each ? each[code - first] : start.slice(0, -4) + (Number.parseInt(start.slice(-4), 16) + code - first).toString(16).padStart(4, "0");
         if (target) letters.set(code.toString(16).padStart(from.length, "0"), utf16(target));
       }
@@ -179,11 +187,12 @@ const times = (a: Matrix, b: Matrix): Matrix => [
   a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5],
 ];
 const SAME: Matrix = [1, 0, 0, 1, 0, 0];
-const TOKENS = /\((?:\\[\s\S]|[^\\()]|\((?:\\[\s\S]|[^\\()])*\))*\)|<<|>>|<[\da-fA-F\s]*>|[[\]]|\/[^\s()<>[\]{}/%]*|[-+]?(?:\d+\.?\d*|\.\d+)|[A-Za-z'"][\w*]*/g;
+// The longest text piece is bounded, so that one that never closes ends the search.
+const TOKENS = /\((?:\\[\s\S]|[^\\()]|\((?:\\[\s\S]|[^\\()]){0,9999}\)){0,9999}\)|<<|>>|<[\da-fA-F\s]*>|[[\]]|\/[^\s()<>[\]{}/%]*|[-+]?(?:\d+\.?\d*|\.\d+)|[A-Za-z'"][\w*]*/g;
 
 /** The words of one page in the order they are drawn, a line of them for each line. */
 function pageText(content: string, fonts: Map<string, Font>): string {
-  let out = "";
+  const out: string[] = [];
   let ctm = SAME;
   const saved: Matrix[] = [];
   let line = SAME;
@@ -203,12 +212,12 @@ function pageText(content: string, fonts: Map<string, Font>): string {
     const height = Math.abs(size * Math.hypot(place[2], place[3])) || 1;
     if (last) {
       const gap = place[4] - last.x;
-      if (Math.abs(place[5] - last.y) > height * 0.4) out += "\n";
+      if (Math.abs(place[5] - last.y) > height * 0.4) out.push("\n");
       // Another column on the same line, or the next word of it.
-      else if (gap > height * 2.5 || gap < -height * 2.5) out += "\t";
-      else if (gap > height * 0.15 && !/\s$/.test(out) && !/^\s/.test(words)) out += " ";
+      else if (gap > height * 2.5 || gap < -height * 2.5) out.push("\t");
+      else if (gap > height * 0.15 && !/\s$/.test(out.at(-1) ?? "") && !/^\s/.test(words)) out.push(" ");
     }
-    out += words;
+    if (words) out.push(words);
     text = times([1, 0, 0, 1, width * size, 0], text);
     const end = times(text, ctm);
     last = { x: end[4], y: end[5] };
@@ -253,30 +262,37 @@ function pageText(content: string, fonts: Map<string, Font>): string {
     }
     given = [];
   }
-  return out;
+  return out.join("");
 }
 
-/** The text of each page, "" for a page without any (a scan), or null when the file cannot be opened (damaged, or locked by a password). */
-export async function pdfPages(bytes: Uint8Array): Promise<string[] | null> {
+/**
+ * The text of each page, "" for a page without any (a scan), or null when the
+ * file cannot be opened (damaged, or locked by a password). It ends after
+ * `most.pages` pages, or with the page that reaches `most.chars` characters.
+ */
+export async function pdfPages(bytes: Uint8Array, most = { pages: Infinity, chars: Infinity }): Promise<string[] | null> {
   const pdf = await openPdf(bytes);
   if (!pdf) return null;
   const { objects } = pdf;
   const refs = (text: string) => [...text.matchAll(/(\d+)\s+\d+\s+R/g)].map((found) => Number(found[1]));
   const pages: number[] = [];
-  const walk = (id: number, seen: Set<number>) => {
-    if (seen.has(id)) return;
+  const seen = new Set<number>();
+  const next = [...objects].filter(([, dict]) => /\/Type\s*\/Pages\b/.test(dict) && !/\/Parent\b/.test(dict)).map(([id]) => id).reverse();
+  while (next.length && pages.length < most.pages) {
+    const id = next.pop()!;
+    if (seen.has(id)) continue;
     seen.add(id);
     const kids = /\/Kids\s*\[([^\]]*)\]/.exec(objects.get(id) ?? "");
-    if (kids) refs(kids[1]).forEach((kid) => walk(kid, seen));
+    if (kids) for (const kid of refs(kids[1]).reverse()) next.push(kid);
     else if (/\/Type\s*\/Page\b/.test(objects.get(id) ?? "")) pages.push(id);
-  };
-  const seen = new Set<number>();
-  for (const [id, dict] of objects) if (/\/Type\s*\/Pages\b/.test(dict) && !/\/Parent\b/.test(dict)) walk(id, seen);
+  }
   if (!pages.length) return null;
 
   const known = new Map<number, Font>();
   const out: string[] = [];
+  let chars = 0;
   for (const page of pages) {
+    if (chars >= most.chars) break;
     // A page takes its fonts from the group it is in when it names none.
     let holder = objects.get(page) ?? "";
     for (let up = 0; up < 8 && !/\/Resources\b/.test(holder); up += 1) holder = objects.get(refs(/\/Parent\s+\d+\s+\d+\s+R/.exec(holder)?.[0] ?? "")[0]) ?? "";
@@ -298,6 +314,7 @@ export async function pdfPages(bytes: Uint8Array): Promise<string[] | null> {
       for (const part of parts) content += `${await pdf.stream(part)}\n`;
     }
     out.push(clean(pageText(content, fonts)));
+    chars += out.at(-1)!.length;
   }
   return out;
 }

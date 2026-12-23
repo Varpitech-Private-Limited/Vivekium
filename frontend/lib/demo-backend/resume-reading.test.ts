@@ -57,6 +57,28 @@ describe("the text of a file", () => {
     expect(await pdfPages(new Uint8Array(bytesOf(file.replace("/Length 26", "/Length 28"))))).toEqual(["", "Hi"]);
   });
 
+  it("ends at the pages or characters it is asked for, and never hangs on a small file", async () => {
+    const shared = (drawn: string, count: number) => {
+      const packed = deflateSync(Buffer.from(drawn, "latin1")).toString("latin1");
+      const kids = Array.from({ length: count }, (_, index) => index + 10);
+      return new Uint8Array(bytesOf([
+        "%PDF-1.4",
+        `1 0 obj\n<< /Type /Pages /Kids [${kids.map((id) => `${id} 0 R`).join(" ")}] /Count ${count} >>\nendobj`,
+        `2 0 obj\n<< /Filter /FlateDecode /Length ${packed.length} >>\nstream\n${packed}\nendstream\nendobj`,
+        ...kids.map((id) => `${id} 0 obj\n<< /Type /Page /Parent 1 0 R /Contents 2 0 R >>\nendobj`),
+      ].join("\n")));
+    };
+    const short = shared("BT (Twelve chars) Tj ET", 50);
+    expect(await pdfPages(short, { pages: 41, chars: 60_000 })).toHaveLength(41);
+    expect(await pdfPages(short, { pages: 41, chars: 24 })).toEqual(["Twelve chars", "Twelve chars"]);
+    // Three thousand pages draw one stream of eight megabytes, from a file of a few hundred kilobytes.
+    const heavy = shared(`BT (First) Tj ET ${"0 0 m ".repeat(1_400_000)}`, 3_000);
+    expect(heavy.length).toBeLessThan(400_000);
+    const pages = (await pdfPages(heavy))!;
+    expect(pages.filter(Boolean)).toEqual(["First", "First"]);
+    expect(await pdfPages(shared("(".repeat(100_000) + "a".repeat(400_000), 1))).toEqual([""]);
+  }, 20_000);
+
   it("opens nothing that is damaged or locked", async () => {
     expect(await documentText(bytesOf("life"), "cv.pdf")).toBeNull();
     expect(await documentText(bytesOf("life"), "cv.docx")).toBeNull();
