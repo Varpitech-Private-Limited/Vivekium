@@ -64,7 +64,8 @@ from app.services.projects import (
 )
 from app.services.projects.formats import reading_order
 from app.services.projects.limits import ProjectLimits, from_settings
-from app.services.projects.parsers import ParsedArtifact, not_read, parse_file
+from app.services.projects.parsers import ParsedArtifact, not_read
+from app.services.projects.reading import Reader
 
 logger = logging.getLogger(__name__)
 
@@ -151,27 +152,22 @@ async def _gather_uploads(
 async def _read_files(
     found: archive_safety.Extraction, limits: ProjectLimits
 ) -> list[ParsedArtifact]:
-    """Every file read or on the record as not read. Bounded in time, so one
-    file built to be slow costs that file."""
+    """Every file read or on the record as not read."""
+    return await asyncio.to_thread(_read_each, found, limits)
+
+
+def _read_each(found: archive_safety.Extraction, limits: ProjectLimits) -> list[ParsedArtifact]:
+    """Bounded in time: a file built to be slow is stopped and costs that file
+    (`reading.Reader`)."""
     artifacts: list[ParsedArtifact] = []
     deadline = time.monotonic() + READING_SECONDS
-    for item in sorted(found.files, key=lambda f: reading_order(f.path)):
-        left = deadline - time.monotonic()
-        if left <= 0:
-            artifacts.append(not_read(
-                item.path, len(item.data), "There was no time left to read this file."
-            ))
-            continue
-        try:
-            artifacts.append(await asyncio.wait_for(
-                asyncio.to_thread(parse_file, item.path, item.data, limits),
-                timeout=min(left, FILE_SECONDS),
-            ))
-        except TimeoutError:
-            logger.warning("project_evidence.file_too_slow bytes=%d", len(item.data))
-            artifacts.append(not_read(
-                item.path, len(item.data), "This file took too long to read, so it was left out."
-            ))
+    with Reader(limits) as reader:
+        for item in sorted(found.files, key=lambda f: reading_order(f.path)):
+            left = deadline - time.monotonic()
+            artifacts.append(
+                reader.read(item.path, item.data, min(left, FILE_SECONDS)) if left > 0
+                else not_read(item.path, len(item.data), "There was no time left to read this file.")
+            )
     artifacts.extend(not_read(item.path, item.size, item.reason) for item in found.skipped)
     return artifacts
 
@@ -406,7 +402,10 @@ async def _interpret(
         telemetry["interpretation_runs"] = int(telemetry.get("interpretation_runs", 0)) + 1
         units = [evidence.EvidenceUnit.from_json(r) for r in project.evidence_units_json or []]
         pack = evidence.build_evidence_pack(project.evidence_json or {}, units, limits)
-        refs = frozenset(evidence.unit_ref(index) for index in range(len(units)))
+        # Only what the model was shown can be cited.
+        refs = frozenset(
+            ref for ref in map(evidence.unit_ref, range(len(units))) if f"\n[{ref}] " in pack
+        )
         telemetry["ai_context_chars"] = len(pack)
         try:
             interpretation = await ai_reasoning.interpret(pack, refs)

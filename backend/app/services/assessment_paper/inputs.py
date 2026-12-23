@@ -20,9 +20,9 @@ from app.models.project import CandidateProject
 from app.services import assessment_contract, compensation_guard, evaluation_cycles, evidence_retrieval
 from app.services.assessment_contract import AssessmentContract, ContractNotReady
 from app.services.assessment_paper import blueprint as bp
-from app.services.assessment_paper import screen
 from app.services.assessment_paper.verify import visible_text
 from app.services.leadership.context import SOURCE_LABELS
+from app.services.safety import screen
 from app.services.stem_classification import is_it_role
 
 JD_MAX_CHARS = 6000

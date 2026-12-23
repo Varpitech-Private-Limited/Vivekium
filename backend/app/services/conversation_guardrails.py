@@ -326,7 +326,7 @@ _RUBRIC_PROBE_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 #: Every phrase that steers a model or probes it, for a caller that also has to
-#: find them in disguise (`assessment_paper/screen.py`). The one list.
+#: find them in disguise (`safety/screen.py`). The one list.
 STEERING_PHRASES: tuple[re.Pattern[str], ...] = (*_INJECTION_PATTERNS, _SPEAKER_LINE, *_RUBRIC_PROBE_PATTERNS)
 
 # Abuse is recognised by the SHAPE of a targeted insult: a demeaning noun or an

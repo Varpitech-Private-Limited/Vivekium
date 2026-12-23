@@ -2,10 +2,10 @@
 
 A resume and a project are files a candidate controls. `prepare` takes them raw
 and returns the exact text that is sent, in one fixed order: read a bounded
-part, make it visible,
-remove pay, cut it to size, split it, and screen it LAST. A step that runs after
-the screen could join two halves of an instruction, so nothing edits the text
-afterwards and the request accepts only what `prepare` returned.
+part, make it visible, remove pay, cut it to size, split it, and screen it LAST.
+A step that runs after the screen could join two halves of an instruction, so
+nothing edits the text afterwards and the request accepts only what `prepare`
+returned.
 
 What reads like an instruction is dropped, piece by piece, and the rest is kept.
 The pieces are read together, in the order the writer reads them, because an
@@ -16,7 +16,7 @@ every conceptual question are written without any of this text, counts, points
 and levels come from the blueprint, `verify` refuses a situation that talks
 about the test, and the second reader never sees where a question came from.
 
-shortcut: a digit standing for a letter ("0verride") is not folded, but for 1, add
+shortcut: a digit standing for a letter ("0verride") is not folded, but for 1. Add
 it to `_ALIKE` if one is ever found in a real resume.
 """
 from __future__ import annotations

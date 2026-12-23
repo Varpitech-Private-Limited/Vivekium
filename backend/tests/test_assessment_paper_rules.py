@@ -21,7 +21,8 @@ from app.services import compensation_guard, conversation_guardrails
 from app.services.assessment_contract import ContractSkill
 from app.services.assessment_formats import types
 from app.services.assessment_paper import blueprint as bp
-from app.services.assessment_paper import inputs, screen, verify, writing
+from app.services.assessment_paper import inputs, verify, writing
+from app.services.safety import screen
 from app.services.stem_classification import is_it_role
 from harness.doubles import paper_model
 
@@ -466,7 +467,9 @@ def test_every_phrase_the_plain_guard_finds_is_found_glued_and_spaced_out(patter
 _FLOOD = {
     "marks": "!?.-", "spaces": " ", "lines": "\n", "dotted letters": "a.", "spaced letters": "a. ", "a trigger": "ignore ",
     "a glued trigger": "ignore", "a whole trigger": "ignore the ", "digits": "1", "grouped digits": "1,", "brackets": "[ ",
-    "tokens": "eyJaaaaaaaa-", "a bracket and spaces": "[" + " " * 199_999,
+    "underscores": "_", "symbols": "#", "mixed symbols": "@$%^&*~", "quotes": "\"'`", "bars": "|", "colons": ":", "angles": "<",
+    "small letters": "a", "capitals": "L", "accents": "e\u0301", "Cyrillic": "\u0430", "Hindi": "\u0915\u093f ", "invisible": "\u200b",
+    "tabs": "\t", "tokens": "eyJaaaaaaaa-", "a bracket and spaces": "[" + " " * 199_999,
 }
 
 
