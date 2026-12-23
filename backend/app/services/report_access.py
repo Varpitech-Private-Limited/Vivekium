@@ -7,14 +7,19 @@ screen (W-60, W-96). It is recorded on the application's
 (`assessment_consent.record_consent`) as "Consented". Rows from the earlier
 separate tick may read "Did not consent".
 
-* Viewing is allowed whatever the choice. Nothing here gates a view.
-* Download needs consent (the assessment consent, or an accepted employer
-  request) and opens as soon as there is a report. No waiting day and no
-  proctoring finding holds it (W-95). It closes when the 30 days after
-  closure end (V-21), when everything goes.
-* The session video follows the same choice from `VIDEO_VERSION` of the
-  consent text on. The earlier text named the reports only, so a row that
-  accepted it keeps the video rule it was recorded under.
+`sharing` is the ONE decision, for the page, the PDF, playing the video,
+downloading it, and the words in the candidates table:
+
+* A consent whose text names the report AND the video (`VIDEO_VERSION` on)
+  opens both, and its refusal or withdrawal closes both, viewing included.
+* The earlier text named the report's download only. Consented opens the
+  report, and the video keeps the rule recorded for that person
+  (`retention_consent`). Refused or withdrawn leaves the report view only and
+  closes the video.
+* An accepted employer request opens the report. It names the report only, so
+  the video stays closed.
+* Nothing waits for a day or a proctoring finding (W-95). Everything closes
+  when the 30 days after closure end (V-21), when everything goes.
 * Withdrawal takes effect at once: the next download is refused, and a copy
   already downloaded is flagged "Consent withdrawn" on the access panel.
 * A candidate who did not consent, or withdrew, may receive ONE request from
@@ -30,10 +35,11 @@ without a database; the async functions only load and store.
 """
 from __future__ import annotations
 
-import hashlib
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import select, text
@@ -41,15 +47,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.dual_mode import AssessmentConsent
 
-#: The tick's sentence: the spec's draft wording (section 11), shown verbatim.
-#: The lawyer checks it against the DPDP Act before publication
-#: (LEGAL_PAGES.md section 3); a changed sentence bumps the version.
-TICK_TEXT = (
-    "The employer may download my reports for this job only. They may not use "
-    "them for another job or purpose within the organisation without my consent."
-)
-TICK_VERSION = 1
-#: The first consent text that names the session video beside the report.
+#: The first consent text (`assessment_consent.SHARING_VERSION`) that names the
+#: session video beside the report. Version 1 named the report's download only.
 VIDEO_VERSION = 2
 #: The employer's undertaking, ticked before a request is sent (spec 11).
 UNDERTAKING_TEXT = (
@@ -72,6 +71,20 @@ REQUEST_WORDS = {
 }
 COPY_FLAG = "Consent withdrawn"
 
+REPORT_NOT_SHARED = (
+    "This V-HINT Analysis is not available, because there is no current consent to "
+    "share it with the hiring team for this job."
+)
+VIDEO_NOT_SHARED = (
+    "This session video is not available, because there is no current consent to "
+    "share it with the hiring team for this job."
+)
+#: The earlier rule (`retention_consent`): seen on screen, no copy kept.
+REPORT_VIEW_ONLY = "The candidate consented to view-only access for this assessment."
+VIDEO_VIEW_ONLY = (
+    "There is no consent to a copy of the session video, so it can be watched here "
+    "but not downloaded."
+)
 NOT_CONSENTED_MESSAGE = (
     "The candidate has not consented to download for this job. You can view "
     "the report, or send the candidate a request with your undertaking."
@@ -80,10 +93,6 @@ WINDOW_ENDED_MESSAGE = (
     "The download window for this closed job has ended and its records have "
     "been removed."
 )
-
-
-def tick_digest() -> str:
-    return hashlib.sha256(TICK_TEXT.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -95,24 +104,73 @@ class AccessFacts:
     decided_at: datetime | None
     job_purge_due_at: datetime | None
     downloaded: bool = False
+    #: Which consent text the choice was made on. None reads as the earliest.
+    version: int | None = None
+    #: What the earlier rule recorded for this person (`retention_consent`).
+    keeps_report: bool = False
+    keeps_video: bool = False
+
+
+#: Why something is closed, as (HTTP status, sentence).
+Refusal = tuple[int, str]
+
+
+@dataclass(frozen=True)
+class Sharing:
+    """What the hiring team may do with one application's report and session
+    video. None is open."""
+
+    read: Refusal | None
+    download: Refusal | None
+    watch: Refusal | None
+    keep_video: Refusal | None
 
 
 def granted(facts: AccessFacts) -> bool:
     return facts.report_download == CONSENTED or facts.request_status == REQUEST_ACCEPTED
 
 
-def refusal(facts: AccessFacts, now: datetime) -> tuple[int, str] | None:
-    """Why a download is refused now, as (HTTP status, sentence), or None."""
+def sharing(facts: AccessFacts, now: datetime) -> Sharing:
+    """THE decision for the report, its PDF and the session video."""
+    video_view_only = (status.HTTP_403_FORBIDDEN, VIDEO_VIEW_ONLY)
+    if facts.report_download is None:
+        return Sharing(
+            read=None,
+            download=None if facts.keeps_report
+            else (status.HTTP_403_FORBIDDEN, REPORT_VIEW_ONLY),
+            watch=None,
+            keep_video=None if facts.keeps_video else video_view_only,
+        )
     if facts.job_purge_due_at is not None and now >= facts.job_purge_due_at:
-        return status.HTTP_410_GONE, WINDOW_ENDED_MESSAGE
-    if not granted(facts):
-        return status.HTTP_403_FORBIDDEN, NOT_CONSENTED_MESSAGE
-    return None
+        ended = (status.HTTP_410_GONE, WINDOW_ENDED_MESSAGE)
+        return Sharing(ended, ended, ended, ended)
+    names_video = (facts.version or 0) >= VIDEO_VERSION
+    if facts.report_download == CONSENTED:
+        return Sharing(
+            read=None, download=None, watch=None,
+            keep_video=None if names_video or facts.keeps_video else video_view_only,
+        )
+    no_video = (status.HTTP_403_FORBIDDEN, VIDEO_NOT_SHARED)
+    if granted(facts):
+        return Sharing(read=None, download=None, watch=no_video, keep_video=no_video)
+    no_report = (status.HTTP_403_FORBIDDEN, REPORT_NOT_SHARED)
+    return Sharing(
+        read=no_report if names_video else None,
+        download=no_report if names_video
+        else (status.HTTP_403_FORBIDDEN, NOT_CONSENTED_MESSAGE),
+        watch=no_video, keep_video=no_video,
+    )
+
+
+def enforce(refusal: Refusal | None) -> None:
+    if refusal is not None:
+        raise HTTPException(status_code=refusal[0], detail=refusal[1])
 
 
 def panel(facts: AccessFacts, now: datetime) -> dict:
     """The access panel (spec section 3, item 10) in words and dates."""
-    blocked = refusal(facts, now)
+    shared = sharing(facts, now)
+    blocked = shared.download
     return {
         "consent": {
             "status": CONSENT_WORDS.get(facts.report_download or ""),
@@ -123,7 +181,7 @@ def panel(facts: AccessFacts, now: datetime) -> dict:
             },
         },
         "access": {
-            "viewable": True,
+            "viewable": shared.read is None,
             "download_open": blocked is None,
             "message": blocked[1] if blocked else None,
             "download_closes": (
@@ -156,20 +214,66 @@ async def consent_row(session: AsyncSession, link_id: uuid.UUID) -> AssessmentCo
     ).scalars().first()
 
 
-async def load_facts(
-    session: AsyncSession, link_id: uuid.UUID, row: AssessmentConsent | None
-) -> AccessFacts:
-    from app.services import audit
+#: The newest consent of each application of an outer query, for `row_facts`.
+CONSENT_JOIN = """
+    LEFT JOIN LATERAL (
+        SELECT ac.report_download, ac.report_download_version,
+               ac.access_request_status, ac.consented_at
+        FROM assessment_consents ac
+        WHERE ac.job_candidate_link_id = {link}.id
+        ORDER BY ac.consented_at DESC
+        LIMIT 1
+    ) consent ON TRUE
+"""
+CONSENT_COLUMNS = (
+    "consent.report_download, consent.report_download_version, "
+    "consent.access_request_status"
+)
+
+
+def row_sharing(row: Mapping[str, Any]) -> Sharing:
+    """The decision for one row of a table that joined `CONSENT_JOIN`. A table
+    offers nothing to keep, so what the earlier rule says of a copy is not read."""
+    return sharing(
+        AccessFacts(
+            report_download=row.get("report_download"),
+            request_status=row.get("access_request_status"),
+            decided_at=None, job_purge_due_at=None,
+            version=row.get("report_download_version"),
+        ),
+        datetime.now(timezone.utc),
+    )
+
+
+async def closed_links(session: AsyncSession, job_id: uuid.UUID) -> set[uuid.UUID]:
+    """The applications of one job whose report may not be read."""
+    rows = (
+        await session.execute(
+            text(
+                f"SELECT l.id, {CONSENT_COLUMNS} FROM job_candidate_links l "
+                f"{CONSENT_JOIN.format(link='l')} WHERE l.job_id = :jid"
+            ),
+            {"jid": str(job_id)},
+        )
+    ).mappings().all()
+    return {row["id"] for row in rows if row_sharing(row).read is not None}
+
+
+async def load_facts(session: AsyncSession, link_id: uuid.UUID) -> AccessFacts:
+    from app.services import audit, retention_consent
 
     info = (
         await session.execute(
             text(
-                "SELECT j.assessment_purge_due_at FROM job_candidate_links l "
-                "JOIN jobs j ON j.id = l.job_id WHERE l.id = :lid"
+                f"SELECT j.assessment_purge_due_at, {CONSENT_COLUMNS}, consent.consented_at, "
+                "c.retain_assessment_consent, c.retain_video_consent "
+                "FROM job_candidate_links l JOIN jobs j ON j.id = l.job_id "
+                "LEFT JOIN candidates c ON c.id = l.candidate_id "
+                f"{CONSENT_JOIN.format(link='l')} WHERE l.id = :lid"
             ),
             {"lid": str(link_id)},
         )
-    ).mappings().one()
+    ).one()
     downloaded = (
         await session.execute(
             text(
@@ -184,19 +288,19 @@ async def load_facts(
         )
     ).scalar_one()
     return AccessFacts(
-        report_download=row.report_download if row else None,
-        request_status=row.access_request_status if row else None,
-        decided_at=row.consented_at if row else None,
-        job_purge_due_at=info["assessment_purge_due_at"],
+        report_download=info.report_download,
+        request_status=info.access_request_status,
+        decided_at=info.consented_at,
+        job_purge_due_at=info.assessment_purge_due_at,
         downloaded=bool(downloaded),
+        version=info.report_download_version,
+        keeps_report=retention_consent.assessment_download_allowed(info),
+        keeps_video=retention_consent.video_download_allowed(info),
     )
 
 
-def record_tick(row: AssessmentConsent, *, consented: bool) -> None:
-    """Stamp the download consent, and the sentence shown, onto a NEW consent row."""
-    row.report_download = CONSENTED if consented else DECLINED
-    row.report_download_version = TICK_VERSION
-    row.report_download_digest = tick_digest()
+async def load_sharing(session: AsyncSession, link_id: uuid.UUID) -> Sharing:
+    return sharing(await load_facts(session, link_id), datetime.now(timezone.utc))
 
 
 async def _candidate_row(
@@ -319,52 +423,3 @@ async def governs(session: AsyncSession, link_id: uuid.UUID) -> bool:
     22 for the download, so the PDF route skips that gate."""
     row = await consent_row(session, link_id)
     return row is not None and row.report_download is not None
-
-
-async def require_download(
-    session: AsyncSession, link_id: uuid.UUID, candidate: object, *, now: datetime | None = None
-) -> None:
-    """THE DOWNLOAD GATE. Raises with the sentence the employer sees.
-
-    An application under the earlier rule (no tick recorded) keeps it
-    (`retention_consent`); one with the tick follows V-13 and V-21.
-    """
-    from app.services import retention_consent
-
-    row = await consent_row(session, link_id)
-    if row is None or row.report_download is None:
-        if not retention_consent.assessment_download_allowed(candidate):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="The candidate consented to view-only access for this assessment.",
-            )
-        return
-    blocked = refusal(await load_facts(session, link_id, row), now or datetime.now(timezone.utc))
-    if blocked is not None:
-        raise HTTPException(status_code=blocked[0], detail=blocked[1])
-
-
-async def download_allowed(session: AsyncSession, link_id: uuid.UUID, candidate: object) -> bool:
-    """The same answer as `require_download`, as a flag for the report screen."""
-    try:
-        await require_download(session, link_id, candidate)
-    except HTTPException:
-        return False
-    return True
-
-
-async def video_download_allowed(
-    session: AsyncSession, link_id: uuid.UUID, candidate: object
-) -> bool:
-    """May the hiring team keep a copy of the session video (W-96)? The report's
-    rule, once the consent text the candidate accepted named the video."""
-    from app.services import retention_consent
-
-    row = await consent_row(session, link_id)
-    if row is not None and row.report_download is not None:
-        facts = await load_facts(session, link_id, row)
-        if refusal(facts, datetime.now(timezone.utc)) is not None:
-            return False
-        if (row.report_download_version or 0) >= VIDEO_VERSION:
-            return True
-    return candidate is not None and retention_consent.video_download_allowed(candidate)

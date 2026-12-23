@@ -385,5 +385,7 @@ async def report_out(
         radar_series=series,
         synthesized_at=report.synthesized_at,
         immutable=True,
-        report_download_allowed=await report_access.download_allowed(session, link.id, candidate),
+        report_download_allowed=(
+            await report_access.load_sharing(session, link.id)
+        ).download is None,
     )

@@ -27,10 +27,10 @@ POST routes mint presigned URLs, and neither transcodes anything: the stored
 compressed object is directly playable mp4, so delivery is a signed GET
 (spec section 11: do not decompress when the stored format already serves).
 
-DOWNLOAD follows the V-HINT Analysis report's own rule
-(`report_access.video_download_allowed`, W-96): open as soon as the video is
-ready where the assessment consent named the video, and closed by a refusal
-or a withdrawal, which leave the recording to watch and not to keep.
+WHO MAY SEE IT is `report_access.sharing` (W-96), the one decision the report
+and its PDF also ask: every route here enforces it before anything is signed,
+so a refused or withdrawn consent closes playing and downloading alike, and an
+earlier consent opens only what that person agreed to.
 
 ONE RECORDING KIND IS WRITTEN NOW, the proctored session's, and a row of the
 deleted video-interview kind is served by exactly the same rules. A recruiter
@@ -50,7 +50,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, get_tenant_db, require_capability
-from app.models.candidate import Candidate, JobCandidateLink
+from app.models.candidate import JobCandidateLink
 from app.models.dual_mode import VideoRecording
 from app.models.job import Job
 from app.schemas.videos import VideoAccessOut, VideoDeliveryOut
@@ -63,13 +63,6 @@ from app.services.audit import audit
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-#: Shown beside a working Preview button when no consent covers a copy.
-DOWNLOAD_WITHHELD_REASON = (
-    "The candidate has not agreed to a copy of the session video, so it can be "
-    "watched here but not downloaded."
-)
-
 
 async def _link_or_404(
     session: AsyncSession, user: CurrentUser, link_id: uuid.UUID
@@ -100,11 +93,6 @@ async def _link_or_404(
     return link
 
 
-async def _download_consented(session: AsyncSession, link: JobCandidateLink) -> bool:
-    candidate = await session.get(Candidate, link.candidate_id)
-    return await report_access.video_download_allowed(session, link.id, candidate)
-
-
 @router.get("/links/{link_id}", response_model=VideoAccessOut)
 async def video_metadata(
     link_id: uuid.UUID,
@@ -120,19 +108,16 @@ async def video_metadata(
     mode, conversation_status = await video_access.latest_conversation_facts(
         session, link.id
     )
-    deleted = video_access.media_deleted(recording)
-    status_word = video_access.video_status_word(
+    shared = await report_access.load_sharing(session, link.id)
+    withheld = shared.watch is not None
+    status_word, status_detail = video_access.video_words(
         recording.status if recording is not None else None,
-        media_deleted=deleted,
+        media_deleted=video_access.media_deleted(recording),
+        conversation_status=conversation_status,
+        withheld=shared.watch[1] if shared.watch else None,
     )
-    status_detail = video_access.video_status_detail(
-        status_word, media_deleted=deleted, conversation_status=conversation_status
-    )
-    preview_available = video_access.is_servable(recording)
+    preview_available = video_access.is_servable(recording) and not withheld
     stage, reported_at = video_access.video_stage(recording)
-    download_consented = (
-        await _download_consented(session, link) if preview_available else False
-    )
     return VideoAccessOut(
         job_candidate_link_id=link.id,
         recording_id=recording.id if recording is not None else None,
@@ -142,10 +127,10 @@ async def video_metadata(
         video_status_detail=status_detail,
         video_stage=stage,
         # Missing keeps the status route's own sentence: deleted and never
-        # recorded are different facts.
+        # recorded are different facts. So does a recording that is not shared.
         video_stage_detail=(
             status_detail
-            if stage == video_access.STAGE_MISSING
+            if withheld or stage == video_access.STAGE_MISSING
             else video_access.STAGE_DETAIL[stage]
         ),
         last_reported_at=reported_at,
@@ -156,20 +141,22 @@ async def video_metadata(
             recording.compressed_size_bytes if preview_available else None
         ),
         preview_available=preview_available,
-        download_available=preview_available and download_consented,
+        download_available=preview_available and shared.keep_video is None,
         download_blocked_reason=(
-            DOWNLOAD_WITHHELD_REASON
-            if preview_available and not download_consented
-            else None
+            shared.keep_video[1] if preview_available and shared.keep_video else None
         ),
-        can_retry=video_access.can_retry(recording),
+        can_retry=video_access.can_retry(recording) and not withheld,
     )
 
 
-async def _servable_recording_or_409(
-    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID
+async def _shared_recording(
+    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID, *, copy: bool
 ) -> tuple[JobCandidateLink, VideoRecording]:
+    """The recording to sign an address for: 403 when no consent covers this
+    use of it, 409 when there is nothing to serve."""
     link = await _link_or_404(session, user, link_id)
+    shared = await report_access.load_sharing(session, link.id)
+    report_access.enforce(shared.watch)
     recording = await video_access.latest_recording(session, link.id)
     if not video_access.is_servable(recording):
         if video_access.media_deleted(recording):
@@ -183,6 +170,8 @@ async def _servable_recording_or_409(
             status_code=409,
             detail=video_access.VIDEO_STATUS_DETAIL[status_word],
         )
+    if copy:
+        report_access.enforce(shared.keep_video)
     return link, recording
 
 
@@ -195,7 +184,7 @@ async def request_video_preview(
     """Authorize, audit, and mint a short-lived streaming URL for the in-modal
     player. The stored mp4 streams as-is; S3 serves the player's range
     requests natively, so nothing is transcoded on this path."""
-    link, recording = await _servable_recording_or_409(session, user, link_id)
+    link, recording = await _shared_recording(session, user, link_id, copy=False)
     # Sign BEFORE the audit write: if the object store is unconfigured or
     # unreachable, the request fails without recording an access that never
     # happened.
@@ -232,9 +221,7 @@ async def request_video_download(
     """Authorize, check the candidate's consent, audit, and mint a
     short-lived attachment URL (spec section 18). The consent gate is the
     server's, not the UI's: a hand-crafted request without consent is 403."""
-    link, recording = await _servable_recording_or_409(session, user, link_id)
-    if not await _download_consented(session, link):
-        raise HTTPException(status_code=403, detail=DOWNLOAD_WITHHELD_REASON)
+    link, recording = await _shared_recording(session, user, link_id, copy=True)
     try:
         url, ttl, filename = await run_in_threadpool(
             video_access.download_url, recording

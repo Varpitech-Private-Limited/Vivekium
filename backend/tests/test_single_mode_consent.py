@@ -14,7 +14,12 @@ import pytest
 
 from app.core.config import get_settings
 from app.services import report_access
-from app.services.assessment_consent import CONSENT_REQUIRED_DETAIL, SESSION_TEXT, STATEMENTS
+from app.services.assessment_consent import (
+    CONSENT_REQUIRED_DETAIL,
+    SESSION_TEXT,
+    SHARING_VERSION,
+    STATEMENTS,
+)
 from tests import conversation_world as cw
 from tests.candidate_session import close_candidate_session, create_candidate_session
 
@@ -35,7 +40,7 @@ def test_the_consent_is_one_agreement_to_the_terms_and_privacy_policy() -> None:
     """Owner 2026-12-21 (walkthrough line 1246): one tick, one line."""
     settings = get_settings()
     text = settings.assessment_consent_text
-    assert settings.assessment_consent_version == "2026-12-21.2"
+    assert settings.assessment_consent_version == "2026-12-23.1"
     assert text == "I agree to Vivekium's Terms of Service and Privacy Policy."
     assert chr(8212) not in text
     assert not hasattr(settings, "assessment_consent_text_video")
@@ -66,7 +71,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         body = shown.json()
         assert body["consented"] is False
         assert body["consent"]["text"] == get_settings().assessment_consent_text
-        assert body["consent"]["consent_version"] == "2026-12-21.2"
+        assert body["consent"]["consent_version"] == "2026-12-23.1"
         assert body["consent"]["statements"] == list(STATEMENTS)
         assert "mode" not in body and "modes" not in body
         assert set(body["consent"]) == {
@@ -91,7 +96,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         )
         assert [
             (row.assessment_mode, row.consent_version, row.report_download) for row in consents
-        ] == [("conversational", "2026-12-21.2", "consented")]
+        ] == [("conversational", "2026-12-23.1", "consented")]
         stage_b = await cw.committed(
             factory,
             "SELECT count(*) AS n FROM candidate_consents WHERE candidate_id = :c",
@@ -124,7 +129,7 @@ async def test_everything_the_row_records_as_given_was_stated_on_the_screen(cand
         assert row.report_download_digest in {
             hashlib.sha256(line.encode("utf-8")).hexdigest() for line in shown["statements"]
         }
-        assert row.report_download_version == report_access.TICK_VERSION
+        assert row.report_download_version == SHARING_VERSION
         for version in ("consent_version", "privacy_policy_version", "terms_version"):
             assert getattr(row, version) == shown[version]
     finally:

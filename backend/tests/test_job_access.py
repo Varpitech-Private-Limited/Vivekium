@@ -7,6 +7,7 @@ connection. See `job_access_world`.
 """
 from __future__ import annotations
 
+import re
 import uuid
 
 import pytest
@@ -435,13 +436,15 @@ def test_the_analysis_without_detail_carries_no_answer_and_no_evidence(world: Wo
     full = world.call("interviewer", "GET", path)
     assert full.status_code == 200 and "PRIVATE a" in full.text
     short = world.call("hiring_manager", "GET", path)
-    assert short.status_code == 200 and "PRIVATE" not in short.text
+    assert short.status_code == 200
     body = short.json()
+    # The names of the skills keep their match words; nothing else is there.
+    assert set(re.findall("PRIVATE [a-z]+", short.text)) == {"PRIVATE sub"}
     # What the page reads is still there.
     assert [block["grade"] for block in body["parameters"]] == ["Matching"] * 4
     assert body["overall"]["grade"] == "Matching"
     assert {"label": "Current pay, as stated", "value": "x"} in body["candidate"]["facts"]
-    assert body["stay"]["signals"] == body["parameters"][0]["groups"] == []
+    assert body["stay"]["signals"] == []
     assert body["transcript"]["sections"] == []
     # The rest of the detail stays closed to the Recruiter.
     for path in (

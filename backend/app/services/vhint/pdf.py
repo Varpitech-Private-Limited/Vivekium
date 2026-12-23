@@ -618,7 +618,10 @@ def _group(group: Group) -> list[Any]:
         CondPageBreak((62 if group.lines else 25) * mm), Spacer(1, 3 * mm),
         KeepTogether([*head, *remarks[:1]]), *remarks[1:],
     ]
-    if group.lines:
+    if group.lines and not any(line.finding or line.evidence for line in group.lines):
+        # A reader without the detailed analysis: the names and their grades.
+        out += [_ladder([(line.name, line.grade) for line in group.lines], WIDTH), Spacer(1, 2 * mm)]
+    elif group.lines:
         rows = [
             [
                 _p(line.name, "td_bold"), _Chip(line.grade),
@@ -785,8 +788,9 @@ def _background(report: VHintReport) -> list[Any]:
         Spacer(1, 3 * mm), table, Spacer(1, 3 * mm),
         _panel(
             [_p("How to read this view", "h3"), Spacer(1, 1 * mm),
-             _p("Verified means the previous employer confirmed it. Pending means no answer yet. "
-                "Not reported means the employer did not say, and it is not a failed check.", "small")],
+             _p("Verified means the previous employer confirmed it. Response received means nobody has "
+                "reviewed the answer yet. Pending means no answer yet. Not reported means the "
+                "employer did not say, and it is not a failed check.", "small")],
             fill=BLUE, edge=None, bar=GOLD,
         ),
     ])

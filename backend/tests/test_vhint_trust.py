@@ -7,7 +7,6 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import text
 
 from app.services import bgv_runs, erasure, report_access
@@ -80,23 +79,23 @@ def _facts(**over: object) -> report_access.AccessFacts:
 
 def test_a_consented_download_is_open_at_once_and_ends_with_the_window() -> None:
     """W-95, W-96: no waiting day. The closure window of V-21 still ends it."""
-    assert report_access.refusal(_facts(), _day(-1)) is None
+    assert report_access.sharing(_facts(), _day(-1)).download is None
     panel = report_access.panel(_facts(), _day(-1))
     assert panel["access"]["download_open"] and panel["access"]["message"] is None
     closed = _facts(job_purge_due_at=_day(32))
-    assert report_access.refusal(closed, _day(2)) is None
-    assert report_access.refusal(closed, _day(32))[0] == 410
+    assert report_access.sharing(closed, _day(2)).download is None
+    assert report_access.sharing(closed, _day(32)).download[0] == 410
 
 
 def test_withdrawal_and_a_pending_request_leave_the_report_view_only() -> None:
     withdrawn = _facts(report_download=report_access.WITHDRAWN, downloaded=True)
-    assert report_access.refusal(withdrawn, _day(9))[0] == 403
+    assert report_access.sharing(withdrawn, _day(9)).download[0] == 403
     panel = report_access.panel(withdrawn, _day(9))
     assert panel["consent"]["status"] == "Withdrawn"
     assert panel["access"]["copy_flag"] == "Consent withdrawn"
     assert panel["access"]["viewable"] and panel["access"]["can_request"]
     silent = _facts(report_download=report_access.DECLINED, request_status="pending")
-    assert report_access.refusal(silent, _day(9))[0] == 403
+    assert report_access.sharing(silent, _day(9)).download[0] == 403
 
 
 def test_the_removal_log_carries_counts_and_ids_only() -> None:
@@ -194,15 +193,14 @@ async def test_a_run_through_its_days_then_removed_with_the_job() -> None:
                     assert [e["late"] for e in section["employers"]] == [True, False]
 
                     row = await report_access.consent_row(s, world.link_id)
-                    report_access.record_tick(row, consented=True)
+                    row.report_download, row.report_download_version = report_access.CONSENTED, 2
                     await s.flush()
-                    await report_access.require_download(s, world.link_id, None)
+                    assert (await report_access.load_sharing(s, world.link_id)).download is None
                     await report_access.withdraw(
                         s, link_id=world.link_id, candidate_id=world.cand_id
                     )
-                    with pytest.raises(HTTPException) as refused:
-                        await report_access.require_download(s, world.link_id, None)
-                    assert refused.value.status_code == 403
+                    refused = (await report_access.load_sharing(s, world.link_id)).download
+                    assert refused[0] == 403
 
                     receipt = await erasure.job_closure_erasure(s, job_id=world.job_id)
                     assert receipt.bgv_runs_deleted == 1

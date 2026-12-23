@@ -123,6 +123,8 @@ VIDEO_READY = "Ready"
 VIDEO_PROCESSING = "Processing"
 VIDEO_FAILED = "Failed"
 VIDEO_NONE = "No recording"
+#: There is a recording and no consent, standing now, to show it.
+VIDEO_NOT_SHARED = "Not shared"
 
 #: What each word means, in one client-facing sentence. Served with the word so
 #: the dashboard never invents copy.
@@ -199,6 +201,21 @@ def video_status_word(status: str | None, *, media_deleted: bool = False) -> str
     if status in lifecycle.FAILURE_STATUSES:
         return VIDEO_FAILED
     return VIDEO_PROCESSING
+
+
+def video_words(
+    status: str | None, *, media_deleted: bool, conversation_status: str | None,
+    withheld: str | None,
+) -> tuple[str, str]:
+    """The word and its sentence, for the tables and the route they open.
+    `withheld` is why the recording may not be watched
+    (`report_access.Sharing.watch`); with no recording there is nothing to withhold."""
+    word = video_status_word(status, media_deleted=media_deleted)
+    if withheld is not None and word != VIDEO_NONE:
+        return VIDEO_NOT_SHARED, withheld
+    return word, video_status_detail(
+        word, media_deleted=media_deleted, conversation_status=conversation_status
+    )
 
 
 def is_servable(recording: VideoRecording | None) -> bool:
@@ -295,10 +312,9 @@ async def require_hiring_team(session: AsyncSession, user: Any, job_id: uuid.UUI
 def preview_url(recording: VideoRecording) -> tuple[str, int]:
     """A short-lived streaming URL for the browser's own video player.
 
-    Inline, no disposition: the player streams it. The TTL is a setting and
-    covers a full watch-through of the longest permitted interview, because a
-    seek after expiry is a range request S3 will refuse. Returns
-    (url, ttl_seconds).
+    Inline, no disposition. The player fetches the whole file once and plays
+    its own copy, so the address needs minutes and not the length of the
+    session: a withdrawal must take effect (W-96). Returns (url, ttl_seconds).
     """
     ttl = get_settings().video_preview_url_ttl_seconds
     return (

@@ -21,11 +21,12 @@ from pydantic import BaseModel
 from pypdf import PdfReader
 
 from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
-from app.schemas.vhint_report import VHintReportOut
+from app.schemas.vhint_report import VHintReport, VHintReportOut
 from app.services import audit, bgv_workflow, report_access
 from app.services.proctoring import phrasing
 from app.services.vhint import reading
 from tests.job_access_world import (  # noqa: F401 -- fixtures, re-exported
+    API,
     V2,
     World,
     caller,
@@ -180,41 +181,219 @@ def test_a_report_nobody_declared_a_field_for_is_refused(world: World) -> None: 
         world.call("owner", "GET", url(world))
 
 
+def _marked(kind: object, path: str) -> object:
+    """A value of the contract whose every word is the path of its own key."""
+    if isinstance(kind, type) and issubclass(kind, BaseModel):
+        return {
+            name: _marked(info.annotation, f"{path}.{name}".lstrip("."))
+            for name, info in kind.model_fields.items()
+        }
+    if typing.get_origin(kind) is list:
+        return [_marked(typing.get_args(kind)[0], path)]
+    models = [part for part in typing.get_args(kind) if isinstance(part, type)
+              and issubclass(part, BaseModel)]
+    return _marked(models[0], path) if models else path
+
+
+def _leaves(value: object) -> set[str]:
+    if isinstance(value, dict):
+        return set().union(*(_leaves(part) for part in value.values()))
+    if isinstance(value, list):
+        return set().union(*(_leaves(part) for part in value))
+    return {str(value)}
+
+
+#: Every key of the report a reader without `view_detailed_analysis` must not
+#: receive. A key in neither this list nor `reading._WITHOUT_DETAIL` fails the
+#: test below until somebody decides.
+CLOSED_WITHOUT_DETAIL = {
+    "overall.strengths", "overall.gaps", "overall.focus",
+    "parameters.coverage", "parameters.aligned", "parameters.partial", "parameters.gaps",
+    "parameters.contradictions", "parameters.assumptions", "parameters.probes",
+    "parameters.groups.remarks", "parameters.groups.lines.finding",
+    "parameters.groups.lines.evidence.source", "parameters.groups.lines.evidence.status",
+    "parameters.groups.lines.evidence.text",
+    *(f"{part}.{key}" for part in ("joining", "stay")
+      for key in ("signals.label", "signals.reading", "unknowns", "probes")),
+    "proctoring.events.at", "proctoring.events.label", "proctoring.events.detail",
+    "transcript.note", "transcript.sections.key", "transcript.sections.label",
+    *(f"transcript.sections.items.{key}" for key in (
+        "number", "kind", "case_title", "situation", "question", "code.language", "code.text",
+        "answer", "answer_code.language", "answer_code.text", "result", "correct_answer",
+        "explanation",
+    )),
+}
+
+
+def test_every_key_of_the_report_is_decided_for_a_reader_without_the_detail(monkeypatch) -> None:
+    whole = _marked(VHintReport, "")
+    monkeypatch.setattr(reading, "_STATED_FACTS", {"candidate.facts.label"})
+    shown = _leaves(reading.without_detail(whole)) & _leaves(whole)
+    decided: set[str] = set()
+
+    def walk(allowed: object, path: str) -> None:
+        if isinstance(allowed, dict):
+            for key, part in allowed.items():
+                walk(part, f"{path}.{key}".lstrip("."))
+        elif allowed is True:
+            decided.add(path)
+
+    walk(reading._WITHOUT_DETAIL, "")
+    open_whole = {"header", "job", "scale", "overall.radar", "parameters.chart",
+                  "proctoring.checks", "background"}
+    assert {key for key in decided if key not in shown} == open_whole
+    assert _leaves(whole) - shown == CLOSED_WITHOUT_DETAIL
+    # A section opened whole is spelled out too, so a key added to one is seen.
+    assert {key for key in shown if key.rpartition(".")[0] in open_whole} == {
+        *(f"header.{k}" for k in ("title", "subtitle", "company", "legal_name", "confidentiality",
+                                  "report_date", "candidate_reference", "job_reference")),
+        *(f"job.{k}" for k in ("employer", "title", "level", "location", "reporting_line",
+                               "compensation", "joining_requirement")),
+        "scale.grade", "scale.meaning", "overall.radar.key", "overall.radar.label",
+        "overall.radar.grade", "parameters.chart.label", "parameters.chart.grade",
+        "proctoring.checks.label", "proctoring.checks.status", "background.status",
+    }
+
+
+def test_a_key_nobody_decided_is_emptied() -> None:
+    extended = payload(1)
+    extended["overall"]["new_note"] = "SECRET"
+    extended["new_section"] = {"text": "SECRET", "rows": ["SECRET"]}
+    assert "SECRET" not in json.dumps(reading.without_detail(extended))
+
+
 def test_without_the_detail_the_answers_and_findings_stay_closed(world: World) -> None:  # noqa: F811
-    content = store(world)
+    content = payload(4)
+    content["candidate"]["facts"] += [
+        {"label": "Resume review", "value": "Matches on Python."},
+        {"label": "Notice period", "value": "60 days"},
+    ]
+    content = store(world, candidate=content["candidate"])
     world.assign("hiring_manager", "hiring_manager", view_detailed_analysis=False)
     body = world.call("hiring_manager", "GET", url(world)).json()
-    assert [p["grade"] for p in body["parameters"]] == [p["grade"] for p in content["parameters"]]
+    # Every section and every skill keeps its match word.
+    assert [
+        [p["grade"], [[g["grade"], [(line["name"], line["grade"]) for line in g["lines"]]]
+                      for g in p["groups"]]] for p in body["parameters"]
+    ] == [
+        [p["grade"], [[g["grade"], [(line["name"], line["grade"]) for line in g["lines"]]]
+                      for g in p["groups"]]] for p in content["parameters"]
+    ]
     assert body["overall"]["narrative"] == content["overall"]["narrative"]
     assert body["transcript"] == {"note": reading.DETAIL_WITHHELD, "sections": []}
+    assert "Notice period" in {fact["label"] for fact in body["candidate"]["facts"]}
     shown = json.dumps(body)
-    assert content["transcript"]["sections"][0]["items"][0]["question"] not in shown
-    assert content["parameters"][0]["groups"][0]["lines"][0]["finding"] not in shown
-    assert content["parameters"][0]["probes"][0] not in shown
+    for closed in (
+        content["transcript"]["sections"][0]["items"][0]["question"],
+        content["parameters"][0]["groups"][0]["lines"][0]["finding"],
+        content["parameters"][0]["probes"][0], content["overall"]["focus"][0],
+        "Matches on Python.",
+    ):
+        assert closed not in shown
+
+
+# ── Reading the answers is on the record ─────────────────────────────────────
+
+
+def _transcript_reads(world: World) -> list[tuple]:  # noqa: F811
+    return [
+        (row["actor_user_id"], row["application_id"], row["candidate_id"], row["job_id"])
+        for row in world.audit(audit.ASSESSMENT_TRANSCRIPT_VIEWED)
+    ]
+
+
+def test_every_way_the_answers_are_handed_over_is_audited_once(world: World) -> None:  # noqa: F811
+    store(world)
+    consent(world, "consented")
+    row = (world.people["owner"], world.link, world.candidate, world.job)
+    said = {"decision": "Hold", "reason": "Waiting for the panel."}
+    for at, (method, suffix, body) in enumerate((
+        ("GET", "", None), ("GET", "/pdf", None), ("POST", "/manager-decision", said),
+    ), start=1):
+        assert world.status("owner", method, url(world, suffix), json=body) == 200
+        assert _transcript_reads(world) == [row] * at, suffix
+
+
+def test_no_read_is_recorded_when_no_answer_was_handed_over(world: World, monkeypatch) -> None:  # noqa: F811
+    from app.services.vhint import pdf
+
+    store(world)
+    consent(world, "consented")
+    assert world.status("owner", "GET", url(world, "/state")) == 200
+    world.assign("hiring_manager", "hiring_manager", view_detailed_analysis=False,
+                 download_reports=True)
+    for suffix in ("", "/pdf"):
+        assert world.status("hiring_manager", "GET", url(world, suffix)) == 200
+
+    def broken(_report: object) -> bytes:
+        raise RuntimeError("the file could not be written")
+
+    monkeypatch.setattr(pdf, "render", broken)
+    with pytest.raises(RuntimeError):
+        world.call("owner", "GET", url(world, "/pdf"))
+    sql("UPDATE assessment_consents SET report_download = 'withdrawn' "
+        "WHERE job_candidate_link_id = :l", l=world.link)
+    assert world.status("owner", "GET", url(world)) == 403
+    assert _transcript_reads(world) == []
 
 
 # ── Background verification ──────────────────────────────────────────────────
 
 
-def test_every_previous_employer_is_a_row_and_only_an_answer_verifies(world: World) -> None:  # noqa: F811
+def _reviewed(world: World, status: str) -> None:  # noqa: F811
+    sql(
+        "UPDATE bgv_verifications SET status = :s, form_submitted_at = now() "
+        "WHERE candidate_id = :c AND responded_at IS NOT NULL", s=status, c=world.candidate,
+    )
+
+
+def test_every_previous_employer_is_a_row_and_only_a_confirmed_answer_verifies(world: World) -> None:  # noqa: F811
     store(world)
     employers(world)
+    _reviewed(world, "verified")
     background = world.call("owner", "GET", url(world)).json()["background"]
     assert [row["employer"] for row in background["employers"]] == [
         "Newest Ltd", "Middle Ltd", "Oldest Ltd",
     ]
     answered, asked, never = background["employers"]
     assert answered == {
-        "employer": "Newest Ltd", "response": "Responded",
+        "employer": "Newest Ltd", "response": "Employer confirmed",
         "period": "Jan 2024 to Jun 2025 (Verified)", "title": "Engineer (Verified)",
         "compensation": "Not confirmed", "education": "Yes",
         "address": "Not reported", "identity": "Not reported",
     }
-    assert (asked["response"], asked["education"], asked["address"]) == ("Pending",) * 3
+    assert (asked["response"], asked["education"], asked["address"]) == (
+        "Awaiting response", "Pending", "Pending"
+    )
     assert never["response"] == "Not initiated"
     assert "Verified" not in json.dumps([asked, never])
     # Reading a verification finding is on the record.
     assert len(world.audit(bgv_workflow.AUDIT_FINDINGS_READ)) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "response", "item"),
+    [("pending", "Response received", "Response received"),
+     ("not_verified", "Differs", "Not verified")],
+)
+def test_a_reply_nobody_confirmed_verifies_nothing(
+    world: World, status: str, response: str, item: str  # noqa: F811
+) -> None:
+    """The employer said yes to every item; a person has not agreed, or did not."""
+    store(world)
+    consent(world, "consented")
+    employers(world)
+    if status != "pending":
+        _reviewed(world, status)
+    row = world.call("owner", "GET", url(world)).json()["background"]["employers"][0]
+    assert row == {
+        "employer": "Newest Ltd", "response": response,
+        "period": f"Jan 2024 to Jun 2025 ({item})", "title": f"Engineer ({item})",
+        "compensation": item, "education": item, "address": item, "identity": "Not reported",
+    }
+    # The verification section beside the report says the same word.
+    section = world.call("owner", "GET", f"{V2}/report-access/links/{world.link}").json()["bgv"]
+    assert section["employers"][0]["status"] == response
 
 
 def test_a_reader_without_the_findings_is_told_so_and_sees_none(world: World) -> None:  # noqa: F811
@@ -371,22 +550,54 @@ def test_the_file_opens_as_soon_as_the_report_is_ready(world: World, mode: str) 
     assert len(world.audit(audit.VHINT_PDF_DOWNLOADED)) == 2
 
 
-@pytest.mark.parametrize("word", ["declined", "withdrawn"])
-def test_a_refusal_leaves_the_report_to_read_and_not_to_keep(world: World, word: str) -> None:  # noqa: F811
-    store(world)
-    consent(world, word)
-    assert world.status("owner", "GET", url(world)) == 200
-    refused = world.call("owner", "GET", url(world, "/pdf"))
-    assert (refused.status_code, refused.json()["detail"]) == (
-        403, report_access.NOT_CONSENTED_MESSAGE
-    )
-    assert world.audit(audit.VHINT_PDF_DOWNLOADED) == []
-    # The existing request flow still opens it, by the candidate's own answer.
+def _accept_request(world: World) -> None:  # noqa: F811
     sql(
         "UPDATE assessment_consents SET access_request_status = 'accepted', "
         " access_requested_at = now(), access_undertaking_at = now(), access_answered_at = now() "
         "WHERE job_candidate_link_id = :l", l=world.link,
     )
+
+
+@pytest.mark.parametrize("word", ["declined", "withdrawn"])
+def test_a_refusal_closes_the_report_on_every_path(world: World, word: str) -> None:  # noqa: F811
+    """The consent covers viewing and downloading, so its refusal closes both."""
+    graded(world, days_ago=0)
+    store(world)
+    consent(world, word)
+    reports = f"{V2}/assessments"
+    closed = (403, {"detail": report_access.REPORT_NOT_SHARED})
+    for method, path in (
+        ("GET", url(world)), ("GET", url(world, "/state")), ("GET", url(world, "/pdf")),
+        ("GET", f"{reports}/reports/links/{world.link}"),
+        ("GET", f"{reports}/reports/links/{world.link}/citations"),
+        ("GET", f"{reports}/transcripts/links/{world.link}"),
+        ("POST", url(world, "/manager-decision")),
+    ):
+        body = {"decision": "Hold", "reason": "Budget"} if method == "POST" else None
+        refused = world.call("owner", method, path, json=body)
+        assert (refused.status_code, refused.json()) == closed, path
+    assert world.call("owner", "GET", f"{V2}/vhint/jobs/{world.job}/analyses").json() == []
+    assert world.audit(audit.VHINT_PDF_DOWNLOADED) == []
+    panel = world.call("owner", "GET", f"{V2}/report-access/links/{world.link}").json()["access"]
+    assert (panel["viewable"], panel["download_open"], panel["message"], panel["can_request"]) == (
+        False, False, report_access.REPORT_NOT_SHARED, True
+    )
+    # The existing request flow opens it, by the candidate's own answer.
+    _accept_request(world)
+    for suffix in ("", "/pdf"):
+        assert world.status("owner", "GET", url(world, suffix)) == 200
+
+
+@pytest.mark.parametrize("word", ["declined", "withdrawn"])
+def test_a_refusal_of_the_earlier_download_text_leaves_the_report_to_read(world: World, word: str) -> None:  # noqa: F811
+    store(world)
+    consent(world, word, version=1)
+    assert world.status("owner", "GET", url(world)) == 200
+    refused = world.call("owner", "GET", url(world, "/pdf"))
+    assert (refused.status_code, refused.json()["detail"]) == (
+        403, report_access.NOT_CONSENTED_MESSAGE
+    )
+    _accept_request(world)
     assert world.status("owner", "GET", url(world, "/pdf")) == 200
 
 
@@ -472,43 +683,125 @@ def test_a_name_in_another_script_still_makes_a_file_name(world: World) -> None:
 # ── The session video follows the same consent ───────────────────────────────
 
 
-@pytest.mark.parametrize(
-    ("word", "version", "earlier", "allowed"),
-    [
-        ("consented", 2, None, True),
-        ("declined", 2, True, False),
-        ("withdrawn", 2, True, False),
-        # A consent that named only the report does not cover the video.
-        ("consented", 1, None, False),
-        ("consented", 1, True, True),
-        (None, 0, True, True),
-        (None, 0, None, False),
-    ],
-)
-def test_the_video_may_be_kept_when_the_consent_names_it(
-    world: World, word: str | None, version: int, earlier: bool | None, allowed: bool  # noqa: F811
-) -> None:
-    if word is not None:
-        consent(world, word, version=version)
+OPEN, SHUT = 200, 403
+
+
+def _recording(world: World) -> None:  # noqa: F811
+    conversation = uuid.uuid4()
     sql(
-        "UPDATE candidates SET retain_video_consent = :e WHERE id = :c",
-        e=earlier, c=world.candidate,
+        "INSERT INTO assessment_conversations (id, tenant_id, job_id, job_candidate_link_id, "
+        " grade, status, mode, started_at, completed_at) VALUES (:i, :t, :j, :l, "
+        " 'non_managerial', 'completed', 'conversational', now(), now())",
+        i=conversation, t=world.tenant, j=world.job, l=world.link,
+    )
+    sql(
+        "INSERT INTO video_recordings (id, tenant_id, conversation_id, candidate_id, "
+        " job_candidate_link_id, status, source_format, stored_format, s3_compressed_key, "
+        " raw_deleted, started_at) VALUES (gen_random_uuid(), :t, :i, :c, :l, 'ready', "
+        " 'video/webm', 'mp4', 'assessment-video/x.mp4', true, now())",
+        i=conversation, t=world.tenant, c=world.candidate, l=world.link,
     )
 
-    async def ask() -> bool:
-        from app.core.db import superadmin_scope
-        from app.models.candidate import Candidate
-        from tests.dashboard_world import sessions
 
-        async with sessions()() as session, session.begin():
-            async with superadmin_scope(session):
-                candidate = await session.get(Candidate, world.candidate)
-                return await report_access.video_download_allowed(session, world.link, candidate)
+@pytest.mark.parametrize(
+    ("word", "version", "earlier", "accepted", "play", "keep"),
+    [
+        ("consented", 2, None, False, OPEN, OPEN),
+        ("consented", 2, False, False, OPEN, OPEN),
+        ("declined", 2, True, False, SHUT, SHUT),
+        ("withdrawn", 2, True, False, SHUT, SHUT),
+        # An accepted request names the report, not the video.
+        ("withdrawn", 2, True, True, SHUT, SHUT),
+        # The earlier text named only the report: what that person agreed to
+        # about the video stands, and a refusal is respected.
+        ("consented", 1, None, False, OPEN, SHUT),
+        ("consented", 1, False, False, OPEN, SHUT),
+        ("consented", 1, True, False, OPEN, OPEN),
+        ("declined", 1, True, False, SHUT, SHUT),
+        ("withdrawn", 1, True, False, SHUT, SHUT),
+        # No choice recorded: the earlier rule, unchanged.
+        (None, 0, True, False, OPEN, OPEN),
+        (None, 0, False, False, OPEN, SHUT),
+        (None, 0, None, False, OPEN, SHUT),
+    ],
+)
+def test_one_consent_decides_every_way_to_the_video(
+    world: World, monkeypatch, word: str | None, version: int, earlier: bool | None,  # noqa: F811
+    accepted: bool, play: int, keep: int,
+) -> None:
+    from app.services import object_storage
 
-    assert asyncio.run(ask()) is allowed
+    signed: list[int] = []
+
+    def sign(_key: str, *, ttl_seconds: int, filename: str | None = None) -> str:
+        signed.append(ttl_seconds)
+        return "https://media.invalid/v"
+
+    monkeypatch.setattr(object_storage, "presigned_get_url", sign)
+    _recording(world)
+    if word is not None:
+        consent(world, word, version=version)
+    if accepted:
+        _accept_request(world)
+    sql("UPDATE candidates SET retain_video_consent = :e WHERE id = :c",
+        e=earlier, c=world.candidate)
+    path = f"{API}/videos/links/{world.link}"
+    played = world.call("owner", "POST", f"{path}/preview")
+    kept = world.call("owner", "POST", f"{path}/download")
+    assert (played.status_code, kept.status_code) == (play, keep)
+    # No address exists for what is closed, and one that exists lives minutes.
+    assert len(signed) == [play, keep].count(OPEN)
+    assert all(0 < seconds <= 600 for seconds in signed)
+
+    facts = world.call("owner", "GET", path).json()
+    assert (facts["preview_available"], facts["download_available"]) == (
+        play == OPEN, keep == OPEN
+    )
+    [row] = world.call("owner", "GET", f"{API}/jobs/{world.job}/candidates").json()["results"]
+    words = ("video_status", "video_status_detail")
+    assert [row[key] for key in words] == [facts[key] for key in words]
+    if play == SHUT:
+        assert [row[key] for key in words] == ["Not shared", report_access.VIDEO_NOT_SHARED]
+        assert facts["video_stage_detail"] == report_access.VIDEO_NOT_SHARED
+        assert played.json()["detail"] == kept.json()["detail"] == report_access.VIDEO_NOT_SHARED
+    else:
+        assert row["video_status"] == "Ready"
+        if keep == SHUT:
+            assert facts["download_blocked_reason"] == kept.json()["detail"]
 
 
-# ── What was removed stays removed ───────────────────────────────────────────
+def test_the_table_offers_no_report_that_may_not_be_opened(world: World) -> None:  # noqa: F811
+    graded(world, days_ago=0)
+    store(world)
+    consent(world, "consented")
+
+    def row() -> tuple:
+        [found] = world.call("owner", "GET", f"{API}/jobs/{world.job}/candidates").json()["results"]
+        return found["has_report"], found["vhint_report_status"], found["vhint_report_detail"]
+
+    assert row() == (True, "Available", None)
+    sql("UPDATE assessment_consents SET report_download = 'withdrawn' "
+        "WHERE job_candidate_link_id = :l", l=world.link)
+    assert row() == (False, "Not available", report_access.REPORT_NOT_SHARED)
+
+
+def test_the_consent_recorded_today_is_the_one_that_opens_both() -> None:
+    from app.models.dual_mode import AssessmentConsent
+    from app.services import assessment_consent
+
+    assert assessment_consent.SHARING_VERSION == report_access.VIDEO_VERSION
+    for word in ("consented", "declined", "withdrawn"):
+        for version in (1, 2):
+            row = AssessmentConsent(report_download=word, report_download_version=version)
+            facts = report_access.AccessFacts(word, None, None, None, version=version)
+            shared = report_access.sharing(facts, datetime.now(timezone.utc))
+            opened = (shared.read, shared.download, shared.watch, shared.keep_video) == (None,) * 4
+            assert opened is assessment_consent.covers_sharing(row), (word, version)
+
+
+def test_no_sentence_about_sharing_blames_the_candidate() -> None:
+    for said in (report_access.REPORT_NOT_SHARED, report_access.VIDEO_NOT_SHARED):
+        assert not re.search("candidate|refused|declined|withdr", said, re.IGNORECASE)
 
 
 def test_the_second_file_the_older_route_and_the_waiting_day_are_gone(world: World) -> None:  # noqa: F811
@@ -518,7 +811,12 @@ def test_the_second_file_the_older_route_and_the_waiting_day_are_gone(world: Wor
     assert world.status("owner", "GET", f"{V2}/assessments/reports/links/{world.link}/pdf") == 404
     for module in ("app.services.siddhi.delivery", "app.services.report_pdf"):
         assert importlib.util.find_spec(module) is None, module
-    gone = re.compile(r"qa-pdf|render_qa_pdf|gate_delivery|DOWNLOAD_DAY|download_opens")
+    gone = re.compile(
+        r"qa-pdf|render_qa_pdf|gate_delivery|DOWNLOAD_DAY|download_opens"
+        # The separate tick (W-96), and the second and third deciders it left.
+        r"|record_tick|TICK_TEXT|TICK_VERSION|tick_digest"
+        r"|require_download\b|DOWNLOAD_WITHHELD_REASON|_download_consented"
+    )
     assert sweep(gone, roots=(BACKEND / "app",)) == []
 
 

@@ -223,9 +223,9 @@ async def test_the_employer_asks_with_the_undertaking_once(world) -> None:
         "assessment_mode, consent_status, consented_at, consent_version, "
         "privacy_policy_version, terms_version, report_download, report_download_version, "
         "report_download_digest) SELECT :i, tenant_id, candidate_id, id, 'conversational', "
-        "'granted', now(), 'v1', 'v1', 'v1', 'declined', :v, :d "
+        "'granted', now(), 'v1', 'v1', 'v1', 'declined', 1, 'd' "
         "FROM job_candidate_links WHERE id = :l",
-        i=uuid.uuid4(), l=link, v=report_access.TICK_VERSION, d=report_access.tick_digest(),
+        i=uuid.uuid4(), l=link,
     )
     url = f"/api/v2/report-access/links/{link}/request"
     async with http.api(w) as api:

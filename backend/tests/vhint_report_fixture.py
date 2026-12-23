@@ -238,10 +238,10 @@ def payload(questions: int = 30) -> dict[str, Any]:
         "background": {
             "status": "One of two previous employers has answered.",
             "employers": [
-                {"employer": "Copperleaf Systems Private Limited", "response": "Responded",
+                {"employer": "Copperleaf Systems Private Limited", "response": "Employer confirmed",
                  "period": "Jun 2022 to Nov 2026 (Verified)", "title": "Senior Software Engineer (Verified)",
                  "compensation": "Not confirmed", "education": "Yes", "address": "Not reported", "identity": "Not reported"},
-                {"employer": "Bluewave Infotech", "response": "Pending", "period": "Jul 2019 to May 2022 (Pending)",
+                {"employer": "Bluewave Infotech", "response": "Awaiting response", "period": "Jul 2019 to May 2022 (Pending)",
                  "title": "Software Engineer (Pending)", "compensation": "Pending", "education": "Pending",
                  "address": "Pending", "identity": "Not reported"},
             ],

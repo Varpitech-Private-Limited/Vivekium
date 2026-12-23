@@ -39,7 +39,12 @@ from app.schemas.assessments import (
 from app.services import job_access
 from app.services import audit
 from app.services import capabilities as caps
-from app.services import assessment_transcript, job_assessment_retention, vhint_view
+from app.services import (
+    assessment_transcript,
+    job_assessment_retention,
+    report_access,
+    vhint_view,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -77,10 +82,11 @@ async def _require_assessment_records_readable(
 async def _application_in_tenant(
     session: AsyncSession, user: CurrentUser, link_id: uuid.UUID, *, not_found: str
 ) -> JobCandidateLink:
-    """The application, or 404, then the closure gate (410). Cross-tenant reads
-    answer 404, never 403."""
+    """The application, or 404, then the closure gate (410), then the consent to
+    share it (403, W-96). Cross-tenant reads answer 404, never 403."""
     link = await _application_in_scope(session, user, link_id, not_found=not_found)
     await _require_assessment_records_readable(session, user, link)
+    report_access.enforce((await report_access.load_sharing(session, link.id)).read)
     return link
 
 
@@ -111,6 +117,28 @@ async def _report_for(
 
 def _actor_role(user: CurrentUser) -> str | None:
     return getattr(user.role, "value", user.role)
+
+
+async def record_transcript_read(
+    session: AsyncSession, user: CurrentUser, link: JobCandidateLink, request: Request,
+    **metadata: int,
+) -> None:
+    """The candidate's questions and answers were handed to this reader."""
+    await audit.record_action(
+        session,
+        action=audit.ASSESSMENT_TRANSCRIPT_VIEWED,
+        actor_user_id=user.user_id,
+        actor_role=_actor_role(user),
+        tenant_id=user.tenant_id,
+        resource_type="job_candidate_link",
+        resource_id=link.id,
+        job_id=link.job_id,
+        application_id=link.id,
+        candidate_id=link.candidate_id,
+        request_method=request.method,
+        request_path=request.url.path,
+        metadata=metadata or None,
+    )
 
 
 # ── The V-HINT Analysis ─────────────────────────────────────────────────────────
@@ -254,21 +282,7 @@ async def get_transcript(
     )
     # AUDITED after the gates and before anything is read: a refused request
     # read nothing, and every request that reaches here reads the answers.
-    await audit.record_action(
-        session,
-        action=audit.ASSESSMENT_TRANSCRIPT_VIEWED,
-        actor_user_id=user.user_id,
-        actor_role=_actor_role(user),
-        tenant_id=user.tenant_id,
-        resource_type="job_candidate_link",
-        resource_id=link.id,
-        job_id=link.job_id,
-        application_id=link.id,
-        candidate_id=link.candidate_id,
-        request_method=request.method,
-        request_path=request.url.path,
-        metadata={"offset": offset, "limit": limit},
-    )
+    await record_transcript_read(session, user, link, request, offset=offset, limit=limit)
     conversation = await assessment_transcript.conversation_for(session, link.id)
     candidate_name = (
         await session.execute(select(Candidate.full_name).where(Candidate.id == link.candidate_id))

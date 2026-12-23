@@ -28,6 +28,7 @@ from app.api.assessment_reports import (
     _application_in_scope,
     _application_in_tenant,
     _require_assessment_records_readable,
+    record_transcript_read,
 )
 from app.api.deps import CurrentUser, get_tenant_db, require_capability
 from app.api.job_setup import _decide, _require, _resource, _staff_job
@@ -267,7 +268,11 @@ async def list_analyses(
         ).all()
     )
     latest: dict[uuid.UUID, dict[str, Any]] = {}
+    # An analysis that may not be opened is not summarised here either.
+    closed = await report_access.closed_links(session, job.id)
     for analysis, name in rows:
+        if analysis.job_candidate_link_id in closed:
+            continue
         latest.setdefault(
             analysis.job_candidate_link_id,
             {
@@ -305,9 +310,11 @@ async def _latest(session: AsyncSession, link: JobCandidateLink) -> VHintAnalysi
 
 
 async def _load(
-    session: AsyncSession, user: CurrentUser, link: JobCandidateLink
+    session: AsyncSession, user: CurrentUser, link: JobCandidateLink, request: Request
 ) -> reading.Loaded:
-    """The report as this reader may see it, on screen and in the file."""
+    """The report as this reader may see it, on screen and in the file, and the
+    audit rows of what it hands over. Every route that returns the report comes
+    through here; one that fails afterwards rolls the rows back with it."""
     access = await job_access.load(session, user)
     findings = access.allows(caps.VIEW_BGV_FINDINGS, link.job_id)
     loaded = await reading.load(
@@ -320,6 +327,8 @@ async def _load(
         await bgv_workflow.record_findings_read(
             session, user, candidate_id=link.candidate_id, job_id=link.job_id
         )
+    if any(section.items for section in loaded.report.transcript.sections):
+        await record_transcript_read(session, user, link, request)
     return loaded
 
 
@@ -354,12 +363,13 @@ async def _decision_out(
 @router.get("/links/{link_id}", response_model=VHintReportOut)
 async def get_analysis(
     link_id: uuid.UUID,
+    request: Request,
     user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     """The V-HINT Analysis report of every application that has one, in the one shape."""
     link = await _application_in_tenant(session, user, link_id, not_found=NOT_READY)
-    loaded = await _load(session, user, link)
+    loaded = await _load(session, user, link, request)
     return loaded.report.model_dump() | await _decision_out(
         session, user, link, analysed=loaded.analysis is not None
     )
@@ -414,9 +424,8 @@ async def download_analysis_pdf(
     link = await _application_in_scope(session, user, link_id, not_found=NOT_READY)
     if not await report_access.governs(session, link.id):
         await _require_assessment_records_readable(session, user, link)
-    candidate = await session.get(Candidate, link.candidate_id)
-    await report_access.require_download(session, link.id, candidate)
-    loaded = await _load(session, user, link)
+    report_access.enforce((await report_access.load_sharing(session, link.id)).download)
+    loaded = await _load(session, user, link, request)
     payload = await run_in_threadpool(pdf.render, loaded.report)
     # Written only once the bytes exist: a refused or failed render downloaded
     # nothing.
@@ -451,6 +460,7 @@ async def download_analysis_pdf(
 async def record_decision(
     link_id: uuid.UUID,
     body: DecisionIn,
+    request: Request,
     user: CurrentUser = Depends(require_capability(caps.SUBMIT_HIRING_RECOMMENDATION)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
@@ -499,4 +509,4 @@ async def record_decision(
         # Somebody who may give a recommendation and not read the Analysis gets
         # back what they recorded, and nothing of the report.
         return recorded
-    return (await _load(session, user, link)).report.model_dump() | recorded
+    return (await _load(session, user, link, request)).report.model_dump() | recorded

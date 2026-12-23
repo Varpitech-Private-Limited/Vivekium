@@ -234,31 +234,71 @@ def _day(value: date) -> str:
     return f"{value.day} {value:%B %Y}"
 
 
-def without_detail(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """The report for somebody who may read it and not the detailed analysis:
-    the grades of the sections and their summaries. The skills, the evidence,
-    the questions and the candidate's answers are `view_detailed_analysis`."""
-    hidden = {
-        "chart": [], "groups": [], "aligned": [], "partial": [], "gaps": [],
-        "contradictions": [], "assumptions": [], "probes": [],
+#: What the candidate said about themselves. Any other line beside the name was
+#: read out of the resume or a project, and is the detailed analysis.
+_STATED_FACTS = frozenset({
+    # An earlier report (`legacy`).
+    "Current pay, as stated", "Expected pay, as stated", "Notice period, as stated",
+    "Preferred way of working", "PAN card", "Aadhaar", "PF or UAN", "Resignation accepted",
+    # Version 4.0 (`sections.candidate_brief`).
+    "Total experience", "Last or current role", "Last or current employer", "Notice period",
+    "Preferred work mode",
+})
+_PREDICTION = {
+    "grade": True, "likelihood": True, "statement": True, "rationale": True, "limits": True,
+}
+#: What somebody who may open the report and not the detailed analysis may see:
+#: every match word, the summaries and the stated facts. True is shown, a
+#: sentence stands in place of the value, and A KEY THAT IS NOT HERE IS EMPTIED.
+_WITHOUT_DETAIL: dict[str, Any] = {
+    "report_version": True,
+    "from_earlier_assessment": True,
+    "header": True,
+    "candidate": {"name": True, "headline": True, "facts": {"label": True, "value": True}},
+    "job": True,
+    "scale": True,
+    "overall": {
+        "grade": True, "recommendation": True, "narrative": True, "confidence": True,
+        "radar": True, "must_have_note": True,
+    },
+    "parameters": {
+        "key": True, "label": True, "purpose": True, "grade": True, "confidence": True,
         "coverage": "The findings behind this grade are part of the detailed analysis.",
-    }
-    return {
-        **payload,
-        "candidate": {
-            **payload["candidate"],
-            "facts": [
-                fact for fact in payload["candidate"]["facts"]
-                if fact["label"] != legacy.PROJECT_NOTE
-            ],
+        "chart": True, "remarks": True,
+        "groups": {
+            "key": True, "label": True, "grade": True,
+            "lines": {"name": True, "grade": True},
         },
-        "overall": {**payload["overall"], "strengths": [], "gaps": []},
-        "parameters": [{**block, **hidden} for block in payload["parameters"]],
-        "joining": {**payload["joining"], "signals": [], "unknowns": [], "probes": []},
-        "stay": {**payload["stay"], "signals": [], "unknowns": [], "probes": []},
-        "proctoring": {**payload["proctoring"], "events": []},
-        "transcript": {"note": DETAIL_WITHHELD, "sections": []},
-    }
+    },
+    "joining": _PREDICTION,
+    "stay": _PREDICTION,
+    # `GET /proctoring/links/{id}/report` shows these to the same readers.
+    "proctoring": {"status": True, "summary": True, "checks": True, "review_note": True},
+    # Decided by its own permission in `background_section`.
+    "background": True,
+    "transcript": {"note": DETAIL_WITHHELD},
+}
+
+
+def _only(value: Any, shown: Any) -> Any:
+    if shown is True:
+        return value
+    if isinstance(shown, str):
+        return shown
+    if isinstance(value, Mapping):
+        return {key: _only(part, (shown or {}).get(key)) for key, part in value.items()}
+    if isinstance(value, list):
+        return [_only(part, shown) for part in value] if shown else []
+    return "" if isinstance(value, str) else None
+
+
+def without_detail(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """The report for a reader without `view_detailed_analysis`, by `_WITHOUT_DETAIL`."""
+    out = _only(payload, _WITHOUT_DETAIL)
+    out["candidate"]["facts"] = [
+        fact for fact in out["candidate"]["facts"] if fact["label"] in _STATED_FACTS
+    ]
+    return out
 
 
 # ── The proctoring report ────────────────────────────────────────────────────
@@ -323,7 +363,7 @@ async def background_section(
         await session.execute(
             text(
                 "SELECT e.employer_name, e.designation, e.started_on, e.ended_on, "
-                " v.id AS verification, v.responded_at, v.form_answers_json "
+                " v.id AS verification, v.form_answers_json "
                 "FROM candidate_employments e "
                 "LEFT JOIN bgv_runs r ON r.job_candidate_link_id = :lid "
                 "LEFT JOIN bgv_verifications v ON v.candidate_employment_id = e.id "
@@ -333,35 +373,50 @@ async def background_section(
             {"lid": str(link.id), "cid": str(link.candidate_id)},
         )
     ).mappings().all()
+    # The word of each employer is the one the verification page shows.
+    words = {row["verification_id"]: row["status"] for row in section["employers"]}
     return {
         "status": section["state"],
-        "employers": [_employer_row(row) for row in rows],
+        "employers": [_employer_row(row, words.get(str(row["verification"]))) for row in rows],
     }
 
 
-def _employer_row(row: Mapping[str, Any]) -> dict[str, str]:
-    """Verified only where this employer's own answer confirms that item."""
-    asked = row["verification"] is not None
-    responded = row["responded_at"] is not None
+#: What every item of an employer reads until its reply is confirmed. A reply
+#: nobody has reviewed confirms nothing, whatever it says.
+_ITEM_WORDS = {
+    None: "Pending",
+    bgv_runs.EMPLOYER_AWAITING: "Pending",
+    bgv_runs.EMPLOYER_RECEIVED: "Response received",
+    bgv_runs.EMPLOYER_DIFFERS: "Not verified",
+}
+
+
+def _employer_row(row: Mapping[str, Any], word: str | None) -> dict[str, str]:
+    """Verified only where the reply was reviewed and confirmed AND its own
+    answer says so. `word` is `bgv_runs.employer_word`; None was never asked."""
     answers = row["form_answers_json"] or {}
 
-    def confirmed(key: str) -> str:
+    def item(key: str) -> str:
+        if word != bgv_runs.EMPLOYER_CONFIRMED:
+            return _ITEM_WORDS.get(word, "Not reported")
         if answers.get(key) is True:
             return "Verified"
-        return "Not confirmed" if responded and key in answers else "Pending"
+        return "Not confirmed" if key in answers else "Not reported"
 
     def third_party(key: str) -> str:
-        if answers.get(key) is True:
-            return "Yes"
-        return "Pending" if asked and not responded else "Not reported"
+        if word is None:
+            return "Not reported"
+        if word != bgv_runs.EMPLOYER_CONFIRMED:
+            return item(key)
+        return "Yes" if answers.get(key) is True else "Not reported"
 
     return {
         "employer": row["employer_name"],
-        "response": "Responded" if responded else "Pending" if asked else "Not initiated",
+        "response": word or "Not initiated",
         "period": f"{row['started_on']:%b %Y} to {row['ended_on']:%b %Y} "
-                  f"({confirmed('employment_period_accurate')})",
-        "title": f"{row['designation']} ({confirmed('job_title_accurate')})",
-        "compensation": confirmed("compensation_accurate"),
+                  f"({item('employment_period_accurate')})",
+        "title": f"{row['designation']} ({item('job_title_accurate')})",
+        "compensation": item("compensation_accurate"),
         "education": third_party("education_verified_at_onboarding"),
         "address": third_party("address_verified_at_onboarding"),
         # The employer form does not ask about an identity proof.
