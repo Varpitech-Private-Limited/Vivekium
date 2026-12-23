@@ -1,13 +1,15 @@
 # Architecture
 
-**Status:** current. **Reviewed:** 2026-12-19. One page; the detail is in [architecture/ESD.md](architecture/ESD.md) and what runs where is in [operations/INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md).
+**Status:** current. **Reviewed:** 2026-12-23. One page; the detail is in [architecture/ESD.md](architecture/ESD.md) and what runs where is in [operations/INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md).
 
 ## Parts
 
 | Part | Where in the code | Where it runs |
 |---|---|---|
 | Public site (`vivekium.com`) | `frontend/app/(public)/`, `frontend/components/landing/` | `web` Lambda behind CloudFront |
-| Company Workspace (`/org`), Candidate portal (`/portal`), BD portal (`/bd`), Provider portal (`/admin`) on `app.vivekium.com` | `frontend/app/(org)`, `(candidate)`, `(bd)`, `(super-admin)` | the same `web` function |
+| Company Workspace (`/org`) and Candidate portal (`/portal`) on `app.vivekium.com` | `frontend/app/(org)`, `(candidate)` | the same `web` function |
+| Provider portal (`/admin`) and BD portal (`/bd`) on `admin.vivekium.com` only | `frontend/app/(super-admin)`, `(bd)` | the same `web` function |
+| Demo (`demo.vivekium.com`): the company and candidate workspaces on sample data, answered in the browser | `frontend/lib/demo-backend/`, `frontend/lib/demo-sim/` | the same `web` function; no API |
 | API | `backend/app/api/`, rules in `backend/app/services/` | `api` Lambda, reached through `/api/*` |
 | Background work | `backend/app/workers/` | SQS to the `worker` and `worker-long` Lambdas; recordings on one on-demand Fargate task |
 | Data | `backend/app/models/`, `backend/alembic/` | Aurora PostgreSQL 17 with pgvector; DynamoDB for short-lived state; private S3 for files |

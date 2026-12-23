@@ -30,6 +30,15 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [removal-public-site-rebuild-2026-12-21.md](removal-public-site-rebuild-2026-12-21.md) | The home city drawing (U-11), the explore list, the seven-purpose wheel and the old public sections (founder walkthrough, 2026-12-21) |
 | [removal-org-chart-and-sender-grants-2026-12-21.md](removal-org-chart-and-sender-grants-2026-12-21.md) | The org chart and reporting lines, the Super Admin-only mailbox and its grants, the Ctrl K box, the four sign-in tabs (replaced by W-70 to W-73) |
 | [removal-generated-candidate-email-2026-12-21.md](removal-generated-candidate-email-2026-12-21.md) | The model path for candidate lifecycle email, its prompts and the `/outreach` composer (owner walkthrough 2026-12-21) |
+| [removal-assessment-hold-2026-12-21.md](removal-assessment-hold-2026-12-21.md) | The recruiter's hold after the third attempt, its card, email and task, and the per-item consent checklist (replaced by W-57, W-58) |
+| [removal-intelligence-dashboards-2026-12-21.md](removal-intelligence-dashboards-2026-12-21.md) | The 18 intelligence dashboards, replaced by one with seven sections |
+| [removal-swot-2026-12-21.md](removal-swot-2026-12-21.md) | The Job SWOT Analysis, its routes, task, capability and the Bodha agent (replaced by nothing, W-57) |
+| [removal-bank-slot-2026-12-21.md](removal-bank-slot-2026-12-21.md) | The bank details compliance slot |
+| [removal-demo-sim-pages-2026-12-22.md](removal-demo-sim-pages-2026-12-22.md) | The separate demo pages, replaced by the product's own pages on sample data (W-85) |
+| [removal-shared-staff-login-2026-12-23.md](removal-shared-staff-login-2026-12-23.md) | The staff door on the shared sign-in, and the Provider and Business Development people of the demo (W-97, W-99) |
+| [removal-conversation-assessment-2026-12-23.md](removal-conversation-assessment-2026-12-23.md) | The assessment as a conversation: per-question clocks, six formats, spoken answers, follow-ups (replaced by the 30 question paper, W-89) |
+| [removal-vhint-report-3-2026-12-23.md](removal-vhint-report-3-2026-12-23.md) | V-HINT report 3.0, its lengths, the day 8 opening, the two downloads and the G4 lock (replaced by report 4.0, W-94 to W-96) |
+| [removal-github-file-reads-2026-12-23.md](removal-github-file-reads-2026-12-23.md) | Reading a repository through the REST API, and the technical-job limit of the project gate (W-93) |
 | [RELEASES.md](RELEASES.md) | The deployment log, the Vivekium release working notes and the 2026-08 build log |
 | [LEGACY_RESET_SURVEY.md](LEGACY_RESET_SURVEY.md) | Brief record kept at the path the reset script writes to |
 | [DEVOPS_UPGRADE_2026-12-15.md](DEVOPS_UPGRADE_2026-12-15.md) | The owner's DevOps upgrade brief (findings, target, four phases) and what replaced it |
@@ -98,6 +107,3 @@ Code comments and older documents cite these paths. Use this table to find where
 ## Writing a record
 
 Follow [../engineering/documentation-policy.md](../engineering/documentation-policy.md): a few lines per item, no instructions, no copied bodies, always the retrieval command. A superseded design that still explains something visible in code gets a record; a statement that was simply wrong or is fully captured by Git history does not.
-| [removal-assessment-hold-2026-12-21.md](removal-assessment-hold-2026-12-21.md) | The recruiter's hold after the third attempt, its card, email and task, and the per-item consent checklist (replaced by W-57, W-58) |
-| [removal-intelligence-dashboards-2026-12-21.md](removal-intelligence-dashboards-2026-12-21.md) | The 18 intelligence dashboards, replaced by one with seven sections |
-| [removal-swot-2026-12-21.md](removal-swot-2026-12-21.md) | The Job SWOT Analysis, its routes, task, capability and the Bodha agent (replaced by nothing, W-57) |

@@ -14,7 +14,7 @@ Explain Vivekium to an organisation that takes decisions about people seriously,
 - The levels table and the team's week on `/why`, the beliefs on `/company` and the data care section on `/report` are kept from the earlier site, below the owner's new text.
 - Each page has one job (specification section 7): human judgement is explained on `/why`, evidence and data care on `/report`, the 100+ interactions once per page. Not every candidate gets an analysis: it follows a completed assessment on a job whose V-HINT settings are locked.
 - V-HINT has four core parameters: Job-based Requirements, Functional Alignment, Business Match, Performance Outcomes. Overall Analysis is their consolidated view, never a fifth. Joining Prediction, Stay Prediction and Background Verification are additional decision insights, always drawn apart from the four.
-- Grades are words: Very High, High, Medium, Low. Never a number, percentage or star.
+- Grades are words: Highly Matching, Matching, Partly Matching, Not Matching (W-94, built, release pending; the live site still shows Very High to Low on the sample's parameters). Joining and stay keep Very High, High, Medium, Low. Never a number, percentage or star.
 - Never invent a client, logo, testimonial, metric, award, partnership or capability. The 100+ leaders informed the thinking; the site never says they endorsed or co-developed anything.
 - Never name an internal agent, prompt, weight or workflow.
 - Still refused: "talent acquisition", "predicts", "guarantee", "verified", "authentic", "By Applied Agentic AI" (`landing-copy.test.tsx`, `website-spec.test.tsx`). "Hiring", "first", "only" and "Prediction" appear only where the owner's text uses them.
@@ -85,7 +85,7 @@ Rulings: the price source is the billing API (V-48). The Trial is available once
 
 - Real pages as in section 4, never one scroll with anchors. Light and dark themes through colour tokens, never fixed colours.
 - The report render's data is one object (`sample-analysis.ts`); the kite chart is drawn from it.
-- Overall phrase set: Highly Matching, Matching, Partly Matching, Not Matching (V-17). Parameter words: Very High, High, Medium, Low (V-18). Next-round set: Proceed, Proceed with focus areas, Hold, Do not proceed (V-29).
+- One phrase set for the overall and the four parameters: Highly Matching, Matching, Partly Matching, Not Matching (V-17, W-94). Next-round set: Proceed, Proceed with focus areas, Hold, Do not proceed (V-29).
 - No grade is stored or shown as a number on these pages.
 - Interaction is limited to expand and collapse, tabs and hover. Nothing animates on load or scroll; transitions stop under reduced motion.
 - Accessibility: visible focus ring on every interactive element; text contrast passes in both themes; charts carry a text description; tables have real headers.

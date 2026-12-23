@@ -11,7 +11,7 @@
 
 ## 2. Versions
 
-A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-22`, terms `2026-12-22`. `consent_version` names the sentence and the statements shown beside it (`2026-12-21.2`); `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
+A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-22`, terms `2026-12-22`. `consent_version` names the sentence and the statements shown beside it (`2026-12-21.2`; `2026-12-23.1` once W-96 is released); `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
 
 ## 3. What the new text changes, for the owner and the lawyer
 
@@ -40,12 +40,22 @@ A candidate agrees once per assessment, and the row stores `privacy_policy_versi
 
 | Where | Adds | Evidence |
 |---|---|---|
-| Terms 6 (new; the later sections move up by one) | Assessment rules, session recording, spoken answers, unfinished and ended assessments | `services/proctoring/phrasing.py`, `api/videos.py`, `workers/tasks_voice.py`, `services/proctoring/ingestion.py` |
+| Terms 6 (new; the later sections move up by one) | Assessment rules, session recording, spoken answers (only in an assessment begun earlier), unfinished and ended assessments | `services/proctoring/phrasing.py`, `api/videos.py`, `workers/tasks_voice.py`, `services/proctoring/ingestion.py` |
 | Terms 9 | What background verification asks, whom, and when it is described as confirmed | `services/bgv_autostart.py`, `services/bgv_form.py`, `services/bgv_runs.py` |
 | Terms 10 and Plans & Pricing | What one report is and when it is used | `services/credit_reconciliation.py` |
 | Terms 12 | Vivekium and V-HINT named among the protected materials | |
 | Terms 20 | What happens to data when a company's account closes | `services/tenant_deletion.py` |
 | Privacy 1 and 7 | The recording, the data lifecycle, what a deletion keeps, backups | `services/job_assessment_retention.py`, `services/erasure.py`, `infra/modules/database`, `infra/modules/storage`, `scripts/release/prune-snapshots.sh` |
 | Privacy 11 | What a candidate can do in the portal, and where to write | `api/portal.py` |
+
+**2026-12-23, built, release pending (W-89).** Section 6 of the Terms now says that one time limit covers all the questions and that new assessments have no spoken answers. The lawyer has not reviewed it (O-L1). At the release the effective date and `assessment_terms_version` move with it (section 2).
+
+**Still to change before that release, not decided here:**
+
+| Sentence | Why it is no longer true |
+|---|---|
+| Terms 6, "They can download it only where the candidate's choice about recorded video in the candidate portal allows it." | The consent that starts the assessment opens viewing and downloading of the recording, and a withdrawal closes both (W-96) |
+| Terms 6, "An assessment is complete when the last question has been answered or its time has run out" and "leaves it and does not return, no V-HINT Analysis is prepared" | A paper is handed in by the candidate or at 60 minutes with every saved choice, so somebody who leaves still gets an analysis (W-89) |
+| Privacy 7, "a V-HINT Analysis the candidate has allowed the employer to download" | The one consent now covers the report and the video (W-96) |
 
 No price, refund term or commercial term changes. Removal of inactive profiles is off (`consent_auto_deletion_enabled`), so the policy does not promise it.

@@ -1,6 +1,6 @@
 # Assessment paper, evaluation cycles and V-HINT report 4.0: the design
 
-**Status:** decided 2026-12-23, pending. **What to build:** [the owner's checklist](../spec/ASSESSMENT_PAPER_CHECKLIST.md). **This page:** the shared contracts. A change here is made here first, then in the code on both sides.
+**Status:** decided 2026-12-23; built, release pending. **What to build:** [the owner's checklist](../spec/ASSESSMENT_PAPER_CHECKLIST.md). **This page:** the shared contracts. A change here is made here first, then in the code on both sides.
 
 ## 1. The chain and its gates
 

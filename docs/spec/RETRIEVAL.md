@@ -62,7 +62,7 @@ defect that is identical on every retry. A result whose pieces were all found
 by keyword is returned and marked `semantic_unavailable`.
 
 `tests/test_evidence_retrieval_through_tools.py` fails the build when any
-module under `miti/`, `siddhi/`, `assessment_pipeline/`, `assessment_questions/`,
+module under `miti/`, `siddhi/`, `assessment_pipeline/`, `assessment_paper/`,
 the interviewer, PPI and report modules, or anything `agents/identity` lists for
 Vaada, Miti or Siddhi imports `services.rag` directly. It also forbids a direct
 `services.projects.context` import there, with one pending entry the assessment
@@ -76,9 +76,9 @@ cited). It crosses the tool boundary as its own READ tool instead.
 
 | Reader | From |
 |---|---|
-| Vaada | `assessment_questions/generate.py`: resume passages per skill, project evidence once |
-| Miti | `assessment_pipeline/grading.py`: transcript passages per skill, before the grading call |
-| Siddhi | `assessment_pipeline/composition.py`: support passages per statement |
+| Vaada | `assessment_paper/inputs.py`: resume passages per skill, project evidence once |
+| Miti | `assessment_pipeline/grading.py`: transcript passages per skill, before the grading call (an earlier conversation; a paper is graded from its recorded points) |
+| Siddhi | `assessment_pipeline/composition.py`: support passages per statement (an earlier conversation) |
 
 | Writer (`pickready.index_document`) | When |
 |---|---|

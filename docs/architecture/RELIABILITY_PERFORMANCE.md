@@ -11,7 +11,7 @@ The product must not crash, and must not be unreasonably slow while its services
 | Measure | Target while awake |
 |---|---|
 | Ordinary signed-in request, without a model call | 95 in 100 under 1 second |
-| Next assessment question | 95 in 100 within 5 seconds |
+| Next assessment question | 95 in 100 within 5 seconds (a paper serves a question already written) |
 | Server errors under the planned load | Under 1 in 100 |
 | Answers, submissions, uploads, payment events | None lost |
 | Planned load | 100 people using the product, 25 of them assessing |
@@ -24,7 +24,7 @@ The product must not crash, and must not be unreasonably slow while its services
 | Database connections run out | Pool of 12 plus 3 overflow per process (`db_pool_size`, `db_max_overflow`). 100 function environments could ask for 1,500 | At most two connections per api environment (REL-D05; the second only when a request opens a side session), a concurrency cap per function, the total held under the database limit and checked by a test. **Built:** `DB_POOL_SIZE=2`, `DB_MAX_OVERFLOW=0` on every function, reserved concurrency on the api |
 | Safety state held in memory | The model circuit breaker (`llm_router._breakers`) and request coalescing (`coalescing._inflight`) live in one process | Shared breaker state in DynamoDB; queue concurrency caps protect the model quota. **Not built:** the breaker is still per process (`llm_router._breakers`); the queue caps are |
 | Requests over 6 MB | Video parts up to 16 MB and project files up to 100 MB pass through the API | Direct uploads to S3; large downloads by signed link. **Built** (`services/direct_uploads`) |
-| New account limits | Few concurrent functions, 25 speech streams, sandboxed mail, model quotas | Raise all before launch; alarms near each limit |
+| New account limits | Few concurrent functions, sandboxed mail, model quotas | Raise all before launch; alarms near each limit |
 | Slow routes | Company research may take 80 seconds | Edge timeout of 120 seconds; anything that can exceed it is queued. **Built** (`origin_read_timeout`) |
 | Payment event while the database wakes | The webhook writes to the database | Receive, check the signature, queue, answer. **Built** (`workers/entrypoints/webhooks.py`) |
 
