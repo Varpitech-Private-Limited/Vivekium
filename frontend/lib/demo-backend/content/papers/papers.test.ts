@@ -23,6 +23,10 @@ describe("the demo papers", () => {
     ["junior-payroll", { conceptual: 15, case_study: 15, coding: 0 }],
     ["junior-planning", { conceptual: 15, case_study: 15, coding: 0 }],
     ["junior-recruiting", { conceptual: 15, case_study: 15, coding: 0 }],
+    ["junior-sales", { conceptual: 15, case_study: 15, coding: 0 }],
+    ["junior-marketing", { conceptual: 15, case_study: 15, coding: 0 }],
+    ["junior-support", { conceptual: 15, case_study: 15, coding: 0 }],
+    ["junior-legal", { conceptual: 15, case_study: 15, coding: 0 }],
     ["entry-operations", { conceptual: 15, case_study: 15, coding: 0 }],
     ["managerial-engineering", { conceptual: 10, case_study: 20, coding: 0 }],
     ["senior-business", { conceptual: 10, case_study: 20, coding: 0 }],
@@ -90,16 +94,39 @@ describe("the demo papers", () => {
     ["Executive", "Finance", "junior-accounts"],
     ["Demand Planner", "Supply", "junior-planning"],
     ["Business Analyst", "Planning", "junior-data"],
-    ["Account Executive", "Sales", "entry-operations"],
+    ["Account Executive", "Sales", "junior-sales"],
+    ["Business Development Associate", "Growth", "junior-sales"],
+    ["Sales Support Executive", "Sales", "junior-sales"],
+    ["Digital Marketing Executive", "Marketing", "junior-marketing"],
+    ["Customer Executive", "Operations", "junior-support"],
+    ["Customer Support Executive", "Customer care", "junior-support"],
+    ["Legal Associate", "Legal", "junior-legal"],
+    ["Contracts Executive", "Administration", "junior-legal"],
     ["Office Assistant", "Administration", "entry-operations"],
   ])("a junior %s in %s gets %s", (title, department, key) => expect(paperFor({ title, department }, "Junior").key).toBe(key));
+
+  it.each([
+    ["Finance", "junior-accounts"],
+    ["People", "junior-recruiting"],
+    ["Planning", "junior-planning"],
+    ["Sales", "junior-sales"],
+    ["Marketing", "junior-marketing"],
+    ["Customer care", "junior-support"],
+    ["Legal", "junior-legal"],
+  ])("a first job in %s is never asked about operations, whatever its title", (department, key) => {
+    for (const title of ["Executive", "Associate", "Office Assistant", "Coordinator", "Trainee"]) {
+      for (const level of ["Entry Level", "Junior"]) expect(paperFor({ title, department }, level).key, title).toBe(key);
+    }
+  });
 
   it("can each be reached from a demo candidate's open invitation, one of them without projects", () => {
     const { jobs, hiring, applications, personas, candidates } = createSeed();
     const people = personas.filter((persona) => persona.portal === "candidate").map((persona) => persona.id);
     const open = applications.filter((item) => people.includes(item.candidateId) && item.assessment.status === "invited");
     const keys = open.map((item) => paperFor(jobs.find((job) => job.id === item.jobId)!, hiring.setups[item.jobId].grade).key);
-    expect(new Set(keys)).toEqual(new Set(Object.keys(DEMO_PAPERS)));
+    // These four are for a job a visitor creates; the seed has none at their level.
+    const visitors = ["junior-sales", "junior-marketing", "junior-support", "junior-legal"];
+    expect(new Set([...keys, ...visitors])).toEqual(new Set(Object.keys(DEMO_PAPERS)));
     const projects = open.map((item) => candidates.find((one) => one.id === item.candidateId)!.profile.projects.length);
     expect(Math.min(...projects)).toBe(0);
     expect(Math.max(...projects)).toBeGreaterThan(0);
@@ -154,7 +181,7 @@ describe("the demo papers", () => {
   });
 
   it("ask a department's own questions, with the four levels behind every case", () => {
-    const own = ["junior-accounts", "junior-payroll", "junior-planning", "junior-recruiting"].map((key) => DEMO_PAPERS[key]);
+    const own = ["junior-accounts", "junior-payroll", "junior-planning", "junior-recruiting", "junior-sales", "junior-marketing", "junior-support", "junior-legal"].map((key) => DEMO_PAPERS[key]);
     const reasons = own.flatMap((paper) => paper.questions.map((question) => question.explanation));
     const elsewhere = papers.filter((paper) => !own.includes(paper)).flatMap((paper) => paper.questions.map((question) => question.explanation));
     expect(new Set(reasons).size).toBe(reasons.length);

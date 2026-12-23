@@ -46,13 +46,14 @@ import "@/lib/demo-backend/handlers/candidate";
 import "@/lib/demo-backend/handlers/candidate-profile";
 import { signIn } from "@/lib/demo-backend/session";
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
-import { FINAL_ONCE, PaperPlayer } from "./paper-player";
+import { FINAL_ONCE, OFFLINE, PaperPlayer } from "./paper-player";
 import { REVIEWED_NOT_RUN } from "./paper-coding-answer";
 import { numberRanges } from "./paper-review";
 
 const LINK = "app-john-backend";
 const PAPER = `/api/v2/assessments/papers/${LINK}`;
 const ended = vi.fn();
+const warned = vi.fn();
 const collect = vi.fn<ProctoringBridge["collectAnswerBehaviour"]>();
 const TYPED: AnswerBehaviour = {
   keydown_offsets_ms: [10, 90],
@@ -83,6 +84,7 @@ const bridge = (paused: boolean): ProctoringBridge => ({
     onScroll: vi.fn(),
   }),
   collectAnswerBehaviour: collect,
+  onWarning: warned,
   onConversationEnded: ended,
 });
 
@@ -294,6 +296,19 @@ describe("moving through the paper", () => {
     await waitFor(() => expect(wire.calls.at(-1)?.body).toMatchObject({ action: "mark", behaviour: { focus_ms: 7 } }));
   }, 30_000);
 
+  it("shows the warning that comes with an answer, once", async () => {
+    warned.mockReset();
+    await sit();
+    const warning = { number: 1, max_warnings: 3, event_type: "QUICK_ANSWER_AFTER_GAP", message: "Please type your answers yourself.", final: false };
+    choose(0);
+    wire.alter = (sent) => (wire.calls.at(-1)?.method === "PUT" ? { ...(sent as PaperView), warning } : sent);
+    press("Submit answer");
+    await waitFor(() => expect(warned).toHaveBeenCalledWith(warning));
+    wire.alter = null;
+    await submitOne(2);
+    expect(warned).toHaveBeenCalledTimes(1);
+  });
+
   it("sends no typing with a choice or a draft", async () => {
     collect.mockReturnValue(TYPED);
     await sit();
@@ -318,6 +333,38 @@ describe("the clock", () => {
     expect(finished.textContent).toMatch(/time/i);
     expect(ended).toHaveBeenCalledWith("completed");
   });
+
+  it("says it runs on while the page is offline, and says so no longer when the connection is back", async () => {
+    await sit();
+    expect(screen.queryByTestId("offline")).toBeNull();
+    wire.down = true;
+    fireEvent(window, new Event("offline"));
+    expect(screen.getByTestId("offline").textContent).toBe(OFFLINE);
+    choose(1);
+    await screen.findByText(/not reached us yet/);
+    wire.down = false;
+    fireEvent(window, new Event("online"));
+    await waitFor(() => expect(screen.queryByTestId("offline")).toBeNull());
+    expect((await view()).question!.saved_answer).toEqual({ selected_option_id: "b" });
+  });
+
+  it("names the change that could not be sent before the time ran out, and never calls it saved", async () => {
+    await sit();
+    choose(0);
+    await waitFor(async () => expect((await view()).question!.saved_answer).toEqual({ selected_option_id: "a" }));
+    wire.down = true;
+    choose(1);
+    await screen.findByText(/not reached us yet/);
+    vi.setSystemTime(Date.now() + 61 * 60_000);
+    await screen.findByText(/Time is up\. Your paper/);
+    wire.down = false;
+    fireEvent(window, new Event("online"));
+    const finished = await screen.findByTestId("paper-finished", undefined, { timeout: 8_000 });
+    expect(finished.textContent).toContain("Your last change to question 1 did not reach us before the paper ended");
+    // It was sent before the paper was read, so a server that takes it can.
+    const back = wire.calls.slice(wire.calls.findLastIndex(({ body }) => (body as { answer?: { selected_option_id?: string } } | undefined)?.answer?.selected_option_id === "b"));
+    expect(back[0].method).toBe("PUT");
+  }, 15_000);
 
   it("stands still and takes no answer while the session is held", async () => {
     await prepare();

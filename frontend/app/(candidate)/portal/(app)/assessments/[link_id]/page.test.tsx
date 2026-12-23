@@ -115,6 +115,7 @@ const STUB_BRIDGE: ProctoringBridge = {
   warningsUsed: 0,
   maxWarnings: 3,
   endedMessage: null,
+  onWarning: vi.fn(),
   fieldHooksFor: () => ({
     onFieldFocus: vi.fn(),
     onFieldBlur: vi.fn(),

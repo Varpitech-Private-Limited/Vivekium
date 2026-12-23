@@ -13,10 +13,14 @@
 // A 409 IS NEVER RETRIED BLINDLY. The server's sentence is shown and the paper
 // is read again: the question was already answered, is locked, or the session
 // is paused.
+//
+// THE CLOCK RUNS WHILE THIS PAGE IS OFFLINE, and the page says so. What was
+// changed offline is sent before the paper is read again. A paper that ended
+// first takes no change, so the candidate is told which answer did not arrive.
 
 import * as React from "react";
 
-import { ApiError } from "@/lib/api";
+import { ApiError, NETWORK_ERROR } from "@/lib/api";
 import { isAnswerEmpty } from "@/lib/assessment/answers";
 import { clearDraft, readDraft, writeDraft } from "@/lib/assessment/autosave";
 import type { AnswerBehaviour, AnswerPayload, AutosaveState } from "@/lib/assessment/contracts";
@@ -67,6 +71,9 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
   const [notice, setNotice] = React.useState<string | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [timeUp, setTimeUp] = React.useState(false);
+  const [offline, setOffline] = React.useState(false);
+  /** The question whose last change came after the paper had ended. */
+  const [notTaken, setNotTaken] = React.useState<number | null>(null);
 
   const paperRef = React.useRef<PaperView | null>(null);
   const receivedRef = React.useRef(0);
@@ -86,6 +93,18 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
       mounted.current = false;
       if (timer.current !== null) window.clearTimeout(timer.current);
     };
+  }, []);
+
+  /** Make a request, and note whether the server could be reached at all. */
+  const reach = React.useCallback(async <T,>(request: Promise<T>): Promise<T> => {
+    try {
+      const answer = await request;
+      if (mounted.current) setOffline(false);
+      return answer;
+    } catch (error) {
+      if (mounted.current) setOffline(error instanceof ApiError && error.status === NETWORK_ERROR);
+      throw error;
+    }
   }, []);
 
   /** Take a server view as the truth. `keep` leaves the question on screen
@@ -109,6 +128,7 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
       setPaper(view);
       const question = view.question;
       if (question?.id === shown?.id && question !== null) return;
+      if (view.state === "finished" && shown && unsaved.current?.id === shown.id) setNotTaken(shown.number);
       unsaved.current = null;
       setSave("idle");
       if (view.state === "finished" && shown) clearDraft(linkId, draftName(shown.id));
@@ -136,14 +156,14 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
 
   const refresh = React.useCallback(async (): Promise<PaperView | null> => {
     try {
-      const fresh = await readPaper(linkId);
+      const fresh = await reach(readPaper(linkId));
       adopt(fresh, true);
       return fresh;
     } catch (error) {
       console.warn("the paper could not be read again", error);
       return null;
     }
-  }, [adopt, linkId]);
+  }, [adopt, linkId, reach]);
 
   /** Send the unsaved change. True when nothing is left unsaved. */
   const flush = React.useCallback(async (): Promise<boolean> => {
@@ -154,8 +174,9 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
         const sending = unsaved.current;
         if (mounted.current) setSave((state) => (state === "retrying" ? state : "saving"));
         try {
-          const next = await answerQuestion(linkId, sending.id, sending.answer, "save");
-          if (unsaved.current === sending) {
+          const next = await reach(answerQuestion(linkId, sending.id, sending.answer, "save"));
+          // A paper that has ended answers too, and has taken nothing.
+          if (unsaved.current === sending && next.state !== "finished") {
             unsaved.current = null;
             clearDraft(linkId, draftName(sending.id));
             if (mounted.current) setSave("saved");
@@ -163,6 +184,7 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
             if (mounted.current) setNotice((shown) => (shown === NOT_SENT || shown === UNSAVED ? null : shown));
           }
           adopt(next, true);
+          if (next.state === "finished") return true;
         } catch (error) {
           const refused = error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429;
           if (refused && mounted.current) setNotice(error.message);
@@ -185,7 +207,7 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
       return true;
     });
      
-  }, [adopt, linkId, refresh]);
+  }, [adopt, linkId, reach, refresh]);
 
   const flushRef = React.useRef(flush);
   flushRef.current = flush;
@@ -224,7 +246,7 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
     setBusy(true);
     setNotice(null);
     try {
-      adopt(await inTurn(work));
+      adopt(await inTurn(() => reach(work())));
       return true;
     } catch (error) {
       if (!mounted.current) return false;
@@ -246,7 +268,7 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
     timer.current = null;
     return act(async () => {
       const next = await answerQuestion(linkId, question.id, sendable(question, answerRef.current), action, behaviour);
-      unsaved.current = null;
+      if (next.state !== "finished") unsaved.current = null;
       clearDraft(linkId, draftName(question.id));
       return next;
     });
@@ -274,13 +296,13 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
   const load = React.useCallback(async () => {
     setLoadError(null);
     try {
-      adopt(await readPaper(linkId));
+      adopt(await reach(readPaper(linkId)));
     } catch (error) {
       if (mounted.current) {
         setLoadError(error instanceof Error ? error.message : "The assessment could not be opened.");
       }
     }
-  }, [adopt, linkId]);
+  }, [adopt, linkId, reach]);
 
   React.useEffect(() => {
     void load();
@@ -293,14 +315,18 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
   // send what is waiting at once rather than at the next interval.
   React.useEffect(() => {
     if (!running) return;
-    const wake = () => {
+    const wake = async () => {
       if (document.visibilityState !== "visible") return;
+      // The change first: reading a paper whose time is over ends it.
+      if (unsaved.current && !heldRef.current) await flushRef.current();
       void refresh();
-      if (unsaved.current && !heldRef.current) void flushRef.current();
     };
+    const cut = () => setOffline(true);
+    window.addEventListener("offline", cut);
     window.addEventListener("online", wake);
     document.addEventListener("visibilitychange", wake);
     return () => {
+      window.removeEventListener("offline", cut);
       window.removeEventListener("online", wake);
       document.removeEventListener("visibilitychange", wake);
     };
@@ -321,9 +347,9 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
     if (timeUp) return;
     setTimeUp(true);
     void (async () => {
-      if (unsaved.current) await flushRef.current();
       for (let attempt = 1; mounted.current; attempt += 1) {
-        await whenVisible();
+        if (attempt > 1) await whenVisible();
+        if (unsaved.current) await flushRef.current();
         const fresh = await refresh();
         if (fresh && fresh.state !== "in_progress") return;
         const left = fresh ? msLeft(fresh, Date.now()) : 0;
@@ -347,6 +373,8 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
     notice,
     loadError,
     timeUp,
+    offline,
+    notTaken,
     setAnswer,
     submit: (behaviour?: AnswerBehaviour | null) => decide("submit", behaviour),
     mark: (behaviour?: AnswerBehaviour | null) => decide("mark", behaviour),

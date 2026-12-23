@@ -255,6 +255,17 @@
     scroll-padding-bottom: var(--demo-bar);
   }
 
+  /* A running assessment has a bar at each edge; focus never lands behind one. */
+  :root:has([data-testid="paper-bar"]) {
+    scroll-padding: 10rem 0 calc(var(--demo-bar, 0px) + 3.5rem);
+  }
+
+  /* An open dialog sets `overflow: hidden` on the body, which makes the body a
+     scroll container: every sticky bar then left the window with the scroll. */
+  html body[data-scroll-locked] {
+    overflow: clip !important;
+  }
+
   body {
     @apply bg-background text-foreground;
     padding-bottom: var(--demo-bar, 0px);

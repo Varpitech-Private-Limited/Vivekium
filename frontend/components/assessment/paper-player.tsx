@@ -34,6 +34,9 @@ import { useVisibleInterval } from "@/lib/visible-poll";
 /** How often a paper that is not ready yet is asked for again. */
 export const PREPARING_POLL_MS = 5_000;
 
+export const OFFLINE =
+  "You are offline, and the clock keeps running. Your answer is kept on this device and sent when the connection is back. An answer that reaches us after the time is over does not count.";
+
 export const FINAL_ONCE =
   "A submitted answer is final. If you want to come back to a question, mark it for later instead.";
 
@@ -81,7 +84,7 @@ export function PaperPlayer({ linkId }: { linkId: string }) {
       />
     );
   }
-  if (paper.state === "finished") return <PaperFinished paper={paper} />;
+  if (paper.state === "finished") return <PaperFinished paper={paper} notTaken={run.notTaken} />;
   return <RunningPaper paper={paper} run={run} bridgeRef={bridgeRef} />;
 }
 
@@ -132,6 +135,12 @@ function RunningPaper({
     return typed.current?.id === question.id ? typed.current.behaviour : null;
   };
 
+  // Typing can earn a warning, and that one comes with the answer to a submit.
+  const { warning: issued } = paper;
+  React.useEffect(() => {
+    if (issued) bridgeRef.current.onWarning(issued);
+  }, [bridgeRef, issued]);
+
   const blocked = run.held || run.busy || run.timeUp;
   const openFromSheet = async (id: string) => {
     setSheetOpen(false);
@@ -149,13 +158,13 @@ function RunningPaper({
   const section = paper.sections.find((item) => item.key === question?.section);
 
   return (
-    <div className="pb-24">
+    <div>
       <h1 className="sr-only">Your assessment for {paper.job_title}</h1>
 
-      <div className="sticky top-16 z-20 -mx-6 -mt-6 mb-7 border-b border-border bg-canvas px-6 py-3 md:top-0 md:-mx-10 md:-mt-8 md:px-10">
+      <div data-testid="paper-bar" className="sticky top-16 z-20 -mx-6 -mt-6 mb-7 border-b border-border bg-canvas px-6 py-3 md:top-0 md:-mx-10 md:-mt-8 md:px-10">
         <div className="flex items-center gap-2 sm:gap-3">
           <p className="min-w-0 flex-1 leading-tight">
-            <span className="block truncate text-sm font-medium">
+            <span data-testid="paper-place" className="block truncate text-sm font-medium">
               {review ? "Review" : `Question ${question?.number} of ${paper.items.length}`}
             </span>
             <span className="block truncate text-xs">
@@ -215,6 +224,11 @@ function RunningPaper({
           onOpen={(id) => void openFromSheet(id)}
           className="mt-3 hidden min-[1400px]:flex"
         />
+        {run.offline ? (
+          <p role="alert" className="mt-2 text-xs font-medium" data-testid="offline">
+            {OFFLINE}
+          </p>
+        ) : null}
         {warning ? (
           <p className="mt-2 text-xs font-medium" data-testid="time-warning">
             {warning}
