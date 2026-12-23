@@ -137,10 +137,11 @@ async def create_recording(
 
     Reuses the open recording rather than minting a sibling: a page reload
     mid-session must come back to the same recording, whose next segment is
-    simply the next ordinal. One session records once.
+    simply the next ordinal. One session records once. A recording whose media
+    was deleted is not reopened: no sweep would look at it again.
     """
     existing = await active_recording(session, conversation.id)
-    if existing is not None:
+    if existing is not None and existing.media_deleted_at is None:
         return existing
     recording = VideoRecording(
         tenant_id=conversation.tenant_id,

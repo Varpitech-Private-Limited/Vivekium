@@ -267,13 +267,18 @@ def test_the_retention_query_reads_both_stored_dates_and_skips_deleted_rows() ->
     """The sweep must CONVERGE, and it must read DATES. Without
     `media_deleted_at IS NULL` it would re-enumerate every recording it has
     already finished with, for ever; and the due moment is the LEAST of the
-    recording's stored date and its job's closure date, never a window
+    recording's stored date, its job's closure date and, for an assessment
+    nobody started, the date the job was archived, never a window
     computed from a module constant at sweep time (owner decision D4)."""
     source = (
         APP / "services" / "assessment_media_retention.py"
     ).read_text(encoding="utf-8")
-    assert "VideoRecording.media_purge_due_at, Job.closed_at" in source
-    assert "func.least(" in source
+    due = source[source.index("effective_due = func.least("):].split("return list(")[0]
+    for stored in (
+        "VideoRecording.media_purge_due_at", "Job.closed_at",
+        "case((AssessmentConversation.started_at.is_(None), Job.archived_at))",
+    ):
+        assert stored in due
     assert "VideoRecording.media_deleted_at.is_(None)" in source
     assert "retention_days" not in source[source.index("async def due_recordings"):]
 
