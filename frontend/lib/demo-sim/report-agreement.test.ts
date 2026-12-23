@@ -142,6 +142,27 @@ describe("every report of the demo", () => {
   });
 });
 
+describe("the projects in a report", () => {
+  it("stand beside a skill they show, and change no grade and no other word", () => {
+    const state = createSeed();
+    const without = structuredClone(state);
+    for (const candidate of without.candidates) Object.assign(candidate, { extra: { projects: [] } });
+    const rows: string[] = [];
+    for (const application of state.applications) {
+      const report = buildReport(state, application);
+      if (!report) continue;
+      for (const line of report.parameters.flatMap((part) => part.groups.flatMap((group) => group.lines))) {
+        rows.push(...line.evidence.filter((item) => item.source === "Project").map((item) => item.text));
+        line.evidence = line.evidence.filter((item) => item.source !== "Project");
+      }
+      expect(report, application.id).toEqual(buildReport(without, application));
+    }
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.join("\n")).toMatch(/^The project "[^"]+": .+ Read in .+\./);
+    expect(rows.join("\n")).toContain("The candidate added this project as their own work.");
+  });
+});
+
 describe("the areas of the demo's questions", () => {
   const skills = [...new Set(Object.values(DEMO_PAPERS).flatMap((paper) => paper.questions.map((question) => question.skill)))].sort();
 

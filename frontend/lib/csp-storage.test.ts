@@ -26,3 +26,24 @@ describe("CSP and the Cal.com booking page", () => {
     expect(naming[0]).toEqual(expect.arrayContaining(origins));
   });
 });
+
+describe("CSP and the demo's GitHub reading", () => {
+  it("lets the demo host ask GitHub's two public addresses, and nothing else anywhere", async () => {
+    const { default: config } = await import("../next.config.js");
+    const rules: Array<{ source: string; has?: Array<{ value?: string }>; headers: Array<{ key: string; value: string }> }> =
+      await config.headers!();
+    const policies = rules.flatMap((rule) =>
+      rule.headers.filter(({ key }) => key === "Content-Security-Policy").map(({ value }) => ({ source: rule.source, host: rule.has?.[0].value, value })),
+    );
+    const demoHost = policies.filter(({ host }) => host);
+    expect(demoHost.map(({ host }) => host)).toEqual(["demo.vivekium.com", "demo.localhost"]);
+    // Last, so that they also answer for /demo-sim on that host.
+    expect(policies.slice(-2)).toEqual(demoHost);
+    for (const { value } of demoHost) {
+      const open = value.split("; ").filter((directive) => directive.includes("https:"));
+      expect(open).toHaveLength(1);
+      expect(open[0].match(/^connect-src|https:\S*/g)).toEqual(["connect-src", "https://api.github.com", "https://raw.githubusercontent.com"]);
+    }
+    for (const { host, value } of policies) if (!host) expect(value).not.toMatch(/api\.github\.com|raw\.githubusercontent/);
+  });
+});

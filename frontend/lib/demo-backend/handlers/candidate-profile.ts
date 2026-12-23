@@ -9,7 +9,8 @@ import { EMAIL, findStaff } from "@/lib/demo-sim/workspace";
 import type { Candidate, Consent, DemoState } from "@/lib/demo-sim/types";
 import type { AnswerValue, FormFieldDef, FormSectionDef } from "@/components/candidate-profile-form";
 import { findUpload, forgetUnused, removeBlob, storedBlob } from "../blobs";
-import { NOT_PUBLIC, projectOut, projectsOf, readRepository, readZip, type ProjectRow } from "../project-reading";
+import { RepositoryRejected, repositoryOf } from "../github";
+import { projectOut, projectsOf, readProject, record, resumeReadings, waiting, type ProjectRow } from "../project-reading";
 import { file, refuse, reply, route } from "../router";
 import { signedIn, signOut } from "../session";
 import { addDays, change, field, me, mine, myId, now } from "./candidate-common";
@@ -440,62 +441,93 @@ const ownProject = (candidate: Candidate, id: string): ProjectRow => {
   return project;
 };
 
+const myProjects = (): ProjectRow[] => {
+  const rows = projectsOf(me());
+  resumeReadings(myId(), rows);
+  return rows;
+};
+
 route("GET", "/portal/me/projects", () => ({
   retention_notice:
     "Adding projects is optional. We read the files you add and keep a record of what they show. Your original files are deleted once that record is saved, and the last copy of them is gone within about two days. If a project could not be read, its files are kept until you remove it, for 30 days at most.",
   limits: LIMITS,
-  projects: projectsOf(me()).map(projectOut),
+  projects: myProjects().map(projectOut).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)),
 }));
 route("GET", "/portal/me/projects/:id", ({ params }) => projectOut(ownProject(me(), params.id)));
-route("POST", "/portal/me/projects", async ({ form }) => {
-  const name = field(form, undefined, "name");
-  const description = field(form, undefined, "description");
-  const repository = field(form, undefined, "repository_url");
-  const files = (form?.getAll("file_upload_ids") ?? []).map((id) => findUpload(String(id)));
+route("POST", "/portal/me/projects", ({ form }) => {
+  if (projectsOf(me()).length >= LIMITS.max_projects) {
+    throw refuse(422, `You have reached the maximum of ${LIMITS.max_projects} projects. Remove one to add another.`);
+  }
+  const name = field(form, undefined, "name").trim().slice(0, 160);
+  const description = field(form, undefined, "description").trim();
+  const link = field(form, undefined, "repository_url").trim();
   if (!name) throw refuse(422, "Give the project a name.");
   if (!description) throw refuse(422, "Describe the project in a few sentences.");
-  if (description.split(/\s+/).length > LIMITS.description_max_words) throw refuse(422, "Keep the description to 100 words or fewer.");
-  if (repository && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/?$/.test(repository)) {
-    throw refuse(422, "Add the link of a public GitHub repository, such as https://github.com/you/project.");
+  const words = description.match(/[\p{L}\p{N}_](?:[\p{L}\p{N}_'-]*[\p{L}\p{N}_])?/gu)?.length ?? 0;
+  if (words > LIMITS.description_max_words) {
+    throw refuse(422, `The project description must be ${LIMITS.description_max_words} words or fewer. Yours is ${words} words.`);
   }
+  const repository = link ? checked(link) : null;
+  const files = (form?.getAll("file_upload_ids") ?? []).map((id) => {
+    const upload = findUpload(String(id));
+    if (!upload) throw refuse(422, "Attach the files again: one of the uploads was not found.");
+    return upload;
+  });
   if (!repository && files.length === 0) throw refuse(422, "Add a ZIP file or a public GitHub repository link.");
-  if (files.some((item) => !item)) throw refuse(422, "Attach the files again: one of the uploads was not found.");
-  if (files.some((item) => !item!.filename.toLowerCase().endsWith(".zip"))) throw refuse(422, "Upload the project as one ZIP file.");
-  const bytes = files.length ? await storedBlob(files[0]!.key)?.arrayBuffer() : undefined;
-  const read = files.length ? readZip(bytes ?? null) : readRepository(repository);
-  return change((draft) => {
+  if (files.length > LIMITS.max_files) throw refuse(422, `A project can include at most ${LIMITS.max_files} files.`);
+  if (files.reduce((sum, item) => sum + item.sizeBytes, 0) > LIMITS.max_total_bytes) throw refuse(413, "The project upload exceeds the total size limit of 100 MB.");
+  const row = change((draft) => {
     const candidate = me(draft);
-    const list = projectsOf(candidate);
-    if (list.length >= LIMITS.max_projects) throw refuse(422, "You have reached the maximum of ten projects. Remove one to add another.");
     const at = now();
     const project: ProjectRow = {
       id: `proj-${crypto.randomUUID().slice(0, 8)}`,
       name,
       description,
-      repository_url: repository || null,
+      repository_url: repository,
       submission_kind: files.length ? (repository ? "mixed" : "files") : "repository",
-      files: files.map((item) => ({ filename: item!.filename, size_bytes: item!.sizeBytes, family: "archive", label: "ZIP", supported: true })),
+      files: files.map((item) => ({ filename: item.filename, size_bytes: item.sizeBytes, family: "archive", label: "ZIP", supported: true })),
       created_at: at,
       started_at: at,
-      ...read,
+      failure: null,
+      reading: record({}),
+      live: waiting(files.map((item) => item.key)),
     };
-    extraOf(candidate).projects = [...list, project];
-    // Read once, above. Only what was understood is kept, as in the product.
-    files.forEach((item) => removeBlob(item!.key));
-    return reply(201, projectOut(project));
+    extraOf(candidate).projects = [...projectsOf(candidate), project];
+    return project;
   });
+  const answer = reply(201, projectOut(row));
+  // After the answer, as the product's worker does.
+  void readProject(myId(), row.id);
+  return answer;
 });
-route("POST", "/portal/me/projects/:id/reprocess", ({ params }) =>
+
+function checked(link: string): string {
+  try {
+    return repositoryOf(link).url;
+  } catch (error) {
+    if (error instanceof RepositoryRejected) throw refuse(422, error.message);
+    throw error;
+  }
+}
+
+route("POST", "/portal/me/projects/:id/reprocess", ({ params }) => {
+  const project = ownProject(me(), params.id);
+  if (!projectOut(project).status.startsWith("failed")) throw refuse(409, "This project is not awaiting a retry.");
+  if (!projectOut(project).can_retry) {
+    throw refuse(409, "The original files for this project are no longer held, so it cannot be reprocessed. Remove it and submit again.");
+  }
+  const again: ProjectRow = {
+    ...project, started_at: now(), failure: null,
+    ...(project.live && { live: waiting(project.live.keys, "Waiting to be read again.") }),
+  };
   change((draft) => {
     const candidate = me(draft);
-    const project = ownProject(candidate, params.id);
-    if (!projectOut(project).can_retry) throw refuse(409, "This project does not need to be read again.");
-    // A host that did not answer answers the second time; a private link stays private.
-    const again = { ...project, started_at: now(), failure: project.failure?.detail === NOT_PUBLIC ? project.failure : null };
     extraOf(candidate).projects = projectsOf(candidate).map((item) => (item.id === project.id ? again : item));
-    return reply(202, projectOut(again));
-  }),
-);
+  });
+  const answer = reply(200, projectOut(again));
+  void readProject(myId(), project.id);
+  return answer;
+});
 route("DELETE", "/portal/me/projects/:id", ({ params }) =>
   change((draft) => {
     const candidate = me(draft);
