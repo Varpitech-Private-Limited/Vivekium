@@ -30,7 +30,9 @@ interface Common {
   id: string;
   number: number;
   section: PaperSectionKey;
-  /** The must-have skill or area of judgement the question reads. */
+  /** What the question tests: a requirement of the job in the job's own words,
+   *  or an area of judgement beside them. Every answer under one name counts
+   *  towards one grade, so one name never covers two subjects. */
   skill: string;
   topic: Topic;
   prompt: string;
@@ -171,6 +173,12 @@ export function coding(
   question: Pick<CodingQuestion, "skill" | "topic" | "prompt" | "explanation" | "language" | "languages" | "starter" | "constraints" | "looksFor" | "when" | "ask" | "full" | "started">
 ): Written {
   return { questions: [{ ...question, section: "coding", type: "coding", caseId: null, casePart: null }] };
+}
+
+/** A question or a case that another paper asks as well, under the
+ *  requirements of this paper's job: one name for each of its questions. */
+export function tagged(item: Written, ...skills: string[]): Written {
+  return { ...item, questions: item.questions.map((question, index) => ({ ...question, skill: skills[index] ?? question.skill })) };
 }
 
 /** Number the questions, order their options and collect the cases. */

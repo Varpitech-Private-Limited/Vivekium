@@ -17,7 +17,7 @@ export interface SkillReading {
 }
 
 /** Whether a question's subject is this skill: the same name, or one inside the other, as "Integrity" is in "Controls and integrity". */
-function sameSkill(subject: string, name: string): boolean {
+export function sameSkill(subject: string, name: string): boolean {
   const [a, b] = [subject, name].map((text) => ` ${text.toLowerCase().replace(/[^a-z0-9+#.]+/g, " ").trim()} `);
   return a.includes(b) || b.includes(a);
 }

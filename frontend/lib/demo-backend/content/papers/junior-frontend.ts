@@ -427,7 +427,7 @@ Images below the fold        900 ms`,
         ],
       },
       {
-        skill: "Honest interfaces",
+        skill: "Clear writing",
         topic: 2,
         prompt: "Late updates from drivers remain and cannot be fixed this quarter. What should the page say in the meantime?",
         when: "choosing what the page should say while some updates still arrive late",

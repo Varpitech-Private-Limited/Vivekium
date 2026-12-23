@@ -1,13 +1,30 @@
 // Entry level, not IT: an operations trainee's paper. Fifteen conceptual and
 // fifteen case questions about the daily work of the department: numbers that
 // must agree, messages that must be clear, and knowing when to ask.
-import { CHECK_A_REPORT, DEPOT_TABLE, FIRST_REPORT_CASE, PIVOT_TABLE, SUBJECT_LINE, SWAPPED_DIGITS, TWO_LISTS_CASE } from "./shared";
-import { buildPaper, caseStudy, concept } from "./types";
+import { DEPOT_TABLE, FIRST_REPORT_CASE, PIVOT_TABLE, SUBJECT_LINE, SWAPPED_DIGITS, TWO_LISTS_CASE } from "./shared";
+import { buildPaper, caseStudy, concept, tagged } from "./types";
 
 const SHEETS = "Spreadsheets (Excel or Google Sheets)";
 const WRITING = "Written communication";
 const DETAIL = "Attention to detail";
 const STOCK = "Inventory or logistics exposure";
+
+const LATE_AT_ONE_DEPOT = concept(
+  {
+    skill: "Basic SQL",
+    topic: 1,
+    prompt: "The table `parcels` has the columns `depot` and `status`. Which query lists only the late parcels of the depot in Pune?",
+    when: "asked for the query that lists the late parcels of one depot",
+    ask: "Have you ever looked something up in a database yourself? What did you want to know?",
+    explanation: "`WHERE` chooses the rows, and `AND` asks for both conditions at once. With `OR`, every late parcel and every parcel in Pune would appear.",
+  },
+  [["`SELECT * FROM parcels WHERE depot = 'Pune' AND status = 'late'`", "asked for both conditions at once", "The list holds exactly the parcels that somebody has to look for."]],
+  [
+    ["`SELECT * FROM parcels WHERE depot = 'Pune' OR status = 'late'`", "accepted rows that meet only one of the conditions", "The few parcels that matter would be lost in a very long list."],
+    ["`SELECT depot, status FROM parcels ORDER BY status`", "sorted all parcels and chose none", "Someone would still have to read through every depot by eye."],
+    ["`SELECT COUNT(*) FROM parcels WHERE depot = 'Pune'`", "counted the parcels of the depot", "One number would come back, with no parcel to look for."],
+  ]
+);
 
 export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entry Level", [
   "An operations trainee keeps the sheets and counts that others book vans and staff on, so small slips become real costs within hours.",
@@ -68,7 +85,7 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
   ),
   PIVOT_TABLE,
   SWAPPED_DIGITS,
-  CHECK_A_REPORT,
+  LATE_AT_ONE_DEPOT,
   SUBJECT_LINE,
   concept(
     {
@@ -207,7 +224,7 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
         ],
       },
       {
-        skill: "Asking early",
+        skill: "Asks for help early",
         topic: 3,
         prompt: "At 6:25 pm you have found nine of the thirteen. Meera is about to book. What do you tell her?",
         when: "with most of the gap explained and the booking about to be made",
@@ -348,7 +365,7 @@ export const ENTRY_OPERATIONS = buildPaper("entry-operations", "Operations, Entr
       },
     ]
   ),
-  TWO_LISTS_CASE,
+  tagged(TWO_LISTS_CASE, SHEETS, "Reliability"),
   caseStudy(
     "entry-operations-shift",
     "Two requests at once",

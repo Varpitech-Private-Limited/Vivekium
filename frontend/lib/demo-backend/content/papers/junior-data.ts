@@ -1,13 +1,33 @@
 // Entry and Junior, data roles that are not asked to write programs: a data
 // analyst's paper. Fifteen conceptual and fifteen case questions about SQL,
 // dashboards, and saying what a number does and does not show.
-import { CHECK_A_REPORT, DEPOT_TABLE, FIRST_REPORT_CASE, PIVOT_TABLE, SUBJECT_LINE, SWAPPED_DIGITS, TWO_LISTS_CASE } from "./shared";
+import { CHECK_A_REPORT, DEPOT_TABLE, FIRST_REPORT_CASE, PIVOT_TABLE, SUBJECT_LINE, TWO_LISTS_CASE } from "./shared";
 import { buildPaper, caseStudy, concept } from "./types";
 
 const SQL = "SQL";
 const DASH = "Dashboards";
 const WRITING = "Clear writing";
 const SENSE = "Reading numbers";
+
+const AVERAGE_IN_PYTHON = concept(
+  {
+    skill: "Python",
+    topic: 0,
+    prompt: "The list holds the hours each parcel took, with `None` for parcels that have not arrived. What happens when this runs?",
+    code: { language: "python", text: `hours = [30, 26, None, 40]
+average = sum(hours) / len(hours)
+print(average)` },
+    when: "reading a short piece of Python that averages delivery times with a gap in them",
+    ask: "How do you deal with missing values before you work out an average?",
+    explanation: "`sum` cannot add `None` to a number, so Python stops with a TypeError. Leaving out parcels that have not arrived, in the sum and in the count, gives a true average.",
+  },
+  [["It stops with an error, because `None` cannot be added", "saw that the missing value stops the program", "Gaps are dealt with before the sum, so the average covers only parcels that have arrived."]],
+  [
+    ["It prints 24.0, because `None` counts as zero", "expected a missing value to count as zero", "Parcels still on the road would make deliveries look faster than they are."],
+    ["It prints 32.0, because `None` is left out of the sum and the count", "expected Python to leave the gap out by itself", "The gap would be trusted to a tool that does not look after it."],
+    ["It prints `None`, because one of the values is missing", "expected an empty result", "Time would be spent looking for an empty result that never appears."],
+  ]
+);
 
 export const JUNIOR_DATA = buildPaper("junior-data", "Data Analyst, Junior", [
   "A junior analyst is asked for figures that others act on the same morning, so knowing exactly what a query counts comes before speed.",
@@ -188,7 +208,7 @@ Jaipur         100              40`,
     ]
   ),
   PIVOT_TABLE,
-  SWAPPED_DIGITS,
+  AVERAGE_IN_PYTHON,
   CHECK_A_REPORT,
   SUBJECT_LINE,
   DEPOT_TABLE,
@@ -305,7 +325,7 @@ Jaipur         100              40`,
         ],
       },
       {
-        skill: WRITING,
+        skill: "Ownership",
         topic: 3,
         prompt: "How do you keep this question from coming back next quarter?",
         when: "with one phrase used by two teams for two different measures",

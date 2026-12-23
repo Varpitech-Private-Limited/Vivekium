@@ -34,7 +34,7 @@ export const REVIEW_CASE = caseStudy(
       options: [
         ["strongest", "Reply with your reasons and the library's cost, and ask what case she has in mind", "replied with reasons and costs, and asked which case the reviewer had in mind", "The better argument can win, and a colleague's experience is treated as something to learn from."],
         ["acceptable", "Add the library as she asked and note in the change that the size of the page grows a little", "added the library as asked and noted that the page grows a little", "The work moved on politely, though a useful conversation about the reasons never took place."],
-        ["weak", "Wait for her to come out of her meetings before you do anything", "waited for the reviewer to come out of her meetings", "The day would be lost and the question would be no nearer to an answer."],
+        ["weak", "Wait for her to come out of her meetings before you do anything", "waited for the reviewer to come out of the meetings", "The day would be lost and the question would be no nearer to an answer."],
         ["harmful", "Ask a different reviewer to approve the change as it is", "asked a different reviewer to approve the change as it was", "Going round a colleague saves an hour and costs the trust that every later review needs."],
       ],
     },

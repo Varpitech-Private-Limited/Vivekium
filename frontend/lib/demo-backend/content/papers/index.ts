@@ -10,20 +10,32 @@ import { JUNIOR_DATA } from "./junior-data";
 import { JUNIOR_FRONTEND } from "./junior-frontend";
 import { JUNIOR_LEGAL } from "./junior-legal";
 import { JUNIOR_MARKETING } from "./junior-marketing";
+import { JUNIOR_MOBILE } from "./junior-mobile";
 import { JUNIOR_PAYROLL } from "./junior-payroll";
+import { JUNIOR_PEOPLE_OPERATIONS } from "./junior-people-operations";
 import { JUNIOR_PLANNING } from "./junior-planning";
 import { JUNIOR_RECRUITING } from "./junior-recruiting";
 import { JUNIOR_SALES } from "./junior-sales";
 import { JUNIOR_SOFTWARE } from "./junior-software";
 import { JUNIOR_SUPPORT } from "./junior-support";
+import { LEADERSHIP_ENGINEERING } from "./leadership-engineering";
+import { LEADERSHIP_FINANCE } from "./leadership-finance";
 import { MANAGERIAL_ENGINEERING } from "./managerial-engineering";
+import { MANAGERIAL_FINANCE } from "./managerial-finance";
+import { MANAGERIAL_PEOPLE } from "./managerial-people";
+import { MANAGERIAL_PLATFORM } from "./managerial-platform";
+import { MANAGERIAL_SALES } from "./managerial-sales";
+import { MANAGERIAL_SUPPORT } from "./managerial-customer-support";
 import { SENIOR_BUSINESS } from "./senior-business";
 import type { CaseLevel, ChoiceOption, DemoPaper, PaperEntry } from "./types";
 
 export type * from "./types";
 
 export const DEMO_PAPERS: Record<string, DemoPaper> = Object.fromEntries(
-  [JUNIOR_FRONTEND, JUNIOR_SOFTWARE, JUNIOR_DATA, JUNIOR_ACCOUNTS, JUNIOR_PAYROLL, JUNIOR_PLANNING, JUNIOR_RECRUITING, JUNIOR_SALES, JUNIOR_MARKETING, JUNIOR_SUPPORT, JUNIOR_LEGAL, ENTRY_OPERATIONS, MANAGERIAL_ENGINEERING, SENIOR_BUSINESS].map((paper) => [paper.key, paper])
+  [
+    JUNIOR_FRONTEND, JUNIOR_SOFTWARE, JUNIOR_MOBILE, JUNIOR_DATA, JUNIOR_ACCOUNTS, JUNIOR_PAYROLL, JUNIOR_PLANNING, JUNIOR_RECRUITING, JUNIOR_PEOPLE_OPERATIONS, JUNIOR_SALES, JUNIOR_MARKETING, JUNIOR_SUPPORT, JUNIOR_LEGAL, ENTRY_OPERATIONS,
+    MANAGERIAL_ENGINEERING, MANAGERIAL_PLATFORM, MANAGERIAL_FINANCE, MANAGERIAL_SALES, MANAGERIAL_SUPPORT, MANAGERIAL_PEOPLE, SENIOR_BUSINESS, LEADERSHIP_ENGINEERING, LEADERSHIP_FINANCE,
+  ].map((paper) => [paper.key, paper])
 );
 
 /** Work that is not IT, whatever else the title says ("Software Sales Manager"). */
@@ -39,31 +51,44 @@ export function isComputing(job: Pick<Job, "title" | "department">): boolean {
   return COMPUTING.test(job.title) || (!/\b(analyst|analytics)\b/i.test(job.title) && COMPUTING.test(job.department));
 }
 
-/** The departments with a paper of their own at the first levels, the narrower
- *  first: payroll sits in Finance, "Accounts Executive" is a finance title and
+/** The departments with papers of their own: the words that name one, its paper
+ *  for the first levels and its paper above them. The narrower come first:
+ *  payroll sits in Finance, "Accounts Executive" is a finance title and
  *  "Account Executive" a sales one. */
-const DEPARTMENTS: [RegExp, DemoPaper][] = [
-  [/\bpayroll\b/i, JUNIOR_PAYROLL],
-  [/\b(talent|recruit\w*|hr|human resources|people|hiring)\b/i, JUNIOR_RECRUITING],
-  [/\b(legal|lawyer|counsel|paralegal|contracts?|compliance)\b/i, JUNIOR_LEGAL],
-  [/\b(marketing|brand|content|seo|social media|campaigns?|communications?)\b/i, JUNIOR_MARKETING],
-  [/\b(\w*sales|business development|account (executive|manager|coordinator))\b/i, JUNIOR_SALES],
-  [/\b(customer|support|help ?desk|service desk|call cent(re|er))\b/i, JUNIOR_SUPPORT],
-  [/\b(accounts|accountant|accounting|financ\w*|audit\w*|tax\w*|treasury|book-?keep\w*)\b/i, JUNIOR_ACCOUNTS],
-  [/\b(planner|planning|logistics|supply chain|dispatch\w*|fleet)\b/i, JUNIOR_PLANNING],
+const DEPARTMENTS: [RegExp, DemoPaper, DemoPaper][] = [
+  [/\bpayroll\b/i, JUNIOR_PAYROLL, MANAGERIAL_FINANCE],
+  [/\b(onboarding|(people|hr) operations)\b/i, JUNIOR_PEOPLE_OPERATIONS, MANAGERIAL_PEOPLE],
+  [/\b(talent|recruit\w*|hr|human resources|people|hiring)\b/i, JUNIOR_RECRUITING, MANAGERIAL_PEOPLE],
+  [/\b(legal|lawyer|counsel|paralegal|contracts?|compliance)\b/i, JUNIOR_LEGAL, SENIOR_BUSINESS],
+  [/\b(marketing|brand|content|seo|social media|campaigns?|communications?)\b/i, JUNIOR_MARKETING, SENIOR_BUSINESS],
+  [/\b(\w*sales|business development|account (executive|manager|coordinator))\b/i, JUNIOR_SALES, MANAGERIAL_SALES],
+  [/\b(customer|support|help ?desk|service desk|call cent(re|er))\b/i, JUNIOR_SUPPORT, MANAGERIAL_SUPPORT],
+  [/\b(accounts|accountant|accounting|financ\w*|audit\w*|tax\w*|treasury|book-?keep\w*|cfo)\b/i, JUNIOR_ACCOUNTS, MANAGERIAL_FINANCE],
+  [/\b(planner|planning|logistics|supply chain|dispatch\w*|fleet)\b/i, JUNIOR_PLANNING, SENIOR_BUSINESS],
 ];
-const departmentPaper = (words: string) => DEPARTMENTS.find(([about]) => about.test(words))?.[1];
+const department = (words: string) => DEPARTMENTS.find(([about]) => about.test(words));
 
-/** The paper a job gets: by level and by IT or not, and for the first levels
- *  by the kind of work. The title decides before the department does. */
+/** The paper of an IT job above the first levels. A lead of a platform team is
+ *  asked about the team, so the word "lead" keeps to the general paper. */
+function seniorComputing(title: string): DemoPaper {
+  if (/\b(head|director|vp|vice president|chief|cto)\b/i.test(title)) return LEADERSHIP_ENGINEERING;
+  return /\b(platform|devops|sre|site reliability|cloud|infrastructure)\b/i.test(title) && !/\blead\b/i.test(title) ? MANAGERIAL_PLATFORM : MANAGERIAL_ENGINEERING;
+}
+
+function juniorComputing(title: string): DemoPaper {
+  if (/\b(mobile|android|ios|kotlin)\b/i.test(title)) return JUNIOR_MOBILE;
+  return /front.?end|\bweb\b|\bui\b/i.test(title) ? JUNIOR_FRONTEND : JUNIOR_SOFTWARE;
+}
+
+/** The paper a job gets: by level, by IT or not, and by the kind of work. The
+ *  title decides before the department does. */
 export function paperFor(job: Pick<Job, "title" | "department">, level: string): DemoPaper {
-  const computing = isComputing(job);
-  if (level !== "Entry Level" && level !== "Junior") return computing ? MANAGERIAL_ENGINEERING : SENIOR_BUSINESS;
-  if (computing) return /front.?end|\bweb\b|\bui\b/i.test(job.title) ? JUNIOR_FRONTEND : JUNIOR_SOFTWARE;
-  const named = departmentPaper(job.title);
-  if (named) return named;
-  if (/\b(analyst|analytics)\b/i.test(job.title)) return JUNIOR_DATA;
-  return departmentPaper(job.department) ?? ENTRY_OPERATIONS;
+  const first = level === "Entry Level" || level === "Junior";
+  if (isComputing(job)) return first ? juniorComputing(job.title) : seniorComputing(job.title);
+  const analyst = /\b(analyst|analytics)\b/i.test(job.title);
+  const [, junior, senior] = department(job.title) ?? (first && analyst ? [null, JUNIOR_DATA, SENIOR_BUSINESS] : department(job.department)) ?? [null, ENTRY_OPERATIONS, SENIOR_BUSINESS];
+  if (first) return junior;
+  return senior === MANAGERIAL_FINANCE && (level !== "Managerial" || /\bchief\b|\bcfo\b/i.test(job.title)) ? LEADERSHIP_FINANCE : senior;
 }
 
 /** The options an answer picked, in the order they were shown. */
