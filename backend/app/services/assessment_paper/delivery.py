@@ -393,7 +393,7 @@ async def _lock_contract(paper: Paper) -> bool:
     session, conversation = paper.session, paper.conversation
     await locks.advisory_xact_lock(session, locks.SKILLS, paper.job.id)
     await leadership_context.refresh(session, paper.job)
-    current = await assessment_contract.load_contract(session, paper.job.id)
+    current = await assessment_contract.load_contract_for_conversation(session, conversation.id)
     if conversation.questions_contract_digest != current.digest:
         logger.info("paper_start.rewritten conversation_id=%s", conversation.id)
         # A writer that stopped stamping its digest would mismatch every time,

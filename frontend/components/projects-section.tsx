@@ -45,7 +45,7 @@ type ProjectFile = {
   supported: boolean;
 };
 
-type Project = {
+export type Project = {
   id: string;
   name: string;
   description: string;
@@ -106,7 +106,7 @@ function countWords(text: string): number {
   return (text.match(/[\w'-]+/g) ?? []).length;
 }
 
-function StatusBadge({ status }: { status: string }) {
+export function StatusBadge({ status }: { status: string }) {
   const label = STATUS_LABELS[status] ?? status;
   const pending = PENDING_STATUSES.has(status);
   const failed = status.startsWith("failed");

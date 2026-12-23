@@ -214,6 +214,7 @@ EXPECTED_QUEUE = {
     "pickready.process_candidate_project": Queue.WAITING_PERSON,
     "pickready.generate_candidate_questions": Queue.SCORING,
     "pickready.draft_job_skills": Queue.WAITING_PERSON,
+    "pickready.start_waiting_matching": Queue.WAITING_PERSON,
     "pickready.draft_leadership": Queue.WAITING_PERSON,
     "pickready.research_company_profile": Queue.WAITING_PERSON,
     "pickready.transcribe_voice_answer": Queue.WAITING_PERSON,

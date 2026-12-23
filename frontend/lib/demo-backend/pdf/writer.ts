@@ -1,14 +1,14 @@
-// A small PDF 1.4 writer: pages of vector drawing and text in the four
+// A small PDF 1.4 writer: pages of vector drawing and text in three
 // standard faces (no embedding needed), WinAnsi text, an Info dictionary and
-// a correct cross-reference table. Enough for the V-HINT downloads on the
+// a correct cross-reference table. Enough for the V-HINT download on the
 // demo host, where nothing may leave the browser. Coordinates are points
 // from the bottom-left corner, as in PDF.
 import { WIDTHS } from "./metrics";
 
-export type Font = "Helvetica" | "Helvetica-Bold" | "Times-Roman" | "Times-Bold";
+export type Font = "Helvetica" | "Helvetica-Bold" | "Courier";
 export type Rgb = readonly [number, number, number];
 
-const FONTS: Font[] = ["Helvetica", "Helvetica-Bold", "Times-Roman", "Times-Bold"];
+const FONTS: Font[] = ["Helvetica", "Helvetica-Bold", "Courier"];
 
 // cp1252 codes 0x80 to 0x9F that differ from Latin-1. The em dash (0x97) is
 // left out on purpose: no em dash reaches a page.
@@ -34,6 +34,8 @@ function code(char: string): number {
 
 /** Width of `text` in points. */
 export function measure(text: string, font: Font, size: number): number {
+  // Every Courier character is as wide as the next.
+  if (font === "Courier") return [...text].length * size * 0.6;
   let total = 0;
   for (const char of text) total += WIDTHS[font][code(char) - 32] ?? 0;
   return (total * size) / 1000;
@@ -80,7 +82,15 @@ export class Page {
     this.paint(body, paint);
   }
 
-  circle(cx: number, cy: number, r: number, fill: Rgb): void {
+  /** A rounded box whose ends are half circles: the ground of a chip. */
+  pill(x: number, y: number, w: number, h: number, fill: Rgb): void {
+    const r = h / 2;
+    this.circle(x + r, y + r, r, { fill });
+    this.circle(x + w - r, y + r, r, { fill });
+    this.rect(x + r, y, w - h, h, { fill });
+  }
+
+  circle(cx: number, cy: number, r: number, paint: { fill?: Rgb; stroke?: Rgb; width?: number }): void {
     const k = 0.5523 * r; // four Bezier quarters
     this.paint(
       `${num(cx + r)} ${num(cy)} m ` +
@@ -88,7 +98,7 @@ export class Page {
         `${num(cx - k)} ${num(cy + r)} ${num(cx - r)} ${num(cy + k)} ${num(cx - r)} ${num(cy)} c ` +
         `${num(cx - r)} ${num(cy - k)} ${num(cx - k)} ${num(cy - r)} ${num(cx)} ${num(cy - r)} c ` +
         `${num(cx + k)} ${num(cy - r)} ${num(cx + r)} ${num(cy - k)} ${num(cx + r)} ${num(cy)} c h`,
-      { fill },
+      paint,
     );
   }
 

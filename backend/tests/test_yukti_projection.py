@@ -232,6 +232,12 @@ def test_staleness_is_derived_from_the_digest_and_the_resume() -> None:
         read_profile_id=profile, current_profile_id=uuid.uuid4(), current_digest="d-now",
     )
     assert moved == (True, [projection.LINE_SKILLS_CHANGED, projection.LINE_RESUME_CHANGED])
+    # A reading made in one of the job's evaluation cycles stands on that cycle.
+    assert projection.is_stale(
+        "scored", {"contract_digest": "d-then"},
+        read_profile_id=profile, current_profile_id=profile, current_digest="d-now",
+        cycle_digests=frozenset({"d-then"}),
+    ) == (False, [])
     assert projection.is_stale(
         "legacy", None, read_profile_id=None, current_profile_id=None, current_digest="x"
     ) == (True, [projection.LINE_LEGACY])

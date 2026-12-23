@@ -4,7 +4,8 @@ import type { JoinStayInputs } from "@/components/vhint/types";
 import type { HiringTeamMember, PipelineStage } from "@/lib/types";
 // Used only inside functions, at seed time, so the import cycle with `seed.ts` is harmless.
 import { STAGE_NOTES, newAssessment } from "./seed";
-import { PARAMETERS, STAGES, type Application, type Candidate, type DemoEmail, type Grade, type Job, type Outcome, type Report, type Stage } from "./types";
+import { reportOf } from "@/lib/demo-backend/content/reports";
+import { STAGES, type Application, type Candidate, type DemoEmail, type Job, type Outcome, type Stage } from "./types";
 
 export const JOB_GRADES = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"] as const;
 export const BUCKETS = { must: "Must-have", nice: "Nice-to-have", behavioural: "Behavioural" } as const;
@@ -20,6 +21,9 @@ export interface AnalysisSettings {
   location: string;
   joinStay: JoinStayInputs;
   locked: boolean;
+  /** Who locked them, and whether that was for a job with no Hiring Manager. */
+  lockedBy?: string;
+  onBehalf?: boolean;
 }
 
 /** Everything about a job that its candidates never see. Keyed by job id. */
@@ -87,6 +91,13 @@ export interface EmploymentCheck {
   decision?: { verified: boolean; note: string | null; by: string; at: string } | null;
 }
 
+/** What a matching run froze on one job. */
+export interface EvaluationCycle {
+  version: number;
+  at: string;
+  inputs: Record<string, string>;
+}
+
 export interface HiringState {
   setups: Record<string, JobSetup>;
   /** The hiring manager's decision on an analysis, by application id. */
@@ -104,6 +115,8 @@ export interface HiringState {
   applyInvites?: Record<string, string>;
   /** When AI Matching last ran, by job id. */
   matchRuns?: Record<string, string>;
+  /** The evaluation cycle in force, by job id. */
+  cycles?: Record<string, EvaluationCycle>;
 }
 
 export const newAnalysis = (): AnalysisSettings => ({
@@ -188,6 +201,15 @@ const MORE_JOBS: MoreJob[] = [
       education: "B.Com or equivalent", experience_years: "2 to 5 years", skills: ["Payroll", "Statutory compliance", "Excel"],
     },
   },
+  // Published with applicants, and not matched yet: nobody heads People, and its V-HINT settings are not finished.
+  {
+    id: "job-onboarding", title: "People Operations Executive", department: "People", location: "Bengaluru", mode: "Hybrid", family: "people", status: "Open", age: 2,
+    jd: {
+      description: "Look after every new joiner from the signed offer to the end of their first month, and keep the people records right.",
+      responsibilities: ["Prepare each joiner's first week with their manager", "Keep the people records complete and correct", "Report each month on joiners, leavers and open requests"],
+      education: "Any degree", experience_years: "2 to 5 years", skills: ["Excel", "Clear writing", "Onboarding"],
+    },
+  },
   {
     id: "job-mobile", title: "Mobile Engineer", department: "Engineering", location: "Bengaluru", mode: "Hybrid", family: "engineering", status: "Draft", age: 8,
     jd: { description: "", responsibilities: [], education: "", experience_years: "3 to 6 years", skills: ["Kotlin", "Offline sync"] },
@@ -246,15 +268,19 @@ function backendSetup(job: Job): JobSetup {
     reportingTo: "Engineering Manager",
     skills: { must: ["Python", "PostgreSQL", "System design"], nice: ["Event queues"], behavioural: ["Ownership", "Clear writing"] },
     analysis: {
-      grade: "Managerial", outcomes: [...OUTCOMES], payMin: "2400000", payMax: "3600000", joiningDays: "60", workMode: "Hybrid", location: "Bengaluru", joinStay: JOIN_STAY, locked: true,
+      grade: "Managerial", outcomes: [...OUTCOMES], payMin: "2400000", payMax: "3600000", joiningDays: "60", workMode: "Hybrid", location: "Bengaluru", joinStay: JOIN_STAY, locked: true, lockedBy: "Divya Sample",
     },
   };
 }
+
+/** The other companies' jobs that ask for a lead or a head. */
+const SENIOR_JOBS = ["job-sales", "job-support", "job-finance", "job-people"];
 
 /** A job that was already live. */
 function liveSetup(job: Job): JobSetup {
   return {
     ...newSetup(),
+    grade: SENIOR_JOBS.includes(job.id) ? "Managerial" : "Junior",
     publishedAt: job.postedAt,
     linkAt: job.postedAt,
     skills: { must: [...job.jd.skills], nice: [], behavioural: ["Clear writing"] },
@@ -262,24 +288,6 @@ function liveSetup(job: Job): JobSetup {
     analysis: { ...newAnalysis(), workMode: { Office: "Work from office", Remote: "Work from home", Hybrid: "Hybrid" }[job.mode], location: job.location },
   };
 }
-
-/** Facts about one finished analysis that the report states beside the grades. */
-export interface ReportFacts {
-  documents?: { pan: string; aadhaar: string; pf_uan: string };
-  /** The note on a proof the candidate attached and talked through. */
-  proof?: string;
-  /** The candidate's top three stay drivers, by key, in the order they named them. */
-  drivers?: string[];
-}
-
-/** By application id, as each written analysis in lib/demo-backend/content states them. */
-export const REPORT_FACTS: Record<string, ReportFacts> = {
-  "app-anaya-trainee": { documents: { pan: "Yes", aadhaar: "Yes", pf_uan: "No" }, proof: "Consistent with the candidate's account.", drivers: ["learning", "growth", "scope"] },
-  "app-farhan-head-eng": { drivers: ["scope", "learning", "growth"] },
-  "app-radhika-cfo": { drivers: ["scope", "growth", "manager_style"] },
-  "app-john-platform": { drivers: ["scope", "growth", "manager_style"] },
-  "app-kiran-backend": { drivers: ["growth", "learning", "manager_style"] },
-};
 
 export const CHECK_ITEMS = [
   { key: "period", label: "The employment period stated is accurate.", required: true },
@@ -392,9 +400,33 @@ export function hiringSeed(jobs: Job[], ago: Ago): HiringState {
 /** Where seed time starts, for `withAnswers`, which `seed.ts` calls without it. createSeed is synchronous, so this is never stale. */
 let seedAgo: Ago = (days, hours = 0) => new Date(Date.now() - days * 86_400_000 - hours * 3_600_000).toISOString();
 
+/** What each of these jobs has to deliver, and what it pays: the settings its reports were written on. */
+const MORE_SETTINGS: Partial<Record<string, { pay: [string, string]; days: string; outcomes: string[] }>> = {
+  "job-qa": {
+    pay: ["900000", "1500000"], days: "45",
+    outcomes: ["The automated run is short enough that developers wait for it", "Tests that fail at random are repaired or removed", "Every payment path is covered before a release", "Each release goes out with a clear opinion on its risk", "Faults found by customers do not come back"],
+  },
+  "job-ops": {
+    pay: ["700000", "1200000"], days: "60",
+    outcomes: ["The next day's plan is ready on time and leaves room for surprises", "Each depot's forecast comes with a range that proves right", "Extra staff for busy days are arranged before the peak", "Routes take fewer hours for the same deliveries", "Depots and customers hear of a change before it reaches them"],
+  },
+  "job-devops": {
+    pay: ["2600000", "3800000"], days: "60",
+    outcomes: ["Problems are seen from where the depots work before the depots call", "A faulty release reaches few people and goes back by itself", "Repeated night calls are removed at their cause", "New depots are set up from code and not by hand", "Every incident review ends with an owner for each fix"],
+  },
+  "job-accounts": {
+    pay: ["360000", "540000"], days: "30",
+    outcomes: ["Suppliers are paid correctly, once and to the right account", "Bank accounts are reconciled every month with every difference explained", "GST credit is claimed only where the portal supports it", "The month closes on the agreed day", "One finance process is made simpler each year"],
+  },
+  "job-talent": {
+    pay: ["900000", "1600000"], days: "45",
+    outcomes: ["Shortlists include people the usual search does not reach", "Every candidate for a role is asked the same fair questions", "Hiring managers know where each search stands every week", "People who join are still here a year later", "Every candidate gets a clear answer"],
+  },
+};
+
 function moreSetup(job: Job, ago: Ago): JobSetup {
   const live = liveSetup(job);
-  const grade = { "job-qa": "Junior", "job-ops": "Junior", "job-devops": "Managerial", "job-accounts": "Entry Level", "job-talent": "Junior", "job-payroll": "Junior", "job-mobile": "Junior" }[job.id] ?? "Junior";
+  const grade = { "job-qa": "Junior", "job-ops": "Junior", "job-devops": "Managerial", "job-accounts": "Entry Level", "job-talent": "Junior", "job-onboarding": "Junior", "job-payroll": "Junior", "job-mobile": "Junior" }[job.id] ?? "Junior";
   if (job.status === "Draft") {
     return {
       ...newSetup(), grade, reportingTo: job.department === "Finance" ? "Finance Controller" : "Engineering Manager",
@@ -402,29 +434,26 @@ function moreSetup(job: Job, ago: Ago): JobSetup {
       analysis: { ...newAnalysis(), grade, workMode: live.analysis.workMode, location: job.location },
     };
   }
+  // None for a job whose settings are not finished: AI Matching asks for them first.
+  const settings = MORE_SETTINGS[job.id];
   const closed = { "job-accounts": [3, null, "Requirement met: one person has joined, and the second opening was cancelled."], "job-talent": [40, 30, "Filled."] } as Record<string, [number, number | null, string]>;
   const [closedDays, archivedDays, reason] = closed[job.id] ?? [null, null, null];
   return {
-    ...live, grade, reportingTo: { "job-qa": "Engineering Manager", "job-ops": "Head of Planning", "job-devops": "Head of Engineering", "job-accounts": "Finance Controller", "job-talent": "HR Head" }[job.id] ?? "",
+    ...live, grade, reportingTo: { "job-qa": "Engineering Manager", "job-ops": "Head of Planning", "job-devops": "Head of Engineering", "job-accounts": "Finance Controller", "job-talent": "HR Head", "job-onboarding": "HR Head" }[job.id] ?? "",
     closedAt: closedDays === null ? null : ago(closedDays),
     archivedAt: archivedDays === null ? null : ago(archivedDays),
     closedReason: reason,
     skills: { must: [...job.jd.skills], nice: [], behavioural: ["Clear writing", "Ownership"] },
+    ...(settings && {
+      analysis: { ...live.analysis, grade, outcomes: [...settings.outcomes], payMin: settings.pay[0], payMax: settings.pay[1], joiningDays: settings.days, joinStay: JOIN_STAY, locked: true },
+    }),
   };
 }
 
-const JANE_TURNS: Application["assessment"]["turns"] = [
-  { topic: 0, kind: "main", question: "Tell me about a service you built that other people depended on. What did it do, and what was your part in it?", answer: "I built the service in Python that records each delivery charge. I did the system design and the PostgreSQL tables, wrote the first version and ran it for its first year. Two other teams read from it every hour." },
-  { topic: 1, kind: "main", question: "Describe a time something you owned failed in front of users. What did you do in the first hour?", answer: "A change of mine doubled some charges. I went back to the earlier version, told support what customers would see, and then corrected the records with the finance team the same evening." },
-  { topic: 2, kind: "main", question: "How do you decide when a change is ready to be released?", answer: "I look at who it could hurt. For charges I ask finance to check a sample before it goes out. For smaller things a review and the tests are enough." },
-  { topic: 3, kind: "main", question: "Tell me about a disagreement with a colleague over a technical choice. How did it end?", answer: "We disagreed about adding a queue. I measured a week of traffic and showed that we did not need it yet. We wrote down the point at which we would, and reached it later that year." },
-];
-
-/** Jane Roe's answers, so her analysis has a conversation behind it. */
+/** Jane Roe's Join and Stay answers, and Northwind's other applications. */
 export function withAnswers(applications: Application[]): Application[] {
   const jane = applications.find((application) => application.id === "app-jane-backend");
   if (jane) {
-    jane.assessment.turns = structuredClone(JANE_TURNS);
     jane.assessment.joinStay = {
       "How soon could you join?": "I can resign this month. My notice is 30 days.",
       "What would make you stay in a role for several years?": "Owning a service and seeing it through, with people who explain their decisions.",
@@ -524,27 +553,9 @@ export const hiringCandidates = (ago: Ago): Candidate[] =>
     return copy;
   });
 
-const NOTES = [
-  "Gave worked examples for the skills this role needs first.",
-  "Described how the work fits with the teams around it.",
-  "Connected the work to what the company is trying to do.",
-  "Explained how success was judged and what changed as a result.",
-];
-
-function report(overall: Grade, summary: string, grades: Grade[]): Report {
-  return {
-    overall,
-    summary,
-    parameters: Object.fromEntries(PARAMETERS.map((name, i) => [name, { grade: grades[i], note: NOTES[i] }])) as Report["parameters"],
-  };
-}
-
-const STRONG = () => report("High", "Specific answers drawn from their own work, with the trade-offs said out loud.", ["Very High", "High", "High", "Medium"]);
-const STEADY = () => report("Medium", "Knows the work well; some answers stayed general where an example would have helped.", ["High", "Medium", "Medium", "Medium"]);
-const TOP = () => report("Very High", "Every answer came with a real example and a result they could show.", ["Very High", "Very High", "High", "Very High"]);
-
 function northwindApplications(ago: Ago): Application[] {
-  const app = (id: string, jobId: string, candidateId: string, stage: Stage, age: number, outcome: Outcome | null = null, result: Report | null = null): Application => {
+  const app = (id: string, jobId: string, candidateId: string, stage: Stage, age: number, outcome: Outcome | null = null): Application => {
+    const result = reportOf(id);
     const reached = STAGES.slice(0, STAGES.indexOf(stage) + 1);
     return {
       id, jobId, candidateId, stage, outcome, appliedAt: ago(age),
@@ -568,31 +579,35 @@ function northwindApplications(ago: Ago): Application[] {
     turns: [{ topic: 0, kind: "main", question: "Tell me about a service you built that other people depended on. What did it do, and what was your part in it?", answer: "I run the alerting for our payment services. I set up the dashboards and the on-call rota, and I wrote the first recovery scripts." }],
   };
   return [
-    app("app-anita-backend", "job-backend", "cand-anita", "Decision", 9, null, TOP()),
-    app("app-farid-backend", "job-backend", "cand-farid", "Decision", 10, null, STRONG()),
-    app("app-grace-backend", "job-backend", "cand-grace", "Decision", 12, null, STEADY()),
-    app("app-harsh-backend", "job-backend", "cand-harsh", "Decision", 14, null, STRONG()),
-    app("app-manav-backend", "job-backend", "cand-manav", "Decision", 8, null, STEADY()),
+    app("app-anita-backend", "job-backend", "cand-anita", "Decision", 9),
+    app("app-farid-backend", "job-backend", "cand-farid", "Decision", 10),
+    app("app-grace-backend", "job-backend", "cand-grace", "Decision", 12),
+    app("app-harsh-backend", "job-backend", "cand-harsh", "Decision", 14),
+    app("app-manav-backend", "job-backend", "cand-manav", "Decision", 8),
     app("app-uday-backend", "job-backend", "cand-uday", "Closed", 7, "Not proceeding"),
     app("app-vani-backend", "job-backend", "cand-vani", "Applied", 2),
     app("app-yash-backend", "job-backend", "cand-yash", "Applied", 3),
     inProgress,
     app("app-isha-frontend", "job-frontend", "cand-isha", "Action needed", 6),
+    app("app-isha-qa", "job-qa", "cand-isha", "Action needed", 4),
     app("app-kunal-frontend", "job-frontend", "cand-kunal", "Applied", 2),
-    app("app-lata-data", "job-data", "cand-lata", "Decision", 9, null, STRONG()),
+    app("app-lata-data", "job-data", "cand-lata", "Decision", 9),
     app("app-manav-data", "job-data", "cand-manav", "Applied", 2),
     app("app-suraj-data", "job-data", "cand-suraj", "Closed", 8, "Not proceeding"),
-    app("app-nisha-qa", "job-qa", "cand-nisha", "Decision", 6, null, TOP()),
+    app("app-nisha-qa", "job-qa", "cand-nisha", "Decision", 6),
     app("app-kunal-qa", "job-qa", "cand-kunal", "Action needed", 4),
     app("app-uday-qa", "job-qa", "cand-uday", "Applied", 1),
-    app("app-suraj-ops", "job-ops", "cand-suraj", "Decision", 30, null, STEADY()),
-    app("app-tanya-ops", "job-ops", "cand-tanya", "Decision", 31, null, STRONG()),
+    app("app-suraj-ops", "job-ops", "cand-suraj", "Decision", 30),
+    app("app-tanya-ops", "job-ops", "cand-tanya", "Decision", 31),
     app("app-manav-ops", "job-ops", "cand-manav", "Applied", 29),
-    app("app-pranav-devops", "job-devops", "cand-pranav", "Decision", 40, null, TOP()),
+    app("app-pranav-devops", "job-devops", "cand-pranav", "Decision", 40),
     app("app-grace-devops", "job-devops", "cand-grace", "Closed", 42, "Not proceeding"),
-    app("app-rekha-accounts", "job-accounts", "cand-rekha", "Closed", 24, "Selected", STRONG()),
+    app("app-rekha-accounts", "job-accounts", "cand-rekha", "Closed", 24, "Selected"),
     app("app-harsh-accounts", "job-accounts", "cand-harsh", "Closed", 22, "Not proceeding"),
-    app("app-tanya-talent", "job-talent", "cand-tanya", "Closed", 65, "Selected", STEADY()),
+    app("app-tanya-onboarding", "job-onboarding", "cand-tanya", "Applied", 1),
+    app("app-lata-onboarding", "job-onboarding", "cand-lata", "Applied", 1),
+    app("app-manav-onboarding", "job-onboarding", "cand-manav", "Applied", 0),
+    app("app-tanya-talent", "job-talent", "cand-tanya", "Closed", 65, "Selected"),
   ];
 }
 
@@ -614,6 +629,7 @@ function northwindEmails(ago: Ago): DemoEmail[] {
   };
   return [
     mail("e-nw-isha", "candidate_action_needed", "cand-isha", "Frontend Engineer", "app-isha-frontend", 5),
+    mail("e-nw-isha-qa", "candidate_action_needed", "cand-isha", "QA Engineer", "app-isha-qa", 3),
     mail("e-nw-kunal-qa", "candidate_action_needed", "cand-kunal", "QA Engineer", "app-kunal-qa", 3),
     mail("e-nw-pranav", "candidate_action_needed", "cand-pranav", "Senior Backend Engineer", "app-pranav-backend", 2),
     mail("e-nw-uday", "candidate_closed", "cand-uday", "Senior Backend Engineer", "app-uday-backend", 6, { outcome: "Not proceeding" }),

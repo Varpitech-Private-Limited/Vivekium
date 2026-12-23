@@ -9,6 +9,7 @@ import { refuse, reply, route } from "../router";
 import { addDays, change, field, me, mine, myApplication, now, pipelineStatus, portalJob, postingWindow, productPath, timeline, visibleJob } from "./candidate-common";
 import { profileFormOut, profileMissingLabels, takeResume } from "./candidate-profile";
 import "./candidate-assessment";
+import "./candidate-paper";
 import "./candidate-messages";
 import "./candidate-misc";
 

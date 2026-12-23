@@ -345,7 +345,7 @@ export function AppShell({
       <TooltipProvider delayDuration={100}>
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-30 hidden shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none md:flex",
+          "fixed bottom-[var(--demo-bar,0px)] left-0 top-0 z-30 hidden shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none md:flex",
           collapsed ? "w-[72px]" : "w-[264px]"
         )}
       >
@@ -463,9 +463,12 @@ export function AppShell({
             <LogOut className="h-4 w-4" aria-hidden="true" />
           </Button>
         </header>
-        <div className="sticky top-16 z-30 border-b border-border bg-canvas px-4 py-2.5 md:top-0 md:px-10 md:py-3">
-          <WorkspaceSearch nav={nav} searchRecords={searchRecords} />
-        </div>
+        {/* No search during an assessment: its own clock takes this place. */}
+        {pathname.startsWith("/portal/assessments/") ? null : (
+          <div className="sticky top-16 z-30 border-b border-border bg-canvas px-4 py-2.5 md:top-0 md:px-10 md:py-3">
+            <WorkspaceSearch nav={nav} searchRecords={searchRecords} />
+          </div>
+        )}
 
         <main
           id={MAIN_CONTENT_ID}

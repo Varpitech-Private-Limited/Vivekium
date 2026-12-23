@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { reportOf } from "@/lib/demo-backend/content/reports";
 import { advance, agreeToAssessment, finishAssessment, moveStage } from "./actions";
 import { STATUS_LABEL } from "@/lib/intelligence";
 import { OVERVIEW, sampleMetric } from "./intelligence";
@@ -273,7 +274,7 @@ describe("reports and plans", () => {
   });
 
   it("uses the oldest reports first when an assessment finishes", () => {
-    finishAssessment(s, "app-john-backend");
+    finishAssessment(s, "app-john-backend", reportOf("app-jane-backend")!);
     expect(nw().lots.map((lot) => lot.left)).toEqual([3, 48]);
     expect(balance(nw())).toBe(51);
   });
@@ -282,7 +283,7 @@ describe("reports and plans", () => {
     const { lots } = nw();
     Object.assign(nw(), { lots: [], ledger: [] });
     const none = /Northwind Example Pvt Ltd has no reports left/;
-    expect(() => finishAssessment(s, "app-john-backend")).toThrow(none);
+    expect(() => finishAssessment(s, "app-john-backend", reportOf("app-jane-backend")!)).toThrow(none);
     expect(() => agreeToAssessment(s, "app-john-backend", ["Yes"], false)).toThrow(none);
     expect(() => advance(s, "app-john-frontend")).toThrow(none);
     expect(() => moveStage(s, "app-sam-backend", "Action needed")).toThrow(none);
@@ -322,7 +323,7 @@ describe("the other pages", () => {
     renameDepartment(s, OWNER, "Engineering", "Technology");
     expect(person("p-functional").department).toBe("Technology");
     expect(s.jobs.find((item) => item.id === "job-backend")?.department).toBe("Technology");
-    expect(s.leadership.map((item) => item.department)).toEqual([null, "Technology"]);
+    expect(s.leadership.map((item) => item.department)).toEqual([null, "Technology", "Finance", "Planning"]);
     expect(departmentsOf(s, "co-saffron")).toEqual(["Finance", "People", "Technology"]);
     setActive(s, OWNER, "p-functional", false);
     removeDepartment(s, OWNER, "Technology");
@@ -336,7 +337,7 @@ describe("the other pages", () => {
     expect(mine).toMatchObject({ version: 2, department: "Engineering" });
     expect(mine?.notUsed.map((line) => line.reason)).toEqual(["not_observable", "protected_attribute"]);
     save("p-staff-md", "Finish what you start.");
-    expect(s.leadership).toHaveLength(3);
+    expect(s.leadership).toHaveLength(5);
     expect(() => save(OWNER, "Anything")).toThrow(/Only your company's leaders/);
     expect(() => save("p-staff-ceo", " ")).toThrow(/at least one of the three/);
   });

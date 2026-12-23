@@ -54,8 +54,22 @@ export interface RowHandlers {
   menu: Array<{ label: string; icon: LucideIcon; open: OnRow }>;
 }
 
-const ACTION = "h-8 gap-1.5 px-2 max-lg:h-11 max-lg:w-full";
+/** In a table too narrow for the words, each action is its icon alone: a
+ *  square, with its name and state in a tooltip and for screen readers. */
+const COMPACT = "[@container(max-width:827px)]:w-8 [@container(max-width:827px)]:px-0";
+const WORD = "[@container(max-width:827px)]:hidden";
+const ACTION = cn("h-8 gap-1.5 px-2 max-lg:h-11 max-lg:w-full", COMPACT);
 const NOT_YET = "border-dashed bg-transparent font-normal shadow-none";
+
+/** What an action is, on hover and on keyboard focus. */
+function Tip({ text, children }: { text: string; children: React.ReactElement }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent>{text}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 function RowAction({
   icon: Icon,
@@ -79,34 +93,30 @@ function RowAction({
   onClick: () => void;
 }) {
   const { toast } = useToast();
-  const button = (
-    <Button
-      variant="outline"
-      size="sm"
-      className={cn(ACTION, (reason || quiet) && NOT_YET)}
-      aria-label={reason ? `${name}. ${reason}` : name}
-      aria-disabled={reason ? true : undefined}
-      aria-busy={busy || undefined}
-      onClick={() => {
-        if (busy) return;
-        if (reason) toast({ title: `${label} is not available yet`, description: reason });
-        else onClick();
-      }}
-    >
-      {busy ? (
-        <Loader2 className="animate-spin" aria-hidden="true" />
-      ) : (
-        <Icon aria-hidden="true" />
-      )}
-      {label}
-    </Button>
-  );
-  if (!reason) return button;
+  const says = reason ? `${name}. ${reason}` : name;
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent>{reason}</TooltipContent>
-    </Tooltip>
+    <Tip text={says}>
+      <Button
+        variant="outline"
+        size="sm"
+        className={cn(ACTION, (reason || quiet) && NOT_YET)}
+        aria-label={says}
+        aria-disabled={reason ? true : undefined}
+        aria-busy={busy || undefined}
+        onClick={() => {
+          if (busy) return;
+          if (reason) toast({ title: `${label} is not available yet`, description: reason });
+          else onClick();
+        }}
+      >
+        {busy ? (
+          <Loader2 className="animate-spin" aria-hidden="true" />
+        ) : (
+          <Icon aria-hidden="true" />
+        )}
+        <span className={WORD}>{label}</span>
+      </Button>
+    </Tip>
   );
 }
 
@@ -164,12 +174,14 @@ export function RowActions({
     >
       {!handlers.canOpenResume ? null : resume ? (
         // A real link, so middle-click and "open in new window" work.
-        <Button asChild variant="outline" size="sm" className={ACTION}>
-          <a href={resume} target="_blank" rel="noopener" aria-label={`Resume of ${who}, opens in a new tab`}>
-            <FileText aria-hidden="true" />
-            Resume
-          </a>
-        </Button>
+        <Tip text={`Resume of ${who}, opens in a new tab`}>
+          <Button asChild variant="outline" size="sm" className={ACTION}>
+            <a href={resume} target="_blank" rel="noopener" aria-label={`Resume of ${who}, opens in a new tab`}>
+              <FileText aria-hidden="true" />
+              <span className={WORD}>Resume</span>
+            </a>
+          </Button>
+        </Tip>
       ) : (
         <RowAction
           icon={FileText}

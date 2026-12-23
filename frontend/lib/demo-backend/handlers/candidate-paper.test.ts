@@ -1,0 +1,364 @@
+// @vitest-environment jsdom
+// Sitting a paper in the demo, the way the server runs it: consent and a
+// session before the clock, a final submit, a mark that takes the whole case,
+// a hand-in at the end or when the time is up, and a report for the team.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PaperView } from "@/lib/assessment/paper";
+import { setupOf } from "@/lib/demo-sim/hiring";
+import { getState, resetDemo, update } from "@/lib/demo-sim/store";
+import type { IngestOut } from "@/lib/proctoring/api";
+import type { VHintReport } from "@/lib/vhint-report";
+import { DEMO_PAPERS } from "../content/papers";
+import { DemoRefusal, apiPath, match, type Method } from "../router";
+import { signIn } from "../session";
+import "./candidate";
+import "./candidate-profile";
+import "./vhint";
+import "./assessment-transcript";
+import { paperOf } from "./candidate-paper";
+
+const LINK = "app-john-backend";
+const PAPER = `/api/v2/assessments/papers/${LINK}`;
+
+async function call<T = PaperView>(method: Method, url: string, body?: unknown): Promise<{ status: number; body: T }> {
+  const path = url.startsWith("/portal") ? url : (apiPath(`http://demo.localhost${url}`) as string);
+  const found = match(method, path);
+  if (!found) throw new Error(`no route for ${method} ${path}`);
+  try {
+    const result = await found.handler({ method, path, params: found.params, query: new URLSearchParams(), body, form: null });
+    return { status: 200, body: result as T };
+  } catch (error) {
+    if (error instanceof DemoRefusal) return { status: error.status, body: { detail: error.detail } as T };
+    throw error;
+  }
+}
+
+const put = (id: string, action: string, answer: unknown) => call("PUT", `${PAPER}/questions/${id}`, { action, answer });
+const pick = (id: string) => ({ selected_option_id: id });
+const picks = (view: PaperView, id = "a") =>
+  view.question!.type === "mcq_multi" ? { selected_option_ids: [id] } : pick(id);
+const statusOf = (view: PaperView, id: string) => view.items.find((item) => item.id === id)?.status;
+
+interface Listed {
+  id: string;
+  status: string;
+}
+const projects = async () => (await call<{ projects: Listed[] }>("GET", "/portal/me/projects")).body.projects;
+/** John's profile holds a project that could not be read, which holds a paper. */
+async function removeFailed() {
+  for (const { id, status } of await projects()) if (status.startsWith("failed")) await call("DELETE", `/portal/me/projects/${id}`);
+}
+
+async function begin(level?: string): Promise<PaperView> {
+  if (level) {
+    update((draft) => {
+      setupOf(draft, "job-backend");
+      draft.hiring.setups["job-backend"].grade = level as never;
+    });
+  }
+  await call("POST", `/api/v2/assessments/conversations/links/${LINK}/consent`, { agreed: true });
+  await removeFailed();
+  await call("GET", PAPER);
+  vi.advanceTimersByTime(5_000);
+  await call("POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true });
+  return (await call("POST", `${PAPER}/start`)).body;
+}
+
+/** Submit from the front until the question on screen is `id`. */
+async function reach(view: PaperView, id: string): Promise<PaperView> {
+  let now = view;
+  while (now.question!.id !== id) now = (await put(now.question!.id, "submit", picks(now))).body;
+  return now;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  window.localStorage.clear();
+  resetDemo();
+  signIn({ portal: "candidate", personaId: "cand-john" });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("before the clock", () => {
+  it("needs the consent, then prepares the paper, then a monitored session", async () => {
+    expect((await call("GET", PAPER)).status).toBe(409);
+    await call("POST", `/api/v2/assessments/conversations/links/${LINK}/consent`, { agreed: true });
+    await removeFailed();
+    expect((await call("GET", PAPER)).body).toMatchObject({ state: "preparing", items: [], question: null });
+    vi.advanceTimersByTime(5_000);
+    expect((await call("GET", PAPER)).body).toMatchObject({ state: "ready", minutes: 60, deadline_at: null });
+    expect((await call("POST", `${PAPER}/start`)).status).toBe(409);
+    await call("POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true });
+    expect((await call("POST", `${PAPER}/start`)).body).toMatchObject({ state: "in_progress", remaining_seconds: 3600 });
+  });
+
+  it("waits for a failed project until it is retried and read, then writes the paper", async () => {
+    await call("POST", `/api/v2/assessments/conversations/links/${LINK}/consent`, { agreed: true });
+    const held = (await call("GET", PAPER)).body;
+    expect(held).toMatchObject({ state: "waiting_projects", items: [] });
+    expect(held.message).toMatch(/could not be read/);
+    await call("POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true });
+    expect((await call("POST", `${PAPER}/start`)).body).toMatchObject({ state: "waiting_projects", deadline_at: null });
+    const failed = (await projects()).find((project) => project.status.startsWith("failed"))!;
+    await call("POST", `/portal/me/projects/${failed.id}/reprocess`);
+    expect((await call("GET", PAPER)).body).toMatchObject({ state: "waiting_projects", message: "Your project is still being read" });
+    vi.advanceTimersByTime(10_000);
+    expect((await call("GET", PAPER)).body.state).toBe("preparing");
+    vi.advanceTimersByTime(5_000);
+    expect((await call("GET", PAPER)).body.state).toBe("ready");
+  });
+
+  it("lets a candidate whose projects are read start with nothing to settle", async () => {
+    signIn({ portal: "candidate", personaId: "cand-riya" });
+    const paper = "/api/v2/assessments/papers/app-riya-data";
+    await call("POST", "/api/v2/assessments/conversations/links/app-riya-data/consent", { agreed: true });
+    expect((await projects()).map((project) => project.status)).toEqual(["processed"]);
+    expect((await call("GET", paper)).body.state).toBe("preparing");
+  });
+
+  it("states the rules of the paper in the server's words", async () => {
+    const { candidate_rules } = (await call<{ candidate_rules: string[] }>("GET", "/api/v2/proctoring/config")).body;
+    expect(candidate_rules[4]).toBe(
+      "The paper has 30 questions, shown one at a time. You can mark a question for later and come back to it. Only marked questions open again. An answer you submit is final."
+    );
+  });
+
+  it("starts the clock once", async () => {
+    const first = await begin();
+    vi.advanceTimersByTime(60_000);
+    const again = (await call("POST", `${PAPER}/start`)).body;
+    expect(again.deadline_at).toBe(first.deadline_at);
+    expect(again.remaining_seconds).toBe(3540);
+  });
+
+  it.each([
+    ["Junior", "Junior", [15, 13, 2]],
+    ["Managerial", "Managerial", [10, 20]],
+  ])("gives a %s engineering job its own mix", async (_, level, counts) => {
+    expect((await begin(level)).sections.map((section) => section.count)).toEqual(counts);
+  });
+});
+
+describe("answering", () => {
+  it("never sends a key, a level or a reason to the screen", async () => {
+    let view = await begin();
+    const sent = [JSON.stringify(view)];
+    while (view.question) {
+      view = (await put(view.question.id, "submit", picks(view))).body;
+      sent.push(JSON.stringify(view));
+    }
+    for (const text of sent) expect(text).not.toMatch(/"(correct|shows|explanation|looksFor|topic|skill)"|strongest|harmful/);
+  });
+
+  it("makes a submitted answer final, and takes the same call twice", async () => {
+    const view = await begin();
+    const first = view.question!;
+    expect((await put(first.id, "submit", null)).status).toBe(422);
+    const next = await put(first.id, "submit", pick("a"));
+    expect(next.body.question!.number).toBe(2);
+    expect((await put(first.id, "submit", pick("a"))).status).toBe(200);
+    expect((await put(first.id, "submit", pick("b"))).status).toBe(409);
+    expect((await call("GET", `${PAPER}/questions/${first.id}`)).status).toBe(409);
+  });
+
+  it("takes how an answer was typed and keeps none of it", async () => {
+    const view = await begin();
+    const body = { action: "submit", answer: picks(view), behaviour: { keydown_offsets_ms: [4242] } };
+    expect((await call("PUT", `${PAPER}/questions/${view.question!.id}`, body)).status).toBe(200);
+    expect(JSON.stringify(getState())).not.toContain("4242");
+  });
+
+  it("keeps a saved choice and comes back to a marked question", async () => {
+    const view = await begin();
+    const first = view.question!;
+    const saved = await put(first.id, "save", pick("c"));
+    expect(saved.body.question).toMatchObject({ id: first.id, saved_answer: pick("c") });
+    const moved = (await put(first.id, "mark", pick("c"))).body;
+    expect(moved.marked_count).toBe(1);
+    expect(moved.question!.number).toBe(2);
+    const back = (await call("GET", `${PAPER}/questions/${first.id}`)).body;
+    expect(back.question).toMatchObject({ id: first.id, status: "marked", saved_answer: pick("c") });
+    const done = (await put(first.id, "submit", pick("c"))).body;
+    expect(done.marked_count).toBe(0);
+    expect(done.question!.number).toBe(2);
+  });
+
+  it("does not open a question that has not been reached", async () => {
+    const view = await begin();
+    const ahead = view.items[5].id;
+    expect((await call("GET", `${PAPER}/questions/${ahead}`)).status).toBe(409);
+    expect((await put(ahead, "submit", pick("a"))).status).toBe(409);
+  });
+
+  it("marks a linked case as a whole and opens its parts in order", async () => {
+    const first = await begin();
+    const parts = first.items.filter((item) => item.case_part !== null && item.case_id === first.items.find((x) => x.case_id)!.case_id);
+    let view = await reach(first, parts[0].id);
+    view = (await put(parts[0].id, "submit", pick("a"))).body;
+    expect(view.question).toMatchObject({ id: parts[1].id, case: { part: 2, parts: parts.length } });
+    view = (await put(parts[1].id, "mark", null)).body;
+    expect(statusOf(view, parts[0].id)).toBe("submitted");
+    expect(statusOf(view, parts[1].id)).toBe("marked");
+    expect(statusOf(view, parts[2].id)).toBe("locked");
+    expect(view.marked_count).toBe(1);
+    expect(parts.map((part) => part.id)).not.toContain(view.question!.id);
+    expect((await call("GET", `${PAPER}/questions/${parts[2].id}`)).status).toBe(409);
+    await call("GET", `${PAPER}/questions/${parts[1].id}`);
+    view = (await put(parts[1].id, "submit", pick("b"))).body;
+    expect(view.question!.id).toBe(parts[2].id);
+  });
+
+  it("shows no question once only marked ones are left", async () => {
+    let view = await begin();
+    const first = view.question!.id;
+    view = (await put(first, "mark", null)).body;
+    while (view.question) view = (await put(view.question.id, "submit", picks(view))).body;
+    expect(view).toMatchObject({ state: "in_progress", marked_count: 1, submitted_count: 29 });
+  });
+
+  it("refuses an answer in another question's shape", async () => {
+    const view = await begin();
+    expect((await put(view.question!.id, "submit", pick("z"))).status).toBe(422);
+    expect((await put(view.question!.id, "submit", { language: "python", code: "x" })).status).toBe(422);
+  });
+});
+
+describe("the end", () => {
+  it("hands in with a confirmation and gives the team a report in words", async () => {
+    const view = await begin();
+    const key = paperOf(getState().applications.find((item) => item.id === LINK)!)!.paper.key;
+    expect(key).toBe("managerial-engineering");
+    await put(view.question!.id, "save", pick("a"));
+    expect((await call("POST", `${PAPER}/submit`, {})).status).toBe(422);
+    const done = (await call("POST", `${PAPER}/submit`, { confirm: true })).body;
+    expect(done).toMatchObject({ state: "finished", submit_reason: "candidate", items: [], question: null });
+    const application = getState().applications.find((item) => item.id === LINK)!;
+    expect(application.stage).toBe("Decision");
+    expect(application.assessment.turns).toHaveLength(30);
+    expect(application.assessment.turns[1].answer).toBe("Not answered.");
+    const first = DEMO_PAPERS[key].questions[0];
+    // The saved choice counts although it was never submitted.
+    expect(first.type !== "coding" && application.assessment.turns[0].answer).toBe(first.type !== "coding" && first.options[0].text);
+    expect(application.assessment.report?.overall).toBe("Low");
+    expect(paperOf(application)!.record.submitReason).toBe("candidate");
+    expect((await call("GET", PAPER)).body.state).toBe("finished");
+  });
+
+  it("gives the hiring team a report they can open, with no number in it", async () => {
+    await begin();
+    await call("POST", `${PAPER}/submit`, { confirm: true });
+    signIn({ portal: "company", personaId: "p-owner" });
+    const report = await call<{ job_title: string }>("GET", `/api/v2/vhint/links/${LINK}`);
+    expect(report.status).toBe(200);
+    expect(JSON.stringify(report.body)).not.toMatch(/"(score|points|percentage)"|\d%/);
+    const transcript = await call("GET", `/api/v2/assessments/transcripts/links/${LINK}`);
+    expect(transcript.status).toBe(200);
+    expect(JSON.stringify(transcript.body)).toContain(DEMO_PAPERS["managerial-engineering"].questions[29].prompt.slice(0, 20));
+  });
+
+  it("hands the paper in when the hour is over and keeps no later answer", async () => {
+    const view = await begin();
+    await put(view.question!.id, "save", pick("b"));
+    vi.advanceTimersByTime(60 * 60_000 + 1);
+    const late = await put(view.question!.id, "submit", pick("a"));
+    expect(late).toMatchObject({ status: 200, body: { state: "finished", submit_reason: "time_up" } });
+    const { record } = paperOf(getState().applications.find((item) => item.id === LINK)!)!;
+    expect(record.answers[view.question!.id]).toEqual(pick("b"));
+  });
+
+  it("offers no earlier conversation to finish", async () => {
+    await begin();
+    expect((await call("POST", `/api/v2/assessments/conversations/links/${LINK}/start`)).status).toBe(409);
+  });
+});
+
+describe("an attempt to break the rules", () => {
+  const session = `/api/v2/proctoring/sessions/sess-${LINK}`;
+  const send = async (event_type: string, more: object = {}) => (await call<IngestOut>("POST", `${session}/events`, { events: [{ event_type, ...more }] })).body;
+  const paste = () => send("BLOCKED_ACTION_ATTEMPTED", { metadata: { action: "paste" } });
+  const left = async () => (await call("GET", PAPER)).body;
+
+  it("earns a warning, three times in all, and never stops the paper", async () => {
+    await begin();
+    const first = await send("FULLSCREEN_EXITED");
+    expect(first).toMatchObject({ status: "active", warnings_used: 1, warning: { number: 1, final: false } });
+    // The tab switch that left full screen is the same act.
+    expect(await send("WINDOW_FOCUS_LOST", { duration_ms: 3_000 })).toMatchObject({ warnings_used: 1, warning: null });
+    vi.advanceTimersByTime(6_000);
+    expect(await paste()).toMatchObject({ warnings_used: 2, warning: { number: 2, final: false } });
+    vi.advanceTimersByTime(6_000);
+    expect(await send("BLOCKED_ACTION_ATTEMPTED", { metadata: { action: "context_menu" } })).toMatchObject({ warnings_used: 2, warning: null });
+    expect(await send("WINDOW_FOCUS_LOST", { duration_ms: 9_000 })).toMatchObject({ warnings_used: 3, warning: { number: 3, final: true } });
+    vi.advanceTimersByTime(6_000);
+    expect(await paste()).toMatchObject({ status: "active", warnings_used: 3, warning: null, termination: null });
+    expect(await left()).toMatchObject({ state: "in_progress" });
+    const reopened = await call<{ warnings_used: number }>("POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true });
+    expect(reopened.body.warnings_used).toBe(3);
+  });
+
+  it("stops the clock until the warning is closed, for half a minute at most", async () => {
+    await begin();
+    await paste();
+    vi.advanceTimersByTime(20_000);
+    expect(await left()).toMatchObject({ paused: true, remaining_seconds: 3600 });
+    expect((await call("POST", `${session}/warnings/ack`)).body).toEqual({ resumed: true });
+    vi.advanceTimersByTime(10_000);
+    expect(await left()).toMatchObject({ paused: false, remaining_seconds: 3590 });
+    await paste();
+    vi.advanceTimersByTime(50_000);
+    expect(await left()).toMatchObject({ paused: false, remaining_seconds: 3570 });
+    expect((await call("POST", `${session}/warnings/ack`)).body).toEqual({ resumed: true });
+    expect(await left()).toMatchObject({ remaining_seconds: 3570 });
+  });
+
+  it("is in the report the hiring team reads", async () => {
+    await begin();
+    await paste();
+    vi.advanceTimersByTime(6_000);
+    await send("CAMERA_PERMISSION_LOST");
+    vi.advanceTimersByTime(30_000);
+    await send("DEVICE_RECOVERED");
+    await call("POST", `${PAPER}/submit`, { confirm: true });
+    signIn({ portal: "company", personaId: "p-owner" });
+    const { proctoring } = (await call<VHintReport>("GET", `/api/v2/vhint/links/${LINK}`)).body;
+    expect(proctoring.status).toBe("Flagged for review");
+    expect(proctoring.summary).toContain("The candidate was warned once and continued to the end of the assessment. The assessment was paused once");
+    expect(proctoring.events.map((event) => event.label)).toEqual(["Tried to paste into an answer", "Camera access was switched off", "The camera and microphone were restored"]);
+  });
+});
+
+describe("a camera that stops", () => {
+  const session = `/api/v2/proctoring/sessions/sess-${LINK}`;
+  const send = async (event_type: string) => (await call("POST", `${session}/events`, { events: [{ event_type }] })).body as unknown as IngestOut;
+
+  it("stops the clock and gives the time back when it returns", async () => {
+    await begin();
+    vi.advanceTimersByTime(60_000);
+    expect(await send("CAMERA_PERMISSION_LOST")).toMatchObject({ termination: null, warnings_used: 0, pause: { paused: true, pauses_used: 1, max_pauses: 2, message: expect.stringContaining("allow camera access for this page again in your browser") } });
+    vi.advanceTimersByTime(90_000);
+    expect((await call("GET", PAPER)).body).toMatchObject({ paused: true, remaining_seconds: 3540 });
+    expect((await send("DEVICE_RECOVERED")).pause).toMatchObject({ paused: false, message: null });
+    expect((await call("GET", PAPER)).body).toMatchObject({ paused: false, remaining_seconds: 3540 });
+  });
+
+  it("ends the paper after two minutes, with the answers so far", async () => {
+    const view = await begin();
+    await put(view.question!.id, "submit", pick("a"));
+    await send("MIC_STREAM_FAILED");
+    vi.advanceTimersByTime(121_000);
+    const beat = (await call("POST", `${session}/heartbeat`, {})).body as unknown as IngestOut;
+    expect(beat.termination).toMatchObject({ reason_code: "DEVICE_RECOVERY_TIMED_OUT" });
+    expect((await call("GET", PAPER)).body).toMatchObject({ state: "finished", submit_reason: "session_ended", submitted_count: 1 });
+  });
+
+  it("ends the paper on the third stop", async () => {
+    await begin();
+    for (let stop = 0; stop < 2; stop += 1) {
+      expect((await send("CAMERA_STREAM_FAILED")).termination).toBeNull();
+      await send("DEVICE_RECOVERED");
+    }
+    expect((await send("CAMERA_STREAM_FAILED")).termination).toMatchObject({ reason_code: "DEVICE_PAUSE_LIMIT_EXCEEDED" });
+  });
+});

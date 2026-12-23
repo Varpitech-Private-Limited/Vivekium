@@ -498,7 +498,8 @@ def test_the_migration_vocabulary_is_the_models() -> None:
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
-    assert module.SOURCES_AFTER == SNAPSHOT_SOURCES
+    # 0166 adds the source of an evaluation cycle.
+    assert (*module.SOURCES_AFTER, "cycle") == SNAPSHOT_SOURCES
     assert module.revision == "0131_freeze_at_application"
     assert module.down_revision == "0130_report_immutability"
 

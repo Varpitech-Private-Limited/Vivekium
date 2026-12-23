@@ -93,7 +93,8 @@ remove them by accident.
 
 RANKING IS OPT-IN, DELIBERATELY
 -------------------------------
-`--rank` dispatches `pickready.run_matching` per job. It is OFF by default
+`--rank` asks for matching per company, as completing the last input does: it
+starts on the jobs whose evaluation inputs are complete. It is OFF by default
 because 33 jobs times 30 candidates is a large LLM re-rank bill and a thundering
 herd against the worker pool, and the applications are visible in the recruiter's
 table without it. When it is off, this script SAYS so in its output rather than
@@ -118,6 +119,7 @@ from app.models.tenant import Tenant
 from app.models.user import User
 from app.services import assessment_contract, ppi, skills
 from app.services.application_validation import DOCUMENTS, MANDATORY_KEYS
+from app.services.evaluation_readiness import WAKE_TASK
 from app.services.hiring import pipeline_halt
 from app.workers.dispatch import dispatch
 
@@ -370,7 +372,7 @@ async def _run(dry_run: bool, rank: bool) -> int:
 
     created = 0
     skipped = 0
-    ranked_jobs: list[uuid.UUID] = []
+    ranked_tenants: list[uuid.UUID] = []
 
     async with factory() as session:
         async with superadmin_scope(session):
@@ -465,7 +467,7 @@ async def _run(dry_run: bool, rank: bool) -> int:
                     created += 1
 
                 if rank:
-                    ranked_jobs.extend(job.id for job in jobs)
+                    ranked_tenants.append(tenant.id)
 
             if dry_run:
                 await session.rollback()
@@ -483,9 +485,12 @@ async def _run(dry_run: bool, rank: bool) -> int:
     )
 
     if rank and not dry_run:
-        for job_id in ranked_jobs:
-            dispatch("pickready.run_matching", args=[str(job_id)])
-        print(f"= dispatched run_matching for {len(ranked_jobs)} job(s)")
+        for tenant_id in ranked_tenants:
+            dispatch(WAKE_TASK, args=[str(tenant_id)])
+        print(
+            f"= asked for matching in {len(ranked_tenants)} compan(ies); it starts on the "
+            "jobs whose evaluation inputs are complete"
+        )
     else:
         # Said out loud rather than left to inference. A candidate table with no
         # rating reads as a broken ranker; it is simply work that was not asked
@@ -513,8 +518,8 @@ def main() -> int:
         "--rank",
         action="store_true",
         help=(
-            "Also dispatch pickready.run_matching per job. Off by default: it "
-            "is a large LLM re-rank across every job and candidate."
+            "Also start AI Matching on every job whose evaluation inputs are "
+            "complete. Off by default: it is a large LLM re-rank."
         ),
     )
     args = parser.parse_args()

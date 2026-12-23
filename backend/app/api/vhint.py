@@ -2,7 +2,9 @@
 report and the hiring manager's decision (docs/spec/V_HINT_ANALYSIS.md).
 
 Settings and the lock are the hiring manager's `edit_job_philosophy`
-(HM-controlled, never a Recruiter's, and not part of the skills freeze). Reading
+(HM-controlled, never a Recruiter's, and not part of the skills freeze). On a job
+with no Hiring Manager a holder of `complete_evaluation_inputs` completes them,
+and the lock records for whom. Reading
 the analysis (`view_candidate_reports`), downloading it (`download_reports`),
 its background verification section (`view_bgv_findings`) and the hiring
 recommendation (`submit_hiring_recommendation`) are separate permissions.
@@ -36,7 +38,7 @@ from app.models.job import Job
 from app.models.tenant import Tenant
 from app.models.vhint import VHintAnalysis, VHintDecision
 from app.services import capabilities as caps
-from app.services import intelligence_events, intelligence_requisitions
+from app.services import evaluation_readiness, intelligence_events, intelligence_requisitions
 from app.services import (
     audit,
     bgv_runs,
@@ -45,6 +47,7 @@ from app.services import (
     hiring_approvals,
     job_access,
     job_assessment_retention,
+    job_team,
     rating,
     report_access,
 )
@@ -94,8 +97,13 @@ class DecisionIn(BaseModel):
     reason: str | None = None
 
 
+#: The Hiring Manager's permission, or the administrator's to complete an input
+#: for a seat nobody holds. `_editable_job` decides which one applies here.
+_may_edit_settings = require_capability(caps.EDIT_JOB_PHILOSOPHY, caps.COMPLETE_EVALUATION_INPUTS)
+
+
 async def _settings_out(session: AsyncSession, user: CurrentUser, job: Job) -> dict[str, Any]:
-    can_edit = (
+    can_edit = await _stands_in(session, user, job) or (
         await _decide(session, user, caps.EDIT_JOB_PHILOSOPHY, await _resource(session, job))
     ).allowed
     view = job_settings.as_view(await job_settings.get(session, job.id))
@@ -116,8 +124,41 @@ async def _reanalyse(session: AsyncSession, job_id: uuid.UUID) -> None:
 
 async def _editable_job(session: AsyncSession, user: CurrentUser, job_id: uuid.UUID) -> Job:
     job = await _staff_job(session, user, job_id)
-    await _require(session, user, caps.EDIT_JOB_PHILOSOPHY, await _resource(session, job))
+    # Adding a Hiring Manager takes this lock too, so standing in ends the
+    # moment somebody holds the seat, not when the page is next loaded.
+    await job_team.lock(session, job.id)
+    if not await _stands_in(session, user, job):
+        await _require(session, user, caps.EDIT_JOB_PHILOSOPHY, await _resource(session, job))
     return job
+
+
+async def _editing_as(session: AsyncSession, user: CurrentUser, job: Job) -> str:
+    """The permission a reader of the task this person started must hold."""
+    if await _stands_in(session, user, job):
+        return caps.COMPLETE_EVALUATION_INPUTS
+    return caps.EDIT_JOB_PHILOSOPHY
+
+
+async def _stands_in(session: AsyncSession, user: CurrentUser, job: Job) -> bool:
+    """An administrator completing these settings on a job with no Hiring Manager
+    (W-92), until they are locked.
+
+    It stands in for being ASSIGNED to the job, and for nothing else: whoever the
+    role, the company, their own account or this job refuses the settings is
+    refused here too.
+    """
+    row = await job_settings.get(session, job.id)
+    if row is not None and row.locked_at is not None:
+        return False
+    if await job_team.active_holders(session, job.id, job_settings.HIRING_MANAGER):
+        return False
+    if (await job_access.load(session, user)).refuses(caps.EDIT_JOB_PHILOSOPHY, job.id):
+        return False
+    return (
+        await _decide(
+            session, user, caps.COMPLETE_EVALUATION_INPUTS, await _resource(session, job)
+        )
+    ).allowed
 
 
 @router.get("/jobs/{job_id}/settings")
@@ -133,7 +174,7 @@ async def get_settings(
 async def put_settings(
     job_id: uuid.UUID,
     body: SettingsIn,
-    user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
+    user: CurrentUser = Depends(_may_edit_settings),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     job = await _editable_job(session, user, job_id)
@@ -153,13 +194,14 @@ async def put_settings(
     )
     if versioned:
         await _reanalyse(session, job.id)
+    await evaluation_readiness.wake(session, user.tenant_id)
     return await _settings_out(session, user, job)
 
 
 @router.post("/jobs/{job_id}/settings/lock")
 async def lock_settings(
     job_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
+    user: CurrentUser = Depends(_may_edit_settings),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
     job = await _editable_job(session, user, job_id)
@@ -171,13 +213,14 @@ async def lock_settings(
     except job_settings.SettingsRefused as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
     await _reanalyse(session, job.id)
+    await evaluation_readiness.wake(session, user.tenant_id)
     return await _settings_out(session, user, job)
 
 
 @router.post("/jobs/{job_id}/settings/suggest-outcomes", status_code=status.HTTP_202_ACCEPTED)
 async def suggest_outcomes(
     job_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
+    user: CurrentUser = Depends(_may_edit_settings),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, str]:
     job = await _editable_job(session, user, job_id)
@@ -189,7 +232,7 @@ async def suggest_outcomes(
     handle = dispatch_after_commit(
         session, "pickready.suggest_vhint_outcomes", args=[str(job.id)],
         resource_type="job", resource_id=job.id,
-        required_capability=caps.EDIT_JOB_PHILOSOPHY, owner_user_id=user.user_id,
+        required_capability=await _editing_as(session, user, job), owner_user_id=user.user_id,
         idempotent=True,
     )
     return {"task_id": str(handle.id)}
@@ -199,7 +242,7 @@ async def suggest_outcomes(
 async def attach_kpi_file(
     job_id: uuid.UUID,
     body: KpiFileIn,
-    user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
+    user: CurrentUser = Depends(_may_edit_settings),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, str]:
     """Attach the job's KPIs or KRAs (spec section 6, step 2): the outcome
@@ -221,7 +264,7 @@ async def attach_kpi_file(
 @router.post("/jobs/{job_id}/settings/suggest-join-stay", status_code=status.HTTP_202_ACCEPTED)
 async def suggest_join_stay(
     job_id: uuid.UUID,
-    user: CurrentUser = Depends(require_capability(caps.EDIT_JOB_PHILOSOPHY)),
+    user: CurrentUser = Depends(_may_edit_settings),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, str]:
     """Suggest the six role offer levels and examples of an unlocked job
@@ -233,7 +276,7 @@ async def suggest_join_stay(
     handle = dispatch_after_commit(
         session, "pickready.suggest_vhint_join_stay", args=[str(job.id)],
         resource_type="job", resource_id=job.id,
-        required_capability=caps.EDIT_JOB_PHILOSOPHY, owner_user_id=user.user_id,
+        required_capability=await _editing_as(session, user, job), owner_user_id=user.user_id,
         idempotent=True,
     )
     return {"task_id": str(handle.id)}

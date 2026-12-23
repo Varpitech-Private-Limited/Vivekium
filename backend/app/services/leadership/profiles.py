@@ -2,6 +2,15 @@
 
 Owner spec 2026-09-29, sections 12, 16, 18 and 28, and rules 37.11 and 37.12.
 
+A ROLE NOBODY HOLDS (2026-12-23, migration 0166)
+------------------------------------------------
+`save_on_behalf` is the one exception to "nobody writes another's stream": an
+administrator writes for a leader's role that has no active holder. The row
+keeps the administrator as its author and says `on_behalf`. Standing in is not
+reading: what a leader wrote themselves before leaving the role stays theirs,
+and `empty_seats` says only that it exists and when it was saved, unless the
+reader may read Leadership Intelligence.
+
 THREE FIELDS, ONE FORM (owner 2026-12-20, W-54)
 -----------------------------------------------
 `goals`, `requirements` and `ideal_person`, for every leader. A company leader
@@ -35,18 +44,30 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.department import CompanyDepartment
 from app.models.enums import Role, UserStatus
-from app.models.leadership import AUTHOR_FUNCTIONAL_HEAD, AUTHOR_ROLES, LeadershipProfile
+from app.models.leadership import (
+    AUTHOR_CEO,
+    AUTHOR_FUNCTIONAL_HEAD,
+    AUTHOR_ROLES,
+    LeadershipProfile,
+)
 from app.models.user import User
 from app.services import departments as departments_service
 from app.services import locks, role_hierarchy
 from app.services.audit import record_action
 from app.services.leadership import compiler
-from app.services.leadership.context import company_profiles, latest_profile
+from app.services.leadership.context import (
+    active_company_leaders,
+    active_head,
+    company_input,
+    company_profiles,
+    company_stand_in,
+    latest_profile,
+)
 
 __all__ = [
     "FIELD_MAX_CHARS",
@@ -54,8 +75,10 @@ __all__ = [
     "NOT_A_LEADER",
     "author_of",
     "company_overview",
+    "empty_seats",
     "my_view",
     "save",
+    "save_on_behalf",
 ]
 
 #: A leader's input is a summary of intent, not a document.
@@ -142,6 +165,7 @@ async def _profile_out(
         "version": profile.version,
         "saved_by": (author.full_name or author.email) if author is not None else None,
         "saved_at": profile.created_at,
+        "on_behalf": profile.on_behalf,
         "goals": profile.goals or "",
         "requirements": profile.company_requirements or profile.department_requirements or "",
         "ideal_person": profile.ideal_employee_expectations or "",
@@ -206,6 +230,25 @@ async def save(
     # THE DEPARTMENT IS THE USER ROW'S, never the request's (rule 37.12).
     if head and await _department(session, author.tenant_id, author.department_id) is None:
         raise LeadershipRefused(422, NO_DEPARTMENT)
+    fields = _fields(head, goals, requirements, ideal_person)
+    stream = f"{author.tenant_id}:{author.department_id or author.user_id}"
+    await locks.advisory_xact_lock(session, LOCK_NAMESPACE, stream)
+    previous = await _stream(session, author)
+    await _write_version(
+        session,
+        author=author,
+        actor_role=author.role,
+        version=previous.version + 1 if previous is not None else 1,
+        previous=previous,
+        fields=fields,
+        ai_draft_sources=ai_draft_sources,
+    )
+    return await my_view(session, user_id)
+
+
+def _fields(
+    head: bool, goals: str | None, requirements: str | None, ideal_person: str | None
+) -> dict[str, str | None]:
     needs = _clean(requirements) or None
     fields = {
         "goals": _clean(goals) or None,
@@ -215,11 +258,22 @@ async def save(
     }
     if not any(fields.values()):
         raise LeadershipRefused(422, NOTHING_WRITTEN)
+    return fields
 
-    stream = f"{author.tenant_id}:{author.department_id or author.user_id}"
-    await locks.advisory_xact_lock(session, LOCK_NAMESPACE, stream)
-    previous = await _stream(session, author)
-    version = previous.version + 1 if previous is not None else 1
+
+async def _write_version(
+    session: AsyncSession,
+    *,
+    author: Author,
+    actor_role: str,
+    version: int,
+    previous: LeadershipProfile | None,
+    fields: Mapping[str, str | None],
+    ai_draft_sources: list[str] | None = None,
+    on_behalf: bool = False,
+) -> None:
+    """Insert one version and its audit rows. `author.role` is the SEAT the
+    version speaks for; `on_behalf` says its writer does not hold that seat."""
     profile_id = uuid.uuid4()
     compiled = compiler.compile_profile(
         role=author.role,
@@ -236,6 +290,7 @@ async def save(
             author_role=author.role,
             department_id=author.department_id,
             version=version,
+            on_behalf=on_behalf,
             compiled_json=compiled,
             draft_provenance_json={
                 "ai_draft_used": ai_draft_sources is not None,
@@ -251,13 +306,14 @@ async def save(
         session,
         action="leadership_profile_saved",
         actor_user_id=author.user_id,
-        actor_role=author.role,
+        actor_role=actor_role,
         tenant_id=author.tenant_id,
         resource_type="leadership_profile",
         resource_id=profile_id,
         new_state={"version": version},
         metadata={
             "author_role": author.role,
+            "on_behalf": on_behalf,
             "version": version,
             "department_id": str(author.department_id) if author.department_id else None,
             "lines_kept": sum(len(compiled[name]) for name in compiler.LISTS),
@@ -270,7 +326,7 @@ async def save(
             session,
             action="leadership_profile_superseded",
             actor_user_id=author.user_id,
-            actor_role=author.role,
+            actor_role=actor_role,
             tenant_id=author.tenant_id,
             resource_type="leadership_profile",
             resource_id=previous.id,
@@ -278,7 +334,113 @@ async def save(
             new_state={"superseded_by_version": version},
             metadata={"author_role": author.role},
         )
-    return await my_view(session, user_id)
+
+
+def _seat(department: CompanyDepartment | None) -> str:
+    return f"Head of {department.name}" if department is not None else "Company leader"
+
+
+async def _seat_out(
+    session: AsyncSession,
+    department: CompanyDepartment | None,
+    written: LeadershipProfile | None,
+    *,
+    may_read: bool,
+) -> dict[str, Any]:
+    readable = written is not None and (written.on_behalf or may_read)
+    return {
+        "label": _seat(department),
+        "department": {"id": department.id, "name": department.name} if department else None,
+        "saved_at": written.created_at if written is not None else None,
+        "profile": await _profile_out(session, written) if readable else None,
+    }
+
+
+async def empty_seats(
+    session: AsyncSession, tenant_id: uuid.UUID, *, may_read: bool
+) -> list[dict[str, Any]]:
+    """The leadership roles nobody holds, with what was last written for each.
+    `may_read`: the reader holds `view_leadership_intelligence`."""
+    seats: list[dict[str, Any]] = []
+    if not await active_company_leaders(session, tenant_id):
+        written = await company_input(session, tenant_id)
+        seats.append(
+            await _seat_out(session, None, written[0] if written else None, may_read=may_read)
+        )
+    for department in await departments_service.list_departments(session, tenant_id):
+        if await active_head(session, tenant_id, department.id) is None:
+            last = await latest_profile(session, tenant_id, department_id=department.id)
+            seats.append(await _seat_out(session, department, last, may_read=may_read))
+    return seats
+
+
+async def save_on_behalf(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    actor_role: str,
+    department_id: uuid.UUID | None,
+    goals: str | None,
+    requirements: str | None,
+    ideal_person: str | None,
+) -> None:
+    """Write a version for a role NOBODY holds. The row names who wrote it.
+
+    Refused while somebody holds the role (409): their words are theirs. The
+    first version they save themselves replaces this one.
+    """
+    department = await _department(session, tenant_id, department_id)
+    if department_id is not None and (department is None or not department.is_active):
+        raise LeadershipRefused(404, "Department not found")
+    # Giving somebody the role takes this lock, so the check below holds until
+    # this version is committed.
+    await locks.advisory_xact_lock(session, locks.STAFF_HIERARCHY, tenant_id)
+    await locks.advisory_xact_lock(
+        session, LOCK_NAMESPACE, f"{tenant_id}:{department_id or 'on_behalf'}"
+    )
+    if department is not None:
+        head = await active_head(session, tenant_id, department.id)
+        holders = [head] if head is not None else []
+        previous = await latest_profile(session, tenant_id, department_id=department.id)
+        version = previous.version if previous is not None else 0
+    else:
+        holders = [leader for leader, _ in await active_company_leaders(session, tenant_id)]
+        previous = await company_stand_in(session, tenant_id)
+        # The stream is every version written for the empty seat; the writer's
+        # own numbers count too, because the unique index is per author.
+        version = (
+            await session.execute(
+                select(func.coalesce(func.max(LeadershipProfile.version), 0)).where(
+                    LeadershipProfile.tenant_id == tenant_id,
+                    LeadershipProfile.department_id.is_(None),
+                    or_(
+                        LeadershipProfile.on_behalf.is_(True),
+                        LeadershipProfile.author_user_id == user_id,
+                    ),
+                )
+            )
+        ).scalar_one()
+    if holders:
+        names = ", ".join(holder.full_name or holder.email or "" for holder in holders)
+        raise LeadershipRefused(
+            409, f"{names} holds this role. Ask them to write their own input."
+        )
+    await _write_version(
+        session,
+        author=Author(
+            user_id=user_id,
+            tenant_id=tenant_id,
+            role=AUTHOR_FUNCTIONAL_HEAD if department is not None else AUTHOR_CEO,
+            department_id=department_id,
+            label=_seat(department),
+        ),
+        actor_role=actor_role,
+        version=version + 1,
+        previous=previous,
+        fields=_fields(department is not None, goals, requirements, ideal_person),
+        on_behalf=True,
+    )
 
 
 async def company_overview(session: AsyncSession, tenant_id: uuid.UUID) -> dict[str, Any]:

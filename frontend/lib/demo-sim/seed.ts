@@ -1,13 +1,12 @@
 // The fictional data every visitor starts with. Every company, person and
 // address is invented: addresses are on example.com or .example, phone numbers
 // are the 90000 block, and nothing here is copied from a customer.
-import { mustHaveEvidence, withMustHaves } from "./assessment";
 import resume from "./resume.json";
 import { seedIntelligence } from "./seed-intelligence";
+import { seedCycles } from "./evaluation-inputs";
 import { WORKSPACE_PERSONAS, accessSeed, createWorkspaceSeed } from "./seed-workspace";
 import { hiringCandidates, hiringEmails, hiringJobs, hiringSeed, withAnswers, type AnalysisSettings, type HiringState } from "./seed-hiring";
-import type { VHintNarrative } from "@/lib/demo-backend/content/types";
-import { NARRATIVES } from "@/lib/demo-backend/content";
+import { reportOf } from "@/lib/demo-backend/content/reports";
 import {
   PARAMETERS,
   STAGES,
@@ -53,7 +52,7 @@ export const newAssessment = (): Assessment => ({
 export function parsedResume(at: string): CandidateProfile {
   return {
     ...structuredClone(resume),
-    // As his written analysis states them (content/john-platform.ts).
+    // As the report on his Platform Engineer application reads them.
     preferences: { ...PREFERENCES, currentSalary: "29 LPA", expectedSalary: "34 LPA" },
     resume: { fileName: RESUME_FILE, updatedAt: at },
   };
@@ -102,26 +101,8 @@ function person(id: string, name: string, headline: string, city: string, skills
   };
 }
 
-const PARAMETER_NOTES = [
-  "Gave worked examples for the skills this role needs first.",
-  "Described how the work fits with the teams around it.",
-  "Connected the work to what the company is trying to do.",
-  "Explained how success was judged and what changed as a result.",
-];
-
-function report(overall: Grade, summary: string, grades: Grade[]): Report {
-  return {
-    overall,
-    summary,
-    parameters: Object.fromEntries(
-      PARAMETERS.map((name, i) => [name, { grade: grades[i], note: PARAMETER_NOTES[i] }]),
-    ) as Report["parameters"],
-  };
-}
-
-// Two more finished analyses at Northwind, so the list shows the range from
-// Very High to Low. Their facts agree with their written analyses in
-// lib/demo-backend/content, and the assessment turns are those analyses' own
+// The people behind the finished analyses. Their facts agree with the dossiers
+// in lib/demo-backend/content/reports.// lib/demo-backend/content, and the assessment turns are those analyses' own
 // questions and answers.
 
 const MEENA: CandidateProfile = {
@@ -232,32 +213,8 @@ const RADHIKA: CandidateProfile = {
   resume: { fileName: "radhika-example-resume.pdf", updatedAt: "" },
 };
 
-/** The overall phrase's grade word, so the sample grades agree with the written analysis. */
-const PHRASE_GRADE: Record<VHintNarrative["phrase"], Grade> = { "Highly Matching": "Very High", Matching: "High", "Partly Matching": "Medium", "Not Matching": "Low" };
-const firstParagraph = (text: string) => text.split(/\n\s*\n/)[0]?.trim() ?? "";
-const firstSentence = (text: string) => firstParagraph(text).match(/^.*?[.?!](\s|$)/)?.[0].trim() ?? firstParagraph(text);
-
-/** The sample grades of a written analysis: its phrase and its four parameter words. */
-export function narrativeReport(narrative: VHintNarrative): Report {
-  const keys = ["A", "B", "C", "D"] as const;
-  return {
-    overall: PHRASE_GRADE[narrative.phrase],
-    summary: firstParagraph(narrative.overall),
-    parameters: Object.fromEntries(
-      PARAMETERS.map((name, index) => [name, { grade: narrative.parameters[keys[index]].grade, note: firstSentence(narrative.parameters[keys[index]].summary) }]),
-    ) as Report["parameters"],
-  };
-}
-
-/** A written analysis's questions and answers, as the turns of its assessment. */
-const turnsOf = (narrative: VHintNarrative): Turn[] =>
-  (["A", "B", "C", "D"] as const).flatMap((key, topic) =>
-    narrative.parameters[key].qa.map((row, index): Turn => ({ topic, kind: index % 2 ? "followup" : "main", question: row.question, answer: row.answer })),
-  );
-
-const LATER: Record<string, { turns: Turn[]; joinStay: Record<string, string>; notes: Partial<Record<Stage, string>> }> = {
+const LATER: Record<string, { joinStay: Record<string, string>; notes: Partial<Record<Stage, string>> }> = {
   "app-omar-frontend": {
-    turns: turnsOf(NARRATIVES["app-omar-frontend"]),
     joinStay: {
       "How soon could you join?": "My contract has a 30-day notice period. I have not resigned and would resign once I have a written offer.",
       "Would you move to the job's city?": "The role is remote within India, so I would work from Kochi. I have a quiet room and a reliable connection.",
@@ -267,7 +224,6 @@ const LATER: Record<string, { turns: Turn[]; joinStay: Record<string, string>; n
     notes: { Decision: "The V-HINT Analysis is ready.", Closed: "Selected after the next round." },
   },
   "app-meena-data": {
-    turns: turnsOf(NARRATIVES["app-meena-data"]),
     joinStay: {
       "How soon could you join?": "My notice is 30 days from the day I resign, and Lakeview usually asks for all of it. I would use it to hand over my three client accounts.",
       "Would you move to the job's city?": "Yes, I am willing to relocate to Chennai for the right role.",
@@ -277,10 +233,6 @@ const LATER: Record<string, { turns: Turn[]; joinStay: Record<string, string>; n
     notes: { "In process": "Shortlisted after AI Match.", Decision: "The V-HINT Analysis is ready." },
   },
   "app-kiran-backend": {
-    // shortcut: the demo's must-have check finds a skill named in any answer, so the
-    // answers that only name a skill Kiran lacks stay out of the turns; his
-    // written analysis keeps them.
-    turns: turnsOf(NARRATIVES["app-kiran-backend"]).filter((turn) => !/postgresql|system design/i.test(turn.answer ?? "")),
     joinStay: {
       "How soon could you join?": "My notice period is 90 days and I have not resigned yet.",
       "Would you move to the job's city?": "No. I will not relocate from Pune, and I want to work fully remote. I could travel to Bengaluru once a month.",
@@ -290,7 +242,6 @@ const LATER: Record<string, { turns: Turn[]; joinStay: Record<string, string>; n
     notes: { Decision: "The V-HINT Analysis is ready.", Closed: "Not selected. The role needs senior service experience the assessment did not show." },
   },
   "app-anaya-trainee": {
-    turns: turnsOf(NARRATIVES["app-anaya-trainee"]),
     joinStay: {
       "How soon could you join?": "Immediately. I have finished my B.Com and I have no employer to give notice to. I could move to Bengaluru within two to three weeks of an offer.",
       "Would you move to the job's city?": "Yes. I am ready to move to Bengaluru for this role and can arrange it within two to three weeks of an offer.",
@@ -300,7 +251,6 @@ const LATER: Record<string, { turns: Turn[]; joinStay: Record<string, string>; n
     notes: { "In process": "Shortlisted after AI Match.", Decision: "The V-HINT Analysis is ready." },
   },
   "app-farhan-head-eng": {
-    turns: turnsOf(NARRATIVES["app-farhan-head-eng"]),
     joinStay: {
       "How soon could you join?": "My notice period is 90 days. Corbel allows a buy-out, but I would want to serve at least 60 days to hand over my teams properly.",
       "Would you move to the job's city?": "I already live in Bengaluru and work hybrid today, so the role's office days suit me.",
@@ -310,7 +260,6 @@ const LATER: Record<string, { turns: Turn[]; joinStay: Record<string, string>; n
     notes: { "In process": "Shortlisted after AI Match.", Decision: "The V-HINT Analysis is ready." },
   },
   "app-radhika-cfo": {
-    turns: turnsOf(NARRATIVES["app-radhika-cfo"]),
     joinStay: {
       "How soon could you join?": "My notice period is three months. Marlow's contract for director-level roles does not allow a buy-out, so I expect to serve all of it.",
       "Would you move to the job's city?": "I live in Mumbai now and I am willing to move to Bengaluru for this role.",
@@ -321,12 +270,11 @@ const LATER: Record<string, { turns: Turn[]; joinStay: Record<string, string>; n
   },
 };
 
-/** The turns, Join and Stay answers and history notes of the two later analyses. */
+/** The Join and Stay answers and history notes of these analyses. */
 function withLaterAnalyses(applications: Application[]): Application[] {
   for (const item of applications) {
     const later = LATER[item.id];
     if (!later) continue;
-    item.assessment.turns = structuredClone(later.turns);
     item.assessment.joinStay = { ...later.joinStay };
     // Kiran did not allow download, so the employer's request can be shown.
     item.assessment.reportDownload = item.id !== "app-kiran-backend";
@@ -336,9 +284,6 @@ function withLaterAnalyses(applications: Application[]): Application[] {
 }
 
 const OFFER = (level: string, example: string | null) => ({ level, example });
-/** The five outcomes exactly as the written analysis of an application on the job grades them. */
-const outcomesOf = (applicationId: string) => NARRATIVES[applicationId].parameters.D.outcomes.map((outcome) => outcome.text);
-
 /** Every Northwind job's V-HINT settings, as its hiring manager left them. */
 const NORTHWIND_SETTINGS: Record<string, AnalysisSettings> = {
   // Locked before Join and Stay existed, as Omar's analysis reads: no pay range,
@@ -379,7 +324,13 @@ const NORTHWIND_SETTINGS: Record<string, AnalysisSettings> = {
   // Saffron's job, as John's analysis reads: no pay range or joining window set.
   "job-platform": {
     grade: "Managerial", payMin: "", payMax: "", joiningDays: "", workMode: "Work from home", location: "India", locked: true,
-    outcomes: outcomesOf("app-john-platform"),
+    outcomes: [
+      "Plant system updates go through one deployment pipeline, with no manual steps at the plant.",
+      "A failed update is caught by a health check and rolled back before the plant notices.",
+      "Recovery steps for each plant system are automated or written so that on-call staff can follow them alone.",
+      "Changes to running systems are made without unplanned stoppages for the people who depend on them.",
+      "What the platform team builds is documented and used by people who did not write it.",
+    ],
     joinStay: {
       stay_horizon_years: 3, needed_by_date: "2027-03-15", max_notice_days: 60, notice_buyout_allowed: false, notice_buyout_limit_inr: null, decision_days_after_final_round: 5,
       role_offer: {
@@ -396,7 +347,13 @@ const NORTHWIND_SETTINGS: Record<string, AnalysisSettings> = {
   },
   "job-trainee": {
     grade: "Entry Level", payMin: "360000", payMax: "480000", joiningDays: "30", workMode: "Work from office", location: "Bengaluru", locked: true,
-    outcomes: outcomesOf("app-anaya-trainee"),
+    outcomes: [
+      "Keep the daily dispatch tracker accurate and up to date",
+      "Resolve routine order queries within one working day",
+      "Reconcile weekly stock counts with the system",
+      "Prepare the weekly operations summary for the team lead",
+      "Complete the six-month operations training plan",
+    ],
     joinStay: {
       stay_horizon_years: 2, needed_by_date: "2027-01-25", max_notice_days: 30, notice_buyout_allowed: false, notice_buyout_limit_inr: null, decision_days_after_final_round: 3,
       role_offer: {
@@ -413,7 +370,13 @@ const NORTHWIND_SETTINGS: Record<string, AnalysisSettings> = {
   },
   "job-head-eng": {
     grade: "Leadership", payMin: "8500000", payMax: "12000000", joiningDays: "90", workMode: "Hybrid", location: "Bengaluru", locked: true,
-    outcomes: outcomesOf("app-farhan-head-eng"),
+    outcomes: [
+      "Make quarterly delivery commitments predictable.",
+      "Cut production incidents that affect customers.",
+      "Hire and settle three engineering managers within a year.",
+      "Bring cloud cost growth below revenue growth.",
+      "Build a two-year platform plan the board approves.",
+    ],
     joinStay: {
       stay_horizon_years: 5, needed_by_date: "2027-04-01", max_notice_days: 90, notice_buyout_allowed: true, notice_buyout_limit_inr: 500000, decision_days_after_final_round: 7,
       role_offer: {
@@ -430,7 +393,13 @@ const NORTHWIND_SETTINGS: Record<string, AnalysisSettings> = {
   },
   "job-cfo": {
     grade: "CXO", payMin: "16000000", payMax: "24000000", joiningDays: "90", workMode: "Work from office", location: "Bengaluru", locked: true,
-    outcomes: outcomesOf("app-radhika-cfo"),
+    outcomes: [
+      "Close the Series C round on planned terms.",
+      "Deliver monthly management accounts within seven working days.",
+      "Reach audit readiness with no material weakness.",
+      "Extend cash runway to at least twenty-four months.",
+      "Build a finance team that can support an IPO process.",
+    ],
     joinStay: {
       stay_horizon_years: 4, needed_by_date: "2027-04-15", max_notice_days: 90, notice_buyout_allowed: false, notice_buyout_limit_inr: null, decision_days_after_final_round: 10,
       role_offer: {
@@ -493,7 +462,7 @@ function withNorthwindSettings(hiring: HiringState, ago: (days: number, hours?: 
   for (const [jobId, analysis] of Object.entries(NORTHWIND_SETTINGS)) {
     const setup = hiring.setups[jobId];
     if (!setup) continue;
-    setup.analysis = structuredClone(analysis);
+    setup.analysis = { ...structuredClone(analysis), lockedBy: "Divya Sample" };
     // The job's level and the level in its V-HINT settings are one fact.
     setup.grade = analysis.grade;
     setup.reportingTo = REPORTING_TO[jobId] ?? setup.reportingTo;
@@ -586,6 +555,27 @@ const JOBS: JobSeed[] = [
     skills: ["Employee relations", "Coaching", "Workforce planning"],
   },
   {
+    id: "job-accounts-assistant", companyId: "co-saffron", title: "Accounts Assistant", department: "Finance", location: "Hyderabad", mode: "Office", family: "finance", age: 9,
+    experience_years: "1 to 3 years", education: "B.Com or equivalent",
+    description: "Pay suppliers correctly and keep the plant's bank accounts and GST records in order.",
+    responsibilities: ["Check and enter supplier invoices", "Reconcile the bank accounts every month", "Prepare the GST credit list"],
+    skills: ["Accounts payable", "Reconciliation", "GST"],
+  },
+  {
+    id: "job-payroll-executive", companyId: "co-saffron", title: "Payroll Executive", department: "Finance", location: "Hyderabad", mode: "Office", family: "finance", age: 9,
+    experience_years: "2 to 4 years", education: "B.Com or equivalent",
+    description: "Pay the people of three plants correctly and on the same day each month.",
+    responsibilities: ["Run and check the monthly payroll", "Answer employees' pay questions", "Make the statutory payments on time"],
+    skills: ["Payroll", "Statutory compliance", "Excel"],
+  },
+  {
+    id: "job-recruiter", companyId: "co-saffron", title: "Recruiter", department: "People", location: "Hyderabad", mode: "Hybrid", family: "people", age: 9,
+    experience_years: "1 to 4 years", education: "Any degree",
+    description: "Find people for the plants and keep every candidate and manager informed.",
+    responsibilities: ["Agree each role's needs with the plant heads", "Run fair first interviews", "Report each week on how hiring stands"],
+    skills: ["Sourcing", "Interviewing", "Stakeholder updates"],
+  },
+  {
     id: "job-platform", companyId: "co-saffron", title: "Platform Engineer", department: "Technology", location: "India", mode: "Remote", family: "engineering", age: 20,
     experience_years: "4+ years", education: "Degree or equivalent experience",
     description: "Build the tooling that lets plant systems be updated safely.",
@@ -613,8 +603,8 @@ export function createSeed(now: Date = new Date()): DemoState {
     stage: Stage,
     age: number,
     outcome: Application["outcome"] = null,
-    result: Report | null = null,
   ): Application => {
+    const result = reportOf(id);
     const reached = STAGES.slice(0, STAGES.indexOf(stage) + 1);
     return {
       id,
@@ -637,11 +627,6 @@ export function createSeed(now: Date = new Date()): DemoState {
       },
     };
   };
-
-  const good = () =>
-    report("High", "Clear, practical answers with real examples. Worth asking more about leading a change across teams.", ["Very High", "High", "Medium", "High"]);
-  const fair = () =>
-    report("Medium", "Understands the work and is honest about what is new. Some answers stayed general.", ["High", "Medium", "Medium", "Medium"]);
 
   const email = (
     id: string,
@@ -672,11 +657,21 @@ export function createSeed(now: Date = new Date()): DemoState {
   omar.profile.education = [{ degree: "Bachelor of Computer Applications", school: "Sample College of Computer Applications, Kochi", from: "2017", to: "2020" }];
   const jane = person("cand-jane", "Jane Roe", "Backend Engineer", "Pune", ["Python", "Databases", "Testing"], daysAgo(14));
   jane.profile.education = [{ degree: "B.Tech in Information Technology", school: "Sample Institute of Technology, Pune", from: "2016", to: "2020" }];
+  const riya = person("cand-riya", "Riya Example", "Data Analyst", "Chennai", ["SQL", "Dashboards"], daysAgo(11));
+  riya.profile.projects = [{ name: "Bus delay dashboard", role: "Author", link: "Shown on request", about: "A dashboard of late city buses by route and hour, built from public timetable data." }];
+  const devika = person("cand-devika", "Devika Example", "Finance Manager", "Hyderabad", ["Financial control", "Audit", "Leading a team"], daysAgo(7));
+  devika.profile.experience = [
+    { company: "Charminar Example Foods (example)", title: "Finance Manager", location: "Hyderabad", from: "Apr 2019", to: "Present", work: "Runs a finance team of nine for a packaged food company: the monthly close, the annual audit and the cash forecast the board reads." },
+    { company: "Deccan Sample Textiles (example)", title: "Senior Accountant", location: "Hyderabad", from: "Jun 2013", to: "Mar 2019", work: "Closed the books of two plants and led the move from spreadsheets to one accounting system." },
+  ];
+  devika.profile.education = [{ degree: "Chartered Accountant", school: "Sample Institute of Accountants, Hyderabad", from: "2009", to: "2013" }];
   const candidates = [
     { id: JOHN, profile: parsedResume(daysAgo(16)) },
     jane,
     person("cand-sam", "Sam Sample", "Software Engineer", "Chennai", ["Java", "API design"], daysAgo(16)),
-    person("cand-riya", "Riya Example", "Data Analyst", "Chennai", ["SQL", "Dashboards"], daysAgo(11)),
+    riya,
+    devika,
+    person("cand-neha", "Neha Example", "Office Executive", "Hyderabad", ["Excel", "Accounts payable", "Payroll", "Clear writing"], daysAgo(9)),
     omar,
     { id: "cand-meena", profile: { ...structuredClone(MEENA), resume: { fileName: "meena-example-resume.pdf", updatedAt: daysAgo(9) } } },
     { id: "cand-kiran", profile: { ...structuredClone(KIRAN), resume: { fileName: "kiran-example-resume.pdf", updatedAt: daysAgo(12) } } },
@@ -685,25 +680,17 @@ export function createSeed(now: Date = new Date()): DemoState {
     { id: "cand-radhika", profile: { ...structuredClone(RADHIKA), resume: { fileName: "radhika-example-resume.pdf", updatedAt: daysAgo(24) } } },
     ...hiringCandidates(daysAgo),
   ];
-  /** A seeded analysis obeys the same must-have rule as one the demo writes. One with a
-   * written analysis takes its grades from that analysis, which applied the rule itself. */
-  const graded = (applications: Application[]) =>
-    applications.map((item) => {
-      const { report: given, turns } = item.assessment;
-      const written = NARRATIVES[item.id];
-      if (written) return given ? { ...item, assessment: { ...item.assessment, report: narrativeReport(written) } } : item;
-      if (!given) return item;
-      const evidence = mustHaveEvidence(hiring.setups[item.jobId].skills.must, candidates.find((one) => one.id === item.candidateId)?.profile, turns);
-      return { ...item, assessment: { ...item.assessment, report: withMustHaves(given, evidence) } };
-    });
-
-  return {
+  const state: DemoState = {
     version: 2,
     ...createWorkspaceSeed(daysAgo),
     access: accessSeed(daysAgo),
     session: { candidate: JOHN, company: "p-owner" },
     personas: [
-      { id: JOHN, portal: "candidate", name: "John Doe", role: "Candidate", email: john, organisation: "Looking for a role", about: "Applies to jobs, takes the assessment and follows every update." },
+      { id: JOHN, portal: "candidate", name: "John Doe", role: "Candidate", email: john, organisation: "Looking for a role", about: "Has an application at every stage, and an assessment for a senior backend role to take." },
+      { id: "cand-isha", portal: "candidate", name: "Isha Example", role: "Candidate, frontend and testing", email: "isha.example@example.com", organisation: "Looking for a role", about: "Has two junior assessments to take, both with coding questions, and no projects on her profile yet." },
+      { id: "cand-riya", portal: "candidate", name: "Riya Example", role: "Candidate, data and operations", email: "riya.example@example.com", organisation: "Looking for a role", about: "Has a junior data assessment and an entry level operations assessment to take. Neither asks for code." },
+      { id: "cand-devika", portal: "candidate", name: "Devika Example", role: "Candidate, finance leadership", email: "devika.example@example.com", organisation: "Looking for a role", about: "Has two senior assessments to take, for a chief financial officer and a finance controller, about judgement and leading people." },
+      { id: "cand-neha", portal: "candidate", name: "Neha Example", role: "Candidate, office roles", email: "neha.example@example.com", organisation: "Looking for a role", about: "Has four junior assessments to take, for accounts, payroll, hiring and operations planning. Each has its own questions." },
       { id: "p-owner", portal: "company", name: "Asha Sample", role: "Company Owner", email: "asha.sample@northwind.example", organisation: northwind, about: "Owns the workspace, the plan and every permission in it." },
       { id: "p-admin", portal: "company", name: "Vikram Sample", role: "Company Admin", email: "vikram.sample@northwind.example", organisation: northwind, about: "Runs the workspace day to day and manages the team below." },
       { id: "p-hr", portal: "company", name: "Meera Sample", role: "HR Head", email: "meera.sample@northwind.example", organisation: northwind, about: "Owns hiring across departments and manages the team below." },
@@ -722,29 +709,34 @@ export function createSeed(now: Date = new Date()): DemoState {
     hiring,
     intelligence: seedIntelligence(),
     candidates,
-    applications: graded(withLaterAnalyses(withAnswers([
+    applications: withLaterAnalyses(withAnswers([
       application("app-john-backend", "job-backend", JOHN, "Action needed", 4),
-      application("app-john-platform", "job-platform", JOHN, "Decision", 12, null, good()),
+      application("app-john-platform", "job-platform", JOHN, "Decision", 12),
       application("app-john-frontend", "job-frontend", JOHN, "In process", 5),
       application("app-john-data", "job-data", JOHN, "Applied", 1),
       application("app-john-support", "job-support", JOHN, "Closed", 14, "Not proceeding"),
-      application("app-jane-backend", "job-backend", "cand-jane", "Decision", 4, null, good()),
+      application("app-jane-backend", "job-backend", "cand-jane", "Decision", 4),
       application("app-sam-backend", "job-backend", "cand-sam", "In process", 3),
-      application("app-omar-frontend", "job-frontend", "cand-omar", "Closed", 9, "Selected", fair()),
+      application("app-omar-frontend", "job-frontend", "cand-omar", "Closed", 9, "Selected"),
       application("app-riya-data", "job-data", "cand-riya", "Action needed", 10),
-      application("app-meena-data", "job-data", "cand-meena", "Decision", 8, null,
-        report("Very High", "Specific, checked answers on every skill the role needs, with results she could put a value on.", ["Very High", "High", "Very High", "Very High"])),
-      application("app-kiran-backend", "job-backend", "cand-kiran", "Closed", 11, "Not proceeding",
-        report("Low", "A careful maintainer of one application, without the service design, PostgreSQL or on-call work this senior role needs.", ["Low", "Medium", "Low", "Low"])),
-      application("app-anaya-trainee", "job-trainee", "cand-anaya", "Decision", 7, null, narrativeReport(NARRATIVES["app-anaya-trainee"])),
-      application("app-farhan-head-eng", "job-head-eng", "cand-farhan", "Decision", 13, null, narrativeReport(NARRATIVES["app-farhan-head-eng"])),
-      application("app-radhika-cfo", "job-cfo", "cand-radhika", "Decision", 15, null, narrativeReport(NARRATIVES["app-radhika-cfo"])),
-    ]))),
+      application("app-riya-trainee", "job-trainee", "cand-riya", "Action needed", 6),
+      application("app-devika-cfo", "job-cfo", "cand-devika", "Action needed", 5),
+      application("app-devika-finance", "job-finance", "cand-devika", "Action needed", 5),
+      application("app-neha-accounts", "job-accounts-assistant", "cand-neha", "Action needed", 6),
+      application("app-neha-payroll", "job-payroll-executive", "cand-neha", "Action needed", 5),
+      application("app-neha-recruiter", "job-recruiter", "cand-neha", "Action needed", 4),
+      application("app-neha-ops", "job-ops", "cand-neha", "Action needed", 7),
+      application("app-meena-data", "job-data", "cand-meena", "Decision", 8),
+      application("app-kiran-backend", "job-backend", "cand-kiran", "Closed", 11, "Not proceeding"),
+      application("app-anaya-trainee", "job-trainee", "cand-anaya", "Decision", 7),
+      application("app-farhan-head-eng", "job-head-eng", "cand-farhan", "Decision", 13),
+      application("app-radhika-cfo", "job-cfo", "cand-radhika", "Decision", 15),
+    ])),
     threads: [
       {
         id: "thread-backend", candidateId: JOHN, companyId: "co-northwind", subject: role, unreadByCandidate: true, unreadByCompany: false,
         messages: [
-          { from: "company", name: "Arjun Sample", at: daysAgo(0, 4), body: "Hello John, thank you for applying. Your assessment is ready. It is a conversation about your own work, and you can take it when it suits you this week." },
+          { from: "company", name: "Arjun Sample", at: daysAgo(0, 4), body: "Hello John, thank you for applying. Your assessment is ready. It is one paper of up to an hour, and you can take it when it suits you this week." },
         ],
       },
       {
@@ -757,6 +749,20 @@ export function createSeed(now: Date = new Date()): DemoState {
       },
     ],
     notices: [
+      ...[
+        ["cand-isha", "app-isha-frontend", northwind, "Frontend Engineer", 5],
+        ["cand-isha", "app-isha-qa", northwind, "QA Engineer", 3],
+        ["cand-riya", "app-riya-data", northwind, "Data Analyst", 8],
+        ["cand-riya", "app-riya-trainee", northwind, "Graduate Trainee, Operations", 4],
+        ["cand-devika", "app-devika-cfo", northwind, "Chief Financial Officer", 3],
+        ["cand-devika", "app-devika-finance", saffron, "Finance Controller", 3],
+        ["cand-neha", "app-neha-ops", northwind, "Operations Planner", 5],
+        ["cand-neha", "app-neha-accounts", saffron, "Accounts Assistant", 4],
+        ["cand-neha", "app-neha-payroll", saffron, "Payroll Executive", 3],
+        ["cand-neha", "app-neha-recruiter", saffron, "Recruiter", 2],
+      ].map(([to, id, company, title, age]) => ({
+        id: `n-${id}`, to: String(to), title: "Your assessment is ready", body: `${company} invited you to the assessment for ${title}.`, href: `/portal/assessments/${id}`, at: daysAgo(Number(age)), read: false,
+      })),
       { id: "n-2", to: JOHN, title: "New message", body: `Arjun Sample wrote to you about ${role}.`, href: "/portal/messages?conversation=thread-backend", at: daysAgo(0, 4), read: false },
       { id: "n-1", to: JOHN, title: "Your assessment is ready", body: `${northwind} invited you to the assessment for ${role}.`, href: "/portal/assessments/app-john-backend", at: daysAgo(0, 5), read: false },
       { id: "n-3", to: JOHN, title: "Application received", body: `${northwind} has your application for Data Analyst.`, href: "/portal/applications?application=app-john-data", at: daysAgo(1), read: true },
@@ -768,6 +774,16 @@ export function createSeed(now: Date = new Date()): DemoState {
       email("e-3", "candidate_in_process", "John Doe", john, northwind, 3, { company: northwind, role: "Frontend Engineer", application: "app-john-frontend" }),
       email("e-4", "candidate_decision", "John Doe", john, saffron, 5, { company: saffron, role: "Platform Engineer", application: "app-john-platform" }),
       email("e-5", "candidate_closed", "John Doe", john, bluefinch, 6, { company: bluefinch, role: "Customer Support Lead", application: "app-john-support", outcome: "Not proceeding" }),
+      email("e-riya-data", "candidate_action_needed", "Riya Example", "riya.example@example.com", northwind, 8, { company: northwind, role: "Data Analyst", application: "app-riya-data" }),
+      email("e-riya-trainee", "candidate_action_needed", "Riya Example", "riya.example@example.com", northwind, 4, { company: northwind, role: "Graduate Trainee, Operations", application: "app-riya-trainee" }),
+      email("e-devika-cfo", "candidate_action_needed", "Devika Example", "devika.example@example.com", northwind, 3, { company: northwind, role: "Chief Financial Officer", application: "app-devika-cfo" }),
+      email("e-devika-finance", "candidate_action_needed", "Devika Example", "devika.example@example.com", saffron, 3, { company: saffron, role: "Finance Controller", application: "app-devika-finance" }),
+      ...([
+        ["app-neha-ops", northwind, "Operations Planner", 5],
+        ["app-neha-accounts", saffron, "Accounts Assistant", 4],
+        ["app-neha-payroll", saffron, "Payroll Executive", 3],
+        ["app-neha-recruiter", saffron, "Recruiter", 2],
+      ] as const).map(([id, company, title, age]) => email(`e-${id}`, "candidate_action_needed", "Neha Example", "neha.example@example.com", company, age, { company, role: title, application: id })),
       email("e-12", "staff_invite", "Nila Sample", "nila.sample@northwind.example", northwind, 3, { company: northwind, inviter: "Asha Sample", staffRole: "Recruiter" }, false),
       email("e-11", "staff_invite", "Leela Sample", "leela.sample@northwind.example", northwind, 15, { company: northwind, inviter: "Asha Sample", staffRole: "Interviewer" }),
       ...hiringEmails(daysAgo),
@@ -780,4 +796,6 @@ export function createSeed(now: Date = new Date()): DemoState {
     ].map((item) => ({ ...item, given: true, history: [{ given: true, at: daysAgo(30) }] })),
     candidateSettings: { emailUpdates: true, keepProfile: true, confirmedAt: daysAgo(30) },
   };
+  // The Planning input was written again after Data Analyst and Operations Planner were matched.
+  return seedCycles(state, ["job-data", "job-ops"]);
 }
