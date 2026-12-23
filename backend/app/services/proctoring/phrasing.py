@@ -50,6 +50,7 @@ __all__ = [
     "blocked_item_sentence",
     "BLOCKED_KINDS",
     "NO_ISSUES",
+    "CLEAR_LINES",
     "NO_EVENTS_AT_ALL",
     "no_concern",
     "CLOSING",
@@ -92,8 +93,10 @@ FORBIDDEN_WORDS: tuple[str, ...] = (
     "millisecond",
 )
 
-NO_ISSUES = "No issues detected."
-NO_EVENTS_AT_ALL = "No issues were detected during this assessment."
+NO_ISSUES = "Nothing was recorded."
+#: What a group without a finding holds; the second is in reports stored before 2026-12-23.
+CLEAR_LINES = frozenset({NO_ISSUES, "No issues detected."})
+NO_EVENTS_AT_ALL = "No concern was recorded during this assessment."
 CLOSING = (
     "This report reflects only what the system detected during the "
     "assessment. It does not affect this candidate's score or ranking; how "

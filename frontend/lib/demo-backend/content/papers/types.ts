@@ -6,6 +6,7 @@
 // then acceptable, weak, harmful) at the front, and `arrange` gives each
 // question its own fixed order, so no place in the list is worth guessing.
 import type { PaperQuestionType, PaperSectionKey } from "@/lib/assessment/paper";
+import type { Area } from "./areas";
 
 export type CaseLevel = "strongest" | "acceptable" | "weak" | "harmful";
 
@@ -31,6 +32,8 @@ interface Common {
    *  towards one grade, so one name never covers two subjects. */
   skill: string;
   prompt: string;
+  /** The working areas it speaks to, where that is not left to its skill. */
+  areas?: Area[];
   /** The situation, to stand before the candidate's name: "with bookings failing after a release". */
   when: string;
   /** What to ask in the interview when this did not go well. */
@@ -40,7 +43,7 @@ interface Common {
 }
 
 /** What a choice or a piece of code says of the candidate: `did` and `so`. */
-type Note = [did: string, so: string];
+export type Note = [did: string, so: string];
 
 export interface ChoiceQuestion extends Common {
   type: Exclude<PaperQuestionType, "coding">;
@@ -82,13 +85,23 @@ export interface DemoPaper {
   cases: PaperCaseText[];
 }
 
+/** Questions for a job of any field, with slots for its own words (library-early.ts). */
+export interface Library {
+  role: string[];
+  singles: Written[];
+  multis: Written[];
+  cases: Written[];
+  /** Situations built on a fact the candidate or the hiring team gave, by where it comes from. */
+  personal: Record<"background" | "project" | "duty" | "goal", Written[]>;
+}
+
 // ── Writing helpers ────────────────────────────────────────────────────────
 
 type Draft<T> = T extends unknown ? Omit<T, "id" | "number"> : never;
 export type Written = { questions: Draft<PaperEntry>[]; situation?: Omit<PaperCaseText, "parts"> };
 
 /** A stable order for a question's options that owes nothing to the key. */
-function arrange<T>(seed: string, options: T[]): T[] {
+export function arrange<T>(seed: string, options: T[]): T[] {
   let state = 2166136261;
   for (const char of seed) state = Math.imul(state ^ char.charCodeAt(0), 16777619) >>> 0;
   state = Math.imul(state ^ (state >>> 15), 3266489917) >>> 0;
@@ -103,6 +116,7 @@ function arrange<T>(seed: string, options: T[]): T[] {
 
 interface Asked {
   skill: string;
+  areas?: Area[];
   prompt: string;
   code?: { language: string; text: string };
   when: string;
@@ -119,6 +133,7 @@ export function concept(asked: Asked, right: [string, ...Note][], wrong: [string
         section: "conceptual",
         type: right.length > 1 ? "mcq_multi" : "mcq_single",
         skill: asked.skill,
+        ...(asked.areas && { areas: asked.areas }),
        
         prompt: asked.prompt,
         when: asked.when,
@@ -148,6 +163,7 @@ export function caseStudy(id: string, title: string, situation: string, parts: C
       section: "case_study",
       type: "case_single",
       skill: part.skill,
+      ...(part.areas && { areas: part.areas }),
      
       prompt: part.prompt,
       when: part.when,

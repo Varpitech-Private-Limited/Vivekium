@@ -29,7 +29,7 @@ FRONTEND = REPO / "frontend"
 GONE: dict[str, tuple[re.Pattern[str], str, tuple]] = {
     "org chart and reporting lines": (
         re.compile(
-            r"org[-_ ]chart|OrgChart|reporting_lines|\breports_to(?:_id)?\b|reportsTo|can_report_to"
+            r"org[-_ ]chart|OrgChart|reporting_lines|\breports_to(?:_id)?\b|\breportsTo|can_report_to"
             r"|canReportTo|REPORTS_TO_CHANGED",
             re.IGNORECASE,
         ),

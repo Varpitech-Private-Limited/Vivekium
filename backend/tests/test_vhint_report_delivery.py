@@ -442,8 +442,10 @@ def test_a_concern_is_shown_with_its_moment() -> None:
         "detail": "A few seconds. Showed a warning.",
     }]
     assert said["review_note"] == "Watch the moment before you decide."
-    clear = reading.proctoring_words(_session_report(phrasing.NO_ISSUES), ready)
-    assert (clear["status"], clear["review_note"]) == ("No flags observed", None)
+    # The second is what reports stored before 2026-12-23 say.
+    for line in (phrasing.NO_ISSUES, "No issues detected."):
+        clear = reading.proctoring_words(_session_report(line), ready)
+        assert (clear["status"], clear["review_note"]) == ("No flags observed", None)
 
 
 def test_no_proctoring_report_is_said_and_not_read_as_clean() -> None:

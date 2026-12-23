@@ -226,7 +226,7 @@ def proctoring_words(
 ) -> dict[str, Any]:
     """The written proctoring report in the contract's shape. Pure."""
     found = {
-        key: [line for line in lines if line != phrasing.NO_ISSUES]
+        key: [line for line in lines if line not in phrasing.CLEAR_LINES]
         for key, lines in content["findings"].items()
     }
     flagged = any(found.values()) or outcome in (

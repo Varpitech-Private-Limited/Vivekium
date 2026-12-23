@@ -370,7 +370,7 @@ def proctoring_words(
             "checks": [], "events": [], "review_note": None,
         }
     found = {key: getattr(report.findings, key) for _, key in _CHECKS}
-    flagged = any(rows != [phrasing.NO_ISSUES] for rows in found.values())
+    flagged = any(line not in phrasing.CLEAR_LINES for rows in found.values() for line in rows)
     return {
         "status": "Flagged for review" if flagged else "No flags observed",
         "summary": f"{report.outcome} {report.summary}".strip(),

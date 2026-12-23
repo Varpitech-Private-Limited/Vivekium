@@ -139,7 +139,9 @@ order of arrival; without `view_bgv` it carries no verification word. The V-HINT
 without `view_detailed_analysis` keeps grades, summaries and facts, and leaves out answers,
 evidence, sub-sections, the questions written from them and the transcript, on the page and in its PDF.
 The V-HINT report PDF and a recording's download need `download_reports`; watching a
-recording needs `view_detailed_analysis`.
+recording needs `view_detailed_analysis`. Both are asked again, with the candidate's consent, for every
+link, and a video link lives 300 seconds (built, release pending; 3 hours to watch and 15 minutes to
+download live).
 
 ---
 

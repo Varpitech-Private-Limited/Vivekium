@@ -1,8 +1,7 @@
-// Entry and Junior, data roles that are not asked to write programs: a data
-// analyst's paper. Fifteen conceptual and fifteen case questions about SQL,
-// dashboards, and saying what a number does and does not show.
+// Entry and Junior, a data analyst's questions: SQL, dashboards, and saying
+// what a number does and does not show, with two small programs over records.
 import { CHECK_A_REPORT, DEPOT_TABLE, FIRST_REPORT_CASE, PIVOT_TABLE, SUBJECT_LINE, TWO_LISTS_CASE } from "./shared";
-import { buildPaper, caseStudy, concept } from "./types";
+import { buildPaper, caseStudy, coding, concept } from "./types";
 
 const SQL = "SQL";
 const DASH = "Dashboards";
@@ -389,4 +388,36 @@ Jaipur         100              40`,
   ),
   TWO_LISTS_CASE,
   FIRST_REPORT_CASE,
+  coding({
+    skill: DASH,
+    prompt: "Write `lateByDepot`. A dashboard shows how many parcels are late at each depot. The function takes a list of parcels and today's day, and returns one entry for each depot: its name, the number of its parcels and the number that are late.\n\nPut the depot with the most late parcels first.",
+    constraints: "Each parcel has a `depot` (text), a `promised` day (a whole number, larger is later) and a `delivered` day, which is empty while the parcel is on the road.\nA parcel delivered on its promised day is on time. One that is still on the road is late once today is after its promised day.\nDepots with the same number of late parcels stand in alphabetical order.",
+    when: "asked to write the calculation behind a dashboard of late parcels",
+    ask: "Which figure on a dashboard did you calculate yourself? Which cases did you have to decide on?",
+    full: ["wrote the whole calculation behind the dashboard", "Somebody who can write this knows what stands behind the figures on a screen."],
+    started: ["began the calculation for the dashboard and left it unfinished", "The figures behind a dashboard decide what people do, so this should be seen done in person."],
+    explanation: "A strong answer counts every depot separately, compares a delivered parcel with its own promise and an open one with today, and only then puts the depots in order.",
+    looksFor: [
+      { does: "keeps a separate count for each depot", signs: ["depot", String.raw`\bmap\b|dict|dictionary|hashmap|group|\{\}|counter`] },
+      { does: "counts a parcel that is still on the road once its day has passed", signs: ["delivered", String.raw`today|\bnow\b|current`] },
+      { does: "leaves out a parcel that came on its promised day", signs: [String.raw`>\s*(\w+(\.|\[["']|\.get\(["']))?promised|promised\S*\s*<(?!=)|is_?late|isafter`] },
+      { does: "puts the depot with the most late parcels first", signs: ["sort|order_?by", String.raw`-\s*\w|reverse|desc|b\W.*-\s*a\W|compare`] },
+    ],
+  }),
+  coding({
+    skill: SQL,
+    prompt: "Write `valueByCustomer`. A query that joins orders and their items returned one row for each item, so the value of an order stands in several rows. The function takes these rows and returns what each customer has really ordered, with the largest total first.",
+    constraints: "Each row has a `customer` (text), an `order_id` (text), an `order_value` (whole rupees for the whole order) and `cancelled` (true or false).\nA cancelled order counts for nothing. A customer who has only cancelled orders is left out.\nCustomers with the same total stand in alphabetical order.",
+    when: "asked to write a function that repairs totals counted several times after a join",
+    ask: "When did a join make a total too large? How did you notice?",
+    full: ["wrote a full repair for totals that a join had counted more than once", "Doubled totals are a common fault in reports, and this shows somebody who can take them apart."],
+    started: ["started on the repair of the totals and did not get far", "Whether doubled totals would be seen and put right at work is still open."],
+    explanation: "A strong answer remembers which orders were counted, adds the value of each one once, leaves out cancelled orders and sorts the totals at the end.",
+    looksFor: [
+      { does: "counts the value of each order once", signs: ["order_?id", String.raw`\bset\b|set[<({]|hashset|distinct|not in|contains|includes|\.has\(|\bmap\b|dict|\{\}`] },
+      { does: "adds up a total for each customer", signs: ["customer", "order_?value", String.raw`\+|\bsum`] },
+      { does: "leaves out cancelled orders", signs: ["cancelled"] },
+      { does: "puts the largest total first", signs: ["sort|order_?by", String.raw`-\s*\w|reverse|desc|b\W.*-\s*a\W|compare`] },
+    ],
+  }),
 ]);

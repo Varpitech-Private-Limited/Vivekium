@@ -122,7 +122,7 @@ const countWord = (n: number) => ["never", "once", "twice"][n] ?? `${numberWord(
 const capital = (word: string) => word[0].toUpperCase() + word.slice(1);
 /** The summary's lead when nothing raised a concern (`phrasing.no_concern`): what was noted is counted, never denied. */
 const noConcern = (notes: number) =>
-  notes === 0 ? "No issues were detected during this assessment." : `No concern was found. ${notes === 1 ? "One note was" : `${capital(numberWord(notes))} notes were`} recorded.`;
+  notes === 0 ? "No concern was recorded during this assessment." : `No concern was found. ${notes === 1 ? "One note was" : `${capital(numberWord(notes))} notes were`} recorded.`;
 
 /** An approximate duration, never a figure. */
 export function durationPhrase(ms: number | null | undefined): string {
@@ -267,7 +267,7 @@ export function judgeTyping(
 
 // ── The report ──────────────────────────────────────────────────────────────
 
-const NO_ISSUES = "No issues detected.";
+const NO_ISSUES = "Nothing was recorded.";
 export const CLOSING =
   "This report reflects only what the system detected during the assessment. It does not affect this candidate's score or ranking; how much weight to give it is entirely your decision.";
 

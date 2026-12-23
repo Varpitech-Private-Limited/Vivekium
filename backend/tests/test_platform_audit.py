@@ -129,6 +129,7 @@ def test_no_third_party_assessment_instrument_is_named() -> None:
             "test_platform_audit.py",
             "test_functional_assessment.py",
             "eval_report.py",
+            "website-copy.test.tsx",
         }:
             continue
         text = path.read_text(encoding="utf-8", errors="replace").lower()

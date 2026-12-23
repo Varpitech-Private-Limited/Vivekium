@@ -1,11 +1,13 @@
-// The demo's papers, which of them a job gets, and what an answer is worth.
-// The report side reads the same structure: `DEMO_PAPERS[key]` holds every
-// question with its key, levels, notes and explanation, and
+// The demo's written papers, which of them a job's questions come from, and
+// what an answer is worth. The report side reads the same structure: a paper
+// holds every question with its key, levels, notes and explanation, and
 // `outcomeOf(question, answer)` says how one answer did, in a word.
 import type { AnswerPayload } from "@/lib/assessment/contracts";
-import type { Job } from "@/lib/demo-sim/types";
+import type { JobSetup } from "@/lib/demo-sim/seed-hiring";
 import { reviewCode, type CodeBand } from "./code-review";
+import { composePaper, itJob, type Brief, type Pools } from "./compose";
 import { ENTRY_OPERATIONS } from "./entry-operations";
+import { PATTERNS } from "./it-role";
 import { JUNIOR_ACCOUNTS } from "./junior-accounts";
 import { JUNIOR_DATA } from "./junior-data";
 import { JUNIOR_FRONTEND } from "./junior-frontend";
@@ -32,6 +34,8 @@ import type { CaseLevel, ChoiceOption, DemoPaper, PaperEntry } from "./types";
 
 export type * from "./types";
 export { LANGUAGES } from "./code-review";
+export { itJob, paperTexts, shapeOf } from "./compose";
+export { factsFor } from "./facts";
 
 export const DEMO_PAPERS: Record<string, DemoPaper> = Object.fromEntries(
   [
@@ -40,34 +44,22 @@ export const DEMO_PAPERS: Record<string, DemoPaper> = Object.fromEntries(
   ].map((paper) => [paper.key, paper])
 );
 
-/** Work that is not IT, whatever else the title says ("Software Sales Manager"). */
-const OTHER_WORK =
-  /\b(sales|marketing|recruit\w*|talent|hr|human resources|people|financ\w*|account\w*|payroll|legal|customer|civil|mechanical|electrical|chemical|office|warehouse)\b/i;
-const COMPUTING =
-  /\b(software|developer|programmer|engineering|technology|front.?end|back.?end|full.?stack|devops|sre|site reliability|platform|cloud|web|mobile|android|ios|database|data (engineer|scientist)|machine learning|ai|ml|api|qa|test automation|cto)\b/i;
-
-/** Whether a job is IT. The title decides; a title that names no field, such
- *  as "Team Lead", takes its department's. */
-export function isComputing(job: Pick<Job, "title" | "department">): boolean {
-  if (OTHER_WORK.test(job.title)) return false;
-  return COMPUTING.test(job.title) || (!/\b(analyst|analytics)\b/i.test(job.title) && COMPUTING.test(job.department));
-}
-
-/** The departments with papers of their own: the words that name one, its paper
- *  for the first levels and its paper above them. The narrower come first:
+/** The departments with questions of their own: the words that name one, its
+ *  paper for the first levels and its paper above them, or null. The narrower come first:
  *  payroll sits in Finance, "Accounts Executive" is a finance title and
  *  "Account Executive" a sales one. */
-const DEPARTMENTS: [RegExp, DemoPaper, DemoPaper][] = [
+const DEPARTMENTS: [RegExp, DemoPaper, DemoPaper | null][] = [
   [/\bpayroll\b/i, JUNIOR_PAYROLL, MANAGERIAL_FINANCE],
   [/\b(onboarding|(people|hr) operations)\b/i, JUNIOR_PEOPLE_OPERATIONS, MANAGERIAL_PEOPLE],
   [/\b(talent|recruit\w*|hr|human resources|people|hiring)\b/i, JUNIOR_RECRUITING, MANAGERIAL_PEOPLE],
-  [/\b(legal|lawyer|counsel|paralegal|contracts?|compliance)\b/i, JUNIOR_LEGAL, SENIOR_BUSINESS],
-  [/\b(marketing|brand|content|seo|social media|campaigns?|communications?)\b/i, JUNIOR_MARKETING, SENIOR_BUSINESS],
+  [/\b(legal|lawyer|counsel|paralegal|contracts?|compliance)\b/i, JUNIOR_LEGAL, null],
+  [/\b(marketing|brand|content|seo|social media|campaigns?|communications?)\b/i, JUNIOR_MARKETING, null],
   [/\b(\w*sales|business development|account (executive|manager|coordinator))\b/i, JUNIOR_SALES, MANAGERIAL_SALES],
   [/\b(customer|support|help ?desk|service desk|call cent(re|er))\b/i, JUNIOR_SUPPORT, MANAGERIAL_SUPPORT],
   [/\b(accounts|accountant|accounting|financ\w*|audit\w*|tax\w*|treasury|book-?keep\w*|cfo)\b/i, JUNIOR_ACCOUNTS, MANAGERIAL_FINANCE],
-  [/\b(planner|planning|logistics|supply chain|dispatch\w*|fleet)\b/i, JUNIOR_PLANNING, SENIOR_BUSINESS],
+  [/\b(planner|planning|logistics|supply chain|dispatch\w*|fleet)\b/i, JUNIOR_PLANNING, null],
 ];
+const OPERATIONS = /\b(operations|office|administrat\w*|data entry)\b/i;
 const department = (words: string) => DEPARTMENTS.find(([about]) => about.test(words));
 
 /** The paper of an IT job above the first levels. A lead of a platform team is
@@ -79,19 +71,35 @@ function seniorComputing(title: string): DemoPaper {
 
 function juniorComputing(title: string): DemoPaper {
   if (/\b(mobile|android|ios|kotlin)\b/i.test(title)) return JUNIOR_MOBILE;
+  if (/\b(data|analyst|analytics|bi|business intelligence)\b/i.test(title) && !/\b(database|qa)\b/i.test(title)) return JUNIOR_DATA;
   return /front.?end|\bweb\b|\bui\b/i.test(title) ? JUNIOR_FRONTEND : JUNIOR_SOFTWARE;
 }
 
-/** The paper a job gets: by level, by IT or not, and by the kind of work. The
- *  title decides before the department does. */
-export function paperFor(job: Pick<Job, "title" | "department">, level: string): DemoPaper {
+const EARLY_IT = [JUNIOR_SOFTWARE, JUNIOR_DATA, JUNIOR_FRONTEND, JUNIOR_MOBILE];
+
+/** Where a job's questions come from: by level, by IT or not, and by the kind
+ *  of work. The title decides before the department does. A field without
+ *  questions of its own has none here, and is asked about its own words. */
+export function poolsFor(job: Brief["job"], { grade: level, skills }: Pick<JobSetup, "grade" | "skills">): Pools {
   const first = level === "Entry Level" || level === "Junior";
-  if (isComputing(job)) return first ? juniorComputing(job.title) : seniorComputing(job.title);
+  const general = first ? ENTRY_OPERATIONS : SENIOR_BUSINESS;
+  if (itJob(job, skills)) {
+    const own = first ? juniorComputing(job.title) : seniorComputing(job.title);
+    return { own, related: first ? EARLY_IT.filter((paper) => paper !== own) : [], general };
+  }
   const analyst = /\b(analyst|analytics)\b/i.test(job.title);
-  const [, junior, senior] = department(job.title) ?? (first && analyst ? [null, JUNIOR_DATA, SENIOR_BUSINESS] : department(job.department)) ?? [null, ENTRY_OPERATIONS, SENIOR_BUSINESS];
-  if (first) return junior;
-  return senior === MANAGERIAL_FINANCE && (level !== "Managerial" || /\bchief\b|\bcfo\b/i.test(job.title)) ? LEADERSHIP_FINANCE : senior;
+  // Above the first levels no code is asked, so work that leads engineers belongs here whatever the rule says of the title.
+  const technical = /\b(engineering|technology|platform|cto)\b/i;
+  const leads = technical.test(job.title) ? !department(job.title) || !department(job.department) : !department(job.title) && !analyst && technical.test(job.department);
+  if (!first && leads && !PATTERNS.otherField.test(job.title)) return { own: seniorComputing(job.title), related: [], general };
+  const row = department(job.title) ?? (first && analyst ? [null, JUNIOR_DATA, null] : department(job.department));
+  const own = row ? row[first ? 1 : 2] : OPERATIONS.test(`${job.title} ${job.department}`) ? general : null;
+  const chief = own === MANAGERIAL_FINANCE && (level !== "Managerial" || /\bchief\b|\bcfo\b/i.test(job.title));
+  return { own: chief ? LEADERSHIP_FINANCE : own, related: [], general };
 }
+
+/** The paper one person gets for one job. */
+export const paperFor = (brief: Brief): DemoPaper => composePaper(brief, poolsFor(brief.job, brief.setup));
 
 /** The options an answer picked, in the order they were shown. */
 export function chosenOptions(question: PaperEntry, answer: AnswerPayload | null): ChoiceOption[] {

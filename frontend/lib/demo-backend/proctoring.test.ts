@@ -136,7 +136,7 @@ describe("the report section", () => {
   it("says nothing was found when nothing was", () => {
     expect(proctoringSection([])).toMatchObject({
       status: "No flags observed",
-      summary: "Assessment completed. The candidate's browser reported no issues. No issues were detected during this assessment. The candidate was not warned at any point.",
+      summary: "Assessment completed. The candidate's browser reported no issues. No concern was recorded during this assessment. The candidate was not warned at any point.",
       events: [], review_note: null,
     });
   });
@@ -157,8 +157,8 @@ describe("the report section", () => {
     expect(section.checks.map((check) => check.status)).toEqual([
       "Left the assessment screen once, for about ten seconds. Copy-paste, right-click, and developer tools are blocked during the assessment. The candidate attempted these once. Tried to paste into an answer once.",
       "Camera access was switched off once during the assessment.",
-      "No issues detected.",
-      "No issues detected.",
+      "Nothing was recorded.",
+      "Nothing was recorded.",
       "Incomplete for part of the session.",
     ]);
     expect(section.events.map(({ at: time, label, detail }) => `${time} ${label}. ${detail}`)).toEqual([
