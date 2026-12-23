@@ -151,6 +151,18 @@ def public_job_url(job_id: uuid.UUID) -> str:
     return f"{base}/apply/{job_id}"
 
 
+def live_job_url(job: Job) -> str | None:
+    """The public link while it opens, and None where `GET /jobs/public/{id}`
+    answers 404: never published, archived, closed, or past its 30 days."""
+    if job.ratified_at is None or job.archived_at is not None:
+        return None
+    if not job_posting.public_link_active(
+        job.posting_start_date, job.posting_end_date, closed_at=job.closed_at
+    ):
+        return None
+    return public_job_url(job.id)
+
+
 def _apply_posting_window(out: JobOut, job: Job) -> JobOut:
     """Attach the read-time posting lifecycle (spec §2.1).
 
@@ -187,10 +199,7 @@ def _attach_public_url(out: JobOut, job: Job) -> JobOut:
     the 2026-07-28 spec asks for and the one the copy-link popup reads. They
     are always the same string, computed once, so they cannot drift.
     """
-    if job.ratified_at is not None and job.archived_at is None:
-        link = public_job_url(job.id)
-        out.public_url = link
-        out.public_application_url = link
+    out.public_url = out.public_application_url = live_job_url(job)
     return out
 
 

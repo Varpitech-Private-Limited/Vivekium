@@ -20,7 +20,7 @@ import { refuse, reply, route } from "../router";
 import { signedIn } from "../session";
 import { requireSession } from "./auth";
 import { WRITING_FAILED } from "./candidate-misc";
-import { readRuntime } from "./candidate-assessment";
+import { readRuntime, sharingOf } from "./candidate-assessment";
 import { mayOn } from "./jobs-shared";
 import "./assessment-transcript";
 
@@ -95,6 +95,13 @@ function analysed(state: DemoState, member: StaffMember, linkId: string): Applic
   if (!application?.assessment.report || !visibleJobs(state, member).some((job) => job.id === application.jobId)) {
     throw refuse(404, NOT_READY);
   }
+  return shared(application);
+}
+
+/** The application, or the 403 while its report is not shared. */
+function shared(application: Application): Application {
+  const { read } = sharingOf(application);
+  if (read) throw refuse(403, read);
   return application;
 }
 
@@ -322,7 +329,7 @@ route("GET", `${V}/jobs/:id/analyses`, ({ params }): VHintListRow[] => {
   need(state, member, "view_candidate_reports", params.id);
   const job = jobOf(state, member, params.id);
   return state.applications
-    .filter((item) => item.jobId === job.id && item.assessment.report)
+    .filter((item) => item.jobId === job.id && item.assessment.report && !sharingOf(item).read)
     .map((item) => {
       const { report } = item.assessment;
       const grades = report!.parameters;
@@ -430,7 +437,7 @@ route("GET", `${V}/links/:id/state`, ({ params }): ReportState => {
   const state = getState();
   const member = staff(state);
   need(state, member, "view_candidate_reports", params.id);
-  const { assessment } = employerApplication(state, member, params.id);
+  const { assessment } = shared(employerApplication(state, member, params.id));
   if (assessment.report) return { state: "ready", message: "The V-HINT Analysis is ready.", waiting_for: [] };
   if (assessment.unwritten === "failed") return { state: "failed", message: WRITING_FAILED, waiting_for: [] };
   if (assessment.status === "complete") {
@@ -477,7 +484,6 @@ route("POST", `${V}/links/:id/feedback`, ({ params, body }) => {
 // ── Access and background verification (V-12, V-13, V-21) ──────────────────
 
 const UNDERTAKING = "I will delete my copy when the job closes, and will not use it for another job or purpose.";
-const NOT_CONSENTED = "This V-HINT Analysis cannot be downloaded, because there is no current consent to download it for this job.";
 
 function employerStatus(check: EmploymentCheck): string {
   const verdict = check.decision?.verified;
@@ -523,13 +529,14 @@ function accessOut(state: DemoState, member: StaffMember, application: Applicati
   const withdrawn = readRuntime(application).downloadWithdrawn;
   const choice = assessment.consentedAt ? (withdrawn ? "Withdrawn" : assessment.reportDownload ? "Consented" : "Did not consent") : null;
   const request = (assessment as Kept).employerRequest ?? null;
-  const granted = choice === "Consented" || request === "Accepted";
+  const shared = sharingOf(application);
+  const granted = shared.download === null;
   return {
     consent: { status: choice, at: assessment.consentedAt, employer_request: { sent: request !== null, status: request } } as ReportAccess["consent"],
     access: {
-      viewable: true,
+      viewable: shared.read === null,
       download_open: granted,
-      message: granted ? null : NOT_CONSENTED,
+      message: shared.download,
       download_opens: granted ? assessment.consentedAt : null,
       download_closes: null,
       removal_at: null,

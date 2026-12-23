@@ -198,9 +198,20 @@ def test_with_public_url_only_when_published(monkeypatch) -> None:
     published = Job(id=uuid.uuid4(), tenant_id=uuid.uuid4(), title="Y",
                     jd_json={}, status=JobStatus.ratified,
                     ratified_at=datetime.now(timezone.utc),
+                    posting_start_date=datetime.now(timezone.utc),
                     created_by=uuid.uuid4(), created_at=datetime.now(timezone.utc))
     assert jobs_api._with_public_url(draft).public_url is None
     assert jobs_api._with_public_url(published).public_url is not None
+
+    # The public page answers 404 from the end of the 30 days, grace included,
+    # and from the moment a job is closed: no link is offered to it.
+    for days in (31, 40):
+        published.posting_start_date = datetime.now(timezone.utc) - timedelta(days=days)
+        out = jobs_api._with_public_url(published)
+        assert out.public_url is None and out.public_application_url is None
+    published.posting_start_date = datetime.now(timezone.utc)
+    published.closed_at = datetime.now(timezone.utc)
+    assert jobs_api._with_public_url(published).public_url is None
 
 
 # ── create → published directly ──────────────────────────────────────────────
@@ -715,7 +726,7 @@ def _stub_publish_deps(monkeypatch) -> dict:
 
     async def _fake_publish(session, job):
         job.status = JobStatus.ratified
-        job.ratified_at = datetime.now(timezone.utc)
+        job.ratified_at = job.posting_start_date = datetime.now(timezone.utc)
 
     async def _no_approval(session, job):
         return None

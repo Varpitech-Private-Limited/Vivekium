@@ -38,7 +38,7 @@ Sign-in pages (`/login`, `/company/login`) open the hub. Registration, a forgott
 
 ## Sample people
 
-Five candidates: John Doe, who has an application at every stage, and Isha, Riya, Devika and Neha Example, who have other papers to take. Fifteen people at Northwind cover the company roles, from the Company Owner to BGV / Compliance. Asha Sample, Northwind's owner, is also Company Admin at a second company, Bluefinch, so the company switcher can be tried. The lists are `personas` in `frontend/lib/demo-sim/seed.ts` and `WORKSPACE_PERSONAS` in `seed-workspace.ts`. There is no provider, staff or Business Development person (W-99). The sample papers are in `frontend/lib/demo-backend/content/papers/` and the sample reports in `content/reports/`; between them they cover every job level and every overall phrase.
+Five candidates: John Doe, who has an application at every stage, and Isha, Riya, Devika and Neha Example, who have other papers to take. Fifteen people at Northwind cover the company roles, from the Company Owner to BGV / Compliance. Asha Sample, Northwind's owner, is also Company Admin at a second company, Bluefinch, so the company switcher can be tried. The lists are `personas` in `frontend/lib/demo-sim/seed.ts` and `WORKSPACE_PERSONAS` in `seed-workspace.ts`. There is no provider, staff or Business Development person (W-99). The sample papers are in `frontend/lib/demo-backend/content/papers/` and the sample reports in `content/reports/`; between them they cover every job level and every overall phrase. Two candidates of the Backend job are held for integrity review: Manav, whose report is shared, and Harsh, who withdrew that consent.
 
 ## Laptop
 

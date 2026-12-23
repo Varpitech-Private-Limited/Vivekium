@@ -193,7 +193,7 @@
   - Demo: `pdf/vhint.test.ts` "carries a row, an answer and code longer than a page onto the next ones".
 - [ ] D15. Agreeing to share the report and video is part of the consent needed to start. Earlier refusals and withdrawals are respected.
   - Product: `test_the_start_needs_the_consent_that_covers_sharing_the_report_and_video`, `test_a_withdrawn_consent_is_not_read_as_consent`, `test_a_refusal_closes_the_report_on_every_path`, `test_a_refusal_of_the_earlier_download_text_leaves_the_report_to_read`, `test_one_consent_decides_every_way_to_the_video`.
-  - Demo: `handlers/candidate-paper.test.ts` "needs the consent, then prepares the paper, then a monitored session"; `pdf/vhint.test.ts` "refuses, with the reason, a candidate who said no and a person without the permission".
+  - Demo: `handlers/candidate-paper.test.ts` "needs the consent, then prepares the paper, then a monitored session"; `handlers/jobs.test.ts` "closes the report, its file, the transcript and the video once the consent to share is withdrawn"; `pdf/vhint.test.ts` "refuses, with the reason, a candidate who said no and a person without the permission".
 - [ ] D16. Older reports open in the new layout with their recorded findings. Nothing is graded again; what was never collected says Not assessed.
   - Product: `test_vhint_earlier_reports.py`, `test_an_assessment_from_before_the_analysis_opens_in_the_same_shape`, `test_a_version_three_analysis_opens_and_downloads`; `report.test.tsx` "opens an older report in the same layout and says so".
   - Demo: Suraj Example on Operations Planner; `demo-sim/earlier-report.test.ts`.

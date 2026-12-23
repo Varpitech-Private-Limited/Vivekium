@@ -4,7 +4,7 @@
 // previous employer's HR team fills in from their email.
 import { getState } from "@/lib/demo-sim/store";
 import { findJob } from "@/lib/demo-sim/actions";
-import { CHECK_DONE, answerCheck, setupOf } from "@/lib/demo-sim/hiring";
+import { CHECK_DONE, answerCheck, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
 import { CHECK_ITEMS } from "@/lib/demo-sim/seed-hiring";
 import { EMAIL, findStaff } from "@/lib/demo-sim/workspace";
 import type { Application } from "@/lib/demo-sim/types";
@@ -14,7 +14,8 @@ import { accountOf, checkCode, emailCode, issueCode, mintTicket, redeemTicket } 
 import { signedIn } from "../session";
 import { enterCandidate, requireSession } from "./auth";
 import { addDays, change, field, now } from "./candidate-common";
-import { readRuntime, recordingBlob } from "./candidate-assessment";
+import { readRuntime, recordingBlob, sharingOf } from "./candidate-assessment";
+import { mayOn } from "./jobs-shared";
 
 // ── Direct uploads (lib/direct-upload.ts) ───────────────────────────────────
 
@@ -137,14 +138,14 @@ route("POST", "/auth/password-reset/complete", ({ body }) => {
 
 // ── The session recording, for the hiring team (videos.py) ──────────────────
 
-function teamApplication(linkId: string): Application {
+function teamApplication(linkId: string, capability = "view_detailed_analysis"): Application {
   requireSession();
   const state = getState();
   const who = signedIn();
   const member = who?.portal === "company" ? findStaff(state, who.personaId) : undefined;
   const application = state.applications.find((item) => item.id === linkId);
-  const job = application && findJob(state, application.jobId);
-  if (!application || !member || job?.companyId !== member.companyId) throw refuse(404, "Not found");
+  if (!application || !member || !visibleJobs(state, member).some((job) => job.id === application.jobId)) throw refuse(404, "Application not found");
+  if (!mayOn(state, member, linkId, capability)) throw refuse(403, "You do not have permission to do this.");
   return application;
 }
 
@@ -163,6 +164,8 @@ export function videoState(application: Application): { word: string; detail: st
   if (setupOf(getState(), application.jobId).closedAt && status === "complete") {
     return { word: "No recording", stage: "missing", detail: "The recording for this assessment has been deleted under the platform's retention and deletion policy." };
   }
+  const { watch } = sharingOf(application);
+  if (watch && (status === "complete" || status === "in progress")) return { word: "Not shared", stage: status === "complete" ? "ready" : "recording", detail: watch };
   if (status === "complete") return { word: "Ready", stage: "ready", detail: "The assessment video is ready to preview." };
   if (status === "in progress") {
     return { word: "Processing", stage: "recording", detail: "The recording is still being processed. Check back shortly." };
@@ -175,7 +178,7 @@ function videoAccess(application: Application) {
   const { word, detail, stage } = videoState(application);
   const ready = word === "Ready";
   const own = recordingBlob(recording);
-  const downloadable = ready && application.assessment.reportDownload;
+  const { keepVideo } = sharingOf(application);
   const started = ["in progress", "complete"].includes(application.assessment.status);
   return {
     job_candidate_link_id: application.id,
@@ -188,10 +191,10 @@ function videoAccess(application: Application) {
     video_stage_detail: detail,
     last_reported_at: recording?.finalizedAt ?? recording?.startedAt ?? null,
     duration_seconds: ready && !own ? SAMPLE_SECONDS : null,
-    compressed_size_bytes: own?.size ?? null,
+    compressed_size_bytes: ready ? own?.size ?? null : null,
     preview_available: ready,
-    download_available: downloadable,
-    download_blocked_reason: ready && !downloadable ? "The candidate has not consented to the recording being downloaded for this job." : null,
+    download_available: ready && keepVideo === null,
+    download_blocked_reason: ready ? keepVideo : null,
     can_retry: false,
   };
 }
@@ -199,10 +202,12 @@ function videoAccess(application: Application) {
 route("GET", "/videos/links/:id", ({ params }) => videoAccess(teamApplication(params.id)));
 
 function delivery(linkId: string, disposition: "inline" | "attachment") {
-  const application = teamApplication(linkId);
+  const application = teamApplication(linkId, disposition === "attachment" ? "download_reports" : undefined);
   const access = videoAccess(application);
+  const { watch, keepVideo } = sharingOf(application);
+  if (watch) throw refuse(403, watch);
   if (!access.preview_available) throw refuse(409, access.video_status_detail);
-  if (disposition === "attachment" && !access.download_available) throw refuse(403, access.download_blocked_reason ?? "Download is not available.");
+  if (disposition === "attachment" && keepVideo) throw refuse(403, keepVideo);
   const own = recordingBlob(readRuntime(application).recording);
   return {
     url: own ? fileUrl(own) : SAMPLE_VIDEO,

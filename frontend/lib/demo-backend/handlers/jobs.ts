@@ -16,7 +16,7 @@ import type { HiringTeamMember } from "@/lib/types";
 import type { TeamChange, WorkflowType } from "@/lib/job-access";
 import { refuse, reply, route } from "../router";
 import {
-  MODE_OF, frozenOf, isPublished, jobOut, jobsFor, markdownOf, narrativeOf, now, onJob, permissionsOn, postingOf, sectionsOf,
+  MODE_OF, approvalsFor, frozenOf, isPublished, jobOut, jobsFor, markdownOf, narrativeOf, now, onJob, permissionsOn, postingOf, sectionsOf,
 } from "./jobs-shared";
 import { attempt, change, fields, me } from "./workspace-shared";
 import "./jobs-candidates";
@@ -243,7 +243,8 @@ route("POST", "/jobs/:id/renew", async ({ params }) => {
   await onSetup(params.id, (setup, draft) => {
     setup.renewedAt = now();
     const target = draft.jobs.find((item) => item.id === params.id);
-    if (target) target.status = "Open";
+    // The public page counts its 30 days from this date.
+    if (target) Object.assign(target, { status: "Open", postedAt: setup.renewedAt });
   });
   return job(params.id);
 });
@@ -559,11 +560,13 @@ route("GET", "/jobs/:id/approvers", async ({ params, query }) => {
 });
 
 route("POST", "/jobs/:id/approvals", async ({ params, body }) => {
-  await onJob(params.id);
+  const { s, member } = await onJob(params.id);
   const given = fields<{ workflow_type: WorkflowType; approver_user_ids: string[]; link_id: string }>(body);
   if (!given.approver_user_ids?.length) throw refuse(422, "Choose at least one approver.");
   await attempt(() => demoJobApprovals(params.id, given.link_id ?? null).request(given.workflow_type ?? "requisition", given.approver_user_ids!));
-  return reply(201, { requested: given.approver_user_ids.length });
+  const before = new Set(s.access.approvals.map((item) => item.id));
+  const items = (await demoJobApprovals(params.id, given.link_id ?? null).requests()).filter((item) => !before.has(item.id)).reverse();
+  return reply(201, { items: approvalsFor(getState(), member, items) });
 });
 
 for (const action of ["archive", "restore"]) route("POST", `/jobs/:id/${action}`, ({ params }) => setArchive(params.id, action));

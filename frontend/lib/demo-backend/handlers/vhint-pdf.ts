@@ -16,10 +16,10 @@ route("GET", "/api/v2/vhint/links/:id/pdf", ({ params }) => {
   const state = getState();
   const member = me();
   if (!mayOn(state, member, params.id, "download_reports") || !mayOn(state, member, params.id, "view_candidate_reports")) throw refuse(403, "You do not have permission to do this.");
+  const closed = demoReportAccess(params.id)?.access.message;
+  if (closed) throw refuse(403, closed);
   const report = demoVHintReport(params.id);
   if (!report) throw refuse(404, "The V-HINT Analysis is not ready yet.");
-  const access = demoReportAccess(params.id)?.access;
-  if (!access?.download_open) throw refuse(403, access?.message ?? "The candidate has not agreed to a downloaded copy of this report.");
   const at = new Date(report.header.report_date);
   const stamp = [at.getFullYear(), at.getMonth() + 1, at.getDate()].map((value) => String(value).padStart(2, "0")).join("");
   const name = `Vivekium_VHINT_${part(report.candidate.name)}_${report.header.job_reference}_${stamp}.pdf`;

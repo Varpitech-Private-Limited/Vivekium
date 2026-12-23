@@ -246,7 +246,6 @@ it("asks a former employer the product's own statements, in its order", () => {
   const source = readFileSync(resolve(process.cwd(), "../backend/app/services/bgv_form.py"), "utf-8");
   const items = source.slice(source.indexOf("FORM_ITEMS:"), source.indexOf("ITEM_KEYS:"));
   const stated = [...items.matchAll(/FormItem\(\s*"\w+",\s*"([^"]+)",?( required=False)?/g)];
-  // The banned-word lint refuses "verified" in the frontend's own copy, so the demo says "checked".
-  expect(CHECK_ITEMS.map(({ label, required }) => [label, required])).toEqual(stated.map(([, label, optional]) => [label.replace(" verified at", " checked at"), !optional]));
+  expect(CHECK_ITEMS.map(({ label, required }) => [label, required])).toEqual(stated.map(([, label, optional]) => [label, !optional]));
   expect(stated).toHaveLength(8);
 });

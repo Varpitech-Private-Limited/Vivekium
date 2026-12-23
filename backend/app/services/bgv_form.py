@@ -59,15 +59,15 @@ FORM_ITEMS: tuple[FormItem, ...] = (
     ),
     FormItem(
         "education_verified_at_onboarding",
-        "Education certificates were verified at onboarding.",
+        "Education certificates were checked at onboarding.",
     ),
     FormItem(
         "address_verified_at_onboarding",
-        "Address proof was verified at onboarding.",
+        "Address proof was checked at onboarding.",
     ),
     FormItem(
         "identity_verified_at_onboarding",
-        "Identity proof was verified at onboarding.",
+        "Identity proof was checked at onboarding.",
     ),
     FormItem("eligible_for_rehire", "Eligible for rehire.", required=False),
 )

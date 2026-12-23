@@ -146,4 +146,13 @@ describe("JobPublishCard", () => {
     ).toBeTruthy();
     expect(screen.queryByLabelText("Application link")).toBeNull();
   });
+
+  it("shows no application link once the server gives none, because the posting has ended", async () => {
+    apiGet.mockResolvedValue(setup({ published: true }));
+    render(<JobPublishCard canPublish jobId="job-1" job={{ ...JOB, public_application_url: null } as Job} />);
+
+    expect(await screen.findByText("This job is published.")).toBeTruthy();
+    expect(screen.queryByLabelText("Application link")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Preview" })).toBeNull();
+  });
 });

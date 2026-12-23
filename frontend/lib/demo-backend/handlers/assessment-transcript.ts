@@ -11,6 +11,7 @@ import { findStaff } from "@/lib/demo-sim/workspace";
 import { refuse, route } from "../router";
 import { signedIn } from "../session";
 import { requireSession } from "./auth";
+import { sharingOf } from "./candidate-assessment";
 import { mayOn } from "./jobs-shared";
 
 /** The application a person may read: the candidate's own, or one on a job the staff member sees. */
@@ -25,7 +26,9 @@ function readable(state: DemoState, linkId: string): Application {
   }
   const member = findStaff(state, who?.personaId ?? null);
   if (!member || !visibleJobs(state, member).some((job) => job.id === application.jobId)) throw refuse(404, "Application not found");
-  if (!mayOn(state, member, linkId, "view_candidate_reports")) throw refuse(403, "You do not have permission to do this.");
+  if (!mayOn(state, member, linkId, "view_detailed_analysis")) throw refuse(403, "You do not have permission to do this.");
+  const { read } = sharingOf(application);
+  if (read) throw refuse(403, read);
   return application;
 }
 
