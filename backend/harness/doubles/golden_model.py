@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
 from harness.doubles import paper_model
+from harness.doubles.vhint_model import Model as VHintModel
 
 __all__ = ["GoldenModel", "UnscriptedTask"]
 
@@ -476,7 +477,9 @@ def _report_synthesis(model: "GoldenModel", messages: Sequence[Mapping[str, Any]
     system = next((str(m.get("content") or "") for m in messages if m.get("role") == "system"), "")
     if "Return only the remark." in _all_text(messages):
         return _remark(system)
-    raise UnscriptedTask("report_synthesis was asked for something other than a remark")
+    if isinstance(_user_payload(messages[:2]), Mapping):
+        return VHintModel().answer(messages)  # the V-HINT Analysis, by its own script
+    raise UnscriptedTask("report_synthesis was asked for something other than a report")
 
 
 def _context_prefix(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:

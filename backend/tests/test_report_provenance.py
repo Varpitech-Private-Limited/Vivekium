@@ -56,6 +56,7 @@ def test_a_run_with_no_accepted_model_call_claims_no_model(monkeypatch) -> None:
         "models": [],
         "prompts": [],
         "templates": ["remark:Distributed Systems", "probes:Kafka"],
+        "not_run": [],
         "build": None,
     }
 

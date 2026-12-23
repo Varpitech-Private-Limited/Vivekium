@@ -63,7 +63,7 @@ class Builder:
 
 #: Every call site into the model router, and how it keeps compensation out.
 PROMPT_BUILDERS: dict[str, Builder] = {
-    "app/services/vhint/generation.py::_invoke": Builder(
+    "app/services/vhint/prose.py::invoke": Builder(
         "V-HINT",
         "strip_keys over every payload and redact_text over every free text; pay "
         "facts are compared in code (services/vhint/facts), never sent",
@@ -523,68 +523,80 @@ def _leadership_context_with_pay():
 
 
 async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
-    from app.services.vhint import generation, grading, spec
+    """Every builder of the V-HINT Analysis, with pay planted in every text it
+    is given: names, evidence, the resume, projects, history and answers."""
+    from datetime import date
 
+    from app.services.vhint import evidence, generation, grading, predictions, prose, spec
+
+    said = f"CTC {AMOUNT} {SENTINEL}"
     router = CapturingRouter(lambda task, messages: "{}")
     monkeypatch.setattr(llm_router, "invoke_llm", router)
-    dim = SimpleNamespace(
-        name="Python", description=RESUME_WITH_PAY, remark=f"Current CTC {AMOUNT} {SENTINEL}."
+    brief = prose.Brief(
+        f"Data Engineer {said}", "Junior", role_summary=JD_WITH_PAY, leaders_need=(said,),
+        about_the_employer=said,
     )
-    outcomes = [{"id": "o1", "text": f"CTC {AMOUNT} {SENTINEL}", "status": "Reached"}]
-    exchange = generation.Exchange(
-        "q1", "What do you earn?", f"My current CTC is {AMOUNT} {SENTINEL}.", None, None
+    unit = evidence.Unit(
+        "e1", f"Python {said}", spec.MUST_HAVE, "Assessment", 82.0, 1.0, "strongest choice",
+        f"The task. {said}", f"The candidate said {said}",
     )
-    grades = grading.compute(
-        job_grade="Junior", items=[], outcome_statuses=["Reached"] * 5, must_have_failed=False
+    skills = [
+        grading.Skill(unit.skill, spec.MUST_HAVE, 1, 82.0),
+        grading.Skill(f"Kafka {said}", spec.MUST_HAVE, 2, None),
+    ]
+    block = grading.requirements(skills, [unit], must_have_failed=False)
+    context = prose.Context(
+        brief=brief,
+        support={unit.skill: prose.Support(resume=(RESUME_WITH_PAY,), projects=({"name": said},))},
+        history=(said,), projects=({"name": said},), names=(unit.skill,),
     )
+    finished = {
+        key: [said] for key in ("aligned", "partial", "gaps", "contradictions")
+    } | {"label": "Job", "grade": "Matching", "confidence": "Limited", "coverage": said,
+         "remarks": said}
+    result = grading.overall("Junior", [block], skills, must_have_failed=False)
+    # The buy-out limit is money, and the candidate's own words may state pay.
+    inputs = {
+        "stay_horizon_years": 3, "needed_by_date": "2027-01-31", "max_notice_days": 30,
+        "notice_buyout_allowed": True, "notice_buyout_limit_inr": 7319000,
+        "decision_days_after_final_round": 5,
+        "role_offer": {
+            key: {"level": "Offered", "example": None}
+            for key in ("growth", "scope", "pay_path", "manager_style", "learning",
+                        "location_flexibility")
+        },
+        "past_leavers_note": f"Two left over {said}.",
+    }
+    answers = {
+        "notice": {"notice_days": 90, "negotiable": "Yes"},
+        "reason_looking_now": {"text": f"My current {said}."},
+        "keep_words": {"text": f"Above {said}."},
+        "top_drivers": {"drivers": ["growth", "pay_path"]},
+        "past_jobs": {"jobs": [{
+            "employer": "Acme", "from": "2020-01", "to": "2022-01",
+            "reason": f"My {said}.", "ended_by": "My choice",
+        }]},
+    }
+    readings = (
+        predictions.joining(answers, inputs, pay_fit="Within range", today=date(2026, 12, 1)),
+        predictions.stay(answers, inputs),
+    )
+    assert all(reading.assessed for reading in readings)
+    job = SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY)
     for call in (
-        lambda: generation._tag(
-            None, job_title="Data Engineer", job_grade="Junior", to_tag={"i1": dim},
-            outcomes=outcomes, exchanges=[exchange],
+        lambda: prose.tag(
+            None, brief=brief, units=[unit], outcomes=[{"id": "o1", "text": said}]
         ),
-        lambda: generation._write(
-            None, job_title="Data Engineer", job_grade="Junior", grades=grades,
-            items=[(dim, spec.MUST_HAVE_SUB)], outcomes=outcomes, qa={"A": [exchange]},
-        ),
-        lambda: generation.suggest_outcomes(
-            None, job=SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY),
-            job_grade="Junior",
-        ),
-        lambda: generation.suggest_role_offer(
-            None, job=SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY),
-            job_grade="Junior",
-        ),
-        # Join and Stay: the buy-out limit is money and the candidate's own
-        # words may carry pay; neither reaches the model.
-        lambda: generation._join_stay_section(
-            None,
-            answers={
-                "notice": {"notice_days": 90, "negotiable": "Yes"},
-                "reason_looking_now": {"text": f"My current CTC is {AMOUNT} {SENTINEL}."},
-                "keep_words": {"text": f"A CTC above {AMOUNT} {SENTINEL}."},
-                "top_drivers": {"drivers": ["growth", "pay_path"]},
-                "past_jobs": {"jobs": [{
-                    "employer": "Acme", "from": "2020-01", "to": "2022-01",
-                    "reason": f"My CTC was {AMOUNT} {SENTINEL}.", "ended_by": "My choice",
-                }]},
-            },
-            job_title="Data Engineer",
-            inputs={
-                "stay_horizon_years": 3, "needed_by_date": "2027-01-31", "max_notice_days": 30,
-                "notice_buyout_allowed": True, "notice_buyout_limit_inr": 7319000,
-                "decision_days_after_final_round": 5,
-                "role_offer": {
-                    key: {"level": "Offered", "example": None}
-                    for key in ("growth", "scope", "pay_path", "manager_style", "learning",
-                                "location_flexibility")
-                },
-                "past_leavers_note": f"Two left over CTC {AMOUNT} {SENTINEL}.",
-            },
-            pay_fit="Within range",
-        ),
+        lambda: prose.parameter(None, block, context=context),
+        lambda: prose.overall(None, context=context, result=result, blocks=[finished]),
+        lambda: prose.joining_and_stay(None, title=brief.title, readings=readings, names=()),
+        lambda: generation.suggest_outcomes(None, job=job, job_grade="Junior", kpi_text=said),
+        lambda: generation.suggest_role_offer(None, job=job, job_grade="Junior"),
     ):
+        before = len(router.sent)
         with pytest.raises(generation.VHintGenerationFailed):
             await call()
+        assert len(router.sent) > before
     _assert_no_pay(router)
 
 

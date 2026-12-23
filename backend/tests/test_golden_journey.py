@@ -433,6 +433,17 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
             l=str(state.link),
         )
         assert len(rows) == 1
+    elif name == "analysis_written":
+        rows = await _rows(
+            "SELECT report_version, overall_phrase, content_json FROM vhint_analyses "
+            "WHERE job_candidate_link_id = :l",
+            l=str(state.link),
+        )
+        assert len(rows) == 1, "written once, although both reports ordered it"
+        content = rows[0].content_json
+        assert rows[0].report_version == "4.0" and rows[0].overall_phrase in rating.GRADES
+        assert content["proctoring"]["status"] == "Flagged for review", content["proctoring"]
+        assert journey.SPOKEN_ANSWER in str(content["transcript"])
     elif name == "reranked":
         before = state.responses["ranked_before"]
         after = state.responses["ranked_after"]

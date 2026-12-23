@@ -167,7 +167,7 @@ async def test_the_report_carries_mitis_grades_and_nothing_else(monkeypatch) -> 
         assert must_have_failed is miti.must_have_failed
         assert overall_status == miti.aggregate.overall_status
         assert (contract_version, contract_digest) == (miti.contract_version, miti.contract_digest)
-        assert set(provenance) == {"build", "models", "prompts", "templates"}  # build: AI-06
+        assert set(provenance) == {"build", "models", "not_run", "prompts", "templates"}  # build: AI-06
         assert category_grades == dict(miti.aggregate.category_grades)
         # Five insufficient evaluators fail G2: the report is written and
         # routed to a person, never withheld.

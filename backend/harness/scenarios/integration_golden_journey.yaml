@@ -1,5 +1,5 @@
 id: integration.the_golden_journey
-version: 2
+version: 3
 tier: integration
 description: >
   The golden end-to-end journey (CONTRACT v4 item 1), driven over HTTP by the
@@ -12,8 +12,8 @@ description: >
   recruiter invites one; that candidate opens a proctored assessment and
   answers typed prose, a spoken answer, a multiple choice, a fill-in-the-blank
   and a coding question (Run, then Submit); the conversation completes; the
-  sandbox executes the coding answer; Miti grades, Siddhi writes the V-HINT
-  Analysis and the proctoring report follows; Yukti re-ranks the table on the
+  sandbox executes the coding answer; Miti grades, the proctoring report follows,
+  and Siddhi writes the V-HINT Analysis once from both; Yukti re-ranks the table on the
   assessment; the recruiter reads the executive profile. Only the model (at
   the router), the code sandbox (its provider seam) and speech to text (its
   one function) are doubled, with the in-memory object store for S3.
@@ -31,6 +31,8 @@ expect:
     - assessment_conversations.status == completed
     - assessment_conversations.credit_event == completed_assessment
     - credit_ledger.entries_for_link == 1
+    - vhint_analyses.count_for_link == 1
+    - vhint_analyses.missing_parts == []
   output:
     - facts.golden_unscripted_model_calls == []
     - facts.golden_digests_match == true
@@ -63,6 +65,7 @@ expect:
     - graded
     - reported
     - proctoring_reported
+    - analysis_written
     - reranked
     - profile_read
   prohibited:
