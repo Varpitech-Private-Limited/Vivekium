@@ -86,8 +86,8 @@ VIDEO_VIEW_ONLY = (
     "but not downloaded."
 )
 NOT_CONSENTED_MESSAGE = (
-    "The candidate has not consented to download for this job. You can view "
-    "the report, or send the candidate a request with your undertaking."
+    "This V-HINT Analysis cannot be downloaded, because there is no current consent "
+    "to download it for this job."
 )
 WINDOW_ENDED_MESSAGE = (
     "The download window for this closed job has ended and its records have "
