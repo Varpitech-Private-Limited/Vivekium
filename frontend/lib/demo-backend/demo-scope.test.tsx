@@ -72,8 +72,8 @@ describe("the demo holds two workspaces", () => {
 describe("the demo does what the product does", () => {
   /** Words that excuse a thing the demo does not do. The strip and the hub, in app/(demo) and components, say what the demo is. */
   const EXCUSES = /\b(in|of|by) (the|this) demo\b|\b(the|this) demo (does|do|goes|drafts|reads|keeps|shows|takes|only|cannot|has no)\b|not simulated|\bsimulated\b|sample reading|any six digits/i;
-  // Its two sentences go with the reading of the files themselves; then this exception goes too.
-  const PENDING = "lib/demo-backend/project-reading.ts";
+  // Its sentence on PDF files goes when it reads them with `pdfPages`; then this exception goes too.
+  const PENDING = "lib/demo-backend/project-files.ts";
 
   it("never tells a visitor that something is not simulated", () => {
     const found = [join(ROOT, "lib", "demo-sim"), join(ROOT, "lib", "demo-backend")].flatMap(sources).flatMap((file) => {
