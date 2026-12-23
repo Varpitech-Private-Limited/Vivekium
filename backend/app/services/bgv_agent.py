@@ -158,7 +158,7 @@ def verify_grounding(body: str, facts: FactBlock) -> agent_loop.Critique:
         if value and value not in text:
             defects.append(
                 f"{label} is missing from the email. It must appear exactly as "
-                f"{value!r}."
+                f'"{value}".'
             )
 
     invented = {
