@@ -5,7 +5,7 @@
 import { findCandidate, finishAssessment, findJob } from "@/lib/demo-sim/actions";
 import { setupOf } from "@/lib/demo-sim/hiring";
 import type { Application, DemoState } from "@/lib/demo-sim/types";
-import type { AnswerPayload } from "@/lib/assessment/contracts";
+import type { AnswerBehaviour, AnswerPayload } from "@/lib/assessment/contracts";
 import type {
   PaperAction,
   PaperItemStatus,
@@ -14,11 +14,13 @@ import type {
   PaperSectionKey,
   PaperView,
 } from "@/lib/assessment/paper";
+import type { WarningOut } from "@/lib/proctoring/api";
 import { answerText, DEMO_PAPERS, paperFor, paperReport, type DemoPaper, type PaperEntry } from "../content/papers";
 import { heldBack, readSkills } from "../content/papers/reading";
 import { projectsHold, projectsOf } from "../project-reading";
 import { refuse, route } from "../router";
-import { CONFIG, graceEnds, linkOf, MAX_PAUSES, pauseState, PROCTORING, readRuntime, ready, runtimeOf } from "./candidate-assessment";
+import { ENDINGS, isAttempt, LOSSES, MAX_WARNINGS, quickAnswer, SAME_ACT_MS, WARNING_HOLD_MS, warningFor, warningsUsed, type Ending, type MonitoringEvent } from "../proctoring";
+import { CONFIG, graceEnds, linkOf, MAX_PAUSES, pauseState, PROCTORING, readRuntime, ready, runtimeOf, type Runtime } from "./candidate-assessment";
 import { change, me, myApplication, now } from "./candidate-common";
 
 /** One candidate's paper: what was answered, kept with the application so the
@@ -122,6 +124,22 @@ function sectionsOf(paper: DemoPaper): PaperSection[] {
     .filter((section) => section.count > 0);
 }
 
+/** How long the clock has waited so far: for a camera or microphone, or for the
+ *  candidate to close a warning, which holds it for half a minute at most. */
+function heldMs({ pause, warning }: Runtime): number {
+  if (pause) return Date.now() - Date.parse(pause.openedAt);
+  return warning?.open ? Math.min(WARNING_HOLD_MS, Date.now() - Date.parse(warning.at)) : 0;
+}
+
+/** Start the clock again, with the time it waited given back. */
+function resume(runtime: Runtime): number {
+  const waited = heldMs(runtime);
+  if (runtime.paper?.deadlineAt) runtime.paper.deadlineAt = new Date(Date.parse(runtime.paper.deadlineAt) + waited).toISOString();
+  runtime.pause = null;
+  if (runtime.warning) runtime.warning.open = false;
+  return waited;
+}
+
 function view(state: DemoState, application: Application, shownId?: string): PaperView {
   const job = findJob(state, application.jobId);
   if (!job) throw refuse(404, "This job is no longer available.");
@@ -129,7 +147,7 @@ function view(state: DemoState, application: Application, shownId?: string): Pap
   const held = paperOf(application);
   const paper = held?.paper ?? paperFor(job, level);
   const record = held?.record;
-  const { pause } = readRuntime(application);
+  const runtime = readRuntime(application);
   const base: PaperView = {
     state: "preparing",
     message: null,
@@ -139,7 +157,7 @@ function view(state: DemoState, application: Application, shownId?: string): Pap
     server_now: now(),
     deadline_at: null,
     remaining_seconds: null,
-    paused: Boolean(pause),
+    paused: Boolean(runtime.pause) || (Boolean(runtime.warning?.open) && heldMs(runtime) < WARNING_HOLD_MS),
     sections: sectionsOf(paper),
     items: [],
     question: null,
@@ -162,7 +180,7 @@ function view(state: DemoState, application: Application, shownId?: string): Pap
     ...base,
     state: "in_progress",
     deadline_at: record.deadlineAt,
-    remaining_seconds: Math.max(0, Math.ceil((Date.parse(record.deadlineAt) - (pause ? Date.parse(pause.openedAt) : Date.now())) / 1000)),
+    remaining_seconds: Math.max(0, Math.ceil((Date.parse(record.deadlineAt) + heldMs(runtime) - Date.now()) / 1000)),
     items: paper.questions.map((question) => ({
       id: question.id,
       number: question.number,
@@ -196,17 +214,24 @@ function finish(draft: DemoState, application: Application, reason: NonNullable<
   finishAssessment(draft, application.id, heldBack(paperReport(paper, record.answers), needed));
 }
 
+/** The monitoring ends the session, and the report says why. */
+function endSession(draft: DemoState, application: Application, reason: Ending): void {
+  (runtimeOf(application).events ??= []).push({ type: reason, at: now() });
+  finish(draft, application, "session_ended");
+}
+
 /** Hand the paper in when its time has gone, or when a pause has outlasted
  *  its two minutes. True when it did. The clock stands still in a pause. */
 function timeUp(draft: DemoState, application: Application): boolean {
-  const { paper, pause } = readRuntime(application);
-  const deadline = paper?.deadlineAt;
-  if (pause && application.assessment.status !== "complete") {
-    if (Date.now() < graceEnds(pause.openedAt)) return false;
-    finish(draft, application, "session_ended");
+  if (application.assessment.status === "complete") return false;
+  const runtime = readRuntime(application);
+  const deadline = runtime.paper?.deadlineAt;
+  if (runtime.pause) {
+    if (Date.now() < graceEnds(runtime.pause.openedAt)) return false;
+    endSession(draft, application, "DEVICE_RECOVERY_TIMED_OUT");
     return true;
   }
-  if (application.assessment.status === "complete" || !deadline || Date.now() < Date.parse(deadline)) return false;
+  if (!deadline || Date.now() < Date.parse(deadline) + heldMs(runtime)) return false;
   finish(draft, application, "time_up");
   return true;
 }
@@ -295,7 +320,7 @@ route("PUT", `${PAPER}/questions/:qid`, ({ params, body }) =>
     const { paper, record } = mustHave(application);
     const question = paper.questions.find((item) => item.id === params.qid);
     if (!question) throw refuse(404, "Not found");
-    const sent = (body ?? {}) as { answer?: unknown; action?: PaperAction };
+    const sent = (body ?? {}) as { answer?: unknown; action?: PaperAction; behaviour?: AnswerBehaviour };
     const answer = checked(question, sent.answer);
     const place = statuses(paper, record).get(question.id);
     if (place === "submitted") {
@@ -308,6 +333,12 @@ route("PUT", `${PAPER}/questions/:qid`, ({ params, body }) =>
     if (sent.action === "save") {
       record.answers[question.id] = answer;
       return view(draft, application, question.id);
+    }
+    const typedIn = question.type === "coding" && answer && sent.behaviour ? quickAnswer(sent.behaviour) : null;
+    if (typedIn !== null) {
+      const runtime = runtimeOf(application);
+      // Nothing on the page shows this warning, so it must not hold the clock.
+      if (attempt(runtime, { type: "QUICK_ANSWER_AFTER_GAP", at: now(), durationMs: typedIn })) runtime.warning!.open = false;
     }
     const group = markOf(paper, question);
     if (sent.action === "mark") {
@@ -337,62 +368,97 @@ route("POST", `${PAPER}/submit`, ({ params, body }) =>
   })
 );
 
-// ── Monitoring: a camera or microphone that stops, stops the clock ─────────
+// ── Monitoring: attempts earn warnings, a lost device stops the clock ───────
 
-const LOSSES: Record<string, "camera" | "microphone"> = {
-  CAMERA_PERMISSION_LOST: "camera",
-  CAMERA_STREAM_FAILED: "camera",
-  MIC_PERMISSION_LOST: "microphone",
-  MIC_STREAM_FAILED: "microphone",
-};
-const SAVED = " Your answers up to this point have been saved, and the hiring team has been told why the assessment ended.";
-const ENDINGS = {
-  DEVICE_PAUSE_LIMIT_EXCEEDED: "Your assessment has ended because your camera or microphone stopped again after every pause allowed had been used.",
-  DEVICE_RECOVERY_TIMED_OUT: "Your assessment has ended because your camera or microphone was not working again within the time allowed.",
-};
+/** Record an event that may be an attempt. The first three attempts earn a
+ *  warning each; the paper is never stopped for them. */
+function attempt(runtime: Runtime, event: MonitoringEvent): WarningOut | null {
+  const events = (runtime.events ??= []);
+  events.push(event);
+  if (!isAttempt(event)) return null;
+  // Leaving full screen by switching tab is one act.
+  if (runtime.warning && Date.now() - Date.parse(runtime.warning.at) < SAME_ACT_MS) {
+    event.note = "repeat";
+    return null;
+  }
+  const number = warningsUsed(events) + 1;
+  if (number > MAX_WARNINGS) return null;
+  event.warning = number;
+  // An earlier warning nobody closed is settled first; a pause already holds the clock.
+  if (!runtime.pause) resume(runtime);
+  runtime.warning = { at: now(), open: !runtime.pause };
+  return warningFor(event.type, number);
+}
+
+/** A camera or microphone that stopped, or came back. True when the session ends for it. */
+function device(runtime: Runtime, event: MonitoringEvent): boolean {
+  const events = (runtime.events ??= []);
+  events.push(event);
+  if (event.type === "DEVICE_RECOVERED") {
+    if (runtime.pause) Object.assign(event, { note: "resumed", durationMs: resume(runtime) });
+    return false;
+  }
+  if (runtime.pause) {
+    event.note = "repeat";
+    return false;
+  }
+  if ((runtime.pausesUsed ?? 0) >= MAX_PAUSES) return true;
+  resume(runtime);
+  event.note = "paused";
+  runtime.pause = { openedAt: now(), type: event.type };
+  runtime.pausesUsed = (runtime.pausesUsed ?? 0) + 1;
+  return false;
+}
+
+interface Sent {
+  event_type?: string;
+  occurred_at?: string;
+  duration_ms?: number | null;
+  metadata?: { action?: string };
+}
 
 /** What the monitoring session is told, after the events it sent. */
-function monitored(sid: string, events: { event_type?: string; occurred_at?: string }[]) {
+function monitored(sid: string, events: Sent[]) {
   return change((draft) => {
     const application = myApplication(draft, linkOf(sid));
     const runtime = runtimeOf(application);
-    let ended: keyof typeof ENDINGS | null = null;
-    // Kept for the report's proctoring section.
-    if (events.length && application.assessment.status !== "complete") {
-      runtime.events = [...(runtime.events ?? []), ...events.map(({ event_type = "", occurred_at }) => ({ type: event_type, at: occurred_at ?? now() }))];
-    }
-    if (runtime.pause && timeUp(draft, application)) ended = "DEVICE_RECOVERY_TIMED_OUT";
-    for (const { event_type = "" } of application.assessment.status === "complete" ? [] : events) {
-      const used = runtime.pausesUsed ?? 0;
-      if (LOSSES[event_type] && !runtime.pause) {
-        if (used >= MAX_PAUSES) {
-          finish(draft, application, "session_ended");
-          ended = "DEVICE_PAUSE_LIMIT_EXCEEDED";
-          break;
-        }
-        runtime.pause = { openedAt: now(), device: LOSSES[event_type] };
-        runtime.pausesUsed = used + 1;
-      } else if (event_type === "DEVICE_RECOVERED" && runtime.pause) {
-        const lasted = Date.now() - Date.parse(runtime.pause.openedAt);
-        if (runtime.paper?.deadlineAt) runtime.paper.deadlineAt = new Date(Date.parse(runtime.paper.deadlineAt) + lasted).toISOString();
-        runtime.pause = null;
+    let warning: WarningOut | null = null;
+    let ended: Ending | null = runtime.pause && timeUp(draft, application) ? "DEVICE_RECOVERY_TIMED_OUT" : null;
+    for (const { event_type = "", occurred_at, duration_ms, metadata } of application.assessment.status === "complete" ? [] : events) {
+      const event: MonitoringEvent = { type: event_type, at: occurred_at ?? now(), durationMs: duration_ms, action: metadata?.action };
+      if (event_type === "INTEGRITY_CHECK_FAILED") ended = "INTEGRITY_CHECK_FAILED";
+      else if (LOSSES[event_type] || event_type === "DEVICE_RECOVERED") {
+        if (device(runtime, event)) ended = "DEVICE_PAUSE_LIMIT_EXCEEDED";
+      } else warning = attempt(runtime, event) ?? warning;
+      if (ended) {
+        endSession(draft, application, ended);
+        break;
       }
     }
     return {
       status: ended ? "terminated" : "active",
-      warnings_used: 0,
-      termination: ended ? { reason_code: ended, message: ENDINGS[ended] + SAVED } : null,
+      warnings_used: warningsUsed(runtime.events),
+      warning,
+      termination: ended ? { reason_code: ended, message: ENDINGS[ended] } : null,
       pause: pauseState(runtime),
     };
   });
 }
 
 route("POST", `${PROCTORING}/sessions/:sid/events`, ({ params, body }) => {
-  const events = (body as { events?: { event_type?: string; occurred_at?: string }[] } | undefined)?.events ?? [];
-  return { ...monitored(params.sid, events), accepted: events.length, max_warnings: CONFIG.max_warnings, warning: null };
+  const events = (body as { events?: Sent[] } | undefined)?.events ?? [];
+  return { ...monitored(params.sid, events), accepted: events.length, max_warnings: MAX_WARNINGS };
 });
-route("POST", `${PROCTORING}/sessions/:sid/heartbeat`, ({ params }) => ({
-  ...monitored(params.sid, []),
-  server_time: now(),
-  interval_seconds: CONFIG.heartbeat_interval_seconds,
-}));
+route("POST", `${PROCTORING}/sessions/:sid/heartbeat`, ({ params }) => {
+  const { status, warnings_used, termination, pause } = monitored(params.sid, []);
+  return { status, warnings_used, termination, pause, server_time: now(), interval_seconds: CONFIG.heartbeat_interval_seconds };
+});
+/** The candidate closed the warning: the clock runs again. */
+route("POST", `${PROCTORING}/sessions/:sid/warnings/ack`, ({ params }) =>
+  change((draft) => {
+    const runtime = runtimeOf(myApplication(draft, linkOf(params.sid)));
+    const resumed = Boolean(runtime.warning?.open);
+    if (resumed && !runtime.pause) resume(runtime);
+    return { resumed };
+  })
+);
