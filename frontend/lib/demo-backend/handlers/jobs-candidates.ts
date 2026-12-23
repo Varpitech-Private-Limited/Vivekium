@@ -530,11 +530,12 @@ async function stageOptions(linkId: string) {
   const { app, s, member, job } = await onLink(linkId);
   const status = statusOf(s, app);
   const allowed = await permissionsOn(s, member, job);
-  const can = allowed.includes("update_pipeline_status") || allowed.includes("decide_profile");
+  const can = allowed.includes("update_pipeline_status");
   return {
-    stage: status, stage_label: PIPELINE_LABELS[status], stored_status: status, allowed_transitions: optionsFrom(status),
-    can_move: can && allowedFrom(status).length > 0,
-    disabled_reason: can ? (allowedFrom(status).length ? null : "This application has reached its last stage.") : "Your role on this job does not move candidates.",
+    stage: status, stage_label: PIPELINE_LABELS[status], stored_status: status, allowed_transitions: can ? optionsFrom(status) : [],
+    can_move: can,
+    // `STAGE_DISABLED_REASON` of api/dashboard.py.
+    disabled_reason: can ? null : "Moving a candidate through the pipeline is not part of this role. Ask the assigned Recruiter or an HR Manager.",
     under_integrity_review: false,
   };
 }

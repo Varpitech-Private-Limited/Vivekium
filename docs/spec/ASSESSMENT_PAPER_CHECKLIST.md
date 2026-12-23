@@ -226,7 +226,7 @@
   - **Open:** no line above has a gap of the demo left; the walk of G3 has to pass.
 - [x] G4. The demo holds the company workspace and the candidate workspace only. No provider, staff or Business Development page, person, text or route, and no mention of the administration site.
 - [ ] G3. An automated walk opens every page and presses every control for every demo person, and fails on any unanswered call.
-  - Demo: `scripts/demo-walk.mjs` (`npm run qa:demo`) opens every page it finds, for every person, presses every control, and takes three whole papers from the invitation to the PDF. It exits with an error on a fault. CI runs it in eight parts (job `demo-walk`).
+  - Demo: `scripts/demo-walk.mjs` (`npm run qa:demo`) opens every page it finds, for every person, presses every control, and takes three whole papers from the invitation to the PDF. It exits with an error on a fault. CI runs it in parallel parts (job `demo-walk`).
   - **Open:** no clean run is recorded. The first in CI (51311534623, on an earlier state of the branch) found faults in several parts.
 
 ## H. Finishing
