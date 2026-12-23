@@ -132,7 +132,7 @@ const ROWS = [
 ];
 
 function route(path: string) {
-  if (path === "/jobs") return Promise.resolve(JOBS);
+  if (path === "/jobs?include_archived=true") return Promise.resolve(JOBS);
   if (path === "/companies/me/profile") return Promise.resolve({ company_name: "Acme" });
   if (path.endsWith("/access")) {
     return Promise.resolve({ permissions: [...granted.caps], job_role: "recruiter", reach: "assigned" });
@@ -190,6 +190,22 @@ describe("the job selector", () => {
     render(<CandidateDashboard />);
     fireEvent.change(await screen.findByLabelText("Job"), { target: { value: "j2" } });
     expect(nav.replace).toHaveBeenCalledWith("/org/candidates?job=j2", { scroll: false });
+  });
+
+  it("opens an archived job that a link names, and never chooses one by itself", async () => {
+    const archived = { ...JOBS[0], id: "j-old", title: "Talent Partner", archived_at: "2026-12-01T00:00:00Z" };
+    api.apiGet.mockImplementation((path: string) =>
+      path.startsWith("/jobs?") ? Promise.resolve([archived, ...JOBS]) : route(path)
+    );
+    render(<CandidateDashboard />);
+    await waitFor(() => expect(candidateCalls()[0]).toContain(`/jobs/${JOBS[0].id}/`));
+    cleanup();
+    api.apiGet.mockClear();
+    nav.search = "job=j-old";
+    render(<CandidateDashboard />);
+    await waitFor(() => expect(candidateCalls()[0]).toContain("/jobs/j-old/"));
+    expect(screen.queryByText("This job is not available")).toBeNull();
+    expect(screen.getByRole("option", { name: /Talent Partner.*archived/ })).toBeTruthy();
   });
 
   it("says so when the linked job is not one the caller can see", async () => {

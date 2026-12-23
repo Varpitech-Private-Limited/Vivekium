@@ -164,6 +164,19 @@ describe("Create Job", () => {
     expect(screen.queryByText(NOTICE)).toBeNull();
   });
 
+  it("does not blame the AI writer when the reports are used up", async () => {
+    render(<CreateJobPage />);
+    await fillPosition();
+    const detail = "Your reports are used up, so new jobs cannot be created.";
+    apiPost.mockRejectedValueOnce(Object.assign(new Error(detail), { status: 402 }));
+    fireEvent.click(screen.getByRole("button", { name: /Generate with AI/ }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "No draft was written", description: detail })
+      )
+    );
+  });
+
   it("refuses to save while a field marked required is empty", async () => {
     Element.prototype.scrollIntoView = vi.fn();
     render(<CreateJobPage />);

@@ -38,6 +38,7 @@ import Link from "next/link";
 
 import { VivekiumAiMark } from "@/components/brand";
 import { apiGet, apiPost } from "@/lib/api";
+import { errorStatus } from "@/lib/job-access";
 import { useAuth } from "@/lib/auth-context";
 import {
   buildJdGeneratePayload,
@@ -373,9 +374,13 @@ export default function CreateJobPage() {
       );
     } catch (error) {
       // The LLM router can 503 when every key is unhealthy. Never block the
-      // recruiter: they can still write the description themselves.
+      // recruiter: they can still write the description themselves. A 402 is
+      // the company's plan, not the writer.
       toast({
-        title: "AI drafting is unavailable right now",
+        title:
+          errorStatus(error) === 402
+            ? "No draft was written"
+            : "AI drafting is unavailable right now",
         description: apiErrorMessage(error),
         variant: "destructive",
       });

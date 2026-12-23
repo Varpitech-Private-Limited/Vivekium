@@ -30,6 +30,17 @@ beforeEach(() => {
 });
 
 describe("company hiring routes", () => {
+  it("lists the approvals of the jobs a person may open, and no others", async () => {
+    // Divya Sample asked for approvals on many jobs and is on the team of a few of them.
+    as("p-manager");
+    const { items } = (await call("GET", "/approvals")).body;
+    expect(items.length).toBeGreaterThan(0);
+    for (const { job_id } of items) expect((await call("GET", `/jobs/${job_id}`)).status, job_id).toBe(200);
+    as("p-owner");
+    const all = (await call("GET", "/approvals?mine=false")).body.items;
+    expect(all.length).toBeGreaterThan(items.length);
+  });
+
   it("lists every job status for the owner, and only the assigned jobs for a recruiter", async () => {
     as("p-owner");
     const all = await call("GET", "/jobs?include_archived=true");

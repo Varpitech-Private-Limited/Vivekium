@@ -74,10 +74,11 @@ const ONE: DashboardSummary = {
 };
 
 function route(path: string) {
-  if (path === "/jobs") {
+  if (path === "/jobs?include_archived=true") {
     return Promise.resolve([
-      { id: "j1", title: "Platform Engineer", department: "" },
-      { id: "j2", title: "Data Analyst", department: "" },
+      { id: "j1", title: "Platform Engineer", department: "", posting_start_date: "2026-12-01T00:00:00Z" },
+      { id: "j2", title: "Data Analyst", department: "", posting_start_date: "2026-12-01T00:00:00Z" },
+      { id: "j3", title: "Unpublished Draft", department: "", posting_start_date: null },
     ]);
   }
   if (path === "/jobs/j2/access") {
@@ -128,7 +129,7 @@ describe("the dashboard", () => {
 
   it("says the job list failed instead of hiding the picker, and keeps the figures", async () => {
     api.apiGet.mockImplementation((path: string) =>
-      path === "/jobs" ? Promise.reject(new api.ApiError(503, "Service unavailable")) : route(path)
+      path === "/jobs?include_archived=true" ? Promise.reject(new api.ApiError(503, "Service unavailable")) : route(path)
     );
     render(<DashboardSummaryView />);
     expect((await screen.findByRole("alert")).textContent).toContain("The list of jobs could not be loaded");
