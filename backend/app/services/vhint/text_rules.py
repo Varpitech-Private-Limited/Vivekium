@@ -57,6 +57,9 @@ _FIGURE = re.compile(r"(?<![A-Za-z0-9])\d")
 _GRADE_PHRASE = re.compile(
     "|".join(re.escape(word) for word in (*rating.GRADES, spec.NOT_ASSESSED) if " " in word)
 )
+_NONE_OF = r"\b(?:no|nothing|none|(?:not|never)\s+\w+\s+any)\b[^.!?;,]{0,40}\b"
+_NO_STRENGTH = re.compile(rf"{_NONE_OF}strengths?\b", re.IGNORECASE)
+_NO_GAP = re.compile(rf"{_NONE_OF}(?:gaps?|weakness(?:es)?)\b", re.IGNORECASE)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 #: Sentences shorter than this may honestly recur ("Ask for an example.").
 _REPEAT_MIN_WORDS = 6
@@ -167,6 +170,21 @@ def check_prose(
                 )
             )
     return found
+
+
+def check_denial(
+    text: Any, *, location: str, strengths: bool, gaps: bool
+) -> list[Defect]:
+    """A passage may not say there is no strength, or no gap, beside evidence
+    that is listed as one."""
+    return [
+        Defect("denial", location,
+               f"{location} says there is no {word}, and the evidence it covers lists one; name it")
+        for word, listed, pattern in (
+            ("strength", strengths, _NO_STRENGTH), ("gap", gaps, _NO_GAP)
+        )
+        if listed and pattern.search(str(text or ""))
+    ]
 
 
 def check_probes(probes: Any, *, location: str, names: Collection[str] = ()) -> list[Defect]:
@@ -323,6 +341,10 @@ def report_defects(content: Mapping[str, Any]) -> list[str]:
         problems.append("parameters: the four parameters, in order")
     texts = {"overall.narrative": content["overall"]["narrative"]}
     for block in content["parameters"]:
+        problems += [f"{d.location}: {d.type}" for d in check_denial(
+            block["remarks"], location=f"parameters.{block['key']}.remarks",
+            strengths=bool(block["aligned"]), gaps=bool(block["partial"] or block["gaps"]),
+        )]
         texts[f"parameters.{block['key']}.remarks"] = block["remarks"]
         if not spec.PROBE_MIN <= len(block["probes"]) <= spec.PROBE_MAX:
             problems.append(f"parameters.{block['key']}.probes: three to five questions")

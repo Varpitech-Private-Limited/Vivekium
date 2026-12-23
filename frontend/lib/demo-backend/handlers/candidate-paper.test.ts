@@ -118,6 +118,33 @@ describe("before the clock", () => {
     expect((await call("GET", paper)).body.state).toBe("preparing");
   });
 
+  it("cannot be started once the job has closed, and says so at every step", async () => {
+    update((draft) => void (setupOf(draft, "job-backend").closedAt = new Date().toISOString()));
+    const link = `/api/v2/assessments/conversations/links/${LINK}`;
+    for (const [method, url, body] of [
+      ["GET", `${link}/consent`],
+      ["POST", `${link}/consent`, { agreed: true }],
+      ["GET", `${link}/join-stay`],
+      ["PUT", `${link}/join-stay`, { key: "keep_words", answer: "Good work" }],
+      ["POST", `${link}/join-stay/finish`],
+      ["POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true }],
+      ["POST", `${link}/session-media/start`],
+      ["GET", PAPER],
+      ["POST", `${PAPER}/start`],
+    ] as const) {
+      expect(await call(method, url, body), `${method} ${url}`).toEqual({ status: 409, body: { detail: "This job has closed, so this assessment can no longer be started." } });
+    }
+    expect((await call("GET", `/api/v2/assessments/invitations/invite-${LINK}`)).body).toMatchObject({ state: "window_closed" });
+  });
+
+  it("can be finished when the job closes after it was started", async () => {
+    const view = await begin();
+    update((draft) => void (setupOf(draft, "job-backend").closedAt = new Date().toISOString()));
+    expect((await put(view.question!.id, "submit", picks(view))).body).toMatchObject({ state: "in_progress", submitted_count: 1 });
+    expect((await call("POST", `${PAPER}/submit`, { confirm: true })).body).toMatchObject({ state: "finished" });
+    expect((await call("GET", PAPER)).body).toMatchObject({ state: "finished" });
+  });
+
   it("states the rules of the paper in the server's words", async () => {
     const { candidate_rules } = (await call<{ candidate_rules: string[] }>("GET", "/api/v2/proctoring/config")).body;
     expect(candidate_rules[4]).toBe(
@@ -302,7 +329,7 @@ describe("an attempt to break the rules", () => {
     await begin();
     await paste();
     vi.advanceTimersByTime(20_000);
-    expect(await left()).toMatchObject({ paused: true, remaining_seconds: 3600 });
+    expect(await left()).toMatchObject({ paused: true, remaining_seconds: 3600, question: { number: 1 } });
     expect((await call("POST", `${session}/warnings/ack`)).body).toEqual({ resumed: true });
     vi.advanceTimersByTime(10_000);
     expect(await left()).toMatchObject({ paused: false, remaining_seconds: 3590 });
@@ -375,9 +402,15 @@ describe("a camera that stops", () => {
     vi.advanceTimersByTime(60_000);
     expect(await send("CAMERA_PERMISSION_LOST")).toMatchObject({ termination: null, warnings_used: 0, pause: { paused: true, pauses_used: 1, max_pauses: 2, message: expect.stringContaining("allow camera access for this page again in your browser") } });
     vi.advanceTimersByTime(90_000);
-    expect((await call("GET", PAPER)).body).toMatchObject({ paused: true, remaining_seconds: 3540 });
+    const stopped = (await call("GET", PAPER)).body;
+    expect(stopped).toMatchObject({ paused: true, remaining_seconds: 3540, question: null });
+    // Nothing is read, answered or handed in while nobody watches.
+    const id = stopped.items[0].id;
+    for (const refused of [await call("GET", `${PAPER}/questions/${id}`), await put(id, "save", pick("a")), await call("POST", `${PAPER}/submit`, { confirm: true })]) {
+      expect(refused).toMatchObject({ status: 409, body: { detail: expect.stringMatching(/^The assessment is paused/) } });
+    }
     expect((await send("DEVICE_RECOVERED")).pause).toMatchObject({ paused: false, message: null });
-    expect((await call("GET", PAPER)).body).toMatchObject({ paused: false, remaining_seconds: 3540 });
+    expect((await call("GET", PAPER)).body).toMatchObject({ paused: false, remaining_seconds: 3540, question: { id } });
   });
 
   it("ends the paper after two minutes, with the answers so far", async () => {

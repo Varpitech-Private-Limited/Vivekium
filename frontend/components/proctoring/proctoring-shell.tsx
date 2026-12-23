@@ -42,6 +42,7 @@ import { ConsentScreen } from "@/components/proctoring/consent-screen";
 import { SystemCheckScreen } from "@/components/proctoring/system-check-screen";
 import { WarningModal } from "@/components/proctoring/warning-modal";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { AnswerBehaviour, ProctoringBridge, ProctoringFieldHooks } from "@/lib/assessment/contracts";
 import {
@@ -374,7 +375,8 @@ export function ProctoringShell({
     <ProctoringProvider value={bridge}>
       {/* As tall as the window, so the status stands at its foot on a short page too. */}
       <div className="flex min-h-[calc(100dvh-5.5rem-var(--demo-bar,0px))] flex-col md:min-h-[calc(100dvh-2rem-var(--demo-bar,0px))]">
-        <div className="min-w-0 flex-1">{children}</div>
+        {/* The pause panel stands alone. Hidden and not unmounted, so the answer being written, its place and its typing record stay. */}
+        <div className={cn("min-w-0 flex-1", pauseOpen && "invisible")}>{children}</div>
         {monitoring ? (
           <MonitoringIndicator
             warningsUsed={warningsUsed}

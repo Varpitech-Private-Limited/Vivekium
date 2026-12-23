@@ -85,6 +85,7 @@ from app.services import (
 )
 from app.services.assessment_conversation import pauses, timers, turns
 from app.services.assessment_formats import types as question_types
+from app.services.assessment_paper.delivery import require_open_job
 # PROCTORING IS MANDATORY (proctoring-spec-doc.md, principle P4). The gate is
 # this module's only import-time dependency on the proctoring package, so the
 # scoring isolation the package promises stays visible in the import graph.
@@ -277,12 +278,14 @@ async def resolve_invitation(
 
     if conversation is None or conversation.invitation_sent_at is None:
         return _invite_out("not_invited", **context)
+    started = conversation.started_at is not None
+    if not started and (job.closed_at or job.archived_at):
+        return _invite_out("window_closed", **context)
 
     # REMOVED 2026-09-24: the six-month classification that explained a
     # returning candidate's earlier report. Nothing is portable between jobs, so
     # it only ever supplied a sentence, and its `except Exception` swallowed
     # every failure. `tests/test_retake_removed.py` keeps it gone.
-    started = conversation.started_at is not None
     return _invite_out(
         "in_progress" if started else "ready",
         redirect_to=f"/portal/assessments/{link.id}",
@@ -377,6 +380,7 @@ async def _candidate_conversation(
     start gives: the conversation row IS the invitation."""
     link, job = await _candidate_link(session, user, link_id)
     conversation = await _invited_conversation(session, link, lock=False)
+    require_open_job(job, conversation)
     return link, job, conversation
 
 

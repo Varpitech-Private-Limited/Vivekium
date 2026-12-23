@@ -185,7 +185,7 @@ def _assert_readable(data: bytes, filename: str) -> None:
     try:
         reading.read_document(data, filename)
     except reading.DocumentRefused as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=503 if exc.temporary else 422, detail=str(exc)) from exc
 
 
 def _resume_check(data: bytes, filename: str, _content_type: str) -> str:
