@@ -5,8 +5,6 @@ export const JOHN: Dossier = {
   grades: { overall: "P", job: "P", functional: "M", business: "P", outcomes: "M" },
   narrative:
     "John comes from backend work and it shows in a good way. When labels lost their batch numbers he put the earlier version back, stopped the release to the other plants and thought about who had to load the trucks at five. He wants people on shift to have tried the recovery steps before they need them. These are the instincts of a dependable platform engineer.\n\nWhat he lacks is the platform itself. Two of the three must-have skills, infrastructure as code and observability, are only partly there, and his cloud knowledge has gaps around access and network rules. He would need a colleague who knows these tools well in the first months. The hiring question is whether the team can give him that time.",
-  strengths: ["Restores service first and informs the people affected", "Writes recovery steps that others can carry out", "Moves a risky change forward in stages"],
-  gaps: ["Little practice with infrastructure as code", "Watches machines more than the people who use them"],
   focus: ["How he would learn the missing tools", "Who in the team can support him at first"],
   skills: {
     AWS: ["P", "Knows how to keep storage traffic private. When costs rose he would switch off every system without a named owner. Protection against leaked credentials was only partly understood.", "Lists AWS among his skills. No service is named."],
@@ -120,8 +118,6 @@ export const PRANAV: Dossier = {
   grades: { overall: "H", job: "M", functional: "H", business: "M", outcomes: "H" },
   narrative:
     "Pranav thinks about reliability from the depot backwards. When half of the depots could not sign in, he compared one that worked with one that did not, and told the depots at once to use paper sheets from eight. He replaced the quarrel about Friday releases with a rule that both sides can accept: a team that stays within its budget of failures may release, and a team that does not has to pause.\n\nHe is as good with causes as with people. The nights that wear out his colleagues are traced to a few alerts and removed there. A small gap in how private networks are reached is the only technical point we noted. The next round can be about ambition and scope.",
-  strengths: ["Finds the cause by comparing what works with what does not", "Turns arguments about risk into a shared rule", "Cuts work at its source and does not spread it over more people"],
-  gaps: ["Network access for functions in a private network", "Asks for growth budgets a little late"],
   focus: ["The size of incident he has led", "What he wants to build in the next two years"],
   skills: {
     AWS: ["M", "Plans for the loss of a data centre and for a known evening peak. For a function that could not reach its database he suspected the size of the database and not the missing route.", "Runs the AWS infrastructure of a platform since 2020."],

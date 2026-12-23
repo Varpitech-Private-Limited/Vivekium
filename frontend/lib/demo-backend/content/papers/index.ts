@@ -3,7 +3,7 @@
 // question with its key, levels, notes and explanation, and
 // `outcomeOf(question, answer)` says how one answer did, in a word.
 import type { AnswerPayload } from "@/lib/assessment/contracts";
-import { GRADES, PARAMETERS, type Grade, type Job, type Report } from "@/lib/demo-sim/types";
+import type { Job } from "@/lib/demo-sim/types";
 import { ENTRY_OPERATIONS } from "./entry-operations";
 import { JUNIOR_ACCOUNTS } from "./junior-accounts";
 import { JUNIOR_DATA } from "./junior-data";
@@ -131,23 +131,9 @@ export function answerText(question: PaperEntry, answer: AnswerPayload | null): 
 }
 
 const CODING_WEIGHT = 5;
-const gradeOf = (share: number): Grade => GRADES[share >= 0.8 ? 0 : share >= 0.6 ? 1 : share >= 0.35 ? 2 : 3];
 
-const SUMMARIES: Record<Grade, string> = {
-  "Very High": "Sound answers across the paper, with strong judgement in the cases.",
-  High: "Mostly sound answers. A few of the choices are worth asking about in person.",
-  Medium: "Some sound answers and some gaps. Ask about the questions that did not go well.",
-  Low: "Few sound answers, or many left open. Speak to the candidate before deciding.",
-};
-const NOTES: Record<Grade, string> = {
-  "Very High": "The answers in this area were sound almost throughout.",
-  High: "Most answers in this area were sound.",
-  Medium: "Answers in this area were mixed.",
-  Low: "Few answers in this area were sound.",
-};
-
-/** The grade that the answers to some of a paper's questions support. */
-export function gradeAnswers(questions: PaperEntry[], answers: Record<string, AnswerPayload | null>): Grade {
+/** INTERNAL. The part of their worth that the answers to some questions earned, 0 to 1; null when there is no question. */
+export function shareOf(questions: PaperEntry[], answers: Record<string, AnswerPayload | null>): number | null {
   let earned = 0;
   let possible = 0;
   for (const question of questions) {
@@ -155,20 +141,5 @@ export function gradeAnswers(questions: PaperEntry[], answers: Record<string, An
     earned += weight * credit(question, answers[question.id] ?? null);
     possible += weight;
   }
-  return gradeOf(possible ? earned / possible : 0);
-}
-
-/** The demo's report for a finished paper, in words only. */
-export function paperReport(paper: DemoPaper, answers: Record<string, AnswerPayload | null>): Report {
-  const overall = gradeAnswers(paper.questions, answers);
-  return {
-    overall,
-    summary: SUMMARIES[overall],
-    parameters: Object.fromEntries(
-      PARAMETERS.map((name, topic) => {
-        const grade = gradeAnswers(paper.questions.filter((question) => question.topic === topic), answers);
-        return [name, { grade, note: NOTES[grade] }];
-      })
-    ) as Report["parameters"],
-  };
+  return possible ? earned / possible : null;
 }

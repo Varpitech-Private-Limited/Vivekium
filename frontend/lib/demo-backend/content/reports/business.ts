@@ -5,8 +5,6 @@ export const NISHA: Dossier = {
   grades: { overall: "H", job: "M", functional: "H", business: "M", outcomes: "H" },
   narrative:
     "Nisha gives a team the two things it wants from testing: a clear opinion before a release and an answer it can trust. She found a wrong refund two hours before the release, worked out whom it touched and offered to go out with those refunds held back. A product owner can decide on that. When the tests had lost their meaning she took the unreliable ones out the same day.\n\nShe works on a payments app today and knows how to test the calculation beneath a page. Two smaller points remain. She was unsure how a system should answer a request for another customer's order, and with a new provider she would begin later than she could. This is one of the clearest results for this role.",
-  strengths: ["Offers a way to release and not only a reason to stop", "Restores trust in a test suite", "Measures whether her work made a difference"],
-  gaps: ["Answers that reveal another customer's data", "Joins a project later than she could"],
   focus: ["Early work with developers", "Her wish to stay in testing or move on"],
   skills: {
     "Test automation": ["H", "Chooses what to automate by what a miss would cost, and turns a customer's fault into a test.", "Owns the test automation of a payments app since 2021."],
@@ -113,8 +111,6 @@ export const REKHA: Dossier = {
   grades: { overall: "M", job: "M", functional: "M", business: "M", outcomes: "P" },
   narrative:
     "Rekha knows accounts from daily practice. She compares bill, order and goods received without being asked, records a cost in the month it belongs to and claims only the tax credit that the portal supports. Both of her former and present employers have confirmed her record.\n\nShe is careful with figures and a little trusting with people. An email with new bank details was answered by email, which is where a fraud would be waiting. She corrects an error well and seldom asks what let it through. For an entry level post in a team with a clear rule book this is a good match, and the rule about bank details should be the first one she learns.",
-  strengths: ["Sound knowledge of payables, reconciliation and GST", "Searches for a difference in a clever order", "A confirmed work record"],
-  gaps: ["Checks a changed bank account through the same email", "Corrects errors without removing their cause"],
   focus: ["Payment safety", "One routine she has improved"],
   skills: {
     "Accounts payable": ["M", "Matches bill, order and goods, and holds a bill that arrives twice. She did not name every step that needs a second person.", "Handles accounts payable at Elm Example Traders since 2021."],
@@ -221,8 +217,6 @@ export const TANYA_TALENT: Dossier = {
   grades: { overall: "P", job: "N", functional: "P", business: "P", outcomes: "P" },
   narrative:
     "Tanya works in planning and wants to move into hiring. She has a feeling for people: her messages to candidates and managers are honest and useful, and she knows which questions must never be asked in an interview.\n\nThe craft itself is new to her. She searched for the exact title of a job, saw equal questions as a way to save time and left the decision between two interviewers to the more senior one. Her resume holds no hiring work, and the answers confirm it. We suggest a hold for this role. Her result for the planning post was better, and the two should be looked at together before anybody calls her.",
-  strengths: ["Honest and clear messages", "Knows what may not be asked", "Sees what a leader has time for"],
-  gaps: ["No experience in finding or interviewing candidates", "Leaves difficult decisions to others"],
   focus: ["Whether planning or hiring is the work she wants"],
   skills: {
     Sourcing: ["N", "Writes a good first message. She would place an advert on more sites and search by the exact title.", undefined],

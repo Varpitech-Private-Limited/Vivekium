@@ -5,12 +5,6 @@ export const JANE: Dossier = {
   grades: { overall: "M", job: "H", functional: "M", business: "P", outcomes: "M" },
   narrative:
     "Jane is a careful backend engineer who thinks about what happens when a system fails half way. Faced with a settlement run that had stopped, she first established which payments had reached the bank and only then decided how to go on. Her design choices follow the same habit: every payment carries its own state, and a repeated message does no harm.\n\nThe picture is less settled away from the code. She treated a new transport rule and a very large customer as technical tasks, and did not first ask what the rule or the contract required. With a missed deadline on her team she spoke to everybody instead of to the person concerned. Both can be learned in this role, and both deserve time in the next conversation.",
-  strengths: [
-    "Makes payment processing safe to repeat, and explains why that matters more than speed",
-    "Reads how the database runs a slow query before she changes anything",
-    "Releases in small steps and compares old and new results before customers depend on them",
-  ],
-  gaps: ["Rarely asks what the business promised before she designs", "Has not yet shown how she handles one person's missed commitments directly"],
   focus: ["A real example of a requirement she challenged with a commercial team", "How she has given difficult feedback to a colleague"],
   skills: {
     Python: ["H", "Understands how Python shares a default value between calls, processes large files without loading them whole, and chose to compare the old and new pricing service before moving any caller.", "Lists Python as a main language in backend roles since 2020."],
@@ -120,12 +114,6 @@ export const ANITA: Dossier = {
   grades: { overall: "H", job: "M", functional: "H", business: "M", outcomes: "H" },
   narrative:
     "Anita answers like somebody who has already done this job. In every situation she looked for the decision that other people could act on: a named order of work when two teams needed one engineer, a written contract for four calling teams, a reason for the design that was chosen and a record of why. Her judgement in an incident is quick without being hasty.\n\nHer knowledge is solid, with two gaps that surprised us at this level: how two transactions come to block each other, and part of how a payment provider should be tested. Neither changes our view of her. The next round can concentrate on scope: what she wants to lead, and how far she would like to be from the code.",
-  strengths: [
-    "Turns a stalled discussion into a decision with written reasons",
-    "Plans releases so that a mistake is found before a customer meets it",
-    "Speaks to one person privately about one problem, with facts",
-  ],
-  gaps: ["Unsure how to prevent transactions from blocking each other", "Leans on the customer to change when volume rises sharply"],
   focus: ["Database locking under load", "The size of team she has led without the title"],
   skills: {
     Python: ["M", "Reads Python accurately and works in small, comparable releases. She left out one case that belongs in the test of a payment call.", "Has run Python workers behind a billing service since 2021."],
@@ -235,8 +223,6 @@ export const FARID: Dossier = {
   grades: { overall: "M", job: "M", functional: "M", business: "M", outcomes: "P" },
   narrative:
     "Farid is an experienced engineer whose judgement is sound and seldom surprising. He knows Python well, understands what a contract between teams is for and asks the commercial team the right first question. He looks after people: knowledge is shared by working together, and the busiest person is not simply asked to do more.\n\nHis answers weaken where a result has to be proved or planned for. He released a faster search to everybody and waited for the calls to stop, and he would delete old shipments to make room for growth. The role is judged on lasting results, so this is where the next conversation should go. The session was also flagged for a person to review, which has no part in any grade.",
-  strengths: ["Asks what was promised before he designs", "Agrees clear contracts between teams", "Spreads knowledge by letting a second person do the work"],
-  gaps: ["Seldom measures whether a change worked", "Meets growth by removing data"],
   focus: ["Results he can show with before and after figures", "How he plans capacity for shipment tracking"],
   skills: {
     Python: ["H", "Every Python problem was read correctly, including a shared default value and the cases a payment test must cover.", "Leads the Python services for shipment tracking at Oak Sample Software."],

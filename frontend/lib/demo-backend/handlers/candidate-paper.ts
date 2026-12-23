@@ -15,8 +15,8 @@ import type {
   PaperView,
 } from "@/lib/assessment/paper";
 import type { WarningOut } from "@/lib/proctoring/api";
-import { answerText, DEMO_PAPERS, paperFor, paperReport, type DemoPaper, type PaperEntry } from "../content/papers";
-import { heldBack, readSkills } from "../content/papers/reading";
+import { answerText, DEMO_PAPERS, paperFor, type DemoPaper, type PaperEntry } from "../content/papers";
+import { paperReport, readPaper } from "../content/papers/reading";
 import { projectsHold, projectsOf } from "../project-reading";
 import { refuse, route } from "../router";
 import { ENDINGS, isAttempt, LOSSES, MAX_WARNINGS, quickAnswer, SAME_ACT_MS, WARNING_HOLD_MS, warningFor, warningsUsed, type Ending, type MonitoringEvent } from "../proctoring";
@@ -204,14 +204,11 @@ function finish(draft: DemoState, application: Application, reason: NonNullable<
   record.submitReason = reason;
   application.assessment.joinStay ??= {};
   application.assessment.turns = paper.questions.map((question) => ({
-    topic: question.topic,
     kind: "main",
     question: question.prompt,
     answer: answerText(question, record.answers[question.id] ?? null) || "Not answered.",
   }));
-  const { must } = setupOf(draft, application.jobId).skills;
-  const needed = readSkills(paper, record.answers, must, "work", findCandidate(draft, application.candidateId)?.profile);
-  finishAssessment(draft, application.id, heldBack(paperReport(paper, record.answers), needed));
+  finishAssessment(draft, application.id, paperReport(readPaper(paper, record.answers, setupOf(draft, application.jobId))));
 }
 
 /** The monitoring ends the session, and the report says why. */

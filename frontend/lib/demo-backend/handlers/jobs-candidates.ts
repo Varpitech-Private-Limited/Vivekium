@@ -467,7 +467,7 @@ route("GET", "/dashboard/jobs/:id/candidates/:link/profile", async ({ params }) 
     why_this_candidate: report.summary,
     dimensions: PARAMETERS.map((name) => ({
       dimension: name.toLowerCase().replace(/[^a-z]+/g, "_"), label: name, question: QUESTION[name],
-      rating: report.parameters[name].grade, rated: true, insufficient_evidence: false, evidence_refs: [report.parameters[name].note],
+      rating: report.parameters[name].grade, rated: report.parameters[name].grade !== null, insufficient_evidence: report.parameters[name].grade === null, evidence_refs: [report.parameters[name].note],
     })),
     category_ratings: {},
     overall_rating: report.overall,

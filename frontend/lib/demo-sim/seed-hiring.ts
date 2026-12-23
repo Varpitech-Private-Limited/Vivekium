@@ -624,7 +624,7 @@ function northwindApplications(ago: Ago): Application[] {
   const inProgress = app("app-pranav-backend", "job-backend", "cand-pranav", "Action needed", 3);
   inProgress.assessment = {
     ...inProgress.assessment, status: "in progress", consentedAt: ago(0, 2),
-    turns: [{ topic: 0, kind: "main", question: "Tell me about a service you built that other people depended on. What did it do, and what was your part in it?", answer: "I run the alerting for our payment services. I set up the dashboards and the on-call rota, and I wrote the first recovery scripts." }],
+    turns: [{ kind: "main", question: "Tell me about a service you built that other people depended on. What did it do, and what was your part in it?", answer: "I run the alerting for our payment services. I set up the dashboards and the on-call rota, and I wrote the first recovery scripts." }],
   };
   return [
     app("app-anita-backend", "job-backend", "cand-anita", "Decision", 9),

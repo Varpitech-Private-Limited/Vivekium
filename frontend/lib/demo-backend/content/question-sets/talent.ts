@@ -105,7 +105,7 @@ export const TALENT: Paper = {
         ], "Finance can weigh one cost against another."),
       ],
     },
-    ...earlyCareer("Stakeholder updates", "Interviewing"),
+    ...earlyCareer("Stakeholder updates", "Interviewing", { owns: "Ownership", writes: "Clear writing" }),
   ],
   coding: [],
 };

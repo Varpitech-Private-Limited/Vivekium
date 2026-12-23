@@ -85,7 +85,7 @@ export const BACKEND: Paper = {
           "Hold a fourth meeting with the head of engineering present",
           "Let each engineer build a version and choose later",
         ], "A decision against written needs can be explained to people who disagreed."),
-        part(EQ, "stakeholders", "Agreeing a contract with other teams", "What do the four calling teams need from you before you begin?", [
+        part("Clear writing", "stakeholders", "Agreeing a contract with other teams", "What do the four calling teams need from you before you begin?", [
           "A written contract with examples and the rule for changing it, which they agree to",
           "An invitation to the next review",
           "A date on which the service will be ready",
@@ -131,7 +131,7 @@ export const BACKEND: Paper = {
         ], "Most of what the rule needs may already exist, and the gap is small once it is known."),
       ],
     },
-    ...engineeringLead(SD, PY),
+    ...engineeringLead(SD, PY, "Ownership", "Clear writing"),
   ],
   coding: [],
 };

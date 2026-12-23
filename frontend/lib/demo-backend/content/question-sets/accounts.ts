@@ -31,7 +31,7 @@ export const ACCOUNTS: Paper = {
           "Reply to the email and ask for a confirmation",
           "Pay half today to the new account",
         ], "Only a number known before the email can confirm the change."),
-        part("Accounts payable", "stakeholders", "Standing firm under pressure", "The supplier's sales person calls and says that goods will stop. What do you say?", [
+        part("Clear writing", "stakeholders", "Standing firm under pressure", "The supplier's sales person calls and says that goods will stop. What do you say?", [
           "Say that payment will go out as soon as the change is confirmed on the known number, and offer to do that now",
           "Say that it is in the controller's hands",
           "Pay to the old account at once",
@@ -52,7 +52,7 @@ export const ACCOUNTS: Paper = {
           "Start again from the first day of the month",
           "Ask the bank for a new statement",
         ], "Each step removes a common cause before the slow search begins."),
-        part("Reconciliation", "delivery", "Keeping the close on time", "After one more hour it is still open. What do you do?", [
+        part("Ownership", "delivery", "Keeping the close on time", "After one more hour it is still open. What do you do?", [
           "Tell the controller what has been ruled out and what is left, and go on with the other tasks in the meantime",
           "Stay late until it is found",
           "Enter the difference as a bank charge",
@@ -104,7 +104,7 @@ export const ACCOUNTS: Paper = {
         ], "The close is slow because questions are asked late."),
       ],
     },
-    ...earlyCareer("Reconciliation", "Accounts payable"),
+    ...earlyCareer("Reconciliation", "Accounts payable", { owns: "Ownership", writes: "Clear writing" }),
   ],
   coding: [],
 };
