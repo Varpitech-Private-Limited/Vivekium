@@ -3,6 +3,7 @@
 import { latency } from "@/lib/demo-sim/store";
 import { apiPath, DemoRefusal, DemoReply, match, type Method } from "./router";
 import "./handlers";
+import { closeOverdue } from "./handlers/candidate-paper";
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(status === 204 ? null : JSON.stringify(body ?? null), {
@@ -38,6 +39,7 @@ export async function handle(request: Request): Promise<Response> {
   const query = new URL(request.url, "http://demo.invalid").searchParams;
   await latency();
   try {
+    closeOverdue();
     const result = await found.handler({ method, path, params: found.params, query, body, form });
     if (result instanceof DemoReply) {
       if (result.body instanceof Blob) return new Response(result.body, { status: result.status, headers: result.headers });

@@ -42,7 +42,7 @@ function sit(id: string, style: string): { report: VHintReport; paper: DemoPaper
   const paper = paperFor(state.jobs.find((job) => job.id === application.jobId)!, setup.analysis.grade || setup.grade);
   const answers = Object.fromEntries(paper.questions.map((question, index) => [question.id, answer(question, STYLES[style](question, index))]));
   const at = new Date().toISOString();
-  Object.assign(runtimeOf(application), { sessionId: "sess", paper: { key: paper.key, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], marked: [] } });
+  Object.assign(runtimeOf(application), { sessionId: "sess", paper: { key: paper.key, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], reached: 0, pending: null } });
   finishAssessment(state, id, paperReport(readPaper(paper, answers, setup)));
   return { report: buildReport(state, application)!, paper };
 }

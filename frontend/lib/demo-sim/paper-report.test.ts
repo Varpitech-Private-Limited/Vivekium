@@ -34,7 +34,7 @@ function sit(paper: DemoPaper, pick: Pick, skills?: { must: string[]; nice: stri
   const at = new Date().toISOString();
   const runtime = runtimeOf(application);
   runtime.sessionId = "sess";
-  runtime.paper = { key: paper.key, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], marked: [] };
+  runtime.paper = { key: paper.key, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], reached: 0, pending: null };
   const setup = state.hiring.setups[application.jobId];
   setup.skills = skills ?? setup.skills;
   const reading = readPaper(paper, answers, setup);
