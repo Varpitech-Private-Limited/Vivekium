@@ -240,6 +240,7 @@
 - [ ] G1. No screen or button in the demo says it is not simulated. That message is removed from the code.
   - Product: `coverage.test.ts` "answers every API call the product makes"; `scripts/demo-walk.mjs` looks for the old message.
   - Demo: `demo-scope.test.tsx` "never tells a visitor that something is not simulated" reads the whole demo source; `security-codes.test.ts` (the emailed codes that took the place of the notices).
+  - **Open:** one sentence is left, and the sweep makes an exception for it: a PDF inside a project says it is not read in the demo (`project-files.ts`). It goes when that file uses the demo's PDF reader (`document-text.ts`).
 - [ ] G2. Everything on this page works in the demo, including the new paper, readiness, projects, video, report and PDF, and looks and behaves the same as the product.
   - Demo: the demo proofs above; `resume-reading.test.ts` (an uploaded PDF or Word resume is read and fills the profile); `workspace.test.ts` and `handlers/candidate-paper.test.ts` (reports are used as the server uses them).
   - **Open:** every line above with something open for the demo.
