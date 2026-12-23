@@ -435,7 +435,7 @@ async def generate(session: AsyncSession, ps: ProctoringSession) -> ProctoringRe
         events=[EventView.of(row) for row in rows],
     )
     now = datetime.now(timezone.utc)
-    # ON CONFLICT DO NOTHING: the report task, the hourly reconciler and a
+    # ON CONFLICT DO NOTHING: the report task, the nightly reconciler and a
     # retry can overlap, and the UNIQUE on the session makes the first writer
     # the report. A loser reads the winner's row instead of failing.
     await session.execute(

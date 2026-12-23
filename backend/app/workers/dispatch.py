@@ -227,6 +227,7 @@ def dispatch_after_commit(
     required_capability: str | None = None,
     owner_user_id: uuid.UUID | None = None,
     idempotent: bool = False,
+    tenant_id: uuid.UUID | None = None,
 ) -> TaskHandle:
     """Hand `name` off to run once `session`'s transaction COMMITS.
 
@@ -252,7 +253,9 @@ def dispatch_after_commit(
     ask for it by resource. `required_capability` is what a reader must hold
     (checked through RBAC per request). `idempotent=True` declares the task
     safe to run again after a lost worker; only then does the sweep re-drive a
-    RUNNING job or may a person retry a failed one.
+    RUNNING job or may a person retry a failed one. `tenant_id` names the
+    company the job belongs to when a bypass session orders it; a company's own
+    session writes its own, and a row without one is visible to no company.
 
     Never call this and then raise: the raise rolls the transaction back and
     the dispatch goes with it. Return a state the client can act on instead.
@@ -264,6 +267,7 @@ def dispatch_after_commit(
             resource_type=resource_type, resource_id=resource_id,
             required_capability=required_capability,
             owner_user_id=owner_user_id, idempotent=idempotent,
+            tenant_id=tenant_id,
         )
     )
     _send_when_committed(session, spec, run_id, args, kwargs)

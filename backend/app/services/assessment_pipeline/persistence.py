@@ -20,7 +20,7 @@ THE EVALUATION IS ONE LIVE ROW PER APPLICATION
 `evaluations` is the WORKING and is legitimately replaced by a rescore, so it
 is an UPSERT onto the partial unique index `uq_evaluations_live_link`
 (`superseded_at IS NULL`). A run that could not assess a skill writes the row
-with `status="not_assessed"` and the attempt count, and NO report: the hourly
+with `status="not_assessed"` and the attempt count, and NO report: the nightly
 `pickready.release_held_assessments` sweep re-dispatches it, and the attempts
 counter bounds how often (`miti_not_assessed_attempts`).
 

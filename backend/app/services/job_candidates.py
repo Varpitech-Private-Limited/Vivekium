@@ -43,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import assessment_video_access as video_access
 from app.services import report_access
+from app.services.vhint import reading as vhint_reading
 from app.services.yukti import projection, ranking
 
 #: Spec section 2.4: 25 rows per page.
@@ -424,11 +425,13 @@ async def ranked_candidates(
                     p.resume_url            AS resume_url,
                     p.resume_original_filename AS resume_filename,
                     p.resume_mime_type      AS resume_mime_type,
-                    rep.id                  AS report_id,
                     rep.synthesized_at      AS report_ready_at,
-                    -- The conversation's status, for the V-HINT Analysis word.
+                    -- The conversation's status, for the video word, and whether
+                    -- the assessment ended, for the V-HINT Analysis word.
                     -- METADATA ONLY: rows, never S3, never media work.
                     sess.status             AS conversation_status,
+                    (rep.id IS NOT NULL OR sess.status = 'completed'
+                     OR sess.submit_reason IS NOT NULL) AS assessment_finished,
                     vid.status              AS video_recording_status,
                     vid.media_deleted_at    AS video_media_deleted_at,
                     {report_access.CONSENT_COLUMNS},
@@ -467,7 +470,7 @@ async def ranked_candidates(
                     -- `sess`, not `conv`: `_NEW_CANDIDATE_SQL` already uses
                     -- `conv` for its own scalar subquery over this table, and
                     -- two aliases one shadowing the other is a review trap.
-                    SELECT ac.status
+                    SELECT ac.status, ac.submit_reason
                     FROM assessment_conversations ac
                     WHERE ac.job_candidate_link_id = l.id
                     ORDER BY ac.created_at DESC, ac.id DESC
@@ -490,9 +493,12 @@ async def ranked_candidates(
     ).mappings().all()
 
     view = await projection.job_skills_view(session, job_id)
+    standing = await vhint_reading.standing(session, [row["link_id"] for row in rows])
     return RankedPage(
         rows=[
-            _row_payload(row, view, job_id, weight_pct=weight_pct)
+            _row_payload(
+                {**row, **standing.of(row["link_id"])}, view, job_id, weight_pct=weight_pct
+            )
             | ({} if grades_visible else _GRADES_WITHHELD)
             | ({} if bgv_visible else _BGV_WITHHELD)
             for row in rows
@@ -546,14 +552,14 @@ def _row_payload(
     )
     source_type = row["source_type"] or SOURCE_TYPE_APPLIED
     shared = report_access.row_sharing(row)
-    has_report = row["report_id"] is not None
+    has_report = bool(row.get("report_opens")) and not shared.read
     if shared.read:
         vhint_status, vhint_detail = video_access.REPORT_NOT_AVAILABLE, shared.read[1]
     else:
-        vhint_status = video_access.vhint_status_word(
-            has_report=has_report, conversation_status=row.get("conversation_status")
+        vhint_status, vhint_detail = video_access.vhint_status(
+            opens=has_report, finished=bool(row.get("assessment_finished")),
+            given_up=row.get("report_given_up"),
         )
-        vhint_detail = video_access.VHINT_STATUS_DETAIL[vhint_status]
     video_status, video_detail = video_access.video_words(
         row.get("video_recording_status"),
         media_deleted=row.get("video_media_deleted_at") is not None,
@@ -603,7 +609,7 @@ def _row_payload(
         # The V-HINT Analysis button is only actionable once a report exists
         # and may be read.
         "has_report": has_report,
-        "report_ready_at": row["report_ready_at"],
+        "report_ready_at": row["report_ready_at"] if has_report else None,
         # Report availability words, derived server-side from row presence
         # alone. `.get()` rather than indexing: the absent-key state IS the
         # honest empty state.

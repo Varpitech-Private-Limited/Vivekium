@@ -8,18 +8,21 @@ the Analysis says what it was not told.
 
 `blocked_by` names the missing part in a sentence a person can act on or wait
 for, so "no report" always has a reason. `owed` finds the applications whose
-two parts exist and whose Analysis does not; the hourly sweep orders them.
+two parts exist and whose Analysis does not; the nightly sweep orders them, and
+a first failure orders one run of that sweep sooner (`RETRY_AFTER`). `given_up`
+is where that ends: nothing orders those again until a person does.
 """
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import String, and_, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
-from app.models.background_job import STATE_FAILED, BackgroundJob
+from app.models.background_job import STATE_FAILED, TERMINAL_STATES, BackgroundJob
 from app.models.candidate import JobCandidateLink
 from app.models.evaluation_cycle import JobEvaluationCycle
 from app.models.proctoring import ProctoringReport, ProctoringSession
@@ -33,8 +36,17 @@ WRITING_FAILED = (
     "The V-HINT Analysis could not be written after several attempts. Locking the job's V-HINT "
     "settings, or changing them with a reason, orders it again."
 )
+PROCTORING_FAILED = (
+    "The V-HINT Analysis could not be written, because the record of the assessment session could "
+    "not be prepared. Contact support with the application reference, so that it can be ordered "
+    "again."
+)
 
 TASK = "pickready.generate_vhint_analysis"
+SWEEP = "pickready.release_held_assessments"
+#: How long after its first failed run an Analysis is ordered once more. The
+#: nightly sweep orders every later one.
+RETRY_AFTER = timedelta(minutes=30)
 #: The sweep's bounds: how recent a graded report must be, how many it orders
 #: in one run, and how many recorded failures end the retries of one
 #: application. A draft that keeps failing costs model calls each time; past
@@ -76,27 +88,59 @@ async def blocked_by(session: AsyncSession, link_id: uuid.UUID) -> str | None:
     return None
 
 
+def _runs(link_id):
+    """The recorded runs of this application's Analysis."""
+    return (
+        BackgroundJob.kind == TASK,
+        BackgroundJob.resource_type == "job_candidate_link",
+        BackgroundJob.resource_id == cast(link_id, String),
+    )
+
+
 def _failures(link_id):
-    """How many recorded runs of this application's Analysis have failed."""
+    """How many of those runs have failed."""
     return (
         select(func.count())
         .select_from(BackgroundJob)
-        .where(
-            BackgroundJob.kind == TASK,
-            BackgroundJob.resource_id == cast(link_id, String),
-            BackgroundJob.state == STATE_FAILED,
-        )
+        .where(*_runs(link_id), BackgroundJob.state == STATE_FAILED)
         .scalar_subquery()
     )
+
+
+async def failed_before(session: AsyncSession, link_id: uuid.UUID) -> bool:
+    return bool(await session.scalar(select(_failures(str(link_id)))))
+
+
+async def given_up(
+    session: AsyncSession, link_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """The graded applications of these that no sweep orders any more, each with
+    the sentence that says so. One a person has ordered again is not among them
+    while its run is open. Read only for an application without a report."""
+    link_id = FunctionalSkillsReport.job_candidate_link_id
+    lost_session = _proctoring_report_missing(link_id)
+    rows = await session.execute(
+        select(link_id, lost_session).where(
+            link_id.in_(list(link_ids)),
+            or_(
+                FunctionalSkillsReport.synthesized_at < datetime.now(timezone.utc) - SWEEP_WINDOW,
+                and_(~lost_session, _failures(link_id) >= MAX_FAILURES),
+            ),
+            ~exists(
+                select(BackgroundJob.id).where(
+                    *_runs(link_id), BackgroundJob.state.not_in(TERMINAL_STATES)
+                )
+            ),
+        )
+    )
+    return {link: PROCTORING_FAILED if lost else WRITING_FAILED for link, lost in rows}
 
 
 async def reason_without_analysis(session: AsyncSession, link_id: uuid.UUID) -> str | None:
     """Why an application has no Analysis, for a reader: the missing part, or
     that the retries ended. None while one is simply being written."""
-    missing = await blocked_by(session, link_id)
-    if missing is None and await session.scalar(select(_failures(str(link_id)))) >= MAX_FAILURES:
-        return WRITING_FAILED
-    return missing
+    ended = await given_up(session, [link_id])
+    return ended.get(link_id) or await blocked_by(session, link_id)
 
 
 async def owed(session: AsyncSession, *, tenant_id: uuid.UUID | None = None) -> list[uuid.UUID]:

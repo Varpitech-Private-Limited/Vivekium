@@ -30,6 +30,7 @@ from tests import skills_fixtures as fx
 from tests.direct_upload_fixtures import FakeUploads
 from tests.project_fixtures import pdf_bytes
 from tests.test_vhint_core import (
+    FIRST,
     JOIN_STAY,
     PAY,
     ROLE_OFFER,
@@ -99,11 +100,11 @@ async def test_each_job_level_gets_the_whole_report(world, monkeypatch, grade) -
     link = await _application(w)
     await _lock(w, grade)
     monkeypatch.setattr(llm_router, "invoke_llm", model := Model())
-    await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
+    await asyncio.to_thread(tasks.generate_vhint_analysis, FIRST, str(link))
     ((body,),) = await _sql(
         "SELECT content_json FROM vhint_analyses WHERE job_candidate_link_id = :l", l=link
     )
-    assert body["job"]["level"] == grade
+    assert body["job"]["grade_level"] == grade
     assert [p["label"] for p in body["parameters"]] == [
         label for _key, label, _purpose in spec.REPORT_PARAMETERS
     ]
@@ -269,7 +270,7 @@ async def test_a_new_job_starts_again_and_the_earlier_report_still_opens(world, 
         before = await api.http.get(f"/api/v2/assessments/reports/links/{link}")
         assert before.status_code == 200, before.text
         monkeypatch.setattr(llm_router, "invoke_llm", Model())
-        await asyncio.to_thread(tasks.generate_vhint_analysis, str(link))
+        await asyncio.to_thread(tasks.generate_vhint_analysis, FIRST, str(link))
         # The report written before V-HINT opens as it did (criterion 18).
         after = await api.http.get(f"/api/v2/assessments/reports/links/{link}")
         assert after.status_code == 200, after.text

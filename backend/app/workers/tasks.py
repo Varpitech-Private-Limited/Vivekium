@@ -55,6 +55,7 @@ from app.models import (
 from app.models.dual_mode import MODE_PAPER
 from app.workers.dispatch import dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
+from app.workers.schedule import schedule_once_after_commit
 from app.workers.runtime import (
     TaskContext,
     resolve_tenant_id as _resolve_tenant_id,
@@ -1147,7 +1148,7 @@ def run_functional_assessment(link_id: str):
     REVOKE (migration 0130), and an existing report found under the lock means
     return before anything is spent. A run that could not assess a skill
     writes no report and returns; this task's own retry does not re-run it,
-    the hourly `release_held_assessments` sweep does, bounded by
+    the nightly `release_held_assessments` sweep does, bounded by
     `miti_not_assessed_attempts`.
     """
     from app.models.assessment import AssessmentConversation
@@ -1236,7 +1237,7 @@ def run_functional_assessment(link_id: str):
                     dispatch_after_commit(
                         session, "pickready.generate_vhint_analysis", args=[str(link_id)],
                         resource_type="job_candidate_link", resource_id=link.id,
-                        idempotent=True,
+                        idempotent=True, tenant_id=link.tenant_id,
                     )
                 await session.commit()
     _run(_task())
@@ -1248,11 +1249,13 @@ def run_functional_assessment(link_id: str):
     rls="tenant",
     max_attempts=2,
     backoff_seconds=5.0,
+    bind=True,
 )
-def generate_vhint_analysis(link_id: str):
+def generate_vhint_analysis(ctx: TaskContext, link_id: str):
     """Write one V-HINT Analysis from the stored report. A draft that never
-    meets the rules raises: nothing is written, the job reads failed, and the
-    hourly sweep orders it again.
+    meets the rules raises: nothing is written and the job reads failed. The
+    first run that fails sets one run of the sweep for soon after; the nightly
+    sweep orders every later one (`vhint.gate.owed` bounds them).
 
     THE GATE COMES BEFORE THE LEASE. The graded report and the proctoring
     report each order this task after their own commit, so the later of the two
@@ -1273,6 +1276,21 @@ def generate_vhint_analysis(link_id: str):
         if tenant_id is None:
             logger.warning("vhint.link_missing link_id=%s", link_id)
             return
+        try:
+            await _write(tenant_id)
+        except Exception:
+            # Set at the first attempt: a run stopped for time has no last one.
+            # If a later attempt writes the Analysis, the sweep finds nothing owed.
+            if ctx.attempt == 1:
+                async with _tenant_worker_session(tenant_id) as session:
+                    if not await gate.failed_before(session, uuid.UUID(str(link_id))):
+                        schedule_once_after_commit(
+                            session, gate.SWEEP, datetime.now(timezone.utc) + gate.RETRY_AFTER
+                        )
+                        await session.commit()
+            raise
+
+    async def _write(tenant_id):
         async with _tenant_worker_session(tenant_id) as session:
             link = await session.get(JobCandidateLink, uuid.UUID(str(link_id)))
             reason = await gate.blocked_by(session, uuid.UUID(str(link_id)))
@@ -1578,6 +1596,7 @@ def release_held_assessments(tenant_id: str | None = None):
     bounds the search to recent reports.
     """
     from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
+    from app.models.candidate import JobCandidateLink
     from app.services import entitlements
     from app.services.vhint import gate
 
@@ -1627,12 +1646,22 @@ def release_held_assessments(tenant_id: str | None = None):
             owed = await gate.owed(
                 session, tenant_id=uuid.UUID(str(tenant_id)) if tenant_id else None
             )
+            companies = dict(
+                (
+                    await session.execute(
+                        select(JobCandidateLink.id, JobCandidateLink.tenant_id).where(
+                            JobCandidateLink.id.in_(owed)
+                        )
+                    )
+                ).tuples().all()
+            )
             for link_id in owed:
-                # Recorded with its application, so `gate.owed` can count the
-                # failures and stop asking.
+                # Recorded with its application and its company, so `gate` can
+                # count the failures, stop asking and tell the company so.
                 dispatch_after_commit(
                     session, gate.TASK, args=[str(link_id)],
                     resource_type="job_candidate_link", resource_id=link_id, idempotent=True,
+                    tenant_id=companies[link_id],
                 )
             await session.commit()
             logger.info(

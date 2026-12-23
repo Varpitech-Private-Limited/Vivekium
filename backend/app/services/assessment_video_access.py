@@ -92,19 +92,22 @@ VHINT_STATUS_DETAIL: dict[str, str | None] = {
 }
 
 
-def vhint_status_word(*, has_report: bool, conversation_status: str | None) -> str:
-    """V-HINT Analysis availability, derived from the same presence the candidate
-    table already reads (`has_report` is `report_id IS NOT NULL`).
+def vhint_status(
+    *, opens: bool, finished: bool, given_up: str | None = None
+) -> tuple[str, str | None]:
+    """V-HINT Analysis availability and, while there is none, why.
 
-    Processing means the assessment finished and synthesis has not delivered
-    yet; anything earlier is honestly Not available -- an unfinished
-    assessment is not a report in flight.
+    `opens` and `given_up` come from `vhint.reading.standing`, the rule the
+    report route itself reads. Processing means the assessment ended, however it
+    ended, and the Analysis is still on its way; an unfinished assessment is not
+    a report in flight, and neither is one nothing orders any more.
     """
-    if has_report:
-        return REPORT_AVAILABLE
-    if conversation_status == "completed":
-        return REPORT_PROCESSING
-    return REPORT_NOT_AVAILABLE
+    if not opens and given_up:
+        return REPORT_NOT_AVAILABLE, given_up
+    word = (
+        REPORT_AVAILABLE if opens else REPORT_PROCESSING if finished else REPORT_NOT_AVAILABLE
+    )
+    return word, VHINT_STATUS_DETAIL[word]
 
 
 def proctoring_status_word(
