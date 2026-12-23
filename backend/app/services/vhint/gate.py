@@ -15,13 +15,16 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import String, and_, case, cast, exists, func, or_, select
+from sqlalchemy import String, and_, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
 from app.models.background_job import STATE_FAILED, BackgroundJob
+from app.models.candidate import JobCandidateLink
+from app.models.evaluation_cycle import JobEvaluationCycle
 from app.models.proctoring import ProctoringReport, ProctoringSession
 from app.models.vhint import JobVHintSettings, VHintAnalysis, VHintDecision
+from app.services import evaluation_cycles
 
 NOT_FINISHED = "The candidate has not finished the assessment yet."
 BEING_GRADED = "The assessment is finished and is being graded."
@@ -97,16 +100,18 @@ async def reason_without_analysis(session: AsyncSession, link_id: uuid.UUID) -> 
 
 
 async def owed(session: AsyncSession, *, tenant_id: uuid.UUID | None = None) -> list[uuid.UUID]:
-    """Applications ready for an Analysis of the current settings, without one.
+    """Applications ready for an Analysis of their own settings, without one.
 
     One a hiring manager has decided on keeps the Analysis it was decided on.
     """
     link_id = FunctionalSkillsReport.job_candidate_link_id
-    version = func.coalesce(
-        case((JobVHintSettings.locked_at.is_not(None), JobVHintSettings.version)), 0
-    )
+    version = evaluation_cycles.settings_version()
     query = (
         select(link_id)
+        .join(JobCandidateLink, JobCandidateLink.id == link_id)
+        .outerjoin(
+            JobEvaluationCycle, JobEvaluationCycle.id == JobCandidateLink.evaluation_cycle_id
+        )
         .outerjoin(JobVHintSettings, JobVHintSettings.job_id == FunctionalSkillsReport.job_id)
         .where(
             FunctionalSkillsReport.synthesized_at >= datetime.now(timezone.utc) - SWEEP_WINDOW,

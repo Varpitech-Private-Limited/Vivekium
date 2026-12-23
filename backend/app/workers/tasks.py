@@ -1265,8 +1265,8 @@ def generate_vhint_analysis(link_id: str):
     the one a settings change dispatched. A held lease therefore always means
     another run is writing exactly this analysis."""
     from app.models.candidate import JobCandidateLink
-    from app.services import locks
-    from app.services.vhint import gate, generation, job_settings
+    from app.services import evaluation_cycles, locks
+    from app.services.vhint import gate, generation
 
     async def _task():
         tenant_id = await _resolve_tenant_id("link", link_id)
@@ -1279,9 +1279,7 @@ def generate_vhint_analysis(link_id: str):
             if link is None or reason is not None:
                 logger.info("vhint.not_due link_id=%s reason=%s", link_id, reason)
                 return
-            # `generate` reads this same loaded row, so it writes the version
-            # the lease names even if the settings change meanwhile.
-            version = job_settings.report_version(await job_settings.get(session, link.job_id))
+            version = (await evaluation_cycles.inputs_for(session, link.id)).settings_version
             async with locks.lease(locks.VHINT, f"{link_id}:{version}") as acquired:
                 if not acquired:
                     logger.info("vhint.already_running link_id=%s", link_id)

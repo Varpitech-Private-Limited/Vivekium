@@ -39,7 +39,12 @@ from app.models.job import Job
 from app.models.vhint import VHintAnalysis, VHintDecision
 from app.schemas.vhint_report import DecisionOut, ReportStateOut, VHintReportOut
 from app.services import capabilities as caps
-from app.services import evaluation_readiness, intelligence_events, intelligence_requisitions
+from app.services import (
+    evaluation_cycles,
+    evaluation_readiness,
+    intelligence_events,
+    intelligence_requisitions,
+)
 from app.services import (
     audit,
     bgv_workflow,
@@ -107,7 +112,7 @@ async def _settings_out(session: AsyncSession, user: CurrentUser, job: Job) -> d
 
 
 async def _reanalyse(session: AsyncSession, job_id: uuid.UUID) -> None:
-    for link_id in await job_settings.undecided_links(session, job_id):
+    for link_id in await evaluation_cycles.links_to_analyse_again(session, job_id):
         dispatch_after_commit(
             session, "pickready.generate_vhint_analysis", args=[str(link_id)],
             resource_type="job_candidate_link", resource_id=link_id, idempotent=True,
