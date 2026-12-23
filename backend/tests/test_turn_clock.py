@@ -47,19 +47,17 @@ def _clock(now: float, *pauses: Interval, allocation: int = 180, grace: int = 5)
         (TURN_BASE, "mcq_single", 60),
         (TURN_BASE, "mcq_multi", 60),
         (TURN_BASE, "fill_blank", 60),
-        (TURN_BASE, "coding", 1200),
         (TURN_PROBE, "evidence_based", 100),
         (TURN_REASK, "short_answer", 100),
         # A structured question is never probed, but if a kind says follow-up
         # the follow-up allocation wins whatever the base format was.
-        (TURN_PROBE, "coding", 100),
+        (TURN_PROBE, "mcq_single", 100),
     ],
 )
 def test_the_appendix_b_allocation_table(kind, question_type, expected) -> None:
     assert allocation_seconds(
         kind=kind, question_type=question_type, prose_seconds=180, objective_seconds=60,
-        coding_seconds=1200, follow_up_seconds=100, objective_types=OBJECTIVE,
-        coding_type="coding",
+        follow_up_seconds=100, objective_types=OBJECTIVE,
     ) == expected
 
 
@@ -67,8 +65,7 @@ def test_an_unknown_kind_is_refused() -> None:
     with pytest.raises(ValueError):
         allocation_seconds(
             kind="bonus", question_type="short_answer", prose_seconds=180,
-            objective_seconds=60, coding_seconds=1200, follow_up_seconds=100,
-            objective_types=OBJECTIVE, coding_type="coding",
+            objective_seconds=60, follow_up_seconds=100, objective_types=OBJECTIVE,
         )
 
 

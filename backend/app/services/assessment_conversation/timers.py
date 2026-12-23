@@ -3,7 +3,7 @@
 APPENDIX B SECTION 3 IS A TABLE OF DEADLINES, AND THE SERVER KEEPS THEM
 -----------------------------------------------------------------------
 Prose three minutes, multiple choice and fill-in-the-blank sixty seconds, a
-follow-up a hundred seconds, coding twenty minutes. Before 2026-09-24 the only
+follow-up a hundred seconds. Before 2026-09-24 the only
 clock was the browser's: `respond` subtracted a pause duration the client sent,
 so the time a recruiter read was a number the client chose, and a reload re-stamped
 `prompt_shown_at` and handed the candidate a fresh question clock.
@@ -81,17 +81,15 @@ def allocation_seconds(
     question_type: str | None,
     prose_seconds: int,
     objective_seconds: int,
-    coding_seconds: int,
     follow_up_seconds: int,
     objective_types: frozenset[str],
-    coding_type: str,
 ) -> int:
     """The Appendix B allocation for one turn.
 
     A follow-up and a re-ask take the follow-up allocation whatever the base
     question was: both are prose (a structured question is never probed or
     re-asked). A base question takes its format's allocation, and anything
-    that is neither objective nor coding is prose.
+    that is not objective is prose.
     """
     if kind not in TURN_KINDS:
         raise ValueError(f"unknown turn kind {kind!r}; expected one of {TURN_KINDS}")
@@ -99,8 +97,6 @@ def allocation_seconds(
         return int(follow_up_seconds)
     if question_type in objective_types:
         return int(objective_seconds)
-    if question_type == coding_type:
-        return int(coding_seconds)
     return int(prose_seconds)
 
 

@@ -140,8 +140,6 @@ class AssessmentInputs:
     locators: Mapping[str, list[AnswerRecord]]
     #: {question id: AssessmentAnswer}: objective scores, evaluation records.
     structured: Mapping[str, Any]
-    #: {question id: CodingEvidence}: the 70/30 coding result per coding answer.
-    coding: Mapping[str, Any] = field(default_factory=dict)
     #: The candidate's own name parts, removed from every evaluator excerpt.
     subject_names: tuple[str, ...] = ()
     #: The Validation section, the application's fields VERBATIM, unrated.

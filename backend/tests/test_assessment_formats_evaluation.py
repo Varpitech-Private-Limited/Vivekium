@@ -206,16 +206,15 @@ def test_the_two_rubrics_are_the_ones_the_specification_lists() -> None:
     assert evaluation.rubric_for(types.EVIDENCE_BASED) == evaluation.EVIDENCE_CRITERIA
     with pytest.raises(ValueError):
         evaluation.rubric_for(types.MCQ_SINGLE)
-    # Coding has no read-only rubric any more (PLAN-p5 WP5-D, the p4-4f hunk).
+    # A coding answer is reviewed by `assessment_paper/coding_review`, not here.
     with pytest.raises(ValueError):
         evaluation.rubric_for(types.CODING)
 
 
 @pytest.mark.asyncio
 async def test_a_coding_answer_is_refused_rather_than_graded_by_reading(monkeypatch) -> None:
-    """A coding answer is graded from its sandbox run: 70 parts hidden tests,
-    30 parts `coding_assessment.review`. A caller that still routes one here
-    fails loudly, before any model is called."""
+    """A coding answer is reviewed by `assessment_paper/coding_review`. A caller
+    that routes one here fails loudly, before any model is called."""
     sent = _responder(monkeypatch, [_valid_evidence_output()])
     with pytest.raises(ValueError, match="sandbox"):
         await evaluation.evaluate(
@@ -350,16 +349,6 @@ async def test_an_evidence_answer_is_scored_by_the_evaluation_and_stores_it(monk
     assert not degraded and used == [ANSWER]
     # The reasoning is persisted where the recruiter's view reads it.
     assert record.ai_evaluation_json["reasoning"] == REASONING
-
-
-@pytest.mark.asyncio
-async def test_an_empty_coding_submission_is_unanswered() -> None:
-    competency = _competency()
-    question = _question(types.CODING, weight=0.8)
-    question.competency_id = competency.id
-    record = _record(answer_json={"language": "python", "code": "   "})
-    score, used, _degraded = await _score(competency, [question], {}, {str(question.id): record})
-    assert score == miti_items.UNANSWERED_SCORE and used == []
 
 
 @pytest.mark.asyncio
