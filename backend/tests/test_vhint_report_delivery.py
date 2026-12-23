@@ -13,7 +13,7 @@ import json
 import re
 import typing
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import unquote
 
 import pytest
@@ -24,7 +24,9 @@ from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
 from app.schemas.vhint_report import VHintReport, VHintReportOut
 from app.services import audit, bgv_workflow, report_access
 from app.services.proctoring import phrasing
-from app.services.vhint import reading, spec
+from app.services.vhint import gate, generation, reading, spec
+from app.workers import schedule, tasks
+from app.workers.runtime import TaskContext
 from tests.job_access_world import (  # noqa: F401 -- fixtures, re-exported
     API,
     V2,
@@ -497,10 +499,138 @@ def test_the_state_says_what_the_report_waits_for(world: World) -> None:  # noqa
     }
 
 
-def test_a_paper_graded_today_is_being_written_and_not_read_early(world: World) -> None:  # noqa: F811
-    graded(world, days_ago=0)
-    assert _state(world)["state"] == "being_written"
+def _row(world: World) -> tuple:  # noqa: F811
+    [found] = world.call("owner", "GET", f"{API}/jobs/{world.job}/candidates").json()["results"]
+    return found["has_report"], found["vhint_report_status"], found["vhint_report_detail"]
+
+
+def _dashboard_word(world: World) -> str:  # noqa: F811
+    answer = world.call("owner", "GET", f"{API}/dashboard/candidates")
+    assert answer.status_code == 200, answer.text
+    return next(
+        row["vhint_report_status"] for row in answer.json()["rows"]
+        if row["link_id"] == str(world.link)
+    )
+
+
+def _analysis_run(world: World, state: str) -> None:  # noqa: F811
+    sql(
+        "INSERT INTO background_jobs (id, tenant_id, kind, route, state, resource_type, "
+        " resource_id) VALUES (gen_random_uuid(), :t, :k, 'lambda', :s, 'job_candidate_link', :l)",
+        t=world.tenant, k=gate.TASK, s=state, l=str(world.link),
+    )
+
+
+def _monitored(world: World) -> None:  # noqa: F811
+    sql(
+        "INSERT INTO proctoring_sessions (id, tenant_id, conversation_id, job_candidate_link_id, "
+        " candidate_id, job_id, consented_at, ended_at, outcome) SELECT gen_random_uuid(), "
+        " tenant_id, id, job_candidate_link_id, :c, job_id, now(), now(), 'completed' "
+        " FROM assessment_conversations WHERE job_candidate_link_id = :l",
+        c=world.candidate, l=world.link,
+    )
+
+
+@pytest.mark.parametrize("mode, days_ago, stored, opens", [
+    ("paper", 0, False, False),
+    ("paper", 0, True, True),
+    ("paper", 40, False, False),
+    ("conversational", 0, False, False),
+    ("conversational", 40, False, True),
+    ("video_interview", 40, False, True),
+])
+def test_a_row_offers_the_report_exactly_when_the_route_opens_it(
+    world: World, mode, days_ago, stored, opens  # noqa: F811
+) -> None:
+    graded(world, days_ago=days_ago, mode=mode)
+    if stored:
+        store(world)
+    consent(world, "consented")
+    assert (world.status("owner", "GET", url(world)) == 200) is opens
+    assert (_state(world)["state"] == "ready") is opens
+    assert _row(world)[0] is opens
+    assert (_dashboard_word(world) == "Available") is opens
+
+
+def test_a_paper_ended_by_monitoring_counts_as_finished(world: World) -> None:  # noqa: F811
+    _conversation(world, mode="'paper'", status="'terminated'", submit_reason="'session_ended'")
+    assert _row(world) == (
+        False, "Processing", "The assessment is finished. The V-HINT Analysis is being written."
+    )
+    assert _dashboard_word(world) == "Processing"
+
+
+@pytest.mark.parametrize("days_ago, failures", [(0, gate.MAX_FAILURES), (8, 0)])
+def test_a_report_nothing_orders_any_more_says_what_the_company_can_do(
+    world: World, days_ago, failures  # noqa: F811
+) -> None:
+    graded(world, days_ago=days_ago, mode="paper")
+    consent(world, "consented")
+    for _ in range(failures):
+        _analysis_run(world, "failed")
+    assert _state(world) == {
+        "state": "failed", "message": gate.WRITING_FAILED, "waiting_for": []
+    }
+    missing = world.call("owner", "GET", url(world))
+    assert (missing.status_code, missing.json()["detail"]) == (404, gate.WRITING_FAILED)
+    assert _row(world) == (False, "Not available", gate.WRITING_FAILED)
+    assert _dashboard_word(world) == "Not available"
+    # A person ordered it again, as the sentence says.
+    _analysis_run(world, "queued")
+    assert _state(world)["message"] == reading.WRITING_MESSAGE
+    assert _row(world)[1] == "Processing"
+
+
+@pytest.mark.parametrize("monitored, days_ago, state, message", [
+    (False, 0, "being_written", reading.WRITING_MESSAGE),
+    (True, 0, "being_written", reading.SESSION_MESSAGE),
+    (True, 8, "failed", gate.PROCTORING_FAILED),
+])
+def test_only_a_monitored_session_waits_for_its_record(
+    world: World, monitored, days_ago, state, message  # noqa: F811
+) -> None:
+    graded(world, days_ago=days_ago, mode="paper")
+    if monitored:
+        _monitored(world)
+    found = _state(world)
+    assert (found["state"], found["message"]) == (state, message)
     assert world.status("owner", "GET", url(world)) == 404
+
+
+def test_the_first_failed_analysis_is_ordered_once_more_the_same_day(
+    world: World, monkeypatch  # noqa: F811
+) -> None:
+    async def fails(*_args):
+        raise generation.VHintGenerationFailed("no draft met the rules")
+
+    monkeypatch.setattr(generation, "generate", fails)
+    graded(world, days_ago=0, mode="paper")
+
+    def run() -> list:
+        schedule.clear_recorded()
+        for attempt in (1, 2):
+            ctx = TaskContext(run_id="", name=gate.TASK, attempt=attempt, max_attempts=2)
+            with pytest.raises(generation.VHintGenerationFailed):
+                tasks.generate_vhint_analysis(ctx, str(world.link))
+        return [(row.task, row.at) for row in schedule.recorded()]
+
+    [(task, at)] = run()
+    assert task == "pickready.release_held_assessments"
+    assert at > datetime.now(timezone.utc) + timedelta(minutes=25)
+    _analysis_run(world, "failed")
+    assert run() == [], "a later failure waits for the nightly sweep"
+
+
+def test_the_company_can_see_the_runs_the_sweep_ordered(world: World) -> None:  # noqa: F811
+    """The failures are counted in the reader's own session, so a run ordered by
+    a sweep carries its company."""
+    graded(world, days_ago=0, mode="paper")
+    tasks.release_held_assessments(str(world.tenant))
+    [run] = sql(
+        "SELECT tenant_id FROM background_jobs WHERE kind = :k AND resource_id = :l",
+        k=gate.TASK, l=str(world.link),
+    )
+    assert run["tenant_id"] == world.tenant
 
 
 # ── Earlier reports through the same route ───────────────────────────────────
@@ -833,14 +963,10 @@ def test_the_table_offers_no_report_that_may_not_be_opened(world: World) -> None
     store(world)
     consent(world, "consented")
 
-    def row() -> tuple:
-        [found] = world.call("owner", "GET", f"{API}/jobs/{world.job}/candidates").json()["results"]
-        return found["has_report"], found["vhint_report_status"], found["vhint_report_detail"]
-
-    assert row() == (True, "Available", None)
+    assert _row(world) == (True, "Available", None)
     sql("UPDATE assessment_consents SET report_download = 'withdrawn' "
         "WHERE job_candidate_link_id = :l", l=world.link)
-    assert row() == (False, "Not available", report_access.REPORT_NOT_SHARED)
+    assert _row(world) == (False, "Not available", report_access.REPORT_NOT_SHARED)
 
 
 def test_the_consent_recorded_today_is_the_one_that_opens_both() -> None:

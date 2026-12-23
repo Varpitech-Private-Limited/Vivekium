@@ -7,16 +7,20 @@ previous employer may answer after the report was written.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, exists, select, text, union
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.assessment import FunctionalSkillsReport, ReportDimension
+from app.models.assessment import (
+    AssessmentConversation,
+    FunctionalSkillsReport,
+    ReportDimension,
+)
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.dual_mode import MODE_CONVERSATIONAL, MODE_VIDEO_INTERVIEW
 from app.models.job import Job
@@ -34,7 +38,7 @@ from app.services import (
 from app.services.proctoring import phrasing
 from app.services.proctoring import report as proctoring_report
 from app.services.projects.skills import project_names
-from app.services.vhint import evidence, facts, join_stay, legacy, spec
+from app.services.vhint import evidence, facts, gate, join_stay, legacy, spec
 
 NOT_MONITORED = "No proctoring report was recorded for this assessment."
 
@@ -47,6 +51,7 @@ DETAIL_WITHHELD = (
 STATE_READY = "ready"
 STATE_BEING_WRITTEN = "being_written"
 STATE_WAITING = "waiting"
+STATE_FAILED = "failed"
 READY_MESSAGE = "The V-HINT Analysis is ready."
 WAITING_MESSAGE = "There is no V-HINT Analysis yet."
 REVIEWING_MESSAGE = (
@@ -67,8 +72,6 @@ WAIT_STOPPED = (
 
 #: Assessments taken before the assessment paper (W-89, W-91).
 _EARLIER_MODES = (MODE_CONVERSATIONAL, MODE_VIDEO_INTERVIEW)
-#: How long after grading an Analysis may still be written (the retry sweep).
-_WRITING_WINDOW = timedelta(days=7)
 
 
 @dataclass(frozen=True)
@@ -92,19 +95,62 @@ async def latest_analysis(session: AsyncSession, link_id: UUID) -> VHintAnalysis
     ).scalars().first()
 
 
+def _stands_alone():
+    """The graded assessment that is the report itself: taken before the paper
+    and graded too long ago for a V-HINT Analysis to be on its way. One graded
+    since is being written, and is not read early."""
+    return and_(
+        FunctionalSkillsReport.synthesized_at < datetime.now(timezone.utc) - gate.SWEEP_WINDOW,
+        ~exists(
+            select(AssessmentConversation.id).where(
+                AssessmentConversation.job_candidate_link_id
+                == FunctionalSkillsReport.job_candidate_link_id,
+                AssessmentConversation.mode.not_in(_EARLIER_MODES),
+            )
+        ),
+    )
+
+
 async def _older_report(
     session: AsyncSession, link: JobCandidateLink
 ) -> FunctionalSkillsReport | None:
-    """The graded assessment that stands as the report itself: taken before the
-    paper and graded too long ago for a V-HINT Analysis to be on its way. One
-    graded since is being written, and is not read early."""
-    report = await vhint_view.load_report(session, link.id)
-    if report is None or report.synthesized_at > datetime.now(timezone.utc) - _WRITING_WINDOW:
-        return None
-    conversation = await assessment_transcript.conversation_for(session, link.id)
-    if conversation is not None and conversation.mode not in _EARLIER_MODES:
-        return None
-    return report
+    return (
+        await session.execute(
+            select(FunctionalSkillsReport).where(
+                FunctionalSkillsReport.job_candidate_link_id == link.id, _stands_alone()
+            )
+        )
+    ).scalars().first()
+
+
+@dataclass(frozen=True)
+class Standing:
+    #: The applications whose report `load` opens.
+    opens: set[UUID]
+    #: Those whose report nothing orders any more, with the sentence.
+    given_up: dict[UUID, str]
+
+    def of(self, link_id: UUID) -> dict[str, Any]:
+        """The two facts a table row carries."""
+        return {"report_opens": link_id in self.opens,
+                "report_given_up": None if link_id in self.opens else self.given_up.get(link_id)}
+
+
+async def standing(session: AsyncSession, link_ids: Iterable[UUID]) -> Standing:
+    """Which of these applications have a report to open. The tables ask this and
+    `state` asks this, so a row never offers what the route answers 404 to."""
+    ids = list(link_ids)
+    opens = await session.scalars(
+        union(
+            select(VHintAnalysis.job_candidate_link_id).where(
+                VHintAnalysis.job_candidate_link_id.in_(ids)
+            ),
+            select(FunctionalSkillsReport.job_candidate_link_id).where(
+                FunctionalSkillsReport.job_candidate_link_id.in_(ids), _stands_alone()
+            ),
+        )
+    )
+    return Standing(set(opens), await gate.given_up(session, ids))
 
 
 # ── The whole report ─────────────────────────────────────────────────────────
@@ -424,7 +470,8 @@ def _employer_row(row: Mapping[str, Any], word: str | None) -> dict[str, str]:
 
 
 async def state(session: AsyncSession, link: JobCandidateLink) -> dict[str, Any]:
-    """Ready, being written, or what it is waiting for, in plain words."""
+    """Ready, being written, what it is waiting for, or that nothing writes it
+    any more, in plain words."""
 
     def waiting(reason: str) -> dict[str, Any]:
         return {"state": STATE_WAITING, "message": WAITING_MESSAGE, "waiting_for": [reason]}
@@ -432,10 +479,8 @@ async def state(session: AsyncSession, link: JobCandidateLink) -> dict[str, Any]
     def writing(message: str) -> dict[str, Any]:
         return {"state": STATE_BEING_WRITTEN, "message": message, "waiting_for": []}
 
-    if (
-        await latest_analysis(session, link.id) is not None
-        or await _older_report(session, link) is not None
-    ):
+    stands = await standing(session, [link.id])
+    if link.id in stands.opens:
         return {"state": STATE_READY, "message": READY_MESSAGE, "waiting_for": []}
     conversation = await assessment_transcript.conversation_for(session, link.id)
     graded = await vhint_view.load_report(session, link.id)
@@ -447,6 +492,8 @@ async def state(session: AsyncSession, link: JobCandidateLink) -> dict[str, Any]
         if conversation.status == "terminated":
             return waiting(WAIT_STOPPED)
         return waiting(WAIT_FINISH)
-    if await proctoring_report.load_report_out(session, link.id) is None:
+    if ended := stands.given_up.get(link.id):
+        return {"state": STATE_FAILED, "message": ended, "waiting_for": []}
+    if await gate.blocked_by(session, link.id) == gate.PROCTORING_PENDING:
         return writing(SESSION_MESSAGE)
     return writing(WRITING_MESSAGE)

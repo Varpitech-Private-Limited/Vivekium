@@ -25,7 +25,7 @@ A skill Miti could not assess (every substantive answer's evaluation failed)
 is a fact about the PLATFORM, not
 the candidate. Before the final attempt the run writes NO report: the live
 evaluation row records `not_assessed` and the attempt count, the task
-returns, and the hourly `release_held_assessments` sweep re-dispatches it. On
+returns, and the nightly `release_held_assessments` sweep re-dispatches it. On
 attempt `settings.miti_not_assessed_attempts` the report IS written, those
 skills stated "Not assessed", the report routed to a person, and
 `miti.not_assessed_final_report` logged at ERROR, which a CloudWatch alarm

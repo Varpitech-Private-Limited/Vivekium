@@ -22,7 +22,8 @@ from app.schemas.proctoring import EventBatchIn, EventIn
 from app.services.proctoring import catalog, ingestion, phrasing, state
 from app.services.proctoring import report as proctoring_report
 from app.services.proctoring.config import get_config
-from app.workers import tasks_proctoring
+from app.workers import schedule, tasks_proctoring
+from app.workers.runtime import TaskContext
 from tests.test_proctoring_pipeline import (
     _batch,
     _cleanup,
@@ -37,6 +38,7 @@ CONFIG = get_config()
 MS = 1000
 NOW = datetime(2026, 11, 1, 10, 0, 0, tzinfo=timezone.utc)
 OVERDUE = timedelta(minutes=CONFIG.report_overdue_minutes)
+FIRST = TaskContext(run_id="", name="", attempt=1, max_attempts=1)
 
 
 @pytest.fixture(autouse=True)
@@ -396,7 +398,7 @@ def test_the_report_task_defers_while_the_assessment_is_still_open() -> None:
 
     try:
         _run_with_factory(_work)
-        tasks_proctoring.generate_proctoring_report(str(fx.link_id))
+        tasks_proctoring.generate_proctoring_report(FIRST, str(fx.link_id))
         assert _run_with_factory(_check) == (OUTCOME_ACTIVE, 0)
     finally:
         _clean(fx)
@@ -424,9 +426,42 @@ def test_the_report_task_closes_a_completed_assessment_and_writes_its_report_onc
 
     try:
         _run_with_factory(_work)
-        tasks_proctoring.generate_proctoring_report(str(fx.link_id))
+        tasks_proctoring.generate_proctoring_report(FIRST, str(fx.link_id))
         # A retried or duplicated delivery is harmless.
-        tasks_proctoring.generate_proctoring_report(str(fx.link_id))
+        tasks_proctoring.generate_proctoring_report(FIRST, str(fx.link_id))
         assert _run_with_factory(_check) == (OUTCOME_COMPLETED, 1)
+    finally:
+        _clean(fx)
+
+
+@pytest.mark.parametrize("ended_ago, retried", [
+    (timedelta(minutes=1), True),
+    # The retry itself runs once the report is overdue, so it sets no other.
+    (OVERDUE + timedelta(minutes=2), False),
+])
+def test_a_failed_report_run_is_ordered_once_more_the_same_day(
+    monkeypatch, ended_ago, retried
+) -> None:
+    fx = _Fx()
+
+    async def _fails(*_args):
+        raise RuntimeError("the store did not answer")
+
+    try:
+        _seed_and_end(fx, ended_ago=ended_ago)
+        monkeypatch.setattr(proctoring_report, "generate", _fails)
+        schedule.clear_recorded()
+        for attempt in (1, 2):
+            with pytest.raises(RuntimeError):
+                tasks_proctoring.generate_proctoring_report(
+                    TaskContext(run_id="", name="", attempt=attempt, max_attempts=2),
+                    str(fx.link_id),
+                )
+        due = [row.at for row in schedule.recorded()]
+        assert [row.task for row in schedule.recorded()] == (
+            ["pickready.reconcile_proctoring_sessions"] if retried else []
+        )
+        # Late enough for the reconciler to call the report overdue.
+        assert all(at >= datetime.now(timezone.utc) + OVERDUE - ended_ago for at in due)
     finally:
         _clean(fx)
