@@ -29,7 +29,7 @@ A file a visitor uploads is held in that tab's memory and nowhere else, and is n
 | `/demo-sim/emails` | Every email the product would have sent, since the demo sends none |
 | The strip at the bottom of each page | Says the data is invented, who you are viewing as, and offers Switch person and Reset |
 
-Sign-in pages (`/login`, `/company/login`) open the hub. Registration pages work without Firebase or email: the security code is shown as a sample.
+Sign-in pages (`/login`, `/company/login`) open the hub. Registration, a forgotten password and Change password work without Firebase or email: a random security code is written to the demo's mailbox (Emails in the strip, which opens in its own tab) and follows the product's rules (`lib/demo-backend/security-codes.ts`): ten minutes, five tries, one a minute, used once. An address that already has an account is told so by email and gets no code.
 
 ## Sample people
 

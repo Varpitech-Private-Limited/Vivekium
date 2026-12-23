@@ -43,7 +43,7 @@ export const setupOf = (state: DemoState, jobId: string): JobSetup => state.hiri
 
 function edit(draft: DemoState, jobId: string): { job: Job; setup: JobSetup } {
   const job = findJob(draft, jobId);
-  if (!job) throw new Error("This job is no longer in the demo.");
+  if (!job) throw new Error("Not found");
   return { job, setup: (draft.hiring.setups[jobId] ??= newSetup()) };
 }
 

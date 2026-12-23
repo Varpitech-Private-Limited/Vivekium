@@ -86,7 +86,7 @@ function tell(draft: DemoState, app: Application, status: PipelineStage): boolea
 /** One move, written the way the demo writes every stage change (email, notification, history). */
 function moveTo(draft: DemoState, appId: string, target: PipelineStage, remarks: string | null, by: string): boolean {
   const app = draft.applications.find((item) => item.id === appId);
-  if (!app) throw new Error("This application is no longer in the demo.");
+  if (!app) throw new Error("Not found");
   const stage = STAGE_FOR[target] ?? app.stage;
   let emailed: boolean;
   if (stage !== app.stage) {
@@ -666,7 +666,7 @@ async function resume(linkId: string) {
     profile.name, profile.headline, `${profile.city}. ${profile.email}. ${profile.phone}`, "", profile.summary, "", "Experience",
     ...profile.experience.flatMap((item) => [`${item.title}, ${item.company} (${item.from} to ${item.to})`, item.work]),
     "", "Education", ...profile.education.map((item) => `${item.degree}, ${item.school}`),
-    "", "Skills", profile.skills.join(", "), "", "Sample resume. Everyone in the demo is invented.",
+    "", "Skills", profile.skills.join(", "), "", "Sample resume of an invented person.",
   ];
   return file(textPdf(lines), name, "application/pdf");
 }

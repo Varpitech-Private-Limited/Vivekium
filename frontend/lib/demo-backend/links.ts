@@ -24,7 +24,7 @@ async function save(url: string, newTab: boolean): Promise<void> {
   const response = await fetch(url, { credentials: "include" });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
-    window.alert(typeof body?.detail === "string" ? body.detail : "This file could not be opened in the demo.");
+    window.alert(typeof body?.detail === "string" ? body.detail : "This file could not be opened. Try again.");
     return;
   }
   const blob = await response.blob();
