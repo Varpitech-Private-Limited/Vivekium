@@ -1,6 +1,6 @@
 "use client";
 
-// The V-HINT report (4.0) on screen, in the owner's fixed order: header,
+// The V-HINT Analysis (4.0) on screen, in the owner's fixed order: header,
 // candidate, job brief, Overall Analysis, the four parameters, Joining, Stay,
 // Proctoring, Background Verification, transcript. Every word is the server's;
 // this file adds headings and shapes. The PDF follows the same order.

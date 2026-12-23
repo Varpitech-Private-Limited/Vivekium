@@ -1,4 +1,4 @@
-// The V-HINT report (4.0) of one application, in the contract's shape. Each
+// The V-HINT Analysis (4.0) of one application, in the contract's shape. Each
 // finished sample assessment has a written dossier over the paper its job
 // used: the dossier says what was chosen and what it showed, and this file
 // lays both out with the profile, the employer checks and the job's settings.
@@ -916,7 +916,7 @@ function written(dossier: Dossier, paper: Paper, facts: Facts, skills: JobSkills
 
 const money = (amount: string) => `Rs. ${Number(amount).toLocaleString("en-IN")}`;
 
-/** The V-HINT report of one application, or null before its assessment is graded. */
+/** The V-HINT Analysis of one application, or null before its assessment is graded. */
 export function buildReport(state: DemoState, application: Application): VHintReport | null {
   const job = findJob(state, application.jobId);
   const profile = findCandidate(state, application.candidateId)?.profile;

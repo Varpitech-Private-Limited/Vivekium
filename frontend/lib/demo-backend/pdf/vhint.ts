@@ -1,4 +1,4 @@
-// The V-HINT report as one PDF, drawn in the browser. It follows the server's
+// The V-HINT Analysis as one PDF, drawn in the browser. It follows the server's
 // file (backend/app/services/vhint/pdf.py), which follows the owner's sample:
 // the same sections in the same order, a navy opening panel, gold accents, a
 // radar for each parameter, navy table heads, each grade in a tinted chip, and

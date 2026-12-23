@@ -1,6 +1,6 @@
 "use client";
 
-// The one download: the whole V-HINT report as the server's PDF. It shows as
+// The one download: the whole V-HINT Analysis as the server's PDF. It shows as
 // soon as a report is ready. Two things replace it, always with the reason: a
 // missing permission, and a candidate's recorded refusal or withdrawal, where
 // the employer can ask the candidate instead (V-13).
@@ -87,7 +87,7 @@ export function DownloadReport({
         ) : (
           <Download className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />
         )}
-        {saving ? "Preparing the PDF" : "Download V-HINT Report (PDF)"}
+        {saving ? "Preparing the PDF" : "Download V-HINT Analysis Report (PDF)"}
       </Button>
       <p role="status" className="sr-only">
         {saving ? "Preparing the PDF" : ""}

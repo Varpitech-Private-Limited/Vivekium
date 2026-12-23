@@ -38,7 +38,7 @@ const access = (status: string | null, over: object = {}) => ({
   bgv: null,
 });
 const open = (can: (capability: string) => boolean = () => true) => render(<VHintReportScreen linkId="l1" can={can} />);
-const DOWNLOAD = "Download V-HINT Report (PDF)";
+const DOWNLOAD = "Download V-HINT Analysis Report (PDF)";
 
 afterEach(() => {
   cleanup();
