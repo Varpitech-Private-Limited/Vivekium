@@ -23,7 +23,7 @@ from tests import conversation_world as cw
 from tests import evaluation_fixtures as ex
 from tests import leadership_fixtures as lx
 from tests import paper_world as pw
-from tests.test_miti_paper import bank, candidate  # noqa: F401  (fixtures)
+from tests.test_miti_paper import candidate  # noqa: F401  (a fixture)
 from tests.test_vhint_report_4 import (  # noqa: F401  (fixtures)
     ANSWERS,
     _analyses,
