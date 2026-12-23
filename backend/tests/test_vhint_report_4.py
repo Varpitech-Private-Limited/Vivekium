@@ -24,6 +24,7 @@ from app.models.proctoring import OUTCOME_COMPLETED, OUTCOME_TERMINATED_WARNINGS
 from app.services import llm_router, rating
 from app.services.assessment_contract import ContractSkill
 from app.services.assessment_paper import blueprint
+from app.services.miti import paper
 from app.services.proctoring import report as proctoring_report
 from app.services.projects.skills import project_evidence_for_skills, project_names
 from app.services.vhint import (
@@ -158,7 +159,7 @@ def test_an_answer_is_listed_by_its_own_strength_and_not_by_the_skill_s_grade() 
             unit = dataclasses.replace(_unit(1, "Code", 0.0), strength=word.lower())
             assert unit.standing == standing, word
     results = {evidence.RIGHT, evidence.PARTLY_RIGHT, evidence.WRONG, evidence.NO_RESPONSE,
-               *evidence.CASE_RESULT.values(), *evidence.CODING_RESULT.values()}
+               *evidence.CASE_RESULT.values(), *map(evidence.coding_result, paper.CODING_BANDS)}
     assert results == {word for words in listed.values() for word in words}
     assert dataclasses.replace(_unit(1, "Code", None), strength="not assessed").standing is None
     line = grading.Line("must_have_1", "Code", 95.0, (

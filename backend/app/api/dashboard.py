@@ -645,22 +645,25 @@ async def upsert_team_review(
         new_state={"verdict": payload.verdict},
     )
 
-    evaluation = await _latest_evaluation(session, link_id)
-    aggregate = (evaluation or {}).get("aggregate_json") or {}
-    await calibration_service.raise_divergence(
-        session,
-        tenant_id=user.tenant_id,
-        job_id=job_id,
-        evaluation_id=None if evaluation is None else evaluation["id"],
-        team_review_id=review_id,
-        reviewer_user_id=user.user_id,
-        reviewer_role=getattr(user.role, "value", user.role),
-        verdict=payload.verdict,
-        machine_grade=aggregate.get("overall_grade") or None,
-        machine_confidence=(evaluation or {}).get("confidence"),
-        link_id=link_id,
-        candidate_id=link["candidate_id"],
-    )
+    # The record and its audit row hold the grade, which is not copied once the
+    # candidate no longer shares the report.
+    if (await report_access.load_sharing(session, link_id)).read is None:
+        evaluation = await _latest_evaluation(session, link_id)
+        aggregate = (evaluation or {}).get("aggregate_json") or {}
+        await calibration_service.raise_divergence(
+            session,
+            tenant_id=user.tenant_id,
+            job_id=job_id,
+            evaluation_id=None if evaluation is None else evaluation["id"],
+            team_review_id=review_id,
+            reviewer_user_id=user.user_id,
+            reviewer_role=getattr(user.role, "value", user.role),
+            verdict=payload.verdict,
+            machine_grade=aggregate.get("overall_grade") or None,
+            machine_confidence=(evaluation or {}).get("confidence"),
+            link_id=link_id,
+            candidate_id=link["candidate_id"],
+        )
 
     return await _team_review_panel(
         session,
