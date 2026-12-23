@@ -22,6 +22,7 @@ import {
 } from "@/components/assessment/paper-screens";
 import { BrandLoader } from "@/components/brand";
 import { ErrorState, InlineError } from "@/components/page-primitives";
+import { PAUSE_TITLE } from "@/components/proctoring/pause-overlay";
 import { useProctoring } from "@/components/proctoring/proctoring-context";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -104,8 +105,10 @@ function RunningPaper({
   const headingRef = React.useRef<HTMLHeadingElement>(null);
   const left = usePaperTimeLeft(paper, run.receivedAt, run.held, run.expire);
 
-  // Nothing is left but marked questions: the review is where they are.
-  const review = reviewing || question === null;
+  // A stopped camera or microphone: the server gives no question until it is back.
+  const paused = paper.paused && question === null;
+  // Otherwise nothing is left but marked questions: the review is where they are.
+  const review = !paused && (reviewing || question === null);
   const questionId = question?.id ?? null;
 
   React.useEffect(() => {
@@ -114,15 +117,13 @@ function RunningPaper({
   }, [bridgeRef, questionId]);
 
   // Keyboard and screen reader users land on what just opened, and it starts
-  // at the top whatever was scrolled before.
-  const seen = React.useRef<string | null>(null);
-  const place = review ? "review" : questionId;
+  // at the top whatever was scrolled before, the first question too. A
+  // question is on screen only once its field hooks are there.
+  const place = review ? "review" : fieldHooks?.id === questionId ? questionId : null;
   React.useEffect(() => {
-    if (seen.current !== null && seen.current !== place) {
-      window.scrollTo({ top: 0 });
-      headingRef.current?.focus({ preventScroll: true });
-    }
-    seen.current = place;
+    if (place === null) return;
+    window.scrollTo({ top: 0 });
+    headingRef.current?.focus({ preventScroll: true });
   }, [place]);
 
   // How a coding answer was typed. Collecting it empties it, so it is kept
@@ -165,10 +166,10 @@ function RunningPaper({
         <div className="flex items-center gap-2 sm:gap-3">
           <p className="min-w-0 flex-1 leading-tight">
             <span data-testid="paper-place" className="block truncate text-sm font-medium">
-              {review ? "Review" : `Question ${question?.number} of ${paper.items.length}`}
+              {paused ? PAUSE_TITLE : review ? "Review" : `Question ${question?.number} of ${paper.items.length}`}
             </span>
             <span className="block truncate text-xs">
-              {review ? `${paper.submitted_count} of ${paper.items.length} submitted` : section?.label}
+              {review || paused ? `${paper.submitted_count} of ${paper.items.length} submitted` : section?.label}
             </span>
           </p>
           <PaperClock left={left} held={run.held} />

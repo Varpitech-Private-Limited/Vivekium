@@ -4,14 +4,13 @@
 // filters change what is counted. Only a measure with a result carries a
 // number; V-HINT results are counts of the engine's own words.
 import { ACTION_TYPES, ALLOCATION_METHODS, CALCULATION_VERSION, CHANNELS, DEFAULT_PRIORITIES, EXPENSE_CATEGORIES, EXPENSE_FIELDS, EXPENSE_KINDS, KINDS, METRICS, SECTIONS, STAGE_LABELS, type DictKind, type DictMetric } from "@/lib/demo-backend/handlers/intelligence-dictionary";
-import type { FilterChoices, IntelligenceOverview, IntelligenceSource, MetricCard, MetricDetail } from "@/lib/intelligence";
-import type { Configuration, ConfigurationSource, ExpenseSource, Expenses } from "@/lib/intelligence-forms";
+import type { FilterChoices, IntelligenceOverview, MetricCard, MetricDetail } from "@/lib/intelligence";
+import type { Configuration, Expenses } from "@/lib/intelligence-forms";
 import type { FormFieldSpec } from "@/lib/schema-form";
 import { moveStage } from "./actions";
 import { setupOf, visibleJobs } from "./hiring";
-import { createSeed } from "./seed";
 import { DAY, dayOf, HOUR, isCurrentStore, PROFILES, sampleHistory, seedIntelligence, type IntelligenceStore, type StoredChange, type StoredExpense, type StoredItem, type StoredRequisition } from "./seed-intelligence";
-import { getState, latency, update } from "./store";
+import { getState, update } from "./store";
 import type { Application, DemoState, Job } from "./types";
 import { findStaff, holds, type StaffMember } from "./workspace";
 
@@ -1651,43 +1650,3 @@ export function recordOutcome(state: DemoState, me: StaffMember, linkId: string,
   });
   return offerOf(getState(), linkId);
 }
-
-/* For the earlier demo pages, until they are removed ------------------------ */
-
-const sampleState = () => {
-  const state = createSeed();
-  return { state, me: findStaff(state, "p-owner")! };
-};
-const sample = sampleState();
-/** The Northwind dashboard as it starts, for checks that read a fixed sample. */
-export const OVERVIEW: IntelligenceOverview = overview(context(sample.state, sample.me));
-export const sampleMetric = (id: string): MetricDetail => detail(context(sample.state, sample.me), id, null);
-
-const viewer = () => {
-  const state = getState();
-  const me = findStaff(state, state.session.company);
-  if (!me) throw new Error("Choose somebody to view the workspace as.");
-  return { state, me };
-};
-const pause = async <T,>(make: () => T): Promise<T> => {
-  await latency();
-  return make();
-};
-export const demoIntelligence: IntelligenceSource = {
-  overview: (query) => pause(() => overview(context(viewer().state, viewer().me, readFilters(new URLSearchParams(query))))),
-  metric: (id, query) => {
-    const params = new URLSearchParams(query);
-    return pause(() => detail(context(viewer().state, viewer().me, readFilters(params)), id, params.get("segment_by")));
-  },
-  filters: () => pause(() => filterChoices(context(viewer().state, viewer().me))),
-};
-export const demoConfiguration: ConfigurationSource = {
-  read: () => pause((): Configuration => configuration(context(viewer().state, viewer().me))),
-  add: (kind, values, from, to) => pause(() => addConfiguration(viewer().state, viewer().me, { kind, values, effective_from: from, effective_to: to })),
-  end: (id, on) => pause(() => endConfiguration(viewer().state, viewer().me, id, on)),
-};
-export const demoExpenses: ExpenseSource = {
-  read: () => pause(() => expenses(context(viewer().state, viewer().me))),
-  add: (values) => pause(() => addExpense(viewer().state, viewer().me, values)),
-  void: (id, reason) => pause(() => voidExpense(viewer().state, viewer().me, id, reason)),
-};

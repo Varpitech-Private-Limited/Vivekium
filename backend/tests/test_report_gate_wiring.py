@@ -19,7 +19,12 @@ passed one dict as both `grades` and `miti_grades`, so the grade comparison
 could never fire (`tests/test_siddhi_grade_check_has_teeth.py`).
 """
 import asyncio
+import contextlib
 import inspect
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
 
 from app.services import functional_assessment as fa
 from app.services.assessment_pipeline import composition, persistence
@@ -28,16 +33,46 @@ from app.services.siddhi import quality_gate
 from app.services.siddhi import report as siddhi_report
 
 
-def test_the_gate_runs_before_the_report_row_is_touched():
-    """Ordering asserted on the source, because the failure is an ordering one
-    and a passing end state cannot distinguish the two orders. Since WP5-D the
-    gate is inside the composition stage and the only write is stage 4's
-    insert, which the orchestrator calls after composition returns."""
-    source = inspect.getsource(fa.run_assessment)
-    assert source.index("composition.compose(") < source.index("persistence.write_report(")
+@pytest.mark.parametrize(
+    ("mode", "stage"), [("conversational", "compose"), ("paper", "compose_paper")]
+)
+async def test_the_gate_runs_before_the_report_row_is_touched(monkeypatch, mode, stage):
+    """The gate is inside the composition stage. Stopped there, a run has
+    written no report. A paper has a stage of its own, which writes no prose."""
+
+    class Stopped(Exception):
+        pass
+
+    session = MagicMock()
+    session.execute = AsyncMock()
+    session.execute.return_value.scalars = lambda: SimpleNamespace(
+        first=lambda: SimpleNamespace(mode=mode)
+    )
+    graded = SimpleNamespace(complete=True, aggregate=object(), skills=())
+    monkeypatch.setattr(fa.cost_telemetry, "record_for", lambda *a, **k: contextlib.nullcontext())
+    for module, name, value in (
+        (fa.ppi_interview, "load_for_link", [object()]),
+        (persistence, "live_evaluation", None),
+        (fa.stage_evidence, "ensure_transcript_indexed", None),
+        (fa.stage_evidence, "load_inputs", object()),
+        (fa.grading, "grade", graded),
+        (fa.grading, "evidence_uncertainty", (False, [])),
+    ):
+        monkeypatch.setattr(module, name, AsyncMock(return_value=value))
+    monkeypatch.setattr(composition, stage, AsyncMock(side_effect=Stopped))
+    write = AsyncMock()
+    monkeypatch.setattr(persistence, "write_report", write)
+
+    with pytest.raises(Stopped):
+        await fa.run_assessment(session, MagicMock(), MagicMock())
+    write.assert_not_awaited()
+
+
+def test_the_composition_holds_the_gate_and_writes_no_row():
     compose = inspect.getsource(composition.compose)
     assert "quality_gate.evaluate(" in compose
-    assert "insert(" not in compose and "session.add" not in compose
+    for written in (compose, inspect.getsource(composition.compose_paper)):
+        assert "insert(" not in written and "session.add" not in written
 
 
 def test_the_gate_reads_two_sources_not_one_dict_twice():
