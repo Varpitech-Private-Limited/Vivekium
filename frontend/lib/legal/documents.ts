@@ -22,7 +22,7 @@ export const TERMS_OF_SERVICE: LegalDocument = {
   path: "/terms",
   heading: "Terms & Conditions",
   lead: "Terms governing access to and use of Vivekium and related Varpitech services.",
-  effective: "Effective date: 23 December 2026",
+  effective: "Effective date: 24 December 2026",
   preamble: "These Terms and Conditions (\"Terms\") govern your access to and use of www.vivekium.com, Vivekium applications and related services (collectively, the \"Platform\") operated by VARPITECH PRIVATE LIMITED (\"Varpitech\", \"we\", \"us\" or \"our\"). By accessing or using the Platform, you agree to these Terms and our Privacy Policy. If you do not agree, do not use the Platform.",
   sections: [
     ["1. About Varpitech and the Platform", [

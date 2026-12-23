@@ -119,9 +119,9 @@ const TERMS = {
     "My camera and microphone record the session.",
     "My report and the video of the session are shared with the hiring team for this job. They may view and download both, for this job only, and may not use them for another job or purpose within the organisation without my consent.",
   ],
-  consent_version: "2026-12-23.1",
+  consent_version: "2026-12-24.1",
   privacy_policy_version: "2026-12-22",
-  terms_version: "2026-12-23",
+  terms_version: "2026-12-24",
 };
 
 const consentState = (application: Application) => ({ consented: Boolean(application.assessment.consentedAt), consent: TERMS });
