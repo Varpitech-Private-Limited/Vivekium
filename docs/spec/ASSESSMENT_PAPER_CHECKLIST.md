@@ -17,7 +17,7 @@
 - [ ] A9. Case studies mix linked situations (several questions on one developing situation) and single ones.
 - [ ] A10. Case studies draw on the resume, projects, job description, leadership and hiring inputs. They never name or ask about the candidate's own project.
 - [ ] A11. Every kind of role works, not only software: finance, pharma, management and others.
-- [ ] A12. Coding questions are fundamental. The candidate picks a language and types the code. It is checked for syntax and reviewed by AI, and is never run.
+- [ ] A12. Coding questions are fundamental. The candidate picks a language and types the code. A parser for that language checks the syntax, AI reviews it, and it is never run.
 - [ ] A13. A submitted answer is final. Only a question marked for later can be reopened. Inside a linked case each part is submitted before the next opens, and only the whole case can be marked for later.
 - [ ] A14. At 60 minutes the server submits the paper, including choices saved on questions marked for later.
 - [ ] A15. No minus marks. Multiple correct questions give part marks, and wrong ticks cancel right ones.

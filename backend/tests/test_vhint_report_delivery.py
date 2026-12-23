@@ -545,6 +545,10 @@ def test_an_earlier_report_and_a_new_one_carry_the_same_header(world: World) -> 
         "subtitle": "Other words.", "confidentiality": "Other words.",
     })
     assert earlier == head() == spec.REPORT_HEADER
+    # The sample company says the same words.
+    demo = (BACKEND.parent / "frontend/lib/demo-sim/hiring-report.ts").read_text(encoding="utf-8")
+    for key in ("title", "subtitle", "company", "confidentiality"):
+        assert f'{key}: "{spec.REPORT_HEADER[key]}"' in demo, key
 
 
 def test_a_version_three_analysis_opens_and_downloads(world: World) -> None:  # noqa: F811

@@ -70,7 +70,7 @@ Each queue has its own concurrency cap and dead-letter queue (`infra/modules/que
 
 Delivery cannot wait behind an LLM chain because the two kinds of work do not share a queue. `backend/tests/test_email_delivery.py` asserts it against the registry rather than a hand-kept list.
 
-**Every task declares its RLS scope** (`rls="tenant"` or `"bypass"`, no default; a bypass carries `rls_reason`), checked by `tests/test_worker_tenant_session.py`. `resolve_tenant_id` finds the tenant of a task dispatched with a row id. `draft_job_skills`, `transcribe_voice_answer` and `process_assessment_video` run under the tenant scope since 2026-12-22; `execute_coding_submission` stays on bypass until it goes with the earlier assessment (Q-25).
+**Every task declares its RLS scope** (`rls="tenant"` or `"bypass"`, no default; a bypass carries `rls_reason`), checked by `tests/test_worker_tenant_session.py`. `resolve_tenant_id` finds the tenant of a task dispatched with a row id. `draft_job_skills`, `transcribe_voice_answer` and `process_assessment_video` run under the tenant scope since 2026-12-22.
 
 ## 4. Retries have exactly one owner
 

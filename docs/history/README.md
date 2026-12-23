@@ -38,6 +38,7 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [removal-shared-staff-login-2026-12-23.md](removal-shared-staff-login-2026-12-23.md) | The staff door on the shared sign-in, and the Provider and Business Development people of the demo (W-97, W-99) |
 | [removal-conversation-assessment-2026-12-23.md](removal-conversation-assessment-2026-12-23.md) | The assessment as a conversation: per-question clocks, six formats, spoken answers, follow-ups (replaced by the 30 question paper, W-89) |
 | [removal-vhint-report-3-2026-12-23.md](removal-vhint-report-3-2026-12-23.md) | V-HINT report 3.0, its lengths, the day 8 opening, the two downloads and the G4 lock (replaced by report 4.0, W-94 to W-96) |
+| [removal-code-sandbox-2026-12-23.md](removal-code-sandbox-2026-12-23.md) | The code sandbox, its Run button, tasks and settings (S-20; replaced by the syntax check and AI review of W-89) |
 | [removal-github-file-reads-2026-12-23.md](removal-github-file-reads-2026-12-23.md) | Reading a repository through the REST API, and the technical-job limit of the project gate (W-93) |
 | [RELEASES.md](RELEASES.md) | The deployment log, the Vivekium release working notes and the 2026-08 build log |
 | [LEGACY_RESET_SURVEY.md](LEGACY_RESET_SURVEY.md) | Brief record kept at the path the reset script writes to |
