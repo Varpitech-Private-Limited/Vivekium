@@ -57,6 +57,7 @@ Four authenticated workspaces plus public token and link workflows: Company and 
 | Cache and state | DynamoDB on demand (`core/kv.py`, table `vivekium-state`): tenant-keyed caches, auth sessions, context tokens, security codes, rate limits, the web-search breaker, proctoring state and run status (rebuild task 3.4). No Redis in production; the readiness route `/health` still pings Redis at its localhost default (audit L3), and local Compose still runs Redis |
 | Models | OpenAI `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), Voyage `voyage-4` (every embedding) plus a Voyage rerank model; closed mapping, no fallback chain |
 | Identity | Firebase Authentication (Google, email and password) plus application-issued JWT sessions |
+| Syntax of coding answers | `tree-sitter` with one grammar each for JavaScript, TypeScript, Java, C#, C++ and Go, every version pinned exactly; Python by its own parser |
 | Files | Private S3, one object per upload (the sha256 is stored beside it, never the key), SSE-S3 (AES256) |
 | Payments | Razorpay Orders (C-11 plans); subscription webhooks for the retired monthly plans; webhooks deduplicated |
 | Email | Google Workspace SMTP relay, Amazon SES failover; company mailboxes by Gmail API and Microsoft Graph; see section 14 |
@@ -75,7 +76,7 @@ Vivekium/
 └── docs/               all documentation (index: docs/README.md)
 ```
 
-Notable `backend/app/services/` packages: `hiring/` (Sutra, gates, runbook_data), `yukti/`, `miti/`, `siddhi/`, `assessment_pipeline/`, `assessment_paper/`, `vhint/`, `assessment_conversation/` and `coding_assessment/` (only finish assessments already started), `assessment_formats/`, `proctoring/`, `evidence/`, `rag/`, `tools/`, `agents/`, `projects/`, `leadership/`, `safety/`. Single-file services include `skills.py`, `assessment_contract.py`, `hiring_pipeline.py`, `credits.py`, `monthly_plans.py`, `email_outbox.py`. The resilience harness lives in `backend/harness/` and is never imported by `backend/app/`.
+Notable `backend/app/services/` packages: `hiring/` (Sutra, gates, runbook_data), `yukti/`, `miti/`, `siddhi/`, `assessment_pipeline/`, `assessment_paper/`, `vhint/`, `assessment_conversation/` (only finishes assessments already started), `assessment_formats/`, `proctoring/`, `evidence/`, `rag/`, `tools/`, `agents/`, `projects/`, `leadership/`, `safety/`. Single-file services include `skills.py`, `assessment_contract.py`, `hiring_pipeline.py`, `credits.py`, `monthly_plans.py`, `email_outbox.py`. The resilience harness lives in `backend/harness/` and is never imported by `backend/app/`.
 
 ## 5. Architectural principles
 
@@ -139,7 +140,7 @@ Specified in [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md); summary o
 
 - **Invitation.** One writer (`services/assessment_invitations.invite_batch`), a batch checked for credit once, an email drafted by a worker after commit.
 - **Paper.** `services/assessment_paper`: the shape is a function of the locked contract and the job level; projects are read first; questions come from the company's bank or are written, then checked by code and by a second model call without the key; the paper is saved whole. One server clock, one deadline, one way to close (`delivery.py`), points by code (`scoring.py`).
-- **Coding.** Reviewed by a model in a task of its own and never run ([../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md)).
+- **Coding.** Checked for syntax by a parser in its own process, then reviewed by a model, in a task of its own. Never run ([../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md)).
 - **Monitoring and recording.** A mandatory proctoring gate ([../spec/PROCTORING.md](../spec/PROCTORING.md)). The browser reports, the server decides every threshold, and nothing a scorer reads is imported. Recordings are stored in segments and removed with the job's records.
 - **Scoring.** `functional_assessment.run_assessment` orchestrates load, grade, compose and persist in `services/assessment_pipeline`. Miti is the sole authority; for a paper it is one weighted mean per skill (`miti/paper.py`) with no evaluator and no written prose. One run per application, serialized by a lease; no transaction is held across a model call (REL-D12).
 - **Report.** `services/vhint`: a gate waits for the graded report and the proctoring report, code grades, a model writes the prose, code checks it, and one insert-only row is stored. `schemas/vhint_report.py` is the one shape for the screen and the PDF. `services/report_access.sharing` is the one decision for who may view and download the report and the video.
