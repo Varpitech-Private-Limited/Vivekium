@@ -362,7 +362,7 @@ def test_a_reading_without_answers_is_not_assessed_and_says_why() -> None:
 
 
 def _session(*findings: str) -> dict:
-    clean = ["No issues detected."]
+    clean = ["Nothing was recorded."]
     return {
         "outcome": "Session completed.", "summary": "Summary.",
         "findings": {"screen_browser": list(findings) or clean, "camera": clean,

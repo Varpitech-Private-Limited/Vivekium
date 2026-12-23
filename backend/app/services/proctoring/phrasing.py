@@ -92,8 +92,8 @@ FORBIDDEN_WORDS: tuple[str, ...] = (
     "millisecond",
 )
 
-NO_ISSUES = "No issues detected."
-NO_EVENTS_AT_ALL = "No issues were detected during this assessment."
+NO_ISSUES = "Nothing was recorded."
+NO_EVENTS_AT_ALL = "No concern was recorded during this assessment."
 CLOSING = (
     "This report reflects only what the system detected during the "
     "assessment. It does not affect this candidate's score or ranking; how "
