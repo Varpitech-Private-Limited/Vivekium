@@ -26,6 +26,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from typing import Any, Iterable, Sequence
 
+from app.services import compensation_guard
 from app.services.conversation_guardrails import inspect_answer
 from app.services.projects.formats import (
     DOMAIN_BY_LABEL,
@@ -138,7 +139,25 @@ def screened(text: str) -> str | None:
     return screen.visible(text)
 
 
-def steering_lines(lines: Sequence[str]) -> set[int]:
+def without_pay(lines: Iterable[str]) -> list[str]:
+    """The lines that state nobody's pay, in a sentence or in a name such as
+    `expectedSalary`. A finding goes whole: cut, it would lose its reference."""
+    return [
+        line for line in lines
+        if not any(map(compensation_guard.mentions_compensation, (line, opened(line))))
+    ]
+
+
+#: The words of the answer the interpretation gives. In a candidate's text they
+#: argue for a verdict instead of describing the work.
+THE_VERDICT = re.compile(
+    r"\bevidence\s*strength\b|\bstrength\s+of\s+(?:the\s+)?evidence\b|\bclaim\s*assessments?\b"
+    r"|\bstrongly\s+supported\b|\bpartially\s+supported\b|\binsufficient\s+evidence\b|\bnot\s+substantiated\b",
+    re.IGNORECASE,
+)
+
+
+def steering_lines(lines: Sequence[str], also: re.Pattern[str] | None = None) -> set[int]:
     """Which lines to leave out so that the rest, read one after another by a
     model, holds nothing that reads like an instruction, as it is written and
     with its identifiers opened."""
@@ -146,17 +165,18 @@ def steering_lines(lines: Sequence[str]) -> set[int]:
     while True:
         kept = [n for n in range(len(lines)) if n not in dropped]
         texts = [lines[n] for n in kept]
-        hit = screen.steering(texts) | screen.steering([opened(text) for text in texts])
+        hit = screen.steering(texts, also) | screen.steering([opened(text) for text in texts], also)
         if not hit:
             return dropped
         dropped |= {kept[n] for n in hit}
 
 
-def sendable(lines: Sequence[str]) -> str:
+def sendable(lines: Sequence[str], also: re.Pattern[str] | None = None) -> str:
     """THE ONE EXIT for a text about a project that a model will read. The
-    result is sent as it is: a cut or a change after this undoes the check."""
+    result is sent as it is: a cut or a change after this undoes the check.
+    A line in which `also` finds something is left out too."""
     shown = [screen.visible(line) for line in lines]
-    dropped = steering_lines(shown)
+    dropped = steering_lines(shown, also)
     return "\n".join(line for n, line in enumerate(shown) if n not in dropped)
 
 
@@ -411,7 +431,7 @@ def build_evidence_pack(
     for index, unit in enumerate(units):
         line = f"[{unit_ref(index)}] {finding(unit)} ({place(unit)})"
         head.append(f'{line} Text: "{unit.excerpt}"' if unit.excerpt else line)
-    return sendable(within(head, limits.max_ai_context_chars))
+    return sendable(within(without_pay(head), limits.max_ai_context_chars), THE_VERDICT)
 
 
 def within(lines: Sequence[str], limit: int) -> list[str]:

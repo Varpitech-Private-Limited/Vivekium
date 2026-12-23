@@ -146,7 +146,9 @@ async def test_add_list_and_delete_a_project(monkeypatch) -> None:
                     listing = await portal_mod.list_my_projects(user=user, session=s)
         assert len(listing.projects) == 1
         assert listing.limits.description_max_words == 100
-        assert "not stored" in listing.retention_notice
+        assert listing.limits.max_unpacked_bytes == 200 * 1024 * 1024
+        for promise in ("deleted once that record is saved", "about two days", "until you remove it", "30 days"):
+            assert promise in listing.retention_notice
 
         async with factory() as s:
             async with s.begin():
