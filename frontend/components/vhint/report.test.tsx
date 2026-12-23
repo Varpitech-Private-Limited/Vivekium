@@ -20,8 +20,8 @@ describe("VHintReportView", () => {
   it("keeps the owner's order, with the questions and answers last", () => {
     render(<VHintReportView report={sample("app-meena-data")} />);
     expect(screen.getAllByRole("heading", { level: 2 }).map((item) => item.textContent)).toEqual([
-      "Candidate",
-      "Job brief",
+      "About the candidate",
+      "The job",
       "How to read the grades",
       "Overall Analysis",
       "Job-based Requirements",
@@ -108,7 +108,7 @@ describe("VHintReportView", () => {
     const table = screen.getByRole("table");
     expect(within(table).getAllByRole("rowheader")).toHaveLength(report.background.employers.length);
     expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
-      "Employer", "Response", "Period of work", "Job title", "Compensation", "Third-party checks reported by the employer", "Education", "Address", "Identity proof",
+      "Previous employer", "Response", "Employment period", "Job title", "Compensation", "Third-party checks by the previous employer", "Education", "Address", "Identity proof",
     ]);
   });
 
