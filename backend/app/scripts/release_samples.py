@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from collections.abc import Callable, Coroutine
 from functools import partial
@@ -20,13 +21,32 @@ from app.services.projects import ai_reasoning, evidence, limits, parsers
 from app.services.vhint import evidence as vhint_evidence
 from app.services.vhint import grading, prose, spec
 
+logger = logging.getLogger(__name__)
+
 #: What a part gives back: its checks, and everything the model wrote.
 Written = tuple[dict[str, bool], object]
+
+
+def reason_label(reason: str) -> str:
+    """The fixed opening of a refusal, before any words a model wrote."""
+    return re.split(r"[:;]", reason, maxsplit=1)[0].strip()
+
+
+def why_unconfirmed(result: dict[str, Any]) -> str:
+    """How many questions stayed unconfirmed, by section and reason: safe to print."""
+    counts: dict[str, int] = {}
+    for key, reason in result.get("why_missing", {}).items():
+        label = f"{key.split(':')[0]}/{reason_label(reason)}"
+        counts[label] = counts.get(label, 0) + 1
+    return ",".join(f"{label}={n}" for label, n in sorted(counts.items())) or "none"
 
 
 async def _paper(title: str) -> Written:
     role = next(role for role in sample_papers.ROLES if role.title == title)
     result = await sample_papers.write_paper(role)
+    # Printed in the public log beside the checks: sections and the code's own
+    # reasons, never a word a model wrote.
+    logger.info("ai_release_check part=%s unconfirmed=%s", title, why_unconfirmed(result))
     shown = json.dumps(result["paper"], ensure_ascii=False, default=str).casefold()
     return {
         **result["checks"],

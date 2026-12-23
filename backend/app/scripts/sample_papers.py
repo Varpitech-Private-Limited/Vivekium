@@ -156,6 +156,9 @@ async def write_paper(role: Role) -> dict:
         "rounds": draft.rounds, "seconds": round(time.monotonic() - started),
         "reading_minutes": round(verify.minutes(draft.filled)),
         "missing": [unit.key for unit in draft.missing], "redone": draft.degraded, "paper": paper,
+        # The code's own reason each unconfirmed question was last refused for.
+        "why_missing": {unit.key: draft.revisions[unit.key].reason if unit.key in draft.revisions
+                        else "not written yet" for unit in draft.missing},
     }
 
 
