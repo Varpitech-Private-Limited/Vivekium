@@ -4,15 +4,14 @@
 // previous employer's HR team fills in from their email.
 import { getState } from "@/lib/demo-sim/store";
 import { findJob } from "@/lib/demo-sim/actions";
-import { blankProfile } from "@/lib/demo-sim/seed";
 import { CHECK_DONE, answerCheck, setupOf } from "@/lib/demo-sim/hiring";
 import { CHECK_ITEMS } from "@/lib/demo-sim/seed-hiring";
 import { EMAIL, findStaff } from "@/lib/demo-sim/workspace";
 import type { Application } from "@/lib/demo-sim/types";
 import { blobUrl, createUpload, fileUrl, findUpload, storedBlob } from "../blobs";
 import { refuse, reply, route } from "../router";
-import { sessionUser, signedIn, signIn } from "../session";
-import { requireSession } from "./auth";
+import { signedIn } from "../session";
+import { enterCandidate, requireSession } from "./auth";
 import { addDays, change, field, now } from "./candidate-common";
 import { readRuntime, recordingBlob } from "./candidate-assessment";
 
@@ -72,22 +71,10 @@ route("POST", "/auth/demo/session", ({ body }) => {
   const name = field(null, body, "full_name");
   if (field(null, body, "portal") !== "candidate") throw refuse(404, "Not found");
   if (!EMAIL.test(email)) throw refuse(422, "Enter a valid email address.");
-  const personaId = change((draft) => {
-    const known = draft.personas.find((persona) => persona.portal === "candidate" && persona.email.toLowerCase() === email);
-    if (known) {
-      if (name) throw refuse(409, "An account with this email already exists. Sign in instead.");
-      return known.id;
-    }
-    if (!name) throw refuse(404, "No account uses this email address.");
-    const id = `cand-${crypto.randomUUID().slice(0, 8)}`;
-    draft.personas.push({ id, portal: "candidate", name, role: "Candidate", email, organisation: "Looking for a role", about: "Signed up on the demo." });
-    draft.candidates.unshift({ id, profile: blankProfile(name, email) });
-    return id;
-  });
-  signIn({ portal: "candidate", personaId });
-  const session = sessionUser();
-  if (!session) throw refuse(500, "The demo could not sign you in.");
-  return session;
+  const known = getState().personas.some((persona) => persona.portal === "candidate" && persona.email.toLowerCase() === email);
+  if (known && name) throw refuse(409, "An account with this email already exists. Sign in instead.");
+  if (!known && !name) throw refuse(404, "No account uses this email address.");
+  return enterCandidate(email, name);
 });
 
 // ── Changing and resetting a password (no password exists in the demo) ─────

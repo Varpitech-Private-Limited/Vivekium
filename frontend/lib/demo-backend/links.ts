@@ -43,18 +43,21 @@ async function save(url: string, newTab: boolean): Promise<void> {
   anchor.remove();
 }
 
-async function fill(image: HTMLImageElement): Promise<void> {
-  const url = apiUrl(image.getAttribute("src"));
-  if (!url) return;
-  image.removeAttribute("src");
+/** What each image was last given, so a slow older answer never replaces a newer one. */
+const wanted = new WeakMap<HTMLImageElement, string>();
+
+async function fill(image: HTMLImageElement, url: string): Promise<void> {
+  wanted.set(image, url);
   const response = await fetch(url, { credentials: "include" });
-  if (response.ok) {
-    const href = URL.createObjectURL(await response.blob());
-    // The picture stays; the copy of its file does not outlive it.
-    image.addEventListener("load", () => URL.revokeObjectURL(href), { once: true });
-    image.src = href;
+  if (wanted.get(image) !== url) return;
+  if (!response.ok) {
+    image.dispatchEvent(new Event("error"));
+    return;
   }
-  else image.dispatchEvent(new Event("error"));
+  const href = URL.createObjectURL(await response.blob());
+  // The picture stays; the copy of its file does not outlive it.
+  image.addEventListener("load", () => URL.revokeObjectURL(href), { once: true });
+  image.src = href;
 }
 
 export function installDemoLinks(): void {
@@ -71,15 +74,21 @@ export function installDemoLinks(): void {
     },
     true,
   );
-  const scan = (root: ParentNode) => root.querySelectorAll?.("img[src]").forEach((image) => void fill(image as HTMLImageElement));
-  scan(document);
-  new MutationObserver((changes) => {
-    for (const change of changes) {
-      if (change.type === "attributes" && change.target instanceof HTMLImageElement) void fill(change.target);
-      change.addedNodes.forEach((node) => {
-        if (node instanceof HTMLImageElement) void fill(node);
-        else if (node instanceof Element) scan(node);
-      });
-    }
-  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
+  // An image starts loading the moment it has its address, so the address is
+  // caught as it is set: an API address is never given to the image at all.
+  const set = Element.prototype.setAttribute;
+  HTMLImageElement.prototype.setAttribute = function (this: HTMLImageElement, name: string, value: string) {
+    const url = name.toLowerCase() === "src" ? apiUrl(value) : null;
+    if (url) void fill(this, url);
+    else set.call(this, name, value);
+  };
+  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")!;
+  Object.defineProperty(HTMLImageElement.prototype, "src", {
+    ...src,
+    set(this: HTMLImageElement, value: string) {
+      const url = apiUrl(value);
+      if (url) void fill(this, url);
+      else src.set!.call(this, value);
+    },
+  });
 }

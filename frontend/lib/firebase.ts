@@ -8,6 +8,8 @@ import {
   type Auth,
 } from "firebase/auth";
 
+import { isDemoRuntime } from "@/lib/demo-backend/runtime";
+
 // The Web API key below is a PUBLIC client identifier, not a secret: Firebase
 // requires it in the browser and shows it in the auth helper URL
 // (`<authDomain>/__/auth/handler?apiKey=...`) inside the sign-in POPUP. Do not
@@ -15,8 +17,11 @@ import {
 // key referrer restrictions, both console-managed. To take the vendor domain
 // out of that popup URL, set NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN to the site's
 // own host: next.config.js proxies /__/auth/* to Firebase for exactly that.
+//
+// The demo signs nobody in through Firebase, and the server never uses this
+// object, so neither needs the real key. A product page without one still fails.
 const config = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+  apiKey: typeof window === "undefined" || isDemoRuntime() ? "demo" : process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
   authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
   projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
   storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,

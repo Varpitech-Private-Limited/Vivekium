@@ -326,7 +326,7 @@ route("POST", "/pipeline/applications/:link/change-status", ({ params, body }) =
 
 /** Send Assessment Invitations: everyone chosen who is at Application received. */
 route("POST", "/pipeline/jobs/:id/select-candidates", async ({ params, body }) => {
-  const { s, member } = await onJob(params.id, "update_pipeline_status", "Your role on this job does not invite candidates to the assessment.");
+  const { s, member } = await onJob(params.id, "send_outreach", "Your role on this job does not invite candidates to the assessment.");
   const ids = fields<{ link_ids: string[] }>(body).link_ids ?? [];
   const chosen = s.applications.filter((app) => app.jobId === params.id && ids.includes(app.id));
   const ready = chosen.filter((app) => statusOf(s, app) === "applied");

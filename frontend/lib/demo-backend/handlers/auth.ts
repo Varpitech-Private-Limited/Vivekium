@@ -1,5 +1,6 @@
 // Session endpoints: who is signed in, sign out, workspaces.
-import { getState } from "@/lib/demo-sim/store";
+import { blankProfile } from "@/lib/demo-sim/seed";
+import { getState, update } from "@/lib/demo-sim/store";
 import { companyName, findStaff } from "@/lib/demo-sim/workspace";
 import { refuse, reply, route } from "../router";
 import { sessionUser, signIn, signOut } from "../session";
@@ -40,7 +41,30 @@ route("POST", "/auth/select-context", ({ body }) => {
   return requireSession();
 });
 
-// The demo has no Firebase: Google sign-in says so instead of failing silently.
-route("POST", "/auth/firebase/session", () => {
-  throw refuse(400, "Google sign-in is not part of the demo. Choose a sample person on the demo home page, or sign up with an email address.");
+/** Sign in as the candidate with this address, making the account when `name` is given. */
+export function enterCandidate(email: string, name: string) {
+  const address = email.toLowerCase();
+  update((draft) => {
+    const known = draft.personas.find((item) => item.portal === "candidate" && item.email.toLowerCase() === address);
+    const id = known?.id ?? `cand-${crypto.randomUUID().slice(0, 8)}`;
+    if (!known) {
+      if (!name) throw refuse(403, "No candidate workspace is linked to this account");
+      draft.personas.push({ id, portal: "candidate", name, role: "Candidate", email: address, organisation: "Looking for a role", about: "Signed up on the demo." });
+      draft.candidates.unshift({ id, profile: blankProfile(name, address) });
+    }
+    signIn({ portal: "candidate", personaId: id });
+  });
+  return requireSession();
+}
+
+// The token is the sample account itself (lib/firebase-auth.ts).
+route("POST", "/auth/firebase/session", ({ body }) => {
+  const { id_token: token, captcha_purpose: purpose } = (body ?? {}) as { id_token?: string; captcha_purpose?: string };
+  const { email, name } = JSON.parse(token ?? "{}") as { email?: string; name?: string };
+  if (!email) throw refuse(401, "Your sign-in could not be confirmed. Please sign in again.");
+  if (purpose?.startsWith("candidate")) return enterCandidate(email, name ?? "");
+  const [seat] = seatsOf(email);
+  if (!seat) throw refuse(403, "No company workspace is linked to this account");
+  signIn({ portal: "company", personaId: seat.user_id });
+  return requireSession();
 });
