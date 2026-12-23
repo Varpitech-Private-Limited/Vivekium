@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import Any
 from xml.sax.saxutils import escape
 
+from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
@@ -31,9 +32,12 @@ from app.models.job import Job
 from app.models.tenant import Tenant
 from app.services import consent_catalog
 from app.services.candidate_profile_form import profile_form_answers
-from app.services.report_pdf import INK, MUTED, PURPLE
 
 __all__ = ["render"]
+
+INK = colors.HexColor("#172033")
+MUTED = colors.HexColor("#64748B")
+PURPLE = colors.HexColor("#5028E0")
 
 _BASE = getSampleStyleSheet()
 _STYLES = {

@@ -21,7 +21,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import capabilities as caps
-from app.services import intelligence_config, intelligence_requisitions, job_access
+from app.services import intelligence_config, intelligence_requisitions, job_access, report_access
 from app.services import intelligence_dictionary as dictionary
 from app.services.hiring_pipeline import PIPELINE_ORDER, STAGE_LABELS
 from app.services.intelligence_config import ACTION_TYPES, CHANNELS, Configuration
@@ -311,6 +311,9 @@ _RELATIONS: dict[str, tuple[tuple[str, ...], str]] = {
                NULLIF(va.content_json #>> '{{join_stay,join,grade}}', '{NOT_ASSESSED}') AS join_word,
                NULLIF(va.content_json #>> '{{join_stay,stay,grade}}', '{NOT_ASSESSED}') AS stay_word
         FROM vhint_analyses va JOIN apps ON apps.link_id = va.job_candidate_link_id
+        JOIN job_candidate_links l ON l.id = va.job_candidate_link_id
+        {report_access.CONSENT_JOIN.format(link="l")}
+        WHERE {report_access.MAY_READ_SQL}
         ORDER BY apps.link_id, va.settings_version DESC, va.created_at DESC"""),
     "parameters": (("analyses",), f"""
         SELECT analyses.*, p.label || ': ' || (analyses.parameters -> p.key ->> 'grade') AS word

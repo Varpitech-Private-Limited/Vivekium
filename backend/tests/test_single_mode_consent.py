@@ -13,8 +13,10 @@ import hashlib
 import pytest
 
 from app.core.config import get_settings
+from app.services import report_access
 from app.services.assessment_consent import (
     CONSENT_REQUIRED_DETAIL,
+    SESSION_TEXT,
     SHARING_VERSION,
     STATEMENTS,
 )

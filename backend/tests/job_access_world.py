@@ -136,7 +136,7 @@ class World:
         return link
 
     def analysis(self) -> None:
-        """A V-HINT Analysis of the candidate, every private part marked."""
+        """A version 3.0 V-HINT Analysis of the candidate, every private part marked."""
         block = {
             "grade": "High", "emphasis": "Moderate", "summary": "Summary.",
             "probes": ["PRIVATE probe"], "expected_at_grade": "PRIVATE expected",
@@ -167,15 +167,15 @@ class World:
                 "stay": line | {
                     "own_words": "PRIVATE words", "next_round_questions": ["PRIVATE next"],
                     "drivers": [{"key": "d", "label": "PRIVATE driver", "fit": "Fits"}],
-                    "tenure": [{"employer": "PRIVATE Co", "from": "2020", "to": "2022",
+                    "tenure": [{"employer": "PRIVATE Co", "from": "2020-01", "to": "2022-03",
                                 "reason": "PRIVATE", "source": "x"}],
                 },
             },
         }
         sql(
             "INSERT INTO vhint_analyses (id, tenant_id, job_id, job_candidate_link_id, "
-            " settings_version, overall_phrase, recommendation, content_json, model_id, "
-            " prompt_version) VALUES (gen_random_uuid(), :t, :j, :l, 1, 'Matching', 'Proceed', "
+            " report_version, settings_version, overall_phrase, recommendation, content_json, model_id, "
+            " prompt_version) VALUES (gen_random_uuid(), :t, :j, :l, '3.0', 1, 'Matching', 'Proceed', "
             " CAST(:c AS jsonb), 'm', 'p')",
             t=self.tenant, j=self.job, l=self.link, c=json.dumps(content),
         )

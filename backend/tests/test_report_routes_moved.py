@@ -20,7 +20,6 @@ PREFIX = "/api/v2/assessments"
 #: read is the one NEW route; every other entry existed before the move.
 EXPECTED = {
     ("GET", f"{PREFIX}/reports/links/{{link_id}}"),
-    ("GET", f"{PREFIX}/reports/links/{{link_id}}/pdf"),
     ("GET", f"{PREFIX}/reports/links/{{link_id}}/citations"),
     ("PATCH", f"{PREFIX}/reports/links/{{link_id}}"),
     ("PUT", f"{PREFIX}/reports/links/{{link_id}}"),

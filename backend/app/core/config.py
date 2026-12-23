@@ -913,12 +913,11 @@ class Settings(BaseSettings):
     video_ffmpeg_timeout_seconds: int = 1800
     #: Presigned delivery-URL lifetimes for the Company Workspace (video spec
     #: sections 16 and 18). A presigned URL is a bearer token once it leaves
-    #: the page, so both are short by default. Preview must outlive a full
-    #: watch-through of the longest permitted interview because the player's
-    #: seek issues range requests against the same URL; download only needs to
-    #: cover the click and a slow connection's head start.
-    video_preview_url_ttl_seconds: int = 3 * 3600
-    video_download_url_ttl_seconds: int = 900
+    #: the page, so both live minutes: a withdrawn consent must take effect
+    #: (W-96). Each covers the click and a slow connection's head start; a
+    #: transfer already running is not cut off.
+    video_preview_url_ttl_seconds: int = 300
+    video_download_url_ttl_seconds: int = 300
 
     # ── Project Evidence Intelligence limits ────────────────────────────────
     #

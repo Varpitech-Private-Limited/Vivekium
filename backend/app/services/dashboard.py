@@ -56,7 +56,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import assessment_video_access as video_access
-from app.services import hiring_pipeline, rating
+from app.services import hiring_pipeline, rating, report_access
 from app.services.job_access import JobScope
 from app.services.hiring import gates as hiring_gates
 from app.services.miti import aggregation as miti_aggregation
@@ -680,16 +680,18 @@ _LATEST_EVALUATION = """
         WHERE e.link_id = link.id
         ORDER BY e.created_at DESC, e.id DESC
         LIMIT 1
-    ) eval ON true
-"""
+    ) eval ON """ + report_access.MAY_READ_SQL + "\n"
 
 #: The delivered report (`uq_functional_report_link`: at most one per link, so
 #: this join never multiplies a row) and the tenant, whose assessment weight
 #: the rank expression reads. Aliased `rep` and `t` because those are the
-#: names `yukti.ranking.rank_score_sql` is called with below.
-_RANK_JOINS = """
+#: names `yukti.ranking.rank_score_sql` is called with below. The consent comes
+#: first: a result that may not be read is not joined.
+_RANK_JOINS = f"""
     JOIN tenants t ON t.id = link.tenant_id
-    LEFT JOIN functional_skills_reports rep ON rep.job_candidate_link_id = link.id
+    {report_access.CONSENT_JOIN.format(link="link")}
+    LEFT JOIN functional_skills_reports rep
+           ON rep.job_candidate_link_id = link.id AND {report_access.MAY_READ_SQL}
 """
 
 #: An open integrity finding is G3 recorded as failed with no disposition
@@ -960,6 +962,7 @@ async def candidates_page(
                     conv.status            AS conversation_status,
                     vid.status             AS video_recording_status,
                     vid.media_deleted_at   AS video_media_deleted_at,
+                    {report_access.CONSENT_COLUMNS},
                     (rep.id IS NOT NULL)   AS has_vhint_report,
                     EXISTS (
                         SELECT 1 FROM proctoring_reports pr
@@ -999,6 +1002,7 @@ def assemble_row(row: Mapping[str, Any]) -> DashboardRow:
     """
     from app.services import reference_code
 
+    shared = report_access.row_sharing(row)
     under_review = bool(row.get("under_integrity_review"))
     evaluation_id = row.get("evaluation_id")
 
@@ -1026,6 +1030,8 @@ def assemble_row(row: Mapping[str, Any]) -> DashboardRow:
     note_text = (row.get("ready_pick_note") or "").strip()
     if under_review:
         note, note_pending = NOTE_UNDER_REVIEW, True
+    elif shared.read:
+        note, note_pending = shared.read[1], True
     elif note_text:
         note, note_pending = note_text, False
     else:
@@ -1038,6 +1044,8 @@ def assemble_row(row: Mapping[str, Any]) -> DashboardRow:
         profile_pending_reason = None
     elif under_review:
         profile_pending_reason = PROFILE_PENDING_UNDER_REVIEW
+    elif shared.read:
+        profile_pending_reason = shared.read[1]
 
     status = str(row.get("status") or hiring_pipeline.APPLIED)
     stage = hiring_pipeline.dashboard_stage(status)
@@ -1094,15 +1102,17 @@ def assemble_row(row: Mapping[str, Any]) -> DashboardRow:
         vhint_report_status=video_access.vhint_status_word(
             has_report=bool(row.get("has_vhint_report")),
             conversation_status=row.get("conversation_status"),
-        ),
+        ) if shared.read is None else video_access.REPORT_NOT_AVAILABLE,
         proctoring_report_status=video_access.proctoring_status_word(
             has_proctoring_report=bool(row.get("has_proctoring_report")),
             has_proctoring_session=bool(row.get("has_proctoring_session")),
-        ),
-        video_status=video_access.video_status_word(
+        ) if shared.read is None else video_access.REPORT_NOT_AVAILABLE,
+        video_status=video_access.video_words(
             row.get("video_recording_status"),
             media_deleted=row.get("video_media_deleted_at") is not None,
-        ),
+            conversation_status=row.get("conversation_status"),
+            withheld=shared.watch[1] if shared.watch else None,
+        )[0],
     )
 
 

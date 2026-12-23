@@ -67,7 +67,7 @@ PERMITTED_IMPORTERS: dict[str, str] = {
     # that closes a paper proctoring ended. It hands typing timings over and
     # reads no warning or event back.
     "services/assessment_paper/delivery.py": "the gate on the paper, and the typing timings",
-    "services/report_pdf.py": "renders the report's final section",
+    "services/vhint/reading.py": "words the finished Proctoring Report for the V-HINT report",
     "workers/tasks.py": "the proctoring event purge",
     # The report and the reconciler, carved out of workers/tasks.py on
     # 2026-09-24 (PLAN-p3 WP0).
