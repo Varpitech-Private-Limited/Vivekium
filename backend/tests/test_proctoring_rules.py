@@ -241,7 +241,7 @@ def test_the_baseline_needs_the_configured_number_of_answers() -> None:
 
 
 #: The two rules that compare a candidate against their OWN baseline. The
-#: other two describe the answer alone and fire without one, deliberately.
+#: others describe the answer alone and fire without one, deliberately.
 RELATIVE_RULES = ("FAST_TEXT_ENTRY", "MOUSE_BEHAVIOR_DEVIATION")
 
 
@@ -250,11 +250,23 @@ def test_no_relative_rule_fires_before_the_baseline_exists() -> None:
     ordinary state rather than an error. A relative rule that fired against an
     empty profile would judge every candidate on their first answer, when
     there is by construction nothing to compare them with."""
-    blazing = behaviour.summarise(_typed(1200, gap_ms=10), 1200, CONFIG)
+    quick = behaviour.summarise(_typed(400, gap_ms=50), 400, CONFIG)
     for profile in (None, {}, {"answers": 0, "rates": []}):
-        found = dict(behaviour.evaluate(blazing, profile, CONFIG))
+        found = dict(behaviour.evaluate(quick, profile, CONFIG))
         for rule in RELATIVE_RULES:
             assert rule not in found, (profile, rule)
+    judged = dict(behaviour.evaluate(quick, _baseline_profile(gap_ms=400), CONFIG))
+    assert "FAST_TEXT_ENTRY" in judged, "the same typing, once there is a pace to compare"
+
+
+def test_a_pace_no_hand_can_keep_is_noted_without_a_baseline() -> None:
+    """A paper has two typed answers at most, so a baseline rarely exists. The
+    limit itself is allowed: a fast typist is never on the wrong side of it."""
+    limit_ms = MS // CONFIG.fast_entry_max_keys_per_second
+    for gap_ms, noted in ((limit_ms, False), (limit_ms - 5, True)):
+        summary = behaviour.summarise(_typed(400, gap_ms=gap_ms), 400, CONFIG)
+        found = dict(behaviour.evaluate(summary, None, CONFIG))
+        assert ("FAST_TEXT_ENTRY" in found) is noted, gap_ms
 
 
 def test_a_fast_typist_is_not_judged_for_being_fast() -> None:
