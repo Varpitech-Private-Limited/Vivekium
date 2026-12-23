@@ -602,6 +602,9 @@ class Settings(BaseSettings):
     proctoring_baseline_answers: int = 2
     proctoring_fast_entry_multiplier: float = 3.5
     proctoring_fast_entry_sustained_seconds: int = 10
+    # Nobody types this fast for a whole burst window: 25 keys a second is 300
+    # words a minute, twice a very fast typist.
+    proctoring_fast_entry_max_keys_per_second: int = 25
     # P-33 (2026-11-30). One act counts once: an attempt-worthy event within
     # this many seconds of the attempt just counted is the same act (switching
     # tab also leaves full screen). "Answering in a very short time after a

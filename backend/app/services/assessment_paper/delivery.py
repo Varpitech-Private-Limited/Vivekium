@@ -38,6 +38,7 @@ from app.models.dual_mode import MODE_PAPER
 from app.models.job import Job
 from app.models.proctoring import ProctoringSession
 from app.schemas.assessments import AnswerBehaviourIn
+from app.schemas.proctoring import WarningOut
 from app.services import (
     assessment_consent,
     assessment_contract,
@@ -128,6 +129,7 @@ class Paper:
     answers: dict[uuid.UUID, AssessmentAnswer]
     now: datetime
     clock: paper_clock.PaperClock | None = None
+    warning: WarningOut | None = None
 
     @property
     def finished(self) -> bool:
@@ -565,7 +567,7 @@ async def _record_typing(
     """Hand the typing's timings to the proctoring rules. Nothing that scores
     reads them, and a refusal is logged and never loses the answer."""
     try:
-        await proctoring_behaviour.record_code_typing(
+        paper.warning = await proctoring_behaviour.record_code_typing(
             paper.session, proctoring, paper.conversation, question.id, behaviour, final=final
         )
     except (HTTPException, ValueError) as exc:
@@ -766,6 +768,7 @@ async def view(paper: Paper, state: str | None = None, message: str | None = Non
         "deadline_at": clock.deadline_at if clock else None,
         "remaining_seconds": clock.remaining_seconds if clock else None,
         "paused": bool(clock and clock.paused),
+        "warning": paper.warning,
         "sections": [
             {"key": key, "label": label, "count": counts[key]}
             for key, label in SECTION_LABELS.items() if counts[key]

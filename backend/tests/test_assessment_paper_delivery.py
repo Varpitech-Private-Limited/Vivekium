@@ -315,7 +315,7 @@ ALLOWED_KEYS = {
     "case_id", "case_part", "status", "type", "prompt", "payload", "case", "saved_answer",
     "title", "situation", "part", "parts", "options", "text", "select_count", "code",
     "language", "language_options", "starter_code", "constraints", "selected_option_id",
-    "selected_option_ids", "detail",
+    "selected_option_ids", "detail", "warning", "max_warnings", "event_type", "final",
 }
 
 
@@ -850,13 +850,24 @@ async def test_typing_timings_of_a_coding_answer_reach_the_proctoring_rules(
         sql = "SELECT * FROM proctoring_events WHERE question_id = :q ORDER BY event_type"
         assert await cw.committed(factory, sql, q=str(world.questions[pw.CODING])) == []
         answered = send("submit")
-        pw.ok(answered)
-        pw.ok(send("submit"))
+        shown = pw.ok(answered)
+        # The page is told why its clock stands still, once.
+        assert shown["warning"]["event_type"] == "QUICK_ANSWER_AFTER_GAP"
+        assert (shown["warning"]["number"], shown["paused"]) == (1, True)
+        assert pw.ok(send("submit"))["warning"] is None
+        ps = await cw.committed(
+            factory, "SELECT id FROM proctoring_sessions WHERE conversation_id = :c",
+            c=str(world.conversation),
+        )
+        closed = http.post(f"/api/v2/proctoring/sessions/{ps[0].id}/warnings/ack")
+        assert closed.json() == {"resumed": True}
+        after = pw.ok(tab.read())
+        assert (after["paused"], after["warning"]) == (False, None)
+        assert 0 <= shown["remaining_seconds"] - after["remaining_seconds"] <= 5
     events = await cw.committed(factory, sql, q=str(world.questions[pw.CODING]))
     kinds = [event.event_type for event in events]
     assert kinds.count("QUICK_ANSWER_AFTER_GAP") == 1, kinds
     assert "LOW_TYPED_RATIO" not in kinds
-    assert "QUICK_ANSWER" not in answered.text
     assert "keydown_offsets_ms" not in str([event.metadata_json for event in events])
     assert (await pw.answers(factory, world))[pw.CODING].state == "final"
 
@@ -966,6 +977,29 @@ async def test_text_the_recorded_keys_do_not_account_for_is_a_finding(candidate,
 async def test_honest_typing_is_not_noted(candidate, world, by, pieces) -> None:
     """Twenty saves in the middle of words, or marked and reopened."""
     assert await _write_code(candidate, world, pieces, None, by=by) == []
+
+
+@pytest.mark.parametrize(("gap_ms", "noted"), [(30, ["FAST_TEXT_ENTRY"]), (75, [])])
+async def test_only_text_entered_faster_than_a_hand_can_type_is_a_warning(
+    candidate, world, gap_ms, noted
+) -> None:
+    """On the first coding answer: a paper has two, too few for a baseline. The
+    honest typist here writes 160 words a minute. Either way the paper goes on."""
+    factory = cw.sessions()
+    offsets = [n * gap_ms + 2_000 * (n // 60) for n in range(len(PASTED["code"]))]
+    behaviour = {"keydown_offsets_ms": offsets, "focus_ms": offsets[-1]}
+    with cw.client(candidate) as http:
+        tab = pw.Sitting(http, world)
+        _until_coding(tab)
+        url = f"{tab.url}/questions/{world.questions[pw.CODING]}"
+        body = pw.ok(http.put(
+            url, json={"answer": PASTED, "action": "submit", "behaviour": behaviour}
+        ))
+    assert await _typing_events(factory, world) == noted
+    assert (body["warning"] is not None, body["paused"]) == (bool(noted), bool(noted))
+    assert body["state"] == "in_progress"
+    held = (await pw.answers(factory, world))[pw.CODING]
+    assert (held.state, held.answer_json, held.auto_score) == ("final", PASTED, None)
 
 
 async def test_what_the_editor_wrote_by_itself_asks_for_no_keystrokes(candidate, world) -> None:

@@ -11,8 +11,8 @@ typed-to-length ratio), writes the aggregates into `proctoring_events` and
 list is never persisted, so there is nothing to reconstruct a typing rhythm
 from later.
 
-THE CANDIDATE IS COMPARED WITH THEMSELVES
------------------------------------------
+THE CANDIDATE IS COMPARED WITH THEMSELVES, AND WITH NO HAND AT ALL
+------------------------------------------------------------------
 "A naturally fast typist should not be flagged for being fast; they should
 only be noted if they are dramatically faster than themselves." The baseline
 is built from the candidate's first `baseline_answers` typed answers and
@@ -50,13 +50,14 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from os.path import commonprefix
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import AssessmentConversation
 from app.models.proctoring import ProctoringEvent, ProctoringSession
 from app.schemas.assessments import AnswerBehaviourIn
+from app.schemas.proctoring import WarningOut
 from app.services.proctoring import catalog
 from app.services.proctoring.config import ProctoringConfig, get_config
 
@@ -265,7 +266,11 @@ def evaluate(
     established = baseline_established(profile, config)
     baseline = _baseline_rate(profile or {}) if established else None
 
-    if (
+    # Faster than anybody types. It needs no baseline: a paper holds two typed
+    # answers at most, so one built from two never judges anything there.
+    if summary.peak_burst > config.fast_entry_max_keys_per_second * config.burst_window_seconds:
+        found.append(("FAST_TEXT_ENTRY", {"peak_burst": summary.peak_burst}))
+    elif (
         baseline
         and summary.sustained_rate is not None
         and summary.sustained_rate > config.fast_entry_multiplier * baseline
@@ -423,11 +428,12 @@ def count_new_text(ps: ProctoringSession, question_id: uuid.UUID, old: str, new:
 async def record_code_typing(
     session: AsyncSession, ps: ProctoringSession, conversation: AssessmentConversation,
     question_id: uuid.UUID, behaviour: AnswerBehaviourIn | None, *, final: bool,
-) -> None:
+) -> WarningOut | None:
     """Take the timings that came with a coding answer and judge its totals.
     `behaviour` is None when none came: a client that stops sending them must
-    not look clean. Everything here is for a person to read."""
-    totals = _totals(ps, question_id)
+    not look clean. Everything here is for a person to read. Returns the
+    warning the typing raised, for the candidate's screen."""
+    totals, warning = _totals(ps, question_id), None
     if behaviour is not None and totals["fresh"]:
         typed = len(behaviour.keydown_offsets_ms) - len(behaviour.backspace_offsets_ms)
         # No more than the text needed, so keys pressed over nothing cannot be
@@ -436,23 +442,25 @@ async def record_code_typing(
         totals["fresh"] = 0
         _keep_totals(ps, question_id, totals)
         # No length: the ratio is judged on the totals below.
-        await record_answer_behaviour(
-            session, ps, conversation, question_id, behaviour, final_length=0
-        )
+        warning = (
+            await record_answer_behaviour(
+                session, ps, conversation, question_id, behaviour, final_length=0
+            )
+        ).warning
     config = get_config()
     added, keys = totals["added"], totals["keys"]
     long_enough = added > config.low_ratio_min_length
     if not (long_enough or final):
-        return
+        return warning
     _keep_totals(ps, question_id, {"added": 0, "keys": 0, "fresh": 0})
     if added < _MIN_CHARACTERS_STATED:
-        return
+        return warning
     if keys < added * _KEYS_RECORDED_SHARE:
         event_type = "TYPING_TIMINGS_MISSING"
     elif long_enough and keys < added * config.low_ratio_threshold:
         event_type = "LOW_TYPED_RATIO"
     else:
-        return
+        return warning
     session.add(
         ProctoringEvent(
             tenant_id=ps.tenant_id, proctoring_session_id=ps.id,
@@ -466,6 +474,14 @@ async def record_code_typing(
         "proctoring.code_typing session_id=%s question_id=%s event=%s",
         ps.id, question_id, event_type,
     )
+    return warning
+
+
+class Recorded(NamedTuple):
+    #: The event types written.
+    events: list[str]
+    #: The warning issued, when one of them was an attempt.
+    warning: WarningOut | None
 
 
 async def record_answer_behaviour(
@@ -475,11 +491,10 @@ async def record_answer_behaviour(
     question_id: uuid.UUID | None,
     behaviour: AnswerBehaviourIn,
     final_length: int,
-) -> list[str]:
+) -> Recorded:
     """Evaluate one submitted answer's timings and record what was notable.
 
-    Never raises for a missing baseline. Returns the event types written, for
-    the caller's log line; the aggregates are on the rows.
+    Never raises for a missing baseline. The aggregates are on the rows.
     """
     from app.services.proctoring import ingestion, state  # noqa: PLC0415 - ingestion imports nothing here
 
@@ -488,16 +503,18 @@ async def record_answer_behaviour(
     summary = summarise(behaviour, final_length, config)
     profile = proctoring_session.behaviour_profile_json
     written: list[str] = []
+    warning: WarningOut | None = None
     for event_type, aggregates in evaluate(summary, profile, config):
         metadata = {**aggregates, "conversation_id": str(conversation.id)}
         written.append(event_type)
         if event_type in catalog.WARNING_EVENTS:
             try:
-                await ingestion.apply_server_event(
+                out = await ingestion.apply_server_event(
                     session, proctoring_session, event_type, now=now,
                     duration_ms=summary.active_ms or None, question_id=question_id,
                     metadata=metadata,
                 )
+                warning = out.warning or warning
                 continue
             except state.StateUnavailable:
                 # The counter could not be reached. The act is still recorded,
@@ -530,4 +547,4 @@ async def record_answer_behaviour(
             "proctoring.behaviour session_id=%s question_id=%s events=%s",
             proctoring_session.id, question_id, ",".join(written),
         )
-    return written
+    return Recorded(written, warning)
