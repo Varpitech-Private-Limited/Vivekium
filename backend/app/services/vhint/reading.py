@@ -27,15 +27,9 @@ from app.schemas.vhint_report import VHintReport
 from app.services import assessment_transcript, bgv_runs, reference_code, vhint_view
 from app.services.proctoring import phrasing
 from app.services.proctoring import report as proctoring_report
-from app.services.vhint import facts, join_stay, legacy
+from app.services.vhint import facts, join_stay, legacy, spec
 
 NOT_MONITORED = "No proctoring report was recorded for this assessment."
-
-TITLE = "V-HINT Analysis Report"
-SUBTITLE = "Human Intelligence Analysis for one candidate and one job"
-CONFIDENTIALITY = "Confidential. For the hiring team of this job only."
-COMPANY = "Vivekium"
-LEGAL_NAME = "Varpitech Private Limited"
 
 BGV_WITHHELD = "Verification findings are not included in this copy."
 DETAIL_WITHHELD = (
@@ -145,6 +139,7 @@ async def load(
             session, link, settings=settings, analysis=analysis, source=source,
             written_at=written_at, background=background, findings=findings,
         )
+    payload["header"] = payload["header"] | spec.REPORT_HEADER
     if not detail:
         payload = without_detail(payload)
     return Loaded(VHintReport.model_validate(payload), written_at, analysis, source_id)
@@ -194,8 +189,6 @@ async def _earlier(
     return legacy.build(
         legacy.Recorded(
             header={
-                "title": TITLE, "subtitle": SUBTITLE, "company": COMPANY,
-                "legal_name": LEGAL_NAME, "confidentiality": CONFIDENTIALITY,
                 "report_date": _day(written_at.date()),
                 "candidate_reference": reference_code.reference_code(
                     link.tenant_id, link.job_id, link.candidate_id
@@ -206,7 +199,7 @@ async def _earlier(
             job={
                 "employer": (tenant.name if tenant else None) or "Not recorded",
                 "title": ((content or {}).get("job") or {}).get("title") or job.title,
-                "level": ((content or {}).get("job") or {}).get("grade")
+                "grade_level": ((content or {}).get("job") or {}).get("grade")
                 or job.level or "Not recorded",
                 "location": (settings.work_location if settings else None)
                 or asked.get("work_mode_location"),

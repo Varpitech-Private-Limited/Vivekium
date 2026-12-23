@@ -10,6 +10,16 @@ from __future__ import annotations
 REPORT_VERSION = "3.0"
 REPORT_TYPE = "V-HINT"
 
+#: What every report says at its head, whenever it was written (the owner's
+#: specification, row 1). `reading.load` puts it on each report it returns.
+REPORT_HEADER: dict[str, str] = {
+    "title": "V-HINT Analysis Report",
+    "subtitle": "V-HINT Analysis · Candidate Intelligence Report",
+    "company": "Vivekium",
+    "legal_name": "Varpitech Private Limited",
+    "confidentiality": "CONFIDENTIAL · EMPLOYER VIEW",
+}
+
 #: V-04: the five job levels, in order (owner walkthrough, 2026-12-21). The
 #: code and the API call the field `job_grade`; every screen calls it the job
 #: level.
