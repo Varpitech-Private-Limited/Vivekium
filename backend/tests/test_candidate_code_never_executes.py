@@ -117,8 +117,8 @@ def test_only_the_allowlisted_modules_can_start_a_program_or_evaluate_code() -> 
             capable[_relative(path)] = hits
     unexpected = {path: sorted(hits) for path, hits in capable.items() if path not in EXECUTION_ALLOWLIST}
     assert not unexpected, (
-        "a shipped process gained an execution path. Candidate code runs in the "
-        f"sandbox only; justify it in EXECUTION_ALLOWLIST or remove it:\n  {unexpected}"
+        "a shipped process gained an execution path. Candidate code never "
+        f"runs; justify it in EXECUTION_ALLOWLIST or remove it:\n  {unexpected}"
     )
     missing = sorted(set(EXECUTION_ALLOWLIST) - set(capable))
     assert not missing, f"allowlisted modules no longer execute anything; drop them: {missing}"
