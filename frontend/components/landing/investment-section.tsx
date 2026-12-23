@@ -21,7 +21,7 @@ export const PLAN_TERMS =
 
 /** What one report is and when it is used; the Terms say the same (lib/legal/documents.ts). */
 export const REPORT_USE =
-  "One report is one candidate's V-HINT Analysis for one job. It is used when the candidate completes the assessment, which means the last question has been answered or its time has run out. An assessment that is never opened, or is started and not completed, uses no report.";
+  "One report is one candidate's V-HINT Analysis for one job. It is used when the candidate completes the assessment, which means the candidate has submitted it or its time has run out. An assessment that is never opened, or is started and not completed, uses no report.";
 
 /** Shown under the Trial's term. The term itself comes from `planTerm`, shared with billing. */
 const TRIAL_VALIDITY = "Valid for 30 days";
