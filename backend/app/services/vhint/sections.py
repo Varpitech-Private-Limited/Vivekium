@@ -30,12 +30,6 @@ from app.services.proctoring import phrasing
 from app.services.proctoring import report as proctoring_report
 from app.services.vhint import evidence, spec
 
-TITLE = "V-HINT Analysis Report"
-SUBTITLE = "V-HINT Analysis · Candidate Intelligence Report"
-COMPANY = "Vivekium"
-LEGAL_NAME = "Varpitech Private Limited"
-CONFIDENTIALITY = "CONFIDENTIAL · EMPLOYER VIEW"
-
 SCALE: tuple[dict[str, str], ...] = (
     {"grade": rating.GRADE_HIGHLY,
      "meaning": "The evidence meets the requirement fully and with depth."},
@@ -54,11 +48,7 @@ def day(value: date) -> str:
 
 def header(link: Any, *, today: date) -> dict[str, str]:
     return {
-        "title": TITLE,
-        "subtitle": SUBTITLE,
-        "company": COMPANY,
-        "legal_name": LEGAL_NAME,
-        "confidentiality": CONFIDENTIALITY,
+        **spec.REPORT_HEADER,
         "report_date": day(today),
         "candidate_reference": reference_code.reference_code(
             link.tenant_id, link.job_id, link.candidate_id

@@ -9,6 +9,7 @@ from typing import Any
 
 from app.schemas.assessments import TranscriptAnswerDetailOut, TranscriptExchangeOut
 from app.services.vhint import legacy
+from app.services.vhint.spec import REPORT_HEADER
 
 #: The words of the version 3.0 shape, spelled here because nothing writes it now.
 LABELS = {"A": "Job-based Requirements", "B": "Functional Alignment",
@@ -40,9 +41,7 @@ PROCTORING = {
 }
 BACKGROUND = {"status": "Not started", "employers": []}
 HEADER = {
-    "title": "V-HINT Analysis Report", "subtitle": "Human Intelligence Analysis for one candidate and one job",
-    "company": "Vivekium", "legal_name": "Varpitech Private Limited",
-    "confidentiality": "Confidential. For the hiring team of this job only.",
+    **REPORT_HEADER,
     "report_date": "4 October 2026", "candidate_reference": "NRP-QAE-P3M8", "job_reference": "NRP-QAE",
 }
 FACTS = {
@@ -139,7 +138,7 @@ def exchanges() -> list[TranscriptExchangeOut]:
 def recorded(**changes: Any) -> legacy.Recorded:
     values: dict[str, Any] = dict(
         header=HEADER, candidate_name="Meera Joseph",
-        job={"employer": "Northwind Retail Payments", "title": "QA Engineer", "level": "Junior",
+        job={"employer": "Northwind Retail Payments", "title": "QA Engineer", "grade_level": "Junior",
              "location": "Chennai", "reporting_line": None, "compensation": "Rs. 10,00,000 to Rs. 14,00,000",
              "joining_requirement": "Within 45 days"},
         dims=[dimension("must_have", "Test design", 91, "Shows depth.", confidence="high", sources=["answer", "resume"]),
