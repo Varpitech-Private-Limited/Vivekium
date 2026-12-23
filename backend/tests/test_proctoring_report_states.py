@@ -123,6 +123,22 @@ def test_a_clean_session_with_no_events_reads_as_genuinely_clean() -> None:
     assert phrasing.NO_EVENTS_AT_ALL in content["summary"]
 
 
+def test_a_noted_session_is_not_said_to_hold_nothing() -> None:
+    content = _compose([
+        _view("TYPING_TIMINGS_MISSING"), _view("TYPING_TIMINGS_MISSING", at_minutes=2),
+    ])
+    assert content["outcome"] == "Assessment completed."
+    assert content["summary"].startswith("No concern was found. Two notes were recorded.")
+    assert len(content["activity_log"]) == 2
+
+
+def test_blocked_attempts_alone_are_never_summed_up_as_no_issues() -> None:
+    content = _compose([_view("BLOCKED_ACTION_ATTEMPTED")])
+    assert content["findings"]["screen_browser"] != [phrasing.NO_ISSUES]
+    assert content["summary"].startswith("The most notable thing detected:")
+    assert "no issues" not in f"{content['outcome']} {content['summary']}".lower()
+
+
 def test_failing_camera_analysis_is_stated_and_marks_the_report_incomplete() -> None:
     content = _compose([_view("SESSION_QUALITY_DEGRADED", note=phrasing.CAMERA_ANALYSIS_FAILING_NOTE)])
     assert content["monitoring_was_incomplete"] is True

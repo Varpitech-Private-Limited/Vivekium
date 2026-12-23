@@ -3,7 +3,6 @@
 // What the hiring team reads (the profile, the preferences) is kept in step.
 import { getState, update } from "@/lib/demo-sim/store";
 import { deleteCandidate, findCompany, sendEmail } from "@/lib/demo-sim/actions";
-import { parsedResume } from "@/lib/demo-sim/seed";
 import { textPdf, dataCopyLines } from "@/lib/demo-sim/pdf";
 import { EMAIL, findStaff } from "@/lib/demo-sim/workspace";
 import type { Candidate, Consent, DemoState } from "@/lib/demo-sim/types";
@@ -11,6 +10,7 @@ import type { AnswerValue, FormFieldDef, FormSectionDef } from "@/components/can
 import { findUpload, forgetUnused, removeBlob, storedBlob } from "../blobs";
 import { RepositoryRejected, repositoryOf } from "../github";
 import { projectOut, projectsOf, readProject, record, resumeReadings, waiting, type ProjectRow } from "../project-reading";
+import { UNREADABLE, profileFrom, readUpload, suggest, type TakenResume } from "../resume-reading";
 import { file, refuse, reply, route } from "../router";
 import { signedIn, signOut } from "../session";
 import { addDays, change, field, me, mine, myId, now } from "./candidate-common";
@@ -19,6 +19,10 @@ import { addDays, change, field, me, mine, myId, now } from "./candidate-common"
 interface Extra {
   profileForm?: { answers: Record<string, AnswerValue>; updatedAt: string };
   resumeSize?: number;
+  /** The last resume uploaded here: what it suggests for the form, or why it did not open. */
+  resume?: { readyAt: string; answers: Record<string, AnswerValue>; problem: string | null };
+  /** The work history came from an uploaded resume, not from the sample data. */
+  ownHistory?: boolean;
   photoKey?: string | null;
   projects?: ProjectRow[];
   retention?: Record<string, boolean | null | string>;
@@ -208,7 +212,11 @@ export function suggestedAnswers(candidate: Candidate): Record<string, AnswerVal
   };
 }
 
-const answersOf = (candidate: Candidate) => readExtra(candidate).profileForm?.answers ?? suggestedAnswers(candidate);
+/** A sample person's form is filled; a new person's holds their name until they save it. */
+const answersOf = (candidate: Candidate) => {
+  const { profileForm, ownHistory } = readExtra(candidate);
+  return profileForm?.answers ?? (ownHistory ? { declaration_full_name: candidate.profile.name } : suggestedAnswers(candidate));
+};
 
 const empty = (value: AnswerValue | undefined) =>
   value === undefined || value === false || value === "" || (Array.isArray(value) && value.length === 0) || (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0);
@@ -322,6 +330,8 @@ route("PUT", FORM, ({ body }) =>
 
 route("GET", `${FORM}/autofill`, () => {
   const candidate = me();
+  const { resume } = readExtra(candidate);
+  if (resume) return now() < resume.readyAt ? { status: "pending", answers: {} } : { status: "ready", answers: resume.answers };
   return candidate.profile.resume ? { status: "ready", answers: suggestedAnswers(candidate) } : { status: "no_resume", answers: {} };
 });
 
@@ -361,39 +371,46 @@ route("PATCH", "/portal/me", ({ body }) =>
 
 // ── The main resume ─────────────────────────────────────────────────────────
 
-const storedResume = (candidate: Candidate) => {
+export const storedResume = (candidate: Candidate) => {
   const resume = candidate.profile.resume;
   return resume
-    ? { has_resume: true, filename: resume.fileName, size_bytes: readExtra(candidate).resumeSize ?? 184_320, uploaded_at: resume.updatedAt }
-    : { has_resume: false, filename: null, size_bytes: null, uploaded_at: null };
+    ? { has_resume: true, filename: resume.fileName, size_bytes: readExtra(candidate).resumeSize ?? 184_320, uploaded_at: resume.updatedAt, problem: readExtra(candidate).resume?.problem ?? null, notice: null }
+    : { has_resume: false, filename: null, size_bytes: null, uploaded_at: null, problem: null, notice: null };
 };
 
+/** How long the page shows that the resume is being read. */
+const READING_MS = 2_500;
+
 /**
- * A new resume. The demo reads no file: a profile with no work history yet
- * is filled from the sample resume, keeping the person's own name and address.
+ * A new main resume, already read. What it says fills the profile the hiring
+ * team reads, and is suggested for the form. A sample person keeps the history
+ * their analyses were written from; only their file and suggestions change.
  */
-export function takeResume(candidate: Candidate, uploadId: string): void {
-  const upload = findUpload(uploadId);
-  if (!upload) throw refuse(422, "Attach the resume again: this upload was not found.");
-  if (!/\.(pdf|docx)$/i.test(upload.filename)) throw refuse(422, "Upload a PDF or DOCX resume.");
+export function takeResume(candidate: Candidate, { filename, size, read }: TakenResume): void {
   const at = now();
-  if (!candidate.profile.experience.length) {
-    const { name, email, phone } = candidate.profile;
-    candidate.profile = { ...parsedResume(at), name, email, phone: phone || "+91 90000 00000" };
-  }
-  candidate.profile.resume = { fileName: upload.filename, updatedAt: at };
-  extraOf(candidate).resumeSize = upload.sizeBytes;
-  removeBlob(upload.key);
+  const extra = extraOf(candidate);
+  extra.ownHistory ||= !candidate.profile.experience.length;
+  if (extra.ownHistory && read) Object.assign(candidate.profile, profileFrom(read), { phone: candidate.profile.phone || read.phone || "" });
+  candidate.profile.resume = { fileName: filename, updatedAt: at };
+  extra.resumeSize = size;
+  extra.resume = {
+    readyAt: new Date(Date.now() + READING_MS).toISOString(),
+    answers: read ? suggest(read) : {},
+    problem: read ? null : UNREADABLE,
+  };
 }
 
 route("GET", "/portal/me/resume", () => storedResume(me()));
-route("PUT", "/portal/me/resume", ({ form }) =>
-  change((draft) => {
+route("PUT", "/portal/me/resume", async ({ form }) => {
+  const taken = await readUpload(field(form, undefined, "resume_upload_id"));
+  const stored = change((draft) => {
     const candidate = me(draft);
-    takeResume(candidate, field(form, undefined, "resume_upload_id"));
+    takeResume(candidate, taken);
     return storedResume(candidate);
-  }),
-);
+  });
+  removeBlob(taken.key);
+  return stored;
+});
 
 // ── The photo ───────────────────────────────────────────────────────────────
 

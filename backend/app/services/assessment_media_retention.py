@@ -59,7 +59,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.dual_mode import (
@@ -343,7 +343,8 @@ async def due_recordings(
 ) -> list[VideoRecording]:
     """Recordings whose media is due for deletion (V-30).
 
-    Due means the job has closed. A recording stamped with
+    Due means the job has closed, or was archived before the assessment was
+    started (O-C1). A recording stamped with
     `media_purge_due_at` before V-30 (the 90-day promise its candidate was
     given) is also due at that date, whichever is earlier; nothing stamps one
     now. `LEAST` ignores a NULL. Reads the TABLE,
@@ -352,11 +353,21 @@ async def due_recordings(
     again. Bounded per pass so one hour's backlog cannot hold a worker past
     its timeout; the next hour takes the rest.
     """
+    from app.models.assessment import AssessmentConversation  # noqa: PLC0415
     from app.models.candidate import JobCandidateLink  # noqa: PLC0415
     from app.models.job import Job  # noqa: PLC0415
 
     moment = now or datetime.now(timezone.utc)
-    effective_due = func.least(VideoRecording.media_purge_due_at, Job.closed_at)
+    effective_due = func.least(
+        VideoRecording.media_purge_due_at,
+        Job.closed_at,
+        # A deletion cannot be undone, so a finished row without a start time stays.
+        case((
+            AssessmentConversation.started_at.is_(None)
+            & AssessmentConversation.completed_at.is_(None),
+            Job.archived_at,
+        )),
+    )
     return list(
         (
             await session.execute(
@@ -366,6 +377,10 @@ async def due_recordings(
                     JobCandidateLink.id == VideoRecording.job_candidate_link_id,
                 )
                 .join(Job, Job.id == JobCandidateLink.job_id)
+                .join(
+                    AssessmentConversation,
+                    AssessmentConversation.id == VideoRecording.conversation_id,
+                )
                 .where(
                     VideoRecording.media_deleted_at.is_(None),
                     effective_due.is_not(None),

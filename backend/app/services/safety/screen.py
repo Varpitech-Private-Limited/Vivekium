@@ -25,7 +25,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Sequence
+from typing import Callable, Sequence
 
 from app.services import conversation_guardrails
 from app.services.projects import invisible_text
@@ -230,3 +230,10 @@ def _disguised_spans(text: str, phrases: Sequence[re.Pattern[str]]) -> list[tupl
         (kept[match.start()].start(), kept[match.end() - 1].end())
         for pattern in phrases for match in pattern.finditer(letters)
     ]
+
+
+def disguised(pattern: re.Pattern[str]) -> Callable[[str], bool]:
+    """A test for one more phrase with its words glued or its letters spaced
+    out. Its gaps may be `\\s+`, `\\s*` or a bounded character class."""
+    phrases = (_letters_only(pattern),)
+    return lambda text: bool(_disguised_spans(text, phrases))

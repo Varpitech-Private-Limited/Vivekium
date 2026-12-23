@@ -2,20 +2,24 @@
 // Sitting a paper in the demo, the way the server runs it: consent and a
 // session before the clock, a final submit, a mark that takes the whole case,
 // a hand-in at the end or when the time is up, and a report for the team.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaperView } from "@/lib/assessment/paper";
 import { setupOf } from "@/lib/demo-sim/hiring";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
+import { balance } from "@/lib/demo-sim/workspace";
 import type { IngestOut } from "@/lib/proctoring/api";
 import type { VHintReport } from "@/lib/vhint-report";
 import { DEMO_PAPERS } from "../content/papers";
+import { handle } from "../backend";
 import { DemoRefusal, apiPath, match, type Method } from "../router";
 import { signIn } from "../session";
 import "./candidate";
 import "./candidate-profile";
 import "./vhint";
 import "./assessment-transcript";
-import { paperOf } from "./candidate-paper";
+import { FINISHED, GRACE_MS, LABELS, paperOf, SAID } from "./candidate-paper";
 
 const LINK = "app-john-backend";
 const PAPER = `/api/v2/assessments/papers/${LINK}`;
@@ -48,6 +52,8 @@ const projects = async () => (await call<{ projects: Listed[] }>("GET", "/portal
 async function removeFailed() {
   for (const { id, status } of await projects()) if (status.startsWith("failed")) await call("DELETE", `/portal/me/projects/${id}`);
 }
+
+const left = () => balance(getState().workspaces.find((item) => item.companyId === "co-northwind"));
 
 async function begin(level?: string): Promise<PaperView> {
   if (level) {
@@ -129,6 +135,10 @@ describe("before the clock", () => {
       ["POST", `${link}/join-stay/finish`],
       ["POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true }],
       ["POST", `${link}/session-media/start`],
+      ["POST", `/api/v2/assessments/conversations/conv-${LINK}/recording/segments`, { source_format: "video/webm" }],
+      ["POST", `/api/v2/assessments/conversations/conv-${LINK}/recording/segments/seg-1/parts/1`, { size_bytes: 1, final: true }],
+      ["POST", `/api/v2/assessments/conversations/conv-${LINK}/recording/segments/seg-1/complete`],
+      ["POST", `/api/v2/assessments/conversations/conv-${LINK}/recording/finalize`],
       ["GET", PAPER],
       ["POST", `${PAPER}/start`],
     ] as const) {
@@ -149,6 +159,9 @@ describe("before the clock", () => {
     const { candidate_rules } = (await call<{ candidate_rules: string[] }>("GET", "/api/v2/proctoring/config")).body;
     expect(candidate_rules[4]).toBe(
       "The paper has 30 questions, shown one at a time. You can mark a question for later and come back to it. Only marked questions open again. An answer you submit is final."
+    );
+    expect(candidate_rules[5]).toBe(
+      "One clock of 60 minutes covers the whole paper, measured by our server. It keeps running if you lose your internet connection. When the time runs out, your paper is handed in with the answers you have chosen."
     );
   });
 
@@ -245,6 +258,22 @@ describe("answering", () => {
     expect(view).toMatchObject({ state: "in_progress", marked_count: 1, submitted_count: 29 });
   });
 
+  it("shows a reopened question again after a reload, and then the next marked one", async () => {
+    let view = await begin();
+    const marked = view.items.slice(0, 3).map(({ id }) => id);
+    for (const id of marked) view = (await put(id, "mark", null)).body;
+    await call("GET", `${PAPER}/questions/${marked[1]}`);
+    expect((await call("GET", PAPER)).body.question!.id).toBe(marked[1]);
+    // With questions still unseen, a marked one leads back to them.
+    view = (await put(marked[1], "mark", null)).body;
+    expect(view.question!.number).toBe(4);
+    while (view.question) view = (await put(view.question.id, "submit", picks(view))).body;
+    view = (await call("GET", `${PAPER}/questions/${marked[0]}`)).body;
+    view = (await put(marked[0], "submit", picks(view))).body;
+    expect(view.question!.id).toBe(marked[1]);
+    expect((await put(marked[1], "mark", null)).body.question!.id).toBe(marked[2]);
+  });
+
   it("refuses an answer in another question's shape", async () => {
     const view = await begin();
     expect((await put(view.question!.id, "submit", pick("z"))).status).toBe(422);
@@ -288,11 +317,29 @@ describe("the end", () => {
   it("hands the paper in when the hour is over and keeps no later answer", async () => {
     const view = await begin();
     await put(view.question!.id, "save", pick("b"));
-    vi.advanceTimersByTime(60 * 60_000 + 1);
+    vi.advanceTimersByTime(60 * 60_000 + GRACE_MS);
+    expect((await call("GET", PAPER)).body).toMatchObject({ state: "in_progress", remaining_seconds: 0 });
+    vi.advanceTimersByTime(1);
     const late = await put(view.question!.id, "submit", pick("a"));
-    expect(late).toMatchObject({ status: 200, body: { state: "finished", submit_reason: "time_up" } });
+    expect(late).toMatchObject({ status: 200, body: { state: "finished", submit_reason: "time_up", message: FINISHED.time_up } });
     const { record } = paperOf(getState().applications.find((item) => item.id === LINK)!)!;
     expect(record.answers[view.question!.id]).toEqual(pick("b"));
+  });
+
+  it("is closed by the server when the hour is over, although the candidate's page never asks again", async () => {
+    const view = await begin();
+    await put(view.question!.id, "save", pick("b"));
+    signIn({ portal: "company", personaId: "p-owner" });
+    const team = async () => {
+      await handle(new Request("http://demo.localhost/api/v1/jobs"));
+      return getState().applications.find((item) => item.id === LINK)!;
+    };
+    vi.advanceTimersByTime(60 * 60_000 + GRACE_MS);
+    expect((await team()).assessment.status).toBe("in progress");
+    vi.advanceTimersByTime(1);
+    const { assessment, stage } = await team();
+    expect([assessment.status, stage]).toEqual(["complete", "Decision"]);
+    expect((await call("GET", `/api/v2/vhint/links/${LINK}`)).status).toBe(200);
   });
 
   it("offers no earlier conversation to finish", async () => {
@@ -413,14 +460,16 @@ describe("a camera that stops", () => {
     expect((await call("GET", PAPER)).body).toMatchObject({ paused: false, remaining_seconds: 3540, question: { id } });
   });
 
-  it("ends the paper after two minutes, with the answers so far", async () => {
+  it("ends the paper after two minutes, with the answers so far and no report used", async () => {
     const view = await begin();
+    const reports = left();
     await put(view.question!.id, "submit", pick("a"));
     await send("MIC_STREAM_FAILED");
     vi.advanceTimersByTime(121_000);
     const beat = (await call("POST", `${session}/heartbeat`, {})).body as unknown as IngestOut;
     expect(beat.termination).toMatchObject({ reason_code: "DEVICE_RECOVERY_TIMED_OUT" });
     expect((await call("GET", PAPER)).body).toMatchObject({ state: "finished", submit_reason: "session_ended", submitted_count: 1 });
+    expect(left()).toBe(reports);
   });
 
   it("ends the paper on the third stop", async () => {
@@ -430,5 +479,15 @@ describe("a camera that stops", () => {
       await send("DEVICE_RECOVERED");
     }
     expect((await send("CAMERA_STREAM_FAILED")).termination).toMatchObject({ reason_code: "DEVICE_PAUSE_LIMIT_EXCEEDED" });
+  });
+});
+
+describe("the server's words", () => {
+  const source = (file: string) => readFileSync(resolve(process.cwd(), "../backend/app", file), "utf-8").replace(/\r\n/g, "\n").replace(/"\s*\n\s*"/g, "");
+
+  it("are used for every refusal, ending and section, with its grace", () => {
+    const server = source("services/assessment_paper/delivery.py") + source("services/proctoring/gate.py");
+    for (const sentence of [...Object.values(SAID), ...Object.values(FINISHED), ...Object.values(LABELS)]) expect(server, sentence).toContain(`"${sentence}"`);
+    expect(source("core/config.py")).toContain(`assessment_submit_grace_seconds: int = ${GRACE_MS / 1000}\n`);
   });
 });

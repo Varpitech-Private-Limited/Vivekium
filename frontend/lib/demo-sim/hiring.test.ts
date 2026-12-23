@@ -4,11 +4,11 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { reportOf } from "@/lib/demo-backend/content/reports";
-import { advance, apply, deleteCandidate, finishAssessment, sendEmail } from "./actions";
+import { advance, apply, deleteCandidate, finishAssessment, moveStage, sendEmail } from "./actions";
 import { renderEmail } from "./emails";
 import { JOHN, createSeed } from "./seed";
 import {
-  acceptInvitation, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, inviteToAssessment, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
+  acceptInvitation, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
 } from "./hiring";
 import { buildReport } from "./hiring-report";
 import { CHECK_ITEMS } from "./seed-hiring";
@@ -77,7 +77,7 @@ describe("applying by link", () => {
     expect(() => saveJd(s, JOB, job(s).jd)).toThrow("were fixed on");
     expect(() => saveSkills(s, JOB, setup(s).skills)).toThrow("were fixed on");
 
-    inviteToAssessment(s, [id]);
+    moveStage(s, id, "Action needed");
     expect(s.emails[0].template).toBe("candidate_action_needed");
     finishAssessment(s, id, REPORT);
     const application = s.applications.find((item) => item.id === id)!;
@@ -223,7 +223,7 @@ describe("people in the workspace", () => {
     expect(s.applications.find((item) => item.id === "app-sam-backend")?.assessment.report).toBeTruthy();
     expect(balance(northwind)).toBe(before - 1);
     Object.assign(northwind, { lots: [], ledger: [] });
-    for (const invite of [() => inviteToAssessment(s, ["app-john-frontend"]), () => advance(s, "app-john-frontend")]) expect(invite).toThrow("no reports left");
+    expect(() => advance(s, "app-john-frontend")).toThrow("Not enough reports. Inviting 1 candidate to this STEM role");
   });
 
   it("lets a person invited on the Hiring Team page join from the email, once", () => {

@@ -11,7 +11,7 @@ import { newSetup, type Bucket, type JobSetup } from "@/lib/demo-sim/seed-hiring
 import { saveRequisition } from "@/lib/demo-sim/intelligence";
 import { getState } from "@/lib/demo-sim/store";
 import type { DemoState, Job } from "@/lib/demo-sim/types";
-import { departmentsOf, holds } from "@/lib/demo-sim/workspace";
+import { departmentsOf, holds, needReportsToCreateJob } from "@/lib/demo-sim/workspace";
 import type { HiringTeamMember } from "@/lib/types";
 import type { TeamChange, WorkflowType } from "@/lib/job-access";
 import { refuse, reply, route } from "../router";
@@ -56,6 +56,7 @@ const band = (min?: number | null, max?: number | null) => (min != null && max !
 
 /** Written from what was typed, with no model behind it, so it says it is a template (rule 6). */
 route("POST", "/jobs/generate-jd", ({ body }) => {
+  needReportsToCreateJob(getState(), me().companyId);
   const brief = fields<Brief>(body);
   if (!brief.title?.trim()) throw refuse(422, "Give the job a title.");
   const jd = draftJd(
@@ -84,6 +85,7 @@ function checkPay(given: Partial<JobBody>) {
 route("POST", "/jobs", async ({ body }) => {
   const member = me();
   if (!holds(member, "create_job")) throw refuse(403, "Your role does not create jobs.");
+  needReportsToCreateJob(getState(), member.companyId);
   const given = fields<JobBody>(body);
   if (!given.title?.trim()) throw refuse(422, "Give the job a title.");
   if (!given.grade) throw refuse(422, "Choose the job level.");

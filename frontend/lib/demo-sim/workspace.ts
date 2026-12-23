@@ -4,6 +4,7 @@
 // would refuse throws, and `act` then saves nothing.
 import { COMPANY_ROLE_LABELS, LEADERSHIP_ROLES, manageableRoles, requiresDepartment, seatTitle } from "@/lib/staff-roles";
 import type { ComplianceDocumentType, ComplianceSlot, StaffRole, SupportMessage, SupportThreadStatus } from "@/lib/types";
+import { DemoRefusal } from "../demo-backend/router";
 import { sendEmail } from "./actions";
 import { PLANS, ROLLOVER_MONTHS, TRIAL_DAYS, addMonths, blankWorkspace, gstOn, planExpiry } from "./seed-workspace";
 import { newId } from "./store";
@@ -523,16 +524,45 @@ export function workspaceFor(draft: DemoState, companyId: string): Workspace {
 const move = (workspace: Workspace, event: Ledger["event"], delta: number, note: string, at = now(), kind?: Kind) =>
   workspace.ledger.unshift({ id: newId("led"), at, event, delta, note, kind });
 
-/** Reports available, never below zero: `spendReport` refuses when there are none. */
+/** Reports available. Below zero when assessments already running finished without one: they are charged all the same. */
 export const balance = (workspace: Workspace | undefined, at = now()) =>
   (workspace?.ledger ?? []).reduce((sum, row) => sum + row.delta, 0) -
   (workspace?.lots ?? []).filter((lot) => lot.expiresAt <= at).reduce((sum, lot) => sum + lot.left, 0);
 
-/** Refuse, in the same words for the company and the candidate, when an assessment could not be paid for. */
-export function needReports(s: DemoState, companyId: string | undefined): void {
-  if (companyId && balance(s.workspaces.find((item) => item.companyId === companyId)) <= 0) {
-    refuse(`${companyName(s, companyId)} has no reports left, so assessments are paused until it buys a plan on its Billing page.`);
-  }
+const reportsOf = (s: DemoState, companyId: string) => balance(s.workspaces.find((item) => item.companyId === companyId));
+
+/** Open invitations and running assessments: each holds one report until it finishes (`_open_assessment_subunits`). */
+function held(s: DemoState, companyId: string, except?: string): number {
+  const jobs = new Set(s.jobs.filter((job) => job.companyId === companyId).map((job) => job.id));
+  return s.applications.filter(
+    (item) => item.id !== except && jobs.has(item.jobId) && item.stage === "Action needed" && item.assessment.status !== "complete",
+  ).length;
+}
+
+/** The server's three questions about the balance (`services/entitlements.py`), each a 402 in its words. */
+export function needReportsToInvite(s: DemoState, job: Job | undefined, count = 1): void {
+  if (!job) return;
+  const left = reportsOf(s, job.companyId);
+  const required = count + held(s, job.companyId);
+  if (left >= required) return;
+  throw new DemoRefusal(
+    402,
+    `Not enough reports. Inviting ${count === 1 ? "1 candidate" : `${count} candidates`} to this ${kindOf(job) === "STEM" ? "STEM" : "Non-STEM"} role ` +
+      "needs 1 report per V-HINT Analysis, and open invitations and assessments already under way hold reports too: " +
+      `${required} reports in all. Current balance: ${left} reports, ${required - left} short. Not enough reports for another invitation. ` +
+      "Nobody was invited. Top up, or invite fewer candidates.",
+  );
+}
+
+/** Asked when the clock would start. The candidate is told nothing about the employer's balance. */
+export function needReportToStart(s: DemoState, job: Job | undefined, applicationId: string): void {
+  if (!job || reportsOf(s, job.companyId) >= 1 + held(s, job.companyId, applicationId)) return;
+  throw new DemoRefusal(402, "This assessment cannot be started right now. Please try again later, and contact the hiring team if this continues.");
+}
+
+export function needReportsToCreateJob(s: DemoState, companyId: string): void {
+  if (reportsOf(s, companyId) > 0) return;
+  throw new DemoRefusal(402, "Your reports are used up, so new jobs cannot be created. Buy a plan to continue creating jobs and assessing candidates.");
 }
 
 /** Take what is past its term (three months, or 30 days for the Trial) off the balance, with a line in the statement for each. */
@@ -571,7 +601,9 @@ export function buyPlan(draft: DemoState, actorId: string, planId: string): void
   if (alreadyBought(workspace, planId)) refuse("The Trial can be bought once for each company. Choose another plan.");
   const at = now();
   expireReports(workspace, at);
-  addLot(workspace, `${plan.name} plan`, plan.reports, at, planExpiry(plan, at));
+  // What was used beyond the balance comes out of the new reports first.
+  const owed = Math.max(0, -balance(workspace, at));
+  addLot(workspace, `${plan.name} plan`, Math.max(0, plan.reports - owed), at, planExpiry(plan, at));
   const count = draft.workspaces.reduce((sum, item) => sum + item.purchases.length, 0);
   workspace.purchases.unshift({
     id: newId("buy"),
@@ -589,10 +621,9 @@ export function buyPlan(draft: DemoState, actorId: string, planId: string): void
 /** The role type of a job; the statement keeps it with each report used. */
 export const kindOf = (job: Job): Kind => (["engineering", "data"].includes(job.family) ? "STEM" : "NON_STEM");
 
-/** A finished assessment uses one report. */
+/** A finished assessment uses one report, even into the negative: the work is done. */
 export function spendReport(draft: DemoState, job: Job | undefined): void {
   if (!job) return;
-  needReports(draft, job.companyId);
   const workspace = workspaceFor(draft, job.companyId);
   expireReports(workspace);
   draw(workspace, 1);

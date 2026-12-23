@@ -264,16 +264,21 @@ def needs_a_person(grade: SkillGrade) -> bool:
     )
 
 
+def must_be_read(record: Any) -> bool:
+    """The automatic review could not rely on all of this code
+    (`assessment_paper.coding_review` says when)."""
+    return _review(record).get("needs_human_review") is True
+
+
 def review_flags(
     skills: Sequence[ContractSkill], questions: Sequence[Any], structured: Mapping[str, Any]
 ) -> list[str]:
-    """Why a person must read a coding answer themselves: the review could not rely
-    on all of it (`assessment_paper.coding_review` says when). An honest answer
-    may be flagged, so the reason accuses nobody. It moves no grade."""
+    """Why a person must read a coding answer themselves. An honest answer may be
+    flagged, so the reason accuses nobody. It moves no grade."""
     asked = {
         question.competency_id for question in questions
         if question.question_type == question_types.CODING
-        and _review(structured.get(str(question.id))).get("needs_human_review") is True
+        and must_be_read(structured.get(str(question.id)))
     }
     return [
         f"the code written for {skill.name} could not be relied on in full by the automatic review; read it yourself"

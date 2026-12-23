@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.services.assessment_formats.types import MAX_CODE_CHARS
@@ -44,6 +45,11 @@ class Syntax:
     parses: bool | None
     #: The same for the reviewer, with where the first fault is.
     fact: str
+    #: The code without its comments and the strings that are no part of a
+    #: statement, line for line. None when no parser finished.
+    bare: str | None = field(default=None, repr=False, compare=False)
+    #: Whether every comment was found for certain, and so is empty in `bare`.
+    located: bool = field(default=False, compare=False)
 
 
 NOT_ESTABLISHED = Syntax(None, "not established")
@@ -56,10 +62,11 @@ def check(language: str, code: str) -> Syntax:
         raise ValueError(f"no parser for {language!r}")
     if len(code) > MAX_CODE_CHARS:
         raise ValueError("the code is longer than an answer may be")
+    source = code.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8", "replace")
     try:
         child = subprocess.run(
             [sys.executable, "-m", "app.services.assessment_paper.syntax_child", language],
-            input=code.encode("utf-8", "replace"), capture_output=True, timeout=PARSE_SECONDS,
+            input=source, capture_output=True, timeout=PARSE_SECONDS,
             env=child_environment(), cwd=Path(__file__).resolve().parents[3], check=False,
         )
     except subprocess.TimeoutExpired:
@@ -74,9 +81,29 @@ def check(language: str, code: str) -> Syntax:
     if found is None:
         logger.warning("paper_syntax.not_finished language=%s chars=%d", language, len(code))
         return NOT_ESTABLISHED
-    if not found:
-        return Syntax(True, "it parses")
-    line, missing = found
+    fault, asides, located = found
+    bare = _without(source, asides)
+    if fault is None:
+        return Syntax(True, "it parses", bare, located)
+    line, missing = fault
     where = f"near line {_LINE_WORDS[line]}" if line < len(_LINE_WORDS) else f"after line {_LINE_WORDS[-1]}"
     what = f"a '{missing}' is missing {where}" if missing else f"the part that begins {where} cannot be read"
-    return Syntax(False, f"it does not parse: {what}")
+    return Syntax(False, f"it does not parse: {what}", bare, located)
+
+
+#: How a comment, a directive or a string opens, and what closes it.
+_OPENS = re.compile(rb"//|/\*|#[^\S\n]*(?:region|endregion|error|warning)\b|#|[A-Za-z@$]{0,2}(\"\"\"|\'\'\'|[\"'`])")
+
+
+def _without(source: bytes, asides: list[list[int]]) -> str:
+    """The source with the text of these places emptied. What opens and closes
+    them stays, and so does every line."""
+    kept, at = [], 0
+    for start, end in sorted(asides):
+        if start >= at:
+            opened = _OPENS.match(source, start, end)
+            mark = opened[0] if opened else b" "
+            closed = b"*/" if mark == b"/*" else (opened and opened[1]) or b""
+            kept += [source[at:start], mark, b"\n" * source.count(b"\n", start, end), closed]
+            at = end
+    return b"".join([*kept, source[at:]]).decode("utf-8", "replace")

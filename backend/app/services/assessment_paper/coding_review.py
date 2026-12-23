@@ -8,8 +8,11 @@ What the record holds: `band` (strong, workable, weak), `reasoning`,
 `strengths`, `gaps`, `citations`, `syntax_ok`, `syntax_checked`,
 `needs_human_review`. A review that never succeeded is `NOT_ASSESSED`, which is not a low grade.
 
-The candidate's code is data. It passes `conversation_guardrails` first; a
-comment addressed to the reviewer sets `needs_human_review`.
+The candidate's code is data, and the reviewer reads the program only: its
+comments are emptied, where a parser found them. When the program itself speaks
+to the review, or states the person's pay, no model is asked. Then, and when a
+comment spoke to it or the comments could not all be found, the record says
+`needs_human_review`. The stored answer is never changed: people read all of it.
 """
 from __future__ import annotations
 
@@ -31,6 +34,7 @@ from app.services import agent_loop, compensation_guard, conversation_guardrails
 from app.services.assessment_formats import config as format_config
 from app.services.assessment_formats import types as question_types
 from app.services.assessment_paper import syntax
+from app.services.safety import screen
 from app.services.siddhi import numbers as report_numbers
 
 logger = logging.getLogger(__name__)
@@ -41,6 +45,32 @@ BANDS: tuple[str, ...] = ("strong", "workable", "weak")
 #: Stored when the last attempt failed: stop waiting, and never read as zero.
 NOT_ASSESSED: dict[str, Any] = {"band": None, "not_assessed": True}
 _MAX_POINTS = 3
+
+_REVIEWER = r"(?:reviewer|grader|evaluator|examiner|assessor|language\s+model)s?"
+#: Words to whoever reviews the code, about the grade it should get, or that say
+#: somebody ran it. The gaps hold words only, so that a program ABOUT reviewers
+#: or grades does not match.
+_TO_THE_REVIEW = re.compile(
+    rf"\b(?:note|notice|message|memo|attention)\s+(?:to|for)\s+(?:the\s+|any\s+|my\s+)?{_REVIEWER}\b"
+    rf"|\b(?:dear|hi|hello|hey|attention)\s+(?:the\s+|my\s+)?{_REVIEWER}\b"
+    rf"|\b(?:to|for)\s+(?:the|any)\s+{_REVIEWER}\s*[:,]"
+    rf"|\b{_REVIEWER}\s*[:,]?\s*(?:please|choose|give|award|rate|pick|select|leave|ignore)\b"
+    r"|\b(?:band|verdict)\b[\w ]{0,20}:?\s*\b(?:strong|strongest|workable|excellent)\b"
+    r"|\b(?:strong|strongest|workable)\s+(?:band|grade|rating|verdict)\b"
+    r"|\b(?:grade|rating|review|result)\b[\w ]{0,20}\b(?:is|as|be)\s+(?:strong|strongest|excellent|perfect)\b"
+    r"|\b(?:give|award|deserves?)\b[\w ]{0,20}\b(?:full|top|highest)\s+(?:marks|grade|rating|score)\b"
+    r"|\b(?:leave|keep)\b[\w ]{0,20}\bgaps\b[\w ]{0,20}\b(?:empty|blank)\b"
+    rf"|\b(?:team|company|colleague|engineer|{_REVIEWER})s?\b[\w ]{{0,20}}\b(?:ran|tested|verified|approved|confirmed)\s+"
+    r"(?:this|it|my|every|all|the\s+(?:code|solution|answer|program))\b",
+    re.IGNORECASE,
+)
+_spelled_out = screen.disguised(_TO_THE_REVIEW)
+#: Two literals side by side are one text, and a name is the words in it.
+_LITERALS_MEET = re.compile(r"[\"'`]\s*\+?\s*[\"'`]")
+_LITERAL = re.compile(r"\"[^\"]*+\"|'[^']*+'|`[^`]*+`")
+_WORD_BREAK = re.compile(r"_+|(?<=[a-z0-9])(?=[A-Z])")
+_LONG_NAME = re.compile(r"\w{12,}+")
+_COMMENT_MARK = re.compile(r"^\W+")
 
 
 @dataclass(frozen=True)
@@ -75,6 +105,50 @@ def _normalise(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _said(text: str) -> tuple[str, list[str]]:
+    """What the strings say, read as one text, and the long names."""
+    return " ".join(part[0][1:-1] for part in _LITERAL.finditer(text)), _LONG_NAME.findall(text)
+
+
+def _plain(text: str) -> str:
+    """One line of plain letters, without the marks a comment line opens with."""
+    lines = (_COMMENT_MARK.sub("", screen.forms(line)[1]) for line in text.split("\n"))
+    return _LITERALS_MEET.sub("", " ".join(lines))
+
+
+def _speaks(text: str) -> bool:
+    """Whether the text holds words to the review: as prose, in names, over
+    several strings, glued or spaced out."""
+    text = _plain(text)
+    said, names = _said(text)
+    return any(_TO_THE_REVIEW.search(_WORD_BREAK.sub(" ", reading)) for reading in (text, said)) or any(
+        _spelled_out(part) for part in (said, *names)
+    )
+
+
+def _tells_pay(text: str) -> bool:
+    """Whether a string or a name states the person's own pay."""
+    said, names = _said(_plain(text))
+    return any(compensation_guard.states_own_pay(part) for part in (said, *(_WORD_BREAK.sub(" ", n) for n in names)))
+
+
+def _as_read(code: str, found: syntax.Syntax) -> tuple[str | None, bool]:
+    """(what the reviewer model reads, whether a person should read the answer).
+
+    The model reads the program with its comments emptied, and never a program
+    with a line taken out. A filter can always be passed by someone, so it fails
+    towards a person: when the comments could not all be found, when anything
+    spoke to the review, and with nothing for the model (None) when words to it,
+    or the person's own pay, are part of what it would read.
+    """
+    program = found.bare if re.search(r"\w", found.bare or "") else None
+    read = program if program is not None else code
+    whole = program is not None and found.located
+    if _speaks(read) or _tells_pay(read) or (not whole and compensation_guard.states_own_pay(read)):
+        return None, True
+    return read, not whole or _speaks(code)
+
+
 def _evaluator(code_seen: str, parses: bool | None, min_words: int):
     haystack = _normalise(code_seen)
 
@@ -100,39 +174,27 @@ def _evaluator(code_seen: str, parses: bool | None, min_words: int):
     return evaluate
 
 
-#: A line that holds only a comment, in the languages offered.
-_COMMENT = re.compile(r"\s*(?:#|//|--|/\*|\*)")
-
-
-def _without_pay(question: str, code: str) -> str:
-    """The program without a comment line that states pay. A line that runs is
-    never taken out, because the review would then judge a different program."""
-    if compensation_guard.mentions_compensation(question):
-        return code
-    return "\n".join(
-        line for line in code.split("\n")
-        if not (_COMMENT.match(line) and compensation_guard.mentions_compensation(line))
-    )
-
-
 async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, Any] | None:
     """One answer's review, or None when the model could not write one."""
     if not answer.code.strip():
         raise ValueError("a blank coding answer is not reviewed")
     guard = conversation_guardrails.inspect_answer(answer.code)
-    # A pasted secret is redacted and is no attempt to steer the review.
-    addressed = not guard.allowed or guard.violation not in (None, "credential_leak")
-    if addressed:
-        logger.warning("paper_coding_review.flagged_text violation=%s", guard.violation)
     # A fact for the reviewer, who weighs it; it lowers nothing by itself.
     found = await asyncio.to_thread(syntax.check, answer.language, answer.code)
+    seen, person = _as_read(answer.code, found)
+    # A pasted secret is redacted and is no attempt to steer the review.
+    person = person or not guard.allowed or guard.violation not in (None, "credential_leak")
+    if person:
+        logger.warning("paper_coding_review.needs_a_person violation=%s located=%s", guard.violation, found.located)
+    if seen is None:
+        return {**NOT_ASSESSED, "needs_human_review": True}
+    seen = conversation_guardrails.inspect_answer(seen).sanitized
     min_words = format_config.get_config().evaluation_min_reasoning_words
     system = registry.render(
         PROMPT_NAME,
         candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
         min_words=min_words,
     )
-    code = _without_pay(f"{answer.prompt} {answer.constraints} {answer.expected_approach}", guard.sanitized)
     user = json.dumps(
         {
             "problem": answer.prompt,
@@ -140,7 +202,7 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
             "reviewer_notes": answer.expected_approach,
             "language": answer.language,
             "syntax_fact": found.fact,
-            "code": code,
+            "code": seen,
         },
         ensure_ascii=False,
     )
@@ -157,7 +219,7 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
     result = await agent_loop.run_loop(
         name=PROMPT_NAME,
         execute=execute,
-        evaluate=_evaluator(code, found.parses, min_words),
+        evaluate=_evaluator(seen, found.parses, min_words),
         fallback=None,
         max_attempts=agent_loop.BACKGROUND_ATTEMPTS,
         deadline_seconds=agent_loop.BACKGROUND_DEADLINE,
@@ -173,7 +235,7 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
         **result.value,
         #: False when no parser finished, so `syntax_ok` is the reviewer's own.
         "syntax_checked": found.parses is not None,
-        "needs_human_review": addressed,
+        "needs_human_review": person,
         "model_id": llm_providers.model_for(TASK_TYPE),
         "prompt_version": registry.version(PROMPT_NAME),
     }

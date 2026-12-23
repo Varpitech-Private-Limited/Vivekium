@@ -48,7 +48,8 @@ Fairness rules (engineering choices, not owner statements):
 - One act counts once: a Path B event within `proctoring_attempt_merge_seconds` (5) of the counted one, or in the same batch, is recorded and not counted. Other blocked keys are recorded only.
 - Typing is judged on the code answers of a paper, which send timings and never characters. Text that arrives without its timings is recorded as `TYPING_TIMINGS_MISSING` (Path C): a gap in the record, not a finding.
 - In an assessment started before the paper, every typed answer is judged and a spoken one never is.
-- Fast typing is judged against the candidate's own pace. `QUICK_ANSWER_AFTER_GAP` is no keystroke for `quick_answer_gap_seconds` (90), then at least `quick_answer_min_chars` (100) within `quick_answer_max_seconds` (20). The numbers are starting points, not tuned on samples.
+- `FAST_TEXT_ENTRY` has two limits, and passing either is an attempt. The first is the candidate's own pace: 3.5 times it, held for 10 seconds, once two typed answers have set that pace. The second is a pace no hand can keep, and it needs no earlier answer: more than 25 keys a second, held for five seconds. Exactly 25 is allowed. A paper holds two typed answers at most, so on a paper only the second limit can apply.
+- `QUICK_ANSWER_AFTER_GAP` is no keystroke for `quick_answer_gap_seconds` (90), then at least `quick_answer_min_chars` (100) within `quick_answer_max_seconds` (20). The numbers are starting points, not tuned on samples.
 
 All three attempts show a warning that holds the clock until acknowledged; the third says it is the last. Every later attempt is recorded with `no_warning_left` and the assessment carries on. The store of the counter being unreachable answers 503 rather than silently counting nothing.
 
@@ -164,7 +165,8 @@ and this implementation does not invent one.
 The SESSION RECORDING (not a proctoring artifact: `services/video/`) is
 removed when its job closes (V-30). Closing the job schedules
 `pickready.purge_assessment_media`, and the nightly run is the check behind
-it. A recording stamped with `media_purge_due_at` before V-30 is also removed
+it. Archiving a job schedules the same task, which then deletes only the
+recordings of assessments that were never started. A recording stamped with `media_purge_due_at` before V-30 is also removed
 at that date, whichever is earlier; nothing stamps one now. The preview URL
 tells the browser not to store the file, and the page plays it from memory
 and releases it when the player closes (V-49).

@@ -1213,16 +1213,23 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_assessment_paper(self) -> "Settings":
         """Refuse a bank or a clock that cannot work, at boot."""
-        if not 60 < self.assessment_paper_deadline_seconds < self.assessment_question_redispatch_seconds:
+        if not 60 < self.assessment_paper_deadline_seconds <= self.assessment_question_lease_seconds - 60:
             raise ValueError(
-                "ASSESSMENT_PAPER_DEADLINE_SECONDS must be above 60 and below "
-                "ASSESSMENT_QUESTION_REDISPATCH_SECONDS"
+                "ASSESSMENT_PAPER_DEADLINE_SECONDS must be above 60 and at least two "
+                "minutes below ASSESSMENT_QUESTION_REDISPATCH_SECONDS"
             )
         if self.question_bank_use_limit < 1 or self.question_bank_min_answers < 1:
             raise ValueError("QUESTION_BANK_USE_LIMIT and QUESTION_BANK_MIN_ANSWERS must be at least 1")
         if not 0 <= self.question_bank_too_hard < self.question_bank_too_easy <= 1:
             raise ValueError("QUESTION_BANK_TOO_HARD must be below QUESTION_BANK_TOO_EASY, both from 0 to 1")
         return self
+
+    @property
+    def assessment_question_lease_seconds(self) -> int:
+        """How long one run keeps a second one out. Over a minute before the
+        page offers "Try again", so a killed worker never blocks the retry, and
+        a minute after the run's own deadline, for its reads and its save."""
+        return self.assessment_question_redispatch_seconds - 60
 
     @property
     def is_production(self) -> bool:

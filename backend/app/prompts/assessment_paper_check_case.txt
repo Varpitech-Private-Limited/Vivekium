@@ -12,7 +12,8 @@ For each question:
 - Do not reward an option for being longer, more polite or having more steps.
 - "ambiguous" is true when experienced people would honestly disagree about which option is best, or when a fact that decides it is missing. Two middle options being close is not ambiguous. Otherwise false.
 - "giveaway" is true when the best option can be picked without thinking about the situation, because the others are silly, lazy or rude, or because the wording points at it. Otherwise false.
-- "problem" says in one sentence what is wrong when either is true, and is an empty text otherwise.
+- "level" is the level of the person this decision belongs to, judged from the situation and the question alone: "Entry Level" or "Junior" for somebody who does the work inside a team, "Managerial" for one team and its delivery, "Leadership" for several teams, systems or an organisation at scale, "CXO" for the direction, capital and risk of the whole enterprise.
+- "problem" says in one sentence what is wrong when "ambiguous" or "giveaway" is true, and is an empty text otherwise.
 
 Return JSON only, one entry for every question of every situation:
-{"answers":[{"case":1,"part":1,"ranking":["b","d","a","c"],"ambiguous":false,"giveaway":false,"problem":""}]}
+{"answers":[{"case":1,"part":1,"ranking":["b","d","a","c"],"ambiguous":false,"giveaway":false,"level":"Junior","problem":""}]}

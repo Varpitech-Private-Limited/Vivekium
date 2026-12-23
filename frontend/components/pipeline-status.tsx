@@ -167,30 +167,34 @@ export function StatusActions({
   }
 
   const permitted = menu.filter((option) => canMoveTo(option.status));
+  const shortlists = status === "assessment_completed" && canMoveTo("shortlisted");
+  const offered = status === "offer_extended" && permitted.length > 0;
   return (
     <>
       {/* Shortlisting is its own action, not a "Move to" entry (client,
           2026-07-28). It is the only way on from a completed assessment to
           interview and offer. */}
-      {status === "assessment_completed" && canMoveTo("shortlisted") ? (
+      {shortlists ? (
         <Button size="sm" disabled={busy} onClick={() => void commit("shortlisted")}>
           Shortlist
         </Button>
       ) : null}
-      {status === "offer_extended" && permitted.length ? (
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => setOffer("accepted")}>
-          Offer outcome
+      {offered ? (
+        // The status beside it says that an offer is out.
+        <Button variant="outline" size="sm" disabled={busy} aria-label="Offer outcome" title="Offer outcome" onClick={() => setOffer("accepted")}>
+          Outcome
         </Button>
       ) : null}
       {permitted.length ? <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" className="gap-1" disabled={busy}>
+          <Button variant="outline" size="sm" className="gap-1" disabled={busy} aria-label="Move to" title="Move to">
             {busy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <ChevronDown className="h-3.5 w-3.5" />
             )}
-            Move to
+            {/* Beside a main button the table has room for the arrow alone. */}
+            <span className={cn((shortlists || offered) && "lg:hidden")}>Move to</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">

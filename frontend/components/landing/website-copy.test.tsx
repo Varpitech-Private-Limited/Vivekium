@@ -145,6 +145,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Whose standard the paper is built to (checklist A23). */
+const PUBLISHERS = /\b(Hogan|Korn ?Ferry|Gallup|Aon)\b/i;
+
 describe("the owner's website text", () => {
   it("covers every page of the file", () => {
     expect(Object.keys(COPY).sort()).toEqual(Object.keys(PAGES).sort());
@@ -157,6 +160,12 @@ describe("the owner's website text", () => {
     expect(missing(page, shown)).toEqual([]);
     // Positive control: a page that lost its text would be caught.
     expect(missing(page, "").length).toBeGreaterThan(3);
+  });
+
+  it.each(Object.keys(PAGES))("%s names no assessment publisher, because nothing was compared with one", (page) => {
+    render(PAGES[page]());
+    expect(document.documentElement.textContent).not.toMatch(PUBLISHERS);
+    expect(JSON.stringify(COPY[page])).not.toMatch(PUBLISHERS);
   });
 
   it("omits nothing that is not in the file", () => {

@@ -216,6 +216,26 @@ def test_a_text_longer_than_a_page_is_cut_into_pages_and_never_hangs(where: str)
     assert [n for n in range(0, 4000, 37) if f"word{n}x" not in text] == []
 
 
+def test_every_section_has_its_radar_and_no_page_has_a_photograph(monkeypatch) -> None:
+    drawn: list[list[str]] = []
+    draw = pdf._Radar.draw
+
+    def seen(radar: Any) -> None:
+        drawn.append([label for label, _ in radar.points])
+        draw(radar)
+
+    monkeypatch.setattr(pdf._Radar, "draw", seen)
+    report = payload(30)
+    reader = _render(report)
+    charts = [report["overall"]["radar"], *(block["chart"] for block in report["parameters"])]
+    # Two lines make no radar: they are drawn as bars, which name them too.
+    assert drawn == [[point["label"] for point in chart] for chart in charts if len(chart) > 2]
+    assert len(drawn) == 4
+    text = "".join(_pages(reader))
+    assert all(_flat(block["coverage"]) in text for block in report["parameters"])
+    assert [image.name for page in reader.pages for image in page.images] == []
+
+
 def test_a_thirty_question_report_is_quick() -> None:
     pdf_text.register()
     started = time.monotonic()

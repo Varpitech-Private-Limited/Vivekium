@@ -92,15 +92,15 @@ interface Column {
 /** The columns, ONE list for the widths and the headers, so every header sits
  *  over its cells. Actions come before the comparison columns: they are what a
  *  row is opened for, and must be in view without scrolling from `lg` up,
- *  with the sidebar open. */
+ *  with the sidebar open. From 1280 px the status and the decision are too. */
 function columnsFor({ selectable, decides }: { selectable: boolean; decides: boolean }): Column[] {
   return [
     ...(selectable ? [{ key: "select", label: "", width: SELECT_WIDTH }] : []),
-    { key: "candidate", label: "Candidate", width: CANDIDATE_WIDTH },
-    { key: "ai_match", label: "AI Match", width: 140 },
+    { key: "candidate", label: "Candidate", width: "var(--candidate)" },
+    { key: "ai_match", label: "AI Match", width: "var(--match)" },
     { key: "actions", label: "Actions", width: "var(--actions)" },
-    { key: "status", label: "Status", width: 112 },
-    ...(decides ? [{ key: "decision", label: "Decision", width: 232 }] : []),
+    { key: "status", label: "Status", width: "var(--status)" },
+    ...(decides ? [{ key: "decision", label: "Decision", width: "var(--decision)" }] : []),
     { key: "must", label: "Must-have", width: 224 },
     { key: "nice", label: "Nice-to-have", width: 204 },
     { key: "ctc", label: "CTC Match", width: 128 },
@@ -114,17 +114,22 @@ function columnsFor({ selectable, decides }: { selectable: boolean; decides: boo
 const SELECT_WIDTH = 44;
 const CANDIDATE_WIDTH = 236;
 
-/** The actions carry their words where the table's box has room for them, and
- *  are icons where it has not (`COMPACT` in candidate-row.tsx, same width). */
-const ACTIONS_WIDTH =
-  "[--actions:384px] [@container(max-width:827px)]:[--actions:208px]";
+/** The columns up to the decision fit the table's box: with room, with less of
+ *  it (`TIGHT` in candidate-row.tsx, same widths), and with the actions as
+ *  icons (`COMPACT` there). `scripts/candidates-layout.mjs` measures them. */
+const FIRST_WIDTHS = cn(
+  "[--candidate:236px] [--match:140px] [--actions:384px] [--status:112px] [--decision:140px]",
+  "[@container(min-width:904px)_and_(max-width:1055px)]:[--candidate:160px] [@container(max-width:903px)]:[--candidate:196px]",
+  "[@container(max-width:1055px)]:[--match:128px] [@container(max-width:1055px)]:[--status:96px] [@container(max-width:1055px)]:[--decision:128px]",
+  "[@container(min-width:904px)_and_(max-width:1055px)]:[--actions:348px] [@container(max-width:903px)]:[--actions:200px]",
+);
 
 /** Cells paint their own background: the pinned ones must hide what scrolls
  *  under them, and one rule for all keeps a hovered row one colour. */
 const CELL =
-  "h-14 border-b border-border bg-surface px-3 py-1.5 align-middle group-hover:bg-secondary group-data-[state=selected]:bg-brand-100";
+  "h-14 border-b border-border bg-surface px-3 py-1.5 [@container(max-width:1055px)]:px-2 align-middle group-hover:bg-secondary group-data-[state=selected]:bg-brand-100";
 const HEAD =
-  "h-10 whitespace-nowrap border-b border-border bg-secondary px-3 text-left align-middle text-table-head font-semibold uppercase";
+  "h-10 whitespace-nowrap border-b border-border bg-secondary px-3 [@container(max-width:1055px)]:px-2 text-left align-middle text-table-head font-semibold uppercase";
 const PINNED = "sticky z-10";
 const PINNED_EDGE = "border-r";
 
@@ -585,7 +590,7 @@ export function CandidateRankingTable({
   };
   const decision = (row: RankedCandidate) =>
     canMoveTo ? (
-      <div className="flex items-center gap-1.5 whitespace-nowrap max-lg:flex-wrap lg:[&>button]:h-8">
+      <div data-decision className="flex flex-wrap items-center gap-1.5 whitespace-nowrap lg:gap-1 lg:[&>button]:h-8 lg:[&>button]:px-2">
         <StatusActions
           linkId={row.link_id}
           status={row.status}
@@ -705,7 +710,7 @@ export function CandidateRankingTable({
                 aria-label="Candidate ranking"
                 style={{ width: `max(100%, ${tableWidth})` }}
                 className={cn(
-                  ACTIONS_WIDTH,
+                  FIRST_WIDTHS,
                   "table-fixed border-separate border-spacing-0 text-table [font-variant-numeric:tabular-nums]",
                 )}
               >
