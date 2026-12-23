@@ -22,7 +22,7 @@ describe("the demo papers", () => {
     ["junior-accounts", { conceptual: 15, case_study: 15, coding: 0 }],
     ["junior-payroll", { conceptual: 15, case_study: 15, coding: 0 }],
     ["junior-planning", { conceptual: 15, case_study: 15, coding: 0 }],
-    ["junior-talent", { conceptual: 15, case_study: 15, coding: 0 }],
+    ["junior-recruiting", { conceptual: 15, case_study: 15, coding: 0 }],
     ["entry-operations", { conceptual: 15, case_study: 15, coding: 0 }],
     ["managerial-engineering", { conceptual: 10, case_study: 20, coding: 0 }],
     ["senior-business", { conceptual: 10, case_study: 20, coding: 0 }],
@@ -53,8 +53,8 @@ describe("the demo papers", () => {
       "Accounts Assistant": ["Junior", "junior-accounts"],
       "Payroll Specialist": ["Junior", "junior-payroll"],
       "Payroll Executive": ["Junior", "junior-payroll"],
-      "Talent Partner": ["Junior", "junior-talent"],
-      Recruiter: ["Junior", "junior-talent"],
+      "Talent Partner": ["Junior", "junior-recruiting"],
+      Recruiter: ["Junior", "junior-recruiting"],
       "Enterprise Sales Manager": ["Managerial", "senior-business"],
       "Customer Support Lead": ["Managerial", "senior-business"],
       "Finance Controller": ["Managerial", "senior-business"],
@@ -84,7 +84,7 @@ describe("the demo papers", () => {
 
   it.each([
     ["Financial Analyst", "Finance", "junior-accounts"],
-    ["HR Executive", "Administration", "junior-talent"],
+    ["HR Executive", "Administration", "junior-recruiting"],
     ["Payroll Accountant", "Finance", "junior-payroll"],
     ["Executive", "Finance", "junior-accounts"],
     ["Demand Planner", "Supply", "junior-planning"],
@@ -153,7 +153,7 @@ describe("the demo papers", () => {
   });
 
   it("ask a department's own questions, with the four levels behind every case", () => {
-    const own = ["junior-accounts", "junior-payroll", "junior-planning", "junior-talent"].map((key) => DEMO_PAPERS[key]);
+    const own = ["junior-accounts", "junior-payroll", "junior-planning", "junior-recruiting"].map((key) => DEMO_PAPERS[key]);
     const reasons = own.flatMap((paper) => paper.questions.map((question) => question.explanation));
     const elsewhere = papers.filter((paper) => !own.includes(paper)).flatMap((paper) => paper.questions.map((question) => question.explanation));
     expect(new Set(reasons).size).toBe(reasons.length);
