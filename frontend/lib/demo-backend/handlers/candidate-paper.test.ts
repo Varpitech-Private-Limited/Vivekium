@@ -135,6 +135,10 @@ describe("before the clock", () => {
       ["POST", `${link}/join-stay/finish`],
       ["POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true }],
       ["POST", `${link}/session-media/start`],
+      ["POST", `/api/v2/assessments/conversations/conv-${LINK}/recording/segments`, { source_format: "video/webm" }],
+      ["POST", `/api/v2/assessments/conversations/conv-${LINK}/recording/segments/seg-1/parts/1`, { size_bytes: 1, final: true }],
+      ["POST", `/api/v2/assessments/conversations/conv-${LINK}/recording/segments/seg-1/complete`],
+      ["POST", `/api/v2/assessments/conversations/conv-${LINK}/recording/finalize`],
       ["GET", PAPER],
       ["POST", `${PAPER}/start`],
     ] as const) {

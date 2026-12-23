@@ -40,14 +40,15 @@
 
 The candidate's page reads `GET /assessments/papers/{link_id}`. The state is one of `waiting_projects`, `preparing`, `failed`, `ready`, `in_progress`, `finished`.
 
-- **Projects first, for every kind of job** (W-93). No question is written until every project the candidate gave is read ([PROJECT_EVIDENCE_INTELLIGENCE.md](PROJECT_EVIDENCE_INTELLIGENCE.md)). A project that could not be read blocks too, until the candidate retries or removes it; the state is `waiting_projects` with that sentence. With no project nothing waits.
+- **Projects first, for every kind of job** (W-93). No question is written until every project the candidate gave is read ([PROJECT_EVIDENCE_INTELLIGENCE.md](PROJECT_EVIDENCE_INTELLIGENCE.md)). A project that could not be read blocks too, until the candidate retries or removes it; the state is `waiting_projects` with that sentence. With no project nothing waits. A paper written before the candidate's latest project was read is written again before the start, and the requests are paced because each run is paid.
 - **One run has a deadline** (`assessment_paper_deadline_seconds`, 480) below the window after which a lost run is noticed (`assessment_question_redispatch_seconds`, 600). Progress is kept in `composition_json`, so a second run continues.
 - **Failure is a state.** The candidate reads one sentence and Try again, which waits 60 seconds after a failure because each run is paid.
 - **An invitation that had not started when the paper was released becomes a paper.**
+- **Nothing begins on a closed or archived job** (a default, [O-C1](../decisions/OPEN.md)). Until `started_at` is set, the consent, joining and stay, the proctoring session, the recording and its parts, the paper and the start all answer 409: "This job has closed, so this assessment can no longer be started." The invitation link answers `window_closed`. Video stored before the job stopped is deleted at once by `pickready.purge_assessment_media`. A paper already started can be finished.
 
 ## 4. The start
 
-In one transaction and in this order: the employer's credit for one report (402 when it is short; every other open invitation and running assessment is reserved, W-47), a prepared paper, an active proctoring session, the consent of section 8, `assessment_contract.lock_contract`, then `started_at` and `deadline_at`. A paper written against another contract is thrown away and written again; nothing has been asked yet. A repeated start returns the running paper.
+In one transaction and in this order: a job that is still open (section 3), the employer's credit for one report (402 when it is short; every other open invitation and running assessment is reserved, W-47), a prepared paper, an active proctoring session, the consent of section 8, `assessment_contract.lock_contract`, then `started_at` and `deadline_at`. A paper written against another contract is thrown away and written again; nothing has been asked yet. A repeated start returns the running paper.
 
 ## 5. The clock, answering and the end
 
@@ -66,7 +67,7 @@ In one transaction and in this order: the employer's credit for one report (402 
 `functional_assessment.run_assessment` (task `pickready.run_functional_assessment`) runs once per application under a lease and returns on an existing report. For a paper:
 
 1. **Points** are written when an answer is final ([formats](ASSESSMENT_QUESTION_FORMATS.md)). No model decides a point.
-2. **Code** is reviewed first (`pickready.review_paper_coding`). Grading waits for the review, which stops after three attempts and then records "not assessed".
+2. **Code** is reviewed first (`pickready.review_paper_coding`). Grading waits for the review, which stops after three attempts and then records "not assessed". A review that was lost is sent again each night; after 48 hours the grading goes on without it and the answer reads "Not assessed".
 3. **Miti** (`miti/paper.py`) grades every skill of the bound contract: the weighted mean of its questions, coding counting five and every other question one. A blank earns 0. A skill no question tested is not assessed, never low. A Must-have that fails caps the overall at Partly Matching; one that could not be assessed caps it at Matching.
 4. **No dimension evaluator runs**, because a list of choices is not prose. The run's provenance says so.
 5. **One report row** (`functional_skills_reports`, insert-only) carries the grades, the contract version and digest and the provenance. Its text columns point to the V-HINT Analysis, the one written analysis of a paper.

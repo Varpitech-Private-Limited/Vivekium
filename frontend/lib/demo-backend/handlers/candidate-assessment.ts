@@ -359,7 +359,8 @@ route("POST", `${ASSESSMENTS}/conversations/links/:id/session-media/start`, ({ p
   }),
 );
 
-function recordingOf(application: Application): Recording {
+function recordingOf(state: DemoState, application: Application): Recording {
+  startable(state, application);
   const recording = runtimeOf(application).recording;
   if (!recording || recording.finalizedAt) throw refuse(409, "This recording is closed.");
   return recording;
@@ -370,7 +371,7 @@ const RECORDING = `${ASSESSMENTS}/conversations/:cid/recording`;
 
 route("POST", `${RECORDING}/segments`, ({ params, body }) =>
   change((draft) => {
-    const recording = recordingOf(applicationFor(draft, params.cid));
+    const recording = recordingOf(draft, applicationFor(draft, params.cid));
     const segment = {
       id: `seg-${recording.segments.length + 1}`,
       ordinal: recording.segments.length + 1,
@@ -391,7 +392,7 @@ function segmentOf(recording: Recording, id: string): Segment {
 
 route("POST", `${RECORDING}/segments/:sid/parts/:n`, ({ params }) =>
   change((draft) => {
-    const recording = recordingOf(applicationFor(draft, params.cid));
+    const recording = recordingOf(draft, applicationFor(draft, params.cid));
     const segment = segmentOf(recording, params.sid);
     const key = `recordings/${recording.id}/${segment.id}/${params.n}`;
     const index = Number(params.n) - 1;
@@ -403,7 +404,7 @@ route("POST", `${RECORDING}/segments/:sid/parts/:n`, ({ params }) =>
 
 route("POST", `${RECORDING}/segments/:sid/complete`, ({ params }) =>
   change((draft) => {
-    const segment = segmentOf(recordingOf(applicationFor(draft, params.cid)), params.sid);
+    const segment = segmentOf(recordingOf(draft, applicationFor(draft, params.cid)), params.sid);
     segment.complete = true;
     return segmentOut(segment);
   }),
@@ -411,7 +412,7 @@ route("POST", `${RECORDING}/segments/:sid/complete`, ({ params }) =>
 
 route("POST", `${RECORDING}/finalize`, ({ params }) =>
   change((draft) => {
-    const recording = recordingOf(applicationFor(draft, params.cid));
+    const recording = recordingOf(draft, applicationFor(draft, params.cid));
     recording.finalizedAt = now();
     return { recording_id: recording.id, status: "ready", message: "The recording is saved.", can_retry_upload: false };
   }),
