@@ -111,7 +111,7 @@ describe("the V-HINT PDF on the demo host", () => {
   });
 
   it("refuses, with the reason, a candidate who said no and a person without the permission", async () => {
-    await expect(download("app-kiran-backend")).rejects.toMatchObject({ status: 403, detail: expect.stringMatching(/candidate/i) });
+    await expect(download("app-kiran-backend")).rejects.toMatchObject({ status: 403, detail: expect.stringMatching(/no current consent/i) });
     signIn({ portal: "company", personaId: "p-interviewer" });
     await expect(download(LINK)).rejects.toBeInstanceOf(DemoRefusal);
   });
