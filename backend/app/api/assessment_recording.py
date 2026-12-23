@@ -303,9 +303,12 @@ async def finalize_recording(
         raise HTTPException(
             status_code=409, detail="No recording exists for this assessment."
         )
-    outcome = await video_recordings.finalize_recording(
-        session, recording, ended_at=datetime.now(timezone.utc)
-    )
+    try:
+        outcome = await video_recordings.finalize_recording(
+            session, recording, ended_at=datetime.now(timezone.utc)
+        )
+    except video_recordings.RecordingRefused as exc:
+        raise _refusal(exc) from exc
     if outcome.dispatch:
         # Lost after commit? `pickready.reconcile_assessment_recordings`
         # re-dispatches a recording left in `uploaded` past the grace.

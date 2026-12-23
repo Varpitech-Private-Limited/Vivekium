@@ -12,10 +12,11 @@ import type { Application, DemoState } from "@/lib/demo-sim/types";
 import { askedBefore, writePaper } from "../../handlers/candidate-paper";
 import { runtimeOf } from "../../handlers/candidate-assessment";
 import { projectsOf } from "../../project-reading";
-import { OUTCOME_SKILLS } from "./areas";
+import { AREAS, OUTCOME_SKILLS, type Area } from "./areas";
 import { factsFor, paperFor, paperTexts, shapeOf, type ChoiceQuestion, type DemoPaper } from "./index";
 import { EARLY_LIBRARY } from "./library-early";
 import { SENIOR_LIBRARY } from "./library-senior";
+import { areasOf } from "./reading";
 import { SAME_QUESTION, sameQuestion, sameSkill, STOP } from "./same";
 
 const source = (file: string) => readFileSync(resolve(process.cwd(), "../backend/app/services/assessment_paper", file), "utf-8").replace(/\r\n/g, "\n");
@@ -145,6 +146,14 @@ describe("what a paper is about", () => {
       ];
     });
     expect(missing).toEqual([]);
+  });
+
+  it("bears on every part of the report", () => {
+    const state = createSeed();
+    for (const job of state.jobs) {
+      const { questions } = writePaper(state, apply(state, "cand-john", job.id))!;
+      for (const [parameter, areas] of Object.entries(AREAS)) expect(questions.some((question) => areasOf(question)?.some((area) => (areas as readonly Area[]).includes(area))), `${job.title}, ${parameter}`).toBe(true);
+    }
   });
 
   it("is in part this person and this company, and never the name of a project, an employer or somebody's pay", () => {

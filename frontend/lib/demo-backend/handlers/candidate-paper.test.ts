@@ -6,12 +6,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaperView } from "@/lib/assessment/paper";
+import { seedCycles } from "@/lib/demo-sim/evaluation-inputs";
 import { setupOf } from "@/lib/demo-sim/hiring";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
 import { balance } from "@/lib/demo-sim/workspace";
 import type { IngestOut } from "@/lib/proctoring/api";
 import type { VHintReport } from "@/lib/vhint-report";
-import { DEMO_PAPERS } from "../content/papers";
 import { handle } from "../backend";
 import { DemoRefusal, apiPath, match, type Method } from "../router";
 import { signIn } from "../session";
@@ -58,8 +58,8 @@ const left = () => balance(getState().workspaces.find((item) => item.companyId =
 async function begin(level?: string): Promise<PaperView> {
   if (level) {
     update((draft) => {
-      setupOf(draft, "job-backend");
       draft.hiring.setups["job-backend"].grade = level as never;
+      seedCycles(draft);
     });
   }
   await call("POST", `/api/v2/assessments/conversations/links/${LINK}/consent`, { agreed: true });
@@ -165,6 +165,24 @@ describe("before the clock", () => {
     );
   });
 
+  it("writes no paper before a matching run took the application in, and says whose step it is", async () => {
+    update((draft) => void delete draft.hiring.matchedIn?.[LINK]);
+    await call("POST", `/api/v2/assessments/conversations/links/${LINK}/consent`, { agreed: true });
+    await removeFailed();
+    expect((await call("GET", PAPER)).body).toMatchObject({ state: "failed", message: SAID.unmatched, sections: [], question: null });
+    expect(paperOf(getState().applications.find((item) => item.id === LINK)!)).toBeNull();
+    update((draft) => void seedCycles(draft));
+    expect((await call("GET", PAPER)).body).toMatchObject({ state: "preparing" });
+  });
+
+  it("keeps to the inputs of its matching run when the job changes afterwards", async () => {
+    update((draft) => void (draft.hiring.setups["job-backend"].skills = { must: ["Glass blowing"], nice: [], behavioural: [] }));
+    await begin();
+    const { paper } = paperOf(getState().applications.find((item) => item.id === LINK)!)!;
+    expect(paper.questions.some(({ skill }) => skill === "Glass blowing")).toBe(false);
+    expect(paper.questions.some(({ skill }) => skill === "PostgreSQL")).toBe(true);
+  });
+
   it("starts the clock once", async () => {
     const first = await begin();
     vi.advanceTimersByTime(60_000);
@@ -196,10 +214,10 @@ describe("answering", () => {
     const view = await begin();
     const first = view.question!;
     expect((await put(first.id, "submit", null)).status).toBe(422);
-    const next = await put(first.id, "submit", pick("a"));
+    const next = await put(first.id, "submit", picks(view));
     expect(next.body.question!.number).toBe(2);
-    expect((await put(first.id, "submit", pick("a"))).status).toBe(200);
-    expect((await put(first.id, "submit", pick("b"))).status).toBe(409);
+    expect((await put(first.id, "submit", picks(view))).status).toBe(200);
+    expect((await put(first.id, "submit", picks(view, "b"))).status).toBe(409);
     expect((await call("GET", `${PAPER}/questions/${first.id}`)).status).toBe(409);
   });
 
@@ -213,14 +231,15 @@ describe("answering", () => {
   it("keeps a saved choice and comes back to a marked question", async () => {
     const view = await begin();
     const first = view.question!;
-    const saved = await put(first.id, "save", pick("c"));
-    expect(saved.body.question).toMatchObject({ id: first.id, saved_answer: pick("c") });
-    const moved = (await put(first.id, "mark", pick("c"))).body;
+    const chosen = picks(view, "c");
+    const saved = await put(first.id, "save", chosen);
+    expect(saved.body.question).toMatchObject({ id: first.id, saved_answer: chosen });
+    const moved = (await put(first.id, "mark", chosen)).body;
     expect(moved.marked_count).toBe(1);
     expect(moved.question!.number).toBe(2);
     const back = (await call("GET", `${PAPER}/questions/${first.id}`)).body;
-    expect(back.question).toMatchObject({ id: first.id, status: "marked", saved_answer: pick("c") });
-    const done = (await put(first.id, "submit", pick("c"))).body;
+    expect(back.question).toMatchObject({ id: first.id, status: "marked", saved_answer: chosen });
+    const done = (await put(first.id, "submit", chosen)).body;
     expect(done.marked_count).toBe(0);
     expect(done.question!.number).toBe(2);
   });
@@ -229,7 +248,7 @@ describe("answering", () => {
     const view = await begin();
     const ahead = view.items[5].id;
     expect((await call("GET", `${PAPER}/questions/${ahead}`)).status).toBe(409);
-    expect((await put(ahead, "submit", pick("a"))).status).toBe(409);
+    expect((await put(ahead, "mark", null)).status).toBe(409);
   });
 
   it("marks a linked case as a whole and opens its parts in order", async () => {
@@ -284,9 +303,8 @@ describe("answering", () => {
 describe("the end", () => {
   it("hands in with a confirmation and gives the team a report in words", async () => {
     const view = await begin();
-    const key = paperOf(getState().applications.find((item) => item.id === LINK)!)!.paper.key;
-    expect(key).toBe("managerial-engineering");
-    await put(view.question!.id, "save", pick("a"));
+    const { paper } = paperOf(getState().applications.find((item) => item.id === LINK)!)!;
+    await put(view.question!.id, "save", picks(view));
     expect((await call("POST", `${PAPER}/submit`, {})).status).toBe(422);
     const done = (await call("POST", `${PAPER}/submit`, { confirm: true })).body;
     expect(done).toMatchObject({ state: "finished", submit_reason: "candidate", items: [], question: null });
@@ -294,7 +312,7 @@ describe("the end", () => {
     expect(application.stage).toBe("Decision");
     expect(application.assessment.turns).toHaveLength(30);
     expect(application.assessment.turns[1].answer).toBe("Not answered.");
-    const first = DEMO_PAPERS[key].questions[0];
+    const first = paper.questions[0];
     // The saved choice counts although it was never submitted.
     expect(first.type !== "coding" && application.assessment.turns[0].answer).toBe(first.type !== "coding" && first.options[0].text);
     expect(application.assessment.report?.overall).toBe("Low");
@@ -311,24 +329,24 @@ describe("the end", () => {
     expect(JSON.stringify(report.body)).not.toMatch(/"(score|points|percentage)"|\d%/);
     const transcript = await call("GET", `/api/v2/assessments/transcripts/links/${LINK}`);
     expect(transcript.status).toBe(200);
-    expect(JSON.stringify(transcript.body)).toContain(DEMO_PAPERS["managerial-engineering"].questions[29].prompt.slice(0, 20));
+    expect(JSON.stringify(transcript.body)).toContain(paperOf(getState().applications.find((item) => item.id === LINK)!)!.paper.questions[29].prompt.slice(0, 20));
   });
 
   it("hands the paper in when the hour is over and keeps no later answer", async () => {
     const view = await begin();
-    await put(view.question!.id, "save", pick("b"));
+    await put(view.question!.id, "save", picks(view, "b"));
     vi.advanceTimersByTime(60 * 60_000 + GRACE_MS);
     expect((await call("GET", PAPER)).body).toMatchObject({ state: "in_progress", remaining_seconds: 0 });
     vi.advanceTimersByTime(1);
-    const late = await put(view.question!.id, "submit", pick("a"));
+    const late = await put(view.question!.id, "submit", picks(view));
     expect(late).toMatchObject({ status: 200, body: { state: "finished", submit_reason: "time_up", message: FINISHED.time_up } });
     const { record } = paperOf(getState().applications.find((item) => item.id === LINK)!)!;
-    expect(record.answers[view.question!.id]).toEqual(pick("b"));
+    expect(record.answers[view.question!.id]).toEqual(picks(view, "b"));
   });
 
   it("is closed by the server when the hour is over, although the candidate's page never asks again", async () => {
     const view = await begin();
-    await put(view.question!.id, "save", pick("b"));
+    await put(view.question!.id, "save", picks(view, "b"));
     signIn({ portal: "company", personaId: "p-owner" });
     const team = async () => {
       await handle(new Request("http://demo.localhost/api/v1/jobs"));
@@ -463,7 +481,7 @@ describe("a camera that stops", () => {
   it("ends the paper after two minutes, with the answers so far and no report used", async () => {
     const view = await begin();
     const reports = left();
-    await put(view.question!.id, "submit", pick("a"));
+    await put(view.question!.id, "submit", picks(view));
     await send("MIC_STREAM_FAILED");
     vi.advanceTimersByTime(121_000);
     const beat = (await call("POST", `${session}/heartbeat`, {})).body as unknown as IngestOut;

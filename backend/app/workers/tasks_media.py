@@ -181,6 +181,10 @@ def reconcile_assessment_recordings():
                         session, recording
                     )
                     await session.commit()
+                except video_recordings.RecordingRefused:
+                    # Its media was deleted after the list was read: nothing to finish.
+                    await session.rollback()
+                    continue
                 except object_storage.ObjectStorageError as exc:
                     await session.rollback()
                     failed += 1

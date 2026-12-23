@@ -362,6 +362,9 @@ def test_a_restored_job_records_afresh_after_the_discard(monkeypatch) -> None:
         asyncio.run(_stop_job(monkeypatch, subject, "archived"))
         tasks_media.purge_assessment_media()
         _execute("UPDATE jobs SET archived_at = NULL WHERE id = :j", j=str(subject.job_id))
+        # A tab still open is refused until the session's recording is started again.
+        assert {code for code, _ in asyncio.run(_refusals(subject)).values()} == {409}
+        assert _held(store, subject) == (0, 0)
 
         async def _again(factory):
             started, segment = await _open(factory, subject)
@@ -373,6 +376,95 @@ def test_a_restored_job_records_afresh_after_the_discard(monkeypatch) -> None:
         assert _held(store, subject) == (0, 1)
         asyncio.run(_stop_job(monkeypatch, subject, "closed"))
         tasks_media.purge_assessment_media()
+        assert _held(store, subject) == (0, 0)
+    finally:
+        _clean(subject, other)
+
+
+def test_a_request_that_read_the_recording_before_its_deletion_is_refused(monkeypatch) -> None:
+    """Each request holds the row as it was; the deletion commits; the request goes on."""
+    from sqlalchemy import select
+
+    from app.core.db import superadmin_scope
+    from app.models.dual_mode import VideoRecordingSegment
+    from app.services import assessment_media_retention
+    from app.services.video import recordings
+
+    store, subject, other = _prepared(monkeypatch)
+
+    async def _go(factory):
+        requests = {
+            "segment": lambda s, row, seg: recordings.open_segment(s, row, source_format="video/webm"),
+            "part": lambda s, row, seg: recordings.sign_part(
+                s, row, seg, part_number=2, size=len(FULL), final=False),
+            "finalize": lambda s, row, seg: recordings.finalize_recording(s, row),
+        }
+        early = []
+        for call in requests.values():
+            s = factory()
+            async with superadmin_scope(s):
+                row = await recordings.active_recording(s, subject.conv_id)
+                seg = (await s.execute(
+                    select(VideoRecordingSegment)
+                    .where(VideoRecordingSegment.recording_id == row.id)
+                    .order_by(VideoRecordingSegment.ordinal.desc()).limit(1)
+                )).scalar_one()
+            early.append((s, row, seg, call))
+        try:
+            async with factory() as s:
+                async with s.begin():
+                    async with superadmin_scope(s):
+                        await assessment_media_retention.delete_media_for_recording(
+                            s, await recordings.active_recording(s, subject.conv_id))
+            for s, row, seg, call in early:
+                assert row.media_deleted_at is None
+                async with superadmin_scope(s):
+                    with pytest.raises(recordings.RecordingRefused, match="was removed"):
+                        await call(s, row, seg)
+                    await s.rollback()  # as a refused request does; it frees the row
+        finally:
+            for s, *_ in early:
+                await s.close()
+
+    try:
+        asyncio.run(_with_factory(_go))
+        assert _held(store, subject) == (0, 0)
+    finally:
+        _clean(subject, other)
+
+
+def test_the_deletion_waits_for_a_segment_that_is_being_opened(monkeypatch) -> None:
+    """It takes the row lock before it lists the segments. The lock timeout
+    shows that it waits, and the store shows that it had touched nothing."""
+    from sqlalchemy.exc import DBAPIError
+
+    from app.core.db import superadmin_scope
+    from app.services import assessment_media_retention
+    from app.services.video import recordings
+
+    store, subject, other = _prepared(monkeypatch)
+
+    async def _delete(factory, *, timeout: str):
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    row = await recordings.active_recording(s, subject.conv_id)
+                    await s.execute(text(f"SET LOCAL lock_timeout = '{timeout}'"))
+                    await assessment_media_retention.delete_media_for_recording(s, row)
+
+    async def _go(factory):
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    row = await recordings.active_recording(s, subject.conv_id)
+                    await recordings.open_segment(s, row, source_format="video/webm")
+                    with pytest.raises(DBAPIError, match="lock timeout"):
+                        await _delete(factory, timeout="100ms")
+                    assert _held(store, subject) == (2, 2)
+        await _delete(factory, timeout="10s")
+
+    try:
+        asyncio.run(_with_factory(_go))
         assert _held(store, subject) == (0, 0)
     finally:
         _clean(subject, other)

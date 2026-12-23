@@ -10,7 +10,7 @@ import { ProctoringProvider } from "@/components/proctoring/proctoring-context";
 import type { AnswerBehaviour, ProctoringBridge } from "@/lib/assessment/contracts";
 import type { PaperView } from "@/lib/assessment/paper";
 import { resetDemo, update } from "@/lib/demo-sim/store";
-import { setupOf } from "@/lib/demo-sim/hiring";
+import { seedCycles } from "@/lib/demo-sim/evaluation-inputs";
 import { writeDraft } from "@/lib/assessment/autosave";
 
 const wire = vi.hoisted(() => ({
@@ -98,8 +98,8 @@ const screenFor = (paused = false) => (
 /** A paper that is ready to start, for a level. */
 async function prepare(level = "Junior") {
   update((draft) => {
-    setupOf(draft, "job-backend");
     draft.hiring.setups["job-backend"].grade = level as never;
+    seedCycles(draft);
   });
   await apiPost(`/api/v2/assessments/conversations/links/${LINK}/consent`, { agreed: true });
   // John's profile holds a project that could not be read, which holds a paper.
@@ -118,7 +118,13 @@ async function sit(level = "Junior") {
 }
 
 const view = () => apiGet<PaperView>(PAPER);
-const choose = (index = 0) => fireEvent.click([...screen.queryAllByRole("radio"), ...screen.queryAllByRole("checkbox")][index]);
+const options = () => [...screen.queryAllByRole("radio"), ...screen.queryAllByRole("checkbox")];
+const choose = (index = 0) => fireEvent.click(options()[index]);
+/** The one option that is chosen, for a question of either kind. */
+const chosen = (paper: PaperView) => {
+  const answer = paper.question!.saved_answer as { selected_option_id?: string; selected_option_ids?: string[] } | null;
+  return answer && (answer.selected_option_id ?? answer.selected_option_ids!.join());
+};
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 async function submitOne(number: number) {
   choose();
@@ -150,8 +156,7 @@ describe("answering on the paper", () => {
     press("Start the clock");
     await screen.findByRole("heading", { name: "Question 1" });
     expect(screen.getByTestId("paper-clock").textContent).toMatch(/60:00|59:5/);
-    expect(screen.getAllByRole("radio")).toHaveLength(4);
-    expect(screen.getByText("One answer is correct. Choose one.")).toBeTruthy();
+    expect(options()).toHaveLength(4);
   });
 
   it("opens every question at its top, with the reader on its heading", async () => {
@@ -176,23 +181,28 @@ describe("answering on the paper", () => {
     expect((await view()).submitted_count).toBe(1);
   });
 
-  it("offers check boxes and says so when several answers are right", async () => {
+  it("offers check boxes and says so when several answers are right, and one choice when one is", async () => {
     await sit();
-    await submitOne(1);
-    await submitOne(2);
-    await screen.findByRole("heading", { name: "Question 3" });
-    expect(screen.getAllByRole("checkbox")).toHaveLength(4);
-    expect(screen.getByText(/More than one answer can be correct/)).toBeTruthy();
+    const met = new Set<string>();
+    for (let number = 1; met.size < 2; number += 1) {
+      await screen.findByRole("heading", { name: `Question ${number}` });
+      const { type } = (await view()).question!;
+      met.add(type);
+      expect(screen.queryAllByRole("checkbox")).toHaveLength(type === "mcq_multi" ? 4 : 0);
+      expect(screen.queryAllByRole("radio")).toHaveLength(type === "mcq_multi" ? 0 : 4);
+      expect(screen.getByText(type === "mcq_multi" ? /More than one answer can be correct/ : "One answer is correct. Choose one.")).toBeTruthy();
+      await submitOne(number);
+    }
   });
 
   it("keeps a choice as it is made and brings it back after a reload", async () => {
     await sit();
     choose(2);
-    await waitFor(async () => expect((await view()).question!.saved_answer).toEqual({ selected_option_id: "c" }));
+    await waitFor(async () => expect(chosen(await view())).toBe("c"));
     cleanup();
     render(screenFor());
     await screen.findByRole("heading", { name: "Question 1" });
-    expect((screen.getAllByRole("radio")[2] as HTMLElement).getAttribute("aria-checked") ?? String((screen.getAllByRole("radio")[2] as HTMLInputElement).checked)).toBe("true");
+    expect(options()[2].getAttribute("aria-checked") ?? String((options()[2] as HTMLInputElement).checked)).toBe("true");
   });
 
   it("shows a save that did not arrive, keeps the choice and sends it when the connection is back", async () => {
@@ -207,7 +217,7 @@ describe("answering on the paper", () => {
     cleanup();
     render(screenFor());
     await screen.findByRole("heading", { name: "Question 1" });
-    await waitFor(async () => expect((await view()).question!.saved_answer).toEqual({ selected_option_id: "b" }));
+    await waitFor(async () => expect(chosen(await view())).toBe("b"));
   });
 
   it("keeps the question and says why when a submit does not arrive", async () => {
@@ -274,7 +284,7 @@ describe("moving through the paper", () => {
     await screen.findByTestId("paper-finished");
     expect(ended).toHaveBeenCalledTimes(1);
     expect(ended).toHaveBeenCalledWith("completed");
-  });
+  }, 15_000);
 
   it("gives code a language and an editor, and says it is reviewed and not run", async () => {
     await sit();
@@ -354,7 +364,7 @@ describe("the clock", () => {
     expect(screen.getByRole("heading", { name: "Question 1" })).toBeTruthy();
     expect(wire.calls.some((call) => JSON.stringify(call).includes("submit"))).toBe(false);
     choose(1);
-    await waitFor(async () => expect((await view()).question!.saved_answer).toEqual({ selected_option_id: "b" }));
+    await waitFor(async () => expect(chosen(await view())).toBe("b"));
   });
 
   it("says it runs on while the page is offline, and says so no longer when the connection is back", async () => {
@@ -368,13 +378,13 @@ describe("the clock", () => {
     wire.down = false;
     fireEvent(window, new Event("online"));
     await waitFor(() => expect(screen.queryByTestId("offline")).toBeNull());
-    expect((await view()).question!.saved_answer).toEqual({ selected_option_id: "b" });
+    expect(chosen(await view())).toBe("b");
   });
 
   it("names the change that could not be sent before the time ran out, and never calls it saved", async () => {
     await sit();
     choose(0);
-    await waitFor(async () => expect((await view()).question!.saved_answer).toEqual({ selected_option_id: "a" }));
+    await waitFor(async () => expect(chosen(await view())).toBe("a"));
     wire.down = true;
     choose(1);
     await screen.findByText(/not reached us yet/);
@@ -385,7 +395,7 @@ describe("the clock", () => {
     const finished = await screen.findByTestId("paper-finished", undefined, { timeout: 8_000 });
     expect(finished.textContent).toContain("Your last change to question 1 did not reach us before the paper ended");
     // It was sent before the paper was read, so a server that takes it can.
-    const back = wire.calls.slice(wire.calls.findLastIndex(({ body }) => (body as { answer?: { selected_option_id?: string } } | undefined)?.answer?.selected_option_id === "b"));
+    const back = wire.calls.slice(wire.calls.findLastIndex(({ body }) => JSON.stringify((body as { answer?: object } | undefined)?.answer ?? null).includes('"b"')));
     expect(back[0].method).toBe("PUT");
   }, 15_000);
 
@@ -409,9 +419,10 @@ describe("the clock", () => {
   it("does not take a stopped camera for the review, and brings the unsent choice back with the question", async () => {
     await sit();
     cleanup();
+    const { items, question } = await view();
     // The page is opened again in the middle of the pause: the server gives no question.
     wire.alter = (sent) => ({ ...(sent as PaperView), paused: true, question: null });
-    writeDraft(LINK, `paper:${(await view()).items[0].id}`, { selected_option_id: "c" });
+    writeDraft(LINK, `paper:${items[0].id}`, question!.type === "mcq_multi" ? { selected_option_ids: ["c"] } : { selected_option_id: "c" });
     const { rerender } = render(screenFor(true));
     expect((await screen.findByTestId("paper-place")).textContent).toBe("Your assessment is paused");
     expect(screen.queryByRole("heading", { name: /Review/ })).toBeNull();
@@ -419,7 +430,7 @@ describe("the clock", () => {
     wire.alter = null;
     rerender(screenFor(false));
     await screen.findByRole("heading", { name: "Question 1" });
-    expect((screen.getAllByRole("radio")[2] as HTMLElement).getAttribute("aria-checked") ?? String((screen.getAllByRole("radio")[2] as HTMLInputElement).checked)).toBe("true");
+    expect(options()[2].getAttribute("aria-checked") ?? String((options()[2] as HTMLInputElement).checked)).toBe("true");
   });
 
   it("tells the shell when the session was ended early", async () => {

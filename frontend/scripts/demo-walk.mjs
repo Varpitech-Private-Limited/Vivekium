@@ -35,7 +35,7 @@
  * PW_CHANNEL=chrome uses the installed Chrome instead of Playwright's own.
  * PEOPLE=p-owner,cand-john walks only those people, PEOPLE=papers only the
  * three assessments, PEOPLE=projects only the project steps. PAGES=/org/jobs walks only pages that start so.
- * BROWSERS=2 runs fewer side by side (3 is the most).
+ * BROWSERS=2 runs fewer side by side (3 is the most), PARTS=2 sets the parts of a person.
  * WIDTH=360 presses the controls on a phone's width; both widths are always looked at.
  * SHARD=2/6 does the second of six parts, which together are the whole walk: the
  * pages of a person who has many are shared out between the parts.
@@ -55,8 +55,9 @@ const [SHARD, SHARDS] = (process.env.SHARD ?? "1/1").split("/").map(Number);
 const LIMIT = 3000;
 /** From this many controls on, a page is shared out by control and not by address. */
 const SHARED = 40;
-/** How many parts the pages of a company person are shared out into. */
-const PARTS = Number(process.env.PARTS ?? (SHARDS > 1 ? 4 : 1));
+/** How many parts the pages of a company person are shared out into: more for those who reach every job. */
+const REACH = { "p-owner": 8, "p-hr": 8, "p-admin": 8, "p-chro": 4 };
+const partsOf = (person) => (person.portal !== "company" ? 1 : Number(process.env.PARTS ?? (SHARDS > 1 ? (REACH[person.id] ?? 2) : 1)));
 
 /**
  * The assessments taken from the invitation to the PDF: an IT junior, a junior
@@ -97,7 +98,8 @@ const HUB = /^\/(|demo|login|company\/login|portal\/login)$/;
 const WORKSPACE = /^\/(org|portal|apply)\b/;
 
 /**
- * Answers the product gives too, so not faults: `[method, path, statuses, why]`.
+ * Answers the product gives too, so not faults: `[method, path, statuses, why]`,
+ * and the sentence it must hold where another answer there would be a fault.
  */
 const EXPECTED = [
   ["GET", /^\/portal\/me\/photo$/, [404], "a candidate with no photo; the page shows initials"],
@@ -114,7 +116,8 @@ const EXPECTED = [
   ["GET", /^\/bgv\/form\//, [409], "an employment form that was already sent back"],
   ["POST", /^\/api\/v2\/assessments\/jobs\/[^/]+\/skills$/, [409], "adding a skill that is already on the list; the walk types the same words everywhere"],
   ["POST", /\/skills\/save$/, [409], "saving the skills of a job that has no must-have skill"],
-  ["POST", /^\/jobs\/generate-jd$/, [402], "drafting a job at Bluefinch, whose reports are used up; the sentence says so"],
+  ["POST", /^\/(auth\/password-(change|reset)|company-onboarding\/code)\//, [400, 429], "a security code that is wrong, or asked for twice within a minute"],
+  ["POST", /^\/jobs\/generate-jd$/, [402], "a company whose plan is used up; the page shows this sentence", "Your reports are used up, so new jobs cannot be created."],
   ["POST", /^\/auth\/firebase\/session$/, [403], "joining by signing in, with an address that has no account yet"],
 ];
 
@@ -174,7 +177,7 @@ function inspect() {
     "raw value": /\bundefined\b|\bNaN\b|\[object |Invalid Date/g,
     "em dash": /\u2014/g,
     "provider side": /admin\.vivekium|\bprovider (portal|console|side|workspace)\b|\bsuper admin portal\b|\bBD\b|business development/gi,
-    "candidate number": /\b(score|scored|match|fit|confidence|rating|percentile|marks?)\b[^\n.]{0,25}?\b\d{1,3}(\.\d+)?\s?(%|\/\s?\d+|out of \d+)|\b\d{1,3}(\.\d+)?\s?%[^\n.]{0,15}\b(match|fit|confidence|score)\b/gi,
+    "candidate number": /\b(score|scored|(?<!databank )match|fit|confidence|rating|percentile|marks?)\b[^\n.]{0,25}?\b\d{1,3}(\.\d+)?\s?(%|\/\s?\d+|out of \d+)|\b\d{1,3}(\.\d+)?\s?%[^\n.]{0,15}\b(match|fit|confidence|score)\b/gi,
   };
   for (const [kind, rule] of Object.entries(rules)) for (const match of (kind === "unbuilt words" && mailbox ? (document.querySelector("main article")?.innerText ?? "") : shown).matchAll(rule)) found.push([kind, near(match)]);
   const failed = [...document.querySelectorAll('[role="alert"] h1, [role="alert"] .text-subheading')].map((item) => item.textContent);
@@ -213,7 +216,9 @@ function controls() {
     item.setAttribute("data-walk", key);
     list.push({ key, name, nth: count[name], role, file: item.type === "file" });
   }
-  return { layer: title, list };
+  const codes = [...root.querySelectorAll('input[autocomplete="one-time-code"]')].some((item) => item.checkVisibility() && !item.disabled && !item.value);
+  const fields = [...new Set([...root.querySelectorAll('input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),textarea,select')].filter((item) => item.checkVisibility()).map((item) => (item.name || item.id || item.placeholder).replace(/\d+/g, "0")))].sort().join();
+  return { layer: title, list, codes, fields };
 }
 
 /** Type something fitting into every empty field that is shown. */
@@ -323,7 +328,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
       return list;
     }).catch(() => []);
     for (const { kind, text } of got) {
-      if (kind === "status" && EXPECTED.some(([method, path, statuses]) => statuses.some((status) => text.startsWith(`${status} ${method} `) && path.test(text.split(" ")[2])))) continue;
+      if (kind === "status" && EXPECTED.some(([method, path, statuses, , sentence = ""]) => text.includes(sentence) && statuses.some((status) => text.startsWith(`${status} ${method} `) && path.test(text.split(" ")[2])))) continue;
       // GitHub's own refusals, which the project steps ask for.
       if (kind === "status" && projects && / GET \/repos\//.test(text)) continue;
       // Each page starts from the untouched data, where what a press made is not there yet.
@@ -353,6 +358,13 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     await load(path);
   };
 
+  /** Close what the page opened by itself, such as the notice that the reports are used up. */
+  const dismiss = async () => {
+    if (await page.locator('[role="dialog"]:visible,[role="alertdialog"]:visible').count()) {
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(150);
+    }
+  };
   /** Sit the paper that is open, by the way forward each screen offers. */
   const FORWARD = [/^Submit answer$/, /^Submit the paper$/, /^Start the clock$/, /^Start the assessment/i, /^Agree\b/i, /\bagree\b/i, /^Finish and continue$/, /^Save and continue$/, /^Continue to the assessment$/, /^Continue Without Projects$/, /^Continue$/, /^Yes/];
   /** A choice, code or words, before the button that needs them. */
@@ -402,6 +414,12 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
         if (kept !== "opened") fault("paper not whole", "the marked question was not opened again");
         if (process.env.VERBOSE) console.log(`  ${person.id} ${where}: ${questions} questions, ${steps} presses`);
         return steps;
+      }
+      if (/A project needs your attention/.test(text)) {
+        await press(page.getByRole("button", { name: /^Remove / }).first(), "Remove the project that could not be read");
+        await press(page.getByRole("alertdialog").getByRole("button", { name: "Remove" }), "Remove, confirmed");
+        idle += 1;
+        continue;
       }
       await answer(steps);
       let went = false;
@@ -622,6 +640,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     for (const width of [1800 - WIDTH, WIDTH]) {
       await page.setViewportSize({ width, height: 900 });
       if (width === 360 && path === person.home) {
+        await dismiss();
         last = "Open menu at 360px";
         await page.getByRole("button", { name: "Open menu" }).click({ timeout: 5000 }).catch((error) => fault("mobile menu", error.message.split("\n")[0]));
         await quiet(page);
@@ -653,6 +672,8 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     let steps = 0;
     /** Presses since the page was last opened on untouched data. */
     let fresh = 0;
+    /** Nothing at all was pressed since then. */
+    let clean = true;
     const base = path.replace(/\?.*/, "");
     const before = path.includes("?") ? new Set(known[base]) : new Set();
     known[base] ??= new Set();
@@ -660,6 +681,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
       await open(path);
       filled.clear();
       fresh = 0;
+      clean = true;
     };
     /** When the last press led to another page: note that page and return to this one. */
     const back = async () => {
@@ -675,10 +697,16 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
       return true;
     };
     while (steps < LIMIT) {
-      const { layer, list } = await page.evaluate(controls).catch(() => ({ layer: "", list: [] }));
-      if (!filled.has(layer) && !layer.startsWith("menu") && !layer.startsWith("listbox")) {
-        filled.add(layer);
+      const { layer, list, codes, fields } = await page.evaluate(controls).catch(() => ({ layer: "", list: [] }));
+      // Once for each set of fields: a press can show the next step of a form.
+      if (!filled.has(`${layer} ${fields}`) && !layer.startsWith("menu") && !layer.startsWith("listbox")) {
+        filled.add(`${layer} ${fields}`);
         await fill(page);
+      }
+      // The security code is where a person finds it: in the newest email.
+      if (codes) {
+        const code = await page.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((key) => /^vivekium-demo-v\d/.test(key))) ?? "{}").emails?.[0]?.data?.code).catch(() => null);
+        if (code) await page.locator('input[autocomplete="one-time-code"]:visible').first().fill(String(code), { timeout: 1000 }).catch(() => undefined);
       }
       if (!theirs) {
         theirs = new Set(list.filter((item) => partOf(item.key, parts) !== part).map((item) => item.key));
@@ -706,6 +734,13 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
         }
         continue;
       }
+      // It went or was covered before: now it is pressed on a page nothing was pressed on.
+      if (failed[next.key] && !layer && !clean) {
+        await restart();
+        fresh = 1;
+        continue;
+      }
+      clean = false;
       steps += 1;
       fresh += 1;
       presses += 1;
@@ -770,6 +805,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
   where = "navigation";
   await open(person.home);
   const menu = async () => {
+    await dismiss();
     if (WIDTH < 1024) await page.getByRole("button", { name: "Open menu" }).click({ timeout: 5000 }).catch((error) => fault("mobile menu", error.message.split("\n")[0]));
   };
   await menu();
@@ -820,11 +856,12 @@ const units = [
   ...people
     .filter((person) => !ONLY || ONLY.includes(person.id))
     .flatMap((person) => {
-      const parts = person.portal === "company" ? PARTS : 1;
+      const parts = partsOf(person);
       return Array.from({ length: parts }, (_, part) => ({ person, part, parts }));
     }),
 ];
-const todo = units.filter((_, index) => index % SHARDS === SHARD - 1);
+// The heavy ones first, so that they are spread over the shards.
+const todo = units.sort((a, b) => (b.parts ?? 1) - (a.parts ?? 1)).filter((_, index) => index % SHARDS === SHARD - 1);
 const results = [];
 const started = Date.now();
 await Promise.all(

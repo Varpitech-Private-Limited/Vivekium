@@ -7,6 +7,7 @@ import type { JobSetup } from "@/lib/demo-sim/seed-hiring";
 import { getState } from "@/lib/demo-sim/store";
 import type { DemoState, Job } from "@/lib/demo-sim/types";
 import { CAPABILITIES, holds, kindOf, type StaffMember } from "@/lib/demo-sim/workspace";
+import type { Approval } from "@/lib/job-access";
 import { refuse } from "../router";
 import { me, origin } from "./workspace-shared";
 
@@ -38,6 +39,14 @@ export function mayOn(s: DemoState, member: StaffMember, id: string, capability:
   const job = findJob(s, s.applications.find((item) => item.id === id)?.jobId ?? id);
   return job ? permissionsOn(s, member, job).includes(capability) : holds(member, capability);
 }
+
+/** Approvals as the server lists them: of the jobs this person may see, with a name only for its approver and whoever may read the profile. */
+export const approvalsFor = (s: DemoState, member: StaffMember, items: Approval[]): Approval[] => {
+  const seen = new Set(visibleJobs(s, member).map((job) => job.id));
+  return items
+    .filter((item) => seen.has(item.job_id))
+    .map((item) => (item.mine || mayOn(s, member, item.job_id, "view_review_screen") ? item : { ...item, candidate_name: null }));
+};
 
 /** The job as this person reaches it, or the 404 the server sends for a job that is not theirs. */
 export function reachable(s: DemoState, member: StaffMember, jobId: string): Job {

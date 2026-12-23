@@ -17,6 +17,7 @@ import type { StaffRole } from "@/lib/types";
 import { refuse, reply, route } from "../router";
 import { signIn } from "../session";
 import { requireSession } from "./auth";
+import { approvalsFor } from "./jobs-shared";
 import { attempt, change, fields, me, need, origin, passwordRule } from "./workspace-shared";
 import "./workspace-company";
 import "./workspace-billing";
@@ -300,10 +301,10 @@ async function companyRequests(viewer: StaffMember, jobId: string | null): Promi
 
 route("GET", "/approvals", async ({ query }) => {
   const viewer = me();
-  if (query.get("mine") !== "false") return { items: await demoApprovals.mine() };
+  if (query.get("mine") !== "false") return { items: approvalsFor(getState(), viewer, await demoApprovals.mine()) };
   const jobId = query.get("job_id");
   if (jobId && findJob(getState(), jobId)?.companyId !== viewer.companyId) throw refuse(404, "Job not found");
-  return { items: await companyRequests(viewer, jobId) };
+  return { items: approvalsFor(getState(), viewer, await companyRequests(viewer, jobId)) };
 });
 
 route("POST", "/approvals/:id/decide", async ({ params, body }) => {

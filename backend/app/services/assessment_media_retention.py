@@ -309,6 +309,8 @@ async def delete_media_for_recording(
     """
     from fastapi.concurrency import run_in_threadpool  # noqa: PLC0415
 
+    # Before the listing, so a segment being opened now is in it or is refused.
+    await session.refresh(recording, with_for_update=True)
     segments = (await segments_by_recording(session, [recording.id]))[recording.id]
     outcome = await run_in_threadpool(
         delete_objects, object_keys_for_recording(recording, segments)
