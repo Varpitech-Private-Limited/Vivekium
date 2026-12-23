@@ -30,6 +30,7 @@ from app.schemas.jobs import (
 from pydantic import ValidationError
 
 from tests.job_access_doubles import reach_every_job
+from tests.project_fixtures import pdf_bytes
 
 
 def _user(role: Role = Role.recruiter) -> CurrentUser:
@@ -896,7 +897,7 @@ def _upload_ids(*names: str) -> list[uuid.UUID]:
     return [
         uuid.UUID(uploads.add(
             "sourced-resume",
-            b"MZ not a pdf" if name.startswith("broken") else b"%PDF-1.4 body " + name.encode(),
+            b"MZ not a pdf" if name.startswith("broken") else pdf_bytes(name),
             name,
             "application/pdf",
         ))
@@ -913,7 +914,7 @@ def _stub_databank_deps(monkeypatch) -> dict:
     async def _fake_audit(session, **kwargs):
         calls["audit"] = kwargs
 
-    def _identity(data, filename):
+    def _identity(data, filename, _reader):
         # "anon-*.pdf" carries no email, which forces the placeholder path.
         if filename.startswith("anon"):
             return {"full_name": None, "email": None, "phone": None}

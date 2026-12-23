@@ -26,8 +26,9 @@ from tests import fake_s3
 from tests import job_setup_api_fixtures as fxapi
 from tests import skills_fixtures as fx
 from tests.direct_upload_fixtures import FakeUploads
+from tests.project_fixtures import pdf_bytes
 
-PDF = b"%PDF-1.4\n% a resume\n"
+PDF = pdf_bytes()
 
 
 def install_uploads(monkeypatch) -> FakeUploads:
@@ -126,8 +127,8 @@ async def test_the_databank_upload_enters_at_sourced_with_one_history_row(world)
             f"/api/v1/jobs/{world.job}/candidates/databank",
             data={
                 "upload_ids": [
-                    sourced(world.uploads, PDF + b"one", "one.pdf"),
-                    sourced(world.uploads, PDF + b"two", "two.pdf"),
+                    sourced(world.uploads, pdf_bytes("one"), "one.pdf"),
+                    sourced(world.uploads, pdf_bytes("two"), "two.pdf"),
                 ]
             },
         )
@@ -151,9 +152,9 @@ async def test_one_bad_file_costs_that_file_and_not_the_batch(world, monkeypatch
     real = jobs_api._store_one_databank_resume
     calls = {"n": 0}
 
-    async def flaky(session, user, job, upload_id):
+    async def flaky(session, user, job, upload_id, reader):
         calls["n"] += 1
-        result = await real(session, user, job, upload_id)
+        result = await real(session, user, job, upload_id, reader)
         if calls["n"] == 1:
             raise RuntimeError("the first file broke after writing its rows")
         return result
@@ -164,8 +165,8 @@ async def test_one_bad_file_costs_that_file_and_not_the_batch(world, monkeypatch
             f"/api/v1/jobs/{world.job}/candidates/databank",
             data={
                 "upload_ids": [
-                    sourced(world.uploads, PDF + b"one", "one.pdf"),
-                    sourced(world.uploads, PDF + b"two", "two.pdf"),
+                    sourced(world.uploads, pdf_bytes("one"), "one.pdf"),
+                    sourced(world.uploads, pdf_bytes("two"), "two.pdf"),
                 ]
             },
         )

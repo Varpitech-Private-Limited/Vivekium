@@ -17,11 +17,11 @@ WHAT IS PINNED
    each with its reason. A new one fails here, naming the file, so adding an
    execution path is a reviewed line with a justification attached rather
    than something that arrives with a dependency bump.
-2. The one module on it today, the media pipeline's ffmpeg runner, cannot be
-   handed candidate code: it runs ONE `subprocess.run`, on an argv list, with
+2. The media pipeline's ffmpeg runner cannot be handed candidate code: it runs ONE `subprocess.run`, on an argv list, with
    no shell, and every argv it is given is a list literal whose program is
    `ffmpeg` or `ffprobe`. It names nothing that holds code (no coding model,
-   no coding service, no answer body).
+   no coding service, no answer body). The document reader starts one fixed
+   command, itself, and a file reaches it only as data on its input.
 3. The sweeps themselves are checked against planted violations, so a
    detector that quietly stopped matching fails rather than passing.
 
@@ -32,11 +32,15 @@ from __future__ import annotations
 
 import ast
 import pathlib
+import sys
+
+import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 ROOTS = (REPO / "backend" / "app",)
 
 MEDIA_RUNNER = "backend/app/services/video/processing.py"
+DOCUMENT_READER = "backend/app/services/projects/reading.py"
 
 #: The only modules in any shipped process that may start a program.
 EXECUTION_ALLOWLIST: dict[str, str] = {
@@ -44,6 +48,11 @@ EXECUTION_ALLOWLIST: dict[str, str] = {
         "ffmpeg and ffprobe over an assessment recording the pipeline itself "
         "downloaded: a fixed binary and a built argv, never a shell and never "
         "code a candidate wrote (asserted below)."
+    ),
+    DOCUMENT_READER: (
+        "our own file reader, as a child process that can be killed: a fixed "
+        "interpreter and module, no shell, no candidate text in the arguments. "
+        "The file arrives on its input and is parsed, never run (asserted below)."
     ),
 }
 
@@ -177,6 +186,46 @@ def test_the_media_runner_runs_only_media_binaries_and_never_sees_code() -> None
     assert media_runner_violations(ast.parse(path.read_text(encoding="utf-8"))) == []
 
 
+def document_reader_violations(tree: ast.AST) -> list[str]:
+    """Why the document reader could start anything but itself, or []."""
+    problems: list[str] = []
+    calls = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name) and node.func.value.id == "subprocess"
+    ]
+    if len(calls) != 1:
+        problems.append(f"{len(calls)} subprocess calls, not one")
+    for call in calls:
+        if not call.args or ast.unparse(call.args[0]) != "[sys.executable, '-m', 'app.services.projects.reading']":
+            problems.append("the command is not the fixed interpreter and module")
+        if {k.arg for k in call.keywords} - {"stdin", "stdout", "env", "cwd"}:
+            problems.append("an option that is not a pipe, the environment or the folder")
+    return problems
+
+
+def test_the_document_reader_starts_only_itself(monkeypatch) -> None:
+    from app.services.projects import reading
+
+    path = REPO / DOCUMENT_READER
+    assert document_reader_violations(ast.parse(path.read_text(encoding="utf-8"))) == []
+
+    started: list[tuple] = []
+    real = reading.subprocess.Popen
+
+    def popen(*args, **kwargs):
+        started.append((args, kwargs))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(reading.subprocess, "Popen", popen)
+    name = "$(touch owned); --candidate.docx"
+    with pytest.raises(reading.DocumentRefused):
+        reading.read_document(b"candidate bytes", name)
+    [(args, kwargs)] = started
+    assert args == ([sys.executable, "-m", "app.services.projects.reading"],)
+    assert not kwargs.get("shell") and name not in kwargs["env"].values()
+
+
 def test_the_sweeps_catch_what_they_are_for() -> None:
     """Mutation check, in process: each detector fires on the shape it targets."""
     planted = ast.parse(
@@ -195,6 +244,12 @@ def test_the_sweeps_catch_what_they_are_for() -> None:
         "def _run_tool(argv): return subprocess.run(argv, shell=True)\n"
         "def run(run): _run_tool(['python', run.source])\n"
     )
+    assert document_reader_violations(ast.parse(
+        "subprocess.Popen([sys.executable, '-m', name], shell=True)"
+    )) == [
+        "the command is not the fixed interpreter and module",
+        "an option that is not a pipe, the environment or the folder",
+    ]
     problems = media_runner_violations(handed_code)
     assert any("holds candidate code" in p for p in problems)
     assert any("shell" in p for p in problems)

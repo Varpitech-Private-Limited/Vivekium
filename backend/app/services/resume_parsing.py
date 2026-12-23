@@ -1,6 +1,6 @@
 """Resume parsing pipeline (ESD §9, FR-6.2).
 
-Raw PDF/DOCX -> text extraction (pypdf / python-docx) -> LLM extraction
+Raw PDF/DOCX -> text (`projects.reading.read_document`) -> LLM extraction
 (`extraction` task type, the extraction tier -- narrow, mechanical, must not evaluate)
 into a fixed structured schema -> profiles.parsed_fields_json. Also sets
 profiles.resume_text and the voyage-4 embedding used by the semantic
@@ -31,7 +31,6 @@ has no field it could land in.
 """
 from __future__ import annotations
 
-import io
 import json
 import logging
 import re
@@ -39,11 +38,12 @@ import uuid
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.models import Profile
 from app.services import compensation_guard, llm_router
 from app.services.embeddings import EmbeddingError, embed, provenance_for
-from app.services.projects import invisible_text
+from app.services.projects import invisible_text, reading
 from app.services.resume_storage import ResumeStorageError, fetch_resume_bytes, profile_has_resume
 from app.prompts import registry
 
@@ -70,67 +70,6 @@ PARSED_FIELDS_SCHEMA: dict[str, Any] = {
 
 class ResumeParsingError(RuntimeError):
     pass
-
-
-# ── Text extraction ──────────────────────────────────────────────────────────
-#
-# Extraction is defensive: a corrupt, empty, image-only, or wrong-format file
-# yields "" rather than raising, so the `parse_resume` task never
-# crash-loops on unparseable content (a genuinely transient failure  -  e.g. the
-# stored-file download  -  still propagates from `parse_resume` and is retried).
-
-
-def extract_text(data: bytes, filename: str) -> str:
-    """Extract plain text from a PDF or DOCX resume.
-
-    Returns clean text, or "" when nothing extractable is found (empty file,
-    corrupt archive, scanned/image-only PDF, unknown format). Never raises on
-    content problems  -  the caller decides how to handle an empty result.
-    """
-    if not data:
-        return ""
-    lowered = (filename or "").lower()
-    if lowered.endswith(".pdf"):
-        return _extract_pdf(data)
-    if lowered.endswith(".docx"):
-        return _extract_docx(data)
-    # ASSUMPTION: unknown extensions (a stored raw file may lose the original
-    # extension)  -  sniff the magic bytes: PDFs start with "%PDF", DOCX is a ZIP
-    # ("PK"). Fall back to trying both.
-    if data[:4] == b"%PDF":
-        return _extract_pdf(data)
-    if data[:2] == b"PK":
-        return _extract_docx(data)
-    return _extract_pdf(data) or _extract_docx(data)
-
-
-def _extract_pdf(data: bytes) -> str:
-    """Best-effort PDF text extraction; "" on empty/corrupt/scanned input."""
-    try:
-        from pypdf import PdfReader
-
-        reader = PdfReader(io.BytesIO(data))
-        pages = [(page.extract_text() or "") for page in reader.pages]
-    except Exception as exc:  # noqa: BLE001  -  corrupt/encrypted PDF, not a crash
-        logger.warning("resume_parsing.pdf_extract_failed error=%s", type(exc).__name__)
-        return ""
-    return "\n".join(pages).strip()
-
-
-def _extract_docx(data: bytes) -> str:
-    """Best-effort DOCX text extraction (paragraphs + tables); "" on failure."""
-    try:
-        import docx  # python-docx
-
-        document = docx.Document(io.BytesIO(data))
-        parts = [p.text for p in document.paragraphs if p.text]
-        for table in document.tables:
-            for row in table.rows:
-                parts.extend(cell.text for cell in row.cells if cell.text)
-    except Exception as exc:  # noqa: BLE001  -  not a real .docx / corrupt archive
-        logger.warning("resume_parsing.docx_extract_failed error=%s", type(exc).__name__)
-        return ""
-    return "\n".join(parts).strip()
 
 
 # ── Cheap contact identity (databank bulk upload, 2026-07-28) ────────────────
@@ -212,15 +151,12 @@ def extract_full_name(text: str) -> str | None:
     return None
 
 
-def extract_contact_identity(data: bytes, filename: str) -> dict[str, str | None]:
-    """`{full_name, email, phone}` from raw resume bytes. Never raises."""
-    try:
-        text = extract_text(data, filename)
-    except Exception as exc:  # noqa: BLE001  -  identity is best effort
-        logger.warning(
-            "resume_parsing.identity_extract_failed error=%s", type(exc).__name__
-        )
-        return {"full_name": None, "email": None, "phone": None}
+def extract_contact_identity(
+    data: bytes, filename: str, reader: reading.Reader
+) -> dict[str, str | None]:
+    """`{full_name, email, phone}` from raw resume bytes. Raises
+    `reading.DocumentRefused` for a file that cannot be read."""
+    text = reader.document("text", data, filename)["text"]
     return {
         "full_name": extract_full_name(text),
         "email": extract_email(text),
@@ -307,10 +243,20 @@ async def parse_resume(session: AsyncSession, profile_id: uuid.UUID | str) -> No
             data = await fetch_resume_bytes(profile)
         except ResumeStorageError as exc:
             raise ResumeParsingError(str(exc)) from exc
-        extracted = extract_text(data, profile.resume_original_filename)
-        intake_scan = invisible_text.scan_document(
-            profile.resume_original_filename or "", data, extracted
-        )
+        try:
+            read = await run_in_threadpool(
+                reading.read_document, data, profile.resume_original_filename
+            )
+        except reading.DocumentRefused as exc:
+            # The arrival check refuses such a file, so this one is older than
+            # that check. The candidate is told on My Profile and when applying.
+            logger.warning("resume_parsing.refused profile_id=%s", profile_id)
+            profile.resume_text = ""
+            profile.parsed_fields_json = dict(_EMPTY_PARSED_FIELDS)
+            profile.intake_scan_json = {"refused": str(exc)}
+            await session.commit()
+            return
+        intake_scan = invisible_text.IntakeScan.from_dict(read["scan"])
         # Rule 3: everything downstream of this line -- the extraction prompt,
         # the embedding, the tsvector, the pre-screen grade -- reads the
         # normalised text. Nothing reads the raw string again.
