@@ -345,7 +345,7 @@ export function AppShell({
       <TooltipProvider delayDuration={100}>
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-30 hidden shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none md:flex",
+          "fixed bottom-[var(--demo-bar,0px)] left-0 top-0 z-30 hidden shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none md:flex",
           collapsed ? "w-[72px]" : "w-[264px]"
         )}
       >
