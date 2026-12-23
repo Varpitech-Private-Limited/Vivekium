@@ -67,6 +67,7 @@ __all__ = [
     "contains_forbidden_number",
     "inspect_agent_output",
     "inspect_answer",
+    "violation_spans",
 ]
 
 
@@ -509,6 +510,19 @@ def inspect_answer(answer: str) -> GuardResult:
         return GuardResult(False, sanitized, violation, _CANDIDATE_MESSAGES[violation])
 
     return GuardResult(True, sanitized, violation, None)
+
+
+def violation_spans(text: str) -> list[tuple[int, int]]:
+    """Where in `text` any inbound pattern matches.
+
+    For text that is background rather than an answer (a resume, a project), so
+    the caller can drop the lines a match touches: unlike an answer, a line of
+    background is never owed to anyone."""
+    patterns = (
+        _LABELLED_SECRET, *_CREDENTIAL_PATTERNS, *_INJECTION_PATTERNS, *_INJECTION_FORMATTING_PATTERNS,
+        *_RUBRIC_PROBE_PATTERNS, *_ABUSE_PATTERNS,
+    )
+    return [match.span() for pattern in patterns for match in pattern.finditer(text)]
 
 
 # ── Outbound: nothing numeric, nothing internal, reaches a candidate ────────
