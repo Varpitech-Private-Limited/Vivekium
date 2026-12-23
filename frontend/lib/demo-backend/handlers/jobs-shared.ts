@@ -5,10 +5,11 @@ import { findCompany, findJob } from "@/lib/demo-sim/actions";
 import { frozenReason, jobStatus, reaches, seatOn, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
 import type { JobSetup } from "@/lib/demo-sim/seed-hiring";
 import { getState } from "@/lib/demo-sim/store";
-import type { DemoState, Job } from "@/lib/demo-sim/types";
+import type { Application, DemoState, Job } from "@/lib/demo-sim/types";
 import { CAPABILITIES, holds, kindOf, type StaffMember } from "@/lib/demo-sim/workspace";
 import type { Approval } from "@/lib/job-access";
 import { refuse } from "../router";
+import { sharingOf } from "./candidate-assessment";
 import { me, origin } from "./workspace-shared";
 
 export const now = () => new Date().toISOString();
@@ -38,6 +39,14 @@ export function permissionsOn(s: DemoState, member: StaffMember, job: Job): stri
 export function mayOn(s: DemoState, member: StaffMember, id: string, capability: string): boolean {
   const job = findJob(s, s.applications.find((item) => item.id === id)?.jobId ?? id);
   return job ? permissionsOn(s, member, job).includes(capability) : holds(member, capability);
+}
+
+/** Why an open integrity finding holds an application's stage, or null (`services/dashboard.py`, `integrity_hold`).
+ *  A withdrawn consent hides the finding and never lifts the lock. */
+export function integrityHold(s: DemoState, app: Application): string | null {
+  const finding = s.hiring.findings?.[app.id];
+  if (!finding || finding.disposition) return null;
+  return sharingOf(app).read ? "An HR Manager must record a decision before this stage can change." : "Pending integrity review, HR Manager only";
 }
 
 /** Approvals as the server lists them: of the jobs this person may see, with a name only for its approver and whoever may read the profile. */

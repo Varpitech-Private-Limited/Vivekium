@@ -11,6 +11,7 @@ import { getState } from "@/lib/demo-sim/store";
 import { visibleJobs } from "@/lib/demo-sim/hiring";
 import { findStaff, holds } from "@/lib/demo-sim/workspace";
 import { refuse, reply, route, type Handler } from "../router";
+import { integrityHold, mayOn } from "./jobs-shared";
 import { requireSession } from "./auth";
 import { PIPELINE_ORDER, STAGE_LABELS } from "./intelligence-dictionary";
 import { statusOf } from "./jobs-candidates";
@@ -90,7 +91,14 @@ route("POST", "/intelligence/jobs/:id/slots/:slot/:act", answer(({ params, body:
   return requisition(context(getState(), me), params.id);
 }));
 
-route("POST", "/intelligence/applications/:id/offer", answer(({ params, body: sent }) => recordOffer(getState(), member(), params.id, body(sent))));
+route("POST", "/intelligence/applications/:id/offer", answer(({ params, body: sent }) => {
+  const s = getState();
+  const application = s.applications.find((item) => item.id === params.id);
+  // Joining moves the stage, so an open integrity finding holds it. Who may move it is `recordOffer`'s answer.
+  const held = application && body(sent).event === "joined" && mayOn(s, member(), params.id, "update_pipeline_status") ? integrityHold(s, application) : null;
+  if (held) throw refuse(403, held);
+  return recordOffer(s, member(), params.id, body(sent));
+}));
 route("POST", "/intelligence/applications/:id/outcome", answer(({ params, body: sent }) => reply(201, recordOutcome(getState(), member(), params.id, body(sent)))));
 
 /** People per pipeline stage, per published job, with a totals row (`GET /dashboard/summary`). */

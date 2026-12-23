@@ -817,13 +817,13 @@ jobs:
   # PDF (frontend/scripts/demo-walk.mjs says what fails it). The parts together
   # are the whole walk.
   demo-walk:
-    name: Demo walk (part ${{ matrix.part }} of 12)
+    name: Demo walk (part ${{ matrix.part }} of 16)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 
     steps:
       - name: Did this area change
@@ -889,7 +889,7 @@ jobs:
         if: env.RUN == 'true'
         working-directory: frontend
         env:
-          SHARD: ${{ matrix.part }}/12
+          SHARD: ${{ matrix.part }}/16
         # The policy sends every address to https, and this server has none.
         run: |
           sed -i 's/; upgrade-insecure-requests//g' .next/routes-manifest.json
