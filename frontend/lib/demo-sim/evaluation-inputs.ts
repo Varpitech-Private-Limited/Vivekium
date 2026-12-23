@@ -1,5 +1,6 @@
 // What a matching run reads on one job, and the cycles the sample data starts
 // with. Types only are imported, so `seed.ts` can use it while it loads.
+import type { EvaluationCycle } from "./seed-hiring";
 import type { WorkspaceExtras } from "./seed-workspace";
 import type { DemoState } from "./types";
 
@@ -25,13 +26,26 @@ export function evaluationInputs(s: DemoState, jobId: string): Record<string, st
   };
 }
 
-/** Cycles for the jobs the sample data already matched. On `changed` the
- *  leadership input was saved again after the run. */
-export function seedCycles(state: DemoState, changed: string[]): DemoState {
-  for (const [jobId, at] of Object.entries(state.hiring.matchRuns ?? {})) {
-    const inputs = evaluationInputs(state, jobId);
-    if (changed.includes(jobId)) inputs.leadership = "as it was at the run";
-    (state.hiring.cycles ??= {})[jobId] = { version: 1, at, inputs };
+/** A cycle of the job as it stands. */
+export function cycleNow(s: DemoState, jobId: string, version: number, at: string): EvaluationCycle {
+  const job = s.jobs.find((item) => item.id === jobId)!;
+  const { skills, analysis, grade, reportingTo } = s.hiring.setups[jobId];
+  const company = s.companies.find((item) => item.id === job.companyId)?.name ?? "";
+  return { version, at, inputs: evaluationInputs(s, jobId), kept: structuredClone({ job, setup: { skills, analysis, grade, reportingTo }, company }) };
+}
+
+/** Cycles for the jobs already matched, each holding the applications its run
+ *  read. On `changed` the leadership input was saved again after the run. */
+export function seedCycles(state: DemoState, changed: string[] = []): DemoState {
+  const { hiring } = state;
+  hiring.cycles = {};
+  hiring.matchedIn = {};
+  for (const [jobId, at] of Object.entries(hiring.matchRuns ?? {})) {
+    if (!hiring.setups[jobId] || !state.jobs.some((job) => job.id === jobId)) continue;
+    const cycle = cycleNow(state, jobId, 1, at);
+    if (changed.includes(jobId)) cycle.inputs.leadership = "as it was at the run";
+    hiring.cycles[jobId] = [cycle];
+    for (const app of state.applications) if (app.jobId === jobId && app.appliedAt <= at) hiring.matchedIn[app.id] = 1;
   }
   return state;
 }
