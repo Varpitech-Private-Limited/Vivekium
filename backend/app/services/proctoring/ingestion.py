@@ -66,6 +66,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Callable
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -368,9 +369,18 @@ async def end_session(
     ps.ended_at = now
     ps.termination_reason = reason_code
     ps.updated_at = now
-    conversation = await session.get(AssessmentConversation, ps.conversation_id)
-    if conversation is not None and conversation.completed_at is None:
-        conversation.status = CONVERSATION_TERMINATED
+    # Decided in the statement: the candidate may have submitted since this
+    # session read the row, and a submitted assessment stays completed.
+    await session.execute(
+        update(AssessmentConversation)
+        .where(
+            AssessmentConversation.id == ps.conversation_id,
+            AssessmentConversation.completed_at.is_(None),
+        )
+        .values(status=CONVERSATION_TERMINATED)
+        .execution_options(synchronize_session=False)
+    )
+    await session.get(AssessmentConversation, ps.conversation_id, populate_existing=True)
     await pauses.close_all_open(session, ps.conversation_id, at=now)
     await session.flush()
     await state.clear_session(ps.id)

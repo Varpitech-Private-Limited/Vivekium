@@ -11,6 +11,7 @@ import type { AnswerBehaviour, ProctoringBridge } from "@/lib/assessment/contrac
 import type { PaperView } from "@/lib/assessment/paper";
 import { resetDemo, update } from "@/lib/demo-sim/store";
 import { setupOf } from "@/lib/demo-sim/hiring";
+import { writeDraft } from "@/lib/assessment/autosave";
 
 const wire = vi.hoisted(() => ({
   down: false,
@@ -151,6 +152,17 @@ describe("answering on the paper", () => {
     expect(screen.getByTestId("paper-clock").textContent).toMatch(/60:00|59:5/);
     expect(screen.getAllByRole("radio")).toHaveLength(4);
     expect(screen.getByText("One answer is correct. Choose one.")).toBeTruthy();
+  });
+
+  it("opens every question at its top, with the reader on its heading", async () => {
+    await sit();
+    const heading = (number: number) => screen.getByRole("heading", { name: `Question ${number}` });
+    await waitFor(() => expect(document.activeElement).toBe(heading(1)));
+    expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0 });
+    vi.mocked(window.scrollTo).mockClear();
+    await submitOne(1);
+    await waitFor(() => expect(document.activeElement).toBe(heading(2)));
+    expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0 });
   });
 
   it("needs a choice, and says once that a submitted answer is final", async () => {
@@ -381,6 +393,22 @@ describe("the clock", () => {
     rerender(screenFor(false));
     // On release the server's own deadline is what is shown.
     await waitFor(() => expect(face()).toMatch(/57:5|58:0/));
+  });
+
+  it("does not take a stopped camera for the review, and brings the unsent choice back with the question", async () => {
+    await sit();
+    cleanup();
+    // The page is opened again in the middle of the pause: the server gives no question.
+    wire.alter = (sent) => ({ ...(sent as PaperView), paused: true, question: null });
+    writeDraft(LINK, `paper:${(await view()).items[0].id}`, { selected_option_id: "c" });
+    const { rerender } = render(screenFor(true));
+    expect((await screen.findByTestId("paper-place")).textContent).toBe("Your assessment is paused");
+    expect(screen.queryByRole("heading", { name: /Review/ })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Question/ })).toBeNull();
+    wire.alter = null;
+    rerender(screenFor(false));
+    await screen.findByRole("heading", { name: "Question 1" });
+    expect((screen.getAllByRole("radio")[2] as HTMLElement).getAttribute("aria-checked") ?? String((screen.getAllByRole("radio")[2] as HTMLInputElement).checked)).toBe("true");
   });
 
   it("tells the shell when the session was ended early", async () => {
