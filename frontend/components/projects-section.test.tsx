@@ -43,9 +43,7 @@ const LIMITS = {
 };
 
 const RETENTION =
-  "Adding projects is optional. We analyse what you submit and keep a " +
-  "structured summary of the evidence it shows; your original files are " +
-  "not stored after processing.";
+  "Adding projects is optional. Your original files are deleted once the record is saved.";
 
 const UNDERSTOOD = {
   summary: null,

@@ -1606,7 +1606,8 @@ class ProjectsOut(BaseModel):
 _PROJECT_RETENTION_NOTICE = (
     "Adding projects is optional. We read the files you add and keep a record "
     "of what they show. Your original files are deleted once that record is "
-    "saved, so they are not stored."
+    "saved, and the last copy of them is gone within about two days. If a project "
+    "could not be read, its files are kept until you remove it, for 30 days at most."
 )
 
 

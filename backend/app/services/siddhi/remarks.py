@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.prompts import fragments
-from app.services import agent_loop, llm_router
+from app.services import agent_loop, compensation_guard, llm_router
 from app.services.siddhi import numbers
 from app.services.siddhi.provenance import ProvenanceSink
 
@@ -379,6 +379,7 @@ async def bounded_remark(
     not share the scoring transaction.
     """
     del session
+    evidence = compensation_guard.redact_answer(name, evidence)
     fallback = rating_differentiated_template(evidence, rating)
 
     system = (

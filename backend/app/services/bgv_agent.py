@@ -44,7 +44,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from app.prompts import registry
-from app.services import agent_loop, llm_router
+from app.services import agent_loop, compensation_guard, llm_router
 
 #: Reused, not invented. Composing an email is what `email_composition` is, and
 #: its routing policy (Terra, 15s per attempt, 30s total) already exists. A new
@@ -203,6 +203,7 @@ async def _generate(instruction: str, facts: FactBlock) -> str:
     user = facts.as_prompt_block()
     if instruction:
         user = f"{user}\nCORRECT THESE DEFECTS:\n{instruction}\n"
+    user = compensation_guard.redact_text(user)  # a defect repeats the fact it is about
     raw = await llm_router.invoke_llm(
         TASK_TYPE,
         [{"role": "system", "content": system}, {"role": "user", "content": user}],

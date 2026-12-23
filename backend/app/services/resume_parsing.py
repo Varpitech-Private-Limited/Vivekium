@@ -87,8 +87,10 @@ class ResumeParsingError(RuntimeError):
 # still runs asynchronously afterwards and fills in skills, experience,
 # education, employment history and the embedding.
 
+# Bounded by what an address may be, and begun only where a run of its characters
+# begins, so a long run without an "@" is read once.
 _EMAIL_RE = re.compile(
-    r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,24}"
+    r"(?<![A-Za-z0-9._%+\-])[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,24}"
 )
 # Deliberately loose: resumes write phone numbers every way imaginable.
 _PHONE_RE = re.compile(r"(?:\+?\d[\d\s\-().]{7,17}\d)")

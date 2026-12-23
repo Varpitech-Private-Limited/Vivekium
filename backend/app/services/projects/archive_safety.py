@@ -157,6 +157,14 @@ def _directory_bytes(data: bytes) -> int:
     return size
 
 
+#: `zipfile` stops at the size asked for with these two. The others give out
+#: whatever one block of input unpacks to, however little was asked.
+_BOUNDED_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+OTHER_METHOD = (
+    "This file is packed in a way that is not accepted. Save it again, or pack it again as an ordinary ZIP file."
+)
+
+
 def _open(data: bytes, max_directory_bytes: int) -> zipfile.ZipFile:
     if _directory_bytes(data) > max_directory_bytes:
         raise ArchiveRejected("The archive contains more entries than the processing limit.")
@@ -164,6 +172,8 @@ def _open(data: bytes, max_directory_bytes: int) -> zipfile.ZipFile:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except (zipfile.BadZipFile, OSError, ValueError, NotImplementedError) as exc:
         raise ArchiveRejected(NOT_A_ZIP) from exc
+    if any(info.compress_type not in _BOUNDED_METHODS for info in archive.infolist()):
+        raise ArchiveRejected(OTHER_METHOD)
     names = [info.filename.replace("\\", "/") for info in archive.infolist() if not info.is_dir()]
     if len(set(names)) != len(names):
         raise ArchiveRejected("The archive holds two files with the same name. Pack the files again.")

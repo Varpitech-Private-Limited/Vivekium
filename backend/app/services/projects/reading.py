@@ -6,9 +6,9 @@ busy after its time was up. Here one child process reads the files of a project
 one after another, and a file that takes too long costs the child: it is killed
 and the next file gets a new one.
 
-The child is given no credential and no setting of this service, and what comes
-back is JSON, so a reader that is tricked by a file can say something wrong but
-cannot run anything here. It talks over plain pipes: AWS Lambda has no
+The child is handed no credential and no setting of this service, and what comes
+back is JSON, so a reader that is tricked by a file into a wrong answer cannot
+run anything here. This is not a sandbox: see `child_environment`. It talks over plain pipes: AWS Lambda has no
 /dev/shm, so the queues and pools of `multiprocessing` do not work there.
 
 `Reader` reads the files of a project. `read_document` reads one PDF or Word
@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -54,15 +55,23 @@ REFUSED = {
 #: checked copy, each character at its longest in JSON.
 MAX_ANSWER_BYTES = 32 * 1024 * 1024
 
-#: Address space of the child: room for the largest office file, and less than
-#: the worker has, so a file that unpacks without end fails in the child.
-CHILD_BYTES = 640 * 1024 * 1024
+#: Address space of the child. The worker has 1024 MB for all of it: about 190
+#: for itself, 200 for the files of a project (`project_max_extracted_bytes`),
+#: 60 for one file and its answer on the way, and this.
+CHILD_BYTES = 400 * 1024 * 1024
 
 #: What a Python process needs to start. Nothing else of the environment.
 _PASSED_ON = ("PATH", "LD_LIBRARY_PATH", "LANG", "LC_ALL", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR")
 
 
 def child_environment() -> dict[str, str]:
+    """The variables a child is started with: no credential and no setting.
+
+    That is all it holds back. The child runs as the same user, with the same
+    disk and an open network, and on Linux it could read this process's own
+    environment in /proc. It keeps a secret out of the reach of a mistake, not
+    out of the reach of a file that takes over the parser.
+    """
     kept = {name: os.environ[name] for name in _PASSED_ON if name in os.environ}
     return {**kept, "PYTHONPATH": os.pathsep.join(path for path in sys.path if path)}
 
@@ -186,9 +195,19 @@ def _limit_memory() -> None:
         resource.setrlimit(resource.RLIMIT_AS, (CHILD_BYTES, CHILD_BYTES))
 
 
+def _only_our_own_log() -> None:
+    """A parser library quotes the file in its warnings, line breaks included.
+    Only this service's messages, which never do, reach the log."""
+    logging.getLogger().setLevel(logging.CRITICAL + 1)
+    for ours in ("app", __name__):
+        logging.getLogger(ours).setLevel(logging.WARNING)
+    warnings.simplefilter("ignore")
+
+
 def main() -> None:
     """The child: one header line and one file in, one line of JSON out."""
     _limit_memory()
+    _only_our_own_log()
     answers = os.fdopen(os.dup(sys.stdout.fileno()), "wb")
     # Whatever a library prints goes to the log and never into an answer.
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())

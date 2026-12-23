@@ -293,6 +293,15 @@ async def process_project(
             session, project, STATUS_FAILED_SECURITY, "archive_rejected", exc.reason, telemetry
         )
 
+    if sum(len(item.data) for item in found.files) > limits.max_extracted_bytes:
+        # The uploads, what was packed in them and the repository, together:
+        # all of it stays in memory beside the process that reads it.
+        return await _fail(
+            session, project, STATUS_FAILED_EXTRACTION, "project_too_large",
+            "The files of this project are too large to read together. Add fewer or smaller files.",
+            telemetry,
+        )
+
     # 2. Read them.
     await _stage(session, project, DETAIL_READING)
     artifacts = await _read_files(found, limits)
