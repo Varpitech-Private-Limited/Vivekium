@@ -8,9 +8,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.core.config import get_settings
-
-
 @dataclass(frozen=True)
 class ProjectLimits:
     max_projects_per_candidate: int
@@ -30,6 +27,10 @@ class ProjectLimits:
 
 
 def from_settings() -> ProjectLimits:
+    # Here, because the process that reads files (`reading`) needs the class and
+    # starts in a fifth of the time without the settings.
+    from app.core.config import get_settings  # noqa: PLC0415
+
     settings = get_settings()
     return ProjectLimits(
         max_projects_per_candidate=settings.project_max_projects_per_candidate,
