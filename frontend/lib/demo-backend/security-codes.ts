@@ -24,9 +24,9 @@ const LASTS_MS = 10 * 60_000;
 const RESEND_MS = 60_000;
 const TRIES = 5;
 
-/** 0 to 999,999, each equally likely: a draw past the last whole million is drawn again. */
+/** Six digits, each code equally likely: a draw past the last whole million is drawn again. */
 function sixDigits(): number {
-  const fair = 4_294_000_000; // 4,294 times 1,000,000, the most below 2 ** 32
+  const fair = 4_294_000_000; // the largest whole number of millions below 2 ** 32
   for (;;) {
     const [random] = crypto.getRandomValues(new Uint32Array(1));
     if (random < fair) return random % 1_000_000;
