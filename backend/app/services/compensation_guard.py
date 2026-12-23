@@ -64,6 +64,7 @@ __all__ = [
     "Redaction",
     "mentions_compensation",
     "redact",
+    "redact_answer",
     "redact_text",
     "strip_keys",
 ]
@@ -176,11 +177,12 @@ class Redaction:
     removed: bool
 
 
-def _redact_line(line: str) -> tuple[str | None, bool]:
-    """(kept text or None, whether anything was removed) for ONE line."""
+def _redact_line(line: str, whole_up_to: int = _LONG_LINE_CHARS) -> tuple[str | None, bool]:
+    """(kept text or None, whether anything was removed) for ONE line. One no
+    longer than `whole_up_to` goes whole."""
     if not mentions_compensation(line):
         return line, False
-    if len(line) <= _LONG_LINE_CHARS:
+    if len(line) <= whole_up_to:
         return None, True
     kept = [
         segment
@@ -211,3 +213,19 @@ def redact(text: str | None) -> Redaction:
 def redact_text(text: str | None) -> str:
     """`redact(text).text`, for a caller that needs only the text."""
     return redact(text).text
+
+
+def redact_answer(question: str | None, answer: str | None) -> str:
+    """What a candidate said in reply to `question`, without the sentences that
+    state pay. Each sentence is judged by itself, whatever the length of its
+    line: one of them must not cost the person the rest of the answer.
+
+    A question that itself speaks of pay ("write a query for the average
+    salary") is answered in words of pay. That answer is the work being judged,
+    not somebody's pay, and stays whole.
+    """
+    answer = answer or ""
+    if mentions_compensation(question) or not mentions_compensation(answer):
+        return answer
+    kept = (_redact_line(line, 0)[0] for line in answer.splitlines())
+    return "\n".join(line for line in kept if line is not None)

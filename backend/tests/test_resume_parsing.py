@@ -219,3 +219,24 @@ async def test_parse_resume_indexes_text_when_llm_is_unavailable(monkeypatch):
     assert session.committed is True
     assert profile.parsed_fields_json == resume_parsing._EMPTY_PARSED_FIELDS
     assert profile.embedding == [0.25] * 1024
+
+
+def test_an_email_is_found_in_time_that_grows_with_the_text() -> None:
+    import time
+
+    started = time.perf_counter()
+    assert resume_parsing.extract_email("a" * 400_000) is None
+    assert resume_parsing.extract_email("a@" * 200_000) is None
+    assert resume_parsing.extract_email("a@" + "b." * 200_000 + "1") is None
+    assert resume_parsing.extract_phone("1 " * 200_000 + "x") is not None
+    assert resume_parsing.extract_full_name(" " * 400_000 + "x") is None
+    assert time.perf_counter() - started < 3.0
+
+
+@pytest.mark.parametrize(("text", "found"), [
+    ("Mail: Asha.Rao+jobs@mail.example.co.in, Pune", "asha.rao+jobs@mail.example.co.in"),
+    (f"{'a' * 64}@x.org", f"{'a' * 64}@x.org"),
+    (f"{'a' * 65}@x.org then b@x.org", "b@x.org"),
+])
+def test_an_email_is_read_whole_or_not_at_all(text, found) -> None:
+    assert resume_parsing.extract_email(text) == found

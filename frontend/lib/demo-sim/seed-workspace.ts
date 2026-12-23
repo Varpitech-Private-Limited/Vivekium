@@ -98,6 +98,9 @@ export function accessSeed(daysAgo: (days: number) => string): AccessState {
     assignments: [
       seat("p-recruiter", "recruiter"),
       seat("p-manager", "hiring_manager", { download_reports: true }),
+      // They asked for these jobs' approvals, which only somebody on the job may do.
+      seat("p-manager", "hiring_manager", {}, "job-data"),
+      seat("p-recruiter", "recruiter", {}, "job-frontend"),
       seat("p-staff-ceo", "ceo"),
       // Asked to approve this requisition, which only somebody on the job may do.
       seat("p-staff-ceo", "ceo", {}, "job-frontend"),

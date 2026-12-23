@@ -348,6 +348,8 @@ async def _backfill_missing_embeddings(
     for profile in rows:
         if (profile.resume_text or "").strip():
             continue
+        if (profile.intake_scan_json or {}).get("refused"):
+            continue  # reading the same file again gives the same answer
         if not profile_has_resume(profile):
             logger.warning(
                 "matching.profile_unparseable profile_id=%s: no stored resume "
