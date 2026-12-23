@@ -9,6 +9,7 @@ Provenance only, never instructions.
 - **When:** only for a job with locked settings, beside the older Tatva report, which had its own screen, PDF and citations.
 - **Downloads:** two files, the report and the questions and answers. They opened on day 8 or at job closure (V-13, V-21), after a separate choice by the candidate. A report flagged for a person stayed locked until somebody recorded a decision (gate G4, S-07).
 - **Viewing** was allowed whatever the consent.
+- **Video links** lived 3 hours to watch and 15 minutes to download; both live 300 seconds now.
 - Background verification was the last section (V-12). Join and Stay was one section after the decision panel.
 
 **Why it went.** The owner's Report Model specification and sample, version 12, and the owner's statements of 2026-12-23.

@@ -1,6 +1,6 @@
 # Demo coverage
 
-**Status:** current. **Updated:** 2026-12-23 (register W-85, W-99). The paper, readiness and report 4.0 in the demo are built, release pending.
+**Status:** current. **Updated:** 2026-12-23 (register W-85, W-99). The paper, readiness and report 4.0 were released to the demo on 2026-12-24.
 
 `demo.vivekium.com` is the product itself with invented data. It runs the same pages, shell and components as `app.vivekium.com`; on the demo host every API call is answered in the browser from sample data. One thing leaves the browser: when a visitor adds a public GitHub link, the browser asks GitHub for that repository, by its address alone. How it works and how to answer a new API call: [frontend/lib/demo-backend/README.md](../frontend/lib/demo-backend/README.md). The sample data and its actions: [frontend/lib/demo-sim/README.md](../frontend/lib/demo-sim/README.md).
 

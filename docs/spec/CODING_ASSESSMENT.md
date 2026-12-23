@@ -1,6 +1,6 @@
 # Coding questions
 
-**Status:** built, release pending (register W-89, S-20). **Reviewed:** 2026-12-23 against `services/assessment_paper/coding_review.py`, `syntax.py`, `writing.py` and `services/miti/paper.py`.
+**Status:** current, released 2026-12-24 (register W-89, S-20). **Reviewed:** 2026-12-23 against `services/assessment_paper/coding_review.py`, `syntax.py`, `writing.py` and `services/miti/paper.py`.
 
 ## Rules
 

@@ -98,7 +98,7 @@ Code comments cite sections by date ("the 2026-09-16 section of CLAUDE.md"). Use
 
 ## Replaced on 2026-12-23 by W-89 to W-96 (the assessment paper and report 4.0)
 
-The replacing work is built, release pending. Until it is released production still behaves as these rows say, except S-33 and A-33, which were never built.
+The replacing work was released on 2026-12-24. Until then production behaved as these rows say, except S-33 and A-33, which were never built.
 
 | ID | The ruling as it stood | What it had replaced | Replaced by |
 |---|---|---|---|

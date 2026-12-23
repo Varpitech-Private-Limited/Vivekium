@@ -1,6 +1,6 @@
 # Assessment flow: invitation to V-HINT Analysis
 
-**Status:** built, release pending (register W-89 to W-96). **Reviewed:** 2026-12-23 against `services/assessment_paper/`, `services/assessment_consent.py`, `services/miti/paper.py` and `services/vhint/gate.py`. Until the release, production runs the earlier assessment ([record](../history/removal-conversation-assessment-2026-12-23.md)). This page is the sequence, the rules and the interfaces. Question kinds and points: [ASSESSMENT_QUESTION_FORMATS.md](ASSESSMENT_QUESTION_FORMATS.md). Code answers: [CODING_ASSESSMENT.md](CODING_ASSESSMENT.md). Monitoring: [PROCTORING.md](PROCTORING.md). The report: [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md). The owner's checklist: [ASSESSMENT_PAPER_CHECKLIST.md](ASSESSMENT_PAPER_CHECKLIST.md).
+**Status:** current, released 2026-12-24 (register W-89 to W-96). **Reviewed:** 2026-12-23 against `services/assessment_paper/`, `services/assessment_consent.py`, `services/miti/paper.py` and `services/vhint/gate.py`. The assessment it replaced: [record](../history/removal-conversation-assessment-2026-12-23.md). This page is the sequence, the rules and the interfaces. Question kinds and points: [ASSESSMENT_QUESTION_FORMATS.md](ASSESSMENT_QUESTION_FORMATS.md). Code answers: [CODING_ASSESSMENT.md](CODING_ASSESSMENT.md). Monitoring: [PROCTORING.md](PROCTORING.md). The report: [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md). The owner's checklist: [ASSESSMENT_PAPER_CHECKLIST.md](ASSESSMENT_PAPER_CHECKLIST.md).
 
 ## 1. The sequence
 

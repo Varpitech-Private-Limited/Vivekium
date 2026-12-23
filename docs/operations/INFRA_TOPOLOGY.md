@@ -41,11 +41,11 @@ No Redis is created. The readiness route `/health` still pings Redis at its loca
 
 ## 4. Object store (`storage`)
 
-Three private buckets, AES256, versioned, public access blocked: `uploads` (every application file; browsers upload with signed links; `incoming/` expires after 2 days; `project-intake/` after 30 days, for a project original whose deletion never succeeded, built, release pending), `media` (session media) and `web_assets` (`/_next/static`, read by CloudFront). Old versions expire after 30 days. An upload event goes to the `waiting-person` queue.
+Three private buckets, AES256, versioned, public access blocked: `uploads` (every application file; browsers upload with signed links; `incoming/` expires after 2 days; `project-intake/` after 30 days, for a project original whose deletion never succeeded), `media` (session media) and `web_assets` (`/_next/static`, read by CloudFront). Old versions expire after 30 days. An upload event goes to the `waiting-person` queue.
 
 ## 5. Queues and schedules (`queues`, `schedules`, `mail`)
 
-Five SQS queues, each with a dead-letter queue: `waiting-person` and `mail` (300 s visibility), `scoring`, `bulk`, `data-duties` (1,200 s). EventBridge Scheduler runs one nightly schedule per sweep in `backend/app/workers/schedule.py` at 02:00 Asia/Kolkata, enabled, each sending the dispatch message to `data-duties`; the code also creates one-time schedules. `reconcile_assessment_papers` joins both kinds with the assessment paper (built, release pending). Detail: [BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
+Five SQS queues, each with a dead-letter queue: `waiting-person` and `mail` (300 s visibility), `scoring`, `bulk`, `data-duties` (1,200 s). EventBridge Scheduler runs one nightly schedule per sweep in `backend/app/workers/schedule.py` at 02:00 Asia/Kolkata, enabled, each sending the dispatch message to `data-duties`; the code also creates one-time schedules. `reconcile_assessment_papers` is of both kinds. Detail: [BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
 
 ## 6. Network (`network`, `nat`)
 

@@ -1,6 +1,6 @@
 # Project Evidence Intelligence
 
-**Status:** built, release pending for the reading of 2026-12-23 (register W-93). **Reviewed:** 2026-12-23 against `services/projects/`, `services/yukti/projects.py` and `services/egress.py`. Until the release, production reads GitHub file by file and waits for projects on technical jobs only ([record](../history/removal-github-file-reads-2026-12-23.md)).
+**Status:** current, released 2026-12-24 (register W-93). **Reviewed:** 2026-12-23 against `services/projects/`, `services/yukti/projects.py` and `services/egress.py`. The reading it replaced: [record](../history/removal-github-file-reads-2026-12-23.md).
 
 A candidate may add projects: a name, up to 100 words, and a ZIP file or a public GitHub link. The product reads the files, keeps a structured record and deletes the originals. **A project is optional.** No project never lowers anything, and a project adds nothing by itself: only what its files show counts, and only for a skill it shows.
 

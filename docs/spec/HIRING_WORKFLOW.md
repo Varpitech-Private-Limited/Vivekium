@@ -1,6 +1,6 @@
 # End-to-end hiring workflow
 
-**Status:** current. **Reviewed:** 2026-10-14; the assessment, the report and the wait before AI Matching 2026-12-23 (built, release pending, W-89 to W-96). Normative for the surfaces it names; ranks with the Candidate Dashboard Specification, below the RBAC Specification and the Runbook, above the PRD and the ESD. Gates 3 and 4 (job preparation and publishing) are specified in [JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md), including the approval flow decided on 2026-10-14 and not yet built.
+**Status:** current. **Reviewed:** 2026-10-14; the assessment, the report and the wait before AI Matching 2026-12-23 (W-89 to W-96). Normative for the surfaces it names; ranks with the Candidate Dashboard Specification, below the RBAC Specification and the Runbook, above the PRD and the ESD. Gates 3 and 4 (job preparation and publishing) are specified in [JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md), including the approval flow decided on 2026-10-14 and not yet built.
 
 This document specifies the journey a candidate and a client each take through Vivekium, and the eight gates that hold that journey together, so the sequence can be read in one place.
 
@@ -115,7 +115,7 @@ The Hiring Manager (or HR and Recruitment Managers) owns the Skills. Sutra draft
 
 `POST /jobs/{id}/publish` is the only way a job goes live; Create Job always saves a DRAFT. **Decided 2026-10-14, not built:** HR or Recruitment Manager approval of the exact revision is required first, and only the Recruiter publishes ([JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md) section 7, register J-10 to J-15). Today's lifecycle: `DRAFT -> FINALIZED (Save Skills) -> PUBLISHED -> CANDIDATE_APPLICATIONS -> HIRING_PROCESS -> CLOSED_ARCHIVED`.
 
-### Before matching: the readiness check (W-92, built, release pending)
+### Before matching: the readiness check (W-92)
 
 - **Enforced by** `services/evaluation_readiness.check`, called by `POST /matching/jobs/{id}/run`. 409 with the list of missing inputs: company, people, leadership, hiring team, job, Skills and report.
 - **Each item names** what is missing, who owes it and the page that takes it. When nobody holds a role, a company administrator (`complete_evaluation_inputs`) gives its input, and the record says so.
