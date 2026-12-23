@@ -30,7 +30,7 @@ The last section of the V-HINT Analysis lists every question, the options, the a
 
 ## The editor
 
-The paper screens are `frontend/components/assessment/paper-*.tsx`. The code editor is Monaco, self-hosted, with every suggestion off. Copy, cut, paste and drop are refused in every answer field and each attempt is reported once with its kind.
+The paper screens are `frontend/components/assessment/paper-*.tsx`. The code editor is Monaco, self-hosted, with every suggestion off. Copy, cut, paste and drop are refused in every answer field. Each attempt is reported once with its kind and brings one warning, for the first three; attempts that reach the server together bring one between them.
 
 ## Older rows
 

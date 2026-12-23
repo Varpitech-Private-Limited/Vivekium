@@ -56,6 +56,7 @@ Terms sections 6 and 10 change, and the Plans & Pricing page with section 10. Th
 |---|---|
 | "The recording is stored, and the client organisation's hiring team for that job can view it." | "The recording is stored for the client organisation's hiring team for that job." The next sentence says when they can view it |
 | "each question has its own time limit" | "one time limit covers all of its questions" |
+| Nothing about pasting, or about when the time stops | "Copying, cutting, pasting and dragging text are blocked, and each attempt is recorded. The time stops while the assessment is paused for a lost camera or microphone, and it does not stop when the internet connection is lost." |
 | "They can download it only where the candidate's choice about recorded video in the candidate portal allows it." | "They can view and download it only where the candidate's consent allows it." |
 | "Where an assessment offers spoken answers, an answer" | "New assessments have no spoken answers. Where an assessment that began earlier offers them, an answer" |
 | "An assessment is complete when the last question has been answered or its time has run out." | "An assessment is complete when the candidate submits it or its time has run out." |
