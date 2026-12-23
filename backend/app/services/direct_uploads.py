@@ -44,6 +44,7 @@ from app.core import kv
 from app.services import company_logo, document_storage, object_storage, resume_storage
 from app.services.projects import intake as project_intake
 from app.services.projects import limits as project_limits
+from app.services.projects import reading
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +106,7 @@ def _declare_attachment(filename: str | None, content_type: str | None, size: in
 
 #: A hiring manager's KPI or KRA file (V-HINT section 6): read once for the
 #: outcome suggestion, then deleted at the lock. Text is extracted, so only
-#: the two formats `resume_parsing.extract_text` reads.
+#: the two formats `projects.reading.read_document` reads.
 MAX_KPI_BYTES = 10 * 1024 * 1024
 KPI_TYPES = {
     ".pdf": "application/pdf",
@@ -130,6 +131,7 @@ def _check_kpi(data: bytes, filename: str, _content_type: str) -> str:
     extension = os.path.splitext(filename.lower())[1]
     if extension not in KPI_TYPES or not data.startswith(_KPI_SIGNATURES[extension]):
         raise HTTPException(status_code=422, detail="The file is not a readable PDF or DOCX.")
+    _assert_readable(data, filename)
     return KPI_TYPES[extension]
 
 
@@ -177,8 +179,19 @@ class Kind:
     durable_key: Callable[[dict[str, Any]], str]
 
 
+def _assert_readable(data: bytes, filename: str) -> None:
+    """The file is read once before anything may use it, so the person hears of
+    a refusal while the upload form is still in front of them."""
+    try:
+        reading.read_document(data, filename)
+    except reading.DocumentRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 def _resume_check(data: bytes, filename: str, _content_type: str) -> str:
-    return resume_storage.check_upload(data, filename)
+    mime_type = resume_storage.check_upload(data, filename)
+    _assert_readable(data, filename)
+    return mime_type
 
 
 def _project_check(data: bytes, filename: str, content_type: str) -> str:
@@ -368,7 +381,9 @@ async def verify(key: str) -> str:
     try:
         if len(data) != int(record["size"]):
             raise HTTPException(status_code=422, detail=NOT_WHOLE_DETAIL)
-        mime_type = kind.check(data, record["filename"], record["content_type"])
+        mime_type = await run_in_threadpool(
+            kind.check, data, record["filename"], record["content_type"]
+        )
     except HTTPException as exc:
         updated.update(state=REJECTED, message=_message(exc))
     else:

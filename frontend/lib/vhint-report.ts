@@ -1,4 +1,4 @@
-// V-HINT report 4.0, exactly as docs/architecture/ASSESSMENT_PAPER_DESIGN.md
+// V-HINT Analysis 4.0, exactly as docs/architecture/ASSESSMENT_PAPER_DESIGN.md
 // section 4 fixes it. One payload feeds the screen, the server PDF and the demo
 // PDF. Every grade is a word; nothing here holds a score.
 
@@ -17,6 +17,18 @@ export type Evidence = {
     | "Contradictory";
   text: string;
 };
+
+const STANDING: Record<Exclude<Evidence["status"], "Observed in assessment">, string> = {
+  Verified: "verified",
+  "Candidate-reported": "as the candidate stated it",
+  "Employer-reported": "as the employer reported it",
+  "Document-supported": "supported by a document",
+  Pending: "not confirmed yet",
+  Contradictory: "does not agree with other evidence",
+};
+
+/** The words before an evidence line on the screen and in the PDF. What was seen in the assessment names its own place. */
+export const evidenceLead = ({ source, status }: Evidence): string => (status === "Observed in assessment" ? "" : `${source}, ${STANDING[status]}: `);
 
 export type Line = { name: string; grade: Match; finding: string; evidence: Evidence[] };
 
@@ -110,7 +122,7 @@ export type VHintReport = {
   job: {
     employer: string;
     title: string;
-    level: string;
+    grade_level: string;
     location: string | null;
     reporting_line: string | null;
     compensation: string | null;

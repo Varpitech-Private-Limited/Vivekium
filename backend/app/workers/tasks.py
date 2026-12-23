@@ -1321,7 +1321,8 @@ def suggest_vhint_outcomes(job_id: str):
     """Fill an UNLOCKED job's five outcomes with suggestions (V-06), condensed
     from the attached KPI or KRA file when there is one (spec section 6)."""
     from app.models.job import Job
-    from app.services import object_storage, resume_parsing
+    from app.services import object_storage
+    from app.services.projects import reading
     from app.services.vhint import generation, job_settings
 
     async def _task():
@@ -1337,9 +1338,12 @@ def suggest_vhint_outcomes(job_id: str):
                 return
             kpi_text = ""
             if row.kpi_file_key is not None:
-                kpi_text = resume_parsing.extract_text(
-                    object_storage.get_bytes(row.kpi_file_key), ""
-                )
+                try:
+                    kpi_text = reading.read_document(
+                        object_storage.get_bytes(row.kpi_file_key), None
+                    )["text"]
+                except reading.DocumentRefused:
+                    logger.warning("vhint.kpi_refused job_id=%s", job_id)
                 if not kpi_text:
                     # Recorded: the outcomes then carry "ai", not "kpi".
                     logger.warning("vhint.kpi_unreadable job_id=%s", job_id)

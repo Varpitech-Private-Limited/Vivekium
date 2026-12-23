@@ -1,6 +1,6 @@
 "use client";
 
-// The V-HINT report (4.0) on screen, in the owner's fixed order: header,
+// The V-HINT Analysis (4.0) on screen, in the owner's fixed order: header,
 // candidate, job brief, Overall Analysis, the four parameters, Joining, Stay,
 // Proctoring, Background Verification, transcript. Every word is the server's;
 // this file adds headings and shapes. The PDF follows the same order.
@@ -9,6 +9,7 @@ import { Check, CircleDashed, Minus, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import {
+  evidenceLead,
   paragraphs,
   type Code,
   type EmployerCheck,
@@ -170,7 +171,7 @@ function Header({ report }: { report: VHintReport }) {
           rows={[
             ["Employer", job.employer],
             ["Position", job.title],
-            ["Level", job.level],
+            ["Level", job.grade_level],
             ["Location", job.location],
             ["Reporting to", job.reporting_line],
             ["Compensation", job.compensation],
@@ -244,9 +245,7 @@ function EvidenceList({ items }: { items: Evidence[] }) {
     <ul aria-label="Evidence" className="mt-2 space-y-1.5 border-l-2 border-teal-600/50 pl-3 text-body-sm">
       {items.map((item, index) => (
         <li key={index}>
-          <span className="font-semibold">
-            {item.source}, {item.status.toLowerCase()}:
-          </span>{" "}
+          <span className="font-semibold">{evidenceLead(item)}</span>
           {item.text}
         </li>
       ))}
@@ -489,7 +488,7 @@ function Background({ value }: { value: VHintReport["background"] }) {
             ))}
           </ul>
           <p className="text-body-sm">
-            Verified is written only where an employer&apos;s answer is on record. An employer that has not answered counts
+            Each entry shows what the previous employer answered. An employer that has not answered counts
             neither for nor against the candidate.
           </p>
         </>
