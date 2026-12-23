@@ -7,6 +7,7 @@ import type { PaperView } from "@/lib/assessment/paper";
 import { setupOf } from "@/lib/demo-sim/hiring";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
 import type { IngestOut } from "@/lib/proctoring/api";
+import type { VHintReport } from "@/lib/vhint-report";
 import { DEMO_PAPERS } from "../content/papers";
 import { DemoRefusal, apiPath, match, type Method } from "../router";
 import { signIn } from "../session";
@@ -273,6 +274,61 @@ describe("the end", () => {
   });
 });
 
+describe("an attempt to break the rules", () => {
+  const session = `/api/v2/proctoring/sessions/sess-${LINK}`;
+  const send = async (event_type: string, more: object = {}) => (await call<IngestOut>("POST", `${session}/events`, { events: [{ event_type, ...more }] })).body;
+  const paste = () => send("BLOCKED_ACTION_ATTEMPTED", { metadata: { action: "paste" } });
+  const left = async () => (await call("GET", PAPER)).body;
+
+  it("earns a warning, three times in all, and never stops the paper", async () => {
+    await begin();
+    const first = await send("FULLSCREEN_EXITED");
+    expect(first).toMatchObject({ status: "active", warnings_used: 1, warning: { number: 1, final: false } });
+    // The tab switch that left full screen is the same act.
+    expect(await send("WINDOW_FOCUS_LOST", { duration_ms: 3_000 })).toMatchObject({ warnings_used: 1, warning: null });
+    vi.advanceTimersByTime(6_000);
+    expect(await paste()).toMatchObject({ warnings_used: 2, warning: { number: 2, final: false } });
+    vi.advanceTimersByTime(6_000);
+    expect(await send("BLOCKED_ACTION_ATTEMPTED", { metadata: { action: "context_menu" } })).toMatchObject({ warnings_used: 2, warning: null });
+    expect(await send("WINDOW_FOCUS_LOST", { duration_ms: 9_000 })).toMatchObject({ warnings_used: 3, warning: { number: 3, final: true } });
+    vi.advanceTimersByTime(6_000);
+    expect(await paste()).toMatchObject({ status: "active", warnings_used: 3, warning: null, termination: null });
+    expect(await left()).toMatchObject({ state: "in_progress" });
+    const reopened = await call<{ warnings_used: number }>("POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true });
+    expect(reopened.body.warnings_used).toBe(3);
+  });
+
+  it("stops the clock until the warning is closed, for half a minute at most", async () => {
+    await begin();
+    await paste();
+    vi.advanceTimersByTime(20_000);
+    expect(await left()).toMatchObject({ paused: true, remaining_seconds: 3600 });
+    expect((await call("POST", `${session}/warnings/ack`)).body).toEqual({ resumed: true });
+    vi.advanceTimersByTime(10_000);
+    expect(await left()).toMatchObject({ paused: false, remaining_seconds: 3590 });
+    await paste();
+    vi.advanceTimersByTime(50_000);
+    expect(await left()).toMatchObject({ paused: false, remaining_seconds: 3570 });
+    expect((await call("POST", `${session}/warnings/ack`)).body).toEqual({ resumed: true });
+    expect(await left()).toMatchObject({ remaining_seconds: 3570 });
+  });
+
+  it("is in the report the hiring team reads", async () => {
+    await begin();
+    await paste();
+    vi.advanceTimersByTime(6_000);
+    await send("CAMERA_PERMISSION_LOST");
+    vi.advanceTimersByTime(30_000);
+    await send("DEVICE_RECOVERED");
+    await call("POST", `${PAPER}/submit`, { confirm: true });
+    signIn({ portal: "company", personaId: "p-owner" });
+    const { proctoring } = (await call<VHintReport>("GET", `/api/v2/vhint/links/${LINK}`)).body;
+    expect(proctoring.status).toBe("Flagged for review");
+    expect(proctoring.summary).toContain("The candidate was warned once and continued to the end of the assessment. The assessment was paused once");
+    expect(proctoring.events.map((event) => event.label)).toEqual(["Tried to paste into an answer", "Camera access was switched off", "The camera and microphone were restored"]);
+  });
+});
+
 describe("a camera that stops", () => {
   const session = `/api/v2/proctoring/sessions/sess-${LINK}`;
   const send = async (event_type: string) => (await call("POST", `${session}/events`, { events: [{ event_type }] })).body as unknown as IngestOut;
@@ -280,7 +336,7 @@ describe("a camera that stops", () => {
   it("stops the clock and gives the time back when it returns", async () => {
     await begin();
     vi.advanceTimersByTime(60_000);
-    expect(await send("CAMERA_STREAM_FAILED")).toMatchObject({ termination: null, pause: { paused: true, pauses_used: 1, max_pauses: 2 } });
+    expect(await send("CAMERA_PERMISSION_LOST")).toMatchObject({ termination: null, warnings_used: 0, pause: { paused: true, pauses_used: 1, max_pauses: 2, message: expect.stringContaining("allow camera access for this page again in your browser") } });
     vi.advanceTimersByTime(90_000);
     expect((await call("GET", PAPER)).body).toMatchObject({ paused: true, remaining_seconds: 3540 });
     expect((await send("DEVICE_RECOVERED")).pause).toMatchObject({ paused: false, message: null });

@@ -19,6 +19,10 @@ describe("the demo papers", () => {
     ["junior-frontend", { conceptual: 15, case_study: 13, coding: 2 }],
     ["junior-software", { conceptual: 15, case_study: 13, coding: 2 }],
     ["junior-data", { conceptual: 15, case_study: 15, coding: 0 }],
+    ["junior-accounts", { conceptual: 15, case_study: 15, coding: 0 }],
+    ["junior-payroll", { conceptual: 15, case_study: 15, coding: 0 }],
+    ["junior-planning", { conceptual: 15, case_study: 15, coding: 0 }],
+    ["junior-recruiting", { conceptual: 15, case_study: 15, coding: 0 }],
     ["entry-operations", { conceptual: 15, case_study: 15, coding: 0 }],
     ["managerial-engineering", { conceptual: 10, case_study: 20, coding: 0 }],
     ["senior-business", { conceptual: 10, case_study: 20, coding: 0 }],
@@ -44,11 +48,14 @@ describe("the demo papers", () => {
       "Mobile Engineer": ["Junior", "junior-software"],
       "Data Analyst": ["Junior", "junior-data"],
       "Graduate Trainee, Operations": ["Entry Level", "entry-operations"],
-      "Operations Planner": ["Junior", "entry-operations"],
-      "Accounts Executive": ["Entry Level", "entry-operations"],
-      "Payroll Specialist": ["Junior", "entry-operations"],
-      "Talent Partner": ["Junior", "entry-operations"],
-      "People Operations Executive": ["Junior", "entry-operations"],
+      "Operations Planner": ["Junior", "junior-planning"],
+      "Accounts Executive": ["Entry Level", "junior-accounts"],
+      "Accounts Assistant": ["Junior", "junior-accounts"],
+      "Payroll Specialist": ["Junior", "junior-payroll"],
+      "Payroll Executive": ["Junior", "junior-payroll"],
+      "Talent Partner": ["Junior", "junior-recruiting"],
+      Recruiter: ["Junior", "junior-recruiting"],
+      "People Operations Executive": ["Junior", "junior-recruiting"],
       "Enterprise Sales Manager": ["Managerial", "senior-business"],
       "Customer Support Lead": ["Managerial", "senior-business"],
       "Finance Controller": ["Managerial", "senior-business"],
@@ -75,6 +82,17 @@ describe("the demo papers", () => {
       if (!junior) expect(key).toBe(computing ? "managerial-engineering" : "senior-business");
     }
   });
+
+  it.each([
+    ["Financial Analyst", "Finance", "junior-accounts"],
+    ["HR Executive", "Administration", "junior-recruiting"],
+    ["Payroll Accountant", "Finance", "junior-payroll"],
+    ["Executive", "Finance", "junior-accounts"],
+    ["Demand Planner", "Supply", "junior-planning"],
+    ["Business Analyst", "Planning", "junior-data"],
+    ["Account Executive", "Sales", "entry-operations"],
+    ["Office Assistant", "Administration", "entry-operations"],
+  ])("a junior %s in %s gets %s", (title, department, key) => expect(paperFor({ title, department }, "Junior").key).toBe(key));
 
   it("can each be reached from a demo candidate's open invitation, one of them without projects", () => {
     const { jobs, hiring, applications, personas, candidates } = createSeed();
@@ -132,6 +150,17 @@ describe("the demo papers", () => {
         expect(parts.at(-1)!.number - parts[0].number).toBe(group.parts - 1);
       }
       expect(cases.some((group) => group.parts > 1) && cases.some((group) => group.parts === 1)).toBe(true);
+    }
+  });
+
+  it("ask a department's own questions, with the four levels behind every case", () => {
+    const own = ["junior-accounts", "junior-payroll", "junior-planning", "junior-recruiting"].map((key) => DEMO_PAPERS[key]);
+    const reasons = own.flatMap((paper) => paper.questions.map((question) => question.explanation));
+    const elsewhere = papers.filter((paper) => !own.includes(paper)).flatMap((paper) => paper.questions.map((question) => question.explanation));
+    expect(new Set(reasons).size).toBe(reasons.length);
+    expect(reasons.filter((reason) => elsewhere.includes(reason))).toEqual([]);
+    for (const question of own.flatMap((paper) => choices(paper.questions)).filter((item) => item.type === "case_single")) {
+      expect(new Set(question.options.map((option) => option.level)).size, question.id).toBe(4);
     }
   });
 
