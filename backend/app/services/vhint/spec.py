@@ -159,12 +159,13 @@ AXIS_MEANING: dict[str, str] = {
 OUTCOMES_GROUP = "expected_outcomes"
 OUTCOMES_LABEL = "Expected outcomes"
 
-#: Why a parameter nobody could grade still matters: the end of a sentence.
-WHY_IT_MATTERS: dict[str, str] = {
-    JOB_REQUIREMENTS: "these are the skills the hiring team said the work cannot do without",
-    FUNCTIONAL_ALIGNMENT: "knowing the work is not the same as fitting how this function runs it",
-    BUSINESS_MATCH: "good practice in one business can be the wrong choice in another",
-    PERFORMANCE_OUTCOMES: "the role is judged on what it delivers and not on what is known",
+#: What each parameter's remarks open on. They are written side by side, so this
+#: is what keeps four sections from starting with the same sentence.
+OPENS_ON: dict[str, str] = {
+    JOB_REQUIREMENTS: "the skill that decides whether this person can do the work",
+    FUNCTIONAL_ALIGNMENT: "how this person would work with the people around the role",
+    BUSINESS_MATCH: "what this person sees or misses about the employer's business",
+    PERFORMANCE_OUTCOMES: "the result this person would most likely deliver, or miss",
 }
 #: The questions a parameter without evidence asks for, one set each.
 OPEN_PROBES: dict[str, tuple[str, ...]] = {

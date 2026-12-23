@@ -34,6 +34,7 @@ from app.services import compensation_guard, rating
 from app.services.assessment_formats import types as question_types
 from app.services.miti import paper
 from app.services.miti.grades import ANSWER_UNANSWERED
+from app.services.safety import screen
 from app.services.vhint import text_rules
 
 SOURCE_ASSESSMENT = "Assessment"
@@ -63,6 +64,22 @@ CODING_RESULT = {
     paper.BAND_STRONG: "Strong solution",
     paper.BAND_WORKABLE: "Workable solution",
     paper.BAND_WEAK: "Weak solution",
+}
+
+#: Where the report lists an answer. Aligned holds only what was right, so no
+#: fault is ever read under it. An earlier assessment has no single answers:
+#: its skills stand by their recorded grade.
+ALIGNED, PARTIAL, GAPS = STANDINGS = ("aligned", "partial", "gaps")
+_STANDING = {
+    word.lower(): standing
+    for standing, words in (
+        (ALIGNED, (RIGHT, "Strongest choice", "Strong solution",
+                   rating.GRADE_HIGHLY, rating.GRADE_MATCHING)),
+        (PARTIAL, (PARTLY_RIGHT, "Acceptable choice", "Workable solution", rating.GRADE_PARTLY)),
+        (GAPS, (WRONG, "Weak choice", "Harmful choice", "Weak solution", NO_RESPONSE,
+                rating.GRADE_NOT)),
+    )
+    for word in words
 }
 
 _TASK_CHARS = 700
@@ -95,10 +112,17 @@ class Unit:
     task: str
     shows: str
 
+    @property
+    def standing(self) -> str | None:
+        """Where the report lists it. None: an answer nobody could review."""
+        return _STANDING.get(self.strength)
+
 
 def clean(text: Any, limit: int | None = None) -> str:
-    """Pay removed and the long dash made a hyphen; whole words up to `limit`."""
-    cut = compensation_guard.redact_text(str(text or "")).replace(text_rules.EM_DASH, "-")
+    """Pay and characters nobody can see removed, the long dash made a hyphen;
+    whole words up to `limit`."""
+    cut = screen.visible(compensation_guard.redact_text(str(text or "")))
+    cut = cut.replace(text_rules.EM_DASH, "-")
     cut = " ".join(cut.split())
     if limit is None or len(cut) <= limit:
         return cut

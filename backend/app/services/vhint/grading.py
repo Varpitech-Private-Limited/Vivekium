@@ -30,7 +30,7 @@ from statistics import fmean
 from app.services import rating
 from app.services.miti import aggregation
 from app.services.vhint import spec
-from app.services.vhint.evidence import Unit
+from app.services.vhint.evidence import STANDINGS, Unit
 
 #: V-38's emphasis words to internal weights. Never serialised.
 _EMPHASIS_WEIGHT = {"Highest": 3.0, "High": 2.5, "Moderate": 2.0, "Lower": 1.0}
@@ -81,6 +81,12 @@ class Line:
     @property
     def assessed(self) -> bool:
         return self.score is not None
+
+    @property
+    def standings(self) -> tuple[str, ...]:
+        """Where this line's answers are listed. A skill with a strong and a
+        harmful choice stands in two places, so no fault reads as aligned."""
+        return tuple(s for s in STANDINGS if any(unit.standing == s for unit in self.units))
 
 
 @dataclass(frozen=True)
@@ -143,14 +149,17 @@ def _weighted(units: Sequence[Unit]) -> float | None:
 
 def _confidence(groups: Sequence[Group]) -> str:
     """How much stands behind a parameter, from how much of it was examined and
-    by how many separate answers. A word: the counts stay here."""
+    by how many separate answers. A word: the counts stay here. Decided only
+    here and stored, so the screen and the PDF read the same word. A part
+    nobody asked about keeps it below Strong."""
     lines = [line for group in groups for line in group.lines]
     assessed = [line for line in lines if line.assessed]
     if not assessed:
         return LIMITED
     answers = {u.id for line in assessed for u in line.units if u.score is not None}
     share = len(assessed) / len(lines)
-    if share >= 0.8 and len(answers) >= 6 and all(g.score is not None for g in groups):
+    examined = share == 1 and all(group.score is not None for group in groups)
+    if examined and len(answers) >= 6:
         return STRONG
     return MODERATE if share >= 0.5 and len(answers) >= 3 else LIMITED
 
@@ -261,7 +270,7 @@ def overall(
             f"overall grade cannot be above {rating.GRADE_MATCHING}."
         )
     words = [p.confidence for p in parameters]
-    if words.count(STRONG) >= 3 and LIMITED not in words:
+    if set(words) == {STRONG}:
         confidence = STRONG
     else:
         confidence = LIMITED if words.count(LIMITED) >= 3 else MODERATE
