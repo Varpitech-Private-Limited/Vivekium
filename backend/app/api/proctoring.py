@@ -51,7 +51,7 @@ from app.schemas.proctoring import (
     SessionOut,
     WarningAckOut,
 )
-from app.services import candidate_identity, job_assessment_retention
+from app.services import candidate_identity, job_assessment_retention, report_access
 from app.services import capabilities as caps
 from app.services.proctoring import gate as proctoring_gate
 from app.services.proctoring import ingestion, phrasing
@@ -304,6 +304,7 @@ async def get_proctoring_report(
     closed job withholds it exactly as it withholds the V-HINT Analysis."""
     link, job = await _staff_link(session, user, link_id, not_found="Report not found")
     await job_assessment_retention.require_readable(session, user, job)
+    report_access.enforce((await report_access.load_sharing(session, link.id)).read)
     report = await proctoring_report.load_report_out(session, link.id)
     if report is None:
         raise HTTPException(status_code=404, detail="The proctoring report is not ready")
