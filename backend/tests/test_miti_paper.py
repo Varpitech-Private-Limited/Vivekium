@@ -237,6 +237,44 @@ async def test_the_task_grades_a_paper_once_with_no_model_call(candidate, no_mod
         await cw.cleanup(factory, world)
 
 
+@pytest.mark.parametrize("flagged", [True, False])
+async def test_code_that_speaks_to_its_reviewer_is_read_by_a_person(
+    candidate, no_model, flagged
+) -> None:
+    """The same grades either way; only the reason for a person differs."""
+    factory = cw.sessions()
+    coding = pw.Q("behavioural", "coding", "strong")
+    world = await pw.seed(
+        factory, candidate_id=candidate.candidate_id,
+        questions=[pw.Q("must_have", "single", True), pw.Q("nice_to_have", "single", True), coding],
+    )
+    try:
+        async with factory() as s:
+            async with s.begin():
+                async with cw.superadmin_scope(s):
+                    await s.execute(
+                        cw.text(
+                            "UPDATE assessment_answers SET ai_evaluation_json = "
+                            "(ai_evaluation_json::jsonb || CAST(:f AS jsonb)) WHERE question_id = :q"
+                        ),
+                        {"f": f'{{"needs_human_review": {str(flagged).lower()}}}', "q": coding.id},
+                    )
+        await _score(world.link)
+        (report,) = await cw.committed(
+            factory,
+            "SELECT * FROM functional_skills_reports WHERE job_candidate_link_id = :l",
+            l=str(world.link),
+        )
+        assert (report.overall_score, report.needs_human_review) == (100, flagged)
+        said = [f["recommendation"] for f in report.review_findings_json or []]
+        assert said == ([
+            f"the code written for {cw.SKILLS['behavioural'][0]} holds text addressed to its "
+            "reviewer; read it yourself"
+        ] if flagged else [])
+    finally:
+        await cw.cleanup(factory, world)
+
+
 async def test_scoring_waits_for_an_owed_code_review_and_then_stops_waiting(
     candidate, no_model
 ) -> None:

@@ -111,10 +111,11 @@ async function sit({ persona, link, coding }, width) {
   const agree = button(/agree/i).first();
   for (let step = 0; step < 60 && !(await seen(agree)); step += 1) {
     // A project that could not be read holds the paper until it is read again.
-    for (const name of ["Finish and continue", "Skip this question", /^Retry/]) {
-      const choice = button(name).first();
-      if ((await seen(choice)) && (await choice.isEnabled())) { await choice.click(); break; }
-    }
+    // Found and clicked in one step: the button may be gone a moment later.
+    await page.evaluate((names) => {
+      const buttons = [...document.querySelectorAll("button:enabled")];
+      names.map((name) => buttons.find((one) => one.textContent.trim().startsWith(name))).find(Boolean)?.click();
+    }, ["Finish and continue", "Skip this question", "Retry"]);
     await page.waitForTimeout(400);
   }
   await agree.click();

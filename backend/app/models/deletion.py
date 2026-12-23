@@ -59,7 +59,8 @@ class CandidateDeletionRequest(Base, UUIDPKMixin):
     )
     rows_erased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    #: `[{"key": "...", "kind": "..."}]`, captured BEFORE the rows are erased.
+    #: `[{"key": "...", "kind": "..."}]`, plus `upload_id` for a recording
+    #: segment still being uploaded, captured BEFORE the rows are erased.
     #: An enumeration run afterwards returns nothing, because nothing in the
     #: database names these objects any more.
     object_keys_json: Mapped[list[dict[str, str]]] = mapped_column(

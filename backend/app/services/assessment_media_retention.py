@@ -78,11 +78,9 @@ logger = logging.getLogger(__name__)
 #: on purpose: this names the ROLE of the object, not the artifact it belongs
 #: to, and both objects below can belong to either recording kind.
 #:
-#: THE VALUES MATCH `services/erasure.KIND_VIDEO_*` EXACTLY, and that is
-#: deliberate rather than coincidental: the erasure path already stores these
-#: strings in `candidate_deletion_requests.object_keys_json`, so pointing it
-#: at this module is a one-line change that leaves every record already
-#: written still readable.
+#: `erasure.candidate_object_keys` stores these strings in
+#: `candidate_deletion_requests.object_keys_json`, so changing one orphans
+#: the records already written.
 OBJECT_KIND_COMPRESSED = "assessment_video_compressed"
 OBJECT_KIND_RAW = "assessment_video_raw"
 
