@@ -15,12 +15,14 @@ upload, `test_the_databank_upload_enters_at_sourced_with_one_history_row`.
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import text
 
 from app.core.db import superadmin_scope
 from app.services import hiring_pipeline
+from app.services.projects import reading
 from app.workers import dispatch
 from tests import fake_s3
 from tests import job_setup_api_fixtures as fxapi
@@ -174,6 +176,35 @@ async def test_one_bad_file_costs_that_file_and_not_the_batch(world, monkeypatch
     assert response.json()["created"] == 1
     links = await _links(world.job)
     assert len(links) == 1, "the broken file's rows rolled back with its savepoint"
+
+
+async def test_a_batch_that_runs_out_of_time_keeps_what_it_stored(world, monkeypatch) -> None:
+    """A fake clock: each file takes 30 seconds to read."""
+    from app.api import jobs as jobs_api
+
+    assert jobs_api.DATABANK_SECONDS + 30 < 120, "the request itself ends at 120 seconds"
+    now = [1000.0]
+    monkeypatch.setattr(jobs_api, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    def slow(self, part, data, filename):
+        now[0] += 30
+        return {"text": f"{filename}@found.test"}
+
+    monkeypatch.setattr(reading.Reader, "document", slow)
+    names = [f"cv{n}.pdf" for n in range(5)]
+    async with fxapi.api(world) as api:
+        response = await api.http.post(
+            f"/api/v1/jobs/{world.job}/candidates/databank",
+            data={"upload_ids": [sourced(world.uploads, pdf_bytes(name), name) for name in names]},
+        )
+        queued = dispatch.recorded_names()
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert [row["ok"] for row in body["results"]] == [True, True, True, False, False]
+    assert [row["error"] for row in body["results"][3:]] == [jobs_api.NOT_REACHED] * 2
+    assert (body["received"], body["created"], body["failed"]) == (5, 3, 2)
+    assert len(await _links(world.job)) == 3
+    assert queued == ["pickready.parse_resume"] * 3
 
 
 def test_a_sourced_link_has_one_way_out_and_it_is_applying() -> None:
