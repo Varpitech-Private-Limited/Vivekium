@@ -492,7 +492,7 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
             elif item["kind"] == "Coding":
                 assert item["answer_code"]["text"].strip() == words.strip()
             else:
-                assert sorted(item["answer"].split("; ")) == sorted(words.split("; ")), number
+                assert sorted(item["answer"].split("\n")) == sorted(words.split("; ")), number
                 assert item["correct_answer"], item
         said = {item["result"] for item in items.values()}
         assert {"Right", "Strongest choice", "Strong solution"} <= said
