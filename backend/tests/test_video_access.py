@@ -161,13 +161,17 @@ def test_can_retry_mirrors_the_lifecycles_own_retryable_set() -> None:
 
     class _Rec:
         status = None
+        media_deleted_at = None
 
     rec = _Rec()
     for status in lifecycle.STATUSES:
         rec.status = status
+        rec.media_deleted_at = None
         assert video_access.can_retry(rec) == (
             status in lifecycle.RETRYABLE_FAILURES
         ), status
+        rec.media_deleted_at = datetime.now(timezone.utc)
+        assert not video_access.can_retry(rec), status
     assert not video_access.can_retry(None)
 
 

@@ -328,6 +328,8 @@ async def delete_media_for_recording(
                 segment.status = SEGMENT_ABORTED
                 segment.completed_at = now
     else:
+        # Set when a file was stored after an earlier deletion; it is not gone.
+        recording.media_deleted_at = None
         recording.media_delete_failures += 1
         logger.warning(
             "assessment_media.delete_incomplete recording_id=%s remaining=%d "
@@ -447,6 +449,7 @@ async def stuck_uploaded_recordings(
                 select(VideoRecording)
                 .where(
                     VideoRecording.status == lifecycle.UPLOADED,
+                    VideoRecording.media_deleted_at.is_(None),
                     func.coalesce(VideoRecording.ended_at, VideoRecording.created_at)
                     < moment - grace,
                 )
