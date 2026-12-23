@@ -1329,7 +1329,9 @@ def suggest_vhint_outcomes(job_id: str):
                     kpi_text = reading.read_document(
                         object_storage.get_bytes(row.kpi_file_key), None
                     )["text"]
-                except reading.DocumentRefused:
+                except reading.DocumentRefused as exc:
+                    if exc.temporary:
+                        raise  # the task is tried again
                     logger.warning("vhint.kpi_refused job_id=%s", job_id)
                 if not kpi_text:
                     # Recorded: the outcomes then carry "ai", not "kpi".
