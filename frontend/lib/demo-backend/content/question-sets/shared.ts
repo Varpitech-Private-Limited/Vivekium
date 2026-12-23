@@ -2,7 +2,7 @@
 import { part, type CaseStudy } from "../types";
 
 /** Leading engineering work, for the Managerial papers. */
-export const engineeringLead = (main: string, second: string): CaseStudy[] => [
+export const engineeringLead = (main: string, second: string, owns = second, writes = main): CaseStudy[] => [
   {
     title: "Two teams need the same engineer",
     situation:
@@ -14,7 +14,7 @@ export const engineeringLead = (main: string, second: string): CaseStudy[] => [
         "Ask her to split each day between both pieces of work so that neither team waits",
         "Promise both teams a Friday finish and ask her to work the weekend",
       ], "The order should rest on what each delay costs, and both teams can plan only if they are told."),
-      part(second, "leadership", "Removing a single point of knowledge", "The work is done. How do you stop this happening again?", [
+      part(owns, "leadership", "Removing a single point of knowledge", "The work is done. How do you stop this happening again?", [
         "Pair a second engineer with her on both systems and have him do the next change himself while she reviews",
         "Ask her to write a guide to both systems when she has time",
         "Keep her free of other work so that she is available when either team calls",
@@ -33,7 +33,7 @@ export const engineeringLead = (main: string, second: string): CaseStudy[] => [
         "Give his next piece of work to somebody else until things settle",
         "Raise it in the next team meeting so that everybody hears the same message",
       ], "A private talk about facts gives him the chance to explain and to change."),
-      part(second, "delivery", "Making late work visible early", "He says he hides delays because he expects to catch up. What do you change?", [
+      part(owns, "delivery", "Making late work visible early", "He says he hides delays because he expects to catch up. What do you change?", [
         "Agree smaller steps with him, each shown to the person who needs it, and a rule that a slip is said the same day",
         "Ask him for a written status every evening for the next month",
         "Add a week to every date he gives you without telling him",
@@ -52,7 +52,7 @@ export const engineeringLead = (main: string, second: string): CaseStudy[] => [
         "Start all three and see which one moves fastest",
         "Accept the full list and add the missing people to the plan as an assumption",
       ], "A plan is a choice against a goal, made openly with the people it affects."),
-      part(second, "sustain", "Making room for upkeep", "The clean-up keeps being pushed out. How do you treat it?", [
+      part(owns, "sustain", "Making room for upkeep", "The clean-up keeps being pushed out. How do you treat it?", [
         "Show what it costs each month in faults and slow changes, and keep a fixed share of every quarter for upkeep",
         "Do it a little at a time inside other work, without a plan",
         "Wait until a fault makes the case for it",
@@ -65,7 +65,7 @@ export const engineeringLead = (main: string, second: string): CaseStudy[] => [
     situation:
       "The head of the department chose a supplier's product where your team had wanted to build. The contract is signed. Two of your engineers are openly against it, and the first delivery is due in six weeks.",
     parts: [
-      part(main, "stakeholders", "Carrying a decision to the team", "What do you tell your team?", [
+      part(writes, "stakeholders", "Carrying a decision to the team", "What do you tell your team?", [
         "Explain the reasons as they were given to you, say that you argued for the other choice, and ask what would make this one work",
         "Tell them that the decision is final and ask them to begin",
         "Say that you agree with them and will do as little as the contract allows",
@@ -82,19 +82,19 @@ export const engineeringLead = (main: string, second: string): CaseStudy[] => [
 ];
 
 /** Working with colleagues, for the Entry Level and Junior papers. */
-export const earlyCareer = (main: string, second: string): CaseStudy[] => [
+export const earlyCareer = (main: string, second: string, { owns, writes }: { owns?: string; writes?: string } = {}): CaseStudy[] => [
   {
     title: "A mistake nobody has noticed",
     situation:
       "On Monday you find that a figure you sent to two teams on Friday was wrong. Nobody has mentioned it. One of the teams meets this afternoon and will use the figure to decide how many people to call in.",
     parts: [
-      part(main, "impact", "Owning a mistake early", "What do you do?", [
+      part(owns ?? main, "impact", "Owning a mistake early", "What do you do?", [
         "Tell both teams now what was wrong and what the right figure is, then find out how it happened",
         "Correct the file and mention it at the next weekly meeting",
         "Ask your manager to decide whether the teams need to know",
         "Correct the file and say nothing unless somebody asks",
       ], "The teams can still change the decision if they hear before the meeting."),
-      part(second, "sustain", "Preventing a repeat", "How do you stop it happening again?", [
+      part(owns ?? second, "sustain", "Preventing a repeat", "How do you stop it happening again?", [
         "Find the step that let it through and add a check there that somebody else can run",
         "Read everything twice before sending from now on",
         "Ask a colleague to look over your work each Friday",
@@ -107,7 +107,7 @@ export const earlyCareer = (main: string, second: string): CaseStudy[] => [
     situation:
       "Your team lead asked for the work in one form. A senior person from another department stops at your desk and asks for it in a different form, by the same afternoon. Your team lead is in a meeting for two hours.",
     parts: [
-      part(main, "stakeholders", "Handling two instructions", "What do you do?", [
+      part(writes ?? main, "stakeholders", "Handling two instructions", "What do you do?", [
         "Tell the senior person what was already agreed, send your team lead a short note with both requests, and go on with the parts that suit both",
         "Wait for the team lead to come back before doing anything",
         "Do it the way the senior person asked, because of their position",

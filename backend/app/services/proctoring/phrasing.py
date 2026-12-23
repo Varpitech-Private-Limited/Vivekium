@@ -200,9 +200,10 @@ def duration_phrase(total_ms: int | None) -> str:
 #: A gap in the monitoring, never an accusation: a lost connection or time
 #: running out leaves the same gap as a browser that was changed.
 TYPING_NOT_RECORDED = (
-    "The typing of at least one coding answer was not recorded, so how it was "
-    "entered could not be checked. This can happen when a connection is lost "
-    "or when the time runs out."
+    "For at least one coding answer, few or none of the keystrokes were "
+    "recorded, so how it was entered could not be checked. This can happen when "
+    "the page is reloaded, when a phone keyboard or an input method is used or "
+    "when the time runs out, as well as with text brought in from elsewhere."
 )
 
 _FINDINGS: dict[str, str] = {
@@ -306,9 +307,9 @@ _FINDINGS: dict[str, str] = {
     ),
     "BLOCKED_ACTION_ATTEMPTED": BLOCKED_ACTIONS_NOTE,
     "FAST_TEXT_ENTRY": (
-        "{answers} completed far faster than the candidate's own typing "
-        "elsewhere in the assessment makes likely. This can also happen when a "
-        "candidate has planned their answer in advance."
+        "{answers} entered faster than a person can usually type, or far faster "
+        "than the candidate's own typing elsewhere in the assessment. This can "
+        "also happen with an assistive input method."
     ),
     "QUICK_ANSWER_AFTER_GAP": (
         "{answers} typed in a very short time after a long stretch with no "
@@ -415,7 +416,7 @@ _ACTIVITY: dict[str, str] = {
     "SESSION_QUALITY_DEGRADED": "Monitoring ran at a reduced rate",
     "LOW_LIGHT": "Lighting was poor",
     "BLOCKED_ACTION_ATTEMPTED": "A blocked action was attempted",
-    "FAST_TEXT_ENTRY": "An answer was typed much faster than the candidate's usual pace",
+    "FAST_TEXT_ENTRY": "An answer was entered much faster than typing usually is",
     "QUICK_ANSWER_AFTER_GAP": "An answer was typed very quickly after a long stretch with no typing",
     "RECRUITER_CONTINUED": "The hiring team chose to continue the assessment",
     "RECRUITER_STOPPED": "The hiring team chose to stop the assessment",
@@ -628,7 +629,7 @@ _WARNINGS: dict[str, tuple[str, str]] = {
         "type your answers yourself",
     ),
     "FAST_TEXT_ENTRY": (
-        "Your last answer was entered much faster than your own typing earlier",
+        "Your last answer was entered much faster than typing usually is",
         "type your answers yourself as you think them through",
     ),
     "QUICK_ANSWER_AFTER_GAP": (

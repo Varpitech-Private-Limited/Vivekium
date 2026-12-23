@@ -1,6 +1,6 @@
 # AI and hiring-intelligence rules
 
-**Status:** current. **Reviewed:** 2026-12-22. Loaded on demand by `.claude/rules/ai.md`.
+**Status:** current. **Reviewed:** 2026-12-23 (the paper and report 4.0, W-89 to W-96, built, release pending). Loaded on demand by `.claude/rules/ai.md`.
 How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_RUNTIME.md). Flows: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.md), [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md). Model calls and prompts: [backend.md](backend.md).
 
 **Built:** models are called directly from OpenAI (`gpt-6.1-terra`, `gpt-6-luna`) and embeddings from Voyage (`voyage-4`) (A-32, I-55). **Decided, pending (I-43):** one model layer, with no model name or vendor library outside its connector. [AI design](../architecture/AI_DESIGN.md).
@@ -11,16 +11,17 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 |---|---|---|
 | Sutra | Drafts Skills from the JD; writes the hidden context at Save Skills | One call at save; an outage names no skill; never renames a skill |
 | Yukti | Reads resumes against the saved Skills; one rank key | Model returns words and quotes; code decides worth; failure is "not assessed" |
-| Vaada | Writes each candidate's questions and rubric together | Reads the bound snapshot; persists only what is shown |
-| Miti | **Sole grading authority** | Five evaluators judge authenticity, floors, hold, confidence; they grade nothing |
-| Siddhi | Composes the V-HINT Analysis | Withholds any statement without a supporting citation; no bypass flag |
+| Vaada | Writes the paper: the questions, their keys and what each option shows | Reads the bound snapshot; a second call answers without the key; a paper is saved whole or not at all |
+| Miti | **Sole grading authority** | A paper: points by code, one weighted mean per skill, no evaluator. An earlier conversation: five evaluators judge authenticity, floors, hold and confidence; they grade nothing |
+| Siddhi | Composes the report of an earlier conversation | Withholds any statement without a supporting citation; no bypass flag |
+| `services/vhint` | Writes the V-HINT Analysis from the grades | Code grades; the model is given the grade word and writes about it. No draft passes, nothing is written |
 
 ## Rules that must not break
 
 - **Assess against the snapshot.** A started conversation reads its bound `job_skill_snapshots` row, never live skill rows or "the job's latest". A digest mismatch raises `ContractIntegrityError`; a started conversation with no binding raises `ContractNotBound`. Vaada and Miti each log one digest line.
 - **A judging request is never shortened to fit the context window** (`NEVER_COMPRESSED_TASKS`): an overflow is "not assessed". A citation the evaluator was not shown is dropped. Candidate text reaches a grader or a remark writer as data: flattened and bracket-escaped inside one element of the user turn (`fragments.as_data`).
 - **The model returns words; code decides what they are worth.** Grades are converted server-side; no number reaches a client.
-- **Three statuses, never conflated.** `graded`; `unanswered` (a fact about the candidate: 25, Not Matching, and an unanswered Must-have fails); `not_assessed` (a fact about the platform: no score, no grade, failure class recorded). A skill with no question issued is not assessed, never failed. The hash fallback is deleted.
+- **Three statuses, never conflated.** `graded`; `unanswered` (a fact about the candidate: Not Matching, and an unanswered Must-have fails; 25 in an earlier conversation, nothing in a paper); `not_assessed` (a fact about the platform: no score, no grade, failure class recorded). A skill with no question issued is not assessed, never failed. The hash fallback is deleted.
 - **Pipeline direction.** `functional_assessment.run_assessment` orchestrates `evidence.load_inputs`, `grading.grade`, `composition.compose`, `persistence`. A stage imports the stages before it, never after (`test_assessment_pipeline_direction.py`).
 - **The Must-have cap is outermost and a `min`**, from one number (`miti/caps.must_have_ceiling()`). Postgres `LEAST` ignores NULL, so the cap term is NULL unless a Must-have failed.
 - **Evidence RAG enters through the tool layer only** (`services/evidence_retrieval`). Grant, stage and tenant are checked before a row is read. An execution failure degrades; a policy refusal raises. Miti and Siddhi import neither `evidence_retrieval` nor `services.rag`. Project evidence stays out of the index. Nothing numeric crosses the boundary.
@@ -41,4 +42,4 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 
 ## Pending or proposed (do not describe as built)
 
-- Coding answers: static checker plus AI review, no sandbox (S-20).
+- The human-labelled grading set (OPEN Q-32), and the open rows of [AI design](../architecture/AI_DESIGN.md) section 2.

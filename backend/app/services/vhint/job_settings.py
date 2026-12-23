@@ -7,7 +7,8 @@ so the emphasis and weighting (V-38 derives both from the grade). Once locked:
 * the lock never comes off (the database trigger refuses it too);
 * a change to the grade or the outcomes needs a logged reason, and writes a
   new version and one insert-only change row in the same transaction. The
-  caller then re-runs the analysis for candidates not yet decided;
+  caller then re-runs the analysis for candidates not yet decided whose settings
+  no evaluation cycle kept (`evaluation_cycles.links_to_analyse_again`);
 * the fact requirements (pay range, joining window, work mode and location)
   are not part of the lock: they feed facts, which are never graded (V-10).
   The lock still needs the pay range set (V-55);
@@ -26,13 +27,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import exists, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from app.models.assessment import FunctionalSkillsReport
 from app.models.job import Job
-from app.models.vhint import JobVHintSettings, JobVHintSettingsChange, VHintDecision
+from app.models.vhint import JobVHintSettings, JobVHintSettingsChange
 from app.services import job_team, object_storage
 from app.services.video import storage as video_storage
 from app.services.vhint import join_stay, spec
@@ -245,24 +245,6 @@ async def discard_kpi_file(row: JobVHintSettings) -> None:
         row.kpi_file_key = None
     else:
         logger.warning("vhint.kpi_delete_unconfirmed job_id=%s", row.job_id)
-
-
-async def undecided_links(session: AsyncSession, job_id: uuid.UUID) -> list[uuid.UUID]:
-    """Applications with a written report and no decision yet: the ones a lock
-    or a settings change (re)analyses (spec section 5)."""
-    return list(
-        (
-            await session.execute(
-                select(FunctionalSkillsReport.job_candidate_link_id).where(
-                    FunctionalSkillsReport.job_id == job_id,
-                    ~exists().where(
-                        VHintDecision.job_candidate_link_id
-                        == FunctionalSkillsReport.job_candidate_link_id
-                    ),
-                )
-            )
-        ).scalars().all()
-    )
 
 
 def as_view(row: JobVHintSettings | None) -> dict[str, Any]:

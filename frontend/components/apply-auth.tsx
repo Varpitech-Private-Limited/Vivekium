@@ -7,7 +7,7 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   updateProfile,
-} from "firebase/auth";
+} from "@/lib/firebase-auth";
 
 import { createCandidateGoogleProvider, firebaseAuth } from "@/lib/firebase";
 import {

@@ -331,10 +331,10 @@ route("GET", `${V}/jobs/:id/analyses`, ({ params }): VHintListRow[] => {
           candidate_name: findCandidate(state, item.candidateId)?.profile.name ?? null,
           phrase: PHRASE[report!.overall],
           grades: {
-            A: grades["Job-based requirements"].grade,
-            B: grades["Functional alignment"].grade,
-            C: grades["Business match"].grade,
-            D: grades["Performance outcomes"].grade,
+            A: grades["Job-based requirements"].grade ?? "Not assessed",
+            B: grades["Functional alignment"].grade ?? "Not assessed",
+            C: grades["Business match"].grade ?? "Not assessed",
+            D: grades["Performance outcomes"].grade ?? "Not assessed",
           },
           decision: state.hiring.decisions[item.id]?.choice ?? null,
         },
@@ -383,7 +383,7 @@ function responseFor(state: DemoState, member: StaffMember, application: Applica
 }
 
 /**
- * The V-HINT report as the person signed in may read it; null when there is
+ * The V-HINT Analysis as the person signed in may read it; null when there is
  * none they may read. The id is the link id, which in the demo is the
  * application id.
  */

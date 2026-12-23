@@ -48,14 +48,16 @@ FORBIDDEN = (
 #: is reviewed when it changes.
 COPY_MODULES = (
     "services/vhint_view.py",
-    "services/report_pdf.py",
+    "services/vhint/pdf.py",
+    "services/vhint/legacy.py",
+    "services/vhint/reading.py",
+    "services/report_access.py",
     "services/gap_analysis.py",
     "services/candidate_updates.py",
     "services/generation_sufficiency.py",
     "services/activity/phrasing.py",
     "services/email_render.py",
     "services/lifecycle_email.py",
-    "services/siddhi/delivery.py",
 )
 
 _LOG_METHODS = {"debug", "info", "warning", "error", "exception", "critical", "log"}
@@ -149,10 +151,8 @@ def test_the_catalogues_are_clean_as_served() -> None:
     """The same rule read from the VALUES the product serves, so a string
     assembled at import time from pieces is still checked whole."""
     from app.services import generation_sufficiency
-    from app.services.siddhi import delivery
 
     served = list(generation_sufficiency.EMPTY_STATE_COPY.values())
-    served.append(delivery.PDF_BLOCKED_REASON)
     offending = [(text, _hits(text)) for text in served if _hits(text)]
     assert not offending, offending
 

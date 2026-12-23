@@ -15,7 +15,7 @@ const props = { can: () => true, onOpenChange: () => undefined, linkId: "link-1"
 afterEach(cleanup);
 
 describe("PPIReportModal", () => {
-  it("opens the V-HINT report of one candidate and says it is permanent", async () => {
+  it("opens the V-HINT Analysis of one candidate and says it is permanent", async () => {
     render(<PPIReportModal {...props} open />);
     expect(screen.getByRole("dialog", { name: "V-HINT Analysis" })).toBeTruthy();
     expect(screen.getByText(/Fixture Candidate, Platform Engineer\. A permanent record/)).toBeTruthy();

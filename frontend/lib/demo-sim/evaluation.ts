@@ -127,7 +127,7 @@ export function readinessOf(s: DemoState, job: Job): EvaluationReadiness {
       item("skills_saved", "Skills saved", setup.skillsSaved && [...must, ...nice, ...behavioural].length > 0, "Save the skills on this job.", { href: `${here}#job-skills` }),
     ]],
     ["report", "V-HINT Analysis", [
-      item("settings_locked", "V-HINT settings confirmed and locked", settings.locked, "A V-HINT Analysis is written only from locked settings.", locked),
+      item("settings_locked", "V-HINT settings confirmed and locked", settings.locked, "Everybody this run matches gets a V-HINT Analysis written from the locked settings.", locked),
     ]],
   ];
   const cycle = cycleOf(s, job.id);

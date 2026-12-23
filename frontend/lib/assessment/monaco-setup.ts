@@ -45,9 +45,8 @@ export function configureMonacoLoader(): void {
 /**
  * The editor's language id for a coding language key.
  *
- * The four languages a deployment can offer today (python, java, cpp,
- * javascript: `backend/app/services/code_execution/languages.py`) and the
- * older keys a stored answer may still carry all have a Monaco grammar under
+ * The languages the paper offers and the older keys a stored answer may still
+ * carry all have a Monaco grammar under
  * the same name. Anything else renders as plain text rather than under a
  * near-enough grammar: a C++ grammar colouring another language would mark
  * real code as broken, and a reader watching code light up wrongly is being

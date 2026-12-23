@@ -360,7 +360,7 @@ const config: Config = {
   },
   plugins: [
     require("tailwindcss-animate"),
-    // How much room a block has, not the window: the V-HINT report opens on a
+    // How much room a block has, not the window: the V-HINT Analysis opens on a
     // page beside the menu and in a dialog. Needs an ancestor with
     // `[container-type:inline-size]`; without one the narrow layout stays.
     plugin(({ addVariant }) => {

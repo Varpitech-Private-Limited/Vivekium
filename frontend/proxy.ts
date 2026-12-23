@@ -146,7 +146,8 @@ function demoResponse(request: NextRequest): NextResponse | null {
   if (DEMO_HOSTS.includes(viewerHost(request))) {
     // This host has no API and no sign-in helper, even by hand-typed address.
     if (under(pathname, ["/api", "/__"])) return missing();
-    if (under(pathname, DEMO_SIGN_IN)) return redirectTo(request, "/");
+    // "Book a demo" is this demo here, and its calendar is on the network.
+    if (pathname === "/demo" || under(pathname, DEMO_SIGN_IN)) return redirectTo(request, "/");
     if (pathname === "/") {
       const url = request.nextUrl.clone();
       url.pathname = DEMO_ROOT;

@@ -244,6 +244,14 @@ export function CandidateDashboard() {
                 onChanged={reload}
               />
 
+              {access.access && !can(CAP.viewReviewScreen) ? (
+                <EmptyState
+                  icon={Users}
+                  title="Your role on this job does not include candidate profiles"
+                  description="Ask the Company Owner or the HR Head if you need to read them."
+                />
+              ) : (
+              <>
               <div className="grid gap-3 sm:grid-cols-3">
                 <FilterSelect
                   label="AI Match"
@@ -307,6 +315,8 @@ export function CandidateDashboard() {
                 onShare={shareable.length ? setShareRow : undefined}
                 canReview={can(CAP.addTeamReviewRemark)}
               />
+              </>
+              )}
             </>
           ) : null}
         </>

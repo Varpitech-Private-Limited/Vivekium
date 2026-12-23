@@ -85,8 +85,6 @@ export interface Dossier {
   marks: { conceptual: string; cases: string; coding?: { result: "Strong solution" | "Workable solution" | "Weak solution"; answer: string; code: Code; review: string }[] };
   grades: { overall: Letter; job: Letter; functional: Letter; business: Letter; outcomes: Letter };
   narrative: string;
-  strengths: string[];
-  gaps: string[];
   focus: string[];
   /** Every skill of the job: its grade, what was found, and what the resume says of it. */
   skills: Record<string, [Letter, string, string?]>;

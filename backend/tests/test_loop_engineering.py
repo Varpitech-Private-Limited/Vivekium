@@ -192,7 +192,7 @@ async def test_gap_probes_use_the_loop_and_are_re_asked_when_they_break_a_rule(
         return json.dumps(payload)
 
     monkeypatch.setattr(gap_analysis.llm_router, "chat_completion", _chat)
-    section = await gap_analysis.build_gap_analysis(
+    section = await gap_analysis.build_gap_groups(
         None,
         [item],
         {
@@ -202,7 +202,7 @@ async def test_gap_probes_use_the_loop_and_are_re_asked_when_they_break_a_rule(
                     "answer": "I rebuilt the ingest path myself over two sprints.",
                 }
             ]
-        },
+        }, provenance=None
     )
 
     probes = section["groups"][0]["items"][0]["probes"]
@@ -234,12 +234,12 @@ async def test_a_probe_that_repeats_the_original_question_is_re_asked(
         return json.dumps(payload)
 
     monkeypatch.setattr(gap_analysis.llm_router, "chat_completion", _chat)
-    section = await gap_analysis.build_gap_analysis(
+    section = await gap_analysis.build_gap_groups(
         None,
         [{"category": "must_have", "name": "Kafka", "score": 65, "ordinal": 1,
           "remark": "Some evidence."}],
         {"Kafka": [{"question": asked,
-                    "answer": "I shrank the consumer group and repartitioned."}]},
+                    "answer": "I shrank the consumer group and repartitioned."}]}, provenance=None
     )
     assert section["groups"][0]["items"][0]["probes"] == [good]
     assert len(attempts) == 2

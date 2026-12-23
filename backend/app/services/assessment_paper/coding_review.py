@@ -5,15 +5,15 @@ from `assessment_answers.ai_evaluation_json`, or None when no review could be
 written. `review_owed` runs it over one application's answers.
 
 What the record holds: `band` (strong, workable, weak), `reasoning`,
-`strengths`, `gaps`, `citations`, `syntax_ok`, `needs_human_review`. A review
-that never succeeded is `NOT_ASSESSED`, which is not a low grade.
+`strengths`, `gaps`, `citations`, `syntax_ok`, `syntax_checked`,
+`needs_human_review`. A review that never succeeded is `NOT_ASSESSED`, which is not a low grade.
 
 The candidate's code is data. It passes `conversation_guardrails` first; a
 comment addressed to the reviewer sets `needs_human_review`.
 """
 from __future__ import annotations
 
-import ast
+import asyncio
 import json
 import logging
 import uuid
@@ -29,6 +29,7 @@ from app.prompts import fragments, registry
 from app.services import agent_loop, conversation_guardrails, llm_router
 from app.services.assessment_formats import config as format_config
 from app.services.assessment_formats import types as question_types
+from app.services.assessment_paper import syntax
 from app.services.siddhi import numbers as report_numbers
 
 logger = logging.getLogger(__name__)
@@ -48,15 +49,6 @@ class CodingAnswerInput:
     language: str
     expected_approach: str = field(repr=False)
     code: str = field(repr=False)
-
-
-def python_syntax_ok(code: str) -> bool:
-    """Whether Python can parse it. Parsing runs nothing."""
-    try:
-        ast.parse(code)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return False
-    return True
 
 
 def _sentences(value: Any) -> list[str]:
@@ -82,7 +74,7 @@ def _normalise(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def _evaluator(code_seen: str, syntax: bool | None, min_words: int):
+def _evaluator(code_seen: str, parses: bool | None, min_words: int):
     haystack = _normalise(code_seen)
 
     def evaluate(value: dict[str, Any]) -> agent_loop.Critique:
@@ -91,7 +83,7 @@ def _evaluator(code_seen: str, syntax: bool | None, min_words: int):
             reasons.append(f"band must be one of {', '.join(BANDS)}")
         if not isinstance(value["syntax_ok"], bool):
             reasons.append("syntax_ok must be true or false")
-        elif syntax is not None and value["syntax_ok"] is not syntax:
+        elif parses is not None and value["syntax_ok"] is not parses:
             reasons.append("syntax_ok must repeat the syntax fact you were given")
         if len(value["reasoning"].split()) < min_words:
             reasons.append(f"write at least {min_words} words of reasoning")
@@ -116,8 +108,8 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
     addressed = not guard.allowed or guard.violation not in (None, "credential_leak")
     if addressed:
         logger.warning("paper_coding_review.flagged_text violation=%s", guard.violation)
-    # Only Python has a parser here; for other languages the reviewer says.
-    syntax = python_syntax_ok(answer.code) if answer.language == "python" else None
+    # A fact for the reviewer, who weighs it; it lowers nothing by itself.
+    found = await asyncio.to_thread(syntax.check, answer.language, answer.code)
     min_words = format_config.get_config().evaluation_min_reasoning_words
     system = registry.render(
         PROMPT_NAME,
@@ -130,7 +122,7 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
             "constraints": answer.constraints or "none stated",
             "reviewer_notes": answer.expected_approach,
             "language": answer.language,
-            "syntax_fact": {None: "not established", True: "it parses", False: "it does not parse"}[syntax],
+            "syntax_fact": found.fact,
             "code": guard.sanitized,
         },
         ensure_ascii=False,
@@ -148,7 +140,7 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
     result = await agent_loop.run_loop(
         name=PROMPT_NAME,
         execute=execute,
-        evaluate=_evaluator(guard.sanitized, syntax, min_words),
+        evaluate=_evaluator(guard.sanitized, found.parses, min_words),
         fallback=None,
         max_attempts=agent_loop.BACKGROUND_ATTEMPTS,
         deadline_seconds=agent_loop.BACKGROUND_DEADLINE,
@@ -162,6 +154,8 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
         return None
     return {
         **result.value,
+        #: False when no parser finished, so `syntax_ok` is the reviewer's own.
+        "syntax_checked": found.parses is not None,
         "needs_human_review": addressed,
         "model_id": llm_providers.model_for(TASK_TYPE),
         "prompt_version": registry.version(PROMPT_NAME),

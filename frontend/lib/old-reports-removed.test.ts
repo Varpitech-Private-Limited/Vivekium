@@ -1,4 +1,4 @@
-// The V-HINT report 4.0 replaced the Functional Skills Report, the version 3
+// The V-HINT Analysis 4.0 replaced the Functional Skills Report, the version 3
 // view and their downloads. This sweep keeps them removed: no source file asks
 // for their routes or names their components. The needles are assembled so this
 // file does not match itself.

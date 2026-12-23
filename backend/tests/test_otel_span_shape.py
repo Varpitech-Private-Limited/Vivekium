@@ -123,7 +123,7 @@ def _emit_all() -> None:
         with otel.genai_span(
             otel.OPERATION_CHAT,
             request_model="gpt-6.1-terra",
-            task_type="behavioral_assessment",
+            task_type="answer_evaluation",
             tenant_id=TENANT_ID,
             agent="miti",
             route="ecs",

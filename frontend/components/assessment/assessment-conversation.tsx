@@ -4,9 +4,9 @@
 //
 // ONE MODE. Every candidate takes the same proctored, question-by-question
 // assessment: prose answered by typing or speaking, multiple choice and
-// fill-in-the-blank by clicking and typing, coding in the editor. The format
-// on screen comes from the server's `question`, and the answer field is
-// whatever `QuestionRenderer` dispatches for it.
+// fill-in-the-blank by clicking and typing. The format on screen comes from
+// the server's `question`, and the answer field is whatever `QuestionRenderer`
+// dispatches for it.
 //
 // FIXED ORDER, AND THE SERVER NAMES THE TURN. Only the current turn is
 // answerable. Every submission carries the server's `turn_seq`, and a
@@ -38,7 +38,6 @@ import { BrandLoader, VivekiumAiThinking } from "@/components/brand";
 import { PageHeader } from "@/components/app-shell";
 import { AssessmentProgress } from "@/components/assessment-progress";
 import { AutosaveIndicator } from "@/components/assessment/autosave-indicator";
-import { CodingSubmitButton } from "@/components/assessment/coding-submit-button";
 import { AssistantMessage, CandidateMessage } from "@/components/assessment/chat-message";
 import { HistoryList } from "@/components/assessment/history-list";
 import { QuestionRenderer } from "@/components/assessment/question-renderer";
@@ -60,14 +59,11 @@ import {
   emptyAnswerFor,
   isAnswerComplete,
   isAnswerEmpty,
-  isCodingAnswer,
-  starterCodeFor,
   textOf,
   turnIsProse,
   turnKeyFor,
 } from "@/lib/assessment/answers";
 import { clearDraft, readDraft, useAutosaveDraft } from "@/lib/assessment/autosave";
-import { CodingConversationContext } from "@/lib/assessment/coding";
 import type {
   AnswerPayload,
   ConversationTurn,
@@ -185,14 +181,6 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
   const turnKey =
     hasTurn && conversation ? turnKeyFor(conversation.conversation_id, conversation.turn_seq) : null;
   const prose = turnIsProse(question);
-  // Untouched starter code is not an answer. A version 2 coding question
-  // carries one starter per language, so the comparison follows the language
-  // the answer is in (`starterCodeFor`), never the first one offered.
-  const isEmpty = React.useCallback(
-    (candidate: AnswerPayload | null) =>
-      isAnswerEmpty(candidate, starterCodeFor(question, candidate)),
-    [question]
-  );
   const bridgePaused = Boolean(bridge.paused);
   const serverPaused = Boolean(conversation?.turn?.paused) || conversation?.status === "paused";
   const voiceHoldsClock = SERVER_PAUSED_PHASES.includes(voicePhase);
@@ -227,7 +215,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     turnKey,
     turnSeq: answerable ? (conversation?.turn_seq ?? null) : null,
     value,
-    isEmpty,
+    isEmpty: isAnswerEmpty,
     prose,
     enabled: answerable && !clockPaused && !sending && !voiceOccupied,
     onStale: () => void resync(),
@@ -305,7 +293,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     endRef.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
   }, [conversation?.history.length, conversation?.prompt, sending]);
 
-  const complete = isAnswerComplete(value, starterCodeFor(question, value));
+  const complete = isAnswerComplete(value);
   const view = React.useRef({ conversation, question, turnKey, prose, answerable });
   view.current = { conversation, question, turnKey, prose, answerable };
 
@@ -335,12 +323,11 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     if (!current?.prompt || currentKey === null || !open || sendingRef.current) {
       return "not_sent";
     }
-    const currentStarter = starterCodeFor(currentQuestion, currentValue);
-    const empty = options.voice ? false : isAnswerEmpty(currentValue, currentStarter);
+    const empty = options.voice ? false : isAnswerEmpty(currentValue);
     if (
       !options.timedOut &&
       !options.voice &&
-      (currentValue === null || !isAnswerComplete(currentValue, currentStarter))
+      (currentValue === null || !isAnswerComplete(currentValue))
     ) {
       return "not_sent";
     }
@@ -627,7 +614,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                         ref={voiceRef}
                         conversationId={conversation.conversation_id}
                         turnSeq={conversation.turn_seq}
-                        disabled={inputDisabled || !isEmpty(value)}
+                        disabled={inputDisabled || !isAnswerEmpty(value)}
                         onPhaseChange={setVoicePhase}
                         onTranscribed={(id, transcript, byClock) =>
                           void sendSpokenAnswer(id, transcript, byClock)
@@ -641,22 +628,18 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                     </div>
                   ) : null}
                   {showTyping && fieldHooks && value !== null ? (
-                    // A coding question's Run button needs the conversation it
-                    // belongs to; `useCodingConversationId` throws without it.
-                    <CodingConversationContext.Provider value={conversation.conversation_id}>
-                      <QuestionRenderer
-                        // A follow-up or a re-ask has no question row of its
-                        // own; it is prose, and prose renders as a short answer.
-                        question={question ?? proseTurn(turnKey)}
-                        prompt={conversation.prompt}
-                        value={value}
-                        onChange={setValue}
-                        disabled={inputDisabled}
-                        autosave={autosave}
-                        fieldHooks={fieldHooks}
-                        onSubmitShortcut={() => void submit({ timedOut: false })}
-                      />
-                    </CodingConversationContext.Provider>
+                    <QuestionRenderer
+                      // A follow-up or a re-ask has no question row of its
+                      // own; it is prose, and prose renders as a short answer.
+                      question={question ?? proseTurn(turnKey)}
+                      prompt={conversation.prompt}
+                      value={value}
+                      onChange={setValue}
+                      disabled={inputDisabled}
+                      autosave={autosave}
+                      fieldHooks={fieldHooks}
+                      onSubmitShortcut={() => void submit({ timedOut: false })}
+                    />
                   ) : null}
                   {showTyping ? (
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -667,37 +650,26 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                           variant="ghost"
                           size="sm"
                           className="rounded-full"
-                          disabled={inputDisabled || isEmpty(value)}
+                          disabled={inputDisabled || isAnswerEmpty(value)}
                           onClick={() => setValue(question ? emptyAnswerFor(question) : { text: "" })}
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
                           Clear
                         </Button>
-                        {question?.question_type === "coding" && isCodingAnswer(value) ? (
-                          // A coding answer is final: the press confirms, naming
-                          // the language, before the hidden tests are run.
-                          <CodingSubmitButton
-                            language={value.language}
-                            disabled={inputDisabled || !complete}
-                            sending={sending}
-                            onConfirm={() => void submit({ timedOut: false })}
-                          />
-                        ) : (
-                          <Button
-                            size="icon"
-                            className="h-11 w-11 rounded-full"
-                            title="Send"
-                            disabled={inputDisabled || !complete}
-                            onClick={() => void submit({ timedOut: false })}
-                          >
-                            {sending ? (
-                              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                            ) : (
-                              <ArrowUp className="h-5 w-5" aria-hidden="true" />
-                            )}
-                            <span className="sr-only">{sending ? "Sending" : "Send"}</span>
-                          </Button>
-                        )}
+                        <Button
+                          size="icon"
+                          className="h-11 w-11 rounded-full"
+                          title="Send"
+                          disabled={inputDisabled || !complete}
+                          onClick={() => void submit({ timedOut: false })}
+                        >
+                          {sending ? (
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <ArrowUp className="h-5 w-5" aria-hidden="true" />
+                          )}
+                          <span className="sr-only">{sending ? "Sending" : "Send"}</span>
+                        </Button>
                       </div>
                     </div>
                   ) : null}

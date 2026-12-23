@@ -116,8 +116,8 @@ class VideoAccessOut(BaseModel):
     #: "Conversational" / "Not started", or "Video interview" for such a row.
     assessment_mode_label: str
 
-    #: "Ready" / "Processing" / "Failed" / "No recording" -- the four dashboard
-    #: words, never a lifecycle-machine identifier.
+    #: "Ready" / "Processing" / "Failed" / "No recording", or "Not shared" when
+    #: no consent covers watching it. Never a lifecycle-machine identifier.
     video_status: str
     #: One client-facing sentence explaining the word above.
     video_status_detail: str
@@ -135,8 +135,8 @@ class VideoAccessOut(BaseModel):
 
     #: Whether POST .../preview will mint a URL right now.
     preview_available: bool = False
-    #: Preview availability AND the candidate's download consent
-    #: (`retain_video_consent`). False keeps the record view-only.
+    #: Preview availability AND a consent that covers a copy
+    #: (`report_access.sharing`). False keeps the record view-only.
     download_available: bool = False
     #: Why download is withheld while preview works, so the UI explains
     #: instead of showing a dead button. Null when download is available or

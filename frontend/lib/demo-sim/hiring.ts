@@ -12,13 +12,19 @@ import { acceptInvite, addOwner, buyPlan, departmentsOf, findStaff, holds, type 
 
 const now = () => new Date().toISOString();
 
-/**
- * The jobs this person may see: their company's, and for a Functional Head
- * their own department's only (docs/ROLES.md). Every page reads jobs, and so
- * candidates and analyses, through this.
- */
+export const seatOn = (state: DemoState, member: StaffMember, jobId: string) =>
+  state.access.assignments.find((item) => item.jobId === jobId && item.staffId === member.id);
+
+/** Whether this job exists for this person: assigned, or company-wide, and inside a department head's department. */
+export function reaches(state: DemoState, member: StaffMember, job: Job): boolean {
+  if (job.companyId !== member.companyId) return false;
+  if (member.role === "functional_head" && member.department && job.department !== member.department) return false;
+  return member.role === "client" || holds(member, "view_all_jobs") || Boolean(seatOn(state, member, job.id));
+}
+
+/** The jobs this person may see. Every page reads jobs, and so candidates and analyses, through this. */
 export const visibleJobs = (state: DemoState, me: StaffMember | undefined): Job[] =>
-  state.jobs.filter((job) => job.companyId === me?.companyId && (me.role !== "functional_head" || job.department === me.department));
+  me ? state.jobs.filter((job) => reaches(state, me, job)) : [];
 
 /** The same, without the archived ones: for summaries. */
 export const currentJobs = (state: DemoState): Job[] => workspace(state).jobs.filter((job) => !setupOf(state, job.id).archivedAt);
@@ -275,7 +281,7 @@ export function draftOutcomes(job: Job): string[] {
 export const NEXT_STEP: Record<Grade, { words: string; choice: string; why: string }> = {
   "Very High": { words: "Proceed", choice: "Proceed to next round", why: "Arrange the next conversation while the candidate is still available." },
   High: { words: "Proceed with focus areas", choice: "Proceed to next round", why: "Arrange the next conversation and spend it on the focus areas." },
-  Medium: { words: "Hold", choice: "Hold", why: "Ask the suggested questions before deciding, because some answers stayed general." },
+  Medium: { words: "Hold", choice: "Hold", why: "Ask the suggested questions before deciding, because parts of the picture are still open." },
   Low: { words: "Do not proceed", choice: "Do not proceed", why: "The answers do not support this role. Speak to the candidate if you know something the assessment did not hear." },
 };
 

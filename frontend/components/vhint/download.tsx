@@ -1,8 +1,9 @@
 "use client";
 
-// The one download: the whole V-HINT report as the server's PDF. It shows as
+// The one download: the whole V-HINT Analysis as the server's PDF. It shows as
 // soon as a report is ready. Two things replace it, always with the reason: a
-// missing permission, and a candidate's recorded refusal or withdrawal, where
+// missing permission, and a candidate's recorded refusal or withdrawal. That
+// can close reading as well, so nothing here says that the report stays open;
 // the employer can ask the candidate instead (V-13).
 import * as React from "react";
 import { Download, Loader2 } from "lucide-react";
@@ -45,7 +46,7 @@ export function DownloadReport({
     const { access, consent } = data;
     return (
       <section aria-label="Download not available" className="space-y-3 rounded-xl border border-border bg-surface p-4 text-body">
-        <p>{access.message ?? "The candidate has not agreed to a downloaded copy of this report. You can read it here."}</p>
+        <p>{access.message ?? "There is no current consent to share this report with the hiring team for this job, so it cannot be downloaded."}</p>
         {consent.employer_request.status ? <p>Your request to the candidate: {consent.employer_request.status}</p> : null}
         {access.can_request ? (
           <>

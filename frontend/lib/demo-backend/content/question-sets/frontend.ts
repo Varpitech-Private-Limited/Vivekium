@@ -98,7 +98,7 @@ export const FRONTEND: Paper = {
         ], "Knowing the aim lets a developer find the shorter way."),
       ],
     },
-    ...earlyCareer("Component testing", "Page speed measurement"),
+    ...earlyCareer("Component testing", "Page speed measurement", { writes: "Clear writing" }),
   ],
   coding: [
     { skill: "TypeScript", title: "Group shipments by depot", question: "Write a function that takes a list of shipments, each with a depot and a weight, and returns the total weight for each depot, heaviest first." },

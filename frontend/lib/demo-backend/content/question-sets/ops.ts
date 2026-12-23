@@ -34,7 +34,7 @@ export const OPS: Paper = {
           "Send six routes and run the seventh when a van is back",
           "Hire a van and wait for it to arrive",
         ], "The most important goods go on time and few customers are late."),
-        part("Route planning", "stakeholders", "Telling customers in time", "What do the shops on the split route hear?", [
+        part("Clear writing", "stakeholders", "Telling customers in time", "What do the shops on the split route hear?", [
           "Give each shop its new time before the van leaves, and a number to call",
           "Tell them that there may be delays today",
           "Tell them after the delivery what happened",
@@ -112,7 +112,7 @@ export const OPS: Paper = {
         ], "Those customers feel the change, whatever their size."),
       ],
     },
-    ...earlyCareer("SQL", "Route planning"),
+    ...earlyCareer("SQL", "Route planning", { owns: "Ownership", writes: "Clear writing" }),
   ],
   coding: [],
 };

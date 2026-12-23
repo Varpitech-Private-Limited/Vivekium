@@ -4,23 +4,21 @@ One customer, one job, two applicants (one assessed, one rival who only
 applies), from an empty funded tenant to the recruiter reading the executive
 profile, over the real routes, in CONTRACT v10's order (JD, skills drafted
 from it, Save Skills, the Final Job Posting
-preview, publish, and the first application freezing the JD and skills), with exactly three services faked at their
-boundaries: the model (at the router), the code execution provider
-(`override_provider(FakeProvider())`) and speech to text
-(`transcribe.run_transcription`), plus the in-memory object store standing in
+preview, publish, and the first application freezing the JD and skills), with exactly one service faked at its
+boundary: the model (at the router), plus the in-memory object store standing in
 for S3 as infrastructure. The sequence lives in `harness.golden_journey` so
 this module and the harness scenario drive the same journey.
 
 WHAT IT PROVES, GATE BY GATE: job setup to publish, two applications, AI
-Matching, the batch invitation, questions written in every format, the
-proctoring session and consent, the start that binds the frozen contract, typed
-prose, a spoken answer, a multiple choice, a fill-in-the-blank and a coding
-Run and Submit, completion, the sandbox execution of the coding answer, Miti's
-evaluation and Siddhi's report (neither templated), the proctoring report,
-Yukti's re-rank putting the assessed candidate above the rival, and the
-recruiter reading only words. Then, over the whole run: Vaada and Miti logged
-the same contract digest, no number and no em dash reached any response, and
-the spoken answer was stored encrypted and deleted.
+Matching, the batch invitation, the paper of thirty questions, the proctoring
+session and consent, the start that binds the frozen contract, every question
+answered with some set aside and reopened, the paper handed in (and, in the
+second run, ended by the clock with the browser gone), the coding review, Miti's
+grading, the proctoring report, the V-HINT Analysis 4.0 with a match label
+everywhere and all thirty questions, Yukti's re-rank putting the assessed
+candidate above the rival, and the recruiter reading only words. Then, over the
+whole run: the start and Miti logged the same contract digest, and no number and
+no em dash reached any response.
 
 HOW IT DIFFERS FROM THE HARNESS SCENARIO
 ------------------------------------------
@@ -41,6 +39,7 @@ this journey reaches over HTTP.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from typing import Any
 
@@ -59,10 +58,15 @@ from app.core.security import AUDIENCE_CANDIDATE, AUDIENCE_ORG
 from app.main import app
 from app.models.user import User
 from app.services import rating
+from app.services.vhint import spec, text_rules
+from app.workers import dispatch as dispatch_mod
+from app.workers.tasks import run_functional_assessment
 from harness import golden_journey as journey
 from harness import probes
 from harness import world as harness_world
 from harness.doubles.golden_model import GoldenModel
+from tests import conversation_world as cw
+from tests.candidate_session import close_candidate_session, create_candidate_session
 
 
 def _sessions() -> async_sessionmaker:
@@ -162,7 +166,7 @@ async def _rows(sql: str, **params: Any) -> list[Any]:
                 return list((await session.execute(text(sql), params)).all())
 
 
-async def _judge(name: str, state: journey.JourneyState) -> None:
+async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) -> None:
     job = str(state.job)
     if name == "leadership_saved":
         # Two versions, each in its OWN stream, written by the route from the
@@ -279,7 +283,22 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
             s=str(snapshots[0].id),
         )
         assert frozen_context[0].leadership_context_id == state.responses["leadership_context"]
+    elif name == "inputs_completed":
+        # Nobody held the Hiring Manager's seat, so the administrator did.
+        locked = await _rows(
+            "SELECT locked_at, locked_by FROM job_vhint_settings WHERE job_id = :j", j=job
+        )
+        assert [row.locked_by for row in locked] == [state.staff] and locked[0].locked_at
+        assert not await _rows("SELECT id FROM job_evaluation_cycles WHERE job_id = :j", j=job)
     elif name == "matched":
+        cycles = await _rows(
+            "SELECT id, version FROM job_evaluation_cycles WHERE job_id = :j", j=job
+        )
+        assert [row.version for row in cycles] == [1], "one run freezes one cycle"
+        bound = await _rows(
+            "SELECT evaluation_cycle_id FROM job_candidate_links WHERE job_id = :j", j=job
+        )
+        assert {row.evaluation_cycle_id for row in bound} == {cycles[0].id}
         rows = await _rows(
             "SELECT id, yukti_status, yukti_pre_score FROM job_candidate_links WHERE job_id = :j",
             j=job,
@@ -350,44 +369,48 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
         )
         link = await _rows("SELECT status FROM job_candidate_links WHERE id = :l", l=str(state.link))
         assert link[0].status == "assessment_in_progress"
-    elif name == "voice_transcribed":
+    elif name == "answered":
         rows = await _rows(
-            "SELECT status, transcript_text, audio_deleted_at FROM voice_answers WHERE id = :v",
-            v=str(state.responses["voice_id"]),
-        )
-        assert rows[0].status == "transcribed" and rows[0].audio_deleted_at is not None
-        assert rows[0].transcript_text == journey.SPOKEN_ANSWER
-    elif name == "coding_run":
-        rows = await _rows(
-            "SELECT count(*) AS n FROM coding_runs WHERE conversation_id = :c",
+            "SELECT q.ordinal, a.state, a.answer_json, a.finalised_by FROM assessment_answers a "
+            "JOIN candidate_questions q ON q.id = a.question_id WHERE a.conversation_id = :c",
             c=str(state.conversation),
         )
-        assert rows[0].n == 1
+        aside = 0 if by_candidate else len(journey.MARKED)
+        assert len(rows) == journey.QUESTIONS - (0 if by_candidate else 1)
+        assert sum(row.state == "marked" for row in rows) == aside, rows
     elif name == "completed":
         rows = await _rows(
-            "SELECT status, completed_at, credit_event FROM assessment_conversations WHERE id = :c",
+            "SELECT status, submit_reason, started_at, completed_at, deadline_at, credit_event "
+            "FROM assessment_conversations WHERE id = :c",
             c=str(state.conversation),
         )
-        assert rows[0].status == "completed" and rows[0].completed_at is not None
-        assert rows[0].credit_event == "completed_assessment"
+        row = rows[0]
+        assert row.status == "completed"
+        assert row.submit_reason == ("candidate" if by_candidate else "time_up")
+        # THE CREDIT RULE (Terms, section 10): complete when the last question
+        # is answered or the time has run out, so both endings use one report.
+        assert row.credit_event == "completed_assessment"
+        charged = await _rows(
+            "SELECT subunits_delta FROM credit_ledger WHERE job_candidate_link_id = :l",
+            l=str(state.link),
+        )
+        assert [r.subunits_delta for r in charged] == [-60]
         answers = await _rows(
-            "SELECT answer_json FROM assessment_answers WHERE conversation_id = :c",
-            c=str(state.conversation),
-        )
-        inputs = [row.answer_json.get("input") for row in answers]
-        assert "voice" in inputs, inputs
-        assert state.answered.get("voice") == 1 and state.answered.get("typed", 0) >= 1
-        assert state.answered.get("mcq") == 1 and state.answered.get("fill_blank") == 1
-        assert state.answered.get("coding") == 1
-    elif name == "coding_executed":
-        rows = await _rows(
-            "SELECT execution_status, review_status FROM coding_submissions "
+            "SELECT state, auto_score, question_type FROM assessment_answers "
             "WHERE conversation_id = :c",
             c=str(state.conversation),
         )
-        assert [(row.execution_status, row.review_status) for row in rows] == [
-            ("complete", "complete")
-        ], rows
+        assert {answer.state for answer in answers} == {"final"}
+        assert all(
+            (answer.auto_score is None) == (answer.question_type == "coding") for answer in answers
+        )
+    elif name == "coding_reviewed":
+        rows = await _rows(
+            "SELECT ai_evaluation_json FROM assessment_answers "
+            "WHERE conversation_id = :c AND question_type = 'coding'",
+            c=str(state.conversation),
+        )
+        assert [row.ai_evaluation_json["band"] for row in rows] == ["strong", "strong"]
     elif name == "graded":
         rows = await _rows(
             "SELECT status, superseded_at, contract_digest FROM evaluations WHERE link_id = :l",
@@ -418,14 +441,6 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
         assert report.contract_digest == conversation[0].contract_digest
         link = await _rows("SELECT status FROM job_candidate_links WHERE id = :l", l=str(state.link))
         assert link[0].status == "assessment_completed"
-        # Leadership Alignment names the SAME frozen context the contract did.
-        alignment = await _rows(
-            "SELECT leadership_alignment_json FROM functional_skills_reports WHERE id = :r",
-            r=str(report.id),
-        )
-        stored = alignment[0].leadership_alignment_json
-        assert stored and stored["context_id"] == str(state.responses["leadership_context"])
-        assert stored["groups"], stored
     elif name == "proctoring_reported":
         rows = await _rows(
             "SELECT r.id FROM proctoring_reports r JOIN proctoring_sessions s "
@@ -433,6 +448,65 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
             l=str(state.link),
         )
         assert len(rows) == 1
+    elif name == "analysis_written":
+        rows = await _rows(
+            "SELECT report_version, overall_phrase, content_json FROM vhint_analyses "
+            "WHERE job_candidate_link_id = :l",
+            l=str(state.link),
+        )
+        assert len(rows) == 1, "written once, although both reports ordered it"
+        content = rows[0].content_json
+        assert rows[0].report_version == "4.0" and rows[0].overall_phrase in rating.GRADES
+        assert content["proctoring"]["status"] == "Flagged for review", content["proctoring"]
+        assert text_rules.report_defects(content) == []
+        # A MATCH LABEL ON EVERY SECTION, SUB-SECTION AND SKILL. A question set
+        # to each skill was answered, so no skill reads "Not assessed".
+        labels = {*rating.GRADES, spec.NOT_ASSESSED}
+        blocks = content["parameters"]
+        assert len(blocks) == len(spec.REPORT_PARAMETERS)
+        for block in blocks:
+            assert block["grade"] in labels and block["groups"], block["key"]
+            for group in block["groups"]:
+                assert group["grade"] in labels, (block["key"], group["label"])
+                assert all(line["grade"] in labels for line in group["lines"])
+        requirements = next(b for b in blocks if b["key"] == spec.JOB_REQUIREMENTS)
+        graded = {
+            line["name"]: line["grade"] for group in requirements["groups"] for line in group["lines"]
+        }
+        skills = await _rows(
+            "SELECT name FROM job_competencies WHERE job_id = :j AND is_active", j=job
+        )
+        assert set(graded) == {row.name for row in skills}
+        assert set(graded.values()) <= set(rating.GRADES), graded
+        # ALL THIRTY QUESTIONS, with what was answered and how it went.
+        items = {
+            item["number"]: item
+            for section in content["transcript"]["sections"] for item in section["items"]
+        }
+        assert sorted(items) == list(range(1, journey.QUESTIONS + 1))
+        for number, (words, result) in state.answered.items():
+            item = items[number]
+            assert item["result"] == result, (number, item)
+            if words is None:
+                assert item["answer"] == "No response recorded", item
+            elif item["kind"] == "Coding":
+                assert item["answer_code"]["text"].strip() == words.strip()
+            else:
+                assert sorted(item["answer"].split("; ")) == sorted(words.split("; ")), number
+                assert item["correct_answer"], item
+        said = {item["result"] for item in items.values()}
+        assert {"Right", "Strongest choice", "Strong solution"} <= said
+        assert ("No response recorded" in said) is not by_candidate
+        assert "Wrong" in said
+        # The report a recruiter opens is that same analysis.
+        opened = state.responses["vhint_report"]
+        assert opened["report_version"] == "4.0" and not opened["from_earlier_assessment"]
+        assert [p["grade"] for p in opened["parameters"]] == [b["grade"] for b in blocks]
+        read = {
+            item["number"]: item["result"]
+            for section in opened["transcript"]["sections"] for item in section["items"]
+        }
+        assert read == {number: item["result"] for number, item in items.items()}
     elif name == "reranked":
         before = state.responses["ranked_before"]
         after = state.responses["ranked_after"]
@@ -462,28 +536,36 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
             "the V-HINT Analysis and the proctoring route disagree about the same report"
         )
         report = await _rows(
-            "SELECT model_id, generation_provenance_json FROM functional_skills_reports "
+            "SELECT generation_provenance_json FROM functional_skills_reports "
             "WHERE job_candidate_link_id = :l",
             l=str(state.link),
         )
-        # WRITTEN, not templated: a report no model wrote carries NULL here,
-        # and a template that stood in for a remark is named in the provenance.
-        assert report[0].model_id is not None
+        # A template that stood in for a remark is named in the provenance.
         provenance = report[0].generation_provenance_json or {}
         assert not provenance.get("templates"), provenance
-        transcript = state.responses["transcript"]
-        assert journey.SPOKEN_ANSWER in str(transcript), "the spoken answer is not in the transcript"
-        # The Leadership Alignment section reaches the recruiter, in words.
-        alignment = profile["leadership_alignment"]
-        assert alignment and alignment["groups"], alignment
-        lines = [line["text"] for group in alignment["groups"] for line in group["lines"]]
-        assert f"Company leadership: {journey.LEADERSHIP_CEO}" in lines, lines
-        assert f"Department head: {journey.LEADERSHIP_HEAD}" in lines, lines
     else:
         raise AssertionError(f"no judge for gate {name!r}")
 
 
-def test_the_golden_journey() -> None:
+async def _expire(state: journey.JourneyState) -> None:
+    """Move the paper past its deadline, as an hour would."""
+    factory = _sessions()
+    async with factory() as session:
+        async with session.begin():
+            async with superadmin_scope(session):
+                await session.execute(
+                    text(
+                        "UPDATE assessment_conversations SET started_at = started_at - "
+                        "interval '75 minutes', deadline_at = deadline_at - interval '75 minutes' "
+                        "WHERE id = :c"
+                    ),
+                    {"c": state.conversation},
+                )
+
+
+@pytest.mark.timeout(600)  # some seventy requests: over the default on a busy machine
+@pytest.mark.parametrize("by_candidate", [True, False], ids=["handed_in", "ended_by_the_clock"])
+def test_the_golden_journey(by_candidate: bool) -> None:
     if not asyncio.run(_reachable()):
         pytest.skip("no database reachable")
     sessions = harness_world.session_factory()
@@ -494,7 +576,7 @@ def test_the_golden_journey() -> None:
 
     def gate(name: str, state: journey.JourneyState) -> None:
         try:
-            asyncio.run(_judge(name, state))
+            asyncio.run(_judge(name, state, by_candidate=by_candidate))
         except AssertionError as exc:
             # A gate that fails because a caller degraded names the model call
             # nobody scripted, which is almost always the reason.
@@ -524,14 +606,19 @@ def test_the_golden_journey() -> None:
         with (
             TestClient(app) as http,
             model.installed(),
-            journey.deployment() as deployment,
+            journey.deployment(),
             journey.digest_lines() as digests,
         ):
             client = _RealClient(http, staff, candidates, leaders)
-            journey.drive(client, state, gate)
-            installed = deployment.store
+            journey.drive(
+                client, state, gate,
+                expire=None if by_candidate else lambda reached: asyncio.run(_expire(reached)),
+            )
         assert reached == list(journey.GATES)
         assert model.unscripted == [], f"a model call nobody scripted: {model.unscripted}"
+        # The leaders' words, frozen with the contract, reach the report's writer.
+        written_from = json.dumps(model.report_writer.requests)
+        assert journey.LEADERSHIP_CEO in written_from and journey.LEADERSHIP_HEAD in written_from
         # THE DIGEST PAIR: Vaada logged the contract it locked at the start and
         # Miti the one it graded against. One conversation, one digest.
         by_stage = {stage: (conversation, digest) for stage, conversation, digest in digests}
@@ -547,12 +634,48 @@ def test_the_golden_journey() -> None:
         assert numbers_seen == [], "; ".join(numbers_seen)
         dashes_seen = probes.em_dash_hits(received)
         assert dashes_seen == [], "; ".join(dashes_seen)
-        # The spoken answer was stored under the bucket policy's own key, and
-        # deleted once transcribed (the gate read the row; this reads the store).
-        voice_keys = [key for key in installed.encryption if key.startswith("voice-answers/")]
-        assert voice_keys and all(
-            installed.encryption[key] == ("AES256", None) for key in voice_keys
-        ), installed.encryption
-        assert not [key for key in installed.objects if key.startswith("voice-answers/")]
     finally:
         asyncio.run(harness_world.teardown(world, sessions=sessions))
+
+
+async def test_an_assessment_begun_before_the_paper_is_finished_and_graded() -> None:
+    """W-91: a candidate midway through the old assessment finishes that one:
+    it resumes as a conversation, is charged once, and is graded and reported."""
+    if not await _reachable():
+        pytest.skip("no database reachable")
+    factory, model = cw.sessions(), GoldenModel()
+    person = await create_candidate_session(factory)
+    world = await cw.seed(
+        factory, candidate_id=person.candidate_id, started=True, open_turn=True
+    )
+    try:
+        with cw.client(person) as http, model.installed():
+            turn = http.post(f"{cw.BASE}/conversations/links/{world.link}/start").json()
+            for _ in range(8):
+                if turn["status"] == "completed":
+                    break
+                sent = http.post(
+                    f"{cw.BASE}/conversations/{world.conversation}/respond",
+                    json={"turn_seq": turn["turn_seq"], "answer": cw.TEXT_ANSWER},
+                )
+                assert sent.status_code == 200, sent.text
+                turn = sent.json()
+            assert turn["status"] == "completed", turn
+            assert dispatch_mod.recorded_names().count("pickready.run_functional_assessment") == 1
+            await asyncio.to_thread(run_functional_assessment, str(world.link))
+        assert model.unscripted == []
+        row = await cw.conversation_row(factory, world)
+        assert (row.mode == "paper", row.submit_reason) == (False, None)
+        assert row.credit_event == "completed_assessment"
+        rows = await _rows(
+            "SELECT d.category, d.assessment_status FROM report_dimensions d "
+            "JOIN functional_skills_reports r ON r.id = d.report_id "
+            "WHERE r.job_candidate_link_id = :l ORDER BY d.category",
+            l=str(world.link),
+        )
+        assert [(r.category, r.assessment_status) for r in rows] == [
+            ("behavioural", "graded"), ("must_have", "graded"), ("nice_to_have", "graded"),
+        ]
+    finally:
+        await cw.cleanup(factory, world)
+        await close_candidate_session(factory, person)

@@ -323,15 +323,19 @@ def test_a_department_reader_sees_only_that_department(co: Company) -> None:
 
 
 def test_vhint_is_counted_in_its_own_words(co: Company) -> None:
-    job = co.job(positions=3)
-    for phrase in ("Matching", "Matching", "Not Matching"):
-        co.analysis(job, co.application(job), phrase)
+    job = co.job(positions=4)
+    for phrase, earlier in (("Matching", True), ("Matching", False), ("Not Matching", False),
+                            ("Not assessed", False)):
+        co.analysis(job, co.application(job), phrase, earlier=earlier)
     card = co.cards()["vhint_overall_result"]
-    assert (card["value"], card["display"], card["sample_size"]) == ("Matching", "Matching (2 of 3)", 3)
+    assert (card["value"], card["display"], card["sample_size"]) == ("Matching", "Matching (2 of 4)", 4)
     detail = co.detail("vhint_overall_result")
-    assert [(s["label"], s["value"]) for s in detail["segments"]] == [("Matching", 2), ("Not Matching", 1)]
+    assert [(s["label"], s["value"]) for s in detail["segments"]] == [
+        ("Matching", 2), ("Not Matching", 1), ("Not assessed", 1),
+    ]
     parameters = co.detail("vhint_parameter_result")
-    assert {s["label"]: s["value"] for s in parameters["segments"]}["Business match: High"] == 3
+    # An earlier report's High is today's Matching: one count, one vocabulary.
+    assert {s["label"]: s["value"] for s in parameters["segments"]}["Business match: Matching"] == 4
 
 
 def test_prediction_accuracy_waits_for_hr_then_counts_known_outcomes(co: Company) -> None:
@@ -340,7 +344,7 @@ def test_prediction_accuracy_waits_for_hr_then_counts_known_outcomes(co: Company
     declined = co.application(job, sent=at("2026-11-12"), declined="2026-11-14")
     pending = co.application(job, sent=at("2026-11-12"))
     for link in (joined, declined, pending):
-        co.analysis(job, link, "Matching", join="High", stay="High")
+        co.analysis(job, link, "Matching", join="High", stay="High", earlier=link == joined)
     before = co.cards()["joining_prediction_accuracy"]
     assert (before["status"], before["value"], before["missing_inputs"]) == (
         "needs_hr_input", None, ["Prediction words"])

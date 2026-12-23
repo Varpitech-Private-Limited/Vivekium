@@ -8,17 +8,10 @@
     nowhere else. It must be technically impossible for it to enter a delivered
     report."
 
-TWO FORMATS, AND EACH ONE IS A SEPARATE PIECE OF CODE THAT COULD LEAK
------------------------------------------------------------------------
-  json        `FunctionalReportOut`, the API response the screen reads
-  pdf         `report_pdf.render_report_pdf`, the copy that gets forwarded,
-              reached through `siddhi.delivery.vhint_pdf` behind gate G4
-
-The email-body and attachment exports had no consumer and were deleted in the
-Vivekium release (P5-D7); the text-level ban they used is still tested below,
-because a future email that quotes a report would reach for exactly it. The
-renderer runs the ban on its own input, so a check that lived only in a
-delivery wrapper cannot be skipped by calling the renderer directly.
+The format is `FunctionalReportOut`, the graded assessment's API response. The
+V-HINT report and its PDF have their own closed shape, whose fields
+`test_vhint_report_delivery.py` holds to words. The text-level ban is tested
+below, because an email that quotes a report would reach for exactly it.
 
 WHAT THIS FILE ASSERTS THAT A GREP COULD NOT
 -----------------------------------------------
@@ -29,53 +22,17 @@ clean payload from a walker that stopped at the first level, so
 """
 from __future__ import annotations
 
-import asyncio
-import functools
-import io
 import uuid
 from datetime import datetime, timezone
 
 import pytest
 from pydantic import ValidationError
-from pypdf import PdfReader
 
 from app.schemas.assessments import FunctionalReportOut
 from app.schemas.reports import ReadyPickNoteOut
-from app.services import report_pdf
-from app.services.siddhi import delivery, numbers
+from app.services.siddhi import numbers
 
 GENERATED_AT = datetime(2026, 8, 29, tzinfo=timezone.utc)
-
-
-class _NoRow:
-    def scalars(self):
-        return self
-
-    def first(self):
-        return None
-
-
-class _NoDispositions:
-    """The narrowest session G4 needs: it answers the one disposition query."""
-
-    async def execute(self, statement):  # noqa: ANN001 - a stub, not an engine
-        return _NoRow()
-
-
-class _UnflaggedReport:
-    id = "report-1"
-    job_candidate_link_id = "link-1"
-    needs_human_review = False
-
-
-def _cleared() -> delivery.DeliveryClearance:
-    """A real clearance, minted by the real gate over an unflagged report.
-
-    The PDF renderer refuses anything else, so a test that needs a PDF has to
-    go through G4 exactly as the route does.
-    """
-    return asyncio.run(delivery.gate_delivery(_NoDispositions(), _UnflaggedReport()))
-
 
 
 def _dimension(name: str) -> dict:
@@ -173,11 +130,6 @@ def _report_out() -> FunctionalReportOut:
     return FunctionalReportOut(**_payload())
 
 
-def _pdf_text(payload: bytes) -> str:
-    reader = PdfReader(io.BytesIO(payload))
-    return "\n".join(page.extract_text() or "" for page in reader.pages)
-
-
 # ── The Proctoring Report travels inside the payload ─────────────────────────
 
 
@@ -246,91 +198,18 @@ def test_a_report_carrying_a_proctoring_section_still_serialises() -> None:
     assert not numbers.scan(report, path="vhint.json")
 
 
-def test_the_proctoring_section_reaches_every_export_format() -> None:
-    """Section 7: appended to the Executive Profile. The PDF renderer walks
-    its own SECTION_ORDER, so a section present in the payload and absent
-    from that tuple would vanish silently from the copy that gets forwarded."""
-    payload = _payload()
-    payload["proctoring"] = _proctoring_section()
-    report = FunctionalReportOut(**payload)
-
-    numbers.assert_clean(report, where="vhint.json")
-    assert report.model_dump()["proctoring"]["candidate"] == "Fixture Candidate"
-    pdf = delivery.vhint_pdf(
-        _cleared(),
-        report,
-        candidate_name="Fixture Candidate",
-        job_title="Platform Engineer",
-        tenant_name="Fixture Tenant",
-        generated_at=GENERATED_AT,
-    )
-    text = _pdf_text(pdf)
-    assert report_pdf.PROCTORING_TITLE in text
-    assert "Left the assessment screen" in text
-    # ...and it is LAST, after the section that used to end the document.
-    assert text.index("Validation") < text.index(report_pdf.PROCTORING_TITLE)
+# ── The clean report survives ────────────────────────────────────────────────
 
 
-def test_a_report_with_no_proctoring_section_still_renders_the_heading() -> None:
-    """A report written before proctoring existed, or one whose session never
-    produced a report. The heading is still drawn with a one-line statement,
-    so a reader knows the section was looked for rather than wondering whether
-    the document was cut short."""
-    report = FunctionalReportOut(**_payload())
-    assert report.proctoring is None
-    pdf = delivery.vhint_pdf(
-        _cleared(),
-        report,
-        candidate_name="Fixture Candidate",
-        job_title="Platform Engineer",
-        tenant_name="Fixture Tenant",
-        generated_at=GENERATED_AT,
-    )
-    text = _pdf_text(pdf)
-    assert report_pdf.PROCTORING_TITLE in text
-    assert report_pdf.PROCTORING_ABSENT in text
-
-
-# ── The clean report survives every format ───────────────────────────────────
-
-
-def test_a_clean_report_serialises_in_every_export_format() -> None:
+def test_a_clean_report_serialises() -> None:
     """The ban must not be so blunt that a real report cannot be delivered.
 
     Asserted first, because a check that refuses everything passes every leak
-    test and ships nothing. Two formats leave the building: the JSON response
-    (checked by the serialiser-level scan) and the PDF (behind G4). The email
-    body and the attachment exports had no consumer and were deleted (P5-D7).
+    test and ships nothing.
     """
     report = _report_out()
     numbers.assert_clean(report, where="vhint.json")
     assert report.model_dump()["overall_grade"] == "Matching"
-    pdf = delivery.vhint_pdf(
-        _cleared(),
-        report,
-        candidate_name="Fixture Candidate",
-        job_title="Platform Engineer",
-        tenant_name="Fixture Tenant",
-        generated_at=GENERATED_AT,
-    )
-    assert pdf.startswith(b"%PDF-")
-
-
-@pytest.mark.asyncio
-async def test_the_pdf_path_runs_the_gate_first() -> None:
-    """In the order the rules have to happen in: G4 mints the clearance, and
-    only a clearance renders a PDF, which runs the number ban on its input."""
-    clearance = await delivery.gate_delivery(_NoDispositions(), _UnflaggedReport())
-    assert clearance.as_dict()["gate"] == "G4_human_review"
-    pdf = delivery.vhint_pdf(
-        clearance,
-        _report_out(),
-        candidate_name="Fixture Candidate",
-        job_title="Platform Engineer",
-        tenant_name="Fixture Tenant",
-        generated_at=GENERATED_AT,
-    )
-    assert pdf.startswith(b"%PDF-")
 
 
 # ── The walk actually walks ──────────────────────────────────────────────────
@@ -417,25 +296,6 @@ def test_a_declared_score_field_makes_the_response_model_refuse_to_construct() -
         ReportWithAScore(**_payload())
     assert "ready_pick_score" in str(caught.value)
     assert "numeric_field" in str(caught.value)
-
-
-def test_the_ready_pick_score_cannot_enter_the_pdf() -> None:
-    """Refused by the renderer itself AND through the gated PDF path, which is
-    the same renderer: a clearance from G4 licenses nothing the ban forbids."""
-    payload = _payload()
-    payload["ready_pick_score"] = 82
-    for call in (
-        report_pdf.render_report_pdf,
-        functools.partial(delivery.vhint_pdf, _cleared()),
-    ):
-        with pytest.raises(numbers.NumberInDeliveredReport):
-            call(
-                payload,
-                candidate_name="Fixture Candidate",
-                job_title="Platform Engineer",
-                tenant_name="Fixture Tenant",
-                generated_at=GENERATED_AT,
-            )
 
 
 def test_a_band_value_and_a_confidence_number_are_both_refused() -> None:
@@ -529,24 +389,6 @@ def test_the_radar_band_index_is_allowed_only_inside_a_chart() -> None:
     payload["candidate_index"] = 3
     violations = numbers.scan(payload)
     assert [v.path for v in violations] == ["payload.candidate_index"]
-
-
-def test_the_band_index_never_appears_as_a_character_on_the_page() -> None:
-    """The exemption is for a rendering coordinate, not for a printed number.
-    The moment it appears as text it is a disclosed score."""
-    text = _pdf_text(
-        delivery.vhint_pdf(
-            _cleared(),
-            _report_out(),
-            candidate_name="Fixture Candidate",
-            job_title="Platform Engineer",
-            tenant_name="Fixture Tenant",
-            generated_at=GENERATED_AT,
-        )
-    )
-    for grade in ("Highly Matching", "Partly Matching", "Not Matching", "Matching"):
-        assert f"{grade} 3" not in text
-        assert f"{grade}: 3" not in text
 
 
 def test_the_candidates_own_submission_may_carry_numbers() -> None:

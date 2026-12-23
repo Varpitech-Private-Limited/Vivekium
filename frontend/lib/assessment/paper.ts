@@ -8,6 +8,7 @@
 
 import { ApiError, apiGet, apiPost, apiPut } from "@/lib/api";
 import type { AnswerBehaviour, AnswerPayload, McqOptionView } from "@/lib/assessment/contracts";
+import type { WarningOut } from "@/lib/proctoring/api";
 
 export type PaperState =
   | "waiting_projects"
@@ -81,6 +82,8 @@ export interface PaperView {
   deadline_at: string | null;
   remaining_seconds: number | null;
   paused: boolean;
+  /** Set only on the answer to the submit or mark that earned it. */
+  warning: WarningOut | null;
   sections: PaperSection[];
   items: PaperItem[];
   question: PaperQuestion | null;

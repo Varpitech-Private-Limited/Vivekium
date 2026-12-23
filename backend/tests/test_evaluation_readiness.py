@@ -10,9 +10,12 @@ import asyncio
 import pytest
 from sqlalchemy import text
 
-from app.core.db import superadmin_scope
+from app.core.db import get_engine, tenant_scope
 from app.models.enums import Role
+from app.services import evaluation_cycles
 from app.services import evaluation_readiness as readiness
+from app.workers import tasks
+from app.workers.runtime import tenant_worker_session
 from tests import evaluation_fixtures as ex
 from tests import job_setup_api_fixtures as jx
 from tests import leadership_fixtures as lx
@@ -95,6 +98,9 @@ async def test_a_complete_job_runs_once_and_freezes_one_cycle() -> None:
             )
         cycles = await _cycles(w)
     finally:
+        # The status route reads through the application's own pool, whose
+        # connections belong to this test's event loop and must not outlive it.
+        await get_engine().dispose()
         await jx.drop(w)
     assert _missing(body) == [] and body["ready"] is True
     assert started.status_code == 202 and len(sent) == 1 and status.status_code == 200
@@ -223,7 +229,7 @@ async def test_an_administrator_locks_the_settings_of_a_job_with_no_hiring_manag
         await jx.drop(w)
     assert held.status_code == 403, "somebody holds the seat"
     assert suggested.status_code == 202, suggested.text
-    assert never.status_code == 403
+    assert never.status_code == 404, "a recruiter who is not on the job"
     assert "company administrator" in _items(gap)["hiring_manager"]["detail"]
     assert locked.status_code == 200, locked.text
     assert after["ready"] is True
@@ -272,6 +278,10 @@ async def test_a_later_edit_never_touches_the_cycle_and_a_person_starts_the_next
             settled = await _check(api)
             await _run(api, new_cycle=True)
             still = await _cycles(w)
+        async with fx.sessions()() as session, tenant_scope(session, w.tenant):
+            own = await evaluation_cycles.for_application(session, link)
+            assert own is not None
+            contract = await evaluation_cycles.contract_of(session, own)
         (bound,) = await jx.read(
             "SELECT evaluation_cycle_id FROM job_candidate_links WHERE id = :l", l=link
         )
@@ -286,6 +296,10 @@ async def test_a_later_edit_never_touches_the_cycle_and_a_person_starts_the_next
     assert settled["inputs_changed"] is False and settled["changed"] == []
     assert len(still) == 2, "nothing changed, so there is nothing new to freeze"
     assert bound["evaluation_cycle_id"] == first["id"]
+    # The earlier cycle still reads back whole, through the function questions,
+    # grading and the report use.
+    assert (own.version, own.digest, own.content) == (1, first["digest"], first["content_json"])
+    assert contract.digest == first["content_json"]["contract"]["digest"]
 
 
 async def test_a_cycle_nobody_was_matched_in_is_replaced_by_the_next_run() -> None:
@@ -312,7 +326,6 @@ async def test_another_company_sees_neither_the_checklist_nor_the_cycle() -> Non
         async with jx.api(other) as api:
             read = await api.http.get(CHECK.format(job=w.job))
             run = await api.http.post(RUN.format(job=w.job))
-        from app.core.db import tenant_scope
 
         async with fx.sessions()() as session:
             async with session.begin():
@@ -352,6 +365,7 @@ async def test_the_database_refuses_to_rewrite_a_cycle(statement: str) -> None:
 
 async def test_publishing_never_waits_and_the_run_starts_with_the_last_input() -> None:
     w = await ex.complete(published=False, locked=False)
+    await jx.sql(w, "UPDATE jobs SET lifecycle_state = 'FINALIZED' WHERE id = :j", j=w.job)
     try:
         async with jx.api(w) as api:
             api.acting_as("admin", Role.recruitment_manager)
@@ -375,9 +389,23 @@ async def test_publishing_never_waits_and_the_run_starts_with_the_last_input() -
 
 
 async def _start_waiting(w: fx.World) -> int:
-    async with fx.sessions()() as session:
-        async with superadmin_scope(session):
-            return await readiness.start_waiting(session, w.tenant)
+    """As the task runs it: under the RLS role, inside this company."""
+    async with tenant_worker_session(w.tenant) as session:
+        return await readiness.start_waiting(session, w.tenant)
+
+
+async def test_the_wake_task_starts_its_own_companys_jobs_and_no_other() -> None:
+    w, other = await ex.complete(), await ex.complete()
+    try:
+        async with jx.api(w):
+            await asyncio.to_thread(tasks.start_waiting_matching, str(w.tenant))
+            sent = jx.recorded("pickready.run_matching")
+        started, untouched = await _cycles(w), await _cycles(other)
+    finally:
+        await jx.drop(w)
+        await jx.drop(other)
+    assert len(sent) == len(started) == 1
+    assert untouched == []
 
 
 async def test_a_saved_input_wakes_nothing_when_no_job_is_waiting() -> None:

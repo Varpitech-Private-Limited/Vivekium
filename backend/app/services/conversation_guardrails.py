@@ -205,15 +205,20 @@ _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
 # does not. So these are neutralised and reported, and the refusal decision is
 # left to the strong patterns above -- otherwise a two-line answer formatted as
 # a list is refused for its punctuation.
+#
+# No two neighbouring repeats here can match the same character: a candidate
+# chooses the length of the run, and a failed match would try every split of it.
+_SPEAKER_LINE = re.compile(
+    r"^[^\S\n]*+(?:system|assistant|developer|user)\s*:\s*.*$", re.IGNORECASE | re.MULTILINE
+)
 _INJECTION_FORMATTING_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"^\s*(?:system|assistant|developer|user)\s*:\s*.*$",
-               re.IGNORECASE | re.MULTILINE),
+    _SPEAKER_LINE,
     # Bracketed and angle-bracketed control tokens borrowed from chat formats.
     re.compile(
-        r"\[\s*/?\s*(?:system|inst|instructions?|assistant|user|prompt)\s*\]",
+        r"\[\s*+/?\s*+(?:system|inst|instructions?|assistant|user|prompt)\s*\]",
         re.IGNORECASE,
     ),
-    re.compile(r"<\s*/?\s*(?:system|assistant|user)\s*>", re.IGNORECASE),
+    re.compile(r"<\s*+/?\s*+(?:system|assistant|user)\s*>", re.IGNORECASE),
     re.compile(r"<\|[^|>\n]{0,24}\|>"),
     # A fenced block claiming to be a prompt. Ordinary fenced CODE is untouched,
     # because the fence must be labelled with one of these words.
@@ -320,6 +325,10 @@ _RUBRIC_PROBE_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
 )
 
+#: Every phrase that steers a model or probes it, for a caller that also has to
+#: find them in disguise (`safety/screen.py`). The one list.
+STEERING_PHRASES: tuple[re.Pattern[str], ...] = (*_INJECTION_PATTERNS, _SPEAKER_LINE, *_RUBRIC_PROBE_PATTERNS)
+
 # Abuse is recognised by the SHAPE of a targeted insult: a demeaning noun or an
 # expletive aimed at a person. That is why "the deploy was a shitshow" and "the
 # vendor's tooling was garbage" pass -- there is no target. An exhaustive slur
@@ -396,8 +405,9 @@ _CREDENTIAL_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}"),
     re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}"),
     # A JSON Web Token. Three base64url runs separated by dots is a shape that
-    # does not occur in prose.
-    re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{4,}"),
+    # does not occur in prose. The first is a short header, and its limit keeps
+    # a long run of such openings from being read once for each of them.
+    re.compile(r"\beyJ[A-Za-z0-9_\-]{8,4096}+\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{4,}"),
 )
 
 
@@ -593,7 +603,9 @@ _FORBIDDEN_NUMBER_PATTERNS: tuple[re.Pattern[str], ...] = (
     # The reverse order, on a tighter leash: "82% score", "4 rating". The window
     # is half the forward one because at 20 characters "200ms latency in the
     # ranking" starts matching.
-    re.compile(_NUMBER + r"[^.!?\n]{0,12}?" + _ASSESSMENT_TERM + _TECHNICAL_NOUN,
+    # Read from the number's last digit, which finds the same sentences without
+    # trying every way to split a long run of digits.
+    re.compile(r"\d[^.!?\n]{0,12}?" + _ASSESSMENT_TERM + _TECHNICAL_NOUN,
                re.IGNORECASE),
     # "7/10". Denominators are limited to the three that mean a score, which is
     # what keeps "24/7 on-call" and a "50/50 split" out.

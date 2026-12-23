@@ -78,7 +78,7 @@ export const TRAINEE: Paper = {
       situation:
         "Thirty shops have written about their orders. Your target is an answer within one working day. Some are simple questions about time. Five say that goods arrived damaged. One is from a large customer and is marked urgent.",
       parts: [
-        part(WRITING, "delivery", "Working through a queue", "How do you order the work?", [
+        part("Reliability", "delivery", "Working through a queue", "How do you order the work?", [
           "Sort them in five minutes, answer the simple ones in a batch, and pass on the damaged goods at once",
           "Answer them in the order in which they came",
           "Begin with the large customer and see how far you get",
@@ -104,7 +104,7 @@ export const TRAINEE: Paper = {
           "Put all eleven measures in a table",
           "Put a short thank you to the team",
         ], "A reader with one minute sees what needs attention."),
-        part("Basic SQL", "stage", "Asking for help at the right time", "One measure looks wrong and you do not know the query behind it. What do you do?", [
+        part("Asks for help early", "stage", "Asking for help at the right time", "One measure looks wrong and you do not know the query behind it. What do you do?", [
           "Ask the analyst now, and say which figure looks wrong and why",
           "Leave the measure out and explain it next week",
           "Try to repair the query yourself",
@@ -115,7 +115,7 @@ export const TRAINEE: Paper = {
         ], "A large change is either news or an error, and the head will ask which."),
       ],
     },
-    ...earlyCareer(DETAIL, WRITING),
+    ...earlyCareer(DETAIL, WRITING, { owns: "Reliability" }),
   ],
   coding: [],
 };

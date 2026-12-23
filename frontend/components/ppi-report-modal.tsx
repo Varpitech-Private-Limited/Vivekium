@@ -1,6 +1,6 @@
 "use client";
 
-// The V-HINT report in a dialog, opened from the job's candidate table. V-HINT
+// The V-HINT Analysis in a dialog, opened from the job's candidate table. V-HINT
 // Analysis is the document; Tatva Assessment is the process that produces it.
 //
 // The file, the component and the backend route still say "ppi": the name is

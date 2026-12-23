@@ -20,6 +20,7 @@ from app.prompts import fragments, registry
 from app.services import llm_router
 from app.services.assessment_formats import types
 from app.services.assessment_paper import blueprint as bp
+from app.services.assessment_paper import syntax
 from app.services.assessment_paper.inputs import PaperInputs, PersonalContext
 from app.services.assessment_paper.verify import SINGLE_ANSWER, Unit, key_ids
 from app.services.safety import screen
@@ -39,9 +40,6 @@ CHECKERS = {
     bp.SECTION_CASE: "assessment_paper_check_case",
     bp.SECTION_CODING: "assessment_paper_check_coding",
 }
-
-#: The languages a coding question may be answered in (A12).
-LANGUAGES = ["python", "javascript", "typescript", "java", "csharp", "cpp", "go"]
 
 _EM_DASH, _EN_DASH = chr(8212), chr(8211)
 _RANDOM = random.SystemRandom()
@@ -79,6 +77,7 @@ async def _call(session: Any, task: str, prompt: str, payload: dict[str, Any], s
                     prompt,
                     authority_text_is_data=fragments.AUTHORITY_TEXT_IS_DATA,
                     candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
+                    languages=syntax.LANGUAGES_IN_WORDS,
                 )},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
             ],
@@ -303,7 +302,7 @@ def _coding(slot: bp.Slot, item: dict[str, Any]) -> dict[str, Any]:
         "prompt": f"{_clean(item['statement'])}\n\n{shown}",
         "examples": examples,
         "payload": {
-            "language": LANGUAGES[0], "language_options": list(LANGUAGES), "starter_code": "",
+            "language": syntax.LANGUAGES[0], "language_options": list(syntax.LANGUAGES), "starter_code": "",
             "constraints": _clean(item.get("constraints")),
             "expected_approach": (
                 _clean(item["expected_approach"]) + "\n\nReview points:\n" + "\n".join(f"- {p}" for p in points)
