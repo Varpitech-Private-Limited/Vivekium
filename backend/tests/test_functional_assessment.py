@@ -75,9 +75,9 @@ def test_validation_is_not_asked_in_the_conversation() -> None:
     """
     import inspect
 
-    from app.api import assessment_conversation as assessments
+    from app.services.assessment_conversation import turns
 
-    source = inspect.getsource(assessments._conversation_prompts)
+    source = inspect.getsource(turns.conversation_prompts)
     assert "validation" not in source.lower().replace("validation_json", "")
 
 

@@ -154,7 +154,7 @@ class CandidateQuestion(Base, UUIDPKMixin, CreatedAtMixin):
 
     THE MESSAGE KEY IS THIS ROW'S OWN ID, NOT ITS COMPETENCY ID. This docstring
     said `question_key = str(CandidateQuestion.competency_id)` and had been
-    wrong since the unified conversation landed: `api/assessments._conversation_prompts`
+    wrong since the unified conversation landed: `turns.conversation_prompts`
     stamps `str(question.id)`, and `functional_assessment._score_item` looks the
     answer up with `answers.get(str(question.id))`. Those two agree, which is
     why nothing was broken -- but a reader who trusts this sentence writes a

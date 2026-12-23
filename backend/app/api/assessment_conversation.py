@@ -322,13 +322,6 @@ async def _candidate_link(
     return link, job
 
 
-async def _conversation_prompts(
-    session: AsyncSession, job: Job, link: JobCandidateLink
-) -> list[tuple[str, str, str, CandidateQuestion]]:
-    """This candidate's questions in ask order, from the engine."""
-    return await turns.conversation_prompts(session, job, link)
-
-
 def _question_out(row: CandidateQuestion) -> QuestionOut:
     """The prompt on screen as the candidate may see it: the format and the
     CANDIDATE VIEW of the payload. The answer key never crosses here;
