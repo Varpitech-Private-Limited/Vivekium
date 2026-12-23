@@ -125,6 +125,15 @@ describe("every report of the demo", () => {
     }
   });
 
+  it.each(sat)("$id, $style: a finding owns up to what was missing in the answers it tells of", ({ id, style }) => {
+    const seen = new Set<string>();
+    for (const { where, line } of linesOf(sit(id, style).report)) {
+      if (seen.has(line.name) || !line.evidence.some((row) => row.text.endsWith("No response recorded"))) continue;
+      seen.add(line.name);
+      if (!line.finding.startsWith("Read from the answers")) expect(line.finding, where).toMatch(/Not every question on this was answered\.$|left this unanswered/);
+    }
+  });
+
   it.each(written)("$id: a written area is judged only by the case questions written for it", ({ id, jobId }) => {
     const parts = PAPERS[jobId].cases.flatMap((study) => study.parts);
     const { leadership, stakeholder_influence: influence } = Object.fromEntries(open(id, "written").parameters[1].groups.map((group) => [group.key, group.lines.map((line) => line.name)]));

@@ -443,6 +443,9 @@ const SECTIONS = { conceptual: "Conceptual questions", case_study: "Case study q
 type Level = "strong" | "partial" | "poor" | "open";
 const LEVEL: Partial<Record<Result, Level>> = { Right: "strong", "Strongest choice": "strong", "Partly right": "partial", "Acceptable choice": "partial", "Workable solution": "partial", [NO_RESPONSE]: "open" };
 
+/** Said after a choice that was right but not complete, so that its praise does not stand alone. */
+const LEFT_OUT = ["Something else that mattered here was left out.", "That is right as far as it goes, and a part of the answer is missing.", "The question had more to it than this choice covers."];
+
 /** The paper's note on an answer: what the candidate did, and what that means for a job like this one. */
 function noteOn(question: Held["paper"]["questions"][number], answer: Parameters<typeof credit>[1], result: Result): { did: string; so: string } {
   if (result === NO_RESPONSE) return { did: "", so: "" };
@@ -453,7 +456,7 @@ function noteOn(question: Held["paper"]["questions"][number], answer: Parameters
   const picked = chosenOptions(question, answer);
   const right = picked.filter((option) => option.correct);
   const wrong = picked.filter((option) => !option.correct);
-  if (!right.length || !wrong.length) return { did: picked.map((option) => option.did).join(", and "), so: picked[0]?.so ?? "" };
+  if (!right.length || !wrong.length) return { did: picked.map((option) => option.did).join(", and "), so: [picked[0]?.so, result === "Partly right" && LEFT_OUT[question.number % LEFT_OUT.length]].filter(Boolean).join(" ") };
   return { did: `${right.map((option) => option.did).join(", and ")}, but also ${wrong[0].did}`, so: wrong[0].so };
 }
 
@@ -540,9 +543,10 @@ function finding(story: Story, place: string, subject: string, answers: Answered
   const [best] = ranked;
   const last = ranked[ranked.length - 1];
   const before = story.found.get(subject);
-  if (before) return `As described under ${before}, ${story.name} ${best.did}.${last === best ? "" : ` Less well, ${story.name} ${last.did}.`}`;
+  if (before) return `As described under ${before}, ${story.name} ${best.did}.${last === best ? "" : ` ${last.level === "poor" ? "Less well" : "In another answer"}, ${story.name} ${last.did}.`}`;
   story.found.set(subject, place);
-  return (last === best ? [best] : [best, last]).map((item) => told(story.name, item)).join(" ");
+  const left = answers.some(({ level }) => level === "open") ? " Not every question on this was answered." : "";
+  return (last === best ? [best] : [best, last]).map((item) => told(story.name, item)).join(" ") + left;
 }
 
 /** Where each answer was given and how it did. Two alike are said once. */
