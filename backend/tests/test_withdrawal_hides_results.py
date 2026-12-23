@@ -14,6 +14,7 @@ import pytest
 
 from app.main import app
 from app.services import report_access
+from app.services.calibration import CALIBRATION_DIVERGENCE_RAISED
 from app.services.dashboard import SORT_KEYS
 from app.services.hiring import gates
 from app.services.intelligence_dictionary import METRICS
@@ -199,6 +200,26 @@ def test_an_open_finding_still_holds_the_stage_and_is_not_named(world: World) ->
     assert world.call("hr_head", "GET", path).json()["under_integrity_review"] is True
     refused = world.call("owner", "POST", path, json={"status": "hold"})
     assert (refused.status_code, refused.json()["detail"]) == (403, STAGE_DISABLED_NOT_SHARED)
+
+
+def test_a_team_review_copies_no_grade_after_a_withdrawal(world: World) -> None:  # noqa: F811
+    """A calibration record and its audit row both hold the grade."""
+    copies = (
+        "SELECT (SELECT count(*) FROM calibration_records WHERE job_id = :j) AS records, "
+        "(SELECT count(*) FROM audit_log WHERE job_id = :j AND action = :a) AS audited"
+    )
+    of = {"j": world.job, "a": CALIBRATION_DIVERGENCE_RAISED}
+    review = f"{API}/dashboard/jobs/{world.job}/candidates/{world.link}/team-review"
+    body = {"verdict": "reject", "remarks": "Not strong enough on the case."}
+    _sit(world)
+    _result(world)
+    consent(world, "withdrawn")
+    assert world.call("owner", "PUT", review, json=body).status_code == 200
+    assert dict(sql(copies, **of)[0]) == {"records": 0, "audited": 0}
+
+    _choose(world, "consented")
+    assert world.call("owner", "PUT", review, json=body).status_code == 200
+    assert dict(sql(copies, **of)[0]) == {"records": 1, "audited": 1}
 
 
 @pytest.mark.parametrize("word", [None, "consented", "declined", "withdrawn"])
