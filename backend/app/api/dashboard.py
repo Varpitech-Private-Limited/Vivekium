@@ -163,7 +163,7 @@ from app.schemas.dashboard import (
 from app.services import assessment_invitations
 from app.services import calibration as calibration_service
 from app.services import dashboard as dashboard_service
-from app.services import rbac, reference_code, team_review
+from app.services import rbac, reference_code, report_access, team_review
 from app.services.hiring import gates as hiring_gates
 
 #: control -> the capability that decides it. Read by the conformance test, so
@@ -184,6 +184,8 @@ STAGE_DISABLED_REASON = (
     "Ask the assigned Recruiter or an HR Manager."
 )
 STAGE_DISABLED_UNDER_REVIEW = "Pending integrity review, HR Manager only"
+#: The same lock when the finding behind it may not be shown (W-96).
+STAGE_DISABLED_NOT_SHARED = "An HR Manager must record a decision before this stage can change."
 TEAM_REVIEW_DISABLED_REASON = (
     "Adding a Team Review remark is not part of this role."
 )
@@ -454,6 +456,7 @@ async def ready_pick_profile(
     the honest thing.
     """
     link = await _link_or_404(session, job_id, link_id, user.tenant_id)
+    report_access.enforce((await report_access.load_sharing(session, link_id)).read)
     evaluation = await _latest_evaluation(session, link_id)
     if evaluation is None:
         raise HTTPException(
@@ -672,6 +675,13 @@ async def upsert_team_review(
 # ── Column 8: Stage ──────────────────────────────────────────────────────────
 
 
+async def _lock_reason(session: AsyncSession, link_id: uuid.UUID) -> str:
+    """Why an open integrity finding holds the stage. A withdrawn consent hides
+    the finding and never lifts the lock."""
+    shared = await report_access.load_sharing(session, link_id)
+    return STAGE_DISABLED_UNDER_REVIEW if shared.read is None else STAGE_DISABLED_NOT_SHARED
+
+
 def _stage_options(status: str, *, can_move: bool, reason: str | None) -> StageOptionsOut:
     stage = hiring_pipeline.dashboard_stage(status)
     return StageOptionsOut(
@@ -715,7 +725,11 @@ async def stage_options(
     reason: str | None = None
     if under_review:
         can_move = False
-        reason = STAGE_DISABLED_UNDER_REVIEW
+        reason = await _lock_reason(session, link_id)
+        # Without the consent only the person who can lift the lock is told of it.
+        under_review = reason == STAGE_DISABLED_UNDER_REVIEW or await _may(
+            session, user, caps.INTEGRITY_DISPOSITION
+        )
     elif not can_move:
         reason = STAGE_DISABLED_REASON
     options = _stage_options(
@@ -756,7 +770,7 @@ async def move_stage(
     link = await _link_or_404(session, job_id, link_id, user.tenant_id)
     evaluation = await _latest_evaluation(session, link_id)
     if await _under_integrity_review(session, evaluation):
-        raise HTTPException(status_code=403, detail=STAGE_DISABLED_UNDER_REVIEW)
+        raise HTTPException(status_code=403, detail=await _lock_reason(session, link_id))
 
     previous = hiring_pipeline.normalize(link["status"])
     target = hiring_pipeline.normalize(payload.status)
