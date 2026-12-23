@@ -77,29 +77,16 @@ applicant until they complete the flow themselves.
 Each gate is a real check with tests, not documentation. Where it lives is
 named, because a gate whose enforcement nobody can find is a paragraph.
 
-### Gate 1: the Company Profile before a job can be created
+### Gate 1: the Company Profile before Run AI Matching
 
-A client cannot create a job until their Company Profile says what the company
-does.
+A job is created, published and applied to without a Company Profile. Run AI
+Matching waits until the company, leadership, hiring, JD and Skills inputs are
+complete (W-92, [ASSESSMENT_PAPER_CHECKLIST.md](ASSESSMENT_PAPER_CHECKLIST.md)
+section B). A job created before the profile holds no copy of the company's
+words, so the Skills writer and the report read the profile itself.
 
-- **Enforced by** `services/hiring/company_requirements.creation_blocked`,
-  called at the top of `POST /jobs`. 409 with a message that names the page and
-  what to write there.
-- **Asked of the TABLE**: the `companies` row's own `about_company`, stripped.
-  Not a completion stamp on the tenant. A stamp can be true while the text is
-  blank; the text cannot. Whitespace is not content, because a profile holding
-  three spaces would seed a job's About section with three spaces.
-- **`about_company` only.** Work Life and Benefits are fields a company may
-  legitimately leave empty, and refusing job creation over a section whose
-  absence costs nothing downstream would be a gate nobody could defend.
-- **At CREATE, not at publish.** The profile seeds this job's own narrative
-  sections and is what the JD generator reads, so a job drafted without it was
-  drafted against nothing. Refusing at publish would let a recruiter write a
-  whole JD first.
-- **Not retroactive.** A job created before the client completed theirs stays
-  created. The gate is on the act; retro-invalidating a live job would close a
-  posting candidates are already applying to.
-- **Tests:** `tests/test_workflow_gates.py`.
+- **Tests:** `tests/test_evaluation_readiness.py`, and `tests/test_workflow_gates.py`
+  keeps the older creation gate from coming back.
 
 ### Gate 2: the experience band spans at most five years
 
