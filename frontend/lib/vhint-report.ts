@@ -18,6 +18,18 @@ export type Evidence = {
   text: string;
 };
 
+const STANDING: Record<Exclude<Evidence["status"], "Observed in assessment">, string> = {
+  Verified: "verified",
+  "Candidate-reported": "as the candidate states it",
+  "Employer-reported": "as the employer reports it",
+  "Document-supported": "supported by a document",
+  Pending: "not confirmed yet",
+  Contradictory: "does not agree with other evidence",
+};
+
+/** The words before an evidence line on the screen and in the PDF. What was seen in the assessment names its own place. */
+export const evidenceLead = ({ source, status }: Evidence): string => (status === "Observed in assessment" ? "" : `${source}, ${STANDING[status]}: `);
+
 export type Line = { name: string; grade: Match; finding: string; evidence: Evidence[] };
 
 export type Group = { key: string; label: string; grade: Match; remarks: string; lines: Line[] };

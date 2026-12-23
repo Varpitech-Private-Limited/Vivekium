@@ -9,6 +9,7 @@ import { Check, CircleDashed, Minus, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import {
+  evidenceLead,
   paragraphs,
   type Code,
   type EmployerCheck,
@@ -244,9 +245,7 @@ function EvidenceList({ items }: { items: Evidence[] }) {
     <ul aria-label="Evidence" className="mt-2 space-y-1.5 border-l-2 border-teal-600/50 pl-3 text-body-sm">
       {items.map((item, index) => (
         <li key={index}>
-          <span className="font-semibold">
-            {item.source}, {item.status.toLowerCase()}:
-          </span>{" "}
+          <span className="font-semibold">{evidenceLead(item)}</span>
           {item.text}
         </li>
       ))}
