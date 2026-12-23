@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { reportOf } from "@/lib/demo-backend/content/reports";
 import { advance, agreeToAssessment, finishAssessment, moveStage } from "./actions";
 import { STATUS_LABEL } from "@/lib/intelligence";
-import { OVERVIEW, sampleMetric } from "./intelligence";
+import { context, detail, overview } from "./intelligence";
 import { COMPANY_ROLE_LABELS } from "@/lib/staff-roles";
 import { createSeed } from "./seed";
 import { PLANS, addMonths } from "./seed-workspace";
@@ -361,13 +361,16 @@ describe("the other pages", () => {
   });
 
   it("shows seven sections, every status once or more, and a number only where one exists", () => {
-    expect(OVERVIEW.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    const metrics = OVERVIEW.sections.flatMap((section) => section.metrics);
+    const state = createSeed();
+    const sample = context(state, findStaff(state, "p-owner")!);
+    const shown = overview(sample);
+    expect(shown.sections.map((section) => section.number)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    const metrics = shown.sections.flatMap((section) => section.metrics);
     expect(new Set(metrics.map((metric) => metric.status))).toEqual(new Set(Object.keys(STATUS_LABEL)));
     for (const metric of metrics) {
       expect(metric.value !== null, metric.id).toBe(metric.status === "available" || metric.status === "partial");
       if (metric.value === null) expect(metric.status_reason, metric.id).toBeTruthy();
-      expect(sampleMetric(metric.id).definition).toBeTruthy();
+      expect(detail(sample, metric.id, null).definition).toBeTruthy();
     }
   });
 });
