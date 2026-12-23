@@ -6,7 +6,7 @@ import {
   createUserWithEmailAndPassword,
   signInWithPopup,
   updateProfile,
-} from "firebase/auth";
+} from "@/lib/firebase-auth";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { ApiError, apiPost } from "@/lib/api";

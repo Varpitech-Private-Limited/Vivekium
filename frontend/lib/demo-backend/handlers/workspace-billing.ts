@@ -5,7 +5,8 @@ import { acceptInvite, addOwner, alreadyBought, balance, buyPlan, expireReports,
 import { PLANS, ROLLOVER_MONTHS, TRIAL_DAYS, gstOn, type Plan } from "@/lib/demo-sim/seed-workspace";
 import { getState, newId, update } from "@/lib/demo-sim/store";
 import type { DemoState } from "@/lib/demo-sim/types";
-import { refuse, reply, route } from "../router";
+import { invoicePdf } from "../pdf/invoice";
+import { file, refuse, reply, route } from "../router";
 import { signIn } from "../session";
 import { requireSession } from "./auth";
 import { change, fields, me, need, passwordRule, workspaceOf, type MoreWorkspace } from "./workspace-shared";
@@ -157,6 +158,26 @@ route("GET", "/billing/purchases", () =>
   })),
 );
 
+route("GET", "/billing/purchases/:id/invoice", ({ params }) => {
+  const { companyId } = reader();
+  const s = getState();
+  const row = workspaceOf(s, companyId)?.purchases.find((item) => item.id === params.id);
+  if (!row) throw refuse(404, "No invoice for this purchase");
+  const validity = planOut(PLANS.find((plan) => plan.id === row.planId) as Plan).validity_days ? `${TRIAL_DAYS} days` : `${ROLLOVER_MONTHS} months`;
+  const pdf = invoicePdf({
+    number: row.invoice,
+    at: row.at,
+    billTo: detailsOut(s, companyId),
+    states: STATES,
+    description: `Vivekium reports: ${row.name}`,
+    quantity: row.reports,
+    subtotal: row.price,
+    total: row.price + row.gst,
+    terms: `Unused reports are valid for ${validity} from the date of this invoice. Payment is due in full at purchase. This is a computer-generated invoice.`,
+  });
+  return file(new Blob([pdf as BlobPart], { type: "application/pdf" }), `${row.invoice}.pdf`, "application/pdf");
+});
+
 async function buy(body: unknown) {
   const viewer = me();
   const planId = fields<{ plan_id: string }>(body).plan_id ?? "";
@@ -198,6 +219,11 @@ route("GET", "/billing/monthly/current", () => {
 route("GET", "/billing/monthly/charges", () => {
   reader();
   return [];
+});
+
+route("GET", "/billing/monthly/charges/:id/invoice", () => {
+  reader();
+  throw refuse(404, "No invoice for this charge");
 });
 
 route("POST", "/billing/monthly/cancel", () => {

@@ -50,6 +50,8 @@ export const planExpiry = (plan: Plan, at: string): string =>
 export interface WorkspaceExtras {
   branches?: string;
   employeeBand?: string;
+  /** The uploaded logo, by its place in the browser's files. */
+  logo?: { key: string; type: string };
   billingDetails?: { legal_name: string; address: string; gstin: string; state_code: string };
 }
 
@@ -85,8 +87,8 @@ export const WORKSPACE_PERSONAS: Persona[] = [
 
 /** Northwind asks for approval of its final decisions; the other companies ask for none. */
 export function accessSeed(daysAgo: (days: number) => string): AccessState {
-  const seat = (staffId: string, role: string, permissions: Record<string, boolean> = {}) => ({
-    id: `seat-${staffId}`, jobId: "job-backend", staffId, role, permissions, at: daysAgo(5), by: "Asha Sample",
+  const seat = (staffId: string, role: string, permissions: Record<string, boolean> = {}, jobId = "job-backend") => ({
+    id: jobId === "job-backend" ? `seat-${staffId}` : `seat-${staffId}-${jobId}`, jobId, staffId, role, permissions, at: daysAgo(5), by: "Asha Sample",
   });
   const ask = (
     id: string, jobId: string, applicationId: string | null, workflow: DemoApproval["workflow"], sequence: number,
@@ -97,6 +99,8 @@ export function accessSeed(daysAgo: (days: number) => string): AccessState {
       seat("p-recruiter", "recruiter"),
       seat("p-manager", "hiring_manager", { download_reports: true }),
       seat("p-staff-ceo", "ceo"),
+      // Asked to approve this requisition, which only somebody on the job may do.
+      seat("p-staff-ceo", "ceo", {}, "job-frontend"),
       seat("p-coordinator", "coordinator"),
       seat("p-bgv", "bgv_officer"),
       { ...seat("p-manager", "hiring_manager"), id: "seat-onboarding-manager", jobId: "job-onboarding" },

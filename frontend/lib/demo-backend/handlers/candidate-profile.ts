@@ -5,13 +5,13 @@ import { getState, update } from "@/lib/demo-sim/store";
 import { deleteCandidate, findCompany, sendEmail } from "@/lib/demo-sim/actions";
 import { parsedResume } from "@/lib/demo-sim/seed";
 import { textPdf, dataCopyLines } from "@/lib/demo-sim/pdf";
-import { EMAIL } from "@/lib/demo-sim/workspace";
+import { EMAIL, findStaff } from "@/lib/demo-sim/workspace";
 import type { Candidate, Consent, DemoState } from "@/lib/demo-sim/types";
 import type { AnswerValue, FormFieldDef, FormSectionDef } from "@/components/candidate-profile-form";
-import { findUpload, storedBlob } from "../blobs";
+import { findUpload, forgetUnused, removeBlob, storedBlob } from "../blobs";
 import { NOT_PUBLIC, projectOut, projectsOf, readRepository, readZip, type ProjectRow } from "../project-reading";
 import { file, refuse, reply, route } from "../router";
-import { signOut } from "../session";
+import { signedIn, signOut } from "../session";
 import { addDays, change, field, me, mine, myId, now } from "./candidate-common";
 
 /** What the demo keeps on a candidate beyond the shared sample profile. */
@@ -326,28 +326,35 @@ route("GET", `${FORM}/autofill`, () => {
 
 // ── Who I am ────────────────────────────────────────────────────────────────
 
-const meOut = (candidate: Candidate) => ({
-  id: candidate.id,
-  full_name: candidate.profile.name,
-  email: candidate.profile.email,
-  phone: candidate.profile.phone || null,
-  role: "candidate",
+/** The signed-in person's own record, a candidate's or a company member's: both have this page. */
+function ownDetails(state: DemoState) {
+  const member = findStaff(state, signedIn()?.personaId ?? null);
+  if (member) return { id: member.id, role: member.role as string, details: member as { name: string; email: string; phone: string } };
+  const candidate = me(state);
+  return { id: candidate.id, role: "candidate", details: candidate.profile as { name: string; email: string; phone: string } };
+}
+const meOut = ({ id, role, details }: ReturnType<typeof ownDetails>) => ({
+  id,
+  full_name: details.name,
+  email: details.email,
+  phone: details.phone || null,
+  role,
 });
 
-route("GET", "/portal/me", () => meOut(me()));
+route("GET", "/portal/me", () => meOut(ownDetails(getState())));
 route("PATCH", "/portal/me", ({ body }) =>
   change((draft) => {
-    const candidate = me(draft);
+    const own = ownDetails(draft);
     const name = field(null, body, "full_name");
     const phone = field(null, body, "phone");
     if (body && typeof body === "object" && "full_name" in body && !name) throw refuse(422, "Enter your full name.");
     if (name) {
-      candidate.profile.name = name;
-      const persona = draft.personas.find((item) => item.id === candidate.id);
+      own.details.name = name;
+      const persona = draft.personas.find((item) => item.id === own.id);
       if (persona) persona.name = name;
     }
-    if (body && typeof body === "object" && "phone" in body) candidate.profile.phone = phone;
-    return meOut(candidate);
+    if (body && typeof body === "object" && "phone" in body) own.details.phone = phone;
+    return meOut(own);
   }),
 );
 
@@ -375,6 +382,7 @@ export function takeResume(candidate: Candidate, uploadId: string): void {
   }
   candidate.profile.resume = { fileName: upload.filename, updatedAt: at };
   extraOf(candidate).resumeSize = upload.sizeBytes;
+  removeBlob(upload.key);
 }
 
 route("GET", "/portal/me/resume", () => storedResume(me()));
@@ -397,9 +405,13 @@ route("PUT", "/portal/me/photo", ({ form }) => {
     return { has_photo: true };
   });
 });
+/** The photo a candidate uploaded, for them and for a hiring team they applied to. */
+export const photoOf = (candidate: Candidate): Blob | undefined => {
+  const key = readExtra(candidate).photoKey;
+  return key ? storedBlob(key) : undefined;
+};
 route("GET", "/portal/me/photo", () => {
-  const key = readExtra(me()).photoKey;
-  const blob = key ? storedBlob(key) : undefined;
+  const blob = photoOf(me());
   if (!blob) throw refuse(404, "No photo");
   return reply(200, blob, { "Content-Type": blob.type || "image/jpeg" });
 });
@@ -467,6 +479,8 @@ route("POST", "/portal/me/projects", async ({ form }) => {
       ...read,
     };
     extraOf(candidate).projects = [...list, project];
+    // Read once, above. Only what was understood is kept, as in the product.
+    files.forEach((item) => removeBlob(item!.key));
     return reply(201, projectOut(project));
   });
 });
@@ -617,6 +631,7 @@ route("DELETE", "/portal/me", ({ body }) => {
     me(draft);
     deleteCandidate(draft, id);
   });
+  forgetUnused(true);
   signOut();
   return { deleted: true, sign_in_identity_deleted: true, sign_in_identity_note: null };
 });

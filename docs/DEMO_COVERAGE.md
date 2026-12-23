@@ -8,12 +8,17 @@
 
 | Check | What it proves |
 |---|---|
-| `frontend/lib/demo-backend/coverage.test.ts` | Every API path the product's code calls has a demo route. A new call fails CI until the demo answers it |
+| `frontend/lib/demo-backend/coverage.test.ts` | Every API call the company, candidate and public pages can make, by method and path, has a demo route. A new call fails CI until the demo answers it |
+| `frontend/scripts/demo-walk.mjs` (`npm run qa:demo`) | In a real browser, as every sample person: every page opens and every control can be pressed with no error, no failed or outside request, no empty page, no sideways scroll at 1440 or 360 px, and no word or number the demo may not show. Run by hand before a demo release; it is not in CI |
 | `frontend/lib/demo-backend/content/content.test.ts` | The sample reports cover every sample candidate, all job levels and all overall grades, drop no skill of the job, and hold a missing Must-have against the overall grade |
 | `frontend/lib/demo-backend/demo-scope.test.tsx` | Nothing in the demo belongs to Vivekium's own staff: no provider, staff or Business Development page, person or text |
 | `frontend/proxy.demo.test.ts` | The demo host serves the product's pages, sends sign-in to the hub, and has no API |
 
-A page added to the product appears in the demo with no demo work. A call the demo does not answer returns 501 and logs `[demo] not simulated: METHOD path`; the page shows its own error state.
+A page added to the product appears in the demo with no demo work. An address the product does not have is a 404 in the demo too, with `[demo] no route: METHOD path` on the console, which fails the walk.
+
+## A visitor's own files
+
+A file a visitor uploads is held in that tab's memory and nowhere else, and is never sent. It goes when the tab closes or reloads, when it is removed or replaced, when the account is deleted and on Reset; a resume and a project ZIP go as soon as they are read. After a reload the page shows the file as not added and asks for it again. What a visitor types is saved in the browser until Reset.
 
 ## What the demo adds
 

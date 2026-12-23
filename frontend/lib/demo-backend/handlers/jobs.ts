@@ -5,6 +5,7 @@ import { demoJobApprovals, demoTeam } from "@/lib/demo-sim/access";
 import { findCompany } from "@/lib/demo-sim/actions";
 import {
   closeJob, createJob, draftJd, draftSkills, publishBlockers, publishJob, saveDetails, saveJd, saveSkills, setArchived, setupOf,
+  seatOn,
 } from "@/lib/demo-sim/hiring";
 import { newSetup, type Bucket, type JobSetup } from "@/lib/demo-sim/seed-hiring";
 import { saveRequisition } from "@/lib/demo-sim/intelligence";
@@ -15,7 +16,7 @@ import type { HiringTeamMember } from "@/lib/types";
 import type { TeamChange, WorkflowType } from "@/lib/job-access";
 import { refuse, reply, route } from "../router";
 import {
-  MODE_OF, frozenOf, isPublished, jobOut, jobsFor, markdownOf, narrativeOf, now, onJob, permissionsOn, postingOf, seatOn, sectionsOf,
+  MODE_OF, frozenOf, isPublished, jobOut, jobsFor, markdownOf, narrativeOf, now, onJob, permissionsOn, postingOf, sectionsOf,
 } from "./jobs-shared";
 import { attempt, change, fields, me } from "./workspace-shared";
 import "./jobs-candidates";
@@ -517,5 +518,4 @@ route("POST", "/jobs/:id/approvals", async ({ params, body }) => {
   return reply(201, { requested: given.approver_user_ids.length });
 });
 
-// Last, so the named routes above win.
-route("POST", "/jobs/:id/:action", ({ params }) => setArchive(params.id, params.action));
+for (const action of ["archive", "restore"]) route("POST", `/jobs/:id/${action}`, ({ params }) => setArchive(params.id, action));

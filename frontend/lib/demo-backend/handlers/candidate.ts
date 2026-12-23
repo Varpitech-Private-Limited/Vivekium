@@ -6,6 +6,8 @@ import { getState } from "@/lib/demo-sim/store";
 import { apply, findCompany, findJob } from "@/lib/demo-sim/actions";
 import type { DemoState, Notice } from "@/lib/demo-sim/types";
 import { refuse, reply, route } from "../router";
+import { jobOut } from "./jobs-shared";
+import { companySlug, logoPath } from "./workspace-shared";
 import { addDays, change, field, me, mine, myApplication, now, pipelineStatus, portalJob, postingWindow, productPath, timeline, visibleJob } from "./candidate-common";
 import { profileFormOut, profileMissingLabels, takeResume } from "./candidate-profile";
 import "./candidate-assessment";
@@ -42,17 +44,28 @@ route("GET", "/jobs/public/:id", ({ params }) => {
   const state = getState();
   const job = findJob(state, params.id);
   if (!job || job.status !== "Open") throw refuse(404, "Job not found");
-  const company = findCompany(state, job.companyId);
+  if (postingWindow(job).status !== "active") throw refuse(404, "This job posting has expired");
+  const out = jobOut(state, job);
   return {
-    ...portalJob(state, job),
-    company_logo_url: null,
-    created_at: job.postedAt,
-    about_company: company?.about ?? null,
-    work_life: company?.culture ?? null,
-    benefits: company?.benefits ?? null,
-    grade: null,
-    work_mode: job.mode,
-    work_location: job.location,
+    id: out.id,
+    title: out.title,
+    department: out.department,
+    jd_json: out.jd_json,
+    jd: out.jd,
+    jd_markdown: out.jd_markdown,
+    experience_min_years: out.experience_min_years,
+    experience_max_years: out.experience_max_years,
+    grade: out.grade,
+    pay_min_inr: out.pay_min_inr,
+    pay_max_inr: out.pay_max_inr,
+    work_mode: out.work_mode,
+    work_location: out.work_location,
+    company_name: findCompany(state, job.companyId)?.name ?? null,
+    company_logo_url: logoPath(state, job.companyId),
+    about_company: out.about_company,
+    work_life: out.work_life,
+    benefits: out.benefits,
+    created_at: out.created_at,
   };
 });
 
@@ -121,6 +134,7 @@ const EDIT_DAYS = 7;
 
 function applicationRow(state: DemoState, application: DemoState["applications"][number]) {
   const job = findJob(state, application.jobId);
+  const company = findCompany(state, job?.companyId);
   const window = job ? postingWindow(job) : null;
   const editClosesAt = addDays(application.appliedAt, EDIT_DAYS);
   const daysLeft = Math.max(0, Math.ceil((new Date(editClosesAt).getTime() - Date.now()) / 86_400_000));
@@ -131,8 +145,8 @@ function applicationRow(state: DemoState, application: DemoState["applications"]
     link_id: application.id,
     job_id: application.jobId,
     job_title: job?.title ?? "A closed job",
-    company_name: findCompany(state, job?.companyId)?.name ?? null,
-    company_slug: null,
+    company_name: company?.name ?? null,
+    company_slug: company ? companySlug(company) : null,
     applied_at: application.appliedAt,
     status,
     stage_label: application.stage,

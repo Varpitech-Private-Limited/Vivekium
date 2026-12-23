@@ -1,6 +1,49 @@
-// Stand-in for object storage: an upload to a demo address is kept in memory
-// for this tab, and reading it back returns the same bytes.
+// Stand-in for object storage. An upload to a demo address is kept in this
+// tab's memory and nowhere else: it may be a visitor's real document. Closing
+// or reloading the tab ends it, and so does removing or replacing it, deleting
+// the account and "Reset". A page then shows the file as not added.
+import { getState, onReset, subscribe } from "@/lib/demo-sim/store";
+
 const kept = new Map<string, Blob>();
+/** Files the demo's data names, or did: they go when it no longer does. */
+const filed = new Set<string>();
+
+function drop(key: string): void {
+  kept.delete(key);
+  filed.delete(key);
+  for (const [id, upload] of uploads) if (keyOf(upload.key) === key) uploads.delete(id);
+}
+
+/** Forget a file that has been read and is not needed again. */
+export const removeBlob = (key: string): void => drop(keyOf(key));
+
+/** Forget each file the data has stopped naming; `all` also takes one it never named. */
+export function forgetUnused(all = false): void {
+  if (all) {
+    urls.forEach((url) => URL.revokeObjectURL(url));
+    urls.clear();
+  }
+  if (!kept.size && !uploads.size) return;
+  const state = JSON.stringify(getState());
+  for (const key of new Set([...kept.keys(), ...[...uploads.values()].map((upload) => keyOf(upload.key))])) {
+    if (state.includes(key.slice(1))) filed.add(key);
+    else if (all || filed.has(key)) drop(key);
+  }
+}
+
+const urls = new Set<string>();
+/** An address a page can open or play the file from, until the file is forgotten. */
+export function fileUrl(blob: Blob): string {
+  const url = URL.createObjectURL(blob);
+  urls.add(url);
+  return url;
+}
+
+/** How many files are held, for the test that none is left behind. */
+export const heldFiles = () => kept.size + uploads.size;
+
+if (typeof window !== "undefined") subscribe(() => forgetUnused());
+onReset(() => forgetUnused(true));
 
 const keyOf = (key: string) => `/${key.replace(/^\/+/, "")}`;
 

@@ -4,7 +4,7 @@
 import { findCandidate, findJob, moveStage, notify, sendEmail } from "@/lib/demo-sim/actions";
 import { freezeCycle, readinessOf, refusalOf } from "@/lib/demo-sim/evaluation";
 import { referenceCode } from "@/lib/demo-sim/format";
-import { aiMatch, employersToAsk, setupOf } from "@/lib/demo-sim/hiring";
+import { aiMatch, employersToAsk, reaches, setupOf } from "@/lib/demo-sim/hiring";
 import { textPdf } from "@/lib/demo-sim/pdf";
 import { JOHN } from "@/lib/demo-sim/seed";
 import type { EmploymentCheck, TeamReview } from "@/lib/demo-sim/seed-hiring";
@@ -14,8 +14,9 @@ import { findStaff, type StaffMember } from "@/lib/demo-sim/workspace";
 import { PIPELINE_LABELS, PIPELINE_STATUSES, type PipelineStage } from "@/lib/types";
 import { hiringEvidence, projectsOf } from "../project-reading";
 import { file, refuse, reply, route } from "../router";
+import { photoOf } from "./candidate-profile";
 import { videoState } from "./candidate-misc";
-import { jobsFor, now, onJob, permissionsOn, reaches } from "./jobs-shared";
+import { jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 
 // The product's twelve stages over the demo's five ---------------------------------
@@ -326,7 +327,7 @@ route("POST", "/pipeline/applications/:link/change-status", ({ params, body }) =
 
 /** Send Assessment Invitations: everyone chosen who is at Application received. */
 route("POST", "/pipeline/jobs/:id/select-candidates", async ({ params, body }) => {
-  const { s, member } = await onJob(params.id, "update_pipeline_status", "Your role on this job does not invite candidates to the assessment.");
+  const { s, member } = await onJob(params.id, "send_outreach", "Your role on this job does not invite candidates to the assessment.");
   const ids = fields<{ link_ids: string[] }>(body).link_ids ?? [];
   const chosen = s.applications.filter((app) => app.jobId === params.id && ids.includes(app.id));
   const ready = chosen.filter((app) => statusOf(s, app) === "applied");
@@ -657,9 +658,13 @@ async function resume(linkId: string) {
   return file(textPdf(lines), name, "application/pdf");
 }
 
-route("GET", "/candidates/profiles/:link/:endpoint", ({ params }) => {
-  if (params.endpoint !== "resume-file" && params.endpoint !== "resume-preview") throw refuse(404, "Not found");
-  return resume(params.link);
+for (const reading of ["resume-file", "resume-preview"]) route("GET", `/candidates/profiles/:link/${reading}`, ({ params }) => resume(params.link));
+
+route("GET", "/candidates/:id/photo", async ({ params }) => {
+  const { candidate } = await onCandidate(params.id, "view_review_screen");
+  const photo = photoOf(candidate);
+  if (!photo) throw refuse(404, "Candidate not found");
+  return reply(200, photo, { "Content-Type": photo.type || "image/jpeg" });
 });
 
 // Background verification: the candidate's last two employers --------------------------------

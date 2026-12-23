@@ -65,7 +65,6 @@ PERMITTED_IMPORTERS: dict[str, str] = {
     # its own section. `vhint/grading.py`, which computes every grade, takes no
     # proctoring argument and does not import this module.
     "services/vhint/sections.py": "freezes the finished Proctoring Report section",
-    "services/report_pdf.py": "renders the report's final section",
     "services/vhint/reading.py": "words the finished Proctoring Report for the V-HINT report",
     "workers/tasks.py": "the proctoring event purge",
     # The report and the reconciler, carved out of workers/tasks.py on
