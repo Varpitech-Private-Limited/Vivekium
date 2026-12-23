@@ -22,6 +22,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -39,8 +40,12 @@ STOPPED = "The file could not be read. It may be damaged or protected."
 #: How long one PDF or Word file may take, the start of the process included.
 DOCUMENT_SECONDS = 20.0
 _TRY_ANOTHER = "Save it again as a PDF or Word (.docx) file and upload the new copy."
+_TRY_AGAIN = "This file could not be read just now. Please try again in a few minutes."
+#: Why there was no time or no process to read the file. Says nothing about it.
+TEMPORARY = {"slow", "stopped"}
 REFUSED = {
-    "slow": f"This file took too long to read. {_TRY_ANOTHER}",
+    "slow": _TRY_AGAIN,
+    "stopped": _TRY_AGAIN,
     "unsafe": f"This file could not be opened safely, so it was not accepted. {_TRY_ANOTHER}",
     "unreadable": f"This file could not be read. It may be damaged or protected by a password. {_TRY_ANOTHER}",
 }
@@ -63,14 +68,22 @@ def child_environment() -> dict[str, str]:
 
 
 class DocumentRefused(RuntimeError):
-    """The message is written for the person who uploaded the file."""
+    """The message is written for the person who uploaded the file. A
+    `temporary` one is no verdict on the file: the same file may be read next time."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(REFUSED[reason])
+        self.reason = reason
+        self.temporary = reason in TEMPORARY
 
 
 class Reader:
-    """Reads files one at a time in a child process, started when needed."""
+    """Reads files one at a time in a child process, started when needed. No
+    document is read past `deadline`, a value of `time.monotonic()`."""
 
-    def __init__(self, limits: ProjectLimits | None = None) -> None:
+    def __init__(self, limits: ProjectLimits | None = None, deadline: float = float("inf")) -> None:
         self._limits = limits
+        self._deadline = deadline
         self._child: subprocess.Popen[bytes] | None = None
 
     def __enter__(self) -> "Reader":
@@ -100,22 +113,22 @@ class Reader:
 
     def read(self, path: str, data: bytes, seconds: float) -> ParsedArtifact:
         """One file of a project, or the record of why it was not read."""
-        row, expired = self._ask({"path": path, "limits": asdict(self._limits)}, data, seconds)
+        row, why = self._ask({"path": path, "limits": asdict(self._limits)}, data, seconds)
         if row is None:
-            return not_read(path, len(data), TOO_SLOW if expired else STOPPED)
+            return not_read(path, len(data), TOO_SLOW if why == "slow" else STOPPED)
         row["findings"] = [Finding(**finding) for finding in row["findings"]]
         return ParsedArtifact(**row)
 
     def document(self, part: str, data: bytes, filename: str) -> Any:
         """One part (`document_text.PARTS`) of a PDF or Word file."""
-        answer, expired = self._ask({"path": filename, "part": part}, data, DOCUMENT_SECONDS)
-        refused = ("slow" if expired else "unreadable") if answer is None else answer["refused"]
-        if refused:
-            raise DocumentRefused(REFUSED[refused])
+        seconds = min(DOCUMENT_SECONDS, max(self._deadline - time.monotonic(), 0))
+        answer, why = self._ask({"path": filename, "part": part}, data, seconds)
+        if refused := why if answer is None else answer["refused"]:
+            raise DocumentRefused(refused)
         return answer["found"]
 
-    def _ask(self, header: dict[str, Any], data: bytes, seconds: float) -> tuple[dict[str, Any] | None, bool]:
-        """(the child's answer, whether time ran out). Never longer than
+    def _ask(self, header: dict[str, Any], data: bytes, seconds: float) -> tuple[dict[str, Any] | None, str]:
+        """(the child's answer, or why there is none). Never longer than
         `seconds`, whatever the file does."""
         child = self._child = self._child or self._start()
         expired = threading.Event()
@@ -137,9 +150,12 @@ class Reader:
             timer.join()
         if expired.is_set() or not answer.endswith(b"\n"):
             self._stop()
-            why = "file_too_slow" if expired.is_set() else "answer_too_long" if len(answer) >= MAX_ANSWER_BYTES else "child_died"
-            logger.warning("project_reader.%s bytes=%d", why, len(data))
-        return (json.loads(answer) if answer.endswith(b"\n") else None), expired.is_set()
+        if answer.endswith(b"\n"):
+            return json.loads(answer), ""
+        # An answer without end comes from the file; the other two do not.
+        why = "slow" if expired.is_set() else "unreadable" if len(answer) >= MAX_ANSWER_BYTES else "stopped"
+        logger.warning("project_reader.no_answer why=%s bytes=%d", why, len(data))
+        return None, why
 
 
 def read_document(data: bytes, filename: str | None, part: str = "text") -> Any:
@@ -155,6 +171,9 @@ def _read_part(part: str, data: bytes, filename: str) -> dict[str, Any]:
     except (Unreadable, ArchiveRejected) as exc:
         logger.warning("document_reader.refused part=%s reason=%s", part, exc)
         return {"refused": "unsafe"}
+    except (ImportError, OSError) as exc:  # this process, not the file
+        logger.warning("document_reader.failed part=%s error=%s", part, type(exc).__name__)
+        return {"refused": "stopped"}
     except Exception as exc:  # noqa: BLE001 -- a damaged file is an answer, not a crash
         logger.warning("document_reader.unreadable part=%s error=%s", part, type(exc).__name__)
         return {"refused": "unreadable"}

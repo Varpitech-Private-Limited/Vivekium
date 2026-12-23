@@ -11,8 +11,10 @@ import io
 import json
 import pathlib
 import re
+import time
 import tracemalloc
 import zipfile
+from types import SimpleNamespace
 
 import docx
 import httpx
@@ -20,6 +22,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import text
 
+from app.api import portal
 from app.core.db import get_engine, superadmin_scope
 from app.main import app
 from app.services import direct_uploads, document_text, resume_parsing
@@ -31,7 +34,7 @@ from tests.project_fixtures import SAMPLES, pdf_bytes, zip_bytes
 from tests.test_invisible_text import build_docx
 from tests.test_project_evidence import small_limits
 from tests.test_project_hostile_files import _late, _utf16, _with_member, _zip64
-from tests.test_resume_parse_embedding_failure import _drop, _seed, _stored
+from tests.test_resume_parse_embedding_failure import _down, _drop, _extracted, _seed
 
 DOCX = SAMPLES["report.docx"]
 WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -120,8 +123,13 @@ async def test_a_resume_that_takes_too_long_is_stopped_and_refused(candidate, mo
         reading.subprocess, "Popen", lambda *a, **k: started.append(real(*a, **k)) or started[-1]
     )
     _upload_id, state = await _upload(client, store, DOCX)
-    assert state == {"state": "rejected", "message": reading.REFUSED["slow"]}
+    assert state["state"] == "rejected"
+    assert "try again" in state["message"] and "Save it again" not in state["message"]
     assert started and all(child.poll() is not None for child in started)
+
+    monkeypatch.setattr(reading, "DOCUMENT_SECONDS", 60.0)
+    _upload_id, state = await _upload(client, store, DOCX)
+    assert state["state"] == "ready", "the same file, a moment later"
 
 
 async def test_a_damaged_pdf_is_refused_and_a_scanned_one_is_taken(candidate) -> None:
@@ -152,35 +160,141 @@ def test_a_stored_hostile_file_is_not_opened_for_the_preview_either(part) -> Non
     assert reading.read_document(DOCX, "cv.docx", "html")[0] == "<h2>Dissolution method validation</h2>"
 
 
-async def test_an_old_stored_file_leaves_a_reason_and_not_a_silent_empty_profile(monkeypatch) -> None:
-    async def stored(_profile):
-        return HOSTILE["a ZIP64 directory"]
+class _StoredResume:
+    """One profile whose file, `data`, was stored and not read yet."""
 
-    monkeypatch.setattr(resume_parsing, "fetch_resume_bytes", stored)
-    monkeypatch.setattr(resume_parsing, "profile_has_resume", lambda _profile: True)
-    candidate_id, profile = await _seed()
-    engine, factory = portal_fixtures.engine_and_factory()
-    try:
-        async with factory() as session:
+    def __init__(self, factory, profile) -> None:
+        self.data = DOCX
+        self._factory, self.profile = factory, profile
+
+    async def run(self, sql: str) -> None:
+        async with self._factory() as session:
             async with superadmin_scope(session):
-                await session.execute(
-                    text("UPDATE profiles SET resume_text = NULL WHERE id = :p"), {"p": profile}
-                )
+                await session.execute(text(sql), {"p": self.profile})
                 await session.commit()
-        async with factory() as session:
+
+    async def parse(self) -> None:
+        async with self._factory() as session:
             await session.begin()
             async with superadmin_scope(session):
-                await resume_parsing.parse_resume(session, profile)
-        async with factory() as session:
+                await resume_parsing.parse_resume(session, self.profile)
+
+    async def row(self) -> dict:
+        async with self._factory() as session:
             async with superadmin_scope(session):
-                scan = await session.scalar(
-                    text("SELECT intake_scan_json FROM profiles WHERE id = :p"), {"p": profile}
-                )
-        assert scan == {"refused": reading.REFUSED["unsafe"]}
-        assert (await _stored(profile))["resume_text"] == ""
+                return dict((await session.execute(text(
+                    "SELECT resume_text, parsed_fields_json, intake_scan_json FROM profiles WHERE id = :p"
+                ), {"p": self.profile})).mappings().one())
+
+
+@pytest.fixture
+async def stored(monkeypatch):
+    engine, factory = portal_fixtures.engine_and_factory()
+    candidate_id, profile = await _seed()
+    world = _StoredResume(factory, profile)
+
+    async def fetch(_profile):
+        return world.data
+
+    monkeypatch.setattr(resume_parsing, "fetch_resume_bytes", fetch)
+    monkeypatch.setattr(resume_parsing, "profile_has_resume", lambda _profile: True)
+    monkeypatch.setattr(resume_parsing, "extract_structured_fields", _extracted)
+    monkeypatch.setattr(resume_parsing, "embed", _down)
+    await world.run("UPDATE profiles SET resume_text = NULL WHERE id = :p")
+    try:
+        yield world
     finally:
         await _drop(candidate_id)
         await engine.dispose()
+
+
+async def test_an_old_stored_file_leaves_a_reason_and_not_a_silent_empty_profile(
+    stored, monkeypatch
+) -> None:
+    stored.data = HOSTILE["a ZIP64 directory"]
+    await stored.parse()
+    row = await stored.row()
+    assert row["intake_scan_json"] == {"refused": reading.REFUSED["unsafe"]}
+    assert row["resume_text"] == "" and row["parsed_fields_json"]["skills"] == []
+
+    _slow(monkeypatch)
+    with pytest.raises(reading.DocumentRefused):
+        await stored.parse()
+    assert await stored.row() == row, "a slow second try does not lift the refusal"
+
+
+def _slow(monkeypatch) -> None:
+    monkeypatch.setattr(reading, "DOCUMENT_SECONDS", 0.05)
+
+
+def _dying(monkeypatch) -> None:
+    real = reading.Reader._start
+
+    def start(self):
+        child = real(self)
+        child.kill()
+        child.wait()
+        return child
+
+    monkeypatch.setattr(reading.Reader, "_start", start)
+
+
+@pytest.mark.parametrize("fault", [_slow, _dying])
+async def test_a_busy_worker_is_no_verdict_and_the_next_run_reads_the_file(
+    stored, monkeypatch, fault
+) -> None:
+    with monkeypatch.context() as busy:
+        fault(busy)
+        with pytest.raises(reading.DocumentRefused) as raised:  # so the task is tried again
+            await stored.parse()
+        assert raised.value.temporary
+    row = await stored.row()
+    assert row["resume_text"] is None and row["parsed_fields_json"] is None
+    assert row["intake_scan_json"] == {"unread": resume_parsing.UNREAD}
+    summary = portal._resume_summary(SimpleNamespace(
+        intake_scan_json=row["intake_scan_json"], resume_original_filename="cv.docx",
+        resume_size_bytes=1, resume_uploaded_at=None,
+    ))
+    assert summary.problem is None and summary.notice == resume_parsing.UNREAD, "it can still be used"
+
+    await stored.parse()
+    row = await stored.row()
+    assert "Dissolution" in row["resume_text"] and row["parsed_fields_json"]["skills"] == ["Kafka"]
+    assert "unread" not in row["intake_scan_json"]
+
+
+@pytest.mark.parametrize("fault", [_slow, None], ids=["slow", "refused"])
+@pytest.mark.parametrize("meanwhile", [
+    "UPDATE profiles SET resume_text = 'read', parsed_fields_json = '{\"skills\": [\"SQL\"]}' WHERE id = :p",
+    "UPDATE profiles SET resume_public_id = 'another-file' WHERE id = :p",
+], ids=["read by another run", "replaced"])
+async def test_a_refusal_never_writes_over_what_changed_while_it_was_reading(
+    stored, monkeypatch, fault, meanwhile
+) -> None:
+    stored.data = HOSTILE["a ZIP64 directory"]
+    if fault:
+        fault(monkeypatch)
+    fetch = resume_parsing.fetch_resume_bytes
+
+    async def fetched(profile):
+        await stored.run(meanwhile)
+        return await fetch(profile)
+
+    monkeypatch.setattr(resume_parsing, "fetch_resume_bytes", fetched)
+    await stored.parse()
+    row = await stored.row()
+    assert row["intake_scan_json"] is None
+    if "read" in meanwhile.split("'")[1]:
+        assert (row["resume_text"], row["parsed_fields_json"]) == ("read", {"skills": ["SQL"]})
+    else:
+        assert row["resume_text"] is None and row["parsed_fields_json"] is None
+
+
+def test_the_reader_gives_a_file_only_what_is_left() -> None:
+    with reading.Reader(deadline=time.monotonic() - 1) as reader:
+        with pytest.raises(reading.DocumentRefused) as refused:
+            reader.document("text", DOCX, "cv.docx")
+    assert refused.value.reason == "slow"
 
 
 def test_nothing_else_in_the_service_opens_an_office_file_or_a_pdf() -> None:

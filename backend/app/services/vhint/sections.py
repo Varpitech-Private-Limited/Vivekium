@@ -100,7 +100,7 @@ def job_brief(job: Any, employer: str | None, settings: Any, level: str) -> dict
         place = ", ".join(p for p in (settings.work_mode, settings.work_location) if p) or None
     location = brief.get("location")
     return {
-        "employer": employer or COMPANY,
+        "employer": employer or "Not recorded",
         "title": job.title,
         "grade_level": level,
         "location": place or (str(location) if location else None),

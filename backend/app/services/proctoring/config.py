@@ -49,6 +49,7 @@ class ProctoringConfig:
     uniform_max_pause_seconds: float
     low_ratio_min_length: int
     low_ratio_threshold: float
+    keys_recorded_share: float
     pause_gap_seconds: float
     burst_window_seconds: int
     mouse_sample_hz: int

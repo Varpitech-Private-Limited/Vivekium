@@ -1,6 +1,6 @@
 ---
 paths:
-  - "backend/app/services/{yukti,miti,siddhi,vhint,hiring,rag,tools,agents,evidence,assessment_pipeline,assessment_paper,assessment_conversation,assessment_formats,coding_assessment,code_execution,leadership}/**"
+  - "backend/app/services/{yukti,miti,siddhi,vhint,hiring,rag,tools,agents,evidence,assessment_pipeline,assessment_paper,assessment_conversation,assessment_formats,leadership}/**"
   - "backend/app/services/{assessment_contract,evidence_retrieval,agent_loop,generation_sufficiency,llm_router,skills}.py"
   - "backend/app/prompts/**"
   - "backend/app/config/llm_providers.py"

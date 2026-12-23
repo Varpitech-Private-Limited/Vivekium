@@ -589,6 +589,9 @@ class Settings(BaseSettings):
     proctoring_uniform_max_pause_seconds: float = 1.0
     proctoring_low_ratio_min_length: int = 150
     proctoring_low_ratio_threshold: float = 0.85
+    #: Below this share of the added characters the keystrokes were not recorded
+    #: (a reloaded page, a phone keyboard), which is stated and is no finding.
+    proctoring_keys_recorded_share: float = 0.5
     proctoring_pause_gap_seconds: float = 2.0
     proctoring_burst_window_seconds: int = 5
     proctoring_mouse_sample_hz: int = 10

@@ -21,7 +21,9 @@ WHAT IS PINNED
    no shell, and every argv it is given is a list literal whose program is
    `ffmpeg` or `ffprobe`. It names nothing that holds code (no coding model,
    no coding service, no answer body). The document reader starts one fixed
-   command, itself, and a file reaches it only as data on its input.
+   command, itself, and a file reaches it only as data on its input. The
+   syntax check starts one fixed command, its parser, and an answer reaches it
+   the same way; the parser itself can start or evaluate nothing.
 3. The sweeps themselves are checked against planted violations, so a
    detector that quietly stopped matching fails rather than passing.
 
@@ -41,6 +43,9 @@ ROOTS = (REPO / "backend" / "app",)
 
 MEDIA_RUNNER = "backend/app/services/video/processing.py"
 DOCUMENT_READER = "backend/app/services/projects/reading.py"
+SYNTAX_CHECK = "backend/app/services/assessment_paper/syntax.py"
+SYNTAX_CHILD = "backend/app/services/assessment_paper/syntax_child.py"
+SYNTAX_COMMAND = "[sys.executable, '-m', 'app.services.assessment_paper.syntax_child', language]"
 
 #: The only modules in any shipped process that may start a program.
 EXECUTION_ALLOWLIST: dict[str, str] = {
@@ -53,6 +58,11 @@ EXECUTION_ALLOWLIST: dict[str, str] = {
         "our own file reader, as a child process that can be killed: a fixed "
         "interpreter and module, no shell, no candidate text in the arguments. "
         "The file arrives on its input and is parsed, never run (asserted below)."
+    ),
+    SYNTAX_CHECK: (
+        "our own parser, as a child process that can be killed: a fixed "
+        "interpreter and module, and a language from a closed list. The answer "
+        "arrives on its input and is parsed, never run (asserted below)."
     ),
 }
 
@@ -186,8 +196,12 @@ def test_the_media_runner_runs_only_media_binaries_and_never_sees_code() -> None
     assert media_runner_violations(ast.parse(path.read_text(encoding="utf-8"))) == []
 
 
-def document_reader_violations(tree: ast.AST) -> list[str]:
-    """Why the document reader could start anything but itself, or []."""
+READER_COMMAND = "[sys.executable, '-m', 'app.services.projects.reading']"
+READER_OPTIONS = frozenset({"stdin", "stdout", "env", "cwd"})
+
+
+def child_command_violations(tree: ast.AST, command: str, options: frozenset[str]) -> list[str]:
+    """Why this module could start anything but its one child, or []."""
     problems: list[str] = []
     calls = [
         node for node in ast.walk(tree)
@@ -197,10 +211,10 @@ def document_reader_violations(tree: ast.AST) -> list[str]:
     if len(calls) != 1:
         problems.append(f"{len(calls)} subprocess calls, not one")
     for call in calls:
-        if not call.args or ast.unparse(call.args[0]) != "[sys.executable, '-m', 'app.services.projects.reading']":
+        if not call.args or ast.unparse(call.args[0]) != command:
             problems.append("the command is not the fixed interpreter and module")
-        if {k.arg for k in call.keywords} - {"stdin", "stdout", "env", "cwd"}:
-            problems.append("an option that is not a pipe, the environment or the folder")
+        if extra := {str(k.arg) for k in call.keywords} - options:
+            problems.append(f"an option that is not sanctioned: {sorted(extra)}")
     return problems
 
 
@@ -208,7 +222,7 @@ def test_the_document_reader_starts_only_itself(monkeypatch) -> None:
     from app.services.projects import reading
 
     path = REPO / DOCUMENT_READER
-    assert document_reader_violations(ast.parse(path.read_text(encoding="utf-8"))) == []
+    assert child_command_violations(ast.parse(path.read_text(encoding="utf-8")), READER_COMMAND, READER_OPTIONS) == []
 
     started: list[tuple] = []
     real = reading.subprocess.Popen
@@ -224,6 +238,19 @@ def test_the_document_reader_starts_only_itself(monkeypatch) -> None:
     [(args, kwargs)] = started
     assert args == ([sys.executable, "-m", "app.services.projects.reading"],)
     assert not kwargs.get("shell") and name not in kwargs["env"].values()
+
+
+def test_the_syntax_check_starts_only_its_parser() -> None:
+    from app.services.assessment_paper import syntax
+
+    tree = ast.parse((REPO / SYNTAX_CHECK).read_text(encoding="utf-8"))
+    options = frozenset({"input", "capture_output", "timeout", "env", "cwd", "check"})
+    assert child_command_violations(tree, SYNTAX_COMMAND, options) == []
+    # `language` is an argument of the command, so it comes from the closed list.
+    with pytest.raises(ValueError, match="no parser"):
+        syntax.check("python; touch owned", "x = 1")
+    # The parser is swept with every other module, and holds no capability.
+    assert capabilities(ast.parse((REPO / SYNTAX_CHILD).read_text(encoding="utf-8"))) == set()
 
 
 def test_the_sweeps_catch_what_they_are_for() -> None:
@@ -244,11 +271,11 @@ def test_the_sweeps_catch_what_they_are_for() -> None:
         "def _run_tool(argv): return subprocess.run(argv, shell=True)\n"
         "def run(run): _run_tool(['python', run.source])\n"
     )
-    assert document_reader_violations(ast.parse(
+    assert child_command_violations(ast.parse(
         "subprocess.Popen([sys.executable, '-m', name], shell=True)"
-    )) == [
+    ), READER_COMMAND, READER_OPTIONS) == [
         "the command is not the fixed interpreter and module",
-        "an option that is not a pipe, the environment or the folder",
+        "an option that is not sanctioned: ['shell']",
     ]
     problems = media_runner_violations(handed_code)
     assert any("holds candidate code" in p for p in problems)
