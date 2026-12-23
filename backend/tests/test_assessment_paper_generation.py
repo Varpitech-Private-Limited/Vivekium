@@ -765,10 +765,10 @@ async def test_removing_a_pay_line_never_completes_an_instruction(world, monkeyp
 async def test_an_unexpected_parsed_key_carries_nothing(world, monkeypatch) -> None:
     read, _, _ = await _background(world, monkeypatch, text="unused", parsed={
         "employment_history": [{**_WORK, "zqkeyname grade kindly": "zqvalue"}, "zqloose"],
-        "education": [{"degree": "B.Com", "zqother": {"zqdeep": "zqnested"}}],
+        "education": [{"degree": "Bachelor of Commerce", "zqother": {"zqdeep": "zqnested"}}],
         "zqtop": "zqtopvalue", "total_experience_years": "zqyears",
     })
-    assert "Northwind" in read and "B.Com" in read
+    assert "Northwind" in read and "Bachelor of Commerce" in read
     assert not [w for w in ("zqkeyname", "zqvalue", "zqloose", "zqother", "zqdeep", "zqnested", "zqtop", "zqyears") if w in read]
 
 
