@@ -4,6 +4,7 @@
 // `outcomeOf(question, answer)` says how one answer did, in a word.
 import type { AnswerPayload } from "@/lib/assessment/contracts";
 import type { Job } from "@/lib/demo-sim/types";
+import { reviewCode, type CodeBand } from "./code-review";
 import { ENTRY_OPERATIONS } from "./entry-operations";
 import { JUNIOR_ACCOUNTS } from "./junior-accounts";
 import { JUNIOR_DATA } from "./junior-data";
@@ -30,6 +31,7 @@ import { SENIOR_BUSINESS } from "./senior-business";
 import type { CaseLevel, ChoiceOption, DemoPaper, PaperEntry } from "./types";
 
 export type * from "./types";
+export { LANGUAGES } from "./code-review";
 
 export const DEMO_PAPERS: Record<string, DemoPaper> = Object.fromEntries(
   [
@@ -105,18 +107,17 @@ export function chosenOptions(question: PaperEntry, answer: AnswerPayload | null
 
 const CASE_WORTH: Record<CaseLevel, number> = { strongest: 1, acceptable: 0.7, weak: 0.3, harmful: 0 };
 
+const BAND_WORTH: Record<CodeBand, number> = { strong: 1, workable: 0.7, weak: 0.3 };
+
 /** INTERNAL. The part of a question's worth an answer earns, 0 to 1, by the
  *  product's own rules: wrong ticks cancel right ones and nothing falls below
- *  zero. Never shown to anyone. */
-export function credit(question: PaperEntry, answer: AnswerPayload | null): number {
+ *  zero. Null for code of which nothing can be said. Never shown to anyone. */
+export function credit(question: PaperEntry, answer: AnswerPayload | null): number | null {
   if (!answer) return 0;
   if (question.type === "coding") {
-    // The demo has no reviewer: code that goes beyond the starter with a
-    // result in it reads as a fair attempt, a few words do not.
-    const code = "code" in answer ? answer.code.trim() : "";
-    if (!code || code === question.starter.trim()) return 0;
-    const written = code.length - question.starter.trim().length;
-    return written > 250 && /\breturn\b/.test(code) ? 0.75 : written > 60 ? 0.4 : 0.1;
+    if (!("code" in answer) || !answer.code.trim()) return 0;
+    const { band } = reviewCode(question, answer);
+    return band && BAND_WORTH[band];
   }
   const chosen = chosenOptions(question, answer);
   if (chosen.length === 0) return 0;
@@ -135,7 +136,10 @@ export type OutcomeWord =
   | "Acceptable choice"
   | "Weak choice"
   | "Harmful choice"
-  | "Reviewed"
+  | "Strong solution"
+  | "Workable solution"
+  | "Weak solution"
+  | "Not reviewed"
   | "Not answered";
 
 const LEVEL_WORDS: Record<CaseLevel, OutcomeWord> = {
@@ -145,14 +149,20 @@ const LEVEL_WORDS: Record<CaseLevel, OutcomeWord> = {
   harmful: "Harmful choice",
 };
 
+const BAND_WORDS: Record<CodeBand, OutcomeWord> = { strong: "Strong solution", workable: "Workable solution", weak: "Weak solution" };
+
 export function outcomeOf(question: PaperEntry, answer: AnswerPayload | null): OutcomeWord {
   if (!answer) return "Not answered";
-  if (question.type === "coding") return "Reviewed";
+  if (question.type === "coding") {
+    if (!("code" in answer) || !answer.code.trim()) return "Not answered";
+    const { band } = reviewCode(question, answer);
+    return band ? BAND_WORDS[band] : "Not reviewed";
+  }
   const chosen = chosenOptions(question, answer);
   if (chosen.length === 0) return "Not answered";
   if (question.type === "case_single") return LEVEL_WORDS[chosen[0].level ?? "harmful"];
   const earned = credit(question, answer);
-  return earned === 1 ? "Correct" : earned > 0 ? "Partly correct" : "Not correct";
+  return earned === 1 ? "Correct" : earned ? "Partly correct" : "Not correct";
 }
 
 /** The answer in words, as the transcript quotes it. */
@@ -163,13 +173,15 @@ export function answerText(question: PaperEntry, answer: AnswerPayload | null): 
 
 const CODING_WEIGHT = 5;
 
-/** INTERNAL. The part of their worth that the answers to some questions earned, 0 to 1; null when there is no question. */
+/** INTERNAL. The part of their worth that the answers to some questions earned, 0 to 1; null when nothing was asked or could be read. */
 export function shareOf(questions: PaperEntry[], answers: Record<string, AnswerPayload | null>): number | null {
   let earned = 0;
   let possible = 0;
   for (const question of questions) {
     const weight = question.type === "coding" ? CODING_WEIGHT : 1;
-    earned += weight * credit(question, answers[question.id] ?? null);
+    const worth = credit(question, answers[question.id] ?? null);
+    if (worth === null) continue;
+    earned += weight * worth;
     possible += weight;
   }
   return possible ? earned / possible : null;

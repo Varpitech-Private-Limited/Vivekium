@@ -6,12 +6,13 @@ import type { AnswerPayload } from "@/lib/assessment/contracts";
 import { createSeed } from "@/lib/demo-sim/seed";
 import { newSetup } from "@/lib/demo-sim/seed-hiring";
 import { DEMO_PAPERS, credit, outcomeOf, paperFor, type ChoiceQuestion, type PaperEntry } from "./index";
+import { modelAnswer } from "./model-answers";
 import { paperReport, readPaper, sameSkill } from "./reading";
 
 const papers = Object.values(DEMO_PAPERS);
 const choices = (questions: PaperEntry[]) => questions.filter((question): question is ChoiceQuestion => question.type !== "coding");
 const best = (question: PaperEntry): AnswerPayload => {
-  if (question.type === "coding") return { language: question.language, code: `${question.starter}\n${"// a worked answer\n".repeat(20)}return done;` };
+  if (question.type === "coding") return modelAnswer(question);
   if (question.type === "mcq_multi") return { selected_option_ids: question.options.filter((option) => option.correct).map((option) => option.id) };
   return { selected_option_id: question.options.find((option) => option.correct || option.level === "strongest")!.id };
 };
@@ -256,9 +257,9 @@ describe("what an answer earns", () => {
     expect(outcomeOf(multi, { selected_option_ids: ids(true).slice(0, 1) })).toBe("Partly correct");
   });
 
-  it("gives nothing for an answer left open or for the starter code", () => {
+  it("gives nothing for an answer left open", () => {
     const code = questions.find((question) => question.type === "coding")!;
-    expect(credit(code, { language: "typescript", code: (code as { starter: string }).starter })).toBe(0);
+    expect(credit(code, null)).toBe(0);
     expect(outcomeOf(code, null)).toBe("Not answered");
   });
 

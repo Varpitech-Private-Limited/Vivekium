@@ -55,12 +55,10 @@ export interface CodingQuestion extends Common {
   type: "coding";
   caseId: null;
   casePart: null;
-  language: string;
-  languages: string[];
-  starter: string;
   constraints: string;
-  /** What a reviewer looks for, best first. */
-  looksFor: string[];
+  /** What a reviewer looks for, best first: what a full solution does, as a
+   *  predicate, and the patterns that must all stand in the code to say so. */
+  looksFor: { does: string; signs: string[] }[];
   /** What is said of a full attempt, and of one that was only started. */
   full: Note;
   started: Note;
@@ -164,9 +162,10 @@ export function caseStudy(id: string, title: string, situation: string, parts: C
 }
 
 export function coding(
-  question: Pick<CodingQuestion, "skill" | "prompt" | "explanation" | "language" | "languages" | "starter" | "constraints" | "looksFor" | "when" | "ask" | "full" | "started">
+  question: Pick<CodingQuestion, "skill" | "prompt" | "explanation" | "constraints" | "looksFor" | "when" | "ask" | "full" | "started">
 ): Written {
-  return { questions: [{ ...question, section: "coding", type: "coding", caseId: null, casePart: null }] };
+  const constraints = `${question.constraints}\nChoose any language on the list, and name things as is usual in it.`;
+  return { questions: [{ ...question, constraints, section: "coding", type: "coding", caseId: null, casePart: null }] };
 }
 
 /** A question or a case that another paper asks as well, under the

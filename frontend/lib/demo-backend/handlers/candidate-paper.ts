@@ -16,7 +16,7 @@ import type {
   PaperView,
 } from "@/lib/assessment/paper";
 import type { WarningOut } from "@/lib/proctoring/api";
-import { answerText, DEMO_PAPERS, paperFor, type DemoPaper, type PaperEntry } from "../content/papers";
+import { answerText, LANGUAGES, paperFor, type DemoPaper, type PaperEntry } from "../content/papers";
 import { paperReport, readPaper } from "../content/papers/reading";
 import { projectsHold, projectsOf } from "../project-reading";
 import { refuse, route } from "../router";
@@ -27,7 +27,8 @@ import { change, me, myApplication, now } from "./candidate-common";
 /** One candidate's paper: what was answered, kept with the application so the
  *  report can be built from it after it is handed in. */
 export interface PaperRecord {
-  key: string;
+  /** The whole paper as it was written for this candidate, with its key. */
+  paper: DemoPaper;
   /** When the questions are ready; the demo takes a moment to write them. */
   readyAt: string;
   startedAt: string | null;
@@ -69,7 +70,7 @@ export const FINISHED: Record<NonNullable<PaperView["submit_reason"]>, string> =
 /** The paper an application holds, for the report. Null before it is begun. */
 export function paperOf(application: Application): { paper: DemoPaper; record: PaperRecord } | null {
   const record = readRuntime(application).paper;
-  return record ? { paper: DEMO_PAPERS[record.key], record } : null;
+  return record ? { paper: record.paper, record } : null;
 }
 
 function mustHave(application: Application): { paper: DemoPaper; record: PaperRecord } {
@@ -130,9 +131,9 @@ function candidateView(paper: DemoPaper, question: PaperEntry, record: PaperReco
     payload:
       question.type === "coding"
         ? {
-            language: question.language,
-            language_options: question.languages,
-            starter_code: question.starter,
+            language: LANGUAGES[0],
+            language_options: LANGUAGES,
+            starter_code: "",
             constraints: question.constraints,
           }
         : {
@@ -306,7 +307,7 @@ function checked(question: PaperEntry, answer: unknown): AnswerPayload | null {
   if (question.type === "coding") {
     const code = String(sent.code ?? "");
     if (!code.trim()) return null;
-    if (typeof sent.code !== "string" || !question.languages.includes(String(sent.language)) || code.length > MAX_CODE) throw refuse(422, SAID.shape);
+    if (typeof sent.code !== "string" || !LANGUAGES.includes(String(sent.language)) || code.length > MAX_CODE) throw refuse(422, SAID.shape);
     return { language: String(sent.language), code };
   }
   if (question.type === "mcq_multi") {
@@ -332,7 +333,7 @@ route("GET", PAPER, ({ params }) =>
     if (held) runtime.paper = undefined;
     if (!held && !runtime.paper && job && application.assessment.status !== "complete") {
       runtime.paper = {
-        key: paperFor(job, setupOf(draft, job.id).grade).key,
+        paper: paperFor(job, setupOf(draft, job.id).grade),
         readyAt: new Date(Date.now() + PREPARING_MS).toISOString(),
         startedAt: null,
         deadlineAt: null,
@@ -399,7 +400,7 @@ route("PUT", `${PAPER}/questions/:qid`, ({ params, body }) =>
     const runtime = runtimeOf(application);
     if (question.type === "coding") {
       const code = (from: AnswerPayload | null | undefined) => (from && "code" in from ? from.code : null);
-      (runtime.typing ??= {})[question.id] = countNewText(runtime.typing?.[question.id], code(record.answers[question.id]) ?? question.starter, code(answer) ?? "");
+      (runtime.typing ??= {})[question.id] = countNewText(runtime.typing?.[question.id], code(record.answers[question.id]) ?? "", code(answer) ?? "");
     }
     if (sent.action === "save") {
       record.answers[question.id] = answer;

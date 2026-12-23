@@ -6,7 +6,8 @@
 // read from that paper, its answers and their outcomes. Words only.
 import { DOSSIERS, gradeOf } from "@/lib/demo-backend/content/reports";
 import { PAPERS } from "@/lib/demo-backend/content/question-sets";
-import { answerText, chosenOptions, credit, outcomeOf, type OutcomeWord } from "@/lib/demo-backend/content/papers";
+import { answerText, chosenOptions, outcomeOf, type OutcomeWord } from "@/lib/demo-backend/content/papers";
+import { NOT_REVIEWED, reviewCode } from "@/lib/demo-backend/content/papers/code-review";
 import { readPaper, type GroupReading, type SkillReading } from "@/lib/demo-backend/content/papers/reading";
 import type { Axis, CasePart, Dossier, Letter, Paper, Written } from "@/lib/demo-backend/content/types";
 import { readRuntime } from "@/lib/demo-backend/handlers/candidate-assessment";
@@ -423,7 +424,7 @@ function leading(parameters: ReportParameter[]): Pick<VHintReport["overall"], "s
 type Held = NonNullable<ReturnType<typeof paperOf>>;
 const wordOf = (grade: Grade | null): Match => (grade ? PHRASE[grade] : "Not assessed");
 
-const RESULT: Record<OutcomeWord, Result> = {
+const RESULT: Record<OutcomeWord, Result | null> = {
   Correct: "Right",
   "Partly correct": "Partly right",
   "Not correct": "Wrong",
@@ -431,27 +432,27 @@ const RESULT: Record<OutcomeWord, Result> = {
   "Acceptable choice": "Acceptable choice",
   "Weak choice": "Weak choice",
   "Harmful choice": "Harmful choice",
-  // The demo reads code only for whether a full attempt was made.
-  Reviewed: "Workable solution",
+  "Strong solution": "Strong solution",
+  "Workable solution": "Workable solution",
+  "Weak solution": "Weak solution",
+  "Not reviewed": null,
   "Not answered": NO_RESPONSE,
 };
 const KIND = { mcq_single: "One correct answer", mcq_multi: "More than one correct answer", case_single: "Case study", coding: "Coding" } as const;
 const SECTIONS = { conceptual: "Conceptual questions", case_study: "Case study questions", coding: "Coding questions" } as const;
 
-/** How an answer counts in the report: a strength, half of one, a gap, or nothing to read. */
-type Level = "strong" | "partial" | "poor" | "open";
-const LEVEL: Partial<Record<Result, Level>> = { Right: "strong", "Strongest choice": "strong", "Partly right": "partial", "Acceptable choice": "partial", "Workable solution": "partial", [NO_RESPONSE]: "open" };
+/** How an answer counts in the report: a strength, half of one, a gap, or nothing to read.
+ *  "none" is code that could not be reviewed: it counts for nothing, for or against. */
+type Level = "strong" | "partial" | "poor" | "open" | "none";
+const LEVEL: Partial<Record<Result, Level>> = { Right: "strong", "Strong solution": "strong", "Strongest choice": "strong", "Partly right": "partial", "Acceptable choice": "partial", "Workable solution": "partial", [NO_RESPONSE]: "open" };
 
 /** Said after a choice that was right but not complete, so that its praise does not stand alone. */
 const LEFT_OUT = ["Something else that mattered here was left out.", "That is right as far as it goes, and a part of the answer is missing.", "The question had more to it than this choice covers."];
 
 /** The paper's note on an answer: what the candidate did, and what that means for a job like this one. */
-function noteOn(question: Held["paper"]["questions"][number], answer: Parameters<typeof credit>[1], result: Result): { did: string; so: string } {
+function noteOn(question: Held["paper"]["questions"][number], answer: Parameters<typeof outcomeOf>[1], result: Result | null): { did: string; so: string } {
   if (result === NO_RESPONSE) return { did: "", so: "" };
-  if (question.type === "coding") {
-    const [did, so] = result === "Weak solution" ? question.started : question.full;
-    return { did, so };
-  }
+  if (question.type === "coding") return answer && "code" in answer ? reviewCode(question, answer) : { did: "", so: "" };
   const picked = chosenOptions(question, answer);
   const right = picked.filter((option) => option.correct);
   const wrong = picked.filter((option) => !option.correct);
@@ -463,9 +464,8 @@ function noteOn(question: Held["paper"]["questions"][number], answer: Parameters
 function answered({ paper, record }: Held) {
   return paper.questions.map((question) => {
     const answer = record.answers[question.id] ?? null;
-    const outcome = outcomeOf(question, answer);
-    const result: Result = outcome === "Reviewed" && credit(question, answer) < 0.6 ? "Weak solution" : RESULT[outcome];
-    return { question, answer, result, level: LEVEL[result] ?? "poor", ...noteOn(question, answer, result), setting: paper.cases.find((item) => item.id === question.caseId) ?? null };
+    const result = RESULT[outcomeOf(question, answer)];
+    return { question, answer, result, level: result ? (LEVEL[result] ?? "poor") : ("none" as const), ...noteOn(question, answer, result), setting: paper.cases.find((item) => item.id === question.caseId) ?? null };
   });
 }
 type Answered = ReturnType<typeof answered>;
@@ -483,12 +483,12 @@ function paperTranscript(answers: Answered): VHintReport["transcript"] {
       case_title: setting?.title ?? null,
       situation: setting?.situation ?? null,
       question: plain(coding ? `${question.prompt}\n\n${question.constraints}` : question.prompt),
-      code: coding ? { language: question.language, text: question.starter } : question.code,
-      answer: result === NO_RESPONSE ? NO_RESPONSE : coding ? "The code is shown as it was written." : plain(answerText(question, answer)),
+      code: coding ? null : question.code,
+      answer: result === NO_RESPONSE ? NO_RESPONSE : coding ? "The candidate's code is shown below." : plain(answerText(question, answer)),
       answer_code: coding && answer && "code" in answer && result !== NO_RESPONSE ? { language: answer.language, text: answer.code } : null,
       result,
       correct_answer: coding ? null : plain(best.map((option) => option.text).join("; ")),
-      explanation: plain(coding ? `${question.explanation} A reviewer looks for this: ${question.looksFor.map(small).join("; ")}.` : question.explanation),
+      explanation: coding ? (answer && "code" in answer && result !== NO_RESPONSE ? reviewCode(question, answer).reasoning : null) : plain(question.explanation),
     };
   });
   return {
@@ -537,6 +537,7 @@ function fresh(story: Story, answers: Answered, level: Level, count: number): An
 /** What the answers on one subject showed: the best of them, and the weakest where it differs. */
 function finding(story: Story, place: string, subject: string, answers: Answered): string {
   if (!answers.length) return NO_EVIDENCE;
+  if (answers.every(({ level }) => level === "none")) return `${NOT_REVIEWED} Ask about it in person.`;
   const ranked = (["strong", "partial", "poor"] as const).flatMap((level) => pick(answers, level, 1));
   if (!ranked.length) return `${story.name} left this unanswered, so it has to be asked about in person.`;
   const [best] = ranked;
@@ -550,7 +551,7 @@ function finding(story: Story, place: string, subject: string, answers: Answered
 
 /** Where each answer was given and how it did. Two alike are said once. */
 const evidenceOf = (answers: Answered): Evidence[] =>
-  unique(answers.map(({ question, result, setting }) => `${setting ? `Case study, ${setting.title}` : question.type === "coding" ? `Coding task on ${question.skill}` : `Conceptual question on ${question.skill}`}: ${result}`)).map((text) =>
+  unique(answers.filter(({ level }) => level !== "none").map(({ question, result, setting }) => `${setting ? `Case study, ${setting.title}` : question.type === "coding" ? `Coding task on ${question.skill}` : `Conceptual question on ${question.skill}`}: ${result}`)).map((text) =>
     observed(text.startsWith("Coding") ? "Coding" : "Assessment", text),
   );
 
@@ -728,7 +729,7 @@ function remarksOn(story: Story, index: number, grade: Match, role: string, grou
   const { name } = story;
   const { key, label } = PARTS[index];
   const say = TELLING[key];
-  if (!answers.length) return NO_REQUIREMENT_SEEN(name);
+  if (answers.every(({ level }) => level === "none")) return NO_REQUIREMENT_SEEN(name);
   const has = (level: Level) => answers.some((item) => item.level === level);
   const weak: Level = has("poor") ? "poor" : "partial";
   const open = pick(answers, "open", 3);
@@ -767,7 +768,7 @@ function paperParameter(story: Story, index: number, grade: Match, role: string,
       probes: [...asks, ...PROBES[key]].slice(0, 4),
     },
     groups,
-    answers.filter(({ level }) => level !== "open").length,
+    answers.filter(({ level }) => level !== "open" && level !== "none").length,
   );
 }
 

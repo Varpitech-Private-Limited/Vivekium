@@ -73,7 +73,7 @@ beforeEach(() => {
     Object.assign(application.assessment, { consentedAt: at, reportDownload: true });
     const runtime = runtimeOf(application);
     runtime.sessionId = "sess";
-    runtime.paper = { key: paper.key, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], reached: 0, pending: null };
+    runtime.paper = { paper, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], reached: 0, pending: null };
     finishAssessment(draft, SAT, paperReport(readPaper(paper, answers, draft.hiring.setups[application.jobId])));
   });
   signIn({ portal: "company", personaId: "p-owner" });
