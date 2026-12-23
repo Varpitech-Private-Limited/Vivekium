@@ -154,6 +154,17 @@ describe("answering on the paper", () => {
     expect(screen.getByText("One answer is correct. Choose one.")).toBeTruthy();
   });
 
+  it("opens every question at its top, with the reader on its heading", async () => {
+    await sit();
+    const heading = (number: number) => screen.getByRole("heading", { name: `Question ${number}` });
+    await waitFor(() => expect(document.activeElement).toBe(heading(1)));
+    expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0 });
+    vi.mocked(window.scrollTo).mockClear();
+    await submitOne(1);
+    await waitFor(() => expect(document.activeElement).toBe(heading(2)));
+    expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0 });
+  });
+
   it("needs a choice, and says once that a submitted answer is final", async () => {
     await sit();
     const button = screen.getByRole("button", { name: "Submit answer" }) as HTMLButtonElement;
