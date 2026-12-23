@@ -48,6 +48,7 @@ describe("the demo papers", () => {
       "Accounts Executive": ["Entry Level", "entry-operations"],
       "Payroll Specialist": ["Junior", "entry-operations"],
       "Talent Partner": ["Junior", "entry-operations"],
+      "People Operations Executive": ["Junior", "entry-operations"],
       "Enterprise Sales Manager": ["Managerial", "senior-business"],
       "Customer Support Lead": ["Managerial", "senior-business"],
       "Finance Controller": ["Managerial", "senior-business"],

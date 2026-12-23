@@ -325,6 +325,16 @@ class JobCandidateLink(Base, UUIDPKMixin, CreatedAtMixin):
     yukti_profile_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("profiles.id", ondelete="SET NULL")
     )
+    #: The evaluation cycle this application was FIRST matched in (migration
+    #: 0166), written once by `services/evaluation_cycles.bind`. NULL: not
+    #: matched yet, or matched before cycles on a job with no contract snapshot.
+    evaluation_cycle_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "job_evaluation_cycles.id", ondelete="SET NULL",
+            name="fk_job_candidate_links_cycle",
+        ),
+    )
     # ── Hiring pipeline (migration 0018) ─────────────────────────────────────
     # `application_source` records WHERE an applicant clicked: `direct` (the
     # portal board) or `external_link` (the public /apply page). `sourced` is

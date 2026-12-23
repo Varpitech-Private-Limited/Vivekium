@@ -387,13 +387,13 @@ async def start(paper: Paper) -> tuple[str, str | None]:
 
 
 async def _lock_contract(paper: Paper) -> bool:
-    """Bind the paper to the job's contract, or ask for a new paper when this
+    """Bind the paper to its application's contract, or ask for a new paper when this
     one was written for another contract. Under the lock a skills edit takes,
     so an edit cannot come between the comparison and the binding."""
     session, conversation = paper.session, paper.conversation
     await locks.advisory_xact_lock(session, locks.SKILLS, paper.job.id)
     await leadership_context.refresh(session, paper.job)
-    current = await assessment_contract.load_contract(session, paper.job.id)
+    current = await assessment_contract.load_contract_for_conversation(session, conversation.id)
     if conversation.questions_contract_digest != current.digest:
         logger.info("paper_start.rewritten conversation_id=%s", conversation.id)
         # A writer that stopped stamping its digest would mismatch every time,

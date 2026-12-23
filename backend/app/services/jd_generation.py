@@ -55,6 +55,7 @@ import re
 from typing import Any
 
 from app import prompts
+from app.schemas.jobs import jd_body_is_empty
 from app.services import generation_sufficiency, llm_router
 from app.prompts import registry
 
@@ -789,3 +790,31 @@ async def generate_jd_document(brief: dict) -> dict:
         "jd": sections,
         "generated_by_ai": generated_by_ai,
     }
+
+
+def has_publishable_jd(job: Any) -> bool:
+    """Is there any real job description to publish?
+
+    The RESOLVED document: an explicit `jd_markdown`, or, for a job written
+    before the document existed (migration 0022), one renderable from its
+    `jd_json` sections. Headings alone are not a job description, by the one
+    test create and publish share (`schemas.jobs.jd_body_is_empty`).
+    """
+    stored = (job.jd_markdown or "").strip()
+    if stored:
+        return not jd_body_is_empty(stored)
+
+    # No document yet: fall back to the per-section contract. Checked SECTION BY
+    # SECTION rather than by rendering, because the rendering supplies its own
+    # boilerplate (an "experience is set by the hiring team" line for a job with
+    # no band) and an emptiness test must not be satisfied by filler this code
+    # wrote itself.
+    sections = job.jd_json or {}
+    return any(
+        str(sections.get(key) or "").strip() if not isinstance(sections.get(key), list)
+        else any(str(item).strip() for item in sections.get(key) or [])
+        for key in (
+            "description", "role", "responsibilities", "accountabilities",
+            "education", "skills",
+        )
+    )
