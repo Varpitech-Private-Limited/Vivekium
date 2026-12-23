@@ -127,7 +127,7 @@ LIVE: dict[str, str] = {
         "-> assessment_pipeline.grading hands transcript_passages_for_skill to "
         "Miti's item stage and assessment_pipeline.composition hands "
         "support_passages_for_statement to Siddhi's support check; the "
-        "dispatched question generation (assessment_questions.generate) reads "
+        "dispatched question generation (assessment_paper.inputs) reads "
         "resume_passages_for_skill per skill and project_evidence_for_candidate."
     ),
     "app.services.tools": (
@@ -231,6 +231,16 @@ ENTRY_POINTS_WITHOUT_CALLERS: dict[tuple[str, str], str] = {
         "`for_conversation` (REQUIRED_CALLERS), so this one has no grader "
         "caller; the recruiter view is the candidate for it."
     ),
+    ("app/services/assessment_contract.py", "lock_contract"): (
+        "reached only through assessment_paper/delivery.py `start`, which the "
+        "paper's start route calls; tests/test_start_locks_contract.py proves "
+        "the start binds the snapshot Miti grades against."
+    ),
+    ("app/services/assessment_contract.py", "load_contract_for_conversation"): (
+        "Vaada (conversation start) and Miti (grading) both read the contract "
+        "bound to the conversation and log its digest; both are wired by the "
+        "assessment and grading phases."
+    ),
     # ORPHANED BY A DELETION, AND RECORDED RATHER THAN LEFT TO BE FOUND. The
     # reasoning runner was the only thing that built a `RequestTrace` and
     # persisted it into `agent_execution_traces`. It was unreachable and was
@@ -301,29 +311,13 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
     ("app/services/assessment_conversation/voice_audio.py", "repair_pending_audio"): (
         "app/workers/tasks_media.py, pickready.reconcile_assessment_recordings."
     ),
-    # Phase 4 WP-4B1, wired by the Phase 3 WP2 composer (the p4-4b1 hunk 3,
-    # applied at the stage 2 integration). The only writer of an executed
-    # coding question and its answer key: without a caller no coding question
-    # is ever served, and nothing fails, because the slot quietly becomes prose.
-    ("app/services/assessment_formats/coding_generation.py", "write_coding_question"): (
-        "app/services/assessment_questions/generate.py, for every coding slot "
-        "the budgeted mix allocates."
+    # W-89: a bank nobody fills or reads is a table of nothing.
+    ("app/services/assessment_paper/bank.py", "claim"): (
+        "app/services/assessment_paper/generation.py, before anything is written."
     ),
-    ("app/services/assessment_formats/coding_generation.py", "persist_coding_question"): (
-        "app/services/assessment_questions/generate.py, in the transaction "
-        "that writes the candidate_questions row, so a question never exists "
-        "without its key."
-    ),
-    ("app/services/assessment_contract.py", "load_contract_for_conversation"): (
-        "app/api/assessment_conversation.py, before a start, so a paper written "
-        "for another contract is written again."
-    ),
-    ("app/services/assessment_contract.py", "lock_contract"): (
-        "app/api/assessment_conversation.py, the first start. It binds the "
-        "conversation to the frozen snapshot in the transaction that stamps "
-        "started_at, and is the BACKSTOP writer of one for a job whose first "
-        "application predated its saved skills; without it Miti has no bound "
-        "snapshot to grade against."
+    ("app/services/assessment_paper/bank.py", "add"): (
+        "app/services/assessment_paper/generation.py, in the transaction that "
+        "saves the paper."
     ),
     ("app/services/assessment_contract.py", "freeze_at_application"): (
         "app/api/portal.py, the ONE apply path (CONTRACT v10). The writer of "

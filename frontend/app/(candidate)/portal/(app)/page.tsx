@@ -256,7 +256,7 @@ export default function PortalJobsPage() {
           }
         />
       ) : (
-        <Stagger className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <Stagger className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {jobs.map((job) => (
             <StaggerItem key={job.id}>
               <Card className="flex h-full flex-col shadow-card transition-shadow duration-150 hover:shadow-card-hover">

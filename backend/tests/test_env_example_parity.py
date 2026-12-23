@@ -93,17 +93,7 @@ INTERNAL_ONLY: dict[str, frozenset[str]] = {
     # The turn clock itself (ASSESSMENT_TIME_PROSE_SECONDS and its siblings) is
     # documented in `.env.example` by the Phase 3 conversation engine, which
     # snapshots each allocation onto the turn it opens.
-    "the assessment's shape: composition, timing, weights and ceilings": frozenset({
-        "ASSESSMENT_ANCHOR_MIN_CHARS", "ASSESSMENT_COMPOSITION_ATTEMPTS",
-        "ASSESSMENT_EVALUATION_MIN_REASONING_WORDS",
-        "ASSESSMENT_MISCONCEPTION_MIN_WORDS",
-        "ASSESSMENT_QUESTION_FLOOR_CXO", "ASSESSMENT_QUESTION_FLOOR_LEADERSHIP",
-        "ASSESSMENT_QUESTION_FLOOR_MANAGERIAL", "ASSESSMENT_QUESTION_FLOOR_NON_MANAGERIAL",
-        "ASSESSMENT_SHARE_CODING", "ASSESSMENT_SHARE_OBJECTIVE", "ASSESSMENT_SHARE_PROSE",
-        "ASSESSMENT_WEIGHT_CODING", "ASSESSMENT_WEIGHT_EVIDENCE",
-        "ASSESSMENT_WEIGHT_FILL_BLANK", "ASSESSMENT_WEIGHT_MCQ_MULTI",
-        "ASSESSMENT_WEIGHT_MCQ_SINGLE", "ASSESSMENT_WEIGHT_SHORT_ANSWER",
-    }),
+    "the assessment's shape": frozenset({"ASSESSMENT_EVALUATION_MIN_REASONING_WORDS"}),
     # The sentence a candidate consents to and the version recorded beside it.
     # An environment override would detach the wording served from the version
     # stored in `candidate_consent_events`, which is the provenance the consent

@@ -35,7 +35,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -52,6 +52,7 @@ from app.models import (
     Candidate,
     Tenant,
 )
+from app.models.dual_mode import MODE_PAPER
 from app.workers.dispatch import dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
 from app.workers.runtime import (
@@ -1191,6 +1192,17 @@ def run_functional_assessment(link_id: str):
                         )
                     )
                 ).scalars().first()
+                if (
+                    conversation is not None
+                    and conversation.mode == MODE_PAPER
+                    and conversation.submit_reason is None
+                ):
+                    # The report is written once and for good, so a paper that
+                    # was never closed is refused, not graded on what it holds.
+                    # The sweep closes it if it is over and orders its grading.
+                    dispatch_after_commit(session, "pickready.reconcile_assessment_papers")
+                    await session.commit()
+                    raise RuntimeError(f"the paper of application {link_id} is not closed")
                 # SCORING WAITS FOR AN OWED CODING ANSWER (CONTRACT v2 P4, v8).
                 # Answering the last question completes the conversation and
                 # dispatches scoring while a final coding submission may still be
@@ -1540,8 +1552,8 @@ def erase_archived_tenant_objects():
 def release_held_assessments(tenant_id: str | None = None):
     """Finish every report that was held for want of credits (spec §11).
 
-    A held assessment is a COMPLETED conversation whose application has no
-    report. That is derived rather than flagged, deliberately: a status column
+    A held assessment is a COMPLETED conversation, or a closed paper, whose
+    application has no report. That is derived rather than flagged, deliberately: a status column
     would have to be written in the same transaction as the hold and cleared in
     the same transaction as the release, and either write failing would strand
     the report in a state nothing sweeps. The absence of the report IS the state.
@@ -1574,7 +1586,13 @@ def release_held_assessments(tenant_id: str | None = None):
                     == AssessmentConversation.job_candidate_link_id,
                 )
                 .where(
-                    AssessmentConversation.status == "completed",
+                    or_(
+                        AssessmentConversation.status == "completed",
+                        and_(
+                            AssessmentConversation.mode == MODE_PAPER,
+                            AssessmentConversation.submit_reason.is_not(None),
+                        ),
+                    ),
                     FunctionalSkillsReport.id.is_(None),
                 )
             )
@@ -3432,6 +3450,7 @@ async def _support_staff_recipients(session, rbac, User, capability) -> list[str
 # no dispatch could reach.
 from app.workers import tasks_media, tasks_proctoring, tasks_questions, tasks_voice  # noqa: E402,F401
 from app.workers import tasks_invitations  # noqa: E402,F401
+from app.workers import tasks_paper  # noqa: E402,F401
 # Phase 4 WP-4B2: the coding submission, its sweep, the sandbox probe and the
 # operator's sandbox verification. Registered by the same import rule.
 from app.workers import coding_tasks  # noqa: E402,F401

@@ -214,7 +214,7 @@ async def test_a_session_on_an_ended_one_is_refused_rather_than_reopened() -> No
 async def test_the_config_route_serves_the_same_numbers_the_server_enforces() -> None:
     from app.api import proctoring as api
 
-    out = await api.get_client_config(_user(_Fx()))
+    out = await api.get_client_config(user=_user(_Fx()), session=None)
     assert out.max_warnings == CONFIG.max_warnings
 
 

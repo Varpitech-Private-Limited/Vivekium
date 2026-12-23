@@ -322,10 +322,8 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
             l=str(state.link),
         )
         kinds = [row.question_type for row in rows]
-        # Every format CONTRACT v4 item 1 names is in this one assessment, and
-        # every question was WRITTEN (a templated row carries no generated_at).
-        assert {"mcq_single", "fill_blank", "coding"} <= set(kinds), kinds
-        assert {"evidence_based", "short_answer"} & set(kinds), kinds
+        assert len(kinds) == 30, kinds
+        assert {"mcq_single", "mcq_multi", "case_single"} <= set(kinds), kinds
         assert all(row.generated_at is not None for row in rows), "a question was templated"
         record = await _rows(
             "SELECT composition_json FROM assessment_conversations "
@@ -333,7 +331,7 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
             l=str(state.link),
         )
         composition = record[0].composition_json
-        assert composition["degraded"] == [] and composition["templated"] == [], composition
+        assert composition["state"] == "complete" and all(composition["checks"].values()), composition
     elif name == "proctoring_opened":
         rows = await _rows(
             "SELECT outcome, face_descriptor_baseline IS NOT NULL AS has_baseline "

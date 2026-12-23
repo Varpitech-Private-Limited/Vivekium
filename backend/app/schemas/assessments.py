@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -501,6 +501,10 @@ class FunctionalReportOut(NumberFreeDelivery):
     pdf_blocked_reason: str | None = None
 
 
+#: Milliseconds since the field was first focused, within one day.
+OffsetMs = Annotated[int, Field(ge=0, le=24 * 3600 * 1000)]
+
+
 class AnswerBehaviourIn(BaseModel):
     """Keystroke and mouse TIMINGS for the answer being submitted (proctoring
     spec 4.5). Offsets in milliseconds from when the field was first focused.
@@ -509,8 +513,8 @@ class AnswerBehaviourIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    keydown_offsets_ms: list[int] = Field(default_factory=list, max_length=20_000)
-    backspace_offsets_ms: list[int] = Field(default_factory=list, max_length=20_000)
+    keydown_offsets_ms: list[OffsetMs] = Field(default_factory=list, max_length=20_000)
+    backspace_offsets_ms: list[OffsetMs] = Field(default_factory=list, max_length=20_000)
     #: Blocked paste, drop and clipboard attempts on this field.
     blocked_action_count: int = Field(default=0, ge=0, le=10_000)
     #: Total milliseconds the field held focus.
@@ -523,7 +527,7 @@ class AnswerBehaviourIn(BaseModel):
     mouse_clicks: int = Field(default=0, ge=0, le=100_000)
     #: Offsets of clicks on MCQ options, for rapid-fire versus considered
     #: selection.
-    option_click_offsets_ms: list[int] = Field(default_factory=list, max_length=1_000)
+    option_click_offsets_ms: list[OffsetMs] = Field(default_factory=list, max_length=1_000)
     #: Scroll events while the question was being read.
     scroll_events: int = Field(default=0, ge=0, le=100_000)
 
