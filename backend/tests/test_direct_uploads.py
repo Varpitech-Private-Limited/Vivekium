@@ -18,9 +18,10 @@ from fastapi import HTTPException
 from app.services import direct_uploads
 from tests import fake_s3
 from tests.direct_upload_fixtures import MemoryKv
+from tests.project_fixtures import docx_bytes, pdf_bytes
 
-PDF = b"%PDF-1.7\n" + b"x" * 200
-DOCX = b"PK\x03\x04" + b"x" * 200
+PDF = pdf_bytes()
+DOCX = docx_bytes()
 PNG = b"\x89PNG\r\n\x1a\n" + b"x" * 200
 ZIP = b"PK\x03\x04" + b"z" * 200
 
@@ -75,7 +76,7 @@ def test_every_kind_has_a_case_here() -> None:
     assert {case[0] for case in CASES} == set(direct_uploads.KINDS)
 
 
-@pytest.mark.parametrize("kind,user,filename,content_type,good,_bad,_words", CASES)
+@pytest.mark.parametrize("kind,user,filename,content_type,good,_bad,_words", CASES, ids=[case[0] for case in CASES])
 def test_a_link_is_signed_for_exactly_the_declared_size_and_type(
     stores, kind, user, filename, content_type, good, _bad, _words
 ) -> None:
@@ -93,7 +94,9 @@ def test_a_link_is_signed_for_exactly_the_declared_size_and_type(
     assert record["state"] == "pending" and record["kind"] == kind
 
 
-@pytest.mark.parametrize("kind,user,filename,content_type,good,_bad,_words", CASES)
+@pytest.mark.parametrize(
+    "kind,user,filename,content_type,good,_bad,_words", CASES, ids=[case[0] for case in CASES]
+)
 def test_a_good_file_is_ready_and_claimed_to_its_durable_key(
     stores, kind, user, filename, content_type, good, _bad, _words
 ) -> None:
@@ -113,6 +116,7 @@ def test_a_good_file_is_ready_and_claimed_to_its_durable_key(
 @pytest.mark.parametrize(
     "kind,user,filename,content_type,_good,bad,words",
     [case for case in CASES if case[5] is not None],
+    ids=[case[0] for case in CASES if case[5] is not None],
 )
 def test_a_bad_file_is_refused_on_arrival_and_deleted(
     stores, kind, user, filename, content_type, _good, bad, words
@@ -259,7 +263,7 @@ def test_bytes_put_after_the_check_are_never_copied_to_the_durable_key(stores) -
     must not ride the first one's check into storage."""
     store, _kv = stores
     upload_id = _upload(store, "resume", CANDIDATE, "cv.pdf", "application/pdf", PDF)
-    swapped = b"%PDF-1.7\n" + b"y" * 200  # same size, same type, other bytes
+    swapped = PDF.replace(b"Bridge", b"Tunnel")  # same size, same type, other bytes
     store.objects[direct_uploads.incoming_key(upload_id)] = swapped
     with pytest.raises(HTTPException) as refused:
         _run(direct_uploads.claim(uuid.UUID(upload_id), kind="resume", user=CANDIDATE))

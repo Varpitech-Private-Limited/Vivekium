@@ -2,12 +2,10 @@
 interview scheduling (FR-4.3/4.4, FR-7.x, FR-8.x)."""
 import base64
 import html
-import io
 import uuid
 from urllib.parse import urlencode
 from datetime import datetime, timezone
 
-from docx import Document
 from fastapi import (
     APIRouter,
     Depends,
@@ -70,6 +68,7 @@ from app.services.resume_storage import (
     asset_from_upload,
 )
 from app.services import direct_uploads
+from app.services.projects import reading
 from app.services.resume_access import issue_resume_token, verify_resume_token
 from app.workers.dispatch import dispatch_after_commit
 
@@ -360,36 +359,6 @@ async def get_project_evidence(
     return await project_context.recruiter_overview(session, candidate_id)
 
 
-def _docx_blocks(resume_bytes: bytes) -> list[str]:
-    """The paragraphs and tables of a DOCX file as escaped HTML."""
-    try:
-        document = Document(io.BytesIO(resume_bytes))
-    except Exception as exc:
-        raise HTTPException(status_code=422, detail="Resume is not a readable DOCX file") from exc
-
-    blocks: list[str] = []
-    for paragraph in document.paragraphs:
-        text_value = paragraph.text.strip()
-        if not text_value:
-            continue
-        safe = html.escape(text_value)
-        style_name = (paragraph.style.name if paragraph.style else "").lower()
-        if style_name.startswith("heading"):
-            blocks.append(f"<h2>{safe}</h2>")
-        else:
-            blocks.append(f"<p>{safe}</p>")
-    for table in document.tables:
-        rows: list[str] = []
-        for row in table.rows:
-            cells = "".join(
-                f"<td>{html.escape(cell.text.strip())}</td>" for cell in row.cells
-            )
-            rows.append(f"<tr>{cells}</tr>")
-        if rows:
-            blocks.append(f"<table>{''.join(rows)}</table>")
-    return blocks
-
-
 @router.get("/profiles/{profile_id}/resume-preview", response_class=HTMLResponse)
 async def preview_resume(
     profile_id: uuid.UUID,
@@ -400,7 +369,7 @@ async def preview_resume(
 
     Browsers cannot natively display Word documents. The server downloads only
     the trusted private asset already stored on the profile, extracts
-    paragraphs and tables with python-docx, HTML-escapes every value, and
+    paragraphs and tables in the reading process, HTML-escapes every value, and
     returns a same-app preview. PDF/image previews continue to use the browser's
     native viewer.
     """
@@ -415,7 +384,12 @@ async def preview_resume(
         resume_bytes = await fetch_resume_bytes(profile)
     except ResumeStorageError as exc:
         raise HTTPException(status_code=502, detail="Resume could not be loaded") from exc
-    blocks = await run_in_threadpool(_docx_blocks, resume_bytes)
+    try:
+        blocks = await run_in_threadpool(
+            reading.read_document, resume_bytes, profile.resume_original_filename, "html"
+        )
+    except reading.DocumentRefused as exc:
+        raise HTTPException(status_code=422, detail="This resume could not be opened safely, so it is not shown.") from exc
 
     filename = html.escape(profile.resume_original_filename or "Resume")
     body = "\n".join(blocks) or "<p>No readable text was found in this document.</p>"

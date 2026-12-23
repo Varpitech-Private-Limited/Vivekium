@@ -240,6 +240,11 @@ class IntakeScan:
     #: DOCX that is not a DOCX). Stated, never swallowed.
     scan_limitation: str | None = None
 
+    @classmethod
+    def from_dict(cls, row: dict[str, Any]) -> "IntakeScan":
+        """A scan made in the reading process (`dataclasses.asdict`)."""
+        return cls(**{**row, "findings": tuple(Finding(**finding) for finding in row["findings"])})
+
     @property
     def flagged(self) -> bool:
         return bool(self.findings)
@@ -740,12 +745,23 @@ def _scan_pdf_page_geometry(
 # ── The DOCX structural pass ─────────────────────────────────────────────────
 
 
+def word_cells(row: Any) -> list[Any]:
+    """The cells of one row of a Word table, each once, and None where a cell
+    is the rest of the one above it. `row.cells` of python-docx gives a merged
+    cell again for every column it says it covers, which has no upper limit."""
+    from docx.table import _Cell  # noqa: PLC0415 -- heavy import, parse path only
+
+    return [
+        None if tc.vMerge == "continue" else _Cell(tc, row.table) for tc in row._tr.tc_lst
+    ]
+
+
 def _docx_runs(document: Any, limits: InvisibleTextLimits):
     seen = 0
     paragraphs = list(document.paragraphs)
     for table in document.tables:
         for row in table.rows:
-            for cell in row.cells:
+            for cell in filter(None, word_cells(row)):
                 paragraphs.extend(cell.paragraphs)
     for paragraph in paragraphs:
         for run in paragraph.runs:
