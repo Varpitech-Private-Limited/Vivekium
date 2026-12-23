@@ -978,10 +978,10 @@ export function buildReport(state: DemoState, application: Application): VHintRe
     from_earlier_assessment: false,
     header: {
       title: "V-HINT Analysis Report",
-      subtitle: "Human Intelligence Analysis for one candidate and one job",
+      subtitle: "V-HINT Analysis · Candidate Intelligence Report",
       company: "Vivekium",
       legal_name: LEGAL_NAME,
-      confidentiality: "Confidential. For the hiring team of this job only.",
+      confidentiality: "CONFIDENTIAL · EMPLOYER VIEW",
       report_date: longDay(at),
       candidate_reference: referenceCode(job.companyId, job.id, application.candidateId),
       job_reference: referenceCode(job.companyId, job.id),

@@ -9,6 +9,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from app.services.vhint.spec import REPORT_HEADER
+
 HIGHLY, MATCHING, PARTLY, NOT = "Highly Matching", "Matching", "Partly Matching", "Not Matching"
 NOT_ASSESSED = "Not assessed"
 
@@ -70,7 +72,7 @@ def _parameters() -> list[dict[str, Any]]:
                   ("Coding", "Observed in assessment", "The corrected function passes every check."),
                   ("Resume", "Candidate-reported", "Six years of Python at two product companies.")),
             _line("PostgreSQL query tuning", MATCHING, "Read the plan correctly and chose a partial index.",
-                  ("Assessment", "Observed in assessment", "Chose the strongest option in the slow orders case.")),
+                  ("Assessment", "Observed in assessment", "Case study, Slow orders every morning: Strongest choice")),
             _line("Kubernetes", PARTLY, "Described a rollout and could not say what happens when the "
                   "readiness check fails.",
                   ("Resume", "Candidate-reported", "Lists a cluster migration in 2024.")),
@@ -185,10 +187,7 @@ def payload(questions: int = 30) -> dict[str, Any]:
     return deepcopy({
         "report_version": "4.0", "from_earlier_assessment": False,
         "header": {
-            "title": "V-HINT Analysis Report",
-            "subtitle": "A reading of one person for one job, from the assessment, the resume and what was supplied.",
-            "company": "Vivekium", "legal_name": "Varpitech Private Limited",
-            "confidentiality": "Confidential. For the hiring team of this job only.",
+            **REPORT_HEADER,
             "report_date": "22 December 2026", "candidate_reference": "NRP-BKE-K7Q2",
             "job_reference": "NRP-BKE",
         },
@@ -199,7 +198,7 @@ def payload(questions: int = 30) -> dict[str, Any]:
                       {"label": "Highest qualification", "value": "B.E. Computer Science"}],
         },
         "job": {
-            "employer": "Northwind Retail Payments", "title": "Senior Backend Engineer", "level": "Managerial",
+            "employer": "Northwind Retail Payments", "title": "Senior Backend Engineer", "grade_level": "Managerial",
             "location": "Bengaluru, three days a week in the office", "reporting_line": None,
             "compensation": "Rs. 20,00,000 to Rs. 26,00,000 a year", "joining_requirement": "Within 45 days",
         },

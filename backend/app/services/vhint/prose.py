@@ -21,7 +21,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -456,7 +456,16 @@ def _parameter_defects(
                 f"remove lines.{line_id}.points.{standing}: no evidence of that line counts as it",
             ))
     remarks = _dict(value.get("groups"))
+
+    def agrees(text: Any, location: str, covered: Iterable[Line]) -> None:
+        listed = {standing for line in covered for standing in line.standings}
+        found.extend(text_rules.check_denial(
+            text, location=location, strengths=ALIGNED in listed, gaps=bool(listed & {PARTIAL, GAPS})
+        ))
+
+    agrees(value.get("remarks"), "remarks", block.lines)
     for group in groups:
+        agrees(remarks.get(group.key), f"groups.{group.key}", group.lines)
         prose(remarks.get(group.key), f"groups.{group.key}",
               spec.GROUP_MIN_WORDS, spec.GROUP_MAX_WORDS,
               {group.grade, *(line.grade for line in group.lines)})
@@ -516,6 +525,9 @@ async def overall(
         found = text_rules.check_prose(
             value.get("narrative"), location="narrative", minimum=spec.REMARKS_MIN_WORDS,
             limit=spec.REMARKS_MAX_WORDS, names=context.names,
+        ) + text_rules.check_denial(
+            value.get("narrative"), location="narrative", strengths=bool(points[ALIGNED]),
+            gaps=bool(points[PARTIAL] + points[GAPS]),
         )
         texts = {"narrative": value.get("narrative") or ""}
         for name, rests_on in (

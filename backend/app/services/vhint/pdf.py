@@ -38,6 +38,7 @@ from reportlab.platypus import (
 )
 
 from app.schemas.vhint_report import (
+    EVIDENCE_STANDING,
     Code,
     Group,
     Parameter,
@@ -527,7 +528,7 @@ def _brief(report: VHintReport) -> list[Any]:
     out: list[Any] = [
         _panel(
             [_labelled(
-                [("Employer", job.employer), ("Position", job.title), ("Job level", job.level),
+                [("Employer", job.employer), ("Position", job.title), ("Job level", job.grade_level),
                  ("Location", job.location), ("Reporting to", job.reporting_line),
                  ("Compensation", job.compensation), ("Joining requirement", job.joining_requirement)],
                 3, INNER,
@@ -642,7 +643,8 @@ def _evidence(rows: Sequence[Any]) -> list[Any]:
     out: list[Any] = []
     for row in rows:
         style = _STYLES["tiny"]
-        lead = markup(f"{row.source}, {row.status.lower()}: ", style)
+        standing = EVIDENCE_STANDING.get(row.status)
+        lead = markup(f"{row.source}, {standing}: ", style) if standing else ""
         out += [
             Spacer(1, 0.8 * mm),
             Paragraph(f'<font color="#5F6F80">{lead}</font>{markup(row.text, style)}', style),
@@ -788,9 +790,9 @@ def _background(report: VHintReport) -> list[Any]:
         Spacer(1, 3 * mm), table, Spacer(1, 3 * mm),
         _panel(
             [_p("How to read this view", "h3"), Spacer(1, 1 * mm),
-             _p("Verified means the previous employer confirmed it. Response received means nobody has "
-                "reviewed the answer yet. Pending means no answer yet. Not reported means the "
-                "employer did not say, and it is not a failed check.", "small")],
+             _p("Each entry shows what the previous employer answered. Pending means no answer "
+                "yet. Not reported means the employer did not say, and it is not a failed "
+                "check.", "small")],
             fill=BLUE, edge=None, bar=GOLD,
         ),
     ])
@@ -836,7 +838,8 @@ def _item(item: TranscriptItem, *, situation: bool) -> list[Any]:
     if item.answer_code:
         out += _code(item.answer_code)
     if item.correct_answer:
-        out += [_p("CORRECT ANSWER", "label"), *_paras(item.correct_answer, "small")]
+        label = "STRONGEST CHOICE" if item.case_title else "CORRECT ANSWER"
+        out += [_p(label, "label"), *_paras(item.correct_answer, "small")]
     if item.explanation:
         out += [_p("WHY", "label"), *_paras(item.explanation, "small")]
     return out

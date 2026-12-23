@@ -62,7 +62,7 @@ A submission is hostile until proven boring.
 - A path that leaves the archive, a link, an encrypted entry, a control character in a name, an unreadable member or a declared bomb refuses the whole archive. Sizes are counted again while reading, and nested archives share one budget.
 - Text a person would not see is recorded and set aside. Names and passages that read as instructions, credentials or abuse are left out. Pay is removed before any model reads a project.
 - Outbound requests go through `services/egress.py`: an exact list of hosts, checked on every redirect, public addresses only, bounded reads.
-- Reading runs in the worker, not in a separate sandbox. There is no malware scanner; the bytes are never served back.
+- Files are read in a child process with no credential, which is stopped when a file takes too long (`services/projects/reading.py`). It is a process and not a separate machine. There is no malware scanner; the bytes are never served back.
 
 ## Limits
 

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Sequence
 
-from app.services import compensation_guard, conversation_guardrails
+from app.services import conversation_guardrails
 from app.services.projects import invisible_text
 
 #: Every pass drops at least one piece. A text still not clean after this many
@@ -125,6 +125,9 @@ class Screened:
 def prepare(texts: Sequence[Untrusted]) -> tuple[list[Screened], list[str]]:
     """The texts as they are sent, in the same order, and the sources something
     was dropped from. Give it everything one request carries, in one call."""
+    # Imported here: the pay guard reads text through `forms` above.
+    from app.services import compensation_guard  # noqa: PLC0415
+
     split = [
         pieces(compensation_guard.redact_text(_readable(item.text))[:item.limit])
         for item in texts

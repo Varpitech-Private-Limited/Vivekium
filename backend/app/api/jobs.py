@@ -14,6 +14,7 @@ approve and the approvals list) and the second JD writer (`PUT /jobs/{id}/jd`)
 are DELETED: none had a caller, and one left the canonical document stale.
 """
 import logging
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -131,6 +132,11 @@ router = APIRouter()
 #: outright rather than silently truncated, because a recruiter who drags 40
 #: files and gets a cheerful 200 will never notice the 15 that vanished.
 MAX_DATABANK_FILES = 25
+
+#: How long one batch may read files. The request itself ends at 120 seconds,
+#: and storing the last file and committing need the rest.
+DATABANK_SECONDS = 75.0
+NOT_REACHED = "Not read yet, because this batch ran out of time. Upload this file again."
 
 
 def public_job_url(job_id: uuid.UUID) -> str:
@@ -2017,8 +2023,14 @@ async def upload_databank_candidates(
         )
 
     results: list[DatabankUploadResultOut] = []
-    with reading.Reader() as reader:  # one process for the whole batch
+    deadline = time.monotonic() + DATABANK_SECONDS
+    with reading.Reader(deadline=deadline) as reader:  # one process for the whole batch
         for upload_id in upload_ids:
+            if time.monotonic() >= deadline:
+                results.append(
+                    DatabankUploadResultOut(filename="resume", ok=False, error=NOT_REACHED)
+                )
+                continue
             try:
                 async with session.begin_nested():
                     results.append(
