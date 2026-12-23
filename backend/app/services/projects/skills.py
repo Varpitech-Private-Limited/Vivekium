@@ -7,7 +7,6 @@ list, which means nothing about them: no caller may lower a grade for it.
 from __future__ import annotations
 
 import uuid
-from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import select
@@ -24,6 +23,7 @@ from app.services.projects.evidence import (
     finding,
     opened,
     place,
+    reported,
     steering_lines,
     unit_ref,
 )
@@ -124,9 +124,8 @@ async def project_evidence_for_skills(
         for number, project in enumerate(projects, start=1):
             history = project.contribution_json or {}
             for unit in supporting_units(project, skill.name)[:MAX_PER_SKILL_AND_PROJECT]:
-                # A README is headed with the project's name.
-                names = tuple(n for n in unit.names if n.casefold() != project.name.casefold())
-                statement = compensation_guard.redact_text(finding(replace(unit, names=names)))
+                unit = reported(unit, project.name)
+                statement = compensation_guard.redact_text(finding(unit))
                 if not statement:
                     continue
                 found.append({

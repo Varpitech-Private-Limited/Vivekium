@@ -70,6 +70,12 @@ PLACE = re.compile(r"(?:line|page|slide|section|table|sheet|cell) \d{1,9}")
 #: The statement of a finding from the project's own README.
 README = "Project README"
 
+#: Findings from a document. Their names are its headings, which are prose.
+PROSE = frozenset({
+    README, "Written document", "Document page", "Document section", "Presentation slide",
+    "Notebook explanation",
+})
+
 MAX_NAMES = 12
 MAX_NAME_CHARS = 60
 MAX_EXCERPT_CHARS = 300
