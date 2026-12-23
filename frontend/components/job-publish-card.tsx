@@ -88,13 +88,6 @@ const CHECKLIST: { key: "jd_ready" | "skills_saved"; label: string }[] = [
   { key: "skills_saved", label: "Skills saved" },
 ];
 
-function publicLink(job: Job | null | undefined): string | null {
-  if (!job) return null;
-  if (job.public_application_url) return job.public_application_url;
-  if (typeof window === "undefined") return null;
-  return `${window.location.origin}/apply/${job.id}`;
-}
-
 export function JobPublishCard({
   jobId,
   job,
@@ -170,7 +163,8 @@ export function JobPublishCard({
     }
   };
 
-  const link = setup?.published && !job?.closed_at ? publicLink(job) : null;
+  // The server gives the link only while it opens: none after the 30 days.
+  const link = (setup?.published && !job?.closed_at && job?.public_application_url) || null;
 
   const copyLink = async () => {
     if (!link) return;

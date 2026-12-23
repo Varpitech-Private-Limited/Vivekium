@@ -37,6 +37,7 @@ Migrations are additive and forward only, because the version still live runs on
 | `plan.yml` | Pull request touching `infra/` | Posts the production plan; read-only role, no credentials for forks |
 | `scheduled.yml` | Monday 03:30 UTC | Drift plan that never applies; rescan of the newest released python and node images by digest (fails if one is missing); fails on a pending SNS subscription or more than 70 manual snapshots |
 | `rollback.yml` | Manual, owner approval | Moves `live` back (below) |
+| `ai-check.yml` | `release.yml`, after `live` moved and only when the code that writes papers, reports or project summaries changed, or manual | The live models write invented samples and the checks are shown ([HARNESS.md](../spec/HARNESS.md) section 9); undoes nothing |
 | `aws-connection-check.yml` | Pull request touching the trust or that file, or manual | Checks the GitHub to AWS trust and its guardrails |
 
 No other workflow reaches production. The pilot pipeline and its Terraform (`infra/legacy/`) are being retired (register pending item 17).
@@ -84,6 +85,14 @@ aws lambda invoke --function-name vivekium-migrate --payload fileb://grant.json 
 ## Region
 
 `ap-south-1` is the owner's choice (register I-30, I-44): the product bills in INR and its candidates and their personal data are in India. The region reaches Terraform as `TF_VAR_region` from the repository variable `AWS_REGION` and `infra/production/terraform.tfvars`.
+
+## What the release of the assessment paper carries (W-89 to W-96, not released)
+
+- **Migrations** `0165_assessment_paper` to `0168_vhint_report_4`, so the release takes a snapshot first.
+- **Terraform:** one nightly schedule (`pickready.reconcile_assessment_papers`) and one lifecycle rule on the uploads bucket (`project-intake/`, 30 days).
+- **Settings:** the defaults in `core/config.py` serve; no new secret.
+- **Text:** the effective date of the Terms, `assessment_terms_version` and the text move together ([LEGAL_PAGES.md](../product/LEGAL_PAGES.md) section 2).
+- **Rolling back the functions is not enough** once a paper has started: the earlier version cannot serve it. Fix forward.
 
 ## Not yet proven
 

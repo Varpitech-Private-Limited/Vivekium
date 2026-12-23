@@ -260,7 +260,6 @@ async def test_a_job_is_created_while_hygiene_items_exist(monkeypatch) -> None:
     from app.models.enums import JobStatus, Role
     from app.schemas.jobs import JobCreateIn
     from app.services import credits
-    from app.services.hiring import company_requirements
 
     # The hygiene summary is loudly non-empty. If create_job consulted it at
     # all, this is the shape that would trip a gate.
@@ -283,11 +282,6 @@ async def test_a_job_is_created_while_hygiene_items_exist(monkeypatch) -> None:
         return True
 
     monkeypatch.setattr(credits, "has_positive_balance", _funded)
-
-    async def _profile_complete(session, tenant_id):
-        return True
-
-    monkeypatch.setattr(company_requirements, "is_complete", _profile_complete)
 
     async def _fake_audit(session, **kwargs):
         return None

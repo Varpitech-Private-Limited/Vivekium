@@ -103,6 +103,28 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     }
   }
 
+  # Project originals are deleted once their saved record is read back
+  # (services/projects). This catches one whose deletion never succeeded.
+  dynamic "rule" {
+    for_each = each.key == "uploads" ? ["project-intake/"] : []
+    content {
+      id     = "abandoned-project-originals"
+      status = "Enabled"
+
+      filter {
+        prefix = rule.value
+      }
+
+      expiration {
+        days = 30
+      }
+
+      noncurrent_version_expiration {
+        noncurrent_days = 1
+      }
+    }
+  }
+
   # Raw recording segments are an intermediate: the pipeline joins them into the
   # compressed MP4 and deletes them (services/video/processing.py). One that is
   # still here after 30 days belongs to a failed or abandoned recording. No

@@ -63,9 +63,11 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import llm_providers
+from app.models.company import Company
 from app.models.job import Job
 from app.prompts import fragments, registry
 from app.services import agent_loop, compensation_guard, llm_router, ppi
@@ -288,11 +290,34 @@ def _leadership_lines(
     return [dict(line) for line in leadership]
 
 
+def _own_narrative(job: Job) -> dict[str, str | None]:
+    return {"about_company": job.about_company, "work_life": job.work_life}
+
+
+async def _narrative(session: AsyncSession, job: Job) -> dict[str, str | None]:
+    """What the job says about the company, else what the Company Profile says:
+    a job created before the profile was written holds no copy of it (W-92)."""
+    own = _own_narrative(job)
+    if all(_clean(value) for value in own.values()):
+        return own
+    profile = (
+        await session.execute(
+            select(Company.about_company, Company.work_life).where(
+                Company.tenant_id == job.tenant_id
+            )
+        )
+    ).first()
+    if profile is None:
+        return own
+    return {key: value if _clean(value) else getattr(profile, key) for key, value in own.items()}
+
+
 def _payload(
     job: Job,
     leadership: Sequence[Mapping[str, str]] | None,
     *,
     skills: Sequence[tuple[str, str]] | None = None,
+    narrative: Mapping[str, str | None] | None = None,
 ) -> dict[str, Any]:
     """The user message for either call. The ONE place inputs are chosen.
 
@@ -314,10 +339,7 @@ def _payload(
         payload["jd_required_skills"] = jd_skills
     profile = {
         key: _clean(compensation_guard.redact_text(value))[:PROFILE_SECTION_CHARS]
-        for key, value in (
-            ("about_company", job.about_company),
-            ("work_life", job.work_life),
-        )
+        for key, value in (narrative or _own_narrative(job)).items()
         if _clean(compensation_guard.redact_text(value))
     }
     if profile:
@@ -336,20 +358,26 @@ def _payload(
     return payload
 
 
-def _context_rules(job: Job, leadership: Sequence[Mapping[str, str]]) -> str:
+def _context_rules(
+    narrative: Mapping[str, str | None], leadership: Sequence[Mapping[str, str]]
+) -> str:
     rules = ""
     if leadership:
         rules += _LEADERSHIP_CONTEXT_RULE
-    if _clean(job.about_company) or _clean(job.work_life):
+    if any(_clean(value) for value in narrative.values()):
         rules += _COMPANY_PROFILE_RULE
     return rules
 
 
-def _system(prompt: str, job: Job, leadership: Sequence[Mapping[str, str]]) -> str:
+def _system(
+    prompt: str,
+    narrative: Mapping[str, str | None],
+    leadership: Sequence[Mapping[str, str]],
+) -> str:
     return registry.render(
         prompt,
         authority_text_is_data=fragments.AUTHORITY_TEXT_IS_DATA,
-        context_rules=_context_rules(job, leadership),
+        context_rules=_context_rules(narrative, leadership),
         max_per_bucket=str(MAX_PER_BUCKET),
         max_role_summary_words=str(MAX_ROLE_SUMMARY_WORDS),
     )
@@ -514,8 +542,9 @@ async def draft_skills(session: AsyncSession, job: Job) -> DraftResult:
         correlation_id=job.correlation_id,
         agent="sutra",
     )
-    payload = json.dumps(_payload(job, None), ensure_ascii=False)
-    system = _system(DRAFT_PROMPT, job, ())
+    narrative = await _narrative(session, job)
+    payload = json.dumps(_payload(job, None, narrative=narrative), ensure_ascii=False)
+    system = _system(DRAFT_PROMPT, narrative, ())
     jd_skills = _jd_skills(job)
 
     async def _execute(reflection: str) -> dict[str, Any]:
@@ -712,10 +741,11 @@ async def build_context(
     # one value rather than two reads a leader's save could land between.
     lines = _leadership_lines(leadership)
     submitted = [(bucket, name) for bucket, name in skills]
+    narrative = await _narrative(session, job)
     payload = json.dumps(
-        _payload(job, lines, skills=submitted), ensure_ascii=False
+        _payload(job, lines, skills=submitted, narrative=narrative), ensure_ascii=False
     )
-    system = _system(CONTEXT_PROMPT, job, lines)
+    system = _system(CONTEXT_PROMPT, narrative, lines)
 
     async def _execute(reflection: str) -> dict[str, Any]:
         messages = [

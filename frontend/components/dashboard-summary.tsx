@@ -189,7 +189,9 @@ function OneJobTable({ summary }: { summary: DashboardSummary }) {
 }
 
 export function DashboardSummaryView() {
-  const { jobs, error: jobsError } = useVisibleJobs();
+  const { jobs: visible, error: jobsError } = useVisibleJobs();
+  // A job that was never published has no start date, and no row here.
+  const jobs = visible.filter((job) => job.posting_start_date);
   const [jobId, setJobId] = useJobParam();
   // One job answers for itself; every job together is the account's own right.
   const account = usePermissions();

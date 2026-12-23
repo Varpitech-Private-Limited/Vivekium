@@ -14,6 +14,7 @@ approve and the approvals list) and the second JD writer (`PUT /jobs/{id}/jd`)
 are DELETED: none had a caller, and one left the canonical document stale.
 """
 import logging
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -49,6 +50,7 @@ from app.models.company import Company
 from app.models.enums import JobStatus, LinkSource
 from app.models.job import REPORTING_TO_OPTIONS, Job
 from app.models.tenant import Tenant
+from app.schemas.evaluation_readiness import Readiness
 from app.schemas.jobs import (
     AssessmentDisputeIn,
     AssessmentRetentionOut,
@@ -70,7 +72,6 @@ from app.schemas.jobs import (
     PublishJobOut,
     ReportingToOptionsOut,
     ReviewProfileOut,
-    jd_body_is_empty,
 )
 from app.schemas.ranking import RankedCandidateOut, RankedCandidatesOut
 from uuid import uuid4 as _uuid4
@@ -82,6 +83,7 @@ from app.services import company_logo
 from app.services import credits
 from app.services import department_access
 from app.services import departments
+from app.services import evaluation_readiness
 from app.services import hiring_approvals
 from app.services import job_access
 from app.services import job_assessment_retention
@@ -99,9 +101,11 @@ from app.services import skills
 from app.services import status_hygiene
 from app.services import telemetry_events
 from app.services.audit import audit, record_action
+from app.services.projects import reading
 from app.services.vhint import job_settings as vhint_job_settings
 from app.services.vhint import spec as vhint_spec
 from app.workers.dispatch import dispatch_after_commit
+from app.workers.schedule import schedule_once_after_commit
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +134,11 @@ router = APIRouter()
 #: files and gets a cheerful 200 will never notice the 15 that vanished.
 MAX_DATABANK_FILES = 25
 
+#: How long one batch may read files. The request itself ends at 120 seconds,
+#: and storing the last file and committing need the rest.
+DATABANK_SECONDS = 75.0
+NOT_REACHED = "Not read yet, because this batch ran out of time. Upload this file again."
+
 
 def public_job_url(job_id: uuid.UUID) -> str:
     """The public application link (FR-3.4): app.vivekium.com/apply/{job_uuid}.
@@ -140,6 +149,18 @@ def public_job_url(job_id: uuid.UUID) -> str:
     (a bare root catch-all was deliberately avoided), so the link points there."""
     base = get_settings().frontend_url.rstrip("/")
     return f"{base}/apply/{job_id}"
+
+
+def live_job_url(job: Job) -> str | None:
+    """The public link while it opens, and None where `GET /jobs/public/{id}`
+    answers 404: never published, archived, closed, or past its 30 days."""
+    if job.ratified_at is None or job.archived_at is not None:
+        return None
+    if not job_posting.public_link_active(
+        job.posting_start_date, job.posting_end_date, closed_at=job.closed_at
+    ):
+        return None
+    return public_job_url(job.id)
 
 
 def _apply_posting_window(out: JobOut, job: Job) -> JobOut:
@@ -178,10 +199,7 @@ def _attach_public_url(out: JobOut, job: Job) -> JobOut:
     the 2026-07-28 spec asks for and the one the copy-link popup reads. They
     are always the same string, computed once, so they cannot drift.
     """
-    if job.ratified_at is not None and job.archived_at is None:
-        link = public_job_url(job.id)
-        out.public_url = link
-        out.public_application_url = link
+    out.public_url = out.public_application_url = live_job_url(job)
     return out
 
 
@@ -203,34 +221,6 @@ def jd_markdown_for(job: Job) -> str:
         min_years=job.experience_min_years,
         max_years=job.experience_max_years,
     ).strip()
-
-
-def has_publishable_jd(job: Job) -> bool:
-    """Is there any real job description to publish?
-
-    The RESOLVED document: an explicit `jd_markdown`, or, for a job written
-    before the document existed (migration 0022), one renderable from its
-    `jd_json` sections. Headings alone are not a job description, by the one
-    test create and publish share (`schemas.jobs.jd_body_is_empty`).
-    """
-    stored = (job.jd_markdown or "").strip()
-    if stored:
-        return not jd_body_is_empty(stored)
-
-    # No document yet: fall back to the per-section contract. Checked SECTION BY
-    # SECTION rather than by rendering, because the rendering supplies its own
-    # boilerplate (an "experience is set by the hiring team" line for a job with
-    # no band) and an emptiness test must not be satisfied by filler this code
-    # wrote itself.
-    sections = job.jd_json or {}
-    return any(
-        str(sections.get(key) or "").strip() if not isinstance(sections.get(key), list)
-        else any(str(item).strip() for item in sections.get(key) or [])
-        for key in (
-            "description", "role", "responsibilities", "accountabilities",
-            "education", "skills",
-        )
-    )
 
 
 def _with_public_url(job: Job) -> JobOut:
@@ -429,8 +419,8 @@ async def _may_add_departments(session: AsyncSession, user: CurrentUser) -> bool
     )
 
 
-async def _require_create_gates(session: AsyncSession, tenant_id: uuid.UUID) -> None:
-    """The two gates on starting a new job, in order, before any work.
+async def _require_credit(session: AsyncSession, tenant_id: uuid.UUID) -> None:
+    """The one gate on starting a new job, before any work.
 
     The credit gate (spec §11) is checked at the MOMENT of creation and nowhere
     else: a job created while the pool had credit stays created if the pool
@@ -439,10 +429,8 @@ async def _require_create_gates(session: AsyncSession, tenant_id: uuid.UUID) -> 
     `entitlements.restriction_reason`'s answer, the one place a credit gate
     is worded.
 
-    Gate 1 (workflow §18): the Company Profile must say something. It is what
-    every job on the tenant is derived from and what this job's narrative
-    sections are seeded from. Asked of the TABLE, and only at creation: a job
-    created before the client wrote their profile stays created.
+    An empty Company Profile refuses nothing here (W-92): only Run AI Matching
+    waits for the company's inputs (`services/evaluation_readiness`).
     """
     from app.services import entitlements  # noqa: PLC0415
 
@@ -453,11 +441,6 @@ async def _require_create_gates(session: AsyncSession, tenant_id: uuid.UUID) -> 
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=refused
         )
-    from app.services.hiring import company_requirements  # noqa: PLC0415
-
-    blocked = await company_requirements.creation_blocked(session, tenant_id)
-    if blocked:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=blocked)
 
 
 @router.post("", response_model=JobOut, status_code=status.HTTP_201_CREATED)
@@ -487,7 +470,7 @@ async def create_job(
     refused, because the job itself was created correctly. Matching starts at
     publication.
     """
-    await _require_create_gates(session, user.tenant_id)
+    await _require_credit(session, user.tenant_id)
 
     # Snapshot the company's narrative sections onto the job (spec §3.2). An
     # explicit value in the create body wins; otherwise the company profile
@@ -828,8 +811,10 @@ async def publish_job(
             "job_identifier": str(job.id),
         },
     )
-    # Both AFTER the commit: a publish that rolls back must start nothing.
-    dispatch_after_commit(session, "pickready.run_matching", args=[str(job.id)])
+    # Both AFTER the commit: a publish that rolls back must start nothing. AI
+    # Matching starts now if the job's evaluation inputs are complete and waits
+    # quietly if not; publishing never does.
+    await evaluation_readiness.wake(session, job.tenant_id)
     # The JD is public and final at this point, so it becomes retrievable
     # (RPN-AI-UP-001 W2.1). At publish rather than at draft save: a draft is
     # edited repeatedly, and indexing every intermediate state would re-embed a
@@ -863,7 +848,7 @@ async def publication_missing_steps(session: AsyncSession, job: Job) -> list[str
     ranking and the assessment, not whether a job may go live (W-54).
     """
     missing: list[str] = []
-    if not has_publishable_jd(job):
+    if not jd_generation.has_publishable_jd(job):
         missing.append(PUBLISH_STEP_JD)
     if not await assessment_contract.skills_saved(session, job.id):
         missing.append(PUBLISH_STEP_SKILLS)
@@ -1314,6 +1299,8 @@ async def archive_job(
         await intelligence_events.on_job_stopped(
             session, job.id, intelligence_requisitions.SLOT_JOB_ARCHIVED, actor_user_id=user.user_id
         )
+        # Video of an assessment nobody started is not kept (O-C1).
+        schedule_once_after_commit(session, "pickready.purge_assessment_media", job.archived_at)
         await invalidate_public_job(job.id)
         await audit(
             session,
@@ -1389,6 +1376,18 @@ async def list_jobs(
         stmt = stmt.where(or_(Job.ratified_at.isnot(None), Job.id.in_(access.assignments)))
     rows = (await session.execute(stmt)).scalars().all()
     return [_with_public_url(j) for j in rows]
+
+
+@router.get("/{job_id}/evaluation-readiness", response_model=Readiness)
+async def get_evaluation_readiness(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> Readiness:
+    """What AI Matching still needs on this job, checked now. Reads only."""
+    return await evaluation_readiness.check(
+        session, await _get_visible_job(session, user, job_id)
+    )
 
 
 @router.get("/{job_id}", response_model=JobDetailOut)
@@ -1747,12 +1746,12 @@ async def generate_jd(
     draft returned for an unreachable agent would present "we could not ask"
     as "this is what it wrote".
 
-    THE CREATE GATES RUN FIRST (Vivekium release). The credit gate and Gate 1
-    (the Company Profile) used to run only at `POST /jobs`, AFTER the model had
-    already been paid to write a draft the recruiter could then never save.
-    Both are asked here BEFORE the writer is reached, with the same sentences.
+    THE CREDIT GATE RUNS FIRST (Vivekium release). It used to run only at
+    `POST /jobs`, AFTER the model had already been paid to write a draft the
+    recruiter could then never save. It is asked here BEFORE the writer is
+    reached, with the same sentence.
     """
-    await _require_create_gates(session, user.tenant_id)
+    await _require_credit(session, user.tenant_id)
     brief = {
         "title": body.title,
         # The renamed "Skills" box, with the deprecated key_requirements folded
@@ -1848,6 +1847,7 @@ async def _store_one_databank_resume(
     user: CurrentUser,
     job: Job,
     upload_id: uuid.UUID,
+    reader: reading.Reader,
 ) -> DatabankUploadResultOut:
     """Link one resume, uploaded straight to storage and checked on arrival
     (rebuild phase 3, task 3.7), to the job. Never raises."""
@@ -1872,9 +1872,12 @@ async def _store_one_databank_resume(
     # Cheap, local identity read so a candidate row can exist NOW. The real
     # parse (LLM extraction + embedding) is still a background task and still runs
     # afterwards; nothing slow happens in this request (claude.md rule 4).
-    identity = await run_in_threadpool(
-        resume_parsing.extract_contact_identity, data, filename
-    )
+    try:
+        identity = await run_in_threadpool(
+            resume_parsing.extract_contact_identity, data, filename, reader
+        )
+    except reading.DocumentRefused as exc:
+        return DatabankUploadResultOut(filename=filename, ok=False, error=str(exc))
     email = identity.get("email")
     identified = bool(email)
     if not identified:
@@ -2025,24 +2028,33 @@ async def upload_databank_candidates(
         )
 
     results: list[DatabankUploadResultOut] = []
-    for upload_id in upload_ids:
-        try:
-            async with session.begin_nested():
+    deadline = time.monotonic() + DATABANK_SECONDS
+    with reading.Reader(deadline=deadline) as reader:  # one process for the whole batch
+        for upload_id in upload_ids:
+            if time.monotonic() >= deadline:
                 results.append(
-                    await _store_one_databank_resume(session, user, job, upload_id)
+                    DatabankUploadResultOut(filename="resume", ok=False, error=NOT_REACHED)
                 )
-        except Exception as exc:  # noqa: BLE001 -- one bad file, not a failed batch
-            logger.warning(
-                "databank.file_failed job_id=%s upload_id=%s error=%s",
-                job_id, upload_id, type(exc).__name__,
-            )
-            results.append(
-                DatabankUploadResultOut(
-                    filename="resume",
-                    ok=False,
-                    error="This file could not be processed. Please retry it.",
+                continue
+            try:
+                async with session.begin_nested():
+                    results.append(
+                        await _store_one_databank_resume(
+                            session, user, job, upload_id, reader
+                        )
+                    )
+            except Exception as exc:  # noqa: BLE001 -- one bad file, not a failed batch
+                logger.warning(
+                    "databank.file_failed job_id=%s upload_id=%s error=%s",
+                    job_id, upload_id, type(exc).__name__,
                 )
-            )
+                results.append(
+                    DatabankUploadResultOut(
+                        filename="resume",
+                        ok=False,
+                        error="This file could not be processed. Please retry it.",
+                    )
+                )
 
     created = [r for r in results if r.ok]
     for result in created:

@@ -19,7 +19,7 @@ Three properties, and the third is the one that would be easy to lose:
   1. the one ending writes its word through the real handler, and a
      conversation that has covered every skill long before its last question
      is NOT closed early: it runs to the end of what was written;
-  2. the vocabulary is one vocabulary. `interviewer.STOP_CONDITIONS`, the
+  2. the vocabulary is one vocabulary. The `STOP_*` words of `interviewer`, the
      model's CHECK and migration 0116 all restate the same six words, because
      a model and a migration are not importable from each other here;
   3. the reason NEVER reaches a client. How much of the matrix somebody was
@@ -230,8 +230,9 @@ def test_the_vocabulary_is_one_vocabulary() -> None:
     comparison the only thing standing between a rename and a table that
     refuses a value the handler now writes.
     """
-    assert END_REASON_VALUES == interviewer.STOP_CONDITIONS
-    assert _migration_reasons() == interviewer.STOP_CONDITIONS
+    named = {value for name, value in vars(interviewer).items() if name.startswith("STOP_")}
+    assert set(END_REASON_VALUES) == named
+    assert _migration_reasons() == END_REASON_VALUES
 
 
 def test_the_engine_writes_one_reason_and_it_is_in_the_vocabulary() -> None:

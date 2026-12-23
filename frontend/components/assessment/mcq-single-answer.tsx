@@ -10,6 +10,7 @@
 
 import * as React from "react";
 
+import { InlineCode } from "@/components/assessment/paper-text";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import type { AnswerComponentProps, McqPayloadView } from "@/lib/assessment/contracts";
 import { isMcqSingleAnswer } from "@/lib/assessment/answers";
@@ -43,7 +44,7 @@ export function McqSingleAnswer({
       {payload.options.map((option) => (
         <label
           key={option.id}
-          className="flex cursor-pointer items-start gap-3 border border-input bg-surface p-3 text-sm transition-[border-color,background-color] duration-150 hover:border-field-hover has-[[data-state=checked]]:border-navy-600 has-[[data-state=checked]]:bg-navy-50"
+          className="flex cursor-pointer items-start gap-3 rounded-lg border border-input bg-surface px-4 py-3 text-sm transition-[border-color,background-color] duration-150 hover:border-field-hover has-[[data-state=checked]]:border-navy-600 has-[[data-state=checked]]:bg-navy-50"
         >
           <RadioGroupItem
             value={option.id}
@@ -53,7 +54,9 @@ export function McqSingleAnswer({
             // would count one considered click as two rapid ones.
             onClick={(event) => fieldHooks.onOptionClick(event.timeStamp)}
           />
-          <span>{option.text}</span>
+          <span className="min-w-0 break-words">
+            <InlineCode text={option.text} />
+          </span>
         </label>
       ))}
     </RadioGroup>

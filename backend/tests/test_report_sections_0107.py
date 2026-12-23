@@ -1,184 +1,19 @@
-"""The two 0107 sections, across every place a section has to be declared.
-
-A V-HINT section exists in four places and they have to agree or a recruiter
-approves a document on screen and mails a different one:
-
-    report_pdf.SECTION_ORDER           the PDF's order AND its builder table
-    REPORT_SECTION_ORDER (.tsx)        the screen's order AND its component map
-    siddhi.synthesis.SECTION_TITLES    the heading the chokepoint prints
-    the response model                 what actually crosses the boundary
-
-`test_vhint_report.py` already pins the first two against each other. This file
-pins the other two to them, and then asserts the property a section added to an
-IMMUTABLE document has to have: every report written before today still
-renders, without the new sections and without raising.
-"""
+"""The two 0107 sections: the response model reads a report written before them,
+and the citation chokepoint binds them like every other section."""
 from __future__ import annotations
 
 import asyncio
-import io
-import re
-from datetime import datetime, timezone
-from pathlib import Path
-
-import pytest
-from pypdf import PdfReader
 
 from app.schemas.assessments import (
     ClaimEvidenceOut,
     DimensionOut,
     ValidationPointsOut,
 )
-from app.services import report_pdf
-from app.services.siddhi import citations, claim_evidence, synthesis, validation_points
+from app.services.siddhi import citations, claim_evidence, validation_points
 from app.services.siddhi import report as siddhi_report
-
-NEW_SECTIONS = (claim_evidence.SECTION_KEY, validation_points.SECTION_KEY)
-
-
-def _frontend_source() -> str:
-    for parent in Path(__file__).resolve().parents:
-        candidate = parent / "frontend" / "components" / "functional-skills-report.tsx"
-        if candidate.exists():
-            return candidate.read_text(encoding="utf-8")
-    pytest.skip("frontend tree not mounted; the comparison runs in CI")
-
-
-# -- The declarations ---------------------------------------------------------
-
-def test_both_new_sections_are_in_the_pdf_order():
-    for key in NEW_SECTIONS:
-        assert key in report_pdf.SECTION_ORDER
-
-
-def test_both_new_sections_are_in_the_screens_order():
-    source = _frontend_source()
-    literal = re.search(
-        r"REPORT_SECTION_ORDER\s*=\s*\[(.*?)\]\s*as const", source, re.S
-    )
-    assert literal, "REPORT_SECTION_ORDER is no longer a plain array literal"
-    on_screen = tuple(re.findall(r'"([a-z_]+)"', literal.group(1)))
-    assert on_screen == report_pdf.SECTION_ORDER
-    for key in NEW_SECTIONS:
-        assert key in on_screen
-
-
-def test_the_screen_has_a_component_for_every_section_it_orders():
-    """The order array drives the render, so a key with no entry in the record
-    would render nothing at all. TypeScript catches it at build; this catches
-    it here, where the order is already being read."""
-    source = _frontend_source()
-    for key in report_pdf.SECTION_ORDER:
-        assert re.search(rf"^\s*{key}: ", source, re.M), key
-
-
-def test_every_ordered_section_has_a_title_the_chokepoint_can_print():
-    for key in report_pdf.SECTION_ORDER:
-        if key == "proctoring":
-            # The Proctoring Report is composed by its own module and never
-            # passes through `citations`, so it has no entry and needs none.
-            continue
-        assert key in synthesis.SECTION_TITLES, key
-
-
-def test_the_two_new_headings_are_identical_in_both_renderers():
-    """Verbatim, or a reader gets one name on screen and another in the PDF."""
-    assert (
-        synthesis.SECTION_TITLES[claim_evidence.SECTION_KEY]
-        == report_pdf.CLAIM_EVIDENCE_TITLE
-        == claim_evidence.SECTION_TITLE
-    )
-    assert (
-        synthesis.SECTION_TITLES[validation_points.SECTION_KEY]
-        == report_pdf.VALIDATION_POINTS_TITLE
-        == validation_points.SECTION_TITLE
-    )
-    source = _frontend_source()
-    assert f'"{report_pdf.CLAIM_EVIDENCE_TITLE}"' in source
-    assert f'"{report_pdf.VALIDATION_POINTS_TITLE}"' in source
-
-
-def test_gap_analysis_still_precedes_validation_in_the_declared_order():
-    """The 2026-08-23 reversal. Inserting two sections must not undo it."""
-    order = report_pdf.SECTION_ORDER
-    assert order.index("gap_analysis") < order.index("validation")
 
 
 # -- A report written before 0107 --------------------------------------------
-
-def _legacy_report() -> dict:
-    """A payload exactly as a report written before 0107 carries it.
-
-    No `evidence_confidence` on any rated line, no `claim_evidence` key and no
-    `validation_points` key. A report is immutable, so this is not a
-    hypothetical: it is what every stored report in the product looks like.
-    """
-    dimension = {
-        "name": "Distributed Systems",
-        "grade": "Matching",
-        "required_level": "Matching",
-        "remark": "Described owning the migration end to end and the rollback.",
-    }
-    return {
-        "reference_code": "K7QP-2M4X-9TB1",
-        "overall_grade": "Matching",
-        "overall_summary": "Consistent evidence of ownership across the stack.",
-        "radar_charts": [],
-        "ai_score": [dict(dimension, name="Skills present")],
-        "must_have": [dimension],
-        "nice_to_have": [dict(dimension, name="Observability")],
-        "behavioural": [dict(dimension, name="Judgement under pressure")],
-        "gap_analysis": {
-            "focus_summary": "Spend the interview on incident judgement.",
-            "must_have_cap_applied": False,
-            "groups": [
-                {
-                    "category": "must_have",
-                    "label": "Must-have gaps",
-                    "items": [],
-                    "no_gaps_statement": "No gaps in this group.",
-                }
-            ],
-        },
-        "validation": {"fields": [{"label": "Notice period", "value": "Thirty days"}]},
-    }
-
-
-def _pdf_text(report: dict) -> str:
-    payload = report_pdf.render_report_pdf(
-        report,
-        candidate_name="Fixture Candidate",
-        job_title="Platform Engineer",
-        tenant_name="Fixture Tenant",
-        generated_at=datetime(2026, 8, 23, tzinfo=timezone.utc),
-    )
-    assert payload.startswith(b"%PDF-")
-    reader = PdfReader(io.BytesIO(payload))
-    return "\n".join(page.extract_text() or "" for page in reader.pages)
-
-
-def test_a_report_written_before_0107_still_renders():
-    """It must not raise, and it must not print an empty section either.
-
-    A heading with nothing under it reads as a section whose content failed to
-    load. The honest rendering of a section that did not exist when the
-    document was written is no section at all, which is the same rule `_chart`
-    follows by not going looking for a fourth chart.
-    """
-    text = _pdf_text(_legacy_report())
-    assert "V-HINT Analysis" in text
-    assert report_pdf.CLAIM_EVIDENCE_TITLE not in text
-    assert report_pdf.VALIDATION_POINTS_TITLE not in text
-
-
-def test_a_report_written_before_0107_prints_no_confidence_line():
-    """Nothing is substituted for a word that was never computed. The evidence
-    set an older report was written from is not reconstructable, so an invented
-    word would be the only uncheckable statement on the line."""
-    text = _pdf_text(_legacy_report())
-    assert "Evidence confidence" not in text
-    assert "Sources:" not in text
-
 
 def test_the_response_model_defaults_both_sections_to_empty_not_null():
     """A client walking the section order must find an empty section it can

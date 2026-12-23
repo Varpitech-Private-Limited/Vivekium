@@ -2,10 +2,9 @@ id: smoke.a_job_can_be_created
 version: 1
 tier: smoke
 description: >
-  A recruiter with a funded credit pool and a filled-in Company Profile creates
-  a job, and the row is there afterwards when a second connection looks. Gate 1
-  and the credit gate both run for real on this path, which is why the world
-  seeds a profile and a grant rather than a demo flag.
+  A recruiter with a funded credit pool creates a job, and the row is there
+  afterwards when a second connection looks. The credit gate runs for real on
+  this path, which is why the world seeds a grant rather than a demo flag.
 tags: [jobs, smoke, gate]
 
 given:

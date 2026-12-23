@@ -133,7 +133,8 @@ export default function OrgLayout({
   // 2026-12-21, W-72). Groups are what the sidebar prints as headings.
   const leaders =
     hasCapability(CAP.authorLeadershipIntelligence) ||
-    hasCapability(CAP.viewLeadershipIntelligence);
+    hasCapability(CAP.viewLeadershipIntelligence) ||
+    hasCapability(CAP.completeEvaluationInputs);
 
   const nav = [
     // Company Profile (2026-07-27 spec section 3.2): the About, Work Life and

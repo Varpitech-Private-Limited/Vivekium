@@ -1,7 +1,7 @@
 # Database rules
 
 **Status:** current. **Reviewed:** 2026-12-22. Loaded on demand by `.claude/rules/database.md`.
-**Scope:** `backend/app/models/`, `backend/alembic/versions/` (head `0165_assessment_paper`; linear chain, `alembic heads` is one; `0127` was never used), RLS, grants.
+**Scope:** `backend/app/models/`, `backend/alembic/versions/` (head `0168_vhint_report_4`; linear chain, `alembic heads` is one; `0127` was never used), RLS, grants.
 
 ## Tenant isolation
 
@@ -19,6 +19,8 @@
 - A live-data migration converts in place; never delete and re-insert rows that other rows cascade from.
 - Never an irreversible drop of a table that may hold customer rows. A table proven empty may be dropped by a migration that counts first and raises. See [../operations/LEGACY_TABLES.md](../operations/LEGACY_TABLES.md) for what was dropped and what is kept as history.
 - A migration is a dated record. Do not edit an applied one.
+- All pending migrations run in one transaction, so a backfill holds every lock taken before it and the lock grows with the rows: 0166 held ACCESS EXCLUSIVE on `job_candidate_links` for 38.6 s at 100,000 applications (about 36 s the backfill, 2.7 s without rows).
+  Above roughly 10,000 applications such a backfill belongs in its own batched step.
 - Expand, then contract. The release migrates before `live` moves and a rollback keeps the newer schema, so the previous release must keep working on it. A new migration that drops, renames or retypes a column or table, or makes a column NOT NULL without a server default, carries `# contract-after: release-YYYYMMDD-<sha12>` naming the release that already stopped using it; `scripts/release/check_migrations.py` fails the pull request otherwise (CICD-14).
 
 ## Design rules that have cost defects

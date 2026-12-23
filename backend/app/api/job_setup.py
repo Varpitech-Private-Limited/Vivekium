@@ -73,7 +73,15 @@ from app.schemas.assessments import (
     SkillsDraftIn,
     SkillsOut,
 )
-from app.services import assessment_contract, hiring_approvals, job_access, rbac, skills
+from app.services import (
+    assessment_contract,
+    evaluation_readiness,
+    hiring_approvals,
+    jd_generation,
+    job_access,
+    rbac,
+    skills,
+)
 from app.services import capabilities as caps
 from app.services.hiring import pipeline_halt
 
@@ -239,7 +247,7 @@ async def get_job_setup(
     # Imported here: `api.jobs` owns the publish gate and imports nothing from
     # this module, and the one sentence the checklist and the 409 both show
     # must come from the one function that decides it.
-    from app.api.jobs import _publication_blocked, has_publishable_jd  # noqa: PLC0415
+    from app.api.jobs import _publication_blocked  # noqa: PLC0415
 
     job = await _staff_job(session, user, job_id)
     draft_status, _draft_error = skills.effective_draft_state(job)
@@ -248,7 +256,7 @@ async def get_job_setup(
     published = job.ratified_at is not None
     return JobSetupOut(
         job_id=job.id,
-        jd_ready=has_publishable_jd(job),
+        jd_ready=jd_generation.has_publishable_jd(job),
         skills_draft_status=draft_status,
         skills_saved=await assessment_contract.skills_saved(session, job.id),
         skills_locked=frozen,
@@ -297,7 +305,7 @@ async def get_posting_preview(
         _company_sections,
         _publication_blocked,
         jd_markdown_for,
-        public_job_url,
+        live_job_url,
         resolve_jd_sections,
     )
     from app.models.tenant import Tenant  # noqa: PLC0415
@@ -326,9 +334,7 @@ async def get_posting_preview(
         benefits=resolved["benefits"],
         skills_saved=await assessment_contract.skills_saved(session, job.id),
         published=published,
-        public_application_url=(
-            public_job_url(job.id) if published and job.archived_at is None else None
-        ),
+        public_application_url=live_job_url(job),
         publish_blocked_reason=(
             None if published else await _publication_blocked(session, job)
         ),
@@ -370,6 +376,7 @@ async def add_skill(
     except _SKILLS_REFUSALS as exc:
         raise _skills_error(exc) from exc
     await _after_skills_write(job)
+    await evaluation_readiness.wake(session, user.tenant_id)
     return await _skills_out(session, user, job)
 
 
@@ -391,6 +398,7 @@ async def add_skills_bulk(
     except _SKILLS_REFUSALS as exc:
         raise _skills_error(exc) from exc
     await _after_skills_write(job)
+    await evaluation_readiness.wake(session, user.tenant_id)
     return await _skills_out(session, user, job)
 
 
@@ -425,6 +433,7 @@ async def edit_skill(
     except _SKILLS_REFUSALS as exc:
         raise _skills_error(exc) from exc
     await _after_skills_write(job)
+    await evaluation_readiness.wake(session, user.tenant_id)
     return await _skills_out(session, user, job)
 
 
@@ -444,6 +453,7 @@ async def remove_skill(
     except _SKILLS_REFUSALS as exc:
         raise _skills_error(exc) from exc
     await _after_skills_write(job)
+    await evaluation_readiness.wake(session, user.tenant_id)
     return await _skills_out(session, user, job)
 
 
@@ -478,6 +488,7 @@ async def draft_skills(
     except _SKILLS_REFUSALS as exc:
         raise _skills_error(exc) from exc
     await _after_skills_write(job)
+    await evaluation_readiness.wake(session, user.tenant_id)
     return await _skills_out(session, user, job)
 
 
@@ -512,5 +523,6 @@ async def save_skills(
     except _SKILLS_REFUSALS as exc:
         raise _skills_error(exc) from exc
     await _after_skills_write(job)
+    await evaluation_readiness.wake(session, user.tenant_id)
     return await _skills_out(session, user, job)
 

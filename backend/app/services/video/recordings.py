@@ -68,13 +68,15 @@ class RecordingRefused(ValueError):
 async def active_recording(
     session: AsyncSession, conversation_id: uuid.UUID
 ) -> VideoRecording | None:
-    """The one recording still accepting segments, if any."""
+    """The one recording still accepting segments, if any. One whose media was
+    deleted accepts none: no sweep would look at it again."""
     return (
         await session.execute(
             select(VideoRecording)
             .where(
                 VideoRecording.conversation_id == conversation_id,
                 VideoRecording.status == lifecycle.RECORDING,
+                VideoRecording.media_deleted_at.is_(None),
             )
             .order_by(VideoRecording.created_at.desc())
         )
@@ -169,6 +171,16 @@ async def create_recording(
     return recording
 
 
+async def _lock_recording(session: AsyncSession, recording: VideoRecording) -> None:
+    """Lock the row and read it again. The media may have been deleted since
+    the caller read it, and nothing may be added to it after that."""
+    await session.refresh(recording, with_for_update=True)
+    if recording.status == lifecycle.RECORDING and recording.media_deleted_at is not None:
+        raise RecordingRefused(
+            "This recording was removed. Start the session's recording again."
+        )
+
+
 def _source_subtype(content_type: str | None) -> str | None:
     subtype = (content_type or "").split(";")[0].strip().lower()
     if not subtype:
@@ -193,13 +205,9 @@ async def open_segment(
     (recording, ordinal) would refuse the second, and the lock turns that
     refusal into an ordering instead of a 500).
     """
+    await _lock_recording(session, recording)
     if recording.status != lifecycle.RECORDING:
         raise RecordingRefused("This recording is no longer accepting video.")
-    await session.execute(
-        select(VideoRecording.id)
-        .where(VideoRecording.id == recording.id)
-        .with_for_update()
-    )
     count, highest = (
         await session.execute(
             select(
@@ -310,6 +318,7 @@ async def sign_part(
     other's entries.
     """
     settings = get_settings()
+    await _lock_recording(session, recording)
     segment = await _locked(session, segment)
     if recording.status != lifecycle.RECORDING or segment.status != SEGMENT_OPEN:
         raise RecordingRefused("This part of the recording is already closed.")
@@ -472,6 +481,7 @@ async def finalize_recording(
     be the grace period late, and every orphaned recording would be kept
     that much longer than the candidate was told.
     """
+    await _lock_recording(session, recording)
     if recording.status != lifecycle.RECORDING:
         return FinalizeOutcome(status=recording.status, dispatch=False)
     segments = await segments_for(session, recording.id)

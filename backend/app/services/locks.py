@@ -100,6 +100,13 @@ SKILLS = "job_skills.contract"
 #: start past the redispatch window or a retry must not pay for the same set
 #: twice. The subject is the `job_candidate_links.id`.
 QUESTIONS = "assessment_questions.generate"
+#: One review of a paper's coding answers per APPLICATION at a time (a lease):
+#: a redelivery must not pay for the same review twice.
+PAPER_CODING = "assessment_paper.coding_review"
+#: One claim on the question bank per CANDIDATE at a time: two of their
+#: applications prepared together must not take the same question. WAITS, held
+#: until the claim commits. The subject is the `candidates.id`.
+QUESTION_BANK = "question_bank.claim"
 #: One V-HINT Analysis per APPLICATION and settings version at a time (a lease).
 #: Not SCORING: scoring dispatches V-HINT while it still holds that one. The
 #: subject is `<job_candidate_links.id>:<settings version>`.
@@ -128,6 +135,11 @@ DEMO_BOOKINGS = "demo_bookings.events"
 #: One change to a COMPANY's HR configuration at a time, so two saves cannot
 #: both supersede the same entry. WAITS. The subject is the tenant id.
 HR_CONFIGURATION = "intelligence.hr_configuration"
+
+#: One deletion of a stored object several rows may name (`erasure`). WAITS,
+#: held until the caller's commit, so of two people leaving at once the second
+#: sees the first one's rows gone. The subject is the object key.
+STORED_OBJECT = "stored_object.delete"
 
 #: Postgres advisory lock keys are signed 64-bit. BLAKE2b rather than Python's
 #: `hash()`, which is salted per process by default: two containers would
@@ -228,7 +240,7 @@ async def single_run(
 # logical inputs (the same namespace and subject); the holder releases it in a
 # `finally`. A worker killed mid-run cannot release, so the lease expires after
 # the longest worker timeout (900 s, `infra/modules/functions`), when that
-# worker is certainly gone.
+# worker is certainly gone, unless the caller's own run ends sooner and says so.
 
 LEASE_TTL_SECONDS = 900
 
@@ -237,14 +249,16 @@ def _lease_key(namespace: str, subject: str | uuid.UUID) -> str:
     return f"lease:{namespace}:{subject}"
 
 
-async def try_lease(namespace: str, subject: str | uuid.UUID) -> str | None:
+async def try_lease(
+    namespace: str, subject: str | uuid.UUID, *, seconds: int = LEASE_TTL_SECONDS
+) -> str | None:
     """The holder token when THIS caller now holds the lease, None when another
     run does. A store outage raises `KvUnavailable`: the run fails and retries
     rather than running unguarded."""
     from app.core import kv  # noqa: PLC0415
 
     token = uuid.uuid4().hex
-    if await kv.set_if_absent(_lease_key(namespace, subject), token, LEASE_TTL_SECONDS):
+    if await kv.set_if_absent(_lease_key(namespace, subject), token, seconds):
         return token
     logger.info("locks.lease_held namespace=%s subject=%s another run holds it", namespace, subject)
     return None
@@ -260,16 +274,18 @@ async def release_lease(namespace: str, subject: str | uuid.UUID, token: str) ->
         await kv.delete_if(_lease_key(namespace, subject), token)
     except kv.KvUnavailable:
         logger.warning(
-            "locks.lease_release_failed namespace=%s subject=%s it expires in %ds",
-            namespace, subject, LEASE_TTL_SECONDS,
+            "locks.lease_release_failed namespace=%s subject=%s it expires on its own",
+            namespace, subject,
         )
 
 
 @asynccontextmanager
-async def lease(namespace: str, subject: str | uuid.UUID) -> AsyncIterator[bool]:
+async def lease(
+    namespace: str, subject: str | uuid.UUID, *, seconds: int = LEASE_TTL_SECONDS
+) -> AsyncIterator[bool]:
     """`async with lease(...) as acquired:` and CHECK `acquired`, for the reason
     `single_run` gives. Released on exit, whatever the body did."""
-    token = await try_lease(namespace, subject)
+    token = await try_lease(namespace, subject, seconds=seconds)
     try:
         yield token is not None
     finally:

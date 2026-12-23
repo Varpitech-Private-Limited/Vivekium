@@ -1,4 +1,4 @@
-"""Change 6: differentiated narratives, and PDF export.
+"""Change 6: differentiated narratives.
 
 The deterministic `report_skill_evidence` extraction (`services/report_evidence`)
 and its two tests were DELETED with the grading pipeline split (PLAN-p5 WP5-D):
@@ -7,17 +7,12 @@ that nothing read. The table stays as history (S4).
 """
 from __future__ import annotations
 
-import io
-from datetime import datetime, timezone
 from difflib import SequenceMatcher
-from types import SimpleNamespace
 
 import pytest
-from pypdf import PdfReader
 
 from app.services import agent_loop
 from app.services.assessment_pipeline.types import ProvenanceRecorder
-from app.services.report_pdf import FOOTER, render_report_pdf
 from app.services.siddhi import remarks
 
 
@@ -87,89 +82,3 @@ async def test_five_fixture_candidates_have_distinct_banned_phrase_free_narrativ
         for right in narratives[index + 1 :]
     ]
     assert max(similarities) < 0.72
-
-
-def _report_fixture():
-    dimension = {
-        "name": "Distributed Systems",
-        "grade": "Matching",
-        "required_level": "Matching",
-        "remark": FIXTURE_CASES[0][1],
-    }
-    return SimpleNamespace(
-        overall_grade="Matching",
-        overall_summary=FIXTURE_CASES[4][1],
-        radar_charts=[
-            {
-                "title": title,
-                "axes": [
-                    {
-                        "axis": name,
-                        "requirement_index": 3,
-                        "candidate_index": 1 + ((chart_index + axis_index) % 4),
-                    }
-                    for axis_index, name in enumerate(
-                        ("Architecture", "Delivery", "Judgement")
-                    )
-                ],
-            }
-            for chart_index, title in enumerate(
-                (
-                    "Overall",
-                    "Must-have",
-                    "Nice-to-have",
-                    "Behavioural Competencies",
-                )
-            )
-        ],
-        ai_score=[dimension],
-        must_have=[dimension],
-        nice_to_have=[dimension],
-        behavioural=[dimension],
-        suggested_interview_questions=[
-            "For Distributed Systems, explain the hardest recovery trade-off you owned."
-        ],
-        validation={
-            "fields": [
-                {"label": "Notice period", "value": "Thirty days"},
-                {"label": "Role interest", "value": "Platform reliability ownership"},
-            ]
-        },
-    )
-
-
-def test_pdf_contains_branding_all_sections_charts_and_confidential_footer() -> None:
-    payload = render_report_pdf(
-        _report_fixture(),
-        candidate_name="Change Six Fixture Candidate",
-        job_title="Platform Engineer",
-        tenant_name="Fixture Tenant — Test Data",
-        generated_at=datetime(2026, 8, 7, tzinfo=timezone.utc),
-    )
-    assert payload.startswith(b"%PDF-")
-    reader = PdfReader(io.BytesIO(payload))
-    text = "\n".join(page.extract_text() or "" for page in reader.pages)
-    assert "Vivekium" in text
-    assert "Change Six Fixture Candidate" in text
-    assert "Platform Engineer" in text
-    assert "Must-have" in text
-    assert "Nice-to-have" in text
-    # Draft v4 removed the retired section completely, including legacy payloads.
-    assert "Suggested interview questions" not in text
-    assert FOOTER in text
-
-    image_objects = 0
-    for page in reader.pages:
-        resources = page.get("/Resources")
-        xobjects = resources.get("/XObject", {}) if resources else {}
-        for value in xobjects.values():
-            resolved = value.get_object()
-            if resolved.get("/Subtype") == "/Image":
-                image_objects += 1
-    # THREE charts since 2026-08-23: spec doc 4 lists a radar under Overall,
-    # Must-have and Nice-to-have, and lists only a grade and a remark under
-    # Behavioural. Asserted EXACTLY rather than as a floor. A floor is what let
-    # this sit at ">= 4" while the real question was "which charts", and it
-    # would let the fourth come back unnoticed -- which is the whole failure the
-    # fixed chart set exists to prevent.
-    assert image_objects == 3

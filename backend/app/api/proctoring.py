@@ -37,6 +37,7 @@ from app.api.deps import (
     require_capability,
 )
 from app.models.assessment import AssessmentConversation
+from app.models.dual_mode import MODE_PAPER
 from app.models.candidate import JobCandidateLink
 from app.models.job import Job
 from app.models.proctoring import OUTCOME_ACTIVE, ProctoringSession
@@ -51,8 +52,9 @@ from app.schemas.proctoring import (
     SessionOut,
     WarningAckOut,
 )
-from app.services import candidate_identity, job_assessment_retention
+from app.services import candidate_identity, job_assessment_retention, report_access
 from app.services import capabilities as caps
+from app.services.assessment_paper.delivery import require_open_job
 from app.services.proctoring import gate as proctoring_gate
 from app.services.proctoring import ingestion, phrasing
 from app.services.proctoring import report as proctoring_report
@@ -129,15 +131,35 @@ async def _session_out(
 
 @router.get("/config", response_model=ProctoringConfigOut)
 async def get_client_config(
-    _user: CurrentUser = Depends(get_current_candidate),
+    link_id: uuid.UUID | None = None,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ProctoringConfigOut:
     """The browser-side thresholds and the rules the candidate is shown before
-    starting, both from the same object the server enforces."""
+    starting, both from the same object the server enforces.
+
+    `link_id` names the application: a candidate finishing an assessment
+    started before the paper existed reads the rules it runs under (W-91)."""
     config = get_config()
+    paper = True
+    if link_id is not None:
+        link, _job = await _candidate_link(session, user, link_id)
+        conversation = (
+            await session.execute(
+                select(AssessmentConversation).where(
+                    AssessmentConversation.job_candidate_link_id == link.id
+                )
+            )
+        ).scalars().first()
+        paper = (
+            conversation is None
+            or conversation.started_at is None
+            or conversation.mode == MODE_PAPER
+        )
     return ProctoringConfigOut(
         config=client_config(),
         max_warnings=config.max_warnings,
-        candidate_rules=phrasing.candidate_rules(config),
+        candidate_rules=phrasing.candidate_rules(config, paper=paper),
     )
 
 
@@ -170,6 +192,7 @@ async def create_session(
                 "candidates individually, and you will be emailed if they invite you."
             ),
         )
+    require_open_job(job, conversation)
     if not body.system_check.all_passed:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -304,6 +327,7 @@ async def get_proctoring_report(
     closed job withholds it exactly as it withholds the V-HINT Analysis."""
     link, job = await _staff_link(session, user, link_id, not_found="Report not found")
     await job_assessment_retention.require_readable(session, user, job)
+    report_access.enforce((await report_access.load_sharing(session, link.id)).read)
     report = await proctoring_report.load_report_out(session, link.id)
     if report is None:
         raise HTTPException(status_code=404, detail="The proctoring report is not ready")

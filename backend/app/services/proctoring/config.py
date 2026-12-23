@@ -39,6 +39,7 @@ class ProctoringConfig:
     baseline_answers: int
     fast_entry_multiplier: float
     fast_entry_sustained_seconds: int
+    fast_entry_max_keys_per_second: int
     attempt_merge_seconds: int
     quick_answer_gap_seconds: int
     quick_answer_min_chars: int
@@ -48,6 +49,7 @@ class ProctoringConfig:
     uniform_max_pause_seconds: float
     low_ratio_min_length: int
     low_ratio_threshold: float
+    keys_recorded_share: float
     pause_gap_seconds: float
     burst_window_seconds: int
     mouse_sample_hz: int

@@ -3,20 +3,26 @@
 // What the hiring team reads (the profile, the preferences) is kept in step.
 import { getState, update } from "@/lib/demo-sim/store";
 import { deleteCandidate, findCompany, sendEmail } from "@/lib/demo-sim/actions";
-import { parsedResume } from "@/lib/demo-sim/seed";
 import { textPdf, dataCopyLines } from "@/lib/demo-sim/pdf";
-import { EMAIL } from "@/lib/demo-sim/workspace";
+import { EMAIL, findStaff } from "@/lib/demo-sim/workspace";
 import type { Candidate, Consent, DemoState } from "@/lib/demo-sim/types";
 import type { AnswerValue, FormFieldDef, FormSectionDef } from "@/components/candidate-profile-form";
-import { findUpload, storedBlob } from "../blobs";
+import { findUpload, forgetUnused, removeBlob, storedBlob } from "../blobs";
+import { RepositoryRejected, repositoryOf } from "../github";
+import { projectOut, projectsOf, readProject, record, resumeReadings, waiting, type ProjectRow } from "../project-reading";
+import { UNREADABLE, profileFrom, readUpload, suggest, type TakenResume } from "../resume-reading";
 import { file, refuse, reply, route } from "../router";
-import { signOut } from "../session";
+import { signedIn, signOut } from "../session";
 import { addDays, change, field, me, mine, myId, now } from "./candidate-common";
 
 /** What the demo keeps on a candidate beyond the shared sample profile. */
 interface Extra {
   profileForm?: { answers: Record<string, AnswerValue>; updatedAt: string };
   resumeSize?: number;
+  /** The last resume uploaded here: what it suggests for the form, or why it did not open. */
+  resume?: { readyAt: string; answers: Record<string, AnswerValue>; problem: string | null };
+  /** The work history came from an uploaded resume, not from the sample data. */
+  ownHistory?: boolean;
   photoKey?: string | null;
   projects?: ProjectRow[];
   retention?: Record<string, boolean | null | string>;
@@ -206,7 +212,11 @@ export function suggestedAnswers(candidate: Candidate): Record<string, AnswerVal
   };
 }
 
-const answersOf = (candidate: Candidate) => readExtra(candidate).profileForm?.answers ?? suggestedAnswers(candidate);
+/** A sample person's form is filled; a new person's holds their name until they save it. */
+const answersOf = (candidate: Candidate) => {
+  const { profileForm, ownHistory } = readExtra(candidate);
+  return profileForm?.answers ?? (ownHistory ? { declaration_full_name: candidate.profile.name } : suggestedAnswers(candidate));
+};
 
 const empty = (value: AnswerValue | undefined) =>
   value === undefined || value === false || value === "" || (Array.isArray(value) && value.length === 0) || (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0);
@@ -320,70 +330,87 @@ route("PUT", FORM, ({ body }) =>
 
 route("GET", `${FORM}/autofill`, () => {
   const candidate = me();
+  const { resume } = readExtra(candidate);
+  if (resume) return now() < resume.readyAt ? { status: "pending", answers: {} } : { status: "ready", answers: resume.answers };
   return candidate.profile.resume ? { status: "ready", answers: suggestedAnswers(candidate) } : { status: "no_resume", answers: {} };
 });
 
 // ── Who I am ────────────────────────────────────────────────────────────────
 
-const meOut = (candidate: Candidate) => ({
-  id: candidate.id,
-  full_name: candidate.profile.name,
-  email: candidate.profile.email,
-  phone: candidate.profile.phone || null,
-  role: "candidate",
+/** The signed-in person's own record, a candidate's or a company member's: both have this page. */
+function ownDetails(state: DemoState) {
+  const member = findStaff(state, signedIn()?.personaId ?? null);
+  if (member) return { id: member.id, role: member.role as string, details: member as { name: string; email: string; phone: string } };
+  const candidate = me(state);
+  return { id: candidate.id, role: "candidate", details: candidate.profile as { name: string; email: string; phone: string } };
+}
+const meOut = ({ id, role, details }: ReturnType<typeof ownDetails>) => ({
+  id,
+  full_name: details.name,
+  email: details.email,
+  phone: details.phone || null,
+  role,
 });
 
-route("GET", "/portal/me", () => meOut(me()));
+route("GET", "/portal/me", () => meOut(ownDetails(getState())));
 route("PATCH", "/portal/me", ({ body }) =>
   change((draft) => {
-    const candidate = me(draft);
+    const own = ownDetails(draft);
     const name = field(null, body, "full_name");
     const phone = field(null, body, "phone");
     if (body && typeof body === "object" && "full_name" in body && !name) throw refuse(422, "Enter your full name.");
     if (name) {
-      candidate.profile.name = name;
-      const persona = draft.personas.find((item) => item.id === candidate.id);
+      own.details.name = name;
+      const persona = draft.personas.find((item) => item.id === own.id);
       if (persona) persona.name = name;
     }
-    if (body && typeof body === "object" && "phone" in body) candidate.profile.phone = phone;
-    return meOut(candidate);
+    if (body && typeof body === "object" && "phone" in body) own.details.phone = phone;
+    return meOut(own);
   }),
 );
 
 // ── The main resume ─────────────────────────────────────────────────────────
 
-const storedResume = (candidate: Candidate) => {
+export const storedResume = (candidate: Candidate) => {
   const resume = candidate.profile.resume;
   return resume
-    ? { has_resume: true, filename: resume.fileName, size_bytes: readExtra(candidate).resumeSize ?? 184_320, uploaded_at: resume.updatedAt }
-    : { has_resume: false, filename: null, size_bytes: null, uploaded_at: null };
+    ? { has_resume: true, filename: resume.fileName, size_bytes: readExtra(candidate).resumeSize ?? 184_320, uploaded_at: resume.updatedAt, problem: readExtra(candidate).resume?.problem ?? null, notice: null }
+    : { has_resume: false, filename: null, size_bytes: null, uploaded_at: null, problem: null, notice: null };
 };
 
+/** How long the page shows that the resume is being read. */
+const READING_MS = 2_500;
+
 /**
- * A new resume. The demo reads no file: a profile with no work history yet
- * is filled from the sample resume, keeping the person's own name and address.
+ * A new main resume, already read. What it says fills the profile the hiring
+ * team reads, and is suggested for the form. A sample person keeps the history
+ * their analyses were written from; only their file and suggestions change.
  */
-export function takeResume(candidate: Candidate, uploadId: string): void {
-  const upload = findUpload(uploadId);
-  if (!upload) throw refuse(422, "Attach the resume again: this upload was not found.");
-  if (!/\.(pdf|docx)$/i.test(upload.filename)) throw refuse(422, "Upload a PDF or DOCX resume.");
+export function takeResume(candidate: Candidate, { filename, size, read }: TakenResume): void {
   const at = now();
-  if (!candidate.profile.experience.length) {
-    const { name, email, phone } = candidate.profile;
-    candidate.profile = { ...parsedResume(at), name, email, phone: phone || "+91 90000 00000" };
-  }
-  candidate.profile.resume = { fileName: upload.filename, updatedAt: at };
-  extraOf(candidate).resumeSize = upload.sizeBytes;
+  const extra = extraOf(candidate);
+  extra.ownHistory ||= !candidate.profile.experience.length;
+  if (extra.ownHistory && read) Object.assign(candidate.profile, profileFrom(read), { phone: candidate.profile.phone || read.phone || "" });
+  candidate.profile.resume = { fileName: filename, updatedAt: at };
+  extra.resumeSize = size;
+  extra.resume = {
+    readyAt: new Date(Date.now() + READING_MS).toISOString(),
+    answers: read ? suggest(read) : {},
+    problem: read ? null : UNREADABLE,
+  };
 }
 
 route("GET", "/portal/me/resume", () => storedResume(me()));
-route("PUT", "/portal/me/resume", ({ form }) =>
-  change((draft) => {
+route("PUT", "/portal/me/resume", async ({ form }) => {
+  const taken = await readUpload(field(form, undefined, "resume_upload_id"));
+  const stored = change((draft) => {
     const candidate = me(draft);
-    takeResume(candidate, field(form, undefined, "resume_upload_id"));
+    takeResume(candidate, taken);
     return storedResume(candidate);
-  }),
-);
+  });
+  removeBlob(taken.key);
+  return stored;
+});
 
 // ── The photo ───────────────────────────────────────────────────────────────
 
@@ -396,9 +423,13 @@ route("PUT", "/portal/me/photo", ({ form }) => {
     return { has_photo: true };
   });
 });
+/** The photo a candidate uploaded, for them and for a hiring team they applied to. */
+export const photoOf = (candidate: Candidate): Blob | undefined => {
+  const key = readExtra(candidate).photoKey;
+  return key ? storedBlob(key) : undefined;
+};
 route("GET", "/portal/me/photo", () => {
-  const key = readExtra(me()).photoKey;
-  const blob = key ? storedBlob(key) : undefined;
+  const blob = photoOf(me());
   if (!blob) throw refuse(404, "No photo");
   return reply(200, blob, { "Content-Type": blob.type || "image/jpeg" });
 });
@@ -411,125 +442,114 @@ route("DELETE", "/portal/me/photo", () =>
 
 // ── Projects ────────────────────────────────────────────────────────────────
 
-interface ProjectRow {
-  id: string;
-  name: string;
-  description: string;
-  repository_url: string | null;
-  submission_kind: string;
-  status: string;
-  status_detail: string | null;
-  failure_code: string | null;
-  can_retry: boolean;
-  files: { filename: string; size_bytes: number; family: string; label: string; supported: boolean }[];
-  created_at: string;
-  processed_at: string | null;
-}
-
-const PROCESSED = "We read this project and kept a summary of what it shows.";
-
-function projectsOf(candidate: Candidate): ProjectRow[] {
-  const kept = readExtra(candidate).projects;
-  if (kept) return kept;
-  const at = candidate.profile.resume?.updatedAt ?? now();
-  return candidate.profile.projects.map((project, index) => ({
-    id: `proj-${candidate.id}-${index + 1}`,
-    name: project.name,
-    description: project.about,
-    repository_url: null,
-    submission_kind: "description",
-    status: "processed",
-    status_detail: PROCESSED,
-    failure_code: null,
-    can_retry: false,
-    files: [],
-    created_at: at,
-    processed_at: at,
-  }));
-}
-
 const LIMITS = {
-  max_projects: 5,
-  max_files: 10,
+  max_projects: 10,
+  max_files: 20,
   max_file_bytes: 25 * 1024 * 1024,
   max_total_bytes: 100 * 1024 * 1024,
-  description_max_words: 300,
-  supported_repository_hosts: ["bitbucket.org", "github.com", "gitlab.com"],
+  max_unpacked_bytes: 200 * 1024 * 1024,
+  description_max_words: 100,
+  supported_repository_hosts: ["github.com"],
 };
 
-const projectsOut = (candidate: Candidate) => ({
-  retention_notice: "Adding projects is optional. We analyse what you submit and keep a structured summary of the evidence it shows; your original files are not stored after processing.",
-  limits: LIMITS,
-  projects: projectsOf(candidate),
-});
-
-function familyOf(name: string): { family: string; label: string; supported: boolean } {
-  const ext = name.split(".").pop()?.toLowerCase() ?? "";
-  if (["pdf", "docx", "md", "txt"].includes(ext)) return { family: "document", label: "Document", supported: true };
-  if (["py", "ts", "tsx", "js", "java", "go", "sql", "rb", "cs"].includes(ext)) return { family: "code", label: "Source code", supported: true };
-  if (["png", "jpg", "jpeg", "webp"].includes(ext)) return { family: "image", label: "Image", supported: true };
-  if (["csv", "xlsx"].includes(ext)) return { family: "data", label: "Data file", supported: true };
-  return { family: "other", label: "Other file", supported: false };
-}
-
-route("GET", "/portal/me/projects", () => projectsOut(me()));
-route("GET", "/portal/me/projects/:id", ({ params }) => {
-  const project = projectsOf(me()).find((item) => item.id === params.id);
+const ownProject = (candidate: Candidate, id: string): ProjectRow => {
+  const project = projectsOf(candidate).find((item) => item.id === id);
   if (!project) throw refuse(404, "Project not found");
   return project;
-});
+};
+
+const myProjects = (): ProjectRow[] => {
+  const rows = projectsOf(me());
+  resumeReadings(myId(), rows);
+  return rows;
+};
+
+route("GET", "/portal/me/projects", () => ({
+  retention_notice:
+    "Adding projects is optional. We read the files you add and keep a record of what they show. Your original files are deleted once that record is saved, and the last copy of them is gone within about two days. If a project could not be read, its files are kept until you remove it, for 30 days at most.",
+  limits: LIMITS,
+  projects: myProjects().map(projectOut).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)),
+}));
+route("GET", "/portal/me/projects/:id", ({ params }) => projectOut(ownProject(me(), params.id)));
 route("POST", "/portal/me/projects", ({ form }) => {
-  const name = field(form, undefined, "name");
-  const description = field(form, undefined, "description");
-  const repository = field(form, undefined, "repository_url");
-  const files = (form?.getAll("file_upload_ids") ?? []).map((id) => findUpload(String(id)));
+  if (projectsOf(me()).length >= LIMITS.max_projects) {
+    throw refuse(422, `You have reached the maximum of ${LIMITS.max_projects} projects. Remove one to add another.`);
+  }
+  const name = field(form, undefined, "name").trim().slice(0, 160);
+  const description = field(form, undefined, "description").trim();
+  const link = field(form, undefined, "repository_url").trim();
   if (!name) throw refuse(422, "Give the project a name.");
   if (!description) throw refuse(422, "Describe the project in a few sentences.");
-  if (description.split(/\s+/).length > LIMITS.description_max_words) throw refuse(422, "Keep the description to 300 words or fewer.");
-  if (repository && !LIMITS.supported_repository_hosts.some((host) => repository.includes(host))) {
-    throw refuse(422, "Link a repository on GitHub, GitLab or Bitbucket.");
+  const words = description.match(/[\p{L}\p{N}_](?:[\p{L}\p{N}_'-]*[\p{L}\p{N}_])?/gu)?.length ?? 0;
+  if (words > LIMITS.description_max_words) {
+    throw refuse(422, `The project description must be ${LIMITS.description_max_words} words or fewer. Yours is ${words} words.`);
   }
-  if (files.some((item) => !item)) throw refuse(422, "Attach the files again: one of the uploads was not found.");
-  return change((draft) => {
+  const repository = link ? checked(link) : null;
+  const files = (form?.getAll("file_upload_ids") ?? []).map((id) => {
+    const upload = findUpload(String(id));
+    if (!upload) throw refuse(422, "Attach the files again: one of the uploads was not found.");
+    return upload;
+  });
+  if (!repository && files.length === 0) throw refuse(422, "Add a ZIP file or a public GitHub repository link.");
+  if (files.length > LIMITS.max_files) throw refuse(422, `A project can include at most ${LIMITS.max_files} files.`);
+  if (files.reduce((sum, item) => sum + item.sizeBytes, 0) > LIMITS.max_total_bytes) throw refuse(413, "The project upload exceeds the total size limit of 100 MB.");
+  const row = change((draft) => {
     const candidate = me(draft);
-    const list = (extraOf(candidate).projects = projectsOf(candidate));
-    if (list.length >= LIMITS.max_projects) throw refuse(409, "You can add up to five projects. Remove one to add another.");
     const at = now();
     const project: ProjectRow = {
       id: `proj-${crypto.randomUUID().slice(0, 8)}`,
       name,
       description,
-      repository_url: repository || null,
-      submission_kind: files.length ? "files" : repository ? "repository" : "description",
-      status: "processed",
-      status_detail: PROCESSED,
-      failure_code: null,
-      can_retry: false,
-      files: files.map((item) => ({ filename: item!.filename, size_bytes: item!.sizeBytes, ...familyOf(item!.filename) })),
+      repository_url: repository,
+      submission_kind: files.length ? (repository ? "mixed" : "files") : "repository",
+      files: files.map((item) => ({ filename: item.filename, size_bytes: item.sizeBytes, family: "archive", label: "ZIP", supported: true })),
       created_at: at,
-      processed_at: at,
+      started_at: at,
+      failure: null,
+      reading: record({}),
+      live: waiting(files.map((item) => item.key)),
     };
-    list.unshift(project);
-    return reply(201, project);
+    extraOf(candidate).projects = [...projectsOf(candidate), project];
+    return project;
   });
+  const answer = reply(201, projectOut(row));
+  // After the answer, as the product's worker does.
+  void readProject(myId(), row.id);
+  return answer;
 });
-route("POST", "/portal/me/projects/:id/reprocess", ({ params }) =>
+
+function checked(link: string): string {
+  try {
+    return repositoryOf(link).url;
+  } catch (error) {
+    if (error instanceof RepositoryRejected) throw refuse(422, error.message);
+    throw error;
+  }
+}
+
+route("POST", "/portal/me/projects/:id/reprocess", ({ params }) => {
+  const project = ownProject(me(), params.id);
+  if (!projectOut(project).status.startsWith("failed")) throw refuse(409, "This project is not awaiting a retry.");
+  if (!projectOut(project).can_retry) {
+    throw refuse(409, "The original files for this project are no longer held, so it cannot be reprocessed. Remove it and submit again.");
+  }
+  const again: ProjectRow = {
+    ...project, started_at: now(), failure: null,
+    ...(project.live && { live: waiting(project.live.keys, "Waiting to be read again.") }),
+  };
   change((draft) => {
     const candidate = me(draft);
-    const list = (extraOf(candidate).projects = projectsOf(candidate));
-    const project = list.find((item) => item.id === params.id);
-    if (!project) throw refuse(404, "Project not found");
-    if (!project.can_retry) throw refuse(409, "This project does not need to be read again.");
-    Object.assign(project, { status: "processed", status_detail: PROCESSED, can_retry: false, processed_at: now() });
-    return reply(202, project);
-  }),
-);
+    extraOf(candidate).projects = projectsOf(candidate).map((item) => (item.id === project.id ? again : item));
+  });
+  const answer = reply(200, projectOut(again));
+  void readProject(myId(), project.id);
+  return answer;
+});
 route("DELETE", "/portal/me/projects/:id", ({ params }) =>
   change((draft) => {
     const candidate = me(draft);
-    const list = projectsOf(candidate);
-    if (!list.some((item) => item.id === params.id)) throw refuse(404, "Project not found");
-    extraOf(candidate).projects = list.filter((item) => item.id !== params.id);
+    const project = ownProject(candidate, params.id);
+    extraOf(candidate).projects = projectsOf(candidate).filter((item) => item.id !== project.id);
     return reply(204);
   }),
 );
@@ -661,6 +681,7 @@ route("DELETE", "/portal/me", ({ body }) => {
     me(draft);
     deleteCandidate(draft, id);
   });
+  forgetUnused(true);
   signOut();
   return { deleted: true, sign_in_identity_deleted: true, sign_in_identity_note: null };
 });

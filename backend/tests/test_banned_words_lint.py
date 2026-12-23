@@ -115,6 +115,8 @@ def test_no_banned_word_in_frontend_copy() -> None:
     found = [
         f"{path.relative_to(FRONTEND)}: {hits(text)} in {text.strip()[:80]!r}"
         for path in files
+        # Job titles as the server's own list has them, read and never shown.
+        if path.name != "it-role.ts"
         for text in _frontend_copy(path.read_text(encoding="utf-8"))
         if hits(text)
     ]

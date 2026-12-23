@@ -48,7 +48,7 @@ SNAPSHOTS = json.loads(
 def _values_for(name: str) -> dict[str, object]:
     """The same constants the module used to interpolate.
 
-    Read from the live modules, so a change to `MINIMUM_PER_CATEGORY` moves
+    Read from the live modules, so a change to a grade word moves
     both sides together and this stays a test of the WORDING rather than of the
     number.
     """
@@ -91,11 +91,9 @@ def test_the_snapshot_covers_every_agent_prompt() -> None:
     #   (`tests/test_dead_interviewer_modes_removed.py`); the live question
     #   writer is `ppi_write_question`, which is not a moved prompt and so has
     #   no snapshot here (Phase 3 WP3);
-    # - `ppi_candidate_questions_system` became
-    #   `assessment_question_generation` when generation moved onto the skills
-    #   contract. A renamed prompt with new inputs is a new prompt, not a moved
-    #   one, so it is gated by `generation_sufficiency.GATED_PROMPTS` instead
-    #   (Phase 3 WP2).
+    # - `ppi_candidate_questions_system` went when generation moved onto the
+    #   skills contract; the writers that replaced it are new prompts, gated by
+    #   `generation_sufficiency.GATED_PROMPTS` instead.
     # - the outreach system prompt was deleted with the outreach composer
     #   (2026-12-21, generated candidate email removed).
     assert len(SNAPSHOTS) == 4, f"the snapshot holds {len(SNAPSHOTS)} prompts"

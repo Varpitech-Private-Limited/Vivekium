@@ -1,19 +1,18 @@
-"""`POST /jobs/generate-jd` asks the create gates BEFORE the writer runs.
+"""`POST /jobs/generate-jd` asks the credit gate BEFORE the writer runs.
 
-The credit gate and Gate 1 (the Company Profile) used to run only at
-`POST /jobs`, after the model had already been paid to write a draft the
-recruiter could then never save. Through the real router and a session on the
-RLS application role:
+It used to run only at `POST /jobs`, after the model had already been paid to
+write a draft the recruiter could then never save. Through the real router and
+a session on the RLS application role:
 
 * exhausted credits: 402 with the create gate's own sentence, and the JD
   writer is NEVER reached;
-* a Company Profile that says nothing (absent, or whitespace): 409, and the
-  writer is never reached;
+* a Company Profile that says nothing refuses nothing: only Run AI Matching
+  waits for it (W-92);
 * a template answer is passed through as `generated_by_ai: false`, never
   relabelled as generation (rule 6).
 
-MUTATION CHECK, recorded: moving `_require_create_gates` below the
-`jd_generation.generate_jd_document` call makes both refusal tests fail on the
+MUTATION CHECK, recorded: moving `_require_credit` below the
+`jd_generation.generate_jd_document` call makes the refusal test fail on the
 "never reached" assertion.
 """
 from __future__ import annotations
@@ -80,7 +79,7 @@ async def test_exhausted_credits_refuse_before_the_writer_is_reached(world, writ
 
 
 @pytest.mark.parametrize("about", [None, "   "])
-async def test_a_blank_company_profile_refuses_before_the_writer_is_reached(
+async def test_a_blank_company_profile_does_not_stop_the_writer(
     world, writer, about
 ) -> None:
     calls, _ = writer
@@ -89,8 +88,8 @@ async def test_a_blank_company_profile_refuses_before_the_writer_is_reached(
     await http.company_profile(w, about)
     async with http.api(w) as api:
         response = await api.http.post(URL, json=BRIEF)
-    assert response.status_code == 409, response.text
-    assert calls == []
+    assert response.status_code == 200, response.text
+    assert len(calls) == 1
 
 
 async def test_a_template_answer_is_never_labelled_as_generation(world, writer) -> None:

@@ -27,6 +27,7 @@ from app.services import generation_sufficiency, llm_router
 from app.services.leadership import draft, profiles
 from tests import leadership_fixtures as lf
 from tests import skills_fixtures as fx
+from tests.test_ctc_never_in_prompt import DISGUISES, as_read
 
 SENTINEL = "CTC_SENTINEL_5521"
 AMOUNT = "55,21,000"
@@ -89,8 +90,9 @@ async def _head(w: fx.World) -> uuid.UUID:
     return await lf.add_leader(w, "functional_head", department_id=engineering)
 
 
-async def test_the_leadership_draft_carries_no_compensation(world, monkeypatch) -> None:
-    pay = f"We offer a CTC of {AMOUNT} for senior engineers, {SENTINEL}."
+@pytest.mark.parametrize("disguise", DISGUISES)
+async def test_the_leadership_draft_carries_no_compensation(world, monkeypatch, disguise) -> None:
+    pay = DISGUISES[disguise](f"We offer a CTC of {AMOUNT} for senior engineers, {SENTINEL}.")
     w = await world(jd_markdown=f"## Description\nRuns the settlement services.\n{pay}")
     head = await _head(w)
     await _company(w, f"We run payment rails for small lenders.\n{pay}")
@@ -102,7 +104,7 @@ async def test_the_leadership_draft_carries_no_compensation(world, monkeypatch) 
 
     assert outcome.status == "drafted"
     assert router.sent, "the builder never reached the router, so the canary proved nothing"
-    sent = json.dumps(router.sent)
+    sent = as_read(json.dumps(router.sent))
     assert not [needle for needle in NEEDLES if needle in sent]
     user = json.loads(router.sent[0][1]["content"])
     assert user["department"] == "Engineering"

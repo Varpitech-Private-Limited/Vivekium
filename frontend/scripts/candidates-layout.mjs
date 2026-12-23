@@ -10,7 +10,11 @@
  *   - the page scrolls sideways, or is longer than its own content;
  *   - a table row is tall, or the candidate leaves the view when the table is
  *     scrolled sideways;
- *   - text is cut short with no way to read all of it.
+ *   - text is cut short with no way to read all of it;
+ *   - Resume, V-HINT, PDF or Video needs a sideways scroll, with the sidebar
+ *     open or closed;
+ *   - from 1280 px, the status or a decision button needs one;
+ *   - the demo's bar covers a control or text.
  *
  * Usage: start `next dev -p 3917`, then
  *   node scripts/candidates-layout.mjs [baseUrl] [screenshot folder]
@@ -24,6 +28,9 @@ const SHOTS = process.argv[3];
 const WIDTHS = [1440, 1280, 1024, 768, 360];
 const THEMES = ["light", "dark"];
 const ROW_LIMIT = 64;
+/** Where the four actions must be in view, and where the demo bar is checked. */
+const TABLE_WIDTHS = [1024, 1100, 1211, 1280, 1366, 1440, 1920];
+const BAR_WIDTHS = [360, 768, ...TABLE_WIDTHS];
 
 const LONG_NAME = "Venkatanarasimharajuvaripeta Subrahmanya Chandrashekhar Krishnamoorthy-Balasubramaniam";
 const LONG_SKILL = "Internationalisation and accessibility engineering for multilingual applications";
@@ -127,7 +134,106 @@ function inspect({ rowLimit, scope }) {
   return [...found];
 }
 
-const browser = await chromium.launch({ channel: process.env.PW_CHANNEL });
+/** How much room each row's four actions have at the unscrolled table. */
+function actionsInView(decisions) {
+  const box = document.querySelector("[role=region][aria-label='Candidate table']");
+  box.scrollIntoView({ block: "start" });
+  window.scrollBy(0, -120);
+  const right = box.getBoundingClientRect().left + box.clientWidth;
+  const faults = new Set();
+  let room = Infinity;
+  let words = false;
+  // Rows that are on screen, so that what covers a button can be asked for.
+  const rows = [...box.querySelectorAll("tr[data-row]")].slice(0, 5);
+  for (const row of rows) {
+    for (const word of ["Resume", "V-HINT", "PDF", "Video"]) {
+      const el = [...row.querySelectorAll("[data-row-actions] > *")].find((item) => item.ariaLabel?.startsWith(word));
+      if (!el) { faults.add(`${word} is missing`); continue; }
+      const r = el.getBoundingClientRect();
+      room = Math.min(room, Math.round(right - r.right));
+      words = el.innerText.includes(word);
+      if (r.right > right) faults.add(`${word} needs a sideways scroll`);
+      if (r.width < 32 || r.height < 32) faults.add(`${word} is ${Math.round(r.width)} by ${Math.round(r.height)}`);
+      for (const x of [r.left + 2, r.left + r.width / 2, r.right - 2]) {
+        if (!el.contains(document.elementFromPoint(x, r.top + r.height / 2))) faults.add(`${word} is covered`);
+      }
+    }
+  }
+  let decided = 0;
+  for (const el of decisions ? box.querySelectorAll("tr[data-row] [data-decision] > *") : []) {
+    decided = Math.max(decided, el.parentElement.children.length);
+    if (el.getBoundingClientRect().right > right) faults.add(`${el.ariaLabel || el.textContent} needs a sideways scroll`);
+  }
+  if (decisions && decided < 2) faults.add("no row has two decision buttons to measure");
+  return { faults: [...faults], room, words };
+}
+
+/** What the demo's bar lies on. Content scrolls out of the window beneath it,
+ *  so what must be clear is everything that stays put, at any scroll position,
+ *  and the whole page once it is scrolled to its end. */
+function underBar(atEnd) {
+  window.scrollTo(0, atEnd ? document.documentElement.scrollHeight : 0);
+  const bar = [...document.querySelectorAll("[role=note]")].find((el) => getComputedStyle(el).position === "fixed");
+  if (!bar) return ["there is no demo bar"];
+  const b = bar.getBoundingClientRect();
+  const found = new Set();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+  for (let el = walker.nextNode(); el; el = walker.nextNode()) {
+    if (bar.contains(el) || el.closest(".sr-only, nextjs-portal, script, style")) continue;
+    const holds = el.matches("button, a, input, select, textarea") || [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
+    const fixed = el.closest("aside");
+    if (!holds || !(atEnd || fixed)) continue;
+    let r = el.getBoundingClientRect();
+    let [top, bottom] = [r.top, r.bottom];
+    // Only what a scrolling box shows counts.
+    for (let up = el.parentElement; up; up = up.parentElement) {
+      if (getComputedStyle(up).overflowY === "visible" || up === document.documentElement || up === document.body) continue;
+      const c = up.getBoundingClientRect();
+      top = Math.max(top, c.top);
+      bottom = Math.min(bottom, c.bottom);
+    }
+    if (r.width < 2 || bottom - top < 2) continue;
+    if (Math.min(r.right, b.right) - Math.max(r.left, b.left) > 1 && Math.min(bottom, b.bottom) - Math.max(top, b.top) > 1) {
+      found.add(`the demo bar covers "${(el.ariaLabel || el.textContent).trim().replace(/\s+/g, " ").slice(0, 40)}"`);
+    }
+  }
+  return [...found];
+}
+
+// With the scrollbars a reader on Windows has: they take room from the table.
+const browser = await chromium.launch({ channel: process.env.PW_CHANNEL, ignoreDefaultArgs: ["--hide-scrollbars"] });
+for (const width of BAR_WIDTHS) {
+  for (const sidebar of width < 768 ? ["none"] : ["open", "closed"]) {
+    const context = await browser.newContext({ viewport: { width, height: width < 700 ? 800 : 900 } });
+    await context.addInitScript((closed) => {
+      localStorage.setItem("vivekium-demo-who", JSON.stringify({ portal: "company", personaId: "p-owner" }));
+      localStorage.setItem("pickready-sidebar-collapsed", closed ? "1" : "0");
+    }, sidebar === "closed");
+    const page = await context.newPage();
+    await page.goto(`${BASE}/org/candidates?job=job-backend`, { timeout: 180_000 });
+    await page.locator("tr[data-row], [data-card]").first().waitFor({ timeout: 60_000 });
+    await page.getByRole("note").filter({ hasText: "Demo with sample data" }).waitFor();
+    await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
+    await page.waitForTimeout(500);
+    const label = `${width} sidebar ${sidebar}`;
+    const found = [...(await page.evaluate(underBar, false)), ...(await page.evaluate(underBar, true))];
+    let measured = "";
+    if (width >= 1024) {
+      const actions = await page.evaluate(actionsInView, width >= 1280);
+      found.push(...actions.faults);
+      measured = `, four actions end ${actions.room}px inside the table, ${actions.words ? "with words" : "as icons"}`;
+      const later = page.locator("tr[data-row] [aria-disabled=true]").first();
+      const [, reason] = (await later.getAttribute("aria-label")).split(/\. (.*)/);
+      await later.hover();
+      const said = page.getByRole("tooltip").filter({ hasText: reason });
+      if (!(await said.waitFor({ state: "attached", timeout: 5000 }).then(() => true, () => false))) found.push("a reason cannot be read");
+    }
+    for (const line of new Set(found)) failures.push(`${label}: ${line}`);
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, `bar-${width}-${sidebar}.png`) });
+    console.log(`${found.length ? "FAIL" : "PASS"}  ${label}${measured}${found.length ? `: ${[...new Set(found)].slice(0, 8).join("; ")}` : ""}`);
+    await context.close();
+  }
+}
 for (const theme of THEMES) {
   for (const width of WIDTHS) {
     const context = await browser.newContext({ viewport: { width, height: width < 700 ? 800 : 900 }, colorScheme: theme });
@@ -147,8 +253,8 @@ for (const theme of THEMES) {
     const open = async () => {
       await page.goto(`${BASE}/org/candidates?job=job-backend`, { timeout: 180_000 });
       await page.locator(rows).first().waitFor({ timeout: 60_000 });
-      // The development badge and the demo's own floating note are not this page.
-      await page.addStyleTag({ content: "nextjs-portal,[role=note].fixed{display:none!important}" });
+      // The development badge is not the product.
+      await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
       await page.waitForTimeout(400);
     };
 

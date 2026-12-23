@@ -26,8 +26,6 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.services.coding_assessment import payload as coding_payload
-
 __all__ = [
     "EVIDENCE_BASED",
     "MCQ_SINGLE",
@@ -41,13 +39,10 @@ __all__ = [
     "CaseSinglePayload",
     "QUESTION_TYPES",
     "OBJECTIVE_TYPES",
-    "SUBJECTIVE_TYPES",
-    "SUPPORTING_TYPES",
     "TEXT_TYPES",
     "EVIDENCE_SUB_TYPES",
     "MCQ_OPTIONS_MIN",
     "MCQ_OPTIONS_MAX",
-    "MCQ_OPTIONS_DEFAULT",
     "CODING_LANGUAGES",
     "McqOption",
     "McqSinglePayload",
@@ -94,10 +89,6 @@ QUESTION_TYPES: tuple[str, ...] = (
 
 #: Scored deterministically on submission, server-side (section 6.1).
 OBJECTIVE_TYPES: frozenset[str] = frozenset({MCQ_SINGLE, MCQ_MULTI, FILL_BLANK, CASE_SINGLE})
-#: AI-evaluated after submission, against the stored rubric (section 6.2).
-SUBJECTIVE_TYPES: frozenset[str] = frozenset({EVIDENCE_BASED, CODING, SHORT_ANSWER})
-#: The minority of the assessment, by construction (section 1).
-SUPPORTING_TYPES: frozenset[str] = frozenset({MCQ_SINGLE, MCQ_MULTI, FILL_BLANK, CODING})
 #: Answered in prose. These go through the conversational machinery
 #: (classification, re-asks, follow-ups, per-turn rewriting); the others are
 #: delivered verbatim, because their answer key was written with them.
@@ -114,7 +105,6 @@ EVIDENCE_SUB_TYPES: tuple[str, ...] = (
 
 MCQ_OPTIONS_MIN = 3
 MCQ_OPTIONS_MAX = 6
-MCQ_OPTIONS_DEFAULT = 4
 MCQ_MULTI_MIN_OPTIONS = 4
 MCQ_MULTI_MIN_CORRECT = 2
 
@@ -382,15 +372,7 @@ def is_structured(question_type: str) -> bool:
 
 
 def parse_payload(question_type: str, payload: dict[str, Any] | None) -> BaseModel:
-    """The typed payload, or a ValueError naming what is wrong with it.
-
-    A coding payload dispatches on its version: `payload_version: 2` is the
-    EXECUTED shape (`coding_assessment.payload.CodingPayloadV2`, whose answer
-    key lives in `coding_question_keys`), anything else is the read-only v1
-    shape every coding row written before Phase 4 carries.
-    """
-    if question_type == CODING and coding_payload.is_v2(payload):
-        return coding_payload.parse(payload)
+    """The typed payload, or a ValueError naming what is wrong with it."""
     model = PAYLOAD_MODELS[question_type]
     return model.model_validate(payload or {})
 
@@ -421,11 +403,8 @@ def parse_answer(question_type: str, payload: dict[str, Any] | None, answer: dic
         if len(parsed.values) != len(question_blank.blanks):  # type: ignore[attr-defined]
             raise ValueError("one value per blank is required")
     elif question_type == CODING:
-        if coding_payload.is_v2(payload):
-            permitted = set(coding_payload.parse(payload).languages)
-        else:
-            question_code = CodingPayload.model_validate(payload or {})
-            permitted = {question_code.language, *question_code.language_options}
+        question_code = CodingPayload.model_validate(payload or {})
+        permitted = {question_code.language, *question_code.language_options}
         if parsed.language not in permitted:  # type: ignore[attr-defined]
             raise ValueError("that language is not permitted for this question")
     return parsed
@@ -497,11 +476,6 @@ def candidate_view(question_id: Any, question_type: str, payload: dict[str, Any]
             ],
         }
     if question_type == CODING:
-        if coding_payload.is_v2(payload):
-            # The executed shape carries its own allowlist. Its answer key is
-            # not in the payload at all (`coding_question_keys`), and the
-            # database refuses a coding payload that carries it.
-            return coding_payload.candidate_projection(payload)
         code = CodingPayload.model_validate(payload or {})
         return {
             "language": code.language,

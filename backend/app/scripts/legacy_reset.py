@@ -1097,7 +1097,7 @@ _EDGE_CASE_QUERIES: tuple[tuple[str, str, str, bool, str], ...] = (
         "it cannot be re-defined, and assessing against new criteria means a "
         "new job.",
         True,
-        "SELECT COUNT(DISTINCT job_id) FROM job_skill_snapshots",
+        "SELECT COUNT(DISTINCT job_id) FROM job_skill_snapshots WHERE source <> 'cycle'",
     ),
     (
         "active_conversations",

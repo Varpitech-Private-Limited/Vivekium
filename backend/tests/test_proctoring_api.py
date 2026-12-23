@@ -214,7 +214,7 @@ async def test_a_session_on_an_ended_one_is_refused_rather_than_reopened() -> No
 async def test_the_config_route_serves_the_same_numbers_the_server_enforces() -> None:
     from app.api import proctoring as api
 
-    out = await api.get_client_config(_user(_Fx()))
+    out = await api.get_client_config(user=_user(_Fx()), session=None)
     assert out.max_warnings == CONFIG.max_warnings
 
 
@@ -251,7 +251,7 @@ async def test_recording_behaviour_builds_the_baseline_and_never_raises() -> Non
                         written = await behaviour.record_answer_behaviour(
                             s, ps, conversation, None, answer, len(offsets)
                         )
-                        assert written == []
+                        assert written.events == []
                     assert behaviour.baseline_established(ps.behaviour_profile_json, CONFIG)
                     assert ps.behaviour_profile_json["answers"] == CONFIG.baseline_answers
     finally:
@@ -288,7 +288,7 @@ async def test_fast_typing_is_an_attempt_recorded_against_its_question() -> None
                     written = await behaviour.record_answer_behaviour(
                         s, ps, conversation, None, fast, keys
                     )
-                    assert "FAST_TEXT_ENTRY" in written
+                    assert "FAST_TEXT_ENTRY" in written.events
                     rows = await _events(s, fx)
                     assert rows
                     for row in rows:
@@ -327,7 +327,7 @@ async def test_behaviour_never_moves_the_warning_counter() -> None:
                     written = await behaviour.record_answer_behaviour(
                         s, ps, conversation, None, pasted, length
                     )
-                    assert "LOW_TYPED_RATIO" in written
+                    assert "LOW_TYPED_RATIO" in written.events
                     assert ps.warnings_used == 0
                     assert await state.warnings_used(fx.ps_id) == 0
                     assert ps.outcome == OUTCOME_ACTIVE

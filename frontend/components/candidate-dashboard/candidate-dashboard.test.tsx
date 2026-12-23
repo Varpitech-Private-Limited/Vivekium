@@ -132,7 +132,7 @@ const ROWS = [
 ];
 
 function route(path: string) {
-  if (path === "/jobs") return Promise.resolve(JOBS);
+  if (path === "/jobs?include_archived=true") return Promise.resolve(JOBS);
   if (path === "/companies/me/profile") return Promise.resolve({ company_name: "Acme" });
   if (path.endsWith("/access")) {
     return Promise.resolve({ permissions: [...granted.caps], job_role: "recruiter", reach: "assigned" });
@@ -192,6 +192,22 @@ describe("the job selector", () => {
     expect(nav.replace).toHaveBeenCalledWith("/org/candidates?job=j2", { scroll: false });
   });
 
+  it("opens an archived job that a link names, and never chooses one by itself", async () => {
+    const archived = { ...JOBS[0], id: "j-old", title: "Talent Partner", archived_at: "2026-12-01T00:00:00Z" };
+    api.apiGet.mockImplementation((path: string) =>
+      path.startsWith("/jobs?") ? Promise.resolve([archived, ...JOBS]) : route(path)
+    );
+    render(<CandidateDashboard />);
+    await waitFor(() => expect(candidateCalls()[0]).toContain(`/jobs/${JOBS[0].id}/`));
+    cleanup();
+    api.apiGet.mockClear();
+    nav.search = "job=j-old";
+    render(<CandidateDashboard />);
+    await waitFor(() => expect(candidateCalls()[0]).toContain("/jobs/j-old/"));
+    expect(screen.queryByText("This job is not available")).toBeNull();
+    expect(screen.getByRole("option", { name: /Talent Partner.*archived/ })).toBeTruthy();
+  });
+
   it("says so when the linked job is not one the caller can see", async () => {
     nav.search = "job=someone-elses";
     render(<CandidateDashboard />);
@@ -202,7 +218,7 @@ describe("the job selector", () => {
 
 describe("what the person may do on the chosen job", () => {
   it("follows the job, not the account: view alone offers no write and no report", async () => {
-    granted.caps = new Set(["view_candidate_ratings"]);
+    granted.caps = new Set(["view_review_screen", "view_candidate_ratings"]);
     render(<CandidateDashboard />);
     await screen.findByText("Asha Applied");
     for (const gone of [/Upload/, /Run AI matching/, /Send assessment invitations/, /V-HINT/, /Q&A/, /Candidate Evidence/, /^Review$/]) {
@@ -213,15 +229,22 @@ describe("what the person may do on the chosen job", () => {
     }
   });
 
+  it("says so when the role may not read candidate profiles, instead of a failed table", async () => {
+    granted.caps = new Set();
+    render(<CandidateDashboard />);
+    expect(await screen.findByText("Your role on this job does not include candidate profiles")).toBeTruthy();
+    expect(screen.queryByText("Could not load candidates")).toBeNull();
+  });
+
   it("separates the report from the answers behind it, and from sharing it", async () => {
-    granted.caps = new Set(["view_candidate_reports"]);
+    granted.caps = new Set(["view_review_screen", "view_candidate_reports"]);
     render(<CandidateDashboard />);
     await waitFor(() => expect(screen.getAllByRole("button", { name: /V-HINT/ })).toHaveLength(2));
     // Reading is not sharing, and it is not taking a copy either.
     expect(menuOf("Asha Applied")).toEqual(["Candidate evidence", "Validation answers"]);
     expect(screen.queryByRole("button", { name: /^PDF/ })).toBeNull();
     cleanup();
-    granted.caps = new Set(["view_candidate_reports", "share_reports", "download_reports"]);
+    granted.caps = new Set(["view_review_screen", "view_candidate_reports", "share_reports", "download_reports"]);
     render(<CandidateDashboard />);
     await waitFor(() => expect(screen.getAllByRole("button", { name: /^PDF/ })).toHaveLength(2));
     expect(menuOf("Asha Applied")).toContain("Share");
@@ -241,7 +264,7 @@ describe("what the person may do on the chosen job", () => {
 
 describe("the table", () => {
   it("has every column the owner listed, in one row of headers", async () => {
-    granted.caps = new Set(["send_outreach", "decide_profile", "view_candidate_reports", "view_detailed_analysis"]);
+    granted.caps = new Set(["view_review_screen", "send_outreach", "decide_profile", "view_candidate_reports", "view_detailed_analysis"]);
     const { container } = render(<CandidateDashboard />);
     await screen.findByText("Asha Applied");
     const headers = Array.from(container.querySelectorAll("thead th"))
@@ -250,8 +273,8 @@ describe("the table", () => {
     expect(headers).toEqual([
       "Candidate",
       "AI Match",
-      "Status",
       "Actions",
+      "Status",
       "Decision",
       "Must-have",
       "Nice-to-have",

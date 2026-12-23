@@ -248,8 +248,27 @@
     overflow-x: hidden;
   }
 
+  /* On the demo host the demo's strip is part of the window's bottom edge:
+     the page ends above it, and focus never lands behind it. */
+  :root:has([data-demo-bar]) {
+    --demo-bar: 2.75rem;
+    scroll-padding-bottom: var(--demo-bar);
+  }
+
+  /* A running assessment has a bar at each edge; focus never lands behind one. */
+  :root:has([data-testid="paper-bar"]) {
+    scroll-padding: 10rem 0 calc(var(--demo-bar, 0px) + 3.5rem);
+  }
+
+  /* An open dialog sets `overflow: hidden` on the body, which makes the body a
+     scroll container: every sticky bar then left the window with the scroll. */
+  html body[data-scroll-locked] {
+    overflow: clip !important;
+  }
+
   body {
     @apply bg-background text-foreground;
+    padding-bottom: var(--demo-bar, 0px);
     /* `clip`, not `hidden`: hidden on both elements makes the body a scroll
        container, and then no sticky header or navigator ever sticks. */
     overflow-x: clip;
@@ -389,6 +408,11 @@
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     border-color: hsl(var(--border));
+  }
+
+  /* Over the paper a question must not shine through the phone's header. */
+  :root:has([data-testid="paper-bar"]) .glass {
+    background-color: hsl(var(--canvas));
   }
 
   .text-balance {

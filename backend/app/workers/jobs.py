@@ -133,9 +133,12 @@ def new_row(
     owner_user_id: uuid.UUID | None = None,
     idempotent: bool = False,
     dedupe_key: str | None = None,
+    tenant_id: uuid.UUID | None = None,
 ) -> BackgroundJob:
     """The row `dispatch_after_commit` adds to the caller's session."""
     return BackgroundJob(
+        # Left out when not named, so the column's own default applies.
+        **({} if tenant_id is None else {"tenant_id": tenant_id}),
         id=uuid.UUID(str(run_id)),
         kind=kind,
         route=route,

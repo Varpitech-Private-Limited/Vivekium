@@ -1,4 +1,5 @@
-"""S-30: the assessment waits for the candidate's projects, and only then."""
+"""S-30 and W-93: every kind of job waits for the candidate's projects, and
+only for them."""
 from __future__ import annotations
 
 import uuid
@@ -8,7 +9,6 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from app.api import assessment_conversation
 from app.services.projects import gate, intake, limits
 from app.services.stem_classification import STEM
 
@@ -22,6 +22,7 @@ class _Session:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind", [STEM, "non_stem", None])
 @pytest.mark.parametrize(
     ("statuses", "expected"),
     [
@@ -33,20 +34,39 @@ class _Session:
         (("failed_security",), gate.FAILED),
     ],
 )
-async def test_what_a_technical_job_waits_on(statuses, expected) -> None:
-    job = SimpleNamespace(role_classification=STEM)
+async def test_what_any_job_waits_on(statuses, expected, kind) -> None:
+    job = SimpleNamespace(role_classification=kind)
     assert await gate.waiting_on(_Session(*statuses), job, uuid.uuid4()) == expected
 
 
 @pytest.mark.asyncio
-async def test_a_non_technical_job_never_waits() -> None:
-    job = SimpleNamespace(role_classification="non_stem")
-    assert await gate.waiting_on(_Session("processing"), job, uuid.uuid4()) is None
-    assert not await gate.parsed_after(None, job, uuid.uuid4(), datetime.now(timezone.utc), None)
+@pytest.mark.parametrize(
+    ("statuses", "read_at", "expected"),
+    [
+        ((), None, (True, True, None)),
+        (("processed",), 1, (True, False, None)),
+        (("processed",), -1, (True, True, None)),
+        (("processed", "processing"), 1, (False, True, gate.READING_LABEL)),
+        (("failed_extraction",), None, (False, True, gate.FAILED_DETAIL)),
+    ],
+)
+async def test_one_call_says_whether_the_paper_may_be_written_and_knows_the_projects(
+    statuses, read_at, expected
+) -> None:
+    written = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+
+    class _Both(_Session):
+        async def scalar(self, _query):
+            return None if read_at is None else written + timedelta(hours=read_at)
+
+    answer = await gate.paper_readiness(
+        _Both(*statuses), SimpleNamespace(), uuid.uuid4(), projects_read_at=written
+    )
+    assert (answer.may_write, answer.knows_latest, answer.detail) == expected
 
 
 @pytest.mark.asyncio
-async def test_one_parse_rewrites_the_questions_at_most_once() -> None:
+async def test_a_paper_knows_only_the_projects_read_before_its_run_read_them() -> None:
     parsed = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
     hour = timedelta(hours=1)
 
@@ -54,41 +74,9 @@ async def test_one_parse_rewrites_the_questions_at_most_once() -> None:
         async def scalar(self, _query):
             return parsed
 
-    job = SimpleNamespace(role_classification=STEM)
-    ask = lambda written, requested: gate.parsed_after(  # noqa: E731
-        _Parsed(), job, uuid.uuid4(), written, requested
-    )
-    assert await ask(parsed - hour, None)
-    assert await ask(parsed - hour, parsed - hour)
-    assert not await ask(parsed - hour, parsed + hour)
-    assert not await ask(parsed + hour, None)
-
-
-@pytest.mark.asyncio
-async def test_a_rewrite_for_a_parse_keeps_the_redispatch_window(monkeypatch) -> None:
-    sent: list[str] = []
-    monkeypatch.setattr(
-        assessment_conversation, "dispatch_after_commit",
-        lambda _session, name, **_kwargs: sent.append(name),
-    )
-
-    class _Writes:
-        async def execute(self, _query):
-            return None
-
-        async def flush(self):
-            return None
-
-    now = datetime.now(timezone.utc)
-    conversation = SimpleNamespace(
-        id=uuid.uuid4(), questions_contract_digest="d", questions_requested_at=now,
-        questions_failed_at=None,
-    )
-    link = SimpleNamespace(id=uuid.uuid4())
-    await assessment_conversation._regenerate(
-        _Writes(), conversation, link, now=now, paced=True
-    )
-    assert sent == []
+    assert await gate.parsed_after(_Parsed(), uuid.uuid4(), parsed - hour)
+    # The run after it read the projects later, so one parse rewrites once.
+    assert not await gate.parsed_after(_Parsed(), uuid.uuid4(), parsed + hour)
 
 
 def test_only_a_zip_may_be_uploaded() -> None:

@@ -8,7 +8,7 @@ import { COMPANY_ROLE_LABELS, manageableRoles } from "@/lib/staff-roles";
 import { findCandidate, findJob } from "./actions";
 import { act, getState, newId } from "./store";
 import type { DemoState } from "./types";
-import { ROLE_COLUMNS, byRole, canEverHold, findStaff, holds, refuse, teamOf, titleOf, type CompanyRole } from "./workspace";
+import { ROLE_COLUMNS, byRole, canEverHold, findStaff, holds, refuse, teamOf, titleOf, type CompanyRole, type StaffMember } from "./workspace";
 
 export interface Assignment {
   id: string;
@@ -93,6 +93,38 @@ const CATALOGUE: [code: string, label: string, group: string][] = [
   ["download_bgv_documents", "Download verification documents", CHECKS],
 ];
 
+const COMPANY = "Company", INSIGHT = "Dashboards and reports";
+/** Everything a company can switch off for a role, in the server's words and order (`PERMISSION_CATALOGUE`). */
+const COMPANY_CATALOGUE: typeof CATALOGUE = [
+  ["create_job", "Create jobs", JOB],
+  ["view_all_jobs", "View every job in the company", JOB],
+  ...CATALOGUE,
+  ["reject_jd", "Reject a job description", JOB],
+  ["view_databank", "View the databank", PEOPLE],
+  ["retrieve_disputed_assessment", "Reopen records for a dispute", REPORTS],
+  ["give_ai_feedback", "Give feedback on the V-HINT Analysis", REPORTS],
+  ["view_dashboard", "View the dashboard", INSIGHT],
+  ["view_intelligence_dashboards", "View the Intelligence Dashboard", INSIGHT],
+  ["manage_intelligence_configuration", "Manage HR configuration", INSIGHT],
+  ["export_records", "Export records in bulk", INSIGHT],
+  ["author_leadership_intelligence", "Write leadership input", INSIGHT],
+  ["complete_evaluation_inputs", "Complete inputs for an empty role", INSIGHT],
+  ["view_leadership_intelligence", "View leadership input", INSIGHT],
+  ["manage_staff", "Manage staff", COMPANY],
+  ["assign_roles", "Assign roles and access rules", COMPANY],
+  ["transfer_ownership", "Transfer ownership", COMPANY],
+  ["view_staff", "View staff", COMPANY],
+  ["view_staff_audit", "View the staff change log", COMPANY],
+  ["manage_departments", "Manage departments", COMPANY],
+  ["edit_company_profile", "Edit the company profile", COMPANY],
+  ["manage_compliance_documents", "Manage compliance documents", COMPANY],
+  ["view_compliance_documents", "View compliance documents", COMPANY],
+  ["manage_billing", "Manage billing", COMPANY],
+  ["view_billing", "View billing", COMPANY],
+  ["open_support_threads", "Contact support", COMPANY],
+  ["connect_own_mailbox", "Connect their own mailbox", COMPANY],
+];
+
 /** Each role on a job, and the account role whose permissions it starts from. */
 const ROLES: Record<string, { label: string; like: CompanyRole }> = {
   recruiter: { label: "Recruiter", like: "recruiter" },
@@ -111,7 +143,7 @@ const ROLES: Record<string, { label: string; like: CompanyRole }> = {
 const meOf = (s: DemoState) => findStaff(s, s.session.company) ?? refuse("Choose somebody to view the workspace as.");
 const refusedFor = (s: DemoState, companyId: string, role: string) => s.access.limits[companyId]?.[role] ?? [];
 
-function permissions(s: DemoState, companyId: string, role: string, own: Record<string, boolean> = {}): JobPermission[] {
+export function permissions(s: DemoState, companyId: string, role: string, own: Record<string, boolean> = {}): JobPermission[] {
   const { label: roleLabel, like } = ROLES[role] ?? refuse("Choose a role on this job.");
   return CATALOGUE.map(([code, label, group]) => {
     const locked = !canEverHold(like, code)
@@ -147,6 +179,34 @@ const team = async (jobId: string) => {
 };
 
 const seat = (s: DemoState, id: string) => s.access.assignments.find((item) => item.id === id) ?? refuse("This person is no longer on the job's team.");
+
+/** Who a new job's team starts with (`job_team.assign_creator`, `sync_named`): the person who
+ *  creates it, in their own role, and the colleagues the form names for a seat this person may fill. */
+export function openTeam(draft: DemoState, jobId: string, named: { role: string; email: string }[]): void {
+  const me = meOf(draft);
+  const open = (person: StaffMember, role: string) =>
+    draft.access.assignments.push({ id: newId("seat"), jobId, staffId: person.id, role, permissions: {}, at: new Date().toISOString(), by: me.name });
+  const own = Object.keys(ROLES).find((key) => ROLES[key].like === me.role);
+  if (own) open(me, own);
+  seatNamed(draft, jobId, named);
+}
+
+/** The colleagues a job's form names, each into an empty seat this person may fill; anybody else stays a name. */
+export function seatNamed(draft: DemoState, jobId: string, named: { role: string; email: string }[]): void {
+  const me = meOf(draft);
+  const { department } = jobOf(draft, jobId);
+  const open = (person: StaffMember, role: string) =>
+    draft.access.assignments.push({ id: newId("seat"), jobId, staffId: person.id, role, permissions: {}, at: new Date().toISOString(), by: me.name });
+  if (!manager(draft)) return;
+  for (const { role: shown, email } of named) {
+    const role = shown === "hr_head" ? "head_hr" : shown;
+    const taken = members(draft, jobId);
+    const person = teamOf(draft, me.companyId).find((item) => item.status === "active" && item.email.toLowerCase() === email.toLowerCase());
+    if (!ROLES[role] || !person || person === me || taken.some((item) => item.job_role === role || item.user_id === person.id)) continue;
+    if (person.role === "functional_head" && person.department && person.department !== department) continue;
+    open(person, role);
+  }
+}
 
 export const demoTeam = (jobId: string): JobTeamClient => ({
   team: () => team(jobId),
@@ -190,7 +250,7 @@ export const demoCompanyAccess: CompanyAccessClient = {
       role,
       label: COMPANY_ROLE_LABELS[role],
       can_edit: (manageableRoles(me.role) as CompanyRole[]).includes(role),
-      capabilities: CATALOGUE.map(([code, name, group]) => ({
+      capabilities: COMPANY_CATALOGUE.map(([code, name, group]) => ({
         code, label: name, group, allowed_by_product: canEverHold(role, code), denied: refusedFor(s, companyId, role).includes(code),
       })),
     }));
@@ -198,6 +258,10 @@ export const demoCompanyAccess: CompanyAccessClient = {
   saveLimits: (role, denied) =>
     act((draft) => {
       mustManage(draft);
+      const unknown = denied.filter((code) => !COMPANY_CATALOGUE.some(([known]) => known === code)).sort();
+      if (unknown.length) refuse(`Unknown permission: ${unknown.join(", ")}`);
+      const beyond = refusedFor(draft, meOf(draft).companyId, role).filter((code) => !denied.includes(code) && !holds(meOf(draft), code)).sort();
+      if (beyond.length) refuse(`You can only give back permissions you hold yourself: ${beyond.join(", ")}`);
       (draft.access.limits[meOf(draft).companyId] ??= {})[role] = denied;
     }),
   policy: async () => policyOf(getState()),

@@ -17,7 +17,7 @@ Every prompt the candidate is shown is a TURN: a base question, a follow-up or
 a re-ask. Opening one stamps `turn_seq`, `prompt_shown_at` (once, never on a
 reload) and the allocation for its kind and format (Appendix B: prose three
 minutes, multiple choice and fill-in-the-blank sixty seconds, a follow-up a
-hundred seconds, coding twenty minutes). The deadline is the server's
+hundred seconds). The deadline is the server's
 (`timers.turn_clock`), paused only by rows the server wrote (`pauses`).
 
 An answer names the turn it answers. The wrong number is a 409 with nothing
@@ -273,10 +273,8 @@ def allocation_for(conversation: AssessmentConversation, prompts: list[Prompt]) 
         question_type=row.question_type if row is not None else None,
         prose_seconds=settings.assessment_time_prose_seconds,
         objective_seconds=settings.assessment_time_objective_seconds,
-        coding_seconds=settings.assessment_time_coding_seconds,
         follow_up_seconds=settings.assessment_time_follow_up_seconds,
         objective_types=question_types.OBJECTIVE_TYPES,
-        coding_type=question_types.CODING,
     )
 
 
@@ -846,39 +844,6 @@ async def submit_turn(
         elif not timed_out:
             raise HTTPException(status_code=422, detail=STRUCTURED_NEEDS_PAYLOAD_DETAIL)
 
-        # An EXECUTED (v2) coding question whose time ran out with no valid
-        # answer in hand submits the code of the candidate's latest Run, the
-        # only server-side copy of what they had typed (p4-4c hunk 1, stage 2
-        # integration). No Run at all is an evidence gap like any other
-        # timed-out turn, and no submission row is written for it.
-        from app.services.coding_assessment import final_answer as coding_final_answer  # noqa: PLC0415
-        from app.services.coding_assessment import payload as coding_payload  # noqa: PLC0415
-        from app.services.coding_assessment import submissions as coding_submissions  # noqa: PLC0415
-
-        executed_coding = row.question_type == question_types.CODING and coding_payload.is_v2(
-            row.payload_json
-        )
-        if parsed_json is None and timed_out and executed_coding:
-            draft = await coding_submissions.latest_draft(
-                session, conversation_id=conversation.id, question_id=row.id
-            )
-            if draft is not None and draft.source.strip():
-                try:
-                    parsed_json = question_types.parse_answer(
-                        row.question_type, row.payload_json,
-                        {"language": draft.language, "code": draft.source},
-                    ).model_dump()
-                except ValueError as exc:
-                    # A Run the question no longer accepts (a language it does
-                    # not offer, code over the ceiling) is not an answer; the
-                    # turn is an evidence gap, and the refusal is logged by
-                    # class so the gap is explained rather than silent.
-                    logger.warning(
-                        "assessment_turn.coding_draft_refused conversation_id=%s "
-                        "question_id=%s error=%s",
-                        conversation.id, row.id, type(exc).__name__,
-                    )
-
         if parsed_json is None:
             message = await _write_timed_out(ctx, agent_message, row, key, domain, now, spent)
         else:
@@ -905,13 +870,6 @@ async def submit_turn(
                 ctx, row.id, message, answer_json=parsed_json, auto_score=auto_score,
                 evaluation=evaluation, now=now, spent_seconds=spent,
                 question_type=row.question_type,
-            )
-            # A final v2 coding answer is handed to execution here: the hook
-            # stores the submission and dispatches its hidden-test run AFTER
-            # the commit, and is a no-op for every other format (p4-4c hunk
-            # 1). `auto_submitted` records a turn the clock closed.
-            await coding_final_answer.accept_structured_answer(
-                session, conversation=conversation, question=row, auto_submitted=timed_out,
             )
             await _record_evidence(ctx, row, message, now=now)
         await _record_behaviour(ctx, row.id, submission.behaviour, final_length=len(message.content))
@@ -1171,8 +1129,8 @@ async def _finish_turn(ctx: TurnContext) -> None:
         # AFTER THE COMMIT. A scoring run started before this transaction
         # commits reads a conversation that is not yet complete; one sent
         # before a rollback scores a completion that never happened. A lost
-        # invoke is repaired by `release_held_assessments` (hourly) and
-        # `reconcile_context_index` (hourly).
+        # invoke is repaired by `release_held_assessments` (nightly) and
+        # `reconcile_context_index` (nightly).
         dispatch_after_commit(session, "pickready.run_functional_assessment", args=[str(link.id)])
         dispatch_after_commit(session, "pickready.index_document", args=["assessment", str(link.id)])
         await session.flush()

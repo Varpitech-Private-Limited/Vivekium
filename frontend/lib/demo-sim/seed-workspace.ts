@@ -50,6 +50,8 @@ export const planExpiry = (plan: Plan, at: string): string =>
 export interface WorkspaceExtras {
   branches?: string;
   employeeBand?: string;
+  /** The uploaded logo, by its place in the browser's files. */
+  logo?: { key: string; type: string };
   billingDetails?: { legal_name: string; address: string; gstin: string; state_code: string };
 }
 
@@ -83,10 +85,15 @@ export const WORKSPACE_PERSONAS: Persona[] = [
   { id: "p-owner-bluefinch", portal: "company", name: "Asha Sample", role: "Company Admin", email: "asha.sample@northwind.example", organisation: "Bluefinch Sample Health Ltd", about: "Runs the workspace day to day and manages the team below." },
 ];
 
+const FRAMEWORKS_APPROVED = [
+  "job-backend", "job-data", "job-trainee", "job-head-eng", "job-cfo", "job-qa", "job-ops", "job-devops", "job-accounts", "job-talent",
+  "job-finance", "job-accounts-assistant", "job-payroll-executive", "job-recruiter", "job-onboarding",
+];
+
 /** Northwind asks for approval of its final decisions; the other companies ask for none. */
 export function accessSeed(daysAgo: (days: number) => string): AccessState {
-  const seat = (staffId: string, role: string, permissions: Record<string, boolean> = {}) => ({
-    id: `seat-${staffId}`, jobId: "job-backend", staffId, role, permissions, at: daysAgo(5), by: "Asha Sample",
+  const seat = (staffId: string, role: string, permissions: Record<string, boolean> = {}, jobId = "job-backend") => ({
+    id: jobId === "job-backend" ? `seat-${staffId}` : `seat-${staffId}-${jobId}`, jobId, staffId, role, permissions, at: daysAgo(5), by: "Asha Sample",
   });
   const ask = (
     id: string, jobId: string, applicationId: string | null, workflow: DemoApproval["workflow"], sequence: number,
@@ -96,9 +103,16 @@ export function accessSeed(daysAgo: (days: number) => string): AccessState {
     assignments: [
       seat("p-recruiter", "recruiter"),
       seat("p-manager", "hiring_manager", { download_reports: true }),
+      // They asked for these jobs' approvals, which only somebody on the job may do.
+      seat("p-manager", "hiring_manager", {}, "job-data"),
+      seat("p-manager", "hiring_manager", {}, "job-payroll"),
+      seat("p-recruiter", "recruiter", {}, "job-frontend"),
       seat("p-staff-ceo", "ceo"),
+      // Asked to approve this requisition, which only somebody on the job may do.
+      seat("p-staff-ceo", "ceo", {}, "job-frontend"),
       seat("p-coordinator", "coordinator"),
       seat("p-bgv", "bgv_officer"),
+      { ...seat("p-manager", "hiring_manager"), id: "seat-onboarding-manager", jobId: "job-onboarding" },
     ],
     approvals: [
       {
@@ -108,7 +122,10 @@ export function accessSeed(daysAgo: (days: number) => string): AccessState {
       // Two steps asked together: the HR Head approved, the Company Owner is next.
       ask("ask-data-req-1", "job-data", null, "requisition", 1, "p-hr", "Divya Sample", daysAgo(3), "approved"),
       ask("ask-data-req-2", "job-data", null, "requisition", 2, "p-owner", "Divya Sample", daysAgo(3), "pending"),
-      ask("ask-data-frame", "job-data", null, "framework", 1, "p-hr", "Divya Sample", daysAgo(2), "pending"),
+      // The Payroll Specialist's skills are not saved yet: they wait for this answer.
+      ask("ask-payroll-frame", "job-payroll", null, "framework", 1, "p-hr", "Divya Sample", daysAgo(2), "pending"),
+      // Every job already matched, and Onboarding Specialist, had its skills approved first.
+      ...FRAMEWORKS_APPROVED.map((id) => ask(`ask-frame-${id}`, id, null, "framework", 1, "p-hr", "Divya Sample", daysAgo(30), "approved")),
       ask("ask-front-req", "job-frontend", null, "requisition", 1, "p-staff-ceo", "Arjun Sample", daysAgo(16), "approved"),
       ask("ask-front-frame", "job-frontend", null, "framework", 1, "p-owner", "Arjun Sample", daysAgo(9), "approved"),
       ask("ask-sam", "job-backend", "app-sam-backend", "hiring_decision", 1, "p-owner", "Arjun Sample", daysAgo(6), "returned",
@@ -303,6 +320,36 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
         requirements: "Review a design with the team before building it.\nMust be a good culture fit.",
         ideal: "Run a payments service on call within the first three months.",
         notUsed: [{ text: "Must be a good culture fit.", reason: "culture_fit" }],
+      },
+      {
+        id: "lead-in-finance",
+        companyId: "co-northwind",
+        authorId: "p-finance-head",
+        department: "Finance",
+        version: 1,
+        savedBy: "Neha Sample",
+        at: daysAgo(28),
+        usedDraft: false,
+        goals: "Close the books on the same day every month.\nGive every team lead a cost they can act on.",
+        requirements: "Explain a number to somebody outside finance.\nRaise a problem before the month ends, not after.",
+        ideal: "Take over one monthly process and make it run without reminders.",
+        notUsed: [],
+      },
+      // Nobody heads Planning, so the owner wrote this one on the role's behalf.
+      {
+        id: "lead-in-planning",
+        companyId: "co-northwind",
+        authorId: "p-owner",
+        department: "Planning",
+        version: 2,
+        savedBy: "Asha Sample",
+        at: daysAgo(0, 3),
+        usedDraft: false,
+        onBehalf: true,
+        goals: "Every depot has the next day's plan before the evening shift.\nForecasts are checked against what happened, every week.",
+        requirements: "Explain a plan to the people who run it.\nSay when the data is not good enough to decide on.",
+        ideal: "Own the plan for one region within three months.",
+        notUsed: [],
       },
     ],
     supportThreads: [

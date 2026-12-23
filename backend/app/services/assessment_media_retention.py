@@ -59,7 +59,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.dual_mode import (
@@ -78,11 +78,9 @@ logger = logging.getLogger(__name__)
 #: on purpose: this names the ROLE of the object, not the artifact it belongs
 #: to, and both objects below can belong to either recording kind.
 #:
-#: THE VALUES MATCH `services/erasure.KIND_VIDEO_*` EXACTLY, and that is
-#: deliberate rather than coincidental: the erasure path already stores these
-#: strings in `candidate_deletion_requests.object_keys_json`, so pointing it
-#: at this module is a one-line change that leaves every record already
-#: written still readable.
+#: `erasure.candidate_object_keys` stores these strings in
+#: `candidate_deletion_requests.object_keys_json`, so changing one orphans
+#: the records already written.
 OBJECT_KIND_COMPRESSED = "assessment_video_compressed"
 OBJECT_KIND_RAW = "assessment_video_raw"
 
@@ -311,6 +309,8 @@ async def delete_media_for_recording(
     """
     from fastapi.concurrency import run_in_threadpool  # noqa: PLC0415
 
+    # Before the listing, so a segment being opened now is in it or is refused.
+    await session.refresh(recording, with_for_update=True)
     segments = (await segments_by_recording(session, [recording.id]))[recording.id]
     outcome = await run_in_threadpool(
         delete_objects, object_keys_for_recording(recording, segments)
@@ -328,6 +328,8 @@ async def delete_media_for_recording(
                 segment.status = SEGMENT_ABORTED
                 segment.completed_at = now
     else:
+        # Set when a file was stored after an earlier deletion; it is not gone.
+        recording.media_deleted_at = None
         recording.media_delete_failures += 1
         logger.warning(
             "assessment_media.delete_incomplete recording_id=%s remaining=%d "
@@ -345,7 +347,8 @@ async def due_recordings(
 ) -> list[VideoRecording]:
     """Recordings whose media is due for deletion (V-30).
 
-    Due means the job has closed. A recording stamped with
+    Due means the job has closed, or was archived before the assessment was
+    started (O-C1). A recording stamped with
     `media_purge_due_at` before V-30 (the 90-day promise its candidate was
     given) is also due at that date, whichever is earlier; nothing stamps one
     now. `LEAST` ignores a NULL. Reads the TABLE,
@@ -354,11 +357,21 @@ async def due_recordings(
     again. Bounded per pass so one hour's backlog cannot hold a worker past
     its timeout; the next hour takes the rest.
     """
+    from app.models.assessment import AssessmentConversation  # noqa: PLC0415
     from app.models.candidate import JobCandidateLink  # noqa: PLC0415
     from app.models.job import Job  # noqa: PLC0415
 
     moment = now or datetime.now(timezone.utc)
-    effective_due = func.least(VideoRecording.media_purge_due_at, Job.closed_at)
+    effective_due = func.least(
+        VideoRecording.media_purge_due_at,
+        Job.closed_at,
+        # A deletion cannot be undone, so a finished row without a start time stays.
+        case((
+            AssessmentConversation.started_at.is_(None)
+            & AssessmentConversation.completed_at.is_(None),
+            Job.archived_at,
+        )),
+    )
     return list(
         (
             await session.execute(
@@ -368,6 +381,10 @@ async def due_recordings(
                     JobCandidateLink.id == VideoRecording.job_candidate_link_id,
                 )
                 .join(Job, Job.id == JobCandidateLink.job_id)
+                .join(
+                    AssessmentConversation,
+                    AssessmentConversation.id == VideoRecording.conversation_id,
+                )
                 .where(
                     VideoRecording.media_deleted_at.is_(None),
                     effective_due.is_not(None),
@@ -432,6 +449,7 @@ async def stuck_uploaded_recordings(
                 select(VideoRecording)
                 .where(
                     VideoRecording.status == lifecycle.UPLOADED,
+                    VideoRecording.media_deleted_at.is_(None),
                     func.coalesce(VideoRecording.ended_at, VideoRecording.created_at)
                     < moment - grace,
                 )

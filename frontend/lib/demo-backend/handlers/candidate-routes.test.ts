@@ -1,12 +1,9 @@
 // @vitest-environment jsdom
-// The candidate routes answer every path the candidate pages call, and the
-// whole assessment can be taken: consent, Join and Stay, the proctoring
-// session, every question on the server's clock, and the application moving
-// on for the hiring team. Answered through the router, not `backend.ts`, so
-// this lane's routes are checked on their own.
+// The candidate routes answer every path the candidate pages call. Answered
+// through the router, not `backend.ts`, so they are checked on their own. The
+// assessment itself is in `candidate-paper.test.ts`.
 import { beforeEach, describe, expect, it } from "vitest";
-import { getState, resetDemo } from "@/lib/demo-sim/store";
-import { PARAMETERS } from "@/lib/demo-sim/types";
+import { resetDemo } from "@/lib/demo-sim/store";
 import { listEndpoints } from "../endpoints.mjs";
 import { DemoReply, DemoRefusal, apiPath, match, patterns, type Method } from "../router";
 import { signIn } from "../session";
@@ -34,7 +31,7 @@ beforeEach(() => {
 
 describe("candidate demo routes", () => {
   it("answer every candidate path the product calls", () => {
-    const area = /^\/(portal|conversations|bgv\/(me|form)|uploads|videos|auth\/(password|demo)|api\/v2\/(assessments\/(conversations|invitations|videos)|proctoring|report-access\/me))/;
+    const area = /^\/(portal|conversations|bgv\/(me|form)|uploads|videos|auth\/(password|demo)|api\/v2\/(assessments\/(conversations|papers|invitations|videos)|proctoring|report-access\/me))/;
     // "/portal/jobs:p" is `/portal/jobs${query}`: the query string, read by the
     // endpoint scanner as part of the path.
     const missing = (listEndpoints() as { path: string }[])
@@ -53,61 +50,6 @@ describe("candidate demo routes", () => {
     const updates = (await call("GET", "/api/v1/portal/updates?page=1")).body as { updates: { link_path: string | null }[] };
     expect(updates.updates.every((item) => !item.link_path?.startsWith("/demo-sim"))).toBe(true);
     expect(JSON.stringify([board.body, applications, updates])).not.toMatch(/\u2014/);
-  });
-
-  it("takes the whole assessment and moves the application to the hiring team's decision", async () => {
-    const link = "app-john-backend";
-    const base = `/api/v2/assessments/conversations/links/${link}`;
-    expect((await call("POST", `${base}/start`)).status).toBe(409);
-    expect((await call("POST", `${base}/consent`, { agreed: true })).body).toMatchObject({ consented: true });
-    expect(((await call("GET", `${base}/join-stay`)).body as { due: boolean }).due).toBe(true);
-    await call("PUT", `${base}/join-stay`, { key: "reason_looking_now", answer: "I want to own a payments service end to end." });
-    await call("POST", `${base}/join-stay/finish`);
-    expect((await call("GET", "/api/v2/proctoring/config")).body).toMatchObject({ max_warnings: 3 });
-    const session = (await call("POST", `/api/v2/proctoring/links/${link}/session`, { consent: true })).body as { session_id: string };
-    expect((await call("POST", `/api/v2/proctoring/sessions/${session.session_id}/events`, { events: [{}] })).body).toMatchObject({ accepted: 1, warning: null });
-
-    let turn = (await call("POST", `${base}/start`)).body as {
-      status: string;
-      conversation_id: string;
-      turn_seq: number;
-      total_questions: number;
-      question: { id: string; question_type: string; payload: { options?: { id: string }[]; blanks?: unknown[] } };
-    };
-    expect(turn.total_questions).toBe(PARAMETERS.length * 8);
-    const types = new Set<string>();
-    while (turn.status === "active") {
-      const { question } = turn;
-      types.add(question.question_type);
-      const payload =
-        question.question_type === "mcq_single"
-          ? { answer: "", answer_payload: { selected_option_id: question.payload.options![0].id } }
-          : question.question_type === "mcq_multi"
-            ? { answer: "", answer_payload: { selected_option_ids: [question.payload.options![0].id] } }
-            : question.question_type === "fill_blank"
-              ? { answer: "", answer_payload: { values: question.payload.blanks!.map(() => "a clear plan") } }
-              : { answer: "I led the work with two colleagues, wrote the plan, built the hardest part myself and checked the result with the people who use it every day." };
-      const sent = await call("POST", `/api/v2/assessments/conversations/${turn.conversation_id}/respond`, { turn_seq: turn.turn_seq, ...payload });
-      expect(sent.status).toBe(200);
-      turn = sent.body;
-    }
-    expect(turn.status).toBe("completed");
-    expect([...types].sort()).toEqual(["evidence_based", "fill_blank", "mcq_multi", "mcq_single", "short_answer"]);
-
-    const application = getState().applications.find((item) => item.id === link)!;
-    expect(application.stage).toBe("Decision");
-    expect(application.assessment.status).toBe("complete");
-    expect(application.assessment.report?.overall).toMatch(/^(Very High|High|Medium|Low)$/);
-    expect(new Set(application.assessment.turns.map((item) => item.topic))).toEqual(new Set([0, 1, 2, 3]));
-    expect(JSON.stringify(application.assessment)).not.toMatch(/\u2014/);
-  });
-
-  it("refuses a stale turn instead of filing it as the next answer", async () => {
-    const base = "/api/v2/assessments/conversations/links/app-john-backend";
-    await call("POST", `${base}/consent`, { agreed: true });
-    const turn = (await call("POST", `${base}/start`)).body as { conversation_id: string };
-    const stale = await call("POST", `/api/v2/assessments/conversations/${turn.conversation_id}/respond`, { turn_seq: 5, answer: "Too late" });
-    expect(stale.status).toBe(409);
   });
 
   it("lets a visitor sign up and signs them in as a new candidate", async () => {

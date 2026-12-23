@@ -3,10 +3,11 @@
 // The demo's whole backend: one object in localStorage, seeded from `seed.ts`.
 // It never touches the network. See README.md for how to add a portal.
 import * as React from "react";
+import { seedCycles } from "./evaluation-inputs";
 import { createSeed } from "./seed";
 import type { DemoState } from "./types";
 
-export const STORAGE_KEY = "vivekium-demo-v5";
+export const STORAGE_KEY = "vivekium-demo-v6";
 
 let state: DemoState | null = null;
 /** False when the browser refuses storage; the demo then lasts until reload. */
@@ -22,7 +23,9 @@ function read(): DemoState | null {
     const parsed = JSON.parse(raw) as DemoState;
     if (parsed?.version !== 2) return null;
     // A collection added after this visitor's last visit comes from the seed.
-    return { ...createSeed(), ...parsed };
+    const state = { ...createSeed(), ...parsed };
+    // So does the cycle of a job matched before the demo kept them.
+    return state.hiring.matchedIn ? state : seedCycles(state);
   } catch {
     // Unreadable data is replaced by the seed: it is sample data, not work.
     return null;
@@ -66,7 +69,12 @@ export async function act(recipe: (draft: DemoState) => void): Promise<void> {
 
 export function resetDemo(): void {
   commit(createSeed());
+  resets.forEach((listener) => listener());
 }
+
+const resets = new Set<() => void>();
+/** Called after a reset, by whatever holds something outside the state. */
+export const onReset = (listener: () => void) => void resets.add(listener);
 
 export function storageWorks(): boolean {
   return saved;

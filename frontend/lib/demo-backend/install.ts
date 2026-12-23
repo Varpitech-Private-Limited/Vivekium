@@ -1,8 +1,8 @@
 // On the demo host, every request the product makes to its API is answered in
 // this browser. Nothing else changes: the pages, the shell and the components
 // are the product's own. Other requests (the page's own scripts and images)
-// go to this origin as usual, and the content security policy refuses any
-// other origin.
+// go to this origin as usual, github.ts asks GitHub for a repository a visitor
+// names, and the content security policy refuses any other origin.
 import { apiPath } from "./router";
 import { isDemoRuntime } from "./runtime";
 
@@ -16,7 +16,13 @@ function answeredHere(url: URL): boolean {
   return url.origin === DEMO_BLOB_ORIGIN || (url.origin === window.location.origin && apiPath(url.href) !== null);
 }
 
+/** What the assessment page calls while a paper runs. */
+const EXAM = /\/api\/v2\/(assessments\/|proctoring\/sessions\/)/;
+
 async function answer(request: Request): Promise<Response> {
+  // An assessment without a connection fails as it does in the product, so what
+  // the page says and what the report records can be seen here too.
+  if (navigator.onLine === false && EXAM.test(request.url)) throw new TypeError("Failed to fetch");
   if (new URL(request.url).origin === DEMO_BLOB_ORIGIN) {
     const { handleBlob } = await import("./blobs");
     return handleBlob(request);
@@ -28,6 +34,8 @@ async function answer(request: Request): Promise<Response> {
 export function installDemoFetch(): void {
   if (installed || !isDemoRuntime()) return;
   installed = true;
+  // An earlier version kept uploads here. They live in memory only (blobs.ts).
+  if (typeof caches !== "undefined") void caches.delete("vivekium-demo-files");
   const original = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);

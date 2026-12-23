@@ -74,7 +74,7 @@ an evidence line, a priority or the role summary.
   "benefits": "...",
   "skills_saved": true,                       // whether the team has saved its skills; the skills themselves are never here
   "published": false,
-  "public_application_url": null,             // the absolute link once published
+  "public_application_url": null,             // the absolute link while the posting is open; null before it is published, once it is closed and after its 30 days
   "publish_blocked_reason": null,             // verbatim, same sentence as /setup
   "frozen": false,
   "frozen_at": null,

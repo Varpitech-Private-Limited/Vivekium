@@ -1,6 +1,6 @@
 # Vivekium documentation
 
-**Status:** current. **Reviewed:** 2026-10-14; the `verification/` table below was brought up to date 2026-12-16. The index of every document. Read the row you need, not the library: each page links to the next one it depends on.
+**Status:** current. **Reviewed:** 2026-10-14; the `spec/`, `architecture/` and `verification/` tables were brought up to date 2026-12-23. The index of every document. Read the row you need, not the library: each page links to the next one it depends on.
 
 Six files stay at the repository root because a tool or a convention resolves them there: [`README.md`](../README.md) (entry point), [`CLAUDE.md`](../CLAUDE.md) and [`AGENTS.md`](../AGENTS.md) (agent instructions), [`CONTRIBUTING.md`](../CONTRIBUTING.md), and [`PRODUCT.md`](../PRODUCT.md) with [`DESIGN.md`](../DESIGN.md) (the Impeccable design tooling reads them from the root). Path-scoped agent rules are in `.claude/rules/`.
 
@@ -63,7 +63,9 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [EMAIL_DELIVERY.md](architecture/EMAIL_DELIVERY.md) | Platform email: providers, senders, retries, bounces, SES status |
 | [AI_DESIGN.md](architecture/AI_DESIGN.md) | New models, approved AI fixes and principles; decided, pending |
 | [AI_RUNTIME.md](architecture/AI_RUNTIME.md) | The AI runtime as built: retrieval, tool layer, scoring lock, evaluation, and what is not built |
-| [sign-in-across-hosts.md](architecture/sign-in-across-hosts.md) | Sign-in on `vivekium.com`, product on `app.vivekium.com`: how the session crosses (built, V-51) |
+| [ASSESSMENT_PAPER_DESIGN.md](architecture/ASSESSMENT_PAPER_DESIGN.md) | The shared contracts of the paper, evaluation cycles and report 4.0 (built, release pending) |
+| [JOB_ACCESS_AND_INTELLIGENCE.md](architecture/JOB_ACCESS_AND_INTELLIGENCE.md) | Job teams, access and the Intelligence Dashboard: the contracts |
+| [sign-in-across-hosts.md](architecture/sign-in-across-hosts.md) | Sign-in on `vivekium.com`, product on `app.vivekium.com`, staff on `admin.vivekium.com` only: how the session crosses (V-51, W-97) |
 | [adr/](architecture/adr/) | Architecture decision records |
 | [CLOUD_WORKLOADS.md](architecture/CLOUD_WORKLOADS.md) | New AWS placement, workload by workload; decided, pending |
 | [DEVOPS_DELIVERY.md](architecture/DEVOPS_DELIVERY.md) | Account set-up, Terraform, pipelines, release, monitoring and recovery; decided, pending |
@@ -77,20 +79,21 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [BILLING.md](spec/BILLING.md) | Plans, the 30 day Trial bought once per company, the GST tax invoice and its settings |
 | [HIRING_WORKFLOW.md](spec/HIRING_WORKFLOW.md) | The candidate and client journeys and the eight gates |
 | [JOB_SETUP_FLOW.md](spec/JOB_SETUP_FLOW.md) | JD, Skills, Save Skills, the Final Job Posting, publish, the freeze; section 7 is the decided approval flow |
-| [ASSESSMENT_FLOW.md](spec/ASSESSMENT_FLOW.md) | Invitation to V-HINT Analysis: question budget, the start, the server clock, scoring stages, Miti and Siddhi interfaces |
-| [ASSESSMENT_QUESTION_FORMATS.md](spec/ASSESSMENT_QUESTION_FORMATS.md) | The six question formats, scoring and the candidate boundary |
-| [CODING_ASSESSMENT.md](spec/CODING_ASSESSMENT.md) | Coding questions without a sandbox: decided, not built |
-| [PROCTORING.md](spec/PROCTORING.md) | Mandatory monitoring: principles, paths including the device pause, audio rules, the report, retention |
-| [SESSION_RECORDING.md](spec/SESSION_RECORDING.md) | Assessment video: compressed storage and on-demand viewing; decided, pending |
+| [ASSESSMENT_FLOW.md](spec/ASSESSMENT_FLOW.md) | Invitation to V-HINT Analysis: the 30 question paper, preparation, the start, the clock, grading, consent, the API (built, release pending) |
+| [ASSESSMENT_QUESTION_FORMATS.md](spec/ASSESSMENT_QUESTION_FORMATS.md) | The three kinds of question, their points and the candidate boundary (built, release pending) |
+| [CODING_ASSESSMENT.md](spec/CODING_ASSESSMENT.md) | Code answers: typed, reviewed and never run (built, release pending) |
+| [PROCTORING.md](spec/PROCTORING.md) | Mandatory monitoring, browser only: principles, paths including the device pause, the report, retention |
+| [SESSION_RECORDING.md](spec/SESSION_RECORDING.md) | Assessment video: compressed storage, on-demand viewing, who may see it |
 | [RETRIEVAL.md](spec/RETRIEVAL.md) | Candidate Retrieval (Yukti) and Evidence RAG: ownership and boundaries |
 | [CANDIDATE_COMMUNICATIONS.md](spec/CANDIDATE_COMMUNICATIONS.md) | Candidate identity, the idle rule, the application form, messages, the one email writer |
 | [CANDIDATE_DASHBOARD_SPECIFICATION.md](spec/CANDIDATE_DASHBOARD_SPECIFICATION.md) | The candidate list surface (owner-filed, rank 4) |
 | [INTELLIGENCE_DASHBOARD.md](spec/INTELLIGENCE_DASHBOARD.md) | The Intelligence Dashboard: seven sections, sources, rules, cost, accountability |
-| [PROJECT_EVIDENCE_INTELLIGENCE.md](spec/PROJECT_EVIDENCE_INTELLIGENCE.md) | Project evidence: pipeline, security, retention |
+| [PROJECT_EVIDENCE_INTELLIGENCE.md](spec/PROJECT_EVIDENCE_INTELLIGENCE.md) | Reading a candidate's projects: the record, its uses, security, retention (built, release pending) |
 | [BACKGROUND_WORK.md](spec/BACKGROUND_WORK.md) | Dispatch, routing, retries and schedules |
 | [HARNESS.md](spec/HARNESS.md) | RPN-HARNESS-001: scenarios, fault injection, replay, baselines |
 | [ARCHITECTURE.md](spec/ARCHITECTURE.md) | Normative architecture decisions (AD-1: the database is authoritative) |
-| [V_HINT_ANALYSIS.md](spec/V_HINT_ANALYSIS.md) | The V-HINT Analysis report for new jobs: rules, sections, output shape, acceptance criteria, owner open items (decided, pending) |
+| [ASSESSMENT_PAPER_CHECKLIST.md](spec/ASSESSMENT_PAPER_CHECKLIST.md) | The owner's checklist of 2026-12-23 for the paper, readiness, projects, the report, the staff host and the demo; each line is ticked with its proof |
+| [V_HINT_ANALYSIS.md](spec/V_HINT_ANALYSIS.md) | The V-HINT Analysis, report 4.0: order, grades, how it is written, consent and access, Join and Stay (built, release pending) |
 
 ### `engineering/`: how to change the code
 
@@ -139,6 +142,8 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [WALKTHROUGH_RELEASE_2026-12-21.md](verification/WALKTHROUGH_RELEASE_2026-12-21.md) | The release of the owner walkthrough of 2026-12-21 and the incident fixes (W-57 to W-71) |
 | [DEMO_IS_THE_PRODUCT_RELEASE_2026-12-22.md](verification/DEMO_IS_THE_PRODUCT_RELEASE_2026-12-22.md) | The demo runs the product: release and live check, 2026-12-22 |
 | [VHINT_DETAIL_AND_WEBSITE_RELEASE_2026-12-22.md](verification/VHINT_DETAIL_AND_WEBSITE_RELEASE_2026-12-22.md) | Detailed V-HINT Analysis and website: release and live check, 2026-12-22 |
+| [STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md](verification/STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md) | Staff host, two-way sign-in, demo scope and the candidates page: release and live check, 2026-12-23 |
+| [DEMO_WALK_2026-12-23.md](verification/DEMO_WALK_2026-12-23.md) | Every page and control of the demo walked in CI as every sample person: 0 faults |
 | [OWNER_SPECS_RELEASE_2026-12-22.md](verification/OWNER_SPECS_RELEASE_2026-12-22.md) | The release of job access, the Intelligence Dashboard and the owner's website text |
 | [OPTIMISATION_2026-12-22.md](verification/OPTIMISATION_2026-12-22.md) | Local before and after measurements of the 2026-12-22 performance and reliability change: defects fixed, query growth, read latency, first-load scripts, suites |
 | [DEMO_BOOKINGS_RELEASE_2026-12-21.md](verification/DEMO_BOOKINGS_RELEASE_2026-12-21.md) | The release of demo bookings, the theme choice, loaders and the legal card (W-72 to W-75) |

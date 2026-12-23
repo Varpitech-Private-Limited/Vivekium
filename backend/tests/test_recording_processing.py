@@ -320,3 +320,154 @@ def test_the_stall_bound_is_derived_from_the_pipelines_own_ceilings(monkeypatch)
     monkeypatch.setattr(settings, "video_ffmpeg_timeout_seconds", 100)
     monkeypatch.setattr(settings, "video_orphan_grace_minutes", 7)
     assert media_retention.processing_stall_after() == timedelta(seconds=400, minutes=7)
+
+
+async def _delete_media(recording_id: uuid.UUID, *, erase_row: bool) -> None:
+    """The deletion as another worker runs it; an erased account loses the row too."""
+    from app.core.db import superadmin_scope
+    from app.models.dual_mode import VideoRecording
+    from app.services import assessment_media_retention
+
+    engine, factory = await factory_or_skip()
+    try:
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    outcome = await assessment_media_retention.delete_media_for_recording(
+                        s, await s.get(VideoRecording, recording_id))
+                    assert outcome.finished
+                    if erase_row:
+                        await s.execute(text("DELETE FROM video_recordings WHERE id = :r"),
+                                        {"r": str(recording_id)})
+    finally:
+        await engine.dispose()
+
+
+def _finalized(monkeypatch, world: World) -> uuid.UUID:
+    async def _go():
+        engine, factory = await factory_or_skip()
+        try:
+            await seed(factory, world)
+            return await _finalized_two_segments(factory, world, monkeypatch)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(_go())
+
+
+def _row_then_clean(world: World, recording_id: uuid.UUID):
+    async def _go():
+        engine, factory = await factory_or_skip()
+        try:
+            return (await _read(
+                factory, "SELECT status, media_deleted_at, media_delete_failures "
+                "FROM video_recordings WHERE id = :r", r=str(recording_id)))
+        finally:
+            await cleanup(factory, world)
+            await engine.dispose()
+
+    return asyncio.run(_go())
+
+
+@pytest.mark.parametrize("case", ["purged", "erased", "store_refuses"])
+def test_a_deletion_that_wins_during_the_upload_takes_the_stored_file_too(
+    monkeypatch, case
+) -> None:
+    """The deletion runs between the last commit and the upload, every time."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.services.video import storage
+    from app.workers import tasks_media
+
+    store = fake_s3.install(monkeypatch)
+    _stub_media_tools(monkeypatch)
+    world = World()
+    recording_id = _finalized(monkeypatch, world)
+    upload_path = storage.upload_path
+    uploaded: list[str] = []
+
+    def _refuse(key):
+        raise object_storage.ObjectStorageError("DELETE refused")
+
+    def _upload(*, key, path, content_type):
+        with ThreadPoolExecutor(1) as other_worker:
+            other_worker.submit(
+                asyncio.run, _delete_media(recording_id, erase_row=case == "erased")
+            ).result()
+        size = upload_path(key=key, path=path, content_type=content_type)
+        assert key in store.objects
+        uploaded.append(key)
+        if case == "store_refuses":
+            monkeypatch.setattr(storage, "delete_verified", _refuse)
+        return size
+
+    monkeypatch.setattr(storage, "upload_path", _upload)
+    try:
+        tasks_media.process_assessment_video(str(recording_id))
+    finally:
+        rows = _row_then_clean(world, recording_id)
+    assert len(uploaded) == 1
+    if case == "store_refuses":
+        # Not gone, so the row stops saying it is: the next purge lists it again.
+        assert rows[0]["media_deleted_at"] is None
+        assert rows[0]["media_delete_failures"] == 1
+        return
+    assert uploaded[0] not in store.objects
+    assert bool(rows) is (case == "purged")
+    if rows:
+        assert rows[0]["status"] != "ready"
+        assert rows[0]["media_deleted_at"] is not None
+
+
+@pytest.mark.parametrize("status", ["uploaded", "storage_failed"])
+def test_a_recording_whose_media_was_deleted_is_not_processed(monkeypatch, status) -> None:
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.api import assessment_recording as routes
+    from app.core.db import superadmin_scope
+    from app.services import assessment_media_retention
+    from app.workers import tasks_media
+
+    store = fake_s3.install(monkeypatch)
+    assembled = _stub_media_tools(monkeypatch)
+    world = World()
+    recording_id = _finalized(monkeypatch, world)
+
+    async def _allow(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(routes.video_access, "require_hiring_team", _allow)
+
+    async def _go():
+        await _delete_media(recording_id, erase_row=False)
+        engine, factory = await factory_or_skip()
+        try:
+            async with factory() as s:
+                async with superadmin_scope(s):
+                    await s.execute(
+                        text("UPDATE video_recordings SET status = :s, "
+                             "ended_at = now() - interval '2 days' WHERE id = :r"),
+                        {"s": status, "r": str(recording_id)})
+                    await s.commit()
+            async with factory() as s:
+                async with superadmin_scope(s):
+                    stuck = await assessment_media_retention.stuck_uploaded_recordings(s)
+                    assert recording_id not in {row.id for row in stuck}
+                    with pytest.raises(HTTPException) as refused:
+                        await routes.retry_video_processing(
+                            recording_id, session=s,
+                            user=SimpleNamespace(tenant_id=world.tenant_id, user_id=None))
+                    assert refused.value.status_code == 409
+                    assert "deleted" in refused.value.detail
+        finally:
+            await engine.dispose()
+
+    try:
+        asyncio.run(_go())
+        tasks_media.process_assessment_video(str(recording_id))
+    finally:
+        rows = _row_then_clean(world, recording_id)
+    assert rows[0]["status"] == status
+    assert assembled == [] and not store.objects

@@ -6,7 +6,7 @@ import { companyReply, findCompany, sendMessage } from "@/lib/demo-sim/actions";
 import type { DemoState, Thread } from "@/lib/demo-sim/types";
 import { findStaff } from "@/lib/demo-sim/workspace";
 import type { Attachment, Message } from "@/lib/conversations";
-import { findUpload, storedBlob } from "../blobs";
+import { fileUrl, findUpload, storedBlob } from "../blobs";
 import { refuse, route } from "../router";
 import { signedIn } from "../session";
 import { requireSession } from "./auth";
@@ -192,6 +192,6 @@ route("GET", "/conversations/attachments/:id/url", ({ params }) => {
     .find((item) => item.id === params.id);
   if (!attachment) throw refuse(404, "Attachment not found");
   const blob = storedBlob(attachment.key);
-  if (!blob) throw refuse(410, "The demo keeps an attachment only in the browser tab it was uploaded from.");
-  return { url: URL.createObjectURL(blob), expires_in: 300, issued_at: now() };
+  if (!blob) throw refuse(404, "This attachment is no longer available. Ask for it to be sent again.");
+  return { url: fileUrl(blob), expires_in: 300, issued_at: now() };
 });

@@ -358,14 +358,20 @@ describe("a row's actions", () => {
     expect(api.apiFetch).not.toHaveBeenCalled();
   });
 
-  it("has a Video button in every row that says the state and always opens", async () => {
+  it("has a Video button in every row that says the state, and opens once there is a recording", async () => {
     const handlers = everything();
-    await show([ready, waiting], handlers);
+    const none = row({ full_name: "None", link_id: "l-none", video_status: "No recording", video_status_detail: "There is no recording yet." });
+    await show([ready, waiting, none], handlers);
     const buttons = screen.getAllByRole("button", { name: /^Video of/ });
     expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
       "Video of Ready. The assessment video is ready to preview.",
       "Video of Waiting. The recording is still being processed. Check back shortly.",
+      "Video of None. There is no recording yet.",
     ]);
+    expect(buttons.map((button) => button.getAttribute("aria-disabled"))).toEqual([null, null, "true"]);
+    fireEvent.click(buttons[2]);
+    expect(handlers.onOpenVideo).not.toHaveBeenCalled();
+    expect(toastApi.toast).toHaveBeenLastCalledWith({ title: "Video is not available yet", description: "There is no recording yet." });
     fireEvent.click(buttons[1]);
     expect(handlers.onOpenVideo).toHaveBeenCalledWith(waiting);
   });

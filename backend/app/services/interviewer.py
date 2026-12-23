@@ -81,7 +81,7 @@ from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
 from app.prompts import registry
-from app.services import answer_quality, llm_router
+from app.services import answer_quality, compensation_guard, llm_router
 
 logger = logging.getLogger(__name__)
 
@@ -95,8 +95,6 @@ __all__ = [
     "COVERAGE_UNPROBED",
     "COVERAGE_WEAK",
     "MAX_FOLLOW_UPS",
-    "MAX_FOLLOW_UPS_PER_QUESTION",
-    "STOP_CONDITIONS",
     "STOP_EVERY_DIMENSION_COVERED",
     "STOP_EVIDENCE_SUFFICIENT",
     "STOP_FLOOR_REACHED",
@@ -147,11 +145,6 @@ def follow_up_budget(question_count: int) -> int:
     scaled = int(question_count) // QUESTIONS_PER_FOLLOW_UP
     return max(MAX_FOLLOW_UPS, min(MAX_FOLLOW_UPS_CEILING, scaled))
 
-#: One per base question. Two consecutive probes on the same point is where an
-#: interview starts to feel like cross-examination, and it is also what would
-#: let a single evasive candidate consume the whole conversation budget.
-MAX_FOLLOW_UPS_PER_QUESTION = 1
-
 #: How much transcript either graph sees. Enough to refer back without resending
 #: an entire interview on every turn, which would blow the token ceiling on the
 #: later questions of a long assessment.
@@ -187,11 +180,16 @@ def _recent(transcript: list[dict[str, Any]] | None) -> list[dict[str, str]]:
     HTTP request per turn and nothing holds the conversation between them.
     """
     rows = []
+    asked = ""
     for message in (transcript or [])[-TRANSCRIPT_TURNS * 2 :]:
         content = str(message.get("content") or "").strip()
+        speaker = "interviewer" if message.get("speaker") == "agent" else "candidate"
+        if speaker == "interviewer":
+            asked = content
+        else:
+            content = compensation_guard.redact_answer(asked, content)
         if not content:
             continue
-        speaker = "interviewer" if message.get("speaker") == "agent" else "candidate"
         rows.append({"speaker": speaker, "text": content[:600]})
     return rows
 
@@ -437,7 +435,7 @@ async def _decide_assess(state: _DecideState) -> _DecideState:
     """The model call. Every exception becomes stop=True, never a raised error."""
     payload: dict[str, Any] = {
         "current_question": state.get("question"),
-        "candidate_answer": state.get("answer"),
+        "candidate_answer": compensation_guard.redact_answer(state.get("question"), state.get("answer")),
         "conversation_so_far": _recent(state.get("transcript")),
     }
     specificity = _probe_specificity(int(state.get("specificity_reached") or 0))
@@ -724,33 +722,6 @@ STOP_PROMPTS_EXHAUSTED = "prompts_exhausted"
 #: 2026-08-29 for spec-doc6 4.4: "Ends when Sutra's question-count range AND
 #: evidence sufficiency are both satisfied."
 STOP_EVIDENCE_SUFFICIENT = "evidence_sufficient"
-
-#: The whole vocabulary, in the order `ConversationState.stop_conditions`
-#: reports them. It exists because `assessment_conversations.end_reason` now
-#: STORES one of these words, so the set has to be nameable in one place: the
-#: column's CHECK constraint (migration 0116) enumerates exactly this tuple,
-#: and `tests/test_vaada_end_reason.py` compares the two. Restating six string
-#: literals in SQL and hoping they keep step with six in Python is the drift
-#: `test_runbook_parity` exists to catch elsewhere.
-#:
-#: ONE member is written as an end reason since 2026-09-24:
-#: `prompts_exhausted`, because every item is asked and the early close that
-#: wrote `every_dimension_covered` is DELETED. That word stays in the tuple
-#: (and in the CHECK) so a row written while the early close existed still
-#: reads; the rest are conditions that HOLD at a stop without being the
-#: reason for it.
-#: The constraint states the rule that a reason is one of Vaada's named stop
-#: conditions, so recording a different one later is a code change rather than
-#: a production write that a forgotten migration refuses.
-STOP_CONDITIONS: tuple[str, ...] = (
-    STOP_FLOOR_REACHED,
-    STOP_EVERY_DIMENSION_COVERED,
-    STOP_NO_PROBE_OUTSTANDING,
-    STOP_NO_CONFLICT_OUTSTANDING,
-    STOP_EVIDENCE_SUFFICIENT,
-    STOP_PROMPTS_EXHAUSTED,
-)
-
 
 @dataclass(frozen=True)
 class DimensionEvidence:

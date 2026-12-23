@@ -1,10 +1,8 @@
 """Candidate code never executes in any Vivekium process. A static check.
 
-Candidate code, starter code and the model-written reference solution run in
-the sandbox and nowhere else (PLAN-p4 principle 2). The sandbox is a separate
-host reached over HTTP through `code_execution.judge0`; this module asks the
-other half of the question: can ANY process this repository ships start a
-program or evaluate a string?
+Candidate code is checked for syntax and reviewed by AI, and is never run
+(S-20, W-89). This module asks whether ANY process this repository ships can
+start a program or evaluate a string.
 
 The process is the backend image (API, worker functions and the on-demand
 Fargate task all run `backend/app`). Every module under it is parsed, and every EXECUTION CAPABILITY is found: an import of a
@@ -19,28 +17,35 @@ WHAT IS PINNED
    each with its reason. A new one fails here, naming the file, so adding an
    execution path is a reviewed line with a justification attached rather
    than something that arrives with a dependency bump.
-2. The one module on it today, the media pipeline's ffmpeg runner, cannot be
-   handed candidate code: it runs ONE `subprocess.run`, on an argv list, with
+2. The media pipeline's ffmpeg runner cannot be handed candidate code: it runs ONE `subprocess.run`, on an argv list, with
    no shell, and every argv it is given is a list literal whose program is
    `ffmpeg` or `ffprobe`. It names nothing that holds code (no coding model,
-   no coding service, no answer body).
+   no coding service, no answer body). The document reader starts one fixed
+   command, itself, and a file reaches it only as data on its input. The
+   syntax check starts one fixed command, its parser, and an answer reaches it
+   the same way; the parser itself can start or evaluate nothing.
 3. The sweeps themselves are checked against planted violations, so a
    detector that quietly stopped matching fails rather than passing.
 
 Comments never reach the AST and docstrings are skipped, so prose may say
-"subprocess" while code may not reach it. `test_code_execution_architecture`
-and `test_coding_key_confinement` pin the narrower rules for the coding
-packages themselves; this is the whole-product statement.
+"subprocess" while code may not reach it.
 """
 from __future__ import annotations
 
 import ast
 import pathlib
+import sys
+
+import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 ROOTS = (REPO / "backend" / "app",)
 
 MEDIA_RUNNER = "backend/app/services/video/processing.py"
+DOCUMENT_READER = "backend/app/services/projects/reading.py"
+SYNTAX_CHECK = "backend/app/services/assessment_paper/syntax.py"
+SYNTAX_CHILD = "backend/app/services/assessment_paper/syntax_child.py"
+SYNTAX_COMMAND = "[sys.executable, '-m', 'app.services.assessment_paper.syntax_child', language]"
 
 #: The only modules in any shipped process that may start a program.
 EXECUTION_ALLOWLIST: dict[str, str] = {
@@ -48,6 +53,16 @@ EXECUTION_ALLOWLIST: dict[str, str] = {
         "ffmpeg and ffprobe over an assessment recording the pipeline itself "
         "downloaded: a fixed binary and a built argv, never a shell and never "
         "code a candidate wrote (asserted below)."
+    ),
+    DOCUMENT_READER: (
+        "our own file reader, as a child process that can be killed: a fixed "
+        "interpreter and module, no shell, no candidate text in the arguments. "
+        "The file arrives on its input and is parsed, never run (asserted below)."
+    ),
+    SYNTAX_CHECK: (
+        "our own parser, as a child process that can be killed: a fixed "
+        "interpreter and module, and a language from a closed list. The answer "
+        "arrives on its input and is parsed, never run (asserted below)."
     ),
 }
 
@@ -61,8 +76,7 @@ EVALUATING_BUILTINS = frozenset({"exec", "eval", "compile", "__import__"})
 
 #: Names a module holding candidate code would use. The media runner may use none.
 CODE_HOLDING_NAMES = frozenset({
-    "coding_assessment", "code_execution", "coding", "CodingRun", "CodingSubmission",
-    "CodingQuestionKey", "answer_json", "reference_source", "starter_code",
+    "coding_review", "coding", "CodingPayload", "answer_json", "reference_source", "starter_code",
 })
 MEDIA_BINARIES = frozenset({"ffmpeg", "ffprobe"})
 
@@ -122,8 +136,8 @@ def test_only_the_allowlisted_modules_can_start_a_program_or_evaluate_code() -> 
             capable[_relative(path)] = hits
     unexpected = {path: sorted(hits) for path, hits in capable.items() if path not in EXECUTION_ALLOWLIST}
     assert not unexpected, (
-        "a shipped process gained an execution path. Candidate code runs in the "
-        f"sandbox only; justify it in EXECUTION_ALLOWLIST or remove it:\n  {unexpected}"
+        "a shipped process gained an execution path. Candidate code never "
+        f"runs; justify it in EXECUTION_ALLOWLIST or remove it:\n  {unexpected}"
     )
     missing = sorted(set(EXECUTION_ALLOWLIST) - set(capable))
     assert not missing, f"allowlisted modules no longer execute anything; drop them: {missing}"
@@ -182,6 +196,63 @@ def test_the_media_runner_runs_only_media_binaries_and_never_sees_code() -> None
     assert media_runner_violations(ast.parse(path.read_text(encoding="utf-8"))) == []
 
 
+READER_COMMAND = "[sys.executable, '-m', 'app.services.projects.reading']"
+READER_OPTIONS = frozenset({"stdin", "stdout", "env", "cwd"})
+
+
+def child_command_violations(tree: ast.AST, command: str, options: frozenset[str]) -> list[str]:
+    """Why this module could start anything but its one child, or []."""
+    problems: list[str] = []
+    calls = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name) and node.func.value.id == "subprocess"
+    ]
+    if len(calls) != 1:
+        problems.append(f"{len(calls)} subprocess calls, not one")
+    for call in calls:
+        if not call.args or ast.unparse(call.args[0]) != command:
+            problems.append("the command is not the fixed interpreter and module")
+        if extra := {str(k.arg) for k in call.keywords} - options:
+            problems.append(f"an option that is not sanctioned: {sorted(extra)}")
+    return problems
+
+
+def test_the_document_reader_starts_only_itself(monkeypatch) -> None:
+    from app.services.projects import reading
+
+    path = REPO / DOCUMENT_READER
+    assert child_command_violations(ast.parse(path.read_text(encoding="utf-8")), READER_COMMAND, READER_OPTIONS) == []
+
+    started: list[tuple] = []
+    real = reading.subprocess.Popen
+
+    def popen(*args, **kwargs):
+        started.append((args, kwargs))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(reading.subprocess, "Popen", popen)
+    name = "$(touch owned); --candidate.docx"
+    with pytest.raises(reading.DocumentRefused):
+        reading.read_document(b"candidate bytes", name)
+    [(args, kwargs)] = started
+    assert args == ([sys.executable, "-m", "app.services.projects.reading"],)
+    assert not kwargs.get("shell") and name not in kwargs["env"].values()
+
+
+def test_the_syntax_check_starts_only_its_parser() -> None:
+    from app.services.assessment_paper import syntax
+
+    tree = ast.parse((REPO / SYNTAX_CHECK).read_text(encoding="utf-8"))
+    options = frozenset({"input", "capture_output", "timeout", "env", "cwd", "check"})
+    assert child_command_violations(tree, SYNTAX_COMMAND, options) == []
+    # `language` is an argument of the command, so it comes from the closed list.
+    with pytest.raises(ValueError, match="no parser"):
+        syntax.check("python; touch owned", "x = 1")
+    # The parser is swept with every other module, and holds no capability.
+    assert capabilities(ast.parse((REPO / SYNTAX_CHILD).read_text(encoding="utf-8"))) == set()
+
+
 def test_the_sweeps_catch_what_they_are_for() -> None:
     """Mutation check, in process: each detector fires on the shape it targets."""
     planted = ast.parse(
@@ -196,10 +267,16 @@ def test_the_sweeps_catch_what_they_are_for() -> None:
     assert capabilities(documented) == set()
 
     handed_code = ast.parse(
-        "from app.models.coding import CodingRun\n"
+        "from app.services.assessment_paper import coding_review\n"
         "def _run_tool(argv): return subprocess.run(argv, shell=True)\n"
         "def run(run): _run_tool(['python', run.source])\n"
     )
+    assert child_command_violations(ast.parse(
+        "subprocess.Popen([sys.executable, '-m', name], shell=True)"
+    ), READER_COMMAND, READER_OPTIONS) == [
+        "the command is not the fixed interpreter and module",
+        "an option that is not sanctioned: ['shell']",
+    ]
     problems = media_runner_violations(handed_code)
     assert any("holds candidate code" in p for p in problems)
     assert any("shell" in p for p in problems)

@@ -4,9 +4,10 @@
 // would refuse throws, and `act` then saves nothing.
 import { COMPANY_ROLE_LABELS, LEADERSHIP_ROLES, manageableRoles, requiresDepartment, seatTitle } from "@/lib/staff-roles";
 import type { ComplianceDocumentType, ComplianceSlot, StaffRole, SupportMessage, SupportThreadStatus } from "@/lib/types";
+import { DemoRefusal } from "../demo-backend/router";
 import { sendEmail } from "./actions";
 import { PLANS, ROLLOVER_MONTHS, TRIAL_DAYS, addMonths, blankWorkspace, gstOn, planExpiry } from "./seed-workspace";
-import { newId } from "./store";
+import { getState, newId } from "./store";
 import type { DemoState, Job } from "./types";
 
 export type CompanyRole = StaffRole | "client";
@@ -82,7 +83,8 @@ export interface Workspace {
   lots: Lot[];
   purchases: Purchase[];
   ledger: Ledger[];
-  documents: { type: ComplianceDocumentType; fileName: string; size: number; at: string; by: string }[];
+  /** `key` is the uploaded file's place in the browser; a sample document has none. */
+  documents: { type: ComplianceDocumentType; fileName: string; size: number; at: string; by: string; key?: string }[];
 }
 
 export interface LeadershipInput {
@@ -95,6 +97,8 @@ export interface LeadershipInput {
   savedBy: string;
   at: string;
   usedDraft: boolean;
+  /** An administrator wrote it while nobody held the role. */
+  onBehalf?: boolean;
   goals: string;
   requirements: string;
   ideal: string;
@@ -159,6 +163,7 @@ export const GRANTS: Record<string, string> = {
   open_support_threads: "A A A A A A o o o A A A A",
   connect_own_mailbox: "A A A A A A A A A A A A A",
   author_leadership_intelligence: "o o o o o o A A A o o o o",
+  complete_evaluation_inputs: "A A o o o o o o o o o o o",
   view_leadership_intelligence: "A o o o o o A A o o o o o",
   create_job: "A A A A C - - - - A o - -",
   view_company_jobs: "A A A A A A A A A A A A A",
@@ -225,8 +230,10 @@ const cell = (role: CompanyRole, capability: string) => GRANTS[capability]?.spli
 export const byRole = (role: CompanyRole, capability: string) => /[A-Z]/.test(cell(role, capability));
 export const canEverHold = (role: CompanyRole, capability: string) => /[a-z]/i.test(cell(role, capability));
 
+/** A company's own limit on a role is above everything set for a person (`rbac.company_refusals`). */
 export function holds(member: StaffMember | undefined, capability: string): boolean {
   if (!member || member.status !== "active" || !canEverHold(member.role, capability)) return false;
+  if (getState().access.limits[member.companyId]?.[member.role]?.includes(capability)) return false;
   return member.pins[capability] ?? byRole(member.role, capability);
 }
 
@@ -519,16 +526,45 @@ export function workspaceFor(draft: DemoState, companyId: string): Workspace {
 const move = (workspace: Workspace, event: Ledger["event"], delta: number, note: string, at = now(), kind?: Kind) =>
   workspace.ledger.unshift({ id: newId("led"), at, event, delta, note, kind });
 
-/** Reports available, never below zero: `spendReport` refuses when there are none. */
+/** Reports available. Below zero when assessments already running finished without one: they are charged all the same. */
 export const balance = (workspace: Workspace | undefined, at = now()) =>
   (workspace?.ledger ?? []).reduce((sum, row) => sum + row.delta, 0) -
   (workspace?.lots ?? []).filter((lot) => lot.expiresAt <= at).reduce((sum, lot) => sum + lot.left, 0);
 
-/** Refuse, in the same words for the company and the candidate, when an assessment could not be paid for. */
-export function needReports(s: DemoState, companyId: string | undefined): void {
-  if (companyId && balance(s.workspaces.find((item) => item.companyId === companyId)) <= 0) {
-    refuse(`${companyName(s, companyId)} has no reports left, so assessments are paused until it buys a plan on its Billing page.`);
-  }
+const reportsOf = (s: DemoState, companyId: string) => balance(s.workspaces.find((item) => item.companyId === companyId));
+
+/** Open invitations and running assessments: each holds one report until it finishes (`_open_assessment_subunits`). */
+function held(s: DemoState, companyId: string, except?: string): number {
+  const jobs = new Set(s.jobs.filter((job) => job.companyId === companyId).map((job) => job.id));
+  return s.applications.filter(
+    (item) => item.id !== except && jobs.has(item.jobId) && item.stage === "Action needed" && item.assessment.status !== "complete",
+  ).length;
+}
+
+/** The server's three questions about the balance (`services/entitlements.py`), each a 402 in its words. */
+export function needReportsForInvites(s: DemoState, job: Job | undefined, count = 1): void {
+  if (!job) return;
+  const left = reportsOf(s, job.companyId);
+  const required = count + held(s, job.companyId);
+  if (left >= required) return;
+  throw new DemoRefusal(
+    402,
+    `Not enough reports. Inviting ${count === 1 ? "1 candidate" : `${count} candidates`} to this ${kindOf(job) === "STEM" ? "STEM" : "Non-STEM"} role ` +
+      "needs 1 report per V-HINT Analysis, and open invitations and assessments already under way hold reports too: " +
+      `${required} reports in all. Current balance: ${left} reports, ${required - left} short. Not enough reports for another invitation. ` +
+      "Nobody was invited. Top up, or invite fewer candidates.",
+  );
+}
+
+/** Asked when the clock would start. The candidate is told nothing about the employer's balance. */
+export function needReportToStart(s: DemoState, job: Job | undefined, applicationId: string): void {
+  if (!job || reportsOf(s, job.companyId) >= 1 + held(s, job.companyId, applicationId)) return;
+  throw new DemoRefusal(402, "This assessment cannot be started right now. Please try again later, and contact the hiring team if this continues.");
+}
+
+export function needReportsForNewJob(s: DemoState, companyId: string): void {
+  if (reportsOf(s, companyId) > 0) return;
+  throw new DemoRefusal(402, "Your reports are used up, so new jobs cannot be created. Buy a plan to continue creating jobs and assessing candidates.");
 }
 
 /** Take what is past its term (three months, or 30 days for the Trial) off the balance, with a line in the statement for each. */
@@ -567,7 +603,9 @@ export function buyPlan(draft: DemoState, actorId: string, planId: string): void
   if (alreadyBought(workspace, planId)) refuse("The Trial can be bought once for each company. Choose another plan.");
   const at = now();
   expireReports(workspace, at);
-  addLot(workspace, `${plan.name} plan`, plan.reports, at, planExpiry(plan, at));
+  // What was used beyond the balance comes out of the new reports first.
+  const owed = Math.max(0, -balance(workspace, at));
+  addLot(workspace, `${plan.name} plan`, Math.max(0, plan.reports - owed), at, planExpiry(plan, at));
   const count = draft.workspaces.reduce((sum, item) => sum + item.purchases.length, 0);
   workspace.purchases.unshift({
     id: newId("buy"),
@@ -585,10 +623,9 @@ export function buyPlan(draft: DemoState, actorId: string, planId: string): void
 /** The role type of a job; the statement keeps it with each report used. */
 export const kindOf = (job: Job): Kind => (["engineering", "data"].includes(job.family) ? "STEM" : "NON_STEM");
 
-/** A finished assessment uses one report. */
+/** A finished assessment uses one report, even into the negative: the work is done. */
 export function spendReport(draft: DemoState, job: Job | undefined): void {
   if (!job) return;
-  needReports(draft, job.companyId);
   const workspace = workspaceFor(draft, job.companyId);
   expireReports(workspace);
   draw(workspace, 1);
@@ -643,25 +680,48 @@ export function leadersOf(s: DemoState, companyId: string): { company: StaffMemb
 export function saveLeadership(
   draft: DemoState,
   actorId: string,
-  values: Pick<LeadershipInput, "goals" | "requirements" | "ideal" | "usedDraft">,
+  values: Omit<LeadershipWords, "onBehalf">,
 ): void {
   const actor = findStaff(draft, actorId);
   if (!actor || !holds(actor, "author_leadership_intelligence")) return refuse("Only your company's leaders and department heads write this.");
+  write(draft, actor, actor.department, leaderInput(draft, actor), values);
+}
+
+type LeadershipWords = Pick<LeadershipInput, "goals" | "requirements" | "ideal" | "usedDraft" | "onBehalf">;
+
+function write(draft: DemoState, actor: StaffMember, department: string | null, before: LeadershipInput | undefined, values: LeadershipWords): void {
   const words = [values.goals, values.requirements, values.ideal].join("\n");
   if (!words.trim()) refuse("Write at least one of the three sections before saving.");
-  const before = leaderInput(draft, actor);
   const next: LeadershipInput = {
     ...values,
     id: before?.id ?? newId("lead-in"),
     companyId: actor.companyId,
     authorId: actor.id,
-    department: actor.department,
+    department,
     version: (before?.version ?? 0) + 1,
     savedBy: actor.name,
     at: now(),
     notUsed: linesNotUsed(words),
   };
   draft.leadership = [...draft.leadership.filter((item) => item !== before), next];
+}
+
+/** The leadership roles nobody holds, null being the company's own. */
+export const emptySeats = (s: DemoState, companyId: string): (string | null)[] => [
+  ...(leadersOf(s, companyId).company.length ? [] : [null]),
+  ...(s.workspaces.find((item) => item.companyId === companyId)?.departments ?? []).filter((name) => !headsOf(s, companyId, name).length),
+];
+
+/** What was last written for one of them. */
+export const seatInput = (s: DemoState, companyId: string, department: string | null) =>
+  s.leadership.find((item) => item.companyId === companyId && item.department === department && (department !== null || item.onBehalf));
+
+/** An administrator writes for a role nobody holds; the record keeps their name. */
+export function saveOnBehalf(draft: DemoState, actorId: string, department: string | null, values: Omit<LeadershipWords, "onBehalf">): void {
+  const actor = findStaff(draft, actorId);
+  if (!actor || !holds(actor, "complete_evaluation_inputs")) return refuse("Only a company administrator writes this for an empty role.");
+  if (!emptySeats(draft, actor.companyId).includes(department)) refuse("Somebody holds this role, so they write their own input.");
+  write(draft, actor, department, seatInput(draft, actor.companyId, department), { ...values, onBehalf: true });
 }
 
 /* Compliance documents */
@@ -678,9 +738,9 @@ const DOCUMENTS: [ComplianceDocumentType, string, ComplianceSlot["group"]][] = [
 /** Every filed document opens this one page, whatever was chosen. */
 export const SAMPLE_DOCUMENT = "/demo/sample-document.pdf";
 
-export const documentSlots = (workspace: Workspace | undefined): ComplianceSlot[] =>
+export const documentSlots = (documents: Workspace["documents"]): ComplianceSlot[] =>
   DOCUMENTS.map(([document_type, label, group]) => {
-    const file = workspace?.documents.find((item) => item.type === document_type);
+    const file = documents.find((item) => item.type === document_type);
     return {
       document_type,
       label,
@@ -696,10 +756,10 @@ export function removeDocument(draft: DemoState, companyId: string, type: Compli
   workspace.documents = workspace.documents.filter((item) => item.type !== type);
 }
 
-/** Files the sample document. The chosen file is never opened; only its slot is filled. */
-export function fileDocument(draft: DemoState, companyId: string, type: ComplianceDocumentType, by: string): void {
+/** Files the uploaded document in its slot, in place of the one before it. */
+export function fileDocument(draft: DemoState, companyId: string, type: ComplianceDocumentType, by: string, file: { fileName: string; size: number; key?: string }): void {
   removeDocument(draft, companyId, type);
-  workspaceFor(draft, companyId).documents.push({ type, fileName: `sample-${type.replaceAll("_", "-")}.pdf`, size: 1_000, at: now(), by });
+  workspaceFor(draft, companyId).documents.push({ type, ...file, at: now(), by });
 }
 
 /* Support */

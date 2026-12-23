@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 /**
  * Vivekium Tailwind theme.
@@ -357,7 +358,16 @@ const config: Config = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    // How much room a block has, not the window: the V-HINT Analysis opens on a
+    // page beside the menu and in a dialog. Needs an ancestor with
+    // `[container-type:inline-size]`; without one the narrow layout stays.
+    plugin(({ addVariant }) => {
+      addVariant("roomy", "@container (min-width: 36rem)");
+      addVariant("broad", "@container (min-width: 50rem)");
+    }),
+  ],
 };
 
 export default config;

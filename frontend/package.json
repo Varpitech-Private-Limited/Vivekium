@@ -16,6 +16,7 @@
     "contrast": "node scripts/check-contrast.mjs",
     "qa:visual": "node scripts/visual-qa.mjs",
     "qa:join": "node scripts/e2e-join.mjs",
+    "qa:demo": "node scripts/demo-walk.mjs",
     "qa:candidates": "node scripts/candidates-layout.mjs"
   },
   "dependencies": {
@@ -42,7 +43,6 @@
     "next": "^16.4.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "recharts": "^3.11.3",
     "sharp": "^0.35.6",
     "tailwind-merge": "^2.3.0",
     "tailwindcss-animate": "^1.0.7",

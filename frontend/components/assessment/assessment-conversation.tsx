@@ -4,9 +4,9 @@
 //
 // ONE MODE. Every candidate takes the same proctored, question-by-question
 // assessment: prose answered by typing or speaking, multiple choice and
-// fill-in-the-blank by clicking and typing, coding in the editor. The format
-// on screen comes from the server's `question`, and the answer field is
-// whatever `QuestionRenderer` dispatches for it.
+// fill-in-the-blank by clicking and typing. The format on screen comes from
+// the server's `question`, and the answer field is whatever `QuestionRenderer`
+// dispatches for it.
 //
 // FIXED ORDER, AND THE SERVER NAMES THE TURN. Only the current turn is
 // answerable. Every submission carries the server's `turn_seq`, and a
@@ -38,7 +38,6 @@ import { BrandLoader, VivekiumAiThinking } from "@/components/brand";
 import { PageHeader } from "@/components/app-shell";
 import { AssessmentProgress } from "@/components/assessment-progress";
 import { AutosaveIndicator } from "@/components/assessment/autosave-indicator";
-import { CodingSubmitButton } from "@/components/assessment/coding-submit-button";
 import { AssistantMessage, CandidateMessage } from "@/components/assessment/chat-message";
 import { HistoryList } from "@/components/assessment/history-list";
 import { QuestionRenderer } from "@/components/assessment/question-renderer";
@@ -60,15 +59,11 @@ import {
   emptyAnswerFor,
   isAnswerComplete,
   isAnswerEmpty,
-  isCodingAnswer,
-  starterCodeFor,
   textOf,
   turnIsProse,
   turnKeyFor,
 } from "@/lib/assessment/answers";
 import { clearDraft, readDraft, useAutosaveDraft } from "@/lib/assessment/autosave";
-import { waitForPreparation } from "@/lib/assessment/preparation";
-import { CodingConversationContext } from "@/lib/assessment/coding";
 import type {
   AnswerPayload,
   ConversationTurn,
@@ -80,8 +75,7 @@ import type {
 
 /** How often a turn the proctoring layer is holding still is asked for
  *  again. The start is rate limited at ten a minute, so this stays well under
- *  it; a conversation being PREPARED polls its own read instead
- *  (`lib/assessment/preparation`). */
+ *  it. */
 export const WAITING_POLL_MS = 10000;
 
 /** Attempts at an answer the clock submitted, when the network fails it. Each
@@ -187,14 +181,6 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
   const turnKey =
     hasTurn && conversation ? turnKeyFor(conversation.conversation_id, conversation.turn_seq) : null;
   const prose = turnIsProse(question);
-  // Untouched starter code is not an answer. A version 2 coding question
-  // carries one starter per language, so the comparison follows the language
-  // the answer is in (`starterCodeFor`), never the first one offered.
-  const isEmpty = React.useCallback(
-    (candidate: AnswerPayload | null) =>
-      isAnswerEmpty(candidate, starterCodeFor(question, candidate)),
-    [question]
-  );
   const bridgePaused = Boolean(bridge.paused);
   const serverPaused = Boolean(conversation?.turn?.paused) || conversation?.status === "paused";
   const voiceHoldsClock = SERVER_PAUSED_PHASES.includes(voicePhase);
@@ -229,7 +215,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     turnKey,
     turnSeq: answerable ? (conversation?.turn_seq ?? null) : null,
     value,
-    isEmpty,
+    isEmpty: isAnswerEmpty,
     prose,
     enabled: answerable && !clockPaused && !sending && !voiceOccupied,
     onStale: () => void resync(),
@@ -253,40 +239,15 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     };
   }, [adopt, linkId]);
 
-  // A conversation being prepared, or a turn the server is holding still, is
-  // asked for again until it can be answered. The server's answer is the
-  // only thing that ends the wait; a spoken answer being transcribed is
-  // followed by its own poll and needs no second one.
+  // A turn the server is holding still is asked for again until it can be
+  // answered. The server's answer is the only thing that ends the wait; a
+  // spoken answer being transcribed is followed by its own poll and needs no
+  // second one.
   const waiting =
     conversation !== null &&
     (conversation.status === "paused" ||
       (conversation.status === "active" && Boolean(conversation.turn?.paused) && !voiceHoldsClock));
   useVisibleInterval(resync, WAITING_POLL_MS, waiting);
-
-  // Questions being written: poll the preparation read with backoff, then
-  // start ONCE when it is ready. A failed preparation stops the wait and
-  // offers the start again, which dispatches a fresh preparation.
-  const preparing = conversation?.status === "preparing";
-  const [preparationFailed, setPreparationFailed] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    if (!preparing) return;
-    let cancelled = false;
-    void waitForPreparation(linkId, { isCancelled: () => cancelled }).then((state) => {
-      if (cancelled || state === null) return;
-      if (state.status === "failed") {
-        setPreparationFailed(state.message ?? "We could not prepare your assessment. Please try again in a few minutes.");
-      } else {
-        void resync();
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [linkId, preparing, resync]);
-  const retryPreparation = React.useCallback(async () => {
-    setPreparationFailed(null);
-    if ((await resync()) === null) setPreparationFailed("We could not reach the assessment. Please try again in a few minutes.");
-  }, [resync]);
 
   // The proctoring layer released a pause: the server extended the deadline
   // by however long it lasted, so the face re-reads it.
@@ -332,7 +293,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     endRef.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
   }, [conversation?.history.length, conversation?.prompt, sending]);
 
-  const complete = isAnswerComplete(value, starterCodeFor(question, value));
+  const complete = isAnswerComplete(value);
   const view = React.useRef({ conversation, question, turnKey, prose, answerable });
   view.current = { conversation, question, turnKey, prose, answerable };
 
@@ -362,12 +323,11 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     if (!current?.prompt || currentKey === null || !open || sendingRef.current) {
       return "not_sent";
     }
-    const currentStarter = starterCodeFor(currentQuestion, currentValue);
-    const empty = options.voice ? false : isAnswerEmpty(currentValue, currentStarter);
+    const empty = options.voice ? false : isAnswerEmpty(currentValue);
     if (
       !options.timedOut &&
       !options.voice &&
-      (currentValue === null || !isAnswerComplete(currentValue, currentStarter))
+      (currentValue === null || !isAnswerComplete(currentValue))
     ) {
       return "not_sent";
     }
@@ -563,29 +523,6 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
               <VivekiumAiThinking size={30} className="text-base font-medium" />
             ) : null}
 
-            {preparing && preparationFailed ? (
-              <Card className="shadow-card" data-testid="preparation-failed">
-                <CardContent className="p-8 text-center">
-                  <h2 className="text-subheading font-semibold">Your assessment is not ready</h2>
-                  <p className="mt-2 text-sm">{preparationFailed}</p>
-                  <Button className="mt-5" onClick={() => void retryPreparation()}>
-                    Try again
-                  </Button>
-                </CardContent>
-              </Card>
-            ) : preparing ? (
-              <div className="flex justify-center py-12 text-sm" data-testid="preparing">
-                <VivekiumAiThinking
-                  size={34}
-                  label={`${
-                    conversation.progress_label === "Preparing your assessment"
-                      ? "Your questions are being prepared"
-                      : conversation.progress_label
-                  }. This page will carry on by itself in a moment.`}
-                />
-              </div>
-            ) : null}
-
             {conversation?.status === "terminated" ? (
               <Card className="shadow-card" data-testid="termination-notice">
                 <CardContent className="p-8 text-center">
@@ -677,7 +614,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                         ref={voiceRef}
                         conversationId={conversation.conversation_id}
                         turnSeq={conversation.turn_seq}
-                        disabled={inputDisabled || !isEmpty(value)}
+                        disabled={inputDisabled || !isAnswerEmpty(value)}
                         onPhaseChange={setVoicePhase}
                         onTranscribed={(id, transcript, byClock) =>
                           void sendSpokenAnswer(id, transcript, byClock)
@@ -691,22 +628,18 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                     </div>
                   ) : null}
                   {showTyping && fieldHooks && value !== null ? (
-                    // A coding question's Run button needs the conversation it
-                    // belongs to; `useCodingConversationId` throws without it.
-                    <CodingConversationContext.Provider value={conversation.conversation_id}>
-                      <QuestionRenderer
-                        // A follow-up or a re-ask has no question row of its
-                        // own; it is prose, and prose renders as a short answer.
-                        question={question ?? proseTurn(turnKey)}
-                        prompt={conversation.prompt}
-                        value={value}
-                        onChange={setValue}
-                        disabled={inputDisabled}
-                        autosave={autosave}
-                        fieldHooks={fieldHooks}
-                        onSubmitShortcut={() => void submit({ timedOut: false })}
-                      />
-                    </CodingConversationContext.Provider>
+                    <QuestionRenderer
+                      // A follow-up or a re-ask has no question row of its
+                      // own; it is prose, and prose renders as a short answer.
+                      question={question ?? proseTurn(turnKey)}
+                      prompt={conversation.prompt}
+                      value={value}
+                      onChange={setValue}
+                      disabled={inputDisabled}
+                      autosave={autosave}
+                      fieldHooks={fieldHooks}
+                      onSubmitShortcut={() => void submit({ timedOut: false })}
+                    />
                   ) : null}
                   {showTyping ? (
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -717,37 +650,26 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                           variant="ghost"
                           size="sm"
                           className="rounded-full"
-                          disabled={inputDisabled || isEmpty(value)}
+                          disabled={inputDisabled || isAnswerEmpty(value)}
                           onClick={() => setValue(question ? emptyAnswerFor(question) : { text: "" })}
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
                           Clear
                         </Button>
-                        {question?.question_type === "coding" && isCodingAnswer(value) ? (
-                          // A coding answer is final: the press confirms, naming
-                          // the language, before the hidden tests are run.
-                          <CodingSubmitButton
-                            language={value.language}
-                            disabled={inputDisabled || !complete}
-                            sending={sending}
-                            onConfirm={() => void submit({ timedOut: false })}
-                          />
-                        ) : (
-                          <Button
-                            size="icon"
-                            className="h-11 w-11 rounded-full"
-                            title="Send"
-                            disabled={inputDisabled || !complete}
-                            onClick={() => void submit({ timedOut: false })}
-                          >
-                            {sending ? (
-                              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                            ) : (
-                              <ArrowUp className="h-5 w-5" aria-hidden="true" />
-                            )}
-                            <span className="sr-only">{sending ? "Sending" : "Send"}</span>
-                          </Button>
-                        )}
+                        <Button
+                          size="icon"
+                          className="h-11 w-11 rounded-full"
+                          title="Send"
+                          disabled={inputDisabled || !complete}
+                          onClick={() => void submit({ timedOut: false })}
+                        >
+                          {sending ? (
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <ArrowUp className="h-5 w-5" aria-hidden="true" />
+                          )}
+                          <span className="sr-only">{sending ? "Sending" : "Send"}</span>
+                        </Button>
                       </div>
                     </div>
                   ) : null}

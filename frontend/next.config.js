@@ -111,14 +111,13 @@ const nextConfig = {
 
   // Barrel-file cost. `import { Users } from "lucide-react"` pulls the package's
   // index, which re-exports well over a thousand modules; the same is true of
-  // recharts. In development every one of those modules is compiled
+  // framer-motion. In development every one of those modules is compiled
   // and served individually, which is a large part of why a first visit to a
   // page takes seconds. This rewrites each barrel import to the single file it
   // actually needs. Behaviour is identical, only the module graph shrinks.
   experimental: {
     optimizePackageImports: [
       "lucide-react",
-      "recharts",
       "framer-motion",
     ],
   },
@@ -175,6 +174,10 @@ const nextConfig = {
       { source: "/pricing", destination: "/investment", permanent: true },
       // Retired 2026-12-19 (docs/DECISIONS.md F-11): stale and internal.
       { source: "/docs", destination: "/why", permanent: false },
+      // The workspace opens on Jobs. Not `redirect()` in a page: on a client
+      // navigation, such as after sign-in, that shows an empty workspace until
+      // the router has moved on.
+      { source: "/org", destination: "/org/jobs", permanent: false },
       ...Object.entries(RETIRED_DASHBOARDS).map(([key, section]) => ({
         source: `/org/intelligence/${key}`,
         destination: `/org/intelligence${section ? `#${section}` : ""}`,
@@ -284,23 +287,26 @@ const nextConfig = {
     ];
 
     // The demo simulation: never indexed, and the browser itself refuses any
-    // request that leaves this origin. The last matching policy wins.
-    const demoHeaders = [
+    // request that leaves this origin. On the demo's own host a page may also
+    // ask GitHub's two public addresses, for the repository a visitor names
+    // (lib/demo-backend/github.ts). The last matching policy wins.
+    const demoPolicy = contentSecurityPolicy().replace(/ https:[^ ;]*/g, "");
+    const demoHeaders = (policy) => [
       { key: "X-Robots-Tag", value: "noindex, nofollow" },
-      {
-        key: "Content-Security-Policy",
-        value: contentSecurityPolicy().replace(/ https:[^ ;]*/g, ""),
-      },
+      { key: "Content-Security-Policy", value: policy },
     ];
+    const demoHostHeaders = demoHeaders(
+      demoPolicy.replace("connect-src", "connect-src https://api.github.com https://raw.githubusercontent.com"),
+    );
     baseline.push(
+      { source: "/demo-sim/:path*", headers: demoHeaders(demoPolicy) },
+      { source: "/demo/:path+", headers: demoHeaders(demoPolicy) },
       {
         source: "/:path*",
         has: [{ type: "header", key: "x-viewer-host", value: "demo.vivekium.com" }],
-        headers: demoHeaders,
+        headers: demoHostHeaders,
       },
-      { source: "/:path*", has: [{ type: "host", value: "demo.localhost" }], headers: demoHeaders },
-      { source: "/demo-sim/:path*", headers: demoHeaders },
-      { source: "/demo/:path+", headers: demoHeaders },
+      { source: "/:path*", has: [{ type: "host", value: "demo.localhost" }], headers: demoHostHeaders },
     );
 
     const security =

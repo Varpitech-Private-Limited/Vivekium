@@ -35,7 +35,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -52,8 +52,10 @@ from app.models import (
     Candidate,
     Tenant,
 )
+from app.models.dual_mode import MODE_PAPER
 from app.workers.dispatch import dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
+from app.workers.schedule import schedule_once_after_commit
 from app.workers.runtime import (
     TaskContext,
     resolve_tenant_id as _resolve_tenant_id,
@@ -863,6 +865,25 @@ def run_matching(ctx: TaskContext, job_id: str):
 
 
 @task(
+    name="pickready.start_waiting_matching",
+    queue=Queue.WAITING_PERSON,
+    rls="tenant",
+    max_attempts=2,
+    backoff_seconds=5.0,
+)
+def start_waiting_matching(tenant_id: str):
+    """Start AI Matching on this company's published jobs that waited for an
+    evaluation input and have every one now. Sent after each input is saved
+    (`services/evaluation_readiness.wake`)."""
+    from app.services import evaluation_readiness
+
+    async def _task():
+        async with _tenant_worker_session(tenant_id) as session:
+            await evaluation_readiness.start_waiting(session, uuid.UUID(tenant_id))
+    _run(_task())
+
+
+@task(
     name="pickready.draft_job_skills",
     queue=Queue.WAITING_PERSON,
     rls="tenant",
@@ -977,8 +998,8 @@ def reconcile_job_setup():
     from app.models.job import SKILLS_DRAFT_DRAFTING, SKILLS_DRAFT_NOT_STARTED, Job
     from sqlalchemy import func
 
-    from app.models.job_skill_snapshot import JobSkillSnapshot
-    from app.services import skills
+    from app.models.job_skill_snapshot import SNAPSHOT_SOURCE_CYCLE, JobSkillSnapshot
+    from app.services import evaluation_readiness, skills
 
     #: Bounded per tick. Each selected job costs one dispatch here and at most
     #: one model call in its own invocation.
@@ -990,7 +1011,12 @@ def reconcile_job_setup():
                 select(JobCompetency.id).where(JobCompetency.job_id == Job.id).exists()
             )
             frozen = (
-                select(JobSkillSnapshot.id).where(JobSkillSnapshot.job_id == Job.id).exists()
+                select(JobSkillSnapshot.id)
+                .where(
+                    JobSkillSnapshot.job_id == Job.id,
+                    JobSkillSnapshot.source != SNAPSHOT_SOURCE_CYCLE,
+                )
+                .exists()
             )
             jobs = (
                 await session.execute(
@@ -1027,9 +1053,6 @@ def reconcile_job_setup():
                     .limit(BATCH)
                 )
             ).scalars().all()
-            if not jobs:
-                logger.debug("job_setup.reconcile_noop")
-                return
             queued = 0
             skipped: dict[str, int] = {}
             for job in jobs:
@@ -1061,6 +1084,10 @@ def reconcile_job_setup():
                 "job_setup.reconciled examined=%d queued=%d skipped=%s",
                 len(jobs), queued, skipped or "{}",
             )
+            # The other thing a job waits for: published, never matched, and an
+            # input completed by something that sent no wake (an invitation
+            # accepted, a policy changed).
+            await evaluation_readiness.start_waiting(session)
     _run(_task())
 
 
@@ -1121,7 +1148,7 @@ def run_functional_assessment(link_id: str):
     REVOKE (migration 0130), and an existing report found under the lock means
     return before anything is spent. A run that could not assess a skill
     writes no report and returns; this task's own retry does not re-run it,
-    the hourly `release_held_assessments` sweep does, bounded by
+    the nightly `release_held_assessments` sweep does, bounded by
     `miti_not_assessed_attempts`.
     """
     from app.models.assessment import AssessmentConversation
@@ -1129,8 +1156,8 @@ def run_functional_assessment(link_id: str):
     from app.models.job import Job
     from app.services import entitlements, locks
     from app.services.assessment_pipeline import persistence
-    from app.services.coding_assessment import submissions as coding_submissions
     from app.services.functional_assessment import run_assessment
+    from app.services.miti import paper as miti_paper
 
     async def _task():
         # BEFORE the work, never after. A lease taken after the model calls
@@ -1150,9 +1177,8 @@ def run_functional_assessment(link_id: str):
                     raise ValueError(f"Application {link_id} not found")
                 # A SECOND RUN IS A NO-OP (CONTRACT v1 "Grading"). The report is
                 # immutable and insert-only; under the lock, an existing one means
-                # the work is done, and a redelivered dispatch, the retry sweep or
-                # a coding completion racing the conversation's own dispatch all
-                # land here and return.
+                # the work is done, and a redelivered dispatch and the retry
+                # sweep both land here and return.
                 if await persistence.report_exists(session, link.id):
                     logger.info(
                         "functional_assessment.already_written link_id=%s", link_id
@@ -1166,24 +1192,27 @@ def run_functional_assessment(link_id: str):
                         )
                     )
                 ).scalars().first()
-                # SCORING WAITS FOR AN OWED CODING ANSWER (CONTRACT v2 P4, v8).
-                # Answering the last question completes the conversation and
-                # dispatches scoring while a final coding submission may still be
-                # executing. Held, not failed: the submission's own completion
-                # dispatches scoring again (`coding_submissions` hands it over when
-                # the last open one closes), and once every open one is older than
-                # `coding_execution_max_wait_hours` this proceeds and the evidence
-                # reads unavailable, which Miti states as Not assessed.
+                if (
+                    conversation is not None
+                    and conversation.mode == MODE_PAPER
+                    and conversation.submit_reason is None
+                ):
+                    # The report is written once and for good, so a paper that
+                    # was never closed is refused, not graded on what it holds.
+                    # The sweep closes it if it is over and orders its grading.
+                    dispatch_after_commit(session, "pickready.reconcile_assessment_papers")
+                    await session.commit()
+                    raise RuntimeError(f"the paper of application {link_id} is not closed")
+                # A paper is scored once its code has been reviewed.
                 if conversation is not None:
-                    hold = await coding_submissions.scoring_hold(
-                        session, conversation_id=conversation.id
-                    )
-                    if hold.hold:
-                        logger.info(
-                            "functional_assessment.held_for_coding link_id=%s open=%d",
-                            link_id, hold.open_submissions,
-                        )
-                        return
+                    if miti_paper.is_paper(conversation):
+                        owed = await miti_paper.scoring_waits(session, conversation.id)
+                        if owed:
+                            logger.info(
+                                "functional_assessment.held_for_review link_id=%s open=%d",
+                                link_id, owed,
+                            )
+                            return
                 if await entitlements.restriction_reason(
                     session, link.tenant_id, entitlements.ACTION_BILLABLE_AI_WORK
                 ) is not None:
@@ -1196,21 +1225,19 @@ def run_functional_assessment(link_id: str):
                 async with commit_before_model_calls(session):
                     result = await run_assessment(session, job, link)
                 if result.report_id is not None:
-                    # The proctoring report is written AFTER the V-HINT Analysis and
-                    # by a separate task, so the two never race on the same rows
-                    # and a proctoring failure can never take the assessment
-                    # report with it. After commit: a rolled-back report
-                    # dispatches nothing.
+                    # Its own task, so a proctoring failure can never take the
+                    # graded report with it. A paper's finish has already ordered
+                    # it; `report.generate` returns the row that exists.
                     dispatch_after_commit(
                         session, "pickready.generate_proctoring_report", args=[str(link_id)]
                     )
-                    # Its own task for the same reason: a V-HINT draft that fails
-                    # never takes the assessment report with it. It returns at
-                    # once for a job whose V-HINT settings are not locked.
+                    # The V-HINT Analysis is written when the graded report AND the
+                    # proctoring report exist (D9). Whichever commits last finds
+                    # both, so each of them orders it; `vhint.gate` decides.
                     dispatch_after_commit(
                         session, "pickready.generate_vhint_analysis", args=[str(link_id)],
                         resource_type="job_candidate_link", resource_id=link.id,
-                        idempotent=True,
+                        idempotent=True, tenant_id=link.tenant_id,
                     )
                 await session.commit()
     _run(_task())
@@ -1222,10 +1249,18 @@ def run_functional_assessment(link_id: str):
     rls="tenant",
     max_attempts=2,
     backoff_seconds=5.0,
+    bind=True,
 )
-def generate_vhint_analysis(link_id: str):
+def generate_vhint_analysis(ctx: TaskContext, link_id: str):
     """Write one V-HINT Analysis from the stored report. A draft that never
-    meets the rules raises: nothing is written and the job reads failed.
+    meets the rules raises: nothing is written and the job reads failed. The
+    first run that fails sets one run of the sweep for soon after; the nightly
+    sweep orders every later one (`vhint.gate.owed` bounds them).
+
+    THE GATE COMES BEFORE THE LEASE. The graded report and the proctoring
+    report each order this task after their own commit, so the later of the two
+    finds both. If a run that is about to find one missing took the lease
+    first, it would turn away the run that has both.
 
     The lease is V-HINT's own and names the settings version. Scoring dispatches
     this task while it still holds SCORING, so sharing that lease dropped a run
@@ -1233,23 +1268,37 @@ def generate_vhint_analysis(link_id: str):
     the one a settings change dispatched. A held lease therefore always means
     another run is writing exactly this analysis."""
     from app.models.candidate import JobCandidateLink
-    from app.services import locks
-    from app.services.vhint import generation, job_settings
+    from app.services import evaluation_cycles, locks
+    from app.services.vhint import gate, generation
 
     async def _task():
         tenant_id = await _resolve_tenant_id("link", link_id)
         if tenant_id is None:
             logger.warning("vhint.link_missing link_id=%s", link_id)
             return
+        try:
+            await _write(tenant_id)
+        except Exception:
+            # Set at the first attempt: a run stopped for time has no last one.
+            # If a later attempt writes the Analysis, the sweep finds nothing owed.
+            if ctx.attempt == 1:
+                async with _tenant_worker_session(tenant_id) as session:
+                    if not await gate.failed_before(session, uuid.UUID(str(link_id))):
+                        schedule_once_after_commit(
+                            session, gate.SWEEP, datetime.now(timezone.utc) + gate.RETRY_AFTER
+                        )
+                        await session.commit()
+            raise
+
+    async def _write(tenant_id):
         async with _tenant_worker_session(tenant_id) as session:
             link = await session.get(JobCandidateLink, uuid.UUID(str(link_id)))
-            # `generate` reads this same loaded row, so it writes the version
-            # the lease names even if the settings change meanwhile.
-            settings = None if link is None else await job_settings.get(session, link.job_id)
-            if settings is None or settings.locked_at is None:
-                logger.info("vhint.not_due link_id=%s", link_id)
+            reason = await gate.blocked_by(session, uuid.UUID(str(link_id)))
+            if link is None or reason is not None:
+                logger.info("vhint.not_due link_id=%s reason=%s", link_id, reason)
                 return
-            async with locks.lease(locks.VHINT, f"{link_id}:{settings.version}") as acquired:
+            version = (await evaluation_cycles.inputs_for(session, link.id)).settings_version
+            async with locks.lease(locks.VHINT, f"{link_id}:{version}") as acquired:
                 if not acquired:
                     logger.info("vhint.already_running link_id=%s", link_id)
                     return
@@ -1271,7 +1320,8 @@ def suggest_vhint_outcomes(job_id: str):
     """Fill an UNLOCKED job's five outcomes with suggestions (V-06), condensed
     from the attached KPI or KRA file when there is one (spec section 6)."""
     from app.models.job import Job
-    from app.services import object_storage, resume_parsing
+    from app.services import object_storage
+    from app.services.projects import reading
     from app.services.vhint import generation, job_settings
 
     async def _task():
@@ -1287,9 +1337,14 @@ def suggest_vhint_outcomes(job_id: str):
                 return
             kpi_text = ""
             if row.kpi_file_key is not None:
-                kpi_text = resume_parsing.extract_text(
-                    object_storage.get_bytes(row.kpi_file_key), ""
-                )
+                try:
+                    kpi_text = reading.read_document(
+                        object_storage.get_bytes(row.kpi_file_key), None
+                    )["text"]
+                except reading.DocumentRefused as exc:
+                    if exc.temporary:
+                        raise  # the task is tried again
+                    logger.warning("vhint.kpi_refused job_id=%s", job_id)
                 if not kpi_text:
                     # Recorded: the outcomes then carry "ai", not "kpi".
                     logger.warning("vhint.kpi_unreadable job_id=%s", job_id)
@@ -1515,8 +1570,8 @@ def erase_archived_tenant_objects():
 def release_held_assessments(tenant_id: str | None = None):
     """Finish every report that was held for want of credits (spec §11).
 
-    A held assessment is a COMPLETED conversation whose application has no
-    report. That is derived rather than flagged, deliberately: a status column
+    A held assessment is a COMPLETED conversation, or a closed paper, whose
+    application has no report. That is derived rather than flagged, deliberately: a status column
     would have to be written in the same transaction as the hold and cleared in
     the same transaction as the release, and either write failing would strand
     the report in a state nothing sweeps. The absence of the report IS the state.
@@ -1534,9 +1589,16 @@ def release_held_assessments(tenant_id: str | None = None):
     attempt `miti_not_assessed_attempts` the report is written with those
     skills stated "Not assessed", which removes the application from this
     query for good.
+
+    AND IT REPAIRS A MISSING V-HINT ANALYSIS (D9): an application whose graded
+    report exists, whose gate is open and which has no analysis for the current
+    settings had its last dispatch lost or its draft refused. `vhint.gate.owed`
+    bounds the search to recent reports.
     """
     from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
+    from app.models.candidate import JobCandidateLink
     from app.services import entitlements
+    from app.services.vhint import gate
 
     async def _task():
         async with _worker_session() as session:
@@ -1549,7 +1611,13 @@ def release_held_assessments(tenant_id: str | None = None):
                     == AssessmentConversation.job_candidate_link_id,
                 )
                 .where(
-                    AssessmentConversation.status == "completed",
+                    or_(
+                        AssessmentConversation.status == "completed",
+                        and_(
+                            AssessmentConversation.mode == MODE_PAPER,
+                            AssessmentConversation.submit_reason.is_not(None),
+                        ),
+                    ),
                     FunctionalSkillsReport.id.is_(None),
                 )
             )
@@ -1575,9 +1643,31 @@ def release_held_assessments(tenant_id: str | None = None):
                     "pickready.run_functional_assessment", args=[str(link_id)]
                 )
                 released += 1
+            owed = await gate.owed(
+                session, tenant_id=uuid.UUID(str(tenant_id)) if tenant_id else None
+            )
+            companies = dict(
+                (
+                    await session.execute(
+                        select(JobCandidateLink.id, JobCandidateLink.tenant_id).where(
+                            JobCandidateLink.id.in_(owed)
+                        )
+                    )
+                ).tuples().all()
+            )
+            for link_id in owed:
+                # Recorded with its application and its company, so `gate` can
+                # count the failures, stop asking and tell the company so.
+                dispatch_after_commit(
+                    session, gate.TASK, args=[str(link_id)],
+                    resource_type="job_candidate_link", resource_id=link_id, idempotent=True,
+                    tenant_id=companies[link_id],
+                )
+            await session.commit()
             logger.info(
-                "credits.held_assessments_released tenant_id=%s found=%d released=%d",
-                tenant_id, len(rows), released,
+                "credits.held_assessments_released tenant_id=%s found=%d released=%d "
+                "analyses_redispatched=%d",
+                tenant_id, len(rows), released, len(owed),
             )
     _run(_task())
 
@@ -1763,7 +1853,8 @@ def yukti_score_profile(profile_id: str):
     link as "Not assessed" by Yukti itself and is NOT a task failure, so the
     retry here is for infrastructure (the database, the dispatch), never a
     second paid reading of the same resume. Dispatched by
-    `pickready.parse_resume` after its commit, and by nothing else.
+    `pickready.parse_resume` after its commit, and by
+    `projects.lifecycle.refresh_matching` when a project was read or removed.
     """
     from app.services import matching
 
@@ -2520,15 +2611,18 @@ def process_candidate_project(project_id: str):
     EXECUTION IS CLAIMED AND VISIBLE (2026-11-01, `services/projects/lifecycle`).
     Only one delivery moves `submitted` to `processing`; a second finds a live
     worker and stands down. `updated_at` is touched every minute while the
-    pipeline works, so a quiet `processing` row means a lost worker. A repository
-    that cannot be read (`RepositoryUnavailable`) is COUNTED ON THE ROW, and at
-    the bound the project is ended as `failed_extraction` with a sentence the
-    candidate can act on, instead of rolling back to an unchanged `submitted`
-    row for ever. Below the bound the error is still raised so the runtime's
-    retry and the job ledger both see the failure.
+    pipeline works, so a quiet `processing` row means a lost worker. A lost
+    worker, a repository or an upload that cannot be fetched right now, and a
+    run in which the reader read nothing are COUNTED ON THE ROW, and at the
+    bound the project is ended as `failed_extraction` with a sentence the
+    candidate can act on, instead of staying unread for ever while the
+    assessment waits. Below the bound a failed fetch is still raised so the
+    runtime's retry and the job ledger both see the failure; a failed reading
+    is asked for again as a new job.
     """
     import asyncio
 
+    from app.models.project import EVIDENCE_READY_STATUSES
     from app.services.projects import lifecycle
     from app.services.projects import pipeline as project_pipeline
     from app.services.projects.repository import RepositoryUnavailable
@@ -2552,7 +2646,7 @@ def process_candidate_project(project_id: str):
     async def _task():
         async with _worker_session() as session:
             verdict = await lifecycle.claim(session, pid)
-            if verdict in (lifecycle.BUSY, lifecycle.MISSING):
+            if verdict in (lifecycle.BUSY, lifecycle.MISSING, lifecycle.ENDED):
                 logger.warning(
                     "project_evidence.not_claimed project_id=%s verdict=%s",
                     project_id, verdict,
@@ -2562,17 +2656,32 @@ def process_candidate_project(project_id: str):
             try:
                 async with commit_before_model_calls(session):
                     project = await project_pipeline.process_project(session, pid)
+                if project.status in EVIDENCE_READY_STATUSES:
+                    await lifecycle.refresh_matching(session, project.candidate_id)
                 await session.commit()
-            except RepositoryUnavailable as exc:
+            except project_pipeline.NothingRead:
+                await session.rollback()
+                ended = await lifecycle.record_fetch_failure(session, pid, nothing_read=True)
+                logger.warning(
+                    "project_evidence.nothing_read project_id=%s ended=%s", project_id, ended
+                )
+                return
+            except (RepositoryUnavailable, project_pipeline.SourceUnavailable) as exc:
                 await session.rollback()
                 ended = await lifecycle.record_fetch_failure(session, pid)
                 logger.warning(
-                    "project_evidence.repository_unavailable project_id=%s "
+                    "project_evidence.source_unavailable project_id=%s "
                     "error=%s ended=%s",
                     project_id, type(exc).__name__, ended,
                 )
                 if ended:
                     return  # recorded as a terminal status; nothing to retry
+                raise
+            except Exception:
+                # On the row first, so the candidate is not left watching a
+                # project nobody is reading; then raised for the ledger.
+                await session.rollback()
+                await lifecycle.record_crash(session, pid)
                 raise
             finally:
                 beat.cancel()
@@ -2593,7 +2702,7 @@ def process_candidate_project(project_id: str):
     rls_reason="a sweep: one run reads every tenant's rows",
 )
 def reconcile_project_intake():
-    """Hourly sweeper for the two states that must not persist quietly.
+    """Nightly sweeper for the states that must not persist quietly.
 
     1. Temporary originals whose deletion failed: evidence is durable, the
        staged objects should be gone, so retry the verified deletion. This is
@@ -2683,7 +2792,9 @@ def reconcile_project_intake():
                     )
                     requeued += 1
                 elif project.status == STATUS_PARTIALLY_PROCESSED:
-                    runs = int((project.telemetry_json or {}).get("runs", 0))
+                    telemetry = project.telemetry_json or {}
+                    # `runs` counted this before 2026-12-23.
+                    runs = int(telemetry.get("interpretation_runs", telemetry.get("runs", 0)))
                     if runs < MAX_AUTOMATIC_RUNS and not await job_ledger.has_active(
                         session, "candidate_project", project.id
                     ):
@@ -3395,9 +3506,7 @@ async def _support_staff_recipients(session, rbac, User, capability) -> list[str
 # no dispatch could reach.
 from app.workers import tasks_media, tasks_proctoring, tasks_questions, tasks_voice  # noqa: E402,F401
 from app.workers import tasks_invitations  # noqa: E402,F401
-# Phase 4 WP-4B2: the coding submission, its sweep, the sandbox probe and the
-# operator's sandbox verification. Registered by the same import rule.
-from app.workers import coding_tasks  # noqa: E402,F401
+from app.workers import tasks_paper  # noqa: E402,F401
 # The semantic index repair sweep (PLAN-p5 WP5-E), registered the same way.
 from app.workers import tasks_retrieval  # noqa: E402,F401
 # The platform security email (auth hardening, 2026-09-29), registered the

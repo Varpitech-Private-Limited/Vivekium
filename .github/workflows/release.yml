@@ -268,6 +268,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: production
+    outputs:
+      ai: ${{ steps.ai.outputs.changed }}
     permissions:
       contents: write # the release tag
       id-token: write
@@ -574,6 +576,22 @@ jobs:
           gh release create "$tag" record.json --target "$GITHUB_SHA" --title "$tag" --generate-notes
           echo "released ${tag}" >> "$GITHUB_STEP_SUMMARY"
 
+      # Against the release before this one: its tag is the newest one here,
+      # because the step above made this release's tag on GitHub only.
+      - name: See whether the models' writing may have changed
+        id: ai
+        run: |
+          set -euo pipefail
+          last="$(git tag --list 'release-*' --sort=-creatordate | head -n 1)"
+          if [ -n "$last" ] && git diff --quiet "$last" "$GITHUB_SHA" -- \
+            backend/app/prompts backend/app/services/assessment_paper backend/app/services/vhint \
+            backend/app/services/projects backend/app/services/llm_router.py backend/app/config/llm_providers.py \
+            backend/app/scripts/sample_papers.py backend/app/scripts/release_samples.py; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # The account allows 100 manual cluster snapshots; each schema change
       # leaves one. Runs last so a prune problem never holds back a release
       # (warning, and the weekly check fails above 70).
@@ -592,3 +610,16 @@ jobs:
             --subject "Release ${GITHUB_SHA::12}: ${JOB_STATUS}" \
             --message "Release of ${GITHUB_SHA::12} finished as ${JOB_STATUS}. ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
             >/dev/null || echo "::warning::could not tell the owner"
+
+  # The live models write invented samples and the checks are shown. It runs
+  # after the release stands and undoes nothing; red means read the lines.
+  ai:
+    name: AI check
+    needs: apply
+    # `!cancelled()`, because `ci` is skipped when the tree was already tested
+    # and a skipped job would skip this one too.
+    if: ${{ !cancelled() && needs.apply.result == 'success' && needs.apply.outputs.ai == 'true' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/ai-check.yml

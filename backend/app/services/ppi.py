@@ -80,7 +80,6 @@ __all__ = [
     "RUBRIC_SCORED_CATEGORIES",
     "is_forbidden_competency",
     "load_framework",
-    "required_level_score",
     "requirement_word",
 ]
 
@@ -111,11 +110,6 @@ RUBRIC_SCORED_CATEGORIES: frozenset[str] = frozenset(
     {CATEGORY_MUST_HAVE, CATEGORY_NICE_TO_HAVE}
 )
 
-#: Structural floor: one item per aspect. NOT a count contract -- Draft v4
-#: deliberately removed those. An aspect with no items still gets a grade, a
-#: remark and a radar chart in the report, and there would be nothing behind
-#: any of the three.
-MINIMUM_PER_CATEGORY = 1
 
 
 # ── The Culture refusal (spec §5) ────────────────────────────────────────────
@@ -131,7 +125,7 @@ FORBIDDEN_COMPETENCY_TERMS: tuple[str, ...] = (
 
 FORBIDDEN_COMPETENCY_DETAIL = (
     "Culture is not assessable as a Behavioural Competency. Cultural fit cannot "
-    "be judged accurately from a single assessment, so PPI does not claim to "
+    "be judged accurately from a single assessment, so Vivekium does not claim to "
     "measure it. Please use a competency describing an observable behaviour."
 )
 
@@ -166,13 +160,9 @@ REQUIRED_LEVEL_SCORES: dict[str, int] = {
 }
 
 #: A job that requires NOTHING of an item would not have it in its matrix, so
-#: "Not Matching" is not an offered requirement level. An unrecognised value
-#: settles on the middle band rather than raising.
+#: "Not Matching" is not an offered requirement level: an item with none set
+#: takes the middle band.
 DEFAULT_REQUIRED_LEVEL = REQUIRED_LEVEL_SCORES[GRADE_MATCHING]
-
-
-def required_level_score(label: Any) -> int:
-    return REQUIRED_LEVEL_SCORES.get(str(label).strip(), DEFAULT_REQUIRED_LEVEL)
 
 
 # ── Sutra builds the matrix: `hiring/scorecard.compile_matrix` ──────────────
@@ -202,7 +192,7 @@ def required_level_score(label: Any) -> int:
 # What survives in this module is the vocabulary of the three aspects and the
 # one reader of a job's active rows. Saving, locking and snapshotting the rows
 # are `services/skills` and `services/assessment_contract`; the questions are
-# `services/assessment_questions`.
+# `services/assessment_paper`.
 
 
 async def load_framework(session: AsyncSession, job_id: Any) -> list[JobCompetency]:
@@ -231,8 +221,7 @@ def requirement_word(required_level: Any) -> str:
     return GRADE_MATCHING
 
 
-# Import-time integrity checks (the budget half moved to
-# `assessment_questions/budget.py` with the tables it checks).
+# Import-time integrity checks.
 assert set(CATEGORY_LABELS) == set(CATEGORIES)
 assert RUBRIC_SCORED_CATEGORIES < set(CATEGORIES)
 assert set(REQUIRED_LEVEL_SCORES) <= set(GRADES)

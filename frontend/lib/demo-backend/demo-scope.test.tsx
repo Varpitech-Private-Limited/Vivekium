@@ -69,6 +69,20 @@ describe("the demo holds two workspaces", () => {
   });
 });
 
+describe("the demo does what the product does", () => {
+  /** Words that excuse a thing the demo does not do. The strip and the hub, in app/(demo) and components, say what the demo is. */
+  const EXCUSES = /\b(in|of|by) (the|this) demo\b|\b(the|this) demo (does|do|goes|drafts|reads|keeps|shows|takes|only|cannot|has no)\b|not simulated|\bsimulated\b|sample reading|any six digits/i;
+
+  it("never tells a visitor that something is not simulated", () => {
+    const found = [join(ROOT, "lib", "demo-sim"), join(ROOT, "lib", "demo-backend")].flatMap(sources).flatMap((file) => {
+      const name = relative(ROOT, file).split(sep).join("/");
+      const code = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "");
+      return code.split("\n").filter((line) => EXCUSES.test(line)).map((line) => `${name}: ${line.trim().slice(0, 140)}`);
+    });
+    expect(found).toEqual([]);
+  });
+});
+
 describe("the coverage list", () => {
   it("leaves out what only the staff pages use, and nothing shared", () => {
     const staff = [...staffOnlyFiles()].map((file) => relative(ROOT, file as string).split(sep).join("/"));

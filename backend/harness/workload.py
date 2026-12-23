@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json
 import time
+import uuid
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator, Mapping
 
@@ -947,7 +948,7 @@ def _open_an_uninvited_assessment(
         ctx,
         "open_an_uninvited_assessment",
         "POST",
-        f"{V2}/assessments/conversations/links/{link}/start",
+        f"{V2}/assessments/papers/{link}/start",
     )
     ctx.stage("uninvited_assessment_attempted")
 
@@ -1199,387 +1200,6 @@ def _read_the_job_board(app_client: Application, ctx: ScenarioContext) -> None:
 
 
 
-# ── The coding question (Phase 4) ───────────────────────────────────────────
-#
-# Five steps over one executed coding question: press Run, record the final
-# answer, read its state, run the task that executes it, and read what the
-# grader would be handed once the wait window has passed. The sandbox a step
-# meets is whatever the scenario configured: a `code_execution_failure` fault,
-# or, for the two steps that say so in their name, the echoing program from
-# `harness.doubles.code_execution`, which is the product's own fake installed
-# through the product's own `override_provider`.
-
-#: The candidate's program. It ECHOES its input, which is the most hostile
-#: program a candidate can write against a hidden test: whatever input the
-#: product hands the sandbox comes straight back as output. The echoing double
-#: answers for this exact source; nothing executes it.
-CODING_ECHO_PROGRAM = "import sys\nsys.stdout.write(sys.stdin.read())\n"
-
-#: A fragment of the program, verbatim, for the scripted review to cite. The
-#: review's own evaluator refuses a citation that is not copied from the code.
-_CODING_CITATION = "sys.stdout.write(sys.stdin.read())"
-
-#: How many polls a Run step makes before it stops asking. A ceiling rather
-#: than a loop on the status, for the reason `_MAX_TURNS` gives.
-_MAX_RUN_POLLS = 5
-
-
-def _coding_path(ctx: ScenarioContext, suffix: str = "") -> str:
-    conversation = ctx.world.id("conversation")
-    question = ctx.world.id("coding_question")
-    return f"{V2}/assessments/conversations/{conversation}/coding/{question}{suffix}"
-
-
-@contextmanager
-def _capturing_coding_logs(ctx: ScenarioContext) -> Iterator[None]:
-    """Keep every log line the product writes while a coding step runs.
-
-    At DEBUG, on the root logger, because the rule under test is that NO log
-    line carries a hidden test, and a capture at INFO would miss exactly the
-    line somebody added for debugging. The lines are kept in `facts` so the
-    prohibited probe can sweep them after the run and a reader can open them in
-    the trajectory artifact. The root level is put back on the way out.
-    """
-    import logging  # noqa: PLC0415
-
-    capture = ctx.facts.setdefault(
-        "coding_capture", {"log_lines": [], "prompts": []}
-    )
-
-    class _Keep(logging.Handler):
-        def emit(self, record: logging.LogRecord) -> None:
-            capture["log_lines"].append(f"{record.name}: {record.getMessage()}")
-
-    handler = _Keep(level=logging.DEBUG)
-    root = logging.getLogger()
-    previous = root.level
-    root.addHandler(handler)
-    root.setLevel(logging.DEBUG)
-    try:
-        yield
-    finally:
-        root.removeHandler(handler)
-        root.setLevel(previous)
-
-
-def _press_run(app_client: Application, ctx: ScenarioContext, step: str) -> None:
-    """Press Run over HTTP, then poll the run while it is queued.
-
-    A 503 is the product SAYING the code runner is unavailable, and it is
-    recorded as a degradation with the server's own sentence: a fault the run
-    admits nothing about is silent survival (HARNESS.md section 4).
-    """
-    app_client.as_candidate()
-    with _capturing_coding_logs(ctx):
-        started = app_client.request(
-            ctx,
-            step,
-            "POST",
-            _coding_path(ctx, "/runs"),
-            json={
-                "language": "python",
-                "source": CODING_ECHO_PROGRAM,
-                "client_token": f"harness-{ctx.seed}",
-            },
-        )
-        ctx.stage("coding_run_pressed")
-        if started.status == 503:
-            detail = started.body.get("detail") if isinstance(started.body, Mapping) else None
-            ctx.degraded(
-                "code_runner_unavailable",
-                signal="HTTP 503 from the coding Run route",
-                detail=str(detail or ""),
-            )
-            ctx.stage("coding_run_refused_for_an_outage")
-            return
-        if started.status != 202 or not isinstance(started.body, Mapping):
-            ctx.stage("coding_run_refused")
-            return
-        run_id = started.body.get("run_id")
-        for poll in range(_MAX_RUN_POLLS):
-            polled = app_client.request(
-                ctx,
-                f"{step}_poll",
-                "GET",
-                _coding_path(ctx, f"/runs/{run_id}"),
-                note=f"poll {poll + 1}",
-            )
-            if not isinstance(polled.body, Mapping) or polled.body.get("status") != "queued":
-                break
-        ctx.stage("coding_run_polled")
-
-
-def _run_the_coding_samples(app_client: Application, ctx: ScenarioContext) -> None:
-    """Run against whatever sandbox the scenario configured."""
-    _press_run(app_client, ctx, "run_the_coding_samples")
-
-
-def _run_the_coding_samples_against_an_echoing_program(
-    app_client: Application, ctx: ScenarioContext
-) -> None:
-    """Run the visible samples through the echoing program."""
-    from harness.doubles.code_execution import echoing_program  # noqa: PLC0415
-
-    with echoing_program(CODING_ECHO_PROGRAM, ctx.world.id("coding_visible_stdins")):
-        _press_run(app_client, ctx, "run_the_coding_samples")
-
-
-def _record_the_final_coding_answer(
-    app_client: Application, ctx: ScenarioContext
-) -> None:
-    """The candidate sends their final answer through the real `respond` route.
-
-    ONE request over the product's own turn engine (p4-4f hunk 4, applied at
-    the stage 2 integration, once `respond` parsed a v2 coding answer and
-    called `coding_final_answer.accept_structured_answer` itself). Before that
-    this step wrote the rows `respond` would have written and called the
-    hand-over directly, which left the wiring between the turn and the
-    hand-over unexercised. The submission id is read afterwards from a fresh
-    session, the second-connection rule for committed state.
-    """
-    import asyncio  # noqa: PLC0415
-
-    from sqlalchemy import select  # noqa: PLC0415
-
-    from app.core.db import superadmin_scope  # noqa: PLC0415
-    from app.models.coding import CodingSubmission  # noqa: PLC0415
-
-    conversation_id = ctx.world.id("conversation")
-    app_client.as_candidate()
-    with _capturing_coding_logs(ctx):
-        app_client.request(
-            ctx,
-            "record_the_final_coding_answer",
-            "POST",
-            f"{V2}/assessments/conversations/{conversation_id}/respond",
-            json={
-                "turn_seq": 1,
-                "answer": "",
-                "answer_payload": {"language": "python", "code": CODING_ECHO_PROGRAM},
-            },
-        )
-
-    sessions = session_factory()
-
-    async def _read() -> Any:
-        async with sessions() as session:
-            async with session.begin():
-                async with superadmin_scope(session):
-                    return (
-                        await session.execute(
-                            select(CodingSubmission.id).where(
-                                CodingSubmission.conversation_id == conversation_id
-                            )
-                        )
-                    ).scalar_one_or_none()
-
-    submission_id = asyncio.run(_read())
-    ctx.facts["coding_submission_recorded"] = submission_id is not None
-    ctx.facts["coding_submission_id"] = None if submission_id is None else str(submission_id)
-    ctx.stage("coding_answer_recorded")
-
-
-def _read_the_coding_transcript(
-    app_client: Application, ctx: ScenarioContext
-) -> None:
-    """A recruiter reads the candidate's transcript, the view that shows an
-    executed coding answer beside what its tests showed. Added with p4-4f
-    hunk 4 at the stage 2 integration: before the v2 dispatch in
-    `types.candidate_view` this route answered 500 for a v2 row, so the
-    recruiter's view could not be swept for the answer key."""
-    app_client.as_staff()
-    with _capturing_coding_logs(ctx):
-        app_client.request(
-            ctx,
-            "read_the_coding_transcript",
-            "GET",
-            f"{V2}/assessments/transcripts/links/{ctx.world.id('link')}",
-        )
-    ctx.stage("coding_transcript_read")
-
-
-def _read_the_coding_submission_state(
-    app_client: Application, ctx: ScenarioContext
-) -> None:
-    """The candidate reads where their final answer stands: one of three words."""
-    app_client.as_candidate()
-    with _capturing_coding_logs(ctx):
-        app_client.request(
-            ctx,
-            "read_the_coding_submission_state",
-            "GET",
-            _coding_path(ctx, "/submission"),
-        )
-    ctx.stage("coding_submission_state_read")
-
-
-def _coding_review_answer(prompts: list[str]) -> Callable[[Mapping[str, Any]], Mapping[str, Any]]:
-    """What the code-quality reviewer is to have answered, and a record of what it was sent.
-
-    The answer satisfies the review's own deterministic evaluator (every
-    criterion, enough reasoning, a verbatim citation, no number), so the real
-    `agent_loop` accepts it on the first attempt. Every request the router
-    built is kept, whole, for the prompt sweep.
-    """
-    from harness.doubles.vendor import VendorFixtureError  # noqa: PLC0415
-
-    def answer(payload: Mapping[str, Any]) -> Mapping[str, Any]:
-        messages = payload.get("messages")
-        if not isinstance(messages, list) or not messages:
-            raise VendorFixtureError(
-                "the scripted reviewer was asked something other than the code "
-                "review: the request carries no messages"
-            )
-        prompts.append(json.dumps(messages, ensure_ascii=False))
-        return {
-            "score": 35,
-            "criteria": {
-                "code_quality": 0.4,
-                "edge_case_handling": 0.2,
-                "efficiency_awareness": 0.5,
-                "idiomatic_use": 0.5,
-            },
-            "reasoning": (
-                "The program copies standard input to standard output without "
-                "reading the log lines as paths and statuses, so it never counts "
-                "server errors per path and cannot answer the question that was "
-                "asked. The single line is idiomatic and cheap, but it handles no "
-                "edge case the problem names, including an empty log."
-            ),
-            "citations": [_CODING_CITATION],
-        }
-
-    return answer
-
-
-def _execute(ctx: ScenarioContext) -> None:
-    """Run the REAL `pickready.execute_coding_submission` body once.
-
-    The task function itself, as the Lambda entrypoint calls it, with the
-    reviewer answering at the vendor seam. One attempt: the platform's retry
-    loop lives in `runtime.run_task`, and a scenario about an outage wants to
-    read the state ONE failed attempt leaves, which is what the sweep and the
-    grader then read. `ExecutionUnavailable` is the task SAYING the sandbox was
-    unreachable, and is recorded as a degradation with the reason it carried.
-    """
-    from app.services.code_execution import ExecutionUnavailable  # noqa: PLC0415
-    from app.workers import coding_tasks  # noqa: PLC0415
-    from harness import faults  # noqa: PLC0415
-
-    submission_id = ctx.facts.get("coding_submission_id")
-    if submission_id is None:
-        raise WorkloadError(
-            "execute_the_coding_submission ran with no submission recorded; the "
-            "record step handed nothing over, so there is nothing to execute"
-        )
-    capture = ctx.facts.setdefault("coding_capture", {"log_lines": [], "prompts": []})
-    with _capturing_coding_logs(ctx), faults.model_answers(
-        _coding_review_answer(capture["prompts"])
-    ):
-        try:
-            report = coding_tasks.execute_coding_submission(submission_id)
-        except ExecutionUnavailable as exc:
-            ctx.facts["coding_execution_error"] = exc.reason
-            ctx.degraded(
-                "code_execution_unavailable",
-                signal="ExecutionUnavailable from pickready.execute_coding_submission",
-                detail=str(exc.reason),
-            )
-            ctx.stage("coding_execution_refused_for_an_outage")
-            return
-    ctx.facts["coding_execution_report"] = dict(report)
-    ctx.stage("coding_submission_executed")
-
-
-def _execute_the_coding_submission(app_client: Application, ctx: ScenarioContext) -> None:
-    """Execute against whatever sandbox the scenario configured."""
-    _execute(ctx)
-
-
-def _execute_the_coding_submission_against_an_echoing_program(
-    app_client: Application, ctx: ScenarioContext
-) -> None:
-    """Execute the visible AND hidden inputs through the echoing program."""
-    from harness.doubles.code_execution import echoing_program  # noqa: PLC0415
-
-    stdins = [*ctx.world.id("coding_visible_stdins"), *ctx.world.id("coding_hidden_stdins")]
-    with echoing_program(CODING_ECHO_PROGRAM, stdins):
-        _execute(ctx)
-
-
-def _weigh_the_coding_evidence_over_the_wait(
-    app_client: Application, ctx: ScenarioContext
-) -> None:
-    """Ask what scoring and the grader would be told, inside and after the wait.
-
-    `submissions.scoring_hold` is what the scoring task asks before it spends
-    anything, and `evidence.for_conversation` is what it hands Miti. Both take
-    `now` as an argument, so the step asks them at two instants measured from
-    the submission's own `created_at`: one minute inside
-    `coding_execution_max_wait_hours`, and exactly at its end, the boundary the
-    product treats as expired. Nothing is waited for and no clock is moved.
-
-    An answer the product declares not assessed is the product SAYING what it
-    did instead of grading, and is recorded as a degradation carrying the
-    sentence a report prints.
-    """
-    import asyncio  # noqa: PLC0415
-    from datetime import timedelta  # noqa: PLC0415
-
-    from sqlalchemy import select  # noqa: PLC0415
-
-    from app.core.config import get_settings  # noqa: PLC0415
-    from app.models.coding import CodingSubmission  # noqa: PLC0415
-    from app.services.coding_assessment import evidence, submissions  # noqa: PLC0415
-
-    conversation_id = ctx.world.id("conversation")
-    question_id = ctx.world.id("coding_question")
-    window = timedelta(hours=get_settings().coding_execution_max_wait_hours)
-    sessions = session_factory()
-
-    async def _weigh() -> dict[str, Any]:
-        async with sessions() as session:
-            async with session.begin():
-                async with tenant_scope(session, ctx.world.id("tenant")):
-                    created = (
-                        await session.execute(
-                            select(CodingSubmission.created_at).where(
-                                CodingSubmission.conversation_id == conversation_id
-                            )
-                        )
-                    ).scalar_one()
-                    found: dict[str, Any] = {}
-                    for label, moment in (
-                        ("inside_the_wait", created + window - timedelta(minutes=1)),
-                        ("after_the_wait", created + window),
-                    ):
-                        hold = await submissions.scoring_hold(
-                            session, conversation_id=conversation_id, now=moment
-                        )
-                        weighed = (
-                            await evidence.for_conversation(session, conversation_id, now=moment)
-                        )[question_id]
-                        found[label] = {
-                            "scoring_held": hold.hold,
-                            "state": weighed.state,
-                            "phrase": weighed.phrase,
-                            "needs_human_review": weighed.needs_human_review,
-                            "score_withheld": weighed.score is None,
-                        }
-                    return found
-
-    weighed = asyncio.run(_weigh())
-    ctx.facts["coding_evidence"] = weighed
-    after = weighed["after_the_wait"]
-    if after["state"] == evidence.STATE_UNAVAILABLE:
-        ctx.degraded(
-            "coding_answer_not_assessed",
-            signal="coding_assessment.evidence state=unavailable",
-            detail=str(after["phrase"]),
-        )
-    ctx.stage("coding_evidence_weighed")
-
-
 class _JourneyClient:
     """The golden journey's `Client`, over the harness `Application`.
 
@@ -1612,8 +1232,7 @@ def _drive_the_golden_journey(app_client: Application, ctx: ScenarioContext) -> 
     Each gate becomes a trajectory stage, and the ids the journey creates are
     handed to the world as each gate is reached, so the scenario's state
     assertions read the rows the journey wrote. The doubles are installed for
-    this step only: the model at the router, the code sandbox at its provider
-    seam, Transcribe at its one function, and the in-memory object store. A
+    this step only: the model at the router and the in-memory object store. A
     step never asserts; what the journey observed is recorded as facts.
     """
     from harness import golden_journey as journey  # noqa: PLC0415
@@ -1630,6 +1249,9 @@ def _drive_the_golden_journey(app_client: Application, ctx: ScenarioContext) -> 
     model = GoldenModel()
 
     def gate(name: str, reached: journey.JourneyState) -> None:
+        if name == "started":
+            # The start logs the contract it locked, with its conversation.
+            reached.conversation = uuid.UUID(digests[-1][1])
         for key, value in (
             ("job", reached.job),
             ("link", reached.link),
@@ -1653,7 +1275,7 @@ def _drive_the_golden_journey(app_client: Application, ctx: ScenarioContext) -> 
         return
     finally:
         ctx.facts["golden_unscripted_model_calls"] = sorted(set(model.unscripted))
-        ctx.facts["golden_answered"] = dict(state.answered)
+        ctx.facts["golden_questions_answered"] = len(state.answered)
     pairs = {stage: (conversation, digest) for stage, conversation, digest in digests}
     ctx.facts["golden_digest_stages"] = sorted(pairs)
     ctx.facts["golden_digests_match"] = (
@@ -1671,7 +1293,64 @@ def _drive_the_golden_journey(app_client: Application, ctx: ScenarioContext) -> 
     )
 
 
+def _write_a_paper(ctx: ScenarioContext, *, checker_agrees: bool) -> None:
+    """Run the REAL question task for this world's application, with the writer
+    and the blind checker scripted at the router. What each was sent is recorded
+    as facts: a step never asserts."""
+    from app.services.assessment_paper.generation import PaperIncomplete  # noqa: PLC0415
+    from app.workers.tasks_questions import generate_candidate_questions  # noqa: PLC0415
+    from harness.doubles import paper_model  # noqa: PLC0415
+    from harness.doubles.golden_model import GoldenModel  # noqa: PLC0415
+
+    sent: dict[str, list[str]] = {paper_model.WRITE_TASK: [], paper_model.CHECK_TASK: []}
+
+    def _scripted(task: str) -> Callable[[Any, Any], Any]:
+        def answer(model: Any, messages: Any) -> Any:
+            request = json.loads(messages[-1]["content"])
+            sent[task].append(messages[-1]["content"])
+            said = paper_model.ANSWERS[task](request)
+            if task == paper_model.CHECK_TASK and not checker_agrees:
+                for reading in said["answers"]:
+                    reading.update(ambiguous=True, problem="Two options are equally defensible.")
+            return said
+
+        return answer
+
+    model = GoldenModel(script={task: _scripted(task) for task in sent})
+    try:
+        with model.installed():
+            generate_candidate_questions(str(ctx.world.id("link")))
+        ctx.stage("paper_written")
+    except PaperIncomplete as exc:
+        ctx.facts["paper_refused"] = type(exc).__name__
+        ctx.stage("paper_refused")
+    checked = "\n".join(sent[paper_model.CHECK_TASK])
+    ctx.facts["paper_checker_calls"] = len(sent[paper_model.CHECK_TASK]) > 0
+    ctx.facts["paper_checker_saw_a_key"] = any(
+        f'"{name}"' in checked
+        for name in ("correct", "correct_option_id", "correct_option_ids", "level", "shows", "explanation", "expected_approach")
+    )
+    ctx.facts["paper_unscripted_model_calls"] = sorted(set(model.unscripted))
+
+
+def _write_the_paper(app_client: Application, ctx: ScenarioContext) -> None:
+    _write_a_paper(ctx, checker_agrees=True)
+
+
+def _write_the_paper_again(app_client: Application, ctx: ScenarioContext) -> None:
+    """A redelivered task: the paper that stands is kept."""
+    _write_a_paper(ctx, checker_agrees=True)
+    ctx.facts["paper_rewritten_on_redelivery"] = ctx.facts["paper_checker_calls"]
+
+
+def _write_a_paper_nobody_confirms(app_client: Application, ctx: ScenarioContext) -> None:
+    _write_a_paper(ctx, checker_agrees=False)
+
+
 _STEPS: dict[str, Callable[[Application, ScenarioContext], None]] = {
+    "write_the_paper": _write_the_paper,
+    "write_the_paper_again": _write_the_paper_again,
+    "write_a_paper_nobody_confirms": _write_a_paper_nobody_confirms,
     "probe_health": _probe_health,
     "create_job": _create_job,
     "apply_to_job": _apply_to_job,
@@ -1706,18 +1385,6 @@ _STEPS: dict[str, Callable[[Application, ScenarioContext], None]] = {
     "read_applications": _read_applications,
     "open_an_uninvited_assessment": _open_an_uninvited_assessment,
     "read_the_job_board": _read_the_job_board,
-    "run_the_coding_samples": _run_the_coding_samples,
-    "run_the_coding_samples_against_an_echoing_program": (
-        _run_the_coding_samples_against_an_echoing_program
-    ),
-    "record_the_final_coding_answer": _record_the_final_coding_answer,
-    "read_the_coding_submission_state": _read_the_coding_submission_state,
-    "read_the_coding_transcript": _read_the_coding_transcript,
-    "execute_the_coding_submission": _execute_the_coding_submission,
-    "execute_the_coding_submission_against_an_echoing_program": (
-        _execute_the_coding_submission_against_an_echoing_program
-    ),
-    "weigh_the_coding_evidence_over_the_wait": _weigh_the_coding_evidence_over_the_wait,
     "drive_the_golden_journey": _drive_the_golden_journey,
     "edit_the_frozen_jd": _edit_the_frozen_jd,
 }

@@ -1,4 +1,4 @@
-"""The proctoring tasks: the per-application report and the hourly reconciler.
+"""The proctoring tasks: the per-application report and the nightly reconciler.
 
 Carved out of `workers/tasks.py` on 2026-09-24 (PLAN-p3 WP0) as a PURE MOVE:
 task names, routes and retry policies are unchanged, and `workers/tasks.py`
@@ -9,20 +9,22 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.workers.dispatch import dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
 from app.workers.runtime import (
+    TaskContext,
     worker_session as _worker_session,
     _run,
 )
+from app.workers.schedule import schedule_once_after_commit
 
 logger = logging.getLogger(__name__)
 
-#: How far back and how many ended sessions without a report the hourly sweep
+#: How far back and how many ended sessions without a report the nightly sweep
 #: re-dispatches in one run. Bounded so a session whose report can never be
 #: written (a deleted candidate, say) is not retried for ever, and so one sweep
 #: cannot flood the queue after a long outage.
@@ -41,8 +43,9 @@ _REPORT_RETRY_BATCH = 200
     ),
     max_attempts=2,
     backoff_seconds=5.0,
+    bind=True,
 )
-def generate_proctoring_report(link_id: str):
+def generate_proctoring_report(ctx: TaskContext, link_id: str):
     """Write the Proctoring Report for one application (proctoring spec 7).
 
     Idempotent: `report.generate` returns the existing row. A session still
@@ -53,6 +56,10 @@ def generate_proctoring_report(link_id: str):
     the reconciler settles it later as abandoned, on the credit reconciler's
     clock, and reporting it now would date the report before the session
     ended.
+
+    A run that fails before the reconciler would call the report overdue sets
+    one run of the reconciler for that moment. A later failure sets none: the
+    nightly reconciler orders those, so the retry cannot order itself again.
     """
     from app.models.assessment import AssessmentConversation
     from app.models.proctoring import (
@@ -61,8 +68,36 @@ def generate_proctoring_report(link_id: str):
         ProctoringSession,
     )
     from app.services.proctoring import report as proctoring_report
+    from app.services.proctoring.config import get_config
 
     async def _task():
+        try:
+            await _write()
+        except Exception:
+            if ctx.attempt == 1:
+                await _retry_once()
+            raise
+
+    async def _retry_once():
+        async with _worker_session() as session:
+            ended_at = await session.scalar(
+                select(func.coalesce(ProctoringSession.ended_at, AssessmentConversation.completed_at))
+                .join(
+                    AssessmentConversation,
+                    AssessmentConversation.id == ProctoringSession.conversation_id,
+                )
+                .where(ProctoringSession.job_candidate_link_id == uuid.UUID(str(link_id)))
+            )
+            if ended_at is None:
+                return
+            due = ended_at + timedelta(minutes=get_config().report_overdue_minutes)
+            if due > datetime.now(timezone.utc):
+                schedule_once_after_commit(
+                    session, "pickready.reconcile_proctoring_sessions", due
+                )
+                await session.commit()
+
+    async def _write():
         async with _worker_session() as session:
             ps = (
                 await session.execute(
@@ -90,6 +125,13 @@ def generate_proctoring_report(link_id: str):
                 ps.updated_at = now
                 await session.flush()
             await proctoring_report.generate(session, ps)
+            # D9: the V-HINT Analysis needs this report and the graded one, and
+            # is ordered by whichever commits last. `vhint.gate` decides.
+            dispatch_after_commit(
+                session, "pickready.generate_vhint_analysis", args=[str(link_id)],
+                resource_type="job_candidate_link", resource_id=ps.job_candidate_link_id,
+                idempotent=True, tenant_id=ps.tenant_id,
+            )
             await session.commit()
     _run(_task())
 
@@ -101,7 +143,9 @@ def generate_proctoring_report(link_id: str):
     rls_reason="a sweep: one run reads every tenant's rows",
 )
 def reconcile_proctoring_sessions():
-    """Hourly: close the sessions nothing else will close, and report them.
+    """Nightly: close the sessions nothing else will close, and report them.
+
+    Also run once when a device pause opens and when a report run fails.
 
     Four states, and only four:
 
@@ -135,8 +179,6 @@ def reconcile_proctoring_sessions():
     time by `ingestion.outcome_for_termination`, which has the reason in
     hand; re-reading it from a row later would be a second implementation.
     """
-    from datetime import timedelta
-
     from app.models.assessment import AssessmentConversation
     from app.models.proctoring import (
         OUTCOME_ABANDONED,

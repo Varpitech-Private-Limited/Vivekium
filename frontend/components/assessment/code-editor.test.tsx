@@ -190,6 +190,14 @@ describe("the clipboard fence on an editable editor", () => {
     expect(kinds(fieldHooks)).toEqual(["paste", "cut", "drop", "paste"]);
   });
 
+  it("does not record the repeats of a key held down as typing", async () => {
+    const fieldHooks = hooks();
+    await mount({ fieldHooks });
+    key({ key: "ArrowDown" });
+    key({ key: "ArrowDown", repeat: true });
+    expect(fieldHooks.onKeyDown).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses the clipboard keystrokes at keydown, reports once, and still records them", async () => {
     const { fieldHooks } = await mount();
     const refused = [

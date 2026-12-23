@@ -41,6 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.models.dual_mode import (
     MODE_CONVERSATIONAL,
+    MODE_PAPER,
     MODE_VIDEO_INTERVIEW,
     VideoRecording,
 )
@@ -64,6 +65,7 @@ MODE_NOT_STARTED_LABEL = "Not started"
 MODE_LABELS: dict[str, str] = {
     MODE_CONVERSATIONAL: "Conversational",
     MODE_VIDEO_INTERVIEW: "Video interview",
+    MODE_PAPER: "Assessment paper",
 }
 
 
@@ -90,19 +92,22 @@ VHINT_STATUS_DETAIL: dict[str, str | None] = {
 }
 
 
-def vhint_status_word(*, has_report: bool, conversation_status: str | None) -> str:
-    """V-HINT Analysis availability, derived from the same presence the candidate
-    table already reads (`has_report` is `report_id IS NOT NULL`).
+def vhint_status(
+    *, opens: bool, finished: bool, given_up: str | None = None
+) -> tuple[str, str | None]:
+    """V-HINT Analysis availability and, while there is none, why.
 
-    Processing means the assessment finished and synthesis has not delivered
-    yet; anything earlier is honestly Not available -- an unfinished
-    assessment is not a report in flight.
+    `opens` and `given_up` come from `vhint.reading.standing`, the rule the
+    report route itself reads. Processing means the assessment ended, however it
+    ended, and the Analysis is still on its way; an unfinished assessment is not
+    a report in flight, and neither is one nothing orders any more.
     """
-    if has_report:
-        return REPORT_AVAILABLE
-    if conversation_status == "completed":
-        return REPORT_PROCESSING
-    return REPORT_NOT_AVAILABLE
+    if not opens and given_up:
+        return REPORT_NOT_AVAILABLE, given_up
+    word = (
+        REPORT_AVAILABLE if opens else REPORT_PROCESSING if finished else REPORT_NOT_AVAILABLE
+    )
+    return word, VHINT_STATUS_DETAIL[word]
 
 
 def proctoring_status_word(
@@ -123,6 +128,8 @@ VIDEO_READY = "Ready"
 VIDEO_PROCESSING = "Processing"
 VIDEO_FAILED = "Failed"
 VIDEO_NONE = "No recording"
+#: There is a recording and no consent, standing now, to show it.
+VIDEO_NOT_SHARED = "Not shared"
 
 #: What each word means, in one client-facing sentence. Served with the word so
 #: the dashboard never invents copy.
@@ -201,6 +208,21 @@ def video_status_word(status: str | None, *, media_deleted: bool = False) -> str
     return VIDEO_PROCESSING
 
 
+def video_words(
+    status: str | None, *, media_deleted: bool, conversation_status: str | None,
+    withheld: str | None,
+) -> tuple[str, str]:
+    """The word and its sentence, for the tables and the route they open.
+    `withheld` is why the recording may not be watched
+    (`report_access.Sharing.watch`); with no recording there is nothing to withhold."""
+    word = video_status_word(status, media_deleted=media_deleted)
+    if withheld is not None and word != VIDEO_NONE:
+        return VIDEO_NOT_SHARED, withheld
+    return word, video_status_detail(
+        word, media_deleted=media_deleted, conversation_status=conversation_status
+    )
+
+
 def is_servable(recording: VideoRecording | None) -> bool:
     """Whether a preview URL may be minted: the pipeline finished, the
     long-term object exists, it is the directly playable mp4, and the media
@@ -229,7 +251,11 @@ def media_deleted(recording: VideoRecording | None) -> bool:
 def can_retry(recording: VideoRecording | None) -> bool:
     """Whether the staff retry endpoint would accept this recording. Mirrors
     `lifecycle.RETRYABLE_FAILURES` so the UI never offers a button that 409s."""
-    return recording is not None and recording.status in lifecycle.RETRYABLE_FAILURES
+    return (
+        recording is not None
+        and recording.status in lifecycle.RETRYABLE_FAILURES
+        and recording.media_deleted_at is None
+    )
 
 
 async def latest_recording(
@@ -295,10 +321,9 @@ async def require_hiring_team(session: AsyncSession, user: Any, job_id: uuid.UUI
 def preview_url(recording: VideoRecording) -> tuple[str, int]:
     """A short-lived streaming URL for the browser's own video player.
 
-    Inline, no disposition: the player streams it. The TTL is a setting and
-    covers a full watch-through of the longest permitted interview, because a
-    seek after expiry is a range request S3 will refuse. Returns
-    (url, ttl_seconds).
+    Inline, no disposition. The player fetches the whole file once and plays
+    its own copy, so the address needs minutes and not the length of the
+    session: a withdrawal must take effect (W-96). Returns (url, ttl_seconds).
     """
     ttl = get_settings().video_preview_url_ttl_seconds
     return (

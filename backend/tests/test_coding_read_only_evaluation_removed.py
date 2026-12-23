@@ -7,12 +7,11 @@ the evaluator stored `NOT_EXECUTED_NOTE` on every coding evaluation, refused a
 verdict without one of `HEDGE_MARKERS`, and ran the prompt
 `assessment_answer_evaluation_coding`; the question itself was written by
 `assessment_format_coding`, whose prompt told the model the code would never
-run; and the editor was CodeMirror. Phase 4 replaces all of it: the code runs
-against hidden tests in a sandbox (`services/code_execution`), a separate
-review judges how it is written (`coding_assessment/review.py`,
-`coding_quality_review`), questions are written with a validated reference
-solution (`assessment_formats/coding_generation.py`,
-`coding_question_generation`), and the editor is Monaco.
+run; and the editor was CodeMirror. Since the assessment paper (W-89) a coding
+question is checked for syntax and reviewed by AI against its reviewer notes
+(`assessment_paper/coding_review.py`, `coding_quality_review`), and the editor
+is Monaco. The sandbox that stood between the two is gone as well
+(`tests/test_code_execution_removed.py`).
 
 WHY A TEST FOR AN ABSENCE
 -------------------------
@@ -115,8 +114,7 @@ PERMANENT: dict[tuple[str, str], str] = {
 PENDING_REMOVAL: dict[tuple[str, str], str] = {
     # EMPTY. The old question writer (4B1 hunk 2) and the CodeMirror editor
     # (WP-4D) left at the stage 2 integration; the evaluator's coding branch
-    # and its prompt left with the Miti coding sub-stage (PLAN-p5 WP5-D),
-    # which grades coding from `coding_assessment.evidence`.
+    # and its prompt left with the Miti coding sub-stage (PLAN-p5 WP5-D).
 }
 
 
@@ -195,8 +193,7 @@ def test_nothing_names_the_read_only_coding_evaluation_outside_the_ledger() -> N
     assert not unexpected, (
         "the read-only coding evaluation is named where it must not be:\n"
         + "\n".join(unexpected)
-        + "\nIts replacement is code_execution plus coding_assessment (review, "
-        "evidence) and coding_generation; see this module's docstring."
+        + "\nIts replacement is assessment_paper/coding_review; see this module's docstring."
     )
 
 

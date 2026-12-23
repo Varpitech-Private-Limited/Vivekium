@@ -35,7 +35,8 @@ MAX_PER_BUCKET = 5
 _OVERFLOW_SQL = text(
     """
     SELECT jc.job_id, j.tenant_id, j.title, jc.category, COUNT(*) AS active,
-           EXISTS (SELECT 1 FROM job_skill_snapshots s WHERE s.job_id = jc.job_id)
+           EXISTS (SELECT 1 FROM job_skill_snapshots s WHERE s.job_id = jc.job_id
+                   AND s.source <> 'cycle')
                AS locked
       FROM job_competencies jc
       JOIN jobs j ON j.id = jc.job_id

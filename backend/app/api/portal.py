@@ -114,6 +114,10 @@ class StoredResumeOut(BaseModel):
     filename: str | None = None
     size_bytes: int | None = None
     uploaded_at: datetime | None = None
+    #: Why the file could not be read, for the candidate, or null.
+    problem: str | None = None
+    #: The last try found no time to read it. The file can still be used.
+    notice: str | None = None
 
 
 class ApplyContextOut(BaseModel):
@@ -1405,11 +1409,14 @@ async def replace_main_resume(
 def _resume_summary(profile: Profile | None) -> StoredResumeOut:
     if profile is None:
         return StoredResumeOut()
+    scan = profile.intake_scan_json or {}
     return StoredResumeOut(
         has_resume=True,
         filename=profile.resume_original_filename,
         size_bytes=profile.resume_size_bytes,
         uploaded_at=profile.resume_uploaded_at,
+        problem=scan.get("refused"),
+        notice=scan.get("unread"),
     )
 
 
@@ -1534,6 +1541,35 @@ class ProjectFileOut(BaseModel):
     supported: bool
 
 
+class ProjectFindingOut(BaseModel):
+    kind: str
+    statement: str
+    names: list[str] = []
+    path: str
+    location: str | None = None
+
+
+class ProjectFileNoteOut(BaseModel):
+    path: str
+    reason: str | None = None
+
+
+class ProjectUnderstoodOut(BaseModel):
+    """What was read and found (`projects.context.candidate_view`)."""
+
+    summary: str | None = None
+    own_words: str | None = None
+    domains: list[str] = []
+    technologies: list[str] = []
+    findings: list[ProjectFindingOut] = []
+    read_from: str | None = None
+    coverage: str | None = None
+    files_not_read: list[ProjectFileNoteOut] = []
+    files_read_in_part: list[ProjectFileNoteOut] = []
+    limits: list[str] = []
+    contribution: str | None = None
+
+
 class ProjectOut(BaseModel):
     id: uuid.UUID
     name: str
@@ -1545,6 +1581,7 @@ class ProjectOut(BaseModel):
     failure_code: str | None = None
     can_retry: bool = False
     files: list[ProjectFileOut] = []
+    understood: ProjectUnderstoodOut | None = None
     created_at: datetime
     processed_at: datetime | None = None
 
@@ -1554,6 +1591,8 @@ class ProjectLimitsOut(BaseModel):
     max_files: int
     max_file_bytes: int
     max_total_bytes: int
+    #: Everything in the project once its ZIP is opened.
+    max_unpacked_bytes: int
     description_max_words: int
     supported_repository_hosts: list[str]
 
@@ -1567,14 +1606,24 @@ class ProjectsOut(BaseModel):
 
 
 _PROJECT_RETENTION_NOTICE = (
-    "Adding projects is optional. We analyse what you submit and keep a "
-    "structured summary of the evidence it shows; your original files are "
-    "not stored after processing."
+    "Adding projects is optional. We read the files you add and keep a record "
+    "of what they show. Your original files are deleted once that record is "
+    "saved, and the last copy of them is gone within about two days. If a project "
+    "could not be read, its files are kept until you remove it, for 30 days at most."
 )
 
 
-def _project_out(project) -> ProjectOut:
+def _project_can_retry(project) -> bool:
+    """There is something left to read again, and a reason to."""
     from app.models.project import RETRYABLE_STATUSES
+
+    return project.status in RETRYABLE_STATUSES and bool(
+        project.intake_objects_json or project.repository_url or project.evidence_json
+    )
+
+
+def _project_out(project) -> ProjectOut:
+    from app.services.projects.context import candidate_view
 
     return ProjectOut(
         id=project.id,
@@ -1585,7 +1634,7 @@ def _project_out(project) -> ProjectOut:
         status=project.status,
         status_detail=project.status_detail,
         failure_code=project.failure_code,
-        can_retry=project.status in RETRYABLE_STATUSES,
+        can_retry=_project_can_retry(project),
         files=[
             ProjectFileOut(
                 filename=str(row.get("filename") or ""),
@@ -1596,6 +1645,7 @@ def _project_out(project) -> ProjectOut:
             )
             for row in (project.files_json or [])
         ],
+        understood=candidate_view(project),
         created_at=project.created_at,
         processed_at=project.processed_at,
     )
@@ -1611,6 +1661,7 @@ def _project_limits_out() -> ProjectLimitsOut:
         max_files=limits.max_files,
         max_file_bytes=limits.max_file_bytes,
         max_total_bytes=limits.max_total_bytes,
+        max_unpacked_bytes=limits.max_extracted_bytes,
         description_max_words=limits.description_max_words,
         supported_repository_hosts=sorted(
             {
@@ -1736,7 +1787,7 @@ async def add_project(
         repository_url=repo_url,
         submission_kind=kind,
         status="submitted",
-        status_detail="Received. Your project is queued for analysis.",
+        status_detail="Received. Waiting to be read.",
         files_json=project_intake.file_metadata(validated),
     )
     if validated:
@@ -1749,7 +1800,8 @@ async def add_project(
     # fails the submission; the row is durable and the hourly
     # `reconcile_project_intake` sweep re-enqueues anything that never ran.
     dispatch_after_commit(
-        session, "pickready.process_candidate_project", args=[str(project.id)]
+        session, "pickready.process_candidate_project", args=[str(project.id)],
+        resource_type="candidate_project", resource_id=project.id, idempotent=True,
     )
     await audit(
         session,
@@ -1786,7 +1838,8 @@ async def reprocess_my_project(
 ) -> ProjectOut:
     """Retry a project in a retryable failure state. The pipeline is
     idempotent, so this can never duplicate evidence."""
-    from app.models.project import RETRYABLE_STATUSES, STATUS_SUBMITTED
+    from app.models.project import RETRYABLE_STATUSES
+    from app.services.projects import lifecycle as project_lifecycle
 
     candidate = await candidate_identity.require_candidate(session, user.user_id)
     project = await _own_project_or_404(session, candidate, project_id)
@@ -1794,11 +1847,7 @@ async def reprocess_my_project(
         raise HTTPException(
             status_code=409, detail="This project is not awaiting a retry."
         )
-    if (
-        not project.intake_objects_json
-        and not project.repository_url
-        and project.evidence_json is None
-    ):
+    if not _project_can_retry(project):
         raise HTTPException(
             status_code=409,
             detail=(
@@ -1806,12 +1855,12 @@ async def reprocess_my_project(
                 "it cannot be reprocessed. Remove it and submit again."
             ),
         )
-    project.status = STATUS_SUBMITTED
-    project.status_detail = "Queued for another analysis attempt."
+    project_lifecycle.start_again(project)
     await session.flush()
     # Same rule as `add_project`: after the commit, repaired by the sweep.
     dispatch_after_commit(
-        session, "pickready.process_candidate_project", args=[str(project.id)]
+        session, "pickready.process_candidate_project", args=[str(project.id)],
+        resource_type="candidate_project", resource_id=project.id, idempotent=True,
     )
     return _project_out(project)
 
@@ -1823,11 +1872,15 @@ async def delete_my_project(
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> None:
     """Remove a project: derived evidence and any staged originals both go."""
+    from app.services.projects import lifecycle as project_lifecycle
     from app.services.projects import pipeline as project_pipeline
 
     candidate = await candidate_identity.require_candidate(session, user.user_id)
     project = await _own_project_or_404(session, candidate, project_id)
+    was_read = project.evidence_json is not None
     await project_pipeline.discard_project(session, project)
+    if was_read:
+        await project_lifecycle.refresh_matching(session, candidate.id)
     await audit(
         session,
         tenant_id=None,
@@ -2094,6 +2147,8 @@ async def apply_to_job(
                 status_code=422,
                 detail="No main resume to reuse, upload one with this application",
             )
+        if problem := _resume_summary(previous_profile).problem:
+            raise HTTPException(status_code=422, detail=problem)
         resume_reused = True
     else:
         raise HTTPException(
@@ -2544,6 +2599,8 @@ async def edit_application(
         apply_resume_asset(profile, await _claim_resume(resume_upload_id, user))
         profile.resume_text = None          # re-extracted by the parse task
         profile.embedding = None            # re-embedded from the new text
+        profile.parsed_fields_json = None   # these two described the old file
+        profile.intake_scan_json = None
         resume_replaced = True
 
     if refresh_profile_form:

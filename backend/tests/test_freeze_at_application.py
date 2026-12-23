@@ -53,6 +53,7 @@ from app.core.db import superadmin_scope, tenant_scope
 from app.main import app
 from app.models.job_skill_snapshot import SNAPSHOT_SOURCES
 from app.services import assessment_contract, assessment_invitations, hiring_pipeline
+from tests import evaluation_fixtures
 from tests.application_fixtures import VALIDATION_PAYLOAD
 from tests.application_fixtures import complete_profile
 from tests.candidate_session import close_candidate_session, create_candidate_session
@@ -351,6 +352,12 @@ async def test_the_sourcing_door_and_an_invitation_never_freeze(world) -> None:
     employer.extra_users.append(recruiter)
     async with factory() as session:
         async with session.begin():
+            async with superadmin_scope(session):
+                await evaluation_fixtures.matched(
+                    session, job_id, [uuid.UUID(applied.json()["link_id"])]
+                )
+    async with factory() as session:
+        async with session.begin():
             async with tenant_scope(session, employer.tenant_id):
                 result = await assessment_invitations.invite_batch(
                     session,
@@ -498,7 +505,8 @@ def test_the_migration_vocabulary_is_the_models() -> None:
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
-    assert module.SOURCES_AFTER == SNAPSHOT_SOURCES
+    # 0166 adds the source of an evaluation cycle.
+    assert (*module.SOURCES_AFTER, "cycle") == SNAPSHOT_SOURCES
     assert module.revision == "0131_freeze_at_application"
     assert module.down_revision == "0130_report_immutability"
 

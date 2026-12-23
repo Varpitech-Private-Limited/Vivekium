@@ -2,17 +2,25 @@
 // pipeline, AI Matching, the databank, invitations, emails, sharing, Team review,
 // resumes, background verification and the workspace search. See ../README.md.
 import { findCandidate, findJob, moveStage, notify, sendEmail } from "@/lib/demo-sim/actions";
-import { aiMatch, employersToAsk, setupOf } from "@/lib/demo-sim/hiring";
+import { isMatched, readinessOf, refusalOf, runMatching } from "@/lib/demo-sim/evaluation";
+import { referenceCode } from "@/lib/demo-sim/format";
+import { aiMatch, employersToAsk, inputsFor, reaches, setupOf } from "@/lib/demo-sim/hiring";
 import { textPdf } from "@/lib/demo-sim/pdf";
-import { JOHN } from "@/lib/demo-sim/seed";
+import { JOHN, blankProfile } from "@/lib/demo-sim/seed";
 import type { EmploymentCheck, TeamReview } from "@/lib/demo-sim/seed-hiring";
 import { getState, newId } from "@/lib/demo-sim/store";
 import { GRADES, PARAMETERS, type Application, type Candidate, type DemoState, type Grade, type Job, type Stage } from "@/lib/demo-sim/types";
-import { findStaff, type StaffMember } from "@/lib/demo-sim/workspace";
+import { findStaff, needReportsForInvites, type StaffMember } from "@/lib/demo-sim/workspace";
 import { PIPELINE_LABELS, PIPELINE_STATUSES, type PipelineStage } from "@/lib/types";
-import { file, refuse, route } from "../router";
-import { videoState } from "./candidate-misc";
-import { jobsFor, now, onJob, permissionsOn, reaches } from "./jobs-shared";
+import { hiringEvidence, projectsOf } from "../project-reading";
+import { liftedBy, projectEvidenceForSkills } from "../project-skills";
+import { removeBlob } from "../blobs";
+import { UNREADABLE, profileFrom, readUpload, type TakenResume } from "../resume-reading";
+import { DemoRefusal, file, refuse, reply, route } from "../router";
+import { sharingOf } from "./candidate-assessment";
+import { photoOf } from "./candidate-profile";
+import { videoState, WRITING_FAILED } from "./candidate-misc";
+import { integrityHold, jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 
 // The product's twelve stages over the demo's five ---------------------------------
@@ -26,7 +34,7 @@ const STAGE_FOR: Record<PipelineStage, Stage | null> = {
 
 function derived(app: Application): PipelineStage {
   if (app.stage === "Action needed") return app.assessment.status === "in progress" ? "assessment_in_progress" : "assessment_invited";
-  if (app.stage === "Decision") return app.assessment.report ? "assessment_completed" : "shortlisted";
+  if (app.stage === "Decision") return app.assessment.status === "complete" ? "assessment_completed" : "shortlisted";
   if (app.stage === "Closed") return app.outcome === "Selected" ? "joined" : "rejected";
   return "applied";
 }
@@ -82,7 +90,7 @@ function tell(draft: DemoState, app: Application, status: PipelineStage): boolea
 /** One move, written the way the demo writes every stage change (email, notification, history). */
 function moveTo(draft: DemoState, appId: string, target: PipelineStage, remarks: string | null, by: string): boolean {
   const app = draft.applications.find((item) => item.id === appId);
-  if (!app) throw new Error("This application is no longer in the demo.");
+  if (!app) throw new Error("Not found");
   const stage = STAGE_FOR[target] ?? app.stage;
   let emailed: boolean;
   if (stage !== app.stage) {
@@ -106,7 +114,7 @@ function timelineOf(s: DemoState, app: Application) {
     ...app.history.flatMap((item) => {
       let status = HISTORY_STATUS[item.stage];
       if (item.stage === "Applied" && s.hiring.sources?.[app.id]) status = "sourced";
-      if (item.stage === "Decision" && !app.assessment.report) status = null;
+      if (item.stage === "Decision" && app.assessment.status !== "complete") status = null;
       if (item.stage === "Closed" && app.outcome === "Selected") status = "joined";
       return status ? [{ status, at: item.at }] : [];
     }),
@@ -139,11 +147,14 @@ async function changeStatus(linkId: string, target: string, remarks: string | nu
   const to = target as PipelineStage;
   if (SYSTEM_ONLY.includes(to)) throw refuse(409, SYSTEM_REFUSAL);
   if (!(await permissionsOn(s, member, findJob(s, app.jobId)!)).includes(capabilityFor(to))) throw refuse(403, "Your role on this job does not make this move.");
+  const held = integrityHold(s, app);
+  if (held) throw refuse(403, held);
   const current = statusOf(s, app);
   if (!allowedFrom(current).includes(to)) {
     const open = allowedFrom(current).map((item) => PIPELINE_LABELS[item]).join(", ");
     throw refuse(409, `This application is at ${PIPELINE_LABELS[current]}. From here it can move to ${open || "nothing else"}.`);
   }
+  if (to === "assessment_invited" && !isMatched(s, app)) throw refuse(409, NOT_MATCHED);
   let emailed = false;
   await change((draft) => {
     emailed = moveTo(draft, linkId, to, remarks?.trim() || null, member.name);
@@ -160,21 +171,21 @@ const NOTICE: Record<string, string> = {
   Immediate: "Immediate", "Maximum of 30 Days": "Within 30 days", "Maximum of 60 Days": "Within 60 days", "Maximum of 90 Days": "Within 90 days",
 };
 
-/** A readable handle for one application: COMPANY-JOB-CANDIDATE. A label; it authorises nothing. */
-function code(text: string): string {
-  let hash = 7;
-  for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  const letters = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
-  return Array.from({ length: 4 }, (_, i) => letters[(hash >>> (i * 5)) % letters.length]).join("");
-}
-export const referenceOf = (app: Application, job: Job) => `${code(job.companyId)}-${code(job.id)}-${code(app.candidateId)}`;
+export const referenceOf = (app: Application, job: Job) => referenceCode(job.companyId, job.id, app.candidateId);
 
 const sourceOf = (s: DemoState, app: Application) => s.hiring.sources?.[app.id] ?? "applied";
 
-function matchOf(s: DemoState, job: Job, app: Application, candidate: Candidate | undefined) {
-  const ran = s.hiring.matchRuns?.[job.id];
-  if (!ran || app.appliedAt > ran) return null;
-  return aiMatch(setupOf(s, job.id), candidate);
+/** `evaluation_cycles.NOT_MATCHED_DETAIL`: why nobody is invited before a run has matched them. */
+const NOT_MATCHED =
+  "Run AI Matching first. The assessment is written from the job details a matching run keeps, and no run has matched this application yet.";
+
+function matchOf(s: DemoState, app: Application, candidate: Candidate | undefined) {
+  if (!isMatched(s, app)) return null;
+  const { setup } = inputsFor(s, app);
+  const evidence = candidate ? projectEvidenceForSkills(projectsOf(candidate), setup.skills.must) : [];
+  const lifted = liftedBy(evidence);
+  const match = aiMatch(setup, candidate, lifted);
+  return { ...match, lifted: lifted.filter((skill) => !match.shown.includes(skill)), inProjects: [...new Set(evidence.map((item) => item.skill))] };
 }
 
 function rowOf(s: DemoState, job: Job, app: Application) {
@@ -183,16 +194,18 @@ function rowOf(s: DemoState, job: Job, app: Application) {
   const setup = setupOf(s, job.id);
   const status = statusOf(s, app);
   const source = sourceOf(s, app);
-  const match = matchOf(s, job, app, candidate);
+  const match = matchOf(s, app, candidate);
   const report = app.assessment.report;
-  const withheld = Boolean(setup.closedAt);
+  const { read } = sharingOf(app);
+  const withheld = Boolean(setup.closedAt) || read !== null;
   const old = Boolean(setup.renewedAt && app.appliedAt < setup.renewedAt);
   const ran = s.hiring.matchRuns?.[job.id];
   const bgv = bgvOf(s, app.candidateId).status;
-  const { must, nice } = setup.skills;
+  const { must, nice } = inputsFor(s, app).setup.skills;
   const listOf = (skill: string) => (must.includes(skill) ? "must_have" : nice.includes(skill) ? "nice_to_have" : null);
   const video = videoState(app);
-  const reportWord = report && !withheld ? "Available" : app.assessment.status === "complete" && !withheld ? "Processing" : "Not available";
+  const failed = app.assessment.unwritten === "failed";
+  const reportWord = withheld || failed ? "Not available" : report ? "Available" : app.assessment.status === "complete" ? "Processing" : "Not available";
   const ready = report ? (app.history.find((item) => item.stage === "Decision")?.at ?? null) : null;
   return {
     link_id: app.id,
@@ -227,11 +240,12 @@ function rowOf(s: DemoState, job: Job, app: Application) {
     evidence_tags: match
       ? [
           ...match.shown.map((text) => ({ text, polarity: "positive" as const })),
-          ...must.filter((skill) => !match.shown.includes(skill)).map((text) => ({ text, polarity: "negative" as const })),
+          ...match.lifted.map((text) => ({ text, polarity: "positive" as const, source: "project" as const })),
+          ...must.filter((skill) => !match.shown.includes(skill) && !match.lifted.includes(skill)).map((text) => ({ text, polarity: "negative" as const })),
         ].map((tag, index) => ({ ...tag, skill_group: listOf(tag.text), shown_in_row: index < 3 }))
       : [],
     provenance: match
-      ? ["Resume check against the job's Must-have skills.", ...(report ? ["The Tatva Assessment is complete, and its V-HINT Analysis is part of the ranking."] : [])]
+      ? ["Resume check against the job's Must-have skills.", ...(match.inProjects.length ? [`Projects: ${match.inProjects.join(", ").replace(/, ([^,]*)$/, " and $1")}, seen in the project files the candidate added.`] : []), ...(report ? ["The Tatva Assessment is complete, and its V-HINT Analysis is part of the ranking."] : [])]
       : ["AI Matching has not read this resume yet. Run AI Matching to check it."],
     ai_match_stale: false,
     validation_answers: [
@@ -245,13 +259,15 @@ function rowOf(s: DemoState, job: Job, app: Application) {
       reportWord === "Available"
         ? null
         : withheld
-          ? "This job is closed, so its V-HINT Analysis is no longer available."
+          ? read ?? "This job is closed, so its V-HINT Analysis is no longer available."
           : reportWord === "Processing"
             ? "The assessment is finished. The V-HINT Analysis is being written."
-            : "The candidate has not completed the assessment yet.",
+            : failed
+              ? WRITING_FAILED
+              : "The candidate has not completed the assessment yet.",
     video_status: video.word,
     video_status_detail: video.detail,
-    proctoring_report_status: report && !withheld ? "Available" : app.assessment.status === "in progress" ? "Processing" : "Not available",
+    proctoring_report_status: report && !withheld ? "Available" : !read && app.assessment.status === "in progress" ? "Processing" : "Not available",
     ctc_match_label: null,
     notice_period_label: NOTICE[profile?.preferences.noticePeriod ?? ""] ?? null,
     education_match_label: profile?.education.length ? "Match" : null,
@@ -263,7 +279,7 @@ function rowOf(s: DemoState, job: Job, app: Application) {
 const rank = (s: DemoState, job: Job, app: Application) => {
   const report = app.assessment.report;
   if (report) return GRADES.indexOf(report.overall);
-  const match = matchOf(s, job, app, findCandidate(s, app.candidateId));
+  const match = matchOf(s, app, findCandidate(s, app.candidateId));
   return match ? GRADES.indexOf(match.grade) + 0.5 : 9;
 };
 
@@ -330,25 +346,42 @@ route("POST", "/pipeline/applications/:link/change-status", ({ params, body }) =
 
 /** Send Assessment Invitations: everyone chosen who is at Application received. */
 route("POST", "/pipeline/jobs/:id/select-candidates", async ({ params, body }) => {
-  const { s, member } = await onJob(params.id, "update_pipeline_status", "Your role on this job does not invite candidates to the assessment.");
-  const ids = fields<{ link_ids: string[] }>(body).link_ids ?? [];
-  const chosen = s.applications.filter((app) => app.jobId === params.id && ids.includes(app.id));
-  const ready = chosen.filter((app) => statusOf(s, app) === "applied");
-  await change((draft) => ready.forEach((app) => moveTo(draft, app.id, "assessment_invited", null, member.name)));
-  return {
-    invited: ready.length,
-    skipped: chosen.filter((app) => !ready.includes(app)).map((app) => ({ link_id: app.id, reason: "Already past this stage." })),
-  };
+  const { s, member } = await onJob(params.id, "send_outreach", "Your role on this job does not invite candidates to the assessment.");
+  const ready: string[] = [];
+  const skipped: { link_id: string; name?: string; reason: string }[] = [];
+  for (const id of new Set(fields<{ link_ids: string[] }>(body).link_ids ?? [])) {
+    const app = s.applications.find((item) => item.id === id);
+    if (!app || findJob(s, app.jobId)?.companyId !== member.companyId) {
+      skipped.push({ link_id: id, reason: "Application not found" });
+    } else if (app.jobId !== params.id) {
+      skipped.push({ link_id: id, reason: "Application belongs to another job" });
+    } else {
+      const status = statusOf(s, app);
+      const reason = status !== "applied" ? `Already at stage '${PIPELINE_LABELS[status]}'` : isMatched(s, app) ? null : NOT_MATCHED;
+      if (reason === null) ready.push(id);
+      else skipped.push({ link_id: id, name: findCandidate(s, app.candidateId)?.profile.name, reason });
+    }
+  }
+  await change((draft) => {
+    if (ready.length) needReportsForInvites(draft, findJob(draft, params.id), ready.length);
+    ready.forEach((id) => moveTo(draft, id, "assessment_invited", null, member.name));
+  });
+  return { invited: ready.length, skipped };
 });
 
 // AI Matching: the resume check, words only -----------------------------------
 
-route("POST", "/matching/jobs/:id/run", async ({ params }) => {
-  const { s } = await onJob(params.id, "trigger_matching", "Your role on this job does not run AI Matching.");
+route("GET", "/jobs/:id/evaluation-readiness", async ({ params }) => {
+  const { s, job } = await onJob(params.id, "view_company_jobs");
+  return readinessOf(s, job);
+});
+
+route("POST", "/matching/jobs/:id/run", async ({ params, body }) => {
+  const { s, job } = await onJob(params.id, "trigger_matching", "Your role on this job does not run AI Matching.");
+  const readiness = readinessOf(s, job);
+  if (!readiness.ready) return reply(409, { detail: refusalOf(readiness), readiness });
   const count = s.applications.filter((app) => app.jobId === params.id).length;
-  await change((draft) => {
-    (draft.hiring.matchRuns ??= {})[params.id] = now();
-  });
+  await change((draft) => runMatching(draft, params.id, now(), Boolean(fields<{ new_cycle: boolean }>(body).new_cycle)));
   return { candidate_count: count, task_id: `match-${params.id}-${Date.now()}` };
 });
 
@@ -373,41 +406,66 @@ route("GET", "/matching/jobs/:id/tasks/:task", async ({ params }) => {
 
 // The databank: resumes the team adds for people who have not applied --------------------
 
-const DATABANK_NAMES = ["Bhavna Example", "Chetan Example", "Deepa Example", "Eshan Example", "Gopal Example", "Hema Example", "Irfan Example", "Jaya Example"];
+/** The end of the address given to a resume that names none, as the product gives it. */
+const NO_EMAIL = "@placeholder.invalid";
 
+/** How long one batch may read files (`DATABANK_SECONDS`). */
+const BATCH_MS = 75_000;
+
+/** Each file on its own: one that does not open costs that file only. The person is who the resume says it is. */
 route("POST", "/jobs/:id/candidates/databank", async ({ params, form }) => {
   const { job } = await onJob(params.id, "upload_resumes", "Your role on this job does not add candidate profiles.");
   const uploads = (form?.getAll("upload_ids") ?? []).map(String);
-  if (uploads.length === 0) throw refuse(422, "Choose at least one resume.");
-  if (uploads.length > 25) throw refuse(422, "Up to 25 resumes at a time.");
-  const results: { filename: string; ok: boolean; identified: boolean }[] = [];
-  await change((draft) => {
-    for (const upload of uploads) {
-      const name = DATABANK_NAMES[draft.candidates.length % DATABANK_NAMES.length];
-      const slug = name.toLowerCase().replace(/ /g, ".");
-      const candidateId = newId("cand");
+  if (uploads.length === 0) throw refuse(400, "Select at least one resume file.");
+  if (uploads.length > 25) throw refuse(400, `Upload up to 25 resumes at a time. You selected ${uploads.length}.`);
+  const deadline = Date.now() + BATCH_MS;
+  const results: { filename: string; ok: boolean; identified?: boolean; email?: string; error?: string }[] = [];
+  for (const upload of uploads) {
+    if (Date.now() >= deadline) {
+      results.push({ filename: "resume", ok: false, error: "Not read yet, because this batch ran out of time. Upload this file again." });
+      continue;
+    }
+    let taken: TakenResume;
+    try {
+      taken = await readUpload(upload);
+    } catch (error) {
+      results.push({ filename: "resume", ok: false, error: error instanceof DemoRefusal ? error.message : "This file could not be processed. Please retry it." });
+      continue;
+    }
+    const { filename, read } = taken;
+    removeBlob(taken.key);
+    if (!read) {
+      results.push({ filename, ok: false, error: UNREADABLE });
+      continue;
+    }
+    const identified = Boolean(read.email);
+    const email = read.email ?? `databank+${newId("file").slice(5)}${NO_EMAIL}`;
+    let error: string | undefined;
+    await change((draft) => {
       const at = now();
-      draft.candidates.push({
-        id: candidateId,
-        profile: {
-          name, headline: `${job.title} (from the databank)`, email: `${slug}.${candidateId.slice(-4)}@example.com`, phone: "+91 90000 00000", city: job.location,
-          summary: "Added from the company's databank. Sample profile.", experience: [], education: [], skills: job.jd.skills.slice(0, 2), projects: [],
-          preferences: { currentSalary: "", expectedSalary: "", noticePeriod: "", workMode: "", shift: "", searchStatus: "", verification: "" },
-          resume: { fileName: `${upload.replace(/[^a-z0-9]+/gi, "-").slice(0, 24) || "resume"}.pdf`, updatedAt: at },
-        },
-      });
+      let candidate = draft.candidates.find((item) => item.profile.email.toLowerCase() === email);
+      if (candidate && draft.applications.some((item) => item.jobId === job.id && item.candidateId === candidate!.id)) {
+        error = "This candidate is already linked to this job.";
+        return;
+      }
+      if (!candidate) {
+        const profile = { ...blankProfile(read.name ?? filename.replace(/\.[^.]+$/, ""), email), ...profileFrom(read), phone: read.phone ?? "" };
+        candidate = { id: newId("cand"), profile: { ...profile, resume: { fileName: filename, updatedAt: at } } };
+        draft.candidates.push(candidate);
+      }
       const appId = newId("app");
       draft.applications.unshift({
-        id: appId, jobId: job.id, candidateId, stage: "Applied", outcome: null, appliedAt: at,
+        id: appId, jobId: job.id, candidateId: candidate.id, stage: "Applied", outcome: null, appliedAt: at,
         history: [{ stage: "Applied", at, note: "Added from the databank." }],
         assessment: { status: "not invited", consentedAt: null, reportDownload: false, joinStay: null, turns: [], report: null },
       });
       (draft.hiring.sources ??= {})[appId] = "databank";
       (draft.hiring.statuses ??= {})[appId] = "sourced";
-      results.push({ filename: draft.candidates.at(-1)!.profile.resume!.fileName, ok: true, identified: true });
-    }
-  });
-  return { received: uploads.length, created: results.length, failed: 0, results };
+    });
+    results.push({ filename, ok: !error, identified, email, error });
+  }
+  const created = results.filter((item) => item.ok).length;
+  return { received: uploads.length, created, failed: uploads.length - created, results };
 });
 
 /** Invite sourced people to apply. Applying stays theirs to do. */
@@ -418,6 +476,7 @@ route("POST", "/jobs/:id/candidates/databank/invite", async ({ params, body }) =
   const results = ids.map((id) => {
     const app = s.applications.find((item) => item.id === id && item.jobId === job.id);
     if (!app || statusOf(s, app) !== "sourced") return { link_id: id, invited: false, reason: "Only a sourced candidate who has not applied can be invited to apply." };
+    if (findCandidate(s, app.candidateId)?.profile.email.endsWith(NO_EMAIL)) return { link_id: id, invited: false, reason: "No email address was found on this resume, so there is nowhere to send the invitation. Add one on the candidate before inviting them." };
     return { link_id: id, invited: true, reason: null };
   });
   await change((draft) => {
@@ -447,9 +506,14 @@ const QUESTION: Record<string, string> = {
   "Performance outcomes": "Have they delivered results like the ones this role is judged on?",
 };
 
+const DISPOSITIONS = ["cleared", "escalated", "overridden", "rejected"];
+
 route("GET", "/dashboard/jobs/:id/candidates/:link/profile", async ({ params }) => {
-  const { app, job } = await onLink(params.link, "view_candidate_reports", "Your role on this job does not read candidate reports.");
+  const { app, job, s } = await onLink(params.link, "view_detailed_analysis", "Your role on this job does not read candidate reports.");
+  const { read } = sharingOf(app);
+  if (read) throw refuse(403, read);
   const report = app.assessment.report;
+  const finding = s.hiring.findings?.[app.id];
   if (!report || setupOf(getState(), job.id).closedAt) {
     throw refuse(404, "There is no Candidate Evidence for this candidate yet. It is written once the Tatva Assessment is complete.");
   }
@@ -462,7 +526,7 @@ route("GET", "/dashboard/jobs/:id/candidates/:link/profile", async ({ params }) 
     why_this_candidate: report.summary,
     dimensions: PARAMETERS.map((name) => ({
       dimension: name.toLowerCase().replace(/[^a-z]+/g, "_"), label: name, question: QUESTION[name],
-      rating: report.parameters[name].grade, rated: true, insufficient_evidence: false, evidence_refs: [report.parameters[name].note],
+      rating: report.parameters[name].grade, rated: report.parameters[name].grade !== null, insufficient_evidence: report.parameters[name].grade === null, evidence_refs: [report.parameters[name].note],
     })),
     category_ratings: {},
     overall_rating: report.overall,
@@ -470,9 +534,9 @@ route("GET", "/dashboard/jobs/:id/candidates/:link/profile", async ({ params }) 
     confidence: null,
     insufficient_dimensions: [],
     authenticity_findings: [],
-    open_flags: [],
-    under_integrity_review: false,
-    needs_human_review: false,
+    open_flags: finding ? [{ gate: "G3_integrity", blocking: false, reasons: finding.reasons }] : [],
+    under_integrity_review: Boolean(finding && !finding.disposition),
+    needs_human_review: Boolean(finding),
     scorecard_version: null,
     evaluated_at: app.history.find((item) => item.stage === "Decision")?.at ?? null,
     scoring_mode: null,
@@ -483,32 +547,43 @@ async function stageOptions(linkId: string) {
   const { app, s, member, job } = await onLink(linkId);
   const status = statusOf(s, app);
   const allowed = await permissionsOn(s, member, job);
-  const can = allowed.includes("update_pipeline_status") || allowed.includes("decide_profile");
+  const locked = integrityHold(s, app);
+  const can = !locked && allowed.includes("update_pipeline_status");
   return {
-    stage: status, stage_label: PIPELINE_LABELS[status], stored_status: status, allowed_transitions: optionsFrom(status),
-    can_move: can && allowedFrom(status).length > 0,
-    disabled_reason: can ? (allowedFrom(status).length ? null : "This application has reached its last stage.") : "Your role on this job does not move candidates.",
-    under_integrity_review: false,
+    stage: status, stage_label: PIPELINE_LABELS[status], stored_status: status, allowed_transitions: can ? optionsFrom(status) : [],
+    can_move: can,
+    // `STAGE_DISABLED_REASON` of api/dashboard.py.
+    disabled_reason: can ? null : locked ?? "Moving a candidate through the pipeline is not part of this role. Ask the assigned Recruiter or an HR Manager.",
+    // Without the consent only the person who can lift the lock is told of the finding.
+    under_integrity_review: locked !== null && (!sharingOf(app).read || allowed.includes("integrity_disposition")),
   };
 }
 
 route("GET", "/dashboard/jobs/:id/candidates/:link/stage", ({ params }) => stageOptions(params.link));
 
 route("POST", "/dashboard/jobs/:id/candidates/:link/stage", async ({ params, body }) => {
+  await onLink(params.link, "update_pipeline_status", "Your role on this job does not make this move.");
   await changeStatus(params.link, String(fields<{ status: string }>(body).status ?? ""), null);
   return stageOptions(params.link);
 });
 
-route("POST", "/dashboard/jobs/:id/candidates/:link/integrity-disposition", async ({ params }) => {
-  await onLink(params.link, "integrity_disposition", "Your role does not decide integrity findings.");
-  throw refuse(409, "No integrity finding is open for this candidate, so there is nothing to decide.");
+route("POST", "/dashboard/jobs/:id/candidates/:link/integrity-disposition", async ({ params, body }) => {
+  const { app } = await onLink(params.link, "integrity_disposition", "Your role does not decide integrity findings.");
+  const { disposition } = fields<{ disposition: string }>(body);
+  if (!disposition || !DISPOSITIONS.includes(disposition)) throw refuse(422, `Unknown disposition; expected one of [${DISPOSITIONS.map((item) => `'${item}'`).join(", ")}]`);
+  if (!app.assessment.report) throw refuse(404, "Not found");
+  await change((draft) => {
+    const finding = draft.hiring.findings?.[app.id];
+    if (finding) finding.disposition = disposition;
+  });
+  return { disposition, under_integrity_review: false, stage: await stageOptions(app.id) };
 });
 
 // Lifecycle emails --------------------------------------------------------------------------
 
 const EMAIL_TEXT: Record<string, (role: string) => { subject: string; body: string }> = {
   application_confirmation: (role) => ({ subject: `We have your application for ${role}`, body: `Thank you for applying for ${role}. The hiring team is reading every application, and you will hear from us as soon as there is news.` }),
-  assessment_reminder: (role) => ({ subject: `A reminder: your assessment for ${role}`, body: `Your assessment for ${role} is ready. It is a conversation about your own work, and you can take it when it suits you this week.` }),
+  assessment_reminder: (role) => ({ subject: `A reminder: your assessment for ${role}`, body: `Your assessment for ${role} is ready. It is one paper of up to an hour, and you can take it when it suits you this week.` }),
   shortlist: (role) => ({ subject: `You are shortlisted for ${role}`, body: `The team would like to meet you for the next round for ${role}. We will write with times shortly.` }),
   rejected: (role) => ({ subject: `About your application for ${role}`, body: `Thank you for your time on ${role}. We have decided not to take your application further, and we wish you well with your search.` }),
   hold: (role) => ({ subject: `Your application for ${role} is on hold`, body: `The hiring for ${role} is paused for now. Your application stays with us, and we will write as soon as it moves.` }),
@@ -636,10 +711,11 @@ route("POST", "/candidates/links/:link/team-reviews/rewrite", async ({ params, b
 
 // Resumes, read through the authorized route ---------------------------------------------
 
-async function resume(linkId: string) {
+async function resume(linkId: string, download: boolean) {
   const { app, s } = await onLink(linkId, "view_review_screen", "Your role on this job does not open candidate profiles.");
+  if (download) await onLink(linkId, "download_profiles", "Your role on this job does not download candidate profiles.");
   const candidate = findCandidate(s, app.candidateId);
-  if (!candidate?.profile.resume) throw refuse(404, "This candidate has no resume.");
+  if (!candidate?.profile.resume) throw refuse(404, "Resume not found");
   const name = candidate.profile.resume.fileName;
   if (candidate.id === JOHN) return file(await (await fetch("/demo/john-doe-resume.pdf")).blob(), name, "application/pdf");
   const { profile } = candidate;
@@ -647,14 +723,18 @@ async function resume(linkId: string) {
     profile.name, profile.headline, `${profile.city}. ${profile.email}. ${profile.phone}`, "", profile.summary, "", "Experience",
     ...profile.experience.flatMap((item) => [`${item.title}, ${item.company} (${item.from} to ${item.to})`, item.work]),
     "", "Education", ...profile.education.map((item) => `${item.degree}, ${item.school}`),
-    "", "Skills", profile.skills.join(", "), "", "Sample resume. Everyone in the demo is invented.",
+    "", "Skills", profile.skills.join(", "), "", "Sample resume of an invented person.",
   ];
   return file(textPdf(lines), name, "application/pdf");
 }
 
-route("GET", "/candidates/profiles/:link/:endpoint", ({ params }) => {
-  if (params.endpoint !== "resume-file" && params.endpoint !== "resume-preview") throw refuse(404, "Not found");
-  return resume(params.link);
+for (const reading of ["resume-file", "resume-preview"]) route("GET", `/candidates/profiles/:link/${reading}`, ({ params, query }) => resume(params.link, query.get("download") === "true"));
+
+route("GET", "/candidates/:id/photo", async ({ params }) => {
+  const { candidate } = await onCandidate(params.id, "view_review_screen");
+  const photo = photoOf(candidate);
+  if (!photo) throw refuse(404, "Candidate not found");
+  return reply(200, photo, { "Content-Type": photo.type || "image/jpeg" });
 });
 
 // Background verification: the candidate's last two employers --------------------------------
@@ -822,24 +902,11 @@ route("GET", "/candidates/:id/bgv", async ({ params }) => {
   };
 });
 
-// Projects the candidate described, as evidence words ---------------------------------------
+// What was read in the candidate's projects -------------------------------------------------
 
 route("GET", "/candidates/:id/project-evidence", async ({ params }) => {
   const { candidate } = await onCandidate(params.id, "view_review_screen");
-  const projects = candidate.profile.projects;
-  const at = candidate.profile.resume?.updatedAt || null;
-  return {
-    projects: projects.map((project, index) => ({
-      id: `${candidate.id}-project-${index}`, name: project.name, status: "ready", submission_kind: project.link ? "repository" : "description",
-      repository_url: project.link || null, domains: [], candidate_description: project.about, technologies: [],
-      observed_evidence: project.about ? [project.about] : [], documentation_evidence: [],
-      claim_assessments: [{ claim: `${project.role || "Contributor"} on ${project.name}`, supporting_evidence: project.about ? [project.about] : [], limiting_evidence: [], assessment: "Described by the candidate; ask for detail in the interview." }],
-      synthesis: "The candidate's own account of the project. Nothing was run or checked.", evidence_strength: "Described only",
-      potential_gaps: [], validation_areas: ["Ask what they did themselves and what the team did."], uncertainties: [], processed_at: at,
-    })),
-    submissions: projects.map((project, index) => ({ id: `${candidate.id}-project-${index}`, name: project.name, state: "ready", status_detail: null, submitted_at: at, updated_at: at })),
-    counts: { submitted: projects.length, queued: 0, analysing: 0, ready: projects.length, summary_only: 0, failed: 0 },
-  };
+  return hiringEvidence(projectsOf(candidate));
 });
 
 /** The demo does its slow work at once, so every job it is asked about has finished. */

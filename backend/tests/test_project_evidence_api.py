@@ -146,7 +146,9 @@ async def test_add_list_and_delete_a_project(monkeypatch) -> None:
                     listing = await portal_mod.list_my_projects(user=user, session=s)
         assert len(listing.projects) == 1
         assert listing.limits.description_max_words == 100
-        assert "not stored" in listing.retention_notice
+        assert listing.limits.max_unpacked_bytes == 200 * 1024 * 1024
+        for promise in ("deleted once that record is saved", "about two days", "until you remove it", "30 days"):
+            assert promise in listing.retention_notice
 
         async with factory() as s:
             async with s.begin():
@@ -327,6 +329,52 @@ async def test_the_project_ceiling_is_enforced(monkeypatch) -> None:
                         )
         assert excinfo.value.status_code == 422
         assert "maximum" in str(excinfo.value.detail)
+    finally:
+        await _cleanup(factory, fx)
+        await engine.dispose()
+
+
+async def test_a_failed_project_is_retried_and_a_read_one_shows_what_was_understood(
+    monkeypatch,
+) -> None:
+    """C6: state, reason and Retry on a failure; the findings once it is read."""
+    from app.api import portal as portal_mod
+    from app.core.db import superadmin_scope
+    from tests.test_project_skills import KAFKA_FILES, project_from
+
+    _fake_staging(monkeypatch)
+    engine, factory = await _factory_or_skip()
+    fx = _Fixture()
+    try:
+        await _seed(factory, fx)
+        user = _user(fx)
+        failed = project_from(
+            KAFKA_FILES, name="Unreachable", submission_kind="repository",
+            repository_url="https://github.com/example/x", status="failed_extraction",
+            status_detail="We could not reach your repository.", failure_code="source_unavailable",
+            evidence_json=None, evidence_units_json=[], processed_at=None, contribution_json=None,
+        )
+        read = project_from(KAFKA_FILES)
+        failed.candidate_id = read.candidate_id = fx.cand_id
+        failed_id = failed.id
+        async with factory() as s, s.begin():
+            async with superadmin_scope(s):
+                s.add_all([failed, read])
+        async with factory() as s, s.begin():
+            async with superadmin_scope(s):
+                listing = await portal_mod.list_my_projects(user=user, session=s)
+        shown = {p.name: p for p in listing.projects}
+        assert shown["Unreachable"].can_retry and shown["Unreachable"].understood is None
+        assert shown["Unreachable"].status_detail == "We could not reach your repository."
+        understood = shown["Replay tool"].understood
+        assert "src/replay.py" in {f.path for f in understood.findings}
+        assert understood.coverage == "Every file in the project was read."
+        assert not shown["Replay tool"].can_retry
+
+        async with factory() as s, s.begin():
+            async with superadmin_scope(s):
+                again = await portal_mod.reprocess_my_project(failed_id, user=user, session=s)
+        assert again.status == "submitted" and not again.can_retry
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()

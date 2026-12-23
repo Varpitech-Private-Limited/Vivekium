@@ -4,11 +4,17 @@
 // this module loads. See ../README.md.
 import { getState } from "@/lib/demo-sim/store";
 import { apply, findCompany, findJob } from "@/lib/demo-sim/actions";
+import { setupOf } from "@/lib/demo-sim/hiring";
 import type { DemoState, Notice } from "@/lib/demo-sim/types";
+import { removeBlob } from "../blobs";
+import { readUpload } from "../resume-reading";
 import { refuse, reply, route } from "../router";
+import { jobOut } from "./jobs-shared";
+import { companySlug, logoPath } from "./workspace-shared";
 import { addDays, change, field, me, mine, myApplication, now, pipelineStatus, portalJob, postingWindow, productPath, timeline, visibleJob } from "./candidate-common";
-import { profileFormOut, profileMissingLabels, takeResume } from "./candidate-profile";
+import { profileFormOut, profileMissingLabels, storedResume, takeResume } from "./candidate-profile";
 import "./candidate-assessment";
+import "./candidate-paper";
 import "./candidate-messages";
 import "./candidate-misc";
 
@@ -40,18 +46,29 @@ route("GET", "/portal/jobs/:id", ({ params }) => {
 route("GET", "/jobs/public/:id", ({ params }) => {
   const state = getState();
   const job = findJob(state, params.id);
-  if (!job || job.status !== "Open") throw refuse(404, "Job not found");
-  const company = findCompany(state, job.companyId);
+  if (!job || job.status === "Draft" || setupOf(state, job.id).archivedAt) throw refuse(404, "Job not found");
+  if (job.status !== "Open" || postingWindow(job).status !== "active") throw refuse(404, "This job posting has expired");
+  const out = jobOut(state, job);
   return {
-    ...portalJob(state, job),
-    company_logo_url: null,
-    created_at: job.postedAt,
-    about_company: company?.about ?? null,
-    work_life: company?.culture ?? null,
-    benefits: company?.benefits ?? null,
-    grade: null,
-    work_mode: job.mode,
-    work_location: job.location,
+    id: out.id,
+    title: out.title,
+    department: out.department,
+    jd_json: out.jd_json,
+    jd: out.jd,
+    jd_markdown: out.jd_markdown,
+    experience_min_years: out.experience_min_years,
+    experience_max_years: out.experience_max_years,
+    grade: out.grade,
+    pay_min_inr: out.pay_min_inr,
+    pay_max_inr: out.pay_max_inr,
+    work_mode: out.work_mode,
+    work_location: out.work_location,
+    company_name: findCompany(state, job.companyId)?.name ?? null,
+    company_logo_url: logoPath(state, job.companyId),
+    about_company: out.about_company,
+    work_life: out.work_life,
+    benefits: out.benefits,
+    created_at: out.created_at,
   };
 });
 
@@ -64,14 +81,13 @@ function applyContext(state: DemoState, jobId: string) {
   const candidate = me(state);
   const job = visibleJob(state, jobId);
   const existing = mine(state).find((item) => item.jobId === job.id);
-  const { resume } = candidate.profile;
   const form = profileFormOut(state, candidate);
   return {
     job_id: job.id,
     already_applied: Boolean(existing),
     applied_at: existing?.appliedAt ?? null,
     application_id: existing?.id ?? null,
-    resume: resume ? { has_resume: true, filename: resume.fileName, size_bytes: 184_320, uploaded_at: resume.updatedAt } : { has_resume: false },
+    resume: storedResume(candidate),
     profile_complete: form.complete,
     profile_missing: profileMissingLabels(state, candidate),
     application_fields: APPLICATION_FIELDS,
@@ -80,7 +96,7 @@ function applyContext(state: DemoState, jobId: string) {
 
 route("GET", "/portal/jobs/:id/apply-context", ({ params }) => applyContext(getState(), params.id));
 
-route("POST", "/portal/jobs/:id/apply", ({ params, form }) => {
+route("POST", "/portal/jobs/:id/apply", async ({ params, form }) => {
   let validation: Record<string, string> = {};
   try {
     validation = JSON.parse(field(form, undefined, "validation") || "{}") as Record<string, string>;
@@ -94,7 +110,8 @@ route("POST", "/portal/jobs/:id/apply", ({ params, form }) => {
   const reuse = field(form, undefined, "reuse_previous") === "true";
   const uploadId = field(form, undefined, "resume_upload_id");
   if (!reuse && !uploadId) throw refuse(422, "Attach a PDF or DOCX resume, or reuse the one on your profile.");
-  return change((draft) => {
+  const taken = reuse ? null : await readUpload(uploadId);
+  const applied = change((draft) => {
     const candidate = me(draft);
     const job = visibleJob(draft, params.id);
     if (job.status !== "Open" || postingWindow(job).status !== "active") throw refuse(409, "Applications for this job have closed.");
@@ -104,7 +121,7 @@ route("POST", "/portal/jobs/:id/apply", ({ params, form }) => {
       throw refuse(409, "Accept the required consents under Privacy Consent before you apply. They are needed to apply for jobs and take assessments.");
     }
     if (reuse && !candidate.profile.resume) throw refuse(422, "There is no main resume on your profile yet. Upload one instead.");
-    if (!reuse) takeResume(candidate, uploadId);
+    if (taken) takeResume(candidate, taken);
     const missing = profileMissingLabels(draft, candidate);
     if (missing.length) throw refuse(409, `Complete your profile before you apply: ${missing.join(", ")}.`);
     const id = apply(draft, candidate.id, job.id);
@@ -112,6 +129,8 @@ route("POST", "/portal/jobs/:id/apply", ({ params, form }) => {
     if (application) Object.assign(application, { validation: { role_interest: interest.replace(/\u2014/g, "-") } });
     return reply(201, { link_id: id, job_id: job.id, profile_id: `profile-${candidate.id}`, resume_reused: reuse });
   });
+  if (taken) removeBlob(taken.key);
+  return applied;
 });
 
 // ── Applied Jobs ────────────────────────────────────────────────────────────
@@ -120,6 +139,7 @@ const EDIT_DAYS = 7;
 
 function applicationRow(state: DemoState, application: DemoState["applications"][number]) {
   const job = findJob(state, application.jobId);
+  const company = findCompany(state, job?.companyId);
   const window = job ? postingWindow(job) : null;
   const editClosesAt = addDays(application.appliedAt, EDIT_DAYS);
   const daysLeft = Math.max(0, Math.ceil((new Date(editClosesAt).getTime() - Date.now()) / 86_400_000));
@@ -130,8 +150,8 @@ function applicationRow(state: DemoState, application: DemoState["applications"]
     link_id: application.id,
     job_id: application.jobId,
     job_title: job?.title ?? "A closed job",
-    company_name: findCompany(state, job?.companyId)?.name ?? null,
-    company_slug: null,
+    company_name: company?.name ?? null,
+    company_slug: company ? companySlug(company) : null,
     applied_at: application.appliedAt,
     status,
     stage_label: application.stage,
@@ -156,18 +176,21 @@ route("GET", "/portal/applications", () => {
   return { applications: mine(state).sort((a, b) => b.appliedAt.localeCompare(a.appliedAt)).map((item) => applicationRow(state, item)) };
 });
 
-route("PATCH", "/portal/applications/:id", ({ params, form }) => {
+route("PATCH", "/portal/applications/:id", async ({ params, form }) => {
   const uploadId = field(form, undefined, "resume_upload_id");
   const refresh = field(form, undefined, "refresh_profile_form") === "true";
   if (!uploadId && !refresh) throw refuse(422, "Attach a new resume or choose to send your latest profile answers.");
-  return change((draft) => {
+  const taken = uploadId ? await readUpload(uploadId) : null;
+  const changed = change((draft) => {
     const application = myApplication(draft, params.id);
     if (!applicationRow(draft, application).can_edit) throw refuse(409, "This application can no longer be edited.");
     const candidate = me(draft);
-    if (uploadId) takeResume(candidate, uploadId);
+    if (taken) takeResume(candidate, taken);
     application.history.push({ stage: application.stage, at: now(), note: uploadId ? "The candidate sent a new resume." : "The candidate sent their latest profile answers." });
     return { link_id: application.id, job_id: application.jobId, profile_id: `profile-${candidate.id}`, resume_reused: !uploadId };
   });
+  if (taken) removeBlob(taken.key);
+  return changed;
 });
 
 // ── Updates ─────────────────────────────────────────────────────────────────

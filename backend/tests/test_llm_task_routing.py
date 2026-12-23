@@ -133,21 +133,18 @@ SPEC_B3_ASSIGNMENT = {
     # question to a quotable resume item is evidence-grounded WRITING, and
     # evaluating an evidence or coding answer against its rubric is JUDGING.
     # Both are the reasoning tier by section B.2's own split.
-    "format_composition": llm_providers.MODEL_TERRA,
     "answer_evaluation": llm_providers.MODEL_TERRA,
     # A fill-in-the-blank near miss ("Postgres" against "PostgreSQL") is a
     # yes-or-no equivalence classification over two short strings, on the
     # candidate's own request path. Narrow, mechanical, must be fast: the
     # extraction tier.
     "fill_blank_equivalence": llm_providers.MODEL_LUNA,
-    # Phase 4 (Vivekium release): an executed coding question, its tests and a
-    # reference solution that must pass every one of them in the sandbox.
-    # WRITING, and the hardest writing task in the product: the reasoning tier.
-    "coding_question_generation": llm_providers.MODEL_TERRA,
-    "question_generation": llm_providers.MODEL_TERRA,
-    # Phase 4 WP-4B2: the code-quality review of a final coding answer. It
-    # JUDGES (four criteria and an overall score beside the hidden tests), so
-    # it sits on the reasoning tier with `answer_evaluation`.
+    # The assessment paper (W-89): written, then answered blind by a second
+    # call. Both reason, so both sit on the reasoning tier.
+    "assessment_paper_writing": llm_providers.MODEL_TERRA,
+    "assessment_paper_check": llm_providers.MODEL_TERRA,
+    # The paper's coding review (W-89) judges against reviewer notes, so it
+    # sits on the reasoning tier with `answer_evaluation`.
     "coding_quality_review": llm_providers.MODEL_TERRA,
     # Web research, both halves. BOTH WERE ON THE EXTRACTION TIER under the
     # `extraction` hint until 2026-09-08, which is the one place a task DID
@@ -175,6 +172,9 @@ DELETED_TASK_TYPES = (
     "claim_extraction",
     "evidence_tiering",
     "technical_questions",
+    "question_generation",
+    "format_composition",
+    "coding_question_generation",
 )
 
 
