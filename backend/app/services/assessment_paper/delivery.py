@@ -387,7 +387,7 @@ async def start(paper: Paper) -> tuple[str, str | None]:
 
 
 async def _lock_contract(paper: Paper) -> bool:
-    """Bind the paper to the job's contract, or ask for a new paper when this
+    """Bind the paper to its application's contract, or ask for a new paper when this
     one was written for another contract. Under the lock a skills edit takes,
     so an edit cannot come between the comparison and the binding."""
     session, conversation = paper.session, paper.conversation
@@ -773,7 +773,8 @@ async def view(paper: Paper, state: str | None = None, message: str | None = Non
         "state": state,
         "message": message,
         "job_title": paper.job.title,
-        "level": paper.job.job_level or "",
+        # The level the paper was written at; the job's own may have moved since.
+        "level": (conversation.composition_json or {}).get("level") or paper.job.job_level or "",
         "minutes": paper_clock.PAPER_MINUTES,
         "server_now": paper.now,
         "deadline_at": clock.deadline_at if clock else None,

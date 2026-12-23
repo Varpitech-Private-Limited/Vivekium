@@ -17,12 +17,12 @@ from app.models.assessment import AssessmentConversation, CandidateQuestion
 from app.models.candidate import JobCandidateLink, Profile
 from app.models.job import Job
 from app.models.project import CandidateProject
-from app.services import assessment_contract, compensation_guard, evidence_retrieval
+from app.services import assessment_contract, compensation_guard, evaluation_cycles, evidence_retrieval
 from app.services.assessment_contract import AssessmentContract, ContractNotReady
 from app.services.assessment_paper import blueprint as bp
-from app.services.assessment_paper import screen
 from app.services.assessment_paper.verify import visible_text
 from app.services.leadership.context import SOURCE_LABELS
+from app.services.safety import screen
 from app.services.stem_classification import is_it_role
 
 JD_MAX_CHARS = 6000
@@ -48,6 +48,8 @@ class PaperInputs:
     job_description: str
     outcomes: tuple[str, ...]
     leadership: tuple[dict[str, str], ...]
+    #: The evaluation cycle all of this was read from, for the paper's record.
+    cycle_id: uuid.UUID | None = None
 
     def for_writer(self) -> dict[str, Any]:
         """The job as a writer reads it. Pay is removed here, at the one place
@@ -147,13 +149,14 @@ def _listed(value: Any) -> list[Any]:
 async def read_inputs(
     session: AsyncSession, job: Job, conversation: AssessmentConversation
 ) -> PaperInputs:
-    """The job side of a paper: today the locked skills contract with its frozen
-    leadership context, plus the job's level, outcomes and description.
+    """The job side of a paper, from the evaluation cycle this application was
+    matched in: its contract, description, level and outcomes as they were then.
+    A later cycle, or an edit no cycle holds yet, is not this application's.
 
-    THE ONE PLACE AN EVALUATION CYCLE IS READ. When `job_evaluation_cycles`
-    exists (0166), this function reads the cycle bound to the application and
-    nothing else in the package changes.
+    The live rows stand in only for what no cycle recorded: an application that
+    was never matched, and a cycle from before cycles, which holds no job.
     """
+    cycle = await evaluation_cycles.for_application(session, conversation.job_candidate_link_id)
     contract = await assessment_contract.load_contract_for_conversation(session, conversation.id)
     if not contract.locked and not await assessment_contract.skills_saved(session, job.id):
         raise ContractNotReady()
@@ -162,8 +165,13 @@ async def read_inputs(
             "The saved skills need at least one Must-have and one Behavioural "
             "skill before questions can be written."
         )
-    level, inferred = bp.level_of(job.job_level, contract.grade)
-    settings = job.vhint_settings
+    if cycle is not None and cycle.settings is not None:
+        saved_level, outcomes = cycle.settings["job_grade"], cycle.settings["outcomes"]
+    else:
+        saved_level, outcomes = job.job_level, job.vhint_settings.outcomes_json if job.vhint_settings else []
+    if cycle is not None:
+        job = evaluation_cycles.job_as_frozen(job, cycle)
+    level, inferred = bp.level_of(saved_level, contract.grade)
     leadership = contract.leadership
     return PaperInputs(
         contract=contract,
@@ -173,13 +181,12 @@ async def read_inputs(
         is_it=is_it_role(job.title, job.department, [skill.name for skill in contract.skills]),
         role_family=(bp.skill_key(job.department or "") or bp.skill_key(job.title))[:120],
         job_description=job.jd_markdown or "",
-        outcomes=tuple(
-            str(item["text"]) for item in (settings.outcomes_json if settings else []) if item.get("text")
-        ),
+        outcomes=tuple(str(item["text"]) for item in outcomes or [] if item.get("text")),
         leadership=tuple(
             {"from": SOURCE_LABELS[line.source], "text": line.text}
             for line in (leadership.context.lines if leadership else ())
         ),
+        cycle_id=cycle.id if cycle is not None else None,
     )
 
 

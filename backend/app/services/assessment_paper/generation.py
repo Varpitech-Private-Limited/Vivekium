@@ -140,6 +140,7 @@ async def generate_candidate_questions(
     seen, _ = await paper_inputs.seen_by(session, job, link)
     plan = {
         "contract_digest": inputs.contract.digest, "level": inputs.level,
+        "cycle_id": str(inputs.cycle_id) if inputs.cycle_id else None,
         "blueprint": {"conceptual": blueprint.conceptual, "case_study": blueprint.case_study,
                       "coding": blueprint.coding},
     }
@@ -238,7 +239,7 @@ async def _questions(session: AsyncSession, link_id: uuid.UUID) -> list[Candidat
 
 
 def _resume(units: tuple[Unit, ...], record: Mapping[str, Any] | None, plan: Mapping[str, Any]) -> Draft:
-    """Continue an earlier run that was planned from the same contract."""
+    """Continue an earlier run that was planned from the same inputs."""
     draft = Draft(units=units)
     if (
         record is None or record.get("state") != "incomplete" or record.get("version") != RECORD_VERSION
@@ -492,6 +493,7 @@ async def _save(
     conversation.composition_json = {
         "version": RECORD_VERSION, "state": "complete", "level": inputs.level,
         "contract_digest": inputs.contract.digest,
+        "cycle_id": str(inputs.cycle_id) if inputs.cycle_id else None,
         "blueprint": {"conceptual": blueprint.conceptual, "case_study": blueprint.case_study, "coding": blueprint.coding},
         "plan": plan, "checks": dict(results), "rounds": draft.rounds, "degraded": draft.degraded,
         "prompt_versions": versions,

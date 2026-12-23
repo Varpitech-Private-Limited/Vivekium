@@ -27,10 +27,8 @@ service may connect.
 from __future__ import annotations
 
 import asyncio
-import io
 import logging
 import re
-import zipfile
 from dataclasses import dataclass
 from urllib.parse import quote, urlparse
 
@@ -240,18 +238,17 @@ async def fetch_repository(ref: RepositoryRef, limits: ProjectLimits) -> Reposit
     contents = await asyncio.to_thread(
         archive_safety.extract, data, limits, from_repository=True
     )
-    commit_sha = archive_comment(data)
+    commit_sha = commit_of(contents)
     is_fork, authors = await _history(ref, commit_sha)
     return RepositoryFetch(
         ref=ref, commit_sha=commit_sha, contents=contents, is_fork=is_fork, authors=authors
     )
 
 
-def archive_comment(data: bytes) -> str:
+def commit_of(contents: archive_safety.Extraction) -> str:
     """The commit GitHub built the archive from, which it writes as the ZIP's
     comment. Without it the record could not say what was read."""
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        comment = archive.comment.decode("ascii", errors="replace").strip()
+    comment = contents.comment.decode("ascii", errors="replace").strip()
     if not _SHA.fullmatch(comment):
         raise RepositoryUnavailable("the repository archive named no commit")
     return comment

@@ -265,6 +265,37 @@ async def test_a_paper_for_another_contract_is_thrown_away_with_its_situations(
     assert dispatch_mod.recorded_names().count(GENERATE) == 1
 
 
+async def test_a_later_cycle_does_not_throw_a_written_paper_away(candidate, world) -> None:
+    """The start compares the paper with its own application's cycle (B5)."""
+    from app.services import assessment_contract, evaluation_cycles
+    from tests import evaluation_fixtures
+
+    factory = cw.sessions()
+    own = await evaluation_fixtures.freeze(world.job)
+    await pw.run(
+        factory, "UPDATE job_candidate_links SET evaluation_cycle_id = :c WHERE id = :l", c=str(own), l=str(world.link)
+    )
+    async with factory() as s:
+        async with cw.superadmin_scope(s):
+            cycle = await evaluation_cycles.for_application(s, world.link)
+    await cw.set_conversation(
+        factory, world, questions_contract_digest=cycle.contract_digest, composition_json='{"level": "Junior"}'
+    )
+    await pw.run(
+        factory, "UPDATE job_competencies SET name = 'Another skill' WHERE job_id = :j AND category = 'must_have'",
+        j=str(world.job),
+    )
+    assert await evaluation_fixtures.freeze(world.job) != own
+    async with factory() as s:
+        async with cw.superadmin_scope(s):
+            assert (await assessment_contract.load_contract(s, world.job)).digest != cycle.contract_digest
+    with cw.client(candidate) as http:
+        started = pw.ok(pw.Sitting(http, world).start())
+    assert started["state"] == "in_progress" and started["level"] == "Junior"
+    row = await cw.conversation_row(factory, world)
+    assert row.contract_digest == cycle.contract_digest and row.skill_snapshot_id == cycle.snapshot_id
+
+
 # ── Answering (A13 to A15) ───────────────────────────────────────────────────
 
 
