@@ -1,11 +1,11 @@
-// The V-HINT report as one PDF, drawn in the browser. It follows the server's
+// The V-HINT Analysis as one PDF, drawn in the browser. It follows the server's
 // file (backend/app/services/vhint/pdf.py), which follows the owner's sample:
 // the same sections in the same order, a navy opening panel, gold accents, a
 // radar for each parameter, navy table heads, each grade in a tinted chip, and
 // the candidate, the position and the company repeated on every page. A row, a
 // card or a question moves to the next page whole; only one longer than a page
 // is cut. Nothing is reworded here.
-import { reach, type Code, type Group, type Match, type Prediction, type ReportParameter, type TranscriptItem, type VHintReport } from "@/lib/vhint-report";
+import { evidenceLead, reach, type Code, type Group, type Match, type Prediction, type ReportParameter, type TranscriptItem, type VHintReport } from "@/lib/vhint-report";
 import { measure, Page, printable, writePdf, type Font, type Rgb } from "./writer";
 
 const hex = (value: string): Rgb => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16)) as unknown as Rgb;
@@ -369,7 +369,7 @@ function opening(flow: Flow, { header, candidate, job, ...report }: VHintReport)
     [
       ...text("The job", S.h2, INNER),
       gap(1.5 * MM),
-      ...labelled([["Employer", job.employer], ["Position", job.title], ["Job level", job.level], ["Location", job.location], ["Reporting to", job.reporting_line], ["Compensation", job.compensation], ["Joining requirement", job.joining_requirement]], 3, INNER),
+      ...labelled([["Employer", job.employer], ["Position", job.title], ["Job level", job.grade_level], ["Location", job.location], ["Reporting to", job.reporting_line], ["Compensation", job.compensation], ["Joining requirement", job.joining_requirement]], 3, INNER),
     ],
     { top: GOLD },
   );
@@ -425,7 +425,7 @@ function groupOut(flow: Flow, group: Group): void {
       group.lines.map((line) => [
         text(line.name, S.tdBold, widths[0] - 4 * MM),
         [chip(line.grade, widths[1] - 4 * MM)],
-        [...text(line.finding, S.td, finding), ...line.evidence.flatMap((row) => [gap(2), ...text(`${row.source}, ${row.status.toLowerCase()}: ${row.text}`, { ...S.tiny, color: MUTED }, finding)])],
+        [...text(line.finding, S.td, finding), ...line.evidence.flatMap((row) => [gap(2), ...text(`${evidenceLead(row)}${row.text}`, { ...S.tiny, color: MUTED }, finding)])],
       ]),
       widths,
     );
@@ -564,7 +564,7 @@ function background(flow: Flow, { background: block }: VHintReport): void {
   flow.space(3 * MM);
   if (rows.length) {
     flow.put(table);
-    flow.card([...text("How to read this view", S.h3, INNER), gap(MM), ...text("Verified means the previous employer confirmed it. Pending means no answer yet. Not reported means the employer did not say, and it is not a failed check.", S.small, INNER)], { fill: BLUE, edge: null, bar: GOLD });
+    flow.card([...text("How to read this view", S.h3, INNER), gap(MM), ...text("Each entry shows what the previous employer answered. Pending means no answer yet. Not reported means the employer did not say, and it is not a failed check.", S.small, INNER)], { fill: BLUE, edge: null, bar: GOLD });
   }
   flow.space(7 * MM);
 }

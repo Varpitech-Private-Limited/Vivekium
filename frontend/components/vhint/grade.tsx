@@ -1,4 +1,4 @@
-// How a grade is drawn in the V-HINT report: a word, a shape and a colour
+// How a grade is drawn in the V-HINT Analysis: a word, a shape and a colour
 // together, so none of them carries it alone. No number anywhere.
 import * as React from "react";
 
@@ -6,7 +6,7 @@ import { bandClassName } from "@/components/rating-label";
 import { cn } from "@/lib/utils";
 import { MATCH_WORDS, reach, type Match } from "@/lib/vhint-report";
 
-/** A disc filled by quarters: full, three, two, one; a broken ring when not assessed. */
+/** A circle filled by quarters: full, three, two, one; a broken ring when not assessed. */
 export function GradeMark({ grade, className }: { grade: Match; className?: string }) {
   const filled = reach(grade);
   return (

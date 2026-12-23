@@ -109,7 +109,7 @@ describe("the demo papers", () => {
     for (const question of papers.flatMap((paper) => choices(paper.questions))) {
       expect(question.options.map((option) => option.id), question.id).toEqual(["a", "b", "c", "d"]);
       expect(new Set(question.options.map((option) => option.text)).size, question.id).toBe(4);
-      for (const option of question.options) expect(option.shows.length, question.id).toBeGreaterThan(10);
+      for (const option of question.options) expect(Math.min(option.did.length, option.so.length), question.id).toBeGreaterThan(10);
       expect(question.explanation.length, question.id).toBeGreaterThan(40);
       expect(question.code?.text.length ?? 0, question.id).toBeLessThanOrEqual(2000);
       if (question.type === "case_single") {

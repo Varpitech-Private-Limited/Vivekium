@@ -1,6 +1,6 @@
 "use client";
 
-// The one download: the whole V-HINT report as the server's PDF. It shows as
+// The one download: the whole V-HINT Analysis as the server's PDF. It shows as
 // soon as a report is ready. Two things replace it, always with the reason: a
 // missing permission, and a candidate's recorded refusal or withdrawal, where
 // the employer can ask the candidate instead (V-13).
