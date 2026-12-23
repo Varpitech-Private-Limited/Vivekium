@@ -2,11 +2,8 @@
 // pipeline, AI Matching, the databank, invitations, emails, sharing, Team review,
 // resumes, background verification and the workspace search. See ../README.md.
 import { findCandidate, findJob, moveStage, notify, sendEmail } from "@/lib/demo-sim/actions";
-<<<<<<< HEAD
-import { referenceCode } from "@/lib/demo-sim/format";
-=======
 import { freezeCycle, readinessOf, refusalOf } from "@/lib/demo-sim/evaluation";
->>>>>>> lane/readiness
+import { referenceCode } from "@/lib/demo-sim/format";
 import { aiMatch, employersToAsk, setupOf } from "@/lib/demo-sim/hiring";
 import { textPdf } from "@/lib/demo-sim/pdf";
 import { JOHN } from "@/lib/demo-sim/seed";

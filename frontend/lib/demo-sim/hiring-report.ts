@@ -10,6 +10,7 @@ import { answerText, chosenOptions, credit, gradeAnswers, outcomeOf, type Outcom
 import { readSkills, type SkillReading } from "@/lib/demo-backend/content/papers/reading";
 import type { Axis, CasePart, Dossier, Letter, Paper, Written } from "@/lib/demo-backend/content/types";
 import { readRuntime } from "@/lib/demo-backend/handlers/candidate-assessment";
+import { proctoringSection } from "@/lib/demo-backend/proctoring";
 import { paperOf } from "@/lib/demo-backend/handlers/candidate-paper";
 import {
   LEGAL_NAME,
@@ -657,37 +658,10 @@ function stayStated(facts: Facts): Stated[] {
   ];
 }
 
-const CAMERA_OFF: [string, string] = ["Camera stopped", "The camera was off for a time and the assessment waited."];
-const MICROPHONE_OFF: [string, string] = ["Microphone stopped", "The microphone was off for a time and the assessment waited."];
-const SEEN: Record<string, [string, string]> = {
-  FULLSCREEN_EXITED: ["Left full screen", "The assessment was not in full screen for a time."],
-  WINDOW_FOCUS_LOST: ["Left the assessment window", "Another window or tab was in front for a time."],
-  BLOCKED_ACTION_ATTEMPTED: ["Tried a blocked action", "Copying, pasting or a similar action was tried and did not go through."],
-  CAMERA_PERMISSION_LOST: CAMERA_OFF,
-  CAMERA_STREAM_FAILED: CAMERA_OFF,
-  MIC_PERMISSION_LOST: MICROPHONE_OFF,
-  MIC_STREAM_FAILED: MICROPHONE_OFF,
-};
-
-/** The monitoring of a session taken in the demo, from the events the screen sent. */
+/** The monitoring of a session taken in the demo, from what it recorded. */
 function monitored(application: Application, startedAt: string | null): VHintReport["proctoring"] {
   const { sessionId, events } = readRuntime(application);
-  if (!sessionId || !startedAt) return NOT_CAPTURED;
-  const noticed = (events ?? []).filter((event) => SEEN[event.type]);
-  const seen = (...types: string[]) => noticed.some((event) => types.includes(event.type));
-  const flagged = noticed.length > 0;
-  return {
-    status: flagged ? "Flagged for review" : "No flags observed",
-    summary: flagged ? "The candidate completed the session. The monitoring recorded something that a person should look at beside the session video." : "The candidate completed the session. It was monitored from start to finish, and nothing was recorded that needs a second look.",
-    checks: [
-      { label: "Camera and microphone", status: noticed.some((event) => [CAMERA_OFF, MICROPHONE_OFF].includes(SEEN[event.type])) ? "Off for part of the session" : "Kept for the whole session" },
-      { label: "Tab or window changes", status: seen("WINDOW_FOCUS_LOST", "FULLSCREEN_EXITED") ? "Recorded, see below" : "None recorded" },
-      { label: "Blocked actions", status: seen("BLOCKED_ACTION_ATTEMPTED") ? "Recorded, see below" : "None recorded" },
-      { label: "Integrity flag", status: flagged ? "Raised for review" : "None raised" },
-    ],
-    events: noticed.map((event) => ({ at: `${Math.max(0, Math.round((Date.parse(event.at) - Date.parse(startedAt)) / 60_000))} minutes into the session`, label: SEEN[event.type][0], detail: SEEN[event.type][1] })),
-    review_note: flagged ? REVIEW_NOTE : null,
-  };
+  return sessionId && startedAt ? proctoringSection(events ?? []) : NOT_CAPTURED;
 }
 
 type Core = Pick<VHintReport, "overall" | "parameters" | "joining" | "stay" | "proctoring" | "transcript">;
