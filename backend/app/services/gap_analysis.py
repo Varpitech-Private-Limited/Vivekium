@@ -645,8 +645,7 @@ async def build_gap_analysis(
     # durable locators and support verdicts), the dashboard's Vivekium Note and
     # the review verdict are properties of the report and survive with it.
     # `GapAnalysisOut` does not declare the key, so it never crosses the API
-    # boundary as part of the section; `siddhi.trail` is the read model that
-    # serves the trail, behind the transcript capability.
+    # boundary as part of the section; `siddhi.trail` reads it.
     #
     # THE NOTE HERE IS NOT A SECOND SOURCE FOR THE DASHBOARD CELL. There is one
     # producer, `siddhi.synthesis.ready_pick_note`: the dashboard renders the

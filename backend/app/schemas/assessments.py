@@ -392,35 +392,6 @@ class AiScoreSnapshotOut(BaseModel):
     tags: list[AiScoreTagOut] = []
 
 
-class CitationEvidenceOut(BaseModel):
-    """One piece of evidence a report statement rests on, resolved at read
-    time. Words and the candidate's own text only: no id, no locator, no
-    position."""
-
-    kind: str
-    question: str | None = None
-    excerpt: str | None = None
-
-
-class CitationStatementOut(BaseModel):
-    section: str
-    item: str
-    kind: str
-    text: str
-    #: The trail's words-only marker when the statement's support is weak.
-    support: str | None = None
-    evidence: list[CitationEvidenceOut] = []
-
-
-class ReportCitationsOut(BaseModel):
-    """What each statement of a V-HINT Analysis rests on. `trail_available` is
-    False for a report written before the citation trail existed, which is a
-    different answer from an empty trail."""
-
-    trail_available: bool
-    statements: list[CitationStatementOut] = []
-
-
 class FunctionalReportOut(NumberFreeDelivery):
     # THE SERIALISER-LEVEL NUMBER BAN (spec-doc6 D8). Inherited rather than
     # asserted in the route: this model is the last shape a delivered V-HINT

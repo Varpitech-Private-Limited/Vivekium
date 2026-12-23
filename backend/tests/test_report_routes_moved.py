@@ -16,12 +16,11 @@ from tests.route_tree import mounted_routes
 
 PREFIX = "/api/v2/assessments"
 
-#: (method, path) for every route the report surface answers. The citations
-#: read is the one NEW route; every other entry existed before the move.
+#: (method, path) for every route the report surface answers. Every
+#: entry existed before the move.
 EXPECTED = {
     ("GET", f"{PREFIX}/reports/links/{{link_id}}"),
     ("GET", f"{PREFIX}/reports/links/{{link_id}}/pdf"),
-    ("GET", f"{PREFIX}/reports/links/{{link_id}}/citations"),
     ("PATCH", f"{PREFIX}/reports/links/{{link_id}}"),
     ("PUT", f"{PREFIX}/reports/links/{{link_id}}"),
     ("DELETE", f"{PREFIX}/reports/links/{{link_id}}"),

@@ -351,7 +351,7 @@ def _exchanges() -> dict:
 
 
 @pytest.mark.asyncio
-async def test_a_misattributed_remark_is_marked_not_sent_to_review_and_its_passage_is_readable() -> None:
+async def test_a_misattributed_remark_is_marked_not_sent_to_review() -> None:
     found = _piece(ELSEWHERE)
     composed = await siddhi_report.compose_vhint(
         dimensions=_rows(),
@@ -370,21 +370,6 @@ async def test_a_misattributed_remark_is_marked_not_sent_to_review_and_its_passa
     assert read.remark_support_note("must_have", "Distributed Systems") == (
         support.SUPPORT_NOTES[support.REASON_ELSEWHERE]
     )
-    shaped = trail.view(
-        read,
-        {found.locator: trail.ResolvedEvidence(kind=trail.SUPPORTING_PASSAGE, excerpt=ELSEWHERE)},
-    )
-    [remark] = [
-        entry
-        for entry in shaped["statements"]
-        if entry["section"] == "must_have" and entry["text"] == KUBERNETES_STATEMENT
-    ]
-    assert remark["evidence"][-1] == {
-        "kind": trail.EVIDENCE_KIND_WORDS[trail.SUPPORTING_PASSAGE],
-        "question": None,
-        "excerpt": ELSEWHERE,
-    }
-    assert str(found.chunk_id) not in repr(shaped)
 
 
 @pytest.mark.asyncio

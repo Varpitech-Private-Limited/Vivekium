@@ -87,7 +87,6 @@
  "tests/test_capability_seed_parity.py": 0.0,
  "tests/test_captcha_removed.py": 3.0,
  "tests/test_ci_structure.py": 0.2,
- "tests/test_citations_route.py": 0.4,
  "tests/test_claim_evidence.py": 0.0,
  "tests/test_classification_confidence_word.py": 0.0,
  "tests/test_cleanup_test_accounts.py": 0.4,
