@@ -3,7 +3,8 @@
 // starts once, a final submit, a mark that takes a whole linked case with it,
 // and a paper that hands itself in when the time is up.
 import { findCandidate, finishAssessment, findJob } from "@/lib/demo-sim/actions";
-import { setupOf } from "@/lib/demo-sim/hiring";
+import { isMatched } from "@/lib/demo-sim/evaluation";
+import { inputsFor } from "@/lib/demo-sim/hiring";
 import { getState, update } from "@/lib/demo-sim/store";
 import type { Application, DemoState } from "@/lib/demo-sim/types";
 import type { AnswerBehaviour, AnswerPayload } from "@/lib/assessment/contracts";
@@ -16,8 +17,9 @@ import type {
   PaperView,
 } from "@/lib/assessment/paper";
 import type { WarningOut } from "@/lib/proctoring/api";
-import { answerText, LANGUAGES, paperFor, type DemoPaper, type PaperEntry } from "../content/papers";
+import { answerText, factsFor, itJob, LANGUAGES, paperFor, paperTexts, shapeOf, type DemoPaper, type PaperEntry } from "../content/papers";
 import { paperReport, readPaper } from "../content/papers/reading";
+import { PAPERS } from "../content/question-sets";
 import { projectsHold, projectsOf } from "../project-reading";
 import { refuse, route } from "../router";
 import { ENDINGS, isAttempt, LOSSES, MAX_WARNINGS, countNewText, fastAnswer, judgeTyping, quickAnswer, SAME_ACT_MS, SILENCE_MS, uniformAnswer, WARNING_HOLD_MS, warningFor, warningsUsed, type Ending, type MonitoringEvent } from "../proctoring";
@@ -53,6 +55,8 @@ export const LABELS: Record<PaperSectionKey, string> = { conceptual: "Conceptual
 /** The server's own sentences. */
 export const SAID = {
   preparing: "Preparing your assessment",
+  unmatched:
+    "The company has one more step to complete before your questions can be written. There is nothing you need to do. Your invitation stays open and the clock has not started.",
   notStarted: "This assessment has not started yet.",
   paused: "The assessment is paused because your camera or microphone stopped. Fix it to continue; your answers so far are saved.",
   notFound: "That question was not found in this assessment.",
@@ -149,11 +153,34 @@ function candidateView(paper: DemoPaper, question: PaperEntry, record: PaperReco
   };
 }
 
-function sectionsOf(paper: DemoPaper): PaperSection[] {
-  return (Object.keys(LABELS) as PaperSectionKey[])
-    .map((key) => ({ key, label: LABELS[key], count: paper.questions.filter((question) => question.section === key).length }))
-    .filter((section) => section.count > 0);
+/** The paper this person gets for this job, from what the job, the company and the person have on record now. */
+export function writePaper(state: DemoState, application: Application): DemoPaper | null {
+  const { job, setup } = inputsFor(state, application);
+  return job ? paperFor({ job, setup, facts: factsFor(state, application), seen: askedBefore(state, application), person: application.candidateId }) : null;
 }
+
+function sectionsOf(level: string, it: boolean): PaperSection[] {
+  const { single, reading, multi, cases, coding } = shapeOf(level, it);
+  const counts: Record<PaperSectionKey, number> = { conceptual: single + reading + multi, case_study: cases, coding };
+  return (Object.keys(LABELS) as PaperSectionKey[]).map((key) => ({ key, label: LABELS[key], count: counts[key] })).filter((section) => section.count > 0);
+}
+
+/** What this person was asked for their other applications, so that nothing is asked twice. */
+export const askedBefore = (state: DemoState, application: Application): string[] =>
+  state.applications
+    .filter((other) => other.candidateId === application.candidateId && other.id !== application.id)
+    .flatMap((other) => {
+      const held = paperOf(other);
+      if (held) return paperTexts(held.paper);
+      // The sample people's finished papers are written as a report quotes them.
+      const sat = other.assessment.status === "complete" && PAPERS[other.jobId];
+      if (!sat) return [];
+      return [
+        ...sat.conceptual.map(({ question, code, right, wrong }) => [question, code?.text, right, wrong].flat().join("\n")),
+        ...sat.cases.flatMap(({ situation, parts }) => [situation, ...parts.map(({ question, strongest, acceptable, weak, harmful }) => [question, strongest, acceptable, weak, harmful].join("\n"))]),
+        ...sat.coding.map(({ question }) => question),
+      ];
+    });
 
 /** How long the clock has waited so far: for a camera or microphone, or for the
  *  candidate to close a warning, which holds it for half a minute at most. */
@@ -172,12 +199,10 @@ function resume(runtime: Runtime): number {
 }
 
 function view(state: DemoState, application: Application): PaperView {
-  const job = findJob(state, application.jobId);
+  const { job, setup } = inputsFor(state, application);
   if (!job) throw refuse(404, "This job is no longer available.");
-  const level = setupOf(state, job.id).grade;
-  const held = paperOf(application);
-  const paper = held?.paper ?? paperFor(job, level);
-  const record = held?.record;
+  const level = setup.grade;
+  const record = paperOf(application)?.record;
   const runtime = readRuntime(application);
   const base: PaperView = {
     state: "preparing",
@@ -190,7 +215,7 @@ function view(state: DemoState, application: Application): PaperView {
     remaining_seconds: null,
     paused: Boolean(runtime.pause) || (Boolean(runtime.warning?.open) && heldMs(runtime) < WARNING_HOLD_MS),
     warning: null,
-    sections: sectionsOf(paper),
+    sections: sectionsOf(level, itJob(job, setup.skills)),
     items: [],
     question: null,
     marked_count: 0,
@@ -203,9 +228,11 @@ function view(state: DemoState, application: Application): PaperView {
   }
   const hold = record?.startedAt ? null : projectsHold(projectsOf(me(state)));
   if (hold) return { ...base, state: "waiting_projects", message: hold };
+  if (!record && !isMatched(state, application)) return { ...base, state: "failed", sections: [], message: SAID.unmatched };
   if (!record || Date.now() < Date.parse(record.readyAt)) return { ...base, sections: [], message: SAID.preparing };
   if (!record.startedAt || !record.deadlineAt) return { ...base, state: "ready" };
 
+  const { paper } = record;
   const places = statuses(paper, record);
   const shown = onScreen(paper, record);
   const place = shown && places.get(shown.id);
@@ -245,7 +272,7 @@ function finish(draft: DemoState, application: Application, reason: NonNullable<
     question: question.prompt,
     answer: answerText(question, record.answers[question.id] ?? null) || "Not answered.",
   }));
-  finishAssessment(draft, application.id, paperReport(readPaper(paper, record.answers, setupOf(draft, application.jobId))));
+  finishAssessment(draft, application.id, paperReport(readPaper(paper, record.answers, inputsFor(draft, application).setup)));
 }
 
 /** The monitoring ends the session, and the report says why. */
@@ -326,14 +353,14 @@ route("GET", PAPER, ({ params }) =>
     const application = myApplication(draft, params.id);
     ready(draft, application);
     const runtime = runtimeOf(application);
-    const job = findJob(draft, application.jobId);
     // Nothing is written while a project is unread, and a paper written before
     // it was added is written again, so the questions know every project.
     const held = !runtime.paper?.startedAt && projectsHold(projectsOf(me(draft)));
     if (held) runtime.paper = undefined;
-    if (!held && !runtime.paper && job && application.assessment.status !== "complete") {
+    const paper = !held && !runtime.paper && isMatched(draft, application) && application.assessment.status !== "complete" ? writePaper(draft, application) : null;
+    if (paper) {
       runtime.paper = {
-        paper: paperFor(job, setupOf(draft, job.id).grade),
+        paper,
         readyAt: new Date(Date.now() + PREPARING_MS).toISOString(),
         startedAt: null,
         deadlineAt: null,

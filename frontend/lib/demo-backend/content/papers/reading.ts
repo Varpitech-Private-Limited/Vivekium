@@ -9,6 +9,7 @@ import { GRADES, PARAMETERS, type Grade, type Report } from "@/lib/demo-sim/type
 import type { JobSetup } from "@/lib/demo-sim/seed-hiring";
 import { AREAS, OUTCOME_SKILLS, SKILL_AREAS, type Area } from "./areas";
 import { shareOf } from "./index";
+import { sameSkill } from "./same";
 import type { DemoPaper, PaperEntry } from "./types";
 
 type Answers = Record<string, AnswerPayload | null>;
@@ -46,11 +47,8 @@ const EMPHASIS: Record<string, number[]> = {
   CXO: [1, 2, 3, 3],
 };
 
-/** Whether a question's subject is this skill: the same name, or one inside the other, as "Integrity" is in "Controls and integrity". */
-export function sameSkill(subject: string, name: string): boolean {
-  const [a, b] = [subject, name].map((text) => ` ${text.toLowerCase().replace(/[^a-z0-9+#.]+/g, " ").trim()} `);
-  return a.includes(b) || b.includes(a);
-}
+/** The areas a question speaks to: by its skill, or its own for a skill the demo does not know. */
+export const areasOf = ({ skill, areas }: PaperEntry): Area[] | undefined => SKILL_AREAS[skill] ?? areas;
 
 const gradeOf = (share: number): Grade => GRADES[share >= 0.8 ? 0 : share >= 0.6 ? 1 : share >= 0.35 ? 2 : 3];
 const graded = (share: number | null): Reading => ({ share, grade: share === null ? null : gradeOf(share) });
@@ -77,7 +75,7 @@ export function readPaper(paper: DemoPaper, answers: Answers, { skills, analysis
       return { key, lines, asked: lines.flatMap(({ asked }) => asked), ...graded(mean(lines)) };
     });
   const area = (key: Area): GroupReading => {
-    const asked = paper.questions.filter(({ skill }) => SKILL_AREAS[skill]?.includes(key));
+    const asked = paper.questions.filter((question) => areasOf(question)?.includes(key));
     return { key, lines: unique(asked.map(known)).map(read), asked, ...graded(shareOf(asked, answers)) };
   };
   const outcomes = analysis.outcomes.filter((text) => text.trim()).map((name): SkillReading => {
