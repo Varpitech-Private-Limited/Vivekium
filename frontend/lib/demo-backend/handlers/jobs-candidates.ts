@@ -10,7 +10,7 @@ import { JOHN } from "@/lib/demo-sim/seed";
 import type { EmploymentCheck, TeamReview } from "@/lib/demo-sim/seed-hiring";
 import { getState, newId } from "@/lib/demo-sim/store";
 import { GRADES, PARAMETERS, type Application, type Candidate, type DemoState, type Grade, type Job, type Stage } from "@/lib/demo-sim/types";
-import { findStaff, type StaffMember } from "@/lib/demo-sim/workspace";
+import { findStaff, needReportsToInvite, type StaffMember } from "@/lib/demo-sim/workspace";
 import { PIPELINE_LABELS, PIPELINE_STATUSES, type PipelineStage } from "@/lib/types";
 import { hiringEvidence, projectsOf } from "../project-reading";
 import { file, refuse, reply, route } from "../router";
@@ -341,7 +341,10 @@ route("POST", "/pipeline/jobs/:id/select-candidates", async ({ params, body }) =
   const chosen = s.applications.filter((app) => app.jobId === params.id && ids.includes(app.id));
   const waiting = chosen.filter((app) => statusOf(s, app) === "applied");
   const ready = waiting.filter((app) => matched(s, app));
-  await change((draft) => ready.forEach((app) => moveTo(draft, app.id, "assessment_invited", null, member.name)));
+  await change((draft) => {
+    if (ready.length) needReportsToInvite(draft, findJob(draft, params.id), ready.length);
+    ready.forEach((app) => moveTo(draft, app.id, "assessment_invited", null, member.name));
+  });
   return {
     invited: ready.length,
     skipped: chosen.filter((app) => !ready.includes(app)).map((app) => ({ link_id: app.id, reason: waiting.includes(app) ? NOT_MATCHED : "Already past this stage." })),

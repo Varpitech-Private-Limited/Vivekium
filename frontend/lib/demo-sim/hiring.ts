@@ -235,12 +235,6 @@ export function aiMatch(setup: JobSetup, candidate: Candidate | undefined): { gr
 
 export const canInvite = (application: Application) => application.stage === "Applied" || application.stage === "In process";
 
-/** Invite everyone chosen. `moveStage` refuses while the company has no reports. */
-export function inviteToAssessment(draft: DemoState, applicationIds: string[]): void {
-  const chosen = draft.applications.filter((application) => applicationIds.includes(application.id));
-  chosen.forEach((application) => moveStage(draft, application.id, "Action needed"));
-}
-
 export function writeToCandidate(draft: DemoState, application: Application, body: string): void {
   const thread = openThread(draft, application.candidateId, application.jobId);
   const { me } = workspace(draft);

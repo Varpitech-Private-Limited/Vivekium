@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaperView } from "@/lib/assessment/paper";
 import { setupOf } from "@/lib/demo-sim/hiring";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
+import { balance } from "@/lib/demo-sim/workspace";
 import type { IngestOut } from "@/lib/proctoring/api";
 import type { VHintReport } from "@/lib/vhint-report";
 import { DEMO_PAPERS } from "../content/papers";
@@ -48,6 +49,8 @@ const projects = async () => (await call<{ projects: Listed[] }>("GET", "/portal
 async function removeFailed() {
   for (const { id, status } of await projects()) if (status.startsWith("failed")) await call("DELETE", `/portal/me/projects/${id}`);
 }
+
+const left = () => balance(getState().workspaces.find((item) => item.companyId === "co-northwind"));
 
 async function begin(level?: string): Promise<PaperView> {
   if (level) {
@@ -413,14 +416,16 @@ describe("a camera that stops", () => {
     expect((await call("GET", PAPER)).body).toMatchObject({ paused: false, remaining_seconds: 3540, question: { id } });
   });
 
-  it("ends the paper after two minutes, with the answers so far", async () => {
+  it("ends the paper after two minutes, with the answers so far and no report used", async () => {
     const view = await begin();
+    const reports = left();
     await put(view.question!.id, "submit", pick("a"));
     await send("MIC_STREAM_FAILED");
     vi.advanceTimersByTime(121_000);
     const beat = (await call("POST", `${session}/heartbeat`, {})).body as unknown as IngestOut;
     expect(beat.termination).toMatchObject({ reason_code: "DEVICE_RECOVERY_TIMED_OUT" });
     expect((await call("GET", PAPER)).body).toMatchObject({ state: "finished", submit_reason: "session_ended", submitted_count: 1 });
+    expect(left()).toBe(reports);
   });
 
   it("ends the paper on the third stop", async () => {

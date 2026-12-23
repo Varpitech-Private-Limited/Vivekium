@@ -2,7 +2,7 @@
 // The company hiring routes answer in the server's shapes, scope jobs the way
 // the server does, and move candidates through the product's pipeline.
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetDemo, update } from "@/lib/demo-sim/store";
+import { getState, resetDemo, update } from "@/lib/demo-sim/store";
 import { handle } from "../backend";
 import { signIn } from "../session";
 
@@ -66,6 +66,23 @@ describe("company hiring routes", () => {
 
     const invited = await call("POST", "/pipeline/jobs/job-backend/select-candidates", { link_ids: ["app-sam-backend", "app-anita-backend"] });
     expect(invited.body).toMatchObject({ invited: 1 });
+  });
+
+  it("answers 402 and invites nobody when the reports do not cover the batch, and creates no job at zero", async () => {
+    as("p-owner");
+    const leave = (reports: number) =>
+      update((draft) => {
+        const pool = draft.workspaces.find((item) => item.companyId === "co-northwind")!;
+        Object.assign(pool, { lots: [], ledger: [{ id: "led-one", at: "2026-12-01T00:00:00.000Z", event: "added", delta: reports, note: "Test" }] });
+      });
+    leave(1);
+    const refused = await call("POST", "/pipeline/jobs/job-backend/select-candidates", { link_ids: ["app-sam-backend"] });
+    expect(refused).toMatchObject({ status: 402, body: { detail: expect.stringMatching(/^Not enough reports\..*Nobody was invited\./) } });
+    expect(getState().applications.find((item) => item.id === "app-sam-backend")!.stage).not.toBe("Action needed");
+    leave(0);
+    for (const path of ["/jobs", "/jobs/generate-jd"]) {
+      expect(await call("POST", path, { title: "Support Engineer", grade: "Junior" })).toMatchObject({ status: 402, body: { detail: expect.stringContaining("reports are used up") } });
+    }
   });
 
   it("creates a draft, saves its skills and publishes it", async () => {
