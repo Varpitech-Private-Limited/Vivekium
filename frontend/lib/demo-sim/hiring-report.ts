@@ -1,4 +1,4 @@
-// The V-HINT report (4.0) of one application, in the contract's shape. Each
+// The V-HINT Analysis (4.0) of one application, in the contract's shape. Each
 // finished sample assessment has a written dossier over the paper its job
 // used: the dossier says what was chosen and what it showed, and this file
 // lays both out with the profile, the employer checks and the job's settings.
@@ -162,7 +162,7 @@ function skillEvidence(name: string, paper: Sat, profile: CandidateProfile, resu
   return [
     observed("Assessment", said.join(" ") || "Read from the choices across the case studies. No question asked for it by name."),
     ...paper.coding.flatMap(({ task, work }) => (task.skill === name && work ? [observed("Coding", work.review)] : [])),
-    { source: "Resume", status: "Candidate-reported", text: resume ?? (onList ? "Named in the list of skills, without an example." : "The resume does not mention it.") },
+    { source: "Resume", status: "Candidate-reported", text: resume ?? (onList ? "Named in the list of skills, without an example." : "Not mentioned.") },
   ];
 }
 
@@ -551,7 +551,7 @@ function skillLines(name: string, readings: SkillReading[], answers: Answered): 
       name: skill,
       grade: PHRASE[grade],
       finding: own.length ? finding(name, own) : `No question was about ${skill} itself. The grade follows from the nearest answers${onResume ? " and the resume" : ""}, so ask for an example.`,
-      evidence: [...evidenceOf(own), { source: "Resume", status: "Candidate-reported", text: onResume ? "Named on the resume." : "The resume does not mention it." }],
+      evidence: [...evidenceOf(own), { source: "Resume", status: "Candidate-reported", text: onResume ? "Named there." : "Not mentioned." }],
     };
   });
 }
@@ -570,8 +570,8 @@ const AREA: Record<string, (name: string) => [unseen: string, ask: string]> = {
   leadership: (name) => [`${name} was not put in charge of anyone in these questions, so leading people is still to be seen.`, `Ask how ${name} has brought people with different views to one decision.`],
   execution: (name) => ["Seeing a plan through was not a subject of its own here.", `Ask ${name} about a plan that met trouble and what was changed to save it.`],
   stakeholder_influence: (name) => ["Winning somebody over was not asked for directly, so influence on others is an open point.", `Ask whom ${name} last had to persuade, and what changed that person's mind.`],
-  sector_context: (name) => ["The rules and habits of the sector did not come up by themselves.", `Ask which of them ${name} has already worked with.`],
-  business_model: (name) => ["How a company earns its money was touched on only through other subjects.", `Ask ${name} to explain in a few sentences how this one does.`],
+  sector_context: (name) => ["The sector itself did not come up as a subject.", `Ask which rules and habits of this sector ${name} has already worked with.`],
+  business_model: (name) => ["Where a company's income comes from was touched on only through other subjects.", `Ask ${name} to explain in a few sentences how this company earns its money.`],
   growth_stage: (name) => ["No question turned on a company that is changing its size.", `Ask what ${name} would do differently where everything is growing fast.`],
   strategic_agenda: (name) => ["The direction of the company was not a subject of its own.", `Ask what ${name} knows about where this company wants to go, and how this role helps.`],
   business_impact: (name) => ["Impact in figures was not asked for, so it is judged from the choices around it.", `Ask for one result with its figures before and after, and for what ${name} did to move it.`],
@@ -795,6 +795,22 @@ function monitored(application: Application, startedAt: string | null): VHintRep
   return sessionId && startedAt ? proctoringSection(events ?? []) : NOT_CAPTURED;
 }
 
+/** The answers as a whole, before a missing Must-have holds the grade back. */
+const IN_ALL: Record<Grade, string> = {
+  "Very High": "Nearly every answer would stand in this job, and the judgement in the cases was strong.",
+  High: "Most of the answers would stand in this job, and a few are worth talking through.",
+  Medium: "Some of the answers would stand in this job and others would not, so the picture is uneven.",
+  Low: "Few of the answers would stand in this job.",
+};
+
+/** The answer that speaks most for the candidate beside the one that speaks most against, the heavier side first. */
+function weighed(name: string, against: boolean, high?: Answered[number], low?: Answered[number]): string {
+  if (!high && !low) return `No answer of ${name}'s stood out, either as a strength or as a weakness.`;
+  if (!high) return `Nothing in the answers stood out as a strength. ${told(name, low!)}`;
+  if (!low) return told(name, high);
+  return against ? `What weighs most is this. ${told(name, low)} There is also something to build on. ${told(name, high)}` : `${told(name, high)} The picture is less sure in another place. ${told(name, low)}`;
+}
+
 type Core = Pick<VHintReport, "overall" | "parameters" | "joining" | "stay" | "proctoring" | "transcript">;
 
 /** The report of a paper sat in the demo: its own questions, answers and outcomes, and nothing beside them. */
@@ -840,10 +856,10 @@ function fromPaper(application: Application, held: Held, facts: Facts, skills: J
       recommendation: NEXT_STEP[report.overall].words,
       narrative: [
         [
-          `${name} sat the assessment for the ${facts.job.title} role. ${report.summary}`,
+          `${name} sat the assessment for the ${facts.job.title} role. ${IN_ALL[gradeAnswers(paper.questions, record.answers)]}`,
           top.grade === bottom.grade ? "The four parts of the analysis point the same way." : `${top.label} is the strongest part of the picture and ${bottom.label} the one to look at most closely.`,
         ].join(" "),
-        [high ? told(name, high) : "Nothing in the answers stood out as a strength.", low ? `The picture is less sure in another place. ${told(name, low)}` : ""].filter(Boolean).join(" "),
+        weighed(name, rank(PHRASE[report.overall]) > 1, high, low),
         NEXT_STEP[report.overall].why,
       ].join("\n\n"),
       confidence: overallConfidence(parameters),
@@ -900,7 +916,7 @@ function written(dossier: Dossier, paper: Paper, facts: Facts, skills: JobSkills
 
 const money = (amount: string) => `Rs. ${Number(amount).toLocaleString("en-IN")}`;
 
-/** The V-HINT report of one application, or null before its assessment is graded. */
+/** The V-HINT Analysis of one application, or null before its assessment is graded. */
 export function buildReport(state: DemoState, application: Application): VHintReport | null {
   const job = findJob(state, application.jobId);
   const profile = findCandidate(state, application.candidateId)?.profile;
@@ -948,7 +964,7 @@ export function buildReport(state: DemoState, application: Application): VHintRe
     job: {
       employer: findCompany(state, job.companyId)?.name ?? "Vivekium customer",
       title: job.title,
-      level: settings.grade || setup.grade,
+      grade_level: settings.grade || setup.grade,
       location: `${settings.workMode || MODE[job.mode]}, ${settings.location || job.location}`,
       reporting_line: setup.reportingTo || null,
       compensation: settings.payMin && settings.payMax ? `${money(settings.payMin)} to ${money(settings.payMax)} a year` : null,

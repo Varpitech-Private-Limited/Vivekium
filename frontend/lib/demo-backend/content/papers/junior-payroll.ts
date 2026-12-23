@@ -153,7 +153,7 @@ E-140       52,700     53,900    Overtime 4 hours` },
     { skill: WRITING, topic: 3, prompt: "Riya writes, \"My salary is 3,000 less this month. Why?\" Which reply helps her most?", when: "asked by an employee why the salary is lower than usual", ask: "Tell us how you answered somebody who was upset about their pay.", explanation: "It names the reason and the figures, shows where to see them and says what to do if the reason is wrong." },
     [["\"Two days in June were unpaid leave, 1,500 each. If the 12th and 13th should be paid leave, tell me and I will correct it.\"", "gave the reason, the sum and a way to correct it", "The matter is settled in one message, even if the leave was entered wrongly."]],
     [
-      ["\"Your salary has been processed as per the attendance data that was received from your department for the relevant period and duly verified.\"", "answered in official words without a reason", "The employee would write again, and with less patience."],
+      ["\"Your salary has been processed as per the attendance data that was received from your department for the relevant period and duly checked.\"", "answered in official words without a reason", "The employee would write again, and with less patience."],
       ["\"Please check with your manager.\"", "sent the employee to the manager", "The manager cannot see the calculation and would send the question back."],
       ["\"It is correct.\"", "answered only that the pay was correct", "The worry about the missing money would remain."],
     ]

@@ -19,7 +19,8 @@ from app.services import compensation_guard
 from app.services.assessment_contract import ContractSkill
 from app.services.assessment_formats import types
 from app.services.assessment_paper import blueprint as bp
-from app.services.assessment_paper import inputs, screen, verify, writing
+from app.services.assessment_paper import inputs, verify, writing
+from app.services.safety import screen
 from app.services.stem_classification import is_it_role
 from harness.doubles import paper_model
 
