@@ -67,7 +67,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from app.services import agent_loop, answer_quality, llm_router
+from app.services import agent_loop, answer_quality, compensation_guard, llm_router
 from app.prompts import registry
 
 logger = logging.getLogger(__name__)
@@ -187,11 +187,16 @@ def _recent(transcript: list[dict] | None) -> list[dict[str, str]]:
     and nothing holds the conversation between them.
     """
     rows: list[dict[str, str]] = []
+    asked = ""
     for message in (transcript or [])[-TRANSCRIPT_TURNS * 2 :]:
         content = str(message.get("content") or "").strip()
+        speaker = "interviewer" if message.get("speaker") == "agent" else "candidate"
+        if speaker == "interviewer":
+            asked = content
+        else:
+            content = compensation_guard.redact_answer(asked, content)
         if not content:
             continue
-        speaker = "interviewer" if message.get("speaker") == "agent" else "candidate"
         rows.append({"speaker": speaker, "text": content[:600]})
     return rows
 
@@ -311,7 +316,7 @@ async def classify(
 
     payload = {
         "question_asked": question,
-        "candidate_reply": (answer or "")[:MAX_ANSWER_CHARS],
+        "candidate_reply": compensation_guard.redact_answer(question, answer)[:MAX_ANSWER_CHARS],
         "conversation_so_far": _recent(transcript),
     }
     async def _execute(reflection: str) -> str:

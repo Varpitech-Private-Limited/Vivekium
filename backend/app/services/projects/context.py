@@ -36,8 +36,7 @@ from app.models.project import (
     STATUS_SUBMITTED,
     CandidateProject,
 )
-from app.services import compensation_guard
-from app.services.projects.evidence import EvidenceUnit, finding, reported, sendable, within
+from app.services.projects.evidence import EvidenceUnit, finding, reported, sendable, within, without_pay
 
 #: Ceiling for the question-generation context block, shared evenly between
 #: the projects so the tenth is not cut away by the first.
@@ -99,9 +98,7 @@ def _project_lines(
         lines.append("Found: " + finding(reported(unit, project.name)))
     lines += [f"Not found: {gap}" for gap in (record.get("potential_gaps") or [])[:3]]
     # A payroll or finance project names pay columns, and no pay reaches a prompt.
-    return within(
-        [paid for line in dict.fromkeys(lines) if (paid := compensation_guard.redact_text(line))], limit
-    )
+    return within(without_pay(dict.fromkeys(lines)), limit)
 
 
 async def candidate_project_context(

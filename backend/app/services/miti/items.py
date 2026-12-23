@@ -65,7 +65,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
-from app.services import agent_loop, answer_quality, rating
+from app.services import agent_loop, answer_quality, compensation_guard, rating
 from app.services.assessment_contract import (
     BUCKET_BEHAVIOURAL,
     BUCKET_MUST_HAVE,
@@ -298,8 +298,10 @@ async def _rubric_score(
         rubric_bands=_rubric_text(rubric),
         candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
     )
-    payload: dict[str, Any] = {"question": framing, "answer": answer}
-    if related.strip():
+    payload: dict[str, Any] = {
+        "question": framing, "answer": compensation_guard.redact_answer(framing, answer),
+    }
+    if (related := compensation_guard.redact_answer("", related)).strip():
         payload[RELATED_KEY] = related
     if leadership_needs:
         payload[LEADERSHIP_KEY] = list(leadership_needs)

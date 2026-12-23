@@ -11,6 +11,7 @@ import json
 import pathlib
 import types
 import uuid
+from dataclasses import replace
 
 import pytest
 from fastapi import HTTPException
@@ -207,6 +208,28 @@ def test_an_unknown_object_is_deleted_and_a_repeat_event_is_harmless(stores) -> 
     assert key not in store.objects
     upload_id = _upload(store, "resume", CANDIDATE, "cv.pdf", "application/pdf", PDF)
     assert _run(direct_uploads.verify(direct_uploads.incoming_key(upload_id))) == "already_checked"
+
+
+def test_a_file_whose_check_takes_the_worker_down_is_refused_in_the_end(stores, monkeypatch) -> None:
+    class WorkerGone(BaseException):
+        pass
+
+    def gone(*_args):
+        raise WorkerGone
+
+    store, _kv = stores
+    link = _sign("resume", CANDIDATE, "cv.pdf", "application/pdf", len(PDF))
+    key = direct_uploads.incoming_key(link["upload_id"])
+    store.objects[key] = PDF
+    monkeypatch.setitem(
+        direct_uploads.KINDS, "resume", replace(direct_uploads.KINDS["resume"], check=gone)
+    )
+    for _ in range(direct_uploads.MAX_CHECKS):
+        with pytest.raises(WorkerGone):
+            _run(direct_uploads.verify(key))
+    assert _run(direct_uploads.verify(key)) == "rejected"
+    state = _run(direct_uploads.state(uuid.UUID(link["upload_id"]), CANDIDATE))
+    assert state["message"] == direct_uploads.UNCHECKED_DETAIL and key not in store.objects
 
 
 def test_a_key_outside_incoming_is_a_wiring_error(stores) -> None:

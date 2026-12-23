@@ -21,8 +21,8 @@ THREE PARTS, AND WHAT EACH ONE PROVES
 WHAT `REVIEWED` MEANS, SAID PLAINLY
 -----------------------------------
 A `REVIEWED` builder has no canary: its inputs were read and carry no
-compensation source (a candidate's answer to a question, a public web page, a
-fixed fact block). That is a human claim recorded as data, not a proof. It is
+compensation source and no text a candidate wrote (a public web page, a
+reviewer's own remark). That is a human claim recorded as data, not a proof. It is
 still worth more than silence, because it is attached to one named call site
 and the inventory makes a new call site impossible to add without making it.
 Every other phase registers its own builders here when it changes them
@@ -121,26 +121,27 @@ PROMPT_BUILDERS: dict[str, Builder] = {
     "app/services/assessment_paper/coding_review.py::review.execute": Builder(
         "W-89 the assessment paper",
         "the coding question, its reviewer notes and the candidate's program",
-        REVIEWED,
+        CANARY,
+        "a comment line that states pay goes; a line that runs is the work and stays",
     ),
     "app/services/ppi_interview.py::write_question.execute": Builder(
         "Phase 3", "JD markdown, resume, anchor and recent turns, each redacted", CANARY,
         "test_the_question_writer_prompt_carries_no_compensation",
     ),
     "app/services/interviewer.py::_decide_assess": Builder(
-        "Phase 3", "the question and the candidate's answer", REVIEWED
+        "Phase 3", "the question and the candidate's answer", CANARY
     ),
     "app/services/interviewer.py::challenge_non_answer": Builder(
-        "Phase 3", "the question and the non-answer", REVIEWED
+        "Phase 3", "the question and the recent turns", CANARY
     ),
     "app/services/answer_classification.py::classify._execute": Builder(
-        "Phase 3", "the question and the candidate's answer", REVIEWED
+        "Phase 3", "the question and the candidate's answer", CANARY
     ),
     "app/services/assessment_formats/evaluation.py::evaluate.execute": Builder(
-        "Phase 3", "one question, its rubric and the answer", REVIEWED
+        "Phase 3", "one question, its rubric, a resume line and the answer", CANARY
     ),
     "app/services/assessment_formats/scoring.py::semantically_equivalent.execute": Builder(
-        "Phase 3", "two short fill-in-the-blank strings", REVIEWED
+        "Phase 3", "two short fill-in-the-blank strings", CANARY
     ),
     # ── Phase 5: grading and reporting ──────────────────────────────────────
     "app/services/miti/live.py::_invoke": Builder(
@@ -156,23 +157,23 @@ PROMPT_BUILDERS: dict[str, Builder] = {
     "app/services/miti/live.py::_item_invoke": Builder(
         "Phase 5",
         "a question, the rubric stored with it and the answer; related passages through the tool layer",
-        REVIEWED,
+        CANARY,
     ),
     "app/services/siddhi/remarks.py::bounded_remark.execute": Builder(
-        "Phase 5", "grades and evidence already written for the report", REVIEWED
+        "Phase 5", "the answers a skill was graded on", CANARY
     ),
     "app/services/gap_analysis.py::_write_probes.execute": Builder(
-        "Phase 5", "item remarks and the candidate's answers", REVIEWED
+        "Phase 5", "item remarks and the candidate's answers", CANARY
     ),
     "app/services/projects/ai_reasoning.py::interpret": Builder(
-        "Phase 5", "the reduced project evidence pack", REVIEWED
+        "Phase 5", "the reduced project evidence pack", CANARY
     ),
     "app/api/candidates.py::rewrite_team_review": Builder(
         "Phase 5", "the reviewer's own typed remark", REVIEWED
     ),
     # ── Phase 6: communication and BGV ──────────────────────────────────────
     "app/services/bgv_agent.py::_generate": Builder(
-        "Phase 6", "a seven-field fact block with no pay field", REVIEWED
+        "Phase 6", "a seven-field fact block the candidate typed", CANARY
     ),
     "app/services/bgv.py::parse_reply": Builder(
         "Phase 6",
@@ -760,6 +761,133 @@ async def test_the_evaluators_evidence_carries_no_compensation(monkeypatch) -> N
     assert not _leaked(json.dumps([view.text for view in views], ensure_ascii=False))
 
 
+QUESTION = "How did you keep the ingestion pipeline healthy?"
+KEPT = "Owned the Kafka ingestion pipeline"
+
+
+def _answer() -> str:
+    """What a candidate said, the pay in the middle of it on the same line."""
+    return f"{KEPT}. {PAY(f'My current CTC is {AMOUNT} ({SENTINEL})')}. " + "Tuned slow SQL queries with query plans. " * 6
+
+
+async def _follow_up() -> None:
+    from app.services import interviewer
+
+    turns = [{"speaker": "agent", "content": QUESTION}, {"speaker": "candidate", "content": _answer()}]
+    await interviewer._decide_assess({"question": QUESTION, "answer": _answer(), "transcript": turns})
+
+
+async def _challenge() -> None:
+    from app.services import interviewer
+
+    turns = [{"speaker": "agent", "content": QUESTION}, {"speaker": "candidate", "content": _answer()}]
+    await interviewer.challenge_non_answer(session=None, question=QUESTION, answer="asdf", transcript=turns)
+
+
+async def _classify() -> None:
+    from app.services import answer_classification
+
+    turns = [{"speaker": "agent", "content": QUESTION}, {"speaker": "candidate", "content": _answer()}]
+    await answer_classification.classify(session=None, question=QUESTION, answer=_answer(), transcript=turns)
+
+
+async def _evaluate() -> None:
+    from app.services.assessment_formats import evaluation, types
+
+    await evaluation.evaluate(
+        None, question_type=types.EVIDENCE_BASED, prompt=QUESTION, answer_text=_answer(),
+        item_name="Kafka", resume_anchor=PAY(f"Current CTC: {AMOUNT} ({SENTINEL})"),
+    )
+
+
+async def _fill_blank() -> None:
+    from app.services.assessment_formats import scoring, types
+
+    await scoring.semantically_equivalent(
+        None, template="Messages are kept in a ____.",
+        blank=types.FillBlank(index=0, accepted=["topic"]), value=_answer(),
+    )
+
+
+async def _judge_item() -> None:
+    from app.services.miti import items, live
+
+    await items._rubric_score(
+        None, framing=QUESTION, rubric={"strong": "Ran it in production."}, answer=_answer(),
+        invoke=live._item_invoke, related=f"Another answer.\n{_answer()}",
+    )
+
+
+async def _coding_review() -> None:
+    from app.services.assessment_paper import coding_review
+
+    said = PAY(f"My current CTC is {AMOUNT} ({SENTINEL})")
+    await coding_review.review(None, coding_review.CodingAnswerInput(
+        prompt="Reverse a list.", constraints="", language="python", expected_approach="Slice it.",
+        code=f"# {KEPT}\n# {said}\ndef reverse(items):\n    return items[::-1]\n",
+    ))
+
+
+async def _remark() -> None:
+    from app.services.siddhi import remarks
+
+    await remarks.bounded_remark(
+        None, "Kafka", f"The candidate said:\n- {_answer()}", rating="Matching",
+        provenance=SimpleNamespace(template=lambda *a: None, model_call=lambda *a: None),
+    )
+
+
+async def _probes() -> None:
+    from app.services import gap_analysis
+
+    await gap_analysis._write_probes(
+        None, {"name": "Kafka", "remark": "Partly shown."}, "technical", "Partly Matching",
+        [{"question": QUESTION, "answer": _answer()}], 2, None,
+    )
+
+
+async def _project() -> None:
+    from app.services.projects import ai_reasoning, evidence
+    from tests.test_project_hostile_files import read, record_of
+    from tests.test_project_evidence import small_limits
+
+    said = PAY(f"My current CTC is {AMOUNT} ({SENTINEL})")
+    readme = f"# Pipeline\n\n{KEPT} for the whole team.\n\n## Notes\n\n{said}.\n"
+    code = f"def total(): pass\ndef expectedSalary{SENTINEL}(): pass\n"
+    units, record = record_of(
+        [read("README.md", readme.encode()), read("a.py", code.encode())],
+        description=f"{KEPT}. {said}. It has run for a year.",
+    )
+    record["own_words"] = f"{said}. It reads orders."
+    with pytest.raises(ai_reasoning.ProjectReasoningError):
+        await ai_reasoning.interpret(evidence.build_evidence_pack(record, units, small_limits()), frozenset())
+
+
+async def _verification_email() -> None:
+    from datetime import date
+
+    from app.services import bgv_agent
+
+    await bgv_agent.draft_verification_email(bgv_agent.FactBlock(
+        candidate_name="Karthik Kumar", employer_name=KEPT,
+        designation=PAY(f"Engineer, CTC {AMOUNT} ({SENTINEL})"),
+        started_on=date(2019, 1, 7), ended_on=date(2021, 6, 30), hr_name="Asha R", recruiter_team="Recruitment",
+    ))
+
+
+@every_disguise
+@pytest.mark.parametrize("ask", [
+    _follow_up, _challenge, _classify, _evaluate, _fill_blank, _judge_item, _coding_review, _remark, _probes,
+    _project, _verification_email,
+])
+async def test_what_a_candidate_wrote_reaches_no_model_with_pay(monkeypatch, ask) -> None:
+    router = CapturingRouter(lambda task, messages: "{}")
+    _install(monkeypatch, router)
+    await ask()
+    _assert_no_pay(router)
+    assert KEPT in router.text(), "only the pay is taken out"
+
+
 # ── 3. The guard ─────────────────────────────────────────────────────────────
 
 
@@ -860,6 +988,29 @@ def test_a_long_single_line_resume_loses_only_the_pay_sentence() -> None:
     assert "Kafka ingestion pipeline" in kept
     assert "Tuned slow SQL queries" in kept
     assert "CTC" not in kept and "18 LPA" not in kept
+
+
+def test_an_answer_loses_the_sentence_and_never_the_rest() -> None:
+    said = "I ran Kafka for a year. My current CTC is 18 LPA. I tuned SQL."
+    assert compensation_guard.redact_text(said) == "", "a short line of a resume goes whole"
+    assert compensation_guard.redact_answer(QUESTION, said) == "I ran Kafka for a year. I tuned SQL."
+    plain = "First line.\n\n  Second line.  \n"
+    assert compensation_guard.redact_answer(QUESTION, plain) == plain
+
+
+def test_an_answer_to_a_question_about_pay_is_the_work_and_stays() -> None:
+    asked = "Write a query for the average salary of each department."
+    said = "SELECT dept, avg(salary) FROM staff GROUP BY dept"
+    assert compensation_guard.redact_answer(asked, said) == said
+    assert compensation_guard.redact_answer(QUESTION, None) == ""
+
+
+def test_a_line_of_code_that_runs_is_never_taken_out() -> None:
+    from app.services.assessment_paper import coding_review
+
+    code = "staff.sort(key=lambda p: p.salary)\n# my CTC is 18 LPA\nprint(staff)"
+    assert coding_review._without_pay("Sort the staff.", code) == "staff.sort(key=lambda p: p.salary)\nprint(staff)"
+    assert coding_review._without_pay("Sort the staff by salary.", code) == code
 
 
 def test_empty_input_redacts_to_empty() -> None:

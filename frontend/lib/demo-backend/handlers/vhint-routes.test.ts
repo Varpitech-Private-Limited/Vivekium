@@ -145,6 +145,13 @@ describe("V-HINT demo routes", () => {
     }
   });
 
+  it("asks what the person may do on that job, not on their account", async () => {
+    as("p-manager");
+    // Given on the Senior Backend Engineer job, and part of no Hiring Manager's account.
+    expect((await call("POST", "/api/v2/report-access/links/app-kiran-backend/request", { undertaking: true })).status).toBe(200);
+    expect((await call("POST", "/api/v2/report-access/links/app-meena-data/request", { undertaking: true })).status).toBe(403);
+  });
+
   it("withholds the detail and the verification findings from people who may not see them", async () => {
     const whole = (await call("GET", "/api/v2/vhint/links/app-meena-data")).body;
     onTeam("p-recruiter", "recruiter");

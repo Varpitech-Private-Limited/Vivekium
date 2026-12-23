@@ -429,6 +429,7 @@ const LIMITS = {
   max_files: 20,
   max_file_bytes: 25 * 1024 * 1024,
   max_total_bytes: 100 * 1024 * 1024,
+  max_unpacked_bytes: 200 * 1024 * 1024,
   description_max_words: 100,
   supported_repository_hosts: ["github.com"],
 };
@@ -441,7 +442,7 @@ const ownProject = (candidate: Candidate, id: string): ProjectRow => {
 
 route("GET", "/portal/me/projects", () => ({
   retention_notice:
-    "Adding projects is optional. We read the files you add and keep a record of what they show. Your original files are deleted once that record is saved, so they are not stored.",
+    "Adding projects is optional. We read the files you add and keep a record of what they show. Your original files are deleted once that record is saved, and the last copy of them is gone within about two days. If a project could not be read, its files are kept until you remove it, for 30 days at most.",
   limits: LIMITS,
   projects: projectsOf(me()).map(projectOut),
 }));

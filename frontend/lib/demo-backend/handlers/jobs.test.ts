@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 
 describe("company hiring routes", () => {
-  it("lists every job status for the owner, and only the assigned job for a recruiter", async () => {
+  it("lists every job status for the owner, and only the assigned jobs for a recruiter", async () => {
     as("p-owner");
     const all = await call("GET", "/jobs?include_archived=true");
     const posting = (id: string) => all.body.find((job: { id: string }) => job.id === id);
@@ -43,7 +43,7 @@ describe("company hiring routes", () => {
     expect((await call("GET", "/jobs")).body.some((job: { id: string }) => job.id === "job-talent")).toBe(false);
 
     as("p-recruiter");
-    expect((await call("GET", "/jobs")).body.map((job: { id: string }) => job.id)).toEqual(["job-backend"]);
+    expect((await call("GET", "/jobs")).body.map((job: { id: string }) => job.id)).toEqual(["job-backend", "job-frontend"]);
     expect((await call("GET", "/jobs/job-data")).status).toBe(404);
   });
 
