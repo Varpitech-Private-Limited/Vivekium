@@ -106,7 +106,7 @@ export function sectionsOf(markdown: string): Partial<Job["jd"]> {
 }
 
 /** "5+ years" or "2 to 5 years" as a band, when the setup has none. */
-function experienceOf(job: Job, setup: JobSetup): [number | null, number | null] {
+export function experienceOf(job: Job, setup: JobSetup): [number | null, number | null] {
   if (setup.experience) return setup.experience;
   const text = job.jd.experience_years;
   const range = /(\d+)\s*(?:to|-)\s*(\d+)/.exec(text);

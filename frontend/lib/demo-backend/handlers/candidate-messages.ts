@@ -192,6 +192,6 @@ route("GET", "/conversations/attachments/:id/url", ({ params }) => {
     .find((item) => item.id === params.id);
   if (!attachment) throw refuse(404, "Attachment not found");
   const blob = storedBlob(attachment.key);
-  if (!blob) throw refuse(410, "The demo keeps an attachment only in the browser tab it was uploaded from.");
+  if (!blob) throw refuse(404, "Attachment not found");
   return { url: URL.createObjectURL(blob), expires_in: 300, issued_at: now() };
 });

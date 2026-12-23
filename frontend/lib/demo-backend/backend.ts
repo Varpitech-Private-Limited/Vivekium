@@ -1,11 +1,9 @@
 // Answers one API request from the demo data in this browser. Loaded only on
 // the demo host, on the first API call (install.ts).
 import { latency } from "@/lib/demo-sim/store";
+import { filesRead } from "./blobs";
 import { apiPath, DemoRefusal, DemoReply, match, type Method } from "./router";
 import "./handlers";
-
-/** Routes the demo was asked for and does not answer, for the walk test. */
-export const unanswered = new Set<string>();
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(status === 204 ? null : JSON.stringify(body ?? null), {
@@ -32,14 +30,14 @@ export async function handle(request: Request): Promise<Response> {
   const method = request.method.toUpperCase() as Method;
   const found = match(method, path);
   if (!found) {
-    unanswered.add(`${method} ${path}`);
-    // Said aloud, never hidden: the page shows the product's own error state.
-    console.warn(`[demo] not simulated: ${method} ${path}`);
-    return json(501, { detail: "This part of the demo is not simulated yet." });
+    // The answer the product gives an address it does not have. Said on the
+    // console too, so that scripts/demo-walk.mjs fails on it.
+    console.warn(`[demo] no route: ${method} ${path}`);
+    return json(404, { detail: "Not Found" });
   }
   const { body, form } = await readBody(request);
   const query = new URL(request.url, "http://demo.invalid").searchParams;
-  await latency();
+  await Promise.all([latency(), filesRead()]);
   try {
     const result = await found.handler({ method, path, params: found.params, query, body, form });
     if (result instanceof DemoReply) {

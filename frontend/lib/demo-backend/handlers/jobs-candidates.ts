@@ -12,7 +12,8 @@ import { GRADES, PARAMETERS, type Application, type Candidate, type DemoState, t
 import { findStaff, type StaffMember } from "@/lib/demo-sim/workspace";
 import { PIPELINE_LABELS, PIPELINE_STATUSES, type PipelineStage } from "@/lib/types";
 import { hiringEvidence, projectsOf } from "../project-reading";
-import { file, refuse, route } from "../router";
+import { file, refuse, reply, route } from "../router";
+import { photoOf } from "./candidate-profile";
 import { videoState } from "./candidate-misc";
 import { jobsFor, now, onJob, permissionsOn, reaches } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
@@ -647,9 +648,13 @@ async function resume(linkId: string) {
   return file(textPdf(lines), name, "application/pdf");
 }
 
-route("GET", "/candidates/profiles/:link/:endpoint", ({ params }) => {
-  if (params.endpoint !== "resume-file" && params.endpoint !== "resume-preview") throw refuse(404, "Not found");
-  return resume(params.link);
+for (const reading of ["resume-file", "resume-preview"]) route("GET", `/candidates/profiles/:link/${reading}`, ({ params }) => resume(params.link));
+
+route("GET", "/candidates/:id/photo", async ({ params }) => {
+  const { candidate } = await onCandidate(params.id, "view_review_screen");
+  const photo = photoOf(candidate);
+  if (!photo) throw refuse(404, "Candidate not found");
+  return reply(200, photo, { "Content-Type": photo.type || "image/jpeg" });
 });
 
 // Background verification: the candidate's last two employers --------------------------------

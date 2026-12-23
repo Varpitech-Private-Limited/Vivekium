@@ -82,7 +82,8 @@ export interface Workspace {
   lots: Lot[];
   purchases: Purchase[];
   ledger: Ledger[];
-  documents: { type: ComplianceDocumentType; fileName: string; size: number; at: string; by: string }[];
+  /** `key` is the uploaded file's place in the browser; a sample document has none. */
+  documents: { type: ComplianceDocumentType; fileName: string; size: number; at: string; by: string; key?: string }[];
 }
 
 export interface LeadershipInput {
@@ -696,10 +697,10 @@ export function removeDocument(draft: DemoState, companyId: string, type: Compli
   workspace.documents = workspace.documents.filter((item) => item.type !== type);
 }
 
-/** Files the sample document. The chosen file is never opened; only its slot is filled. */
-export function fileDocument(draft: DemoState, companyId: string, type: ComplianceDocumentType, by: string): void {
+/** Files the uploaded document in its slot, in place of the one before it. */
+export function fileDocument(draft: DemoState, companyId: string, type: ComplianceDocumentType, by: string, file: { fileName: string; size: number; key?: string }): void {
   removeDocument(draft, companyId, type);
-  workspaceFor(draft, companyId).documents.push({ type, fileName: `sample-${type.replaceAll("_", "-")}.pdf`, size: 1_000, at: now(), by });
+  workspaceFor(draft, companyId).documents.push({ type, ...file, at: now(), by });
 }
 
 /* Support */

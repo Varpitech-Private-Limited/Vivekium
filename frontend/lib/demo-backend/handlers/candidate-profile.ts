@@ -397,9 +397,13 @@ route("PUT", "/portal/me/photo", ({ form }) => {
     return { has_photo: true };
   });
 });
+/** The photo a candidate uploaded, for them and for a hiring team they applied to. */
+export const photoOf = (candidate: Candidate): Blob | undefined => {
+  const key = readExtra(candidate).photoKey;
+  return key ? storedBlob(key) : undefined;
+};
 route("GET", "/portal/me/photo", () => {
-  const key = readExtra(me()).photoKey;
-  const blob = key ? storedBlob(key) : undefined;
+  const blob = photoOf(me());
   if (!blob) throw refuse(404, "No photo");
   return reply(200, blob, { "Content-Type": blob.type || "image/jpeg" });
 });

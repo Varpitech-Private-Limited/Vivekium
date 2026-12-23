@@ -50,6 +50,8 @@ export const planExpiry = (plan: Plan, at: string): string =>
 export interface WorkspaceExtras {
   branches?: string;
   employeeBand?: string;
+  /** The uploaded logo, by its place in the browser's files. */
+  logo?: { key: string; type: string };
   billingDetails?: { legal_name: string; address: string; gstin: string; state_code: string };
 }
 

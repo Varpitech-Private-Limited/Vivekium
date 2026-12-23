@@ -8,9 +8,18 @@ import {
   titleOf, workspaceFor, type LeadershipInput, type StaffMember, type SupportCase,
 } from "@/lib/demo-sim/workspace";
 import { EMPLOYEE_BANDS, type CompanyFacts, type ComplianceDocumentType } from "@/lib/types";
-import { refuse, reply, route } from "../router";
+import { textPdf } from "@/lib/demo-sim/pdf";
+import { findUpload, storedBlob, type DemoUpload } from "../blobs";
+import { file, refuse, reply, route } from "../router";
 import { requireSession } from "./auth";
-import { change, companyOf, fields, me, need, origin, passwordRule, workspaceOf, type MoreWorkspace } from "./workspace-shared";
+import { logoPath, change, companyOf, fields, me, need, origin, passwordRule, workspaceOf, type MoreWorkspace } from "./workspace-shared";
+
+/** The upload a form names, or the refusal the server gives (services/direct_uploads.py). */
+function claimed(form: FormData | null, kind: string): DemoUpload {
+  const upload = findUpload(String(form?.get("upload_id") ?? ""));
+  if (upload?.kind !== kind) throw refuse(404, "That upload was not found. Please upload the file again.");
+  return upload;
+}
 
 /* Company profile */
 
@@ -25,8 +34,7 @@ function profileOut(s: DemoState, companyId: string) {
     headquarters: company.location || null,
     branches: workspace?.branches || null,
     employee_band: workspace?.employeeBand || null,
-    // shortcut: an uploaded logo cannot be shown back (an <img> is not answered by the demo), so none is kept.
-    logo_url: null,
+    logo_url: logoPath(s, companyId),
     about_company: company.about || null,
     work_life: company.culture || null,
     benefits: company.benefits || null,
@@ -71,12 +79,22 @@ route("PATCH", "/companies/me/profile", async ({ body }) => {
   return profileOut(getState(), viewer.companyId);
 });
 
-route("POST", "/companies/me/profile/logo", () => {
-  me();
-  throw refuse(409, "The demo does not keep uploaded logos, so the company shows its initials here. On the product the logo is saved and shown on every job page.");
+/** Set the logo, or clear it; the job page then shows it, or the initials again. */
+async function setLogo(logo: MoreWorkspace["logo"]) {
+  const viewer = me();
+  need(viewer, "edit_company_profile", "Your role can read the company profile but not change it.");
+  await change((draft) => {
+    (workspaceFor(draft, viewer.companyId) as MoreWorkspace).logo = logo;
+  });
+  return profileOut(getState(), viewer.companyId);
+}
+
+route("POST", "/companies/me/profile/logo", ({ form }) => {
+  const upload = claimed(form, "company-logo");
+  return setLogo({ key: upload.key, type: upload.contentType });
 });
 
-route("DELETE", "/companies/me/profile/logo", () => profileOut(getState(), me().companyId));
+route("DELETE", "/companies/me/profile/logo", () => setLogo(undefined));
 
 /** What the research step drafts for a sample company: written for the demo, from the company's own facts. */
 function researched(s: DemoState, companyId: string) {
@@ -130,9 +148,10 @@ route("POST", "/companies/me/compliance-documents", async ({ form }) => {
   need(viewer, "manage_compliance_documents", "Your role can read the company's documents but not file them.");
   const type = String(form?.get("document_type") ?? "") as ComplianceDocumentType;
   if (!DOCUMENT_TYPES.includes(type)) throw refuse(422, "Choose one of the six document types.");
-  if (!form?.get("upload_id")) throw refuse(422, "Choose a file to upload.");
-  // The file itself is not kept: every filed document opens the demo's sample page.
-  await change((draft) => fileDocument(draft, viewer.companyId, type, viewer.name));
+  const upload = claimed(form, "compliance-document");
+  await change((draft) =>
+    fileDocument(draft, viewer.companyId, type, viewer.name, { fileName: upload.filename, size: upload.sizeBytes, key: upload.key }),
+  );
   return reply(201, slots(viewer.companyId));
 });
 
@@ -141,6 +160,17 @@ route("DELETE", "/companies/me/compliance-documents/:type", async ({ params }) =
   need(viewer, "manage_compliance_documents", "Your role can read the company's documents but not remove them.");
   await change((draft) => removeDocument(draft, viewer.companyId, params.type as ComplianceDocumentType));
   return slots(viewer.companyId);
+});
+
+route("GET", "/companies/me/compliance-documents/:type/download", ({ params }) => {
+  const viewer = me();
+  need(viewer, "view_compliance_documents", "Your role cannot see the company's documents.");
+  const s = getState();
+  const row = workspaceOf(s, viewer.companyId)?.documents.find((item) => item.type === params.type);
+  if (!row) throw refuse(404, "Document not found");
+  const label = documentSlots(undefined).find((slot) => slot.document_type === params.type)?.label ?? "Document";
+  const stored = row.key ? storedBlob(row.key) : undefined;
+  return file(stored ?? textPdf([label, "", companyOf(s, viewer.companyId).name, `Filed by ${row.by}`, "", "Sample document. This company is invented."]), row.fileName, stored?.type || "application/pdf");
 });
 
 /* Leadership Intelligence */

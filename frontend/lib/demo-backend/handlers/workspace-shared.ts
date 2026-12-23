@@ -2,7 +2,7 @@
 // and turning a demo-sim refusal into the refusal the server sends.
 import { getState, update } from "@/lib/demo-sim/store";
 import type { WorkspaceExtras } from "@/lib/demo-sim/seed-workspace";
-import type { DemoState } from "@/lib/demo-sim/types";
+import type { Company, DemoState } from "@/lib/demo-sim/types";
 import { findStaff, holds, type StaffMember, type Workspace } from "@/lib/demo-sim/workspace";
 import { DemoRefusal, refuse } from "../router";
 import { requireSession } from "./auth";
@@ -54,6 +54,18 @@ export function passwordRule(password: string | undefined): void {
   if (!password || password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password)) {
     throw refuse(422, "Use at least 8 characters with an uppercase letter, a lowercase letter and a number.");
   }
+}
+
+/** The company's public address, by the one slug rule (services/employer_pages.py). */
+export const companySlug = (company: Company) =>
+  company.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 130);
+
+export const logoOf = (s: DemoState, companyId: string) => workspaceOf(s, companyId)?.logo ?? null;
+
+/** The logo's address relative to the API base, or null for a company with none. */
+export function logoPath(s: DemoState, companyId: string): string | null {
+  const logo = logoOf(s, companyId);
+  return logo && `/companies/logos/${companyId}?v=${logo.key.slice(-12)}`;
 }
 
 export const origin = () => (typeof window === "undefined" ? "https://demo.vivekium.com" : window.location.origin);

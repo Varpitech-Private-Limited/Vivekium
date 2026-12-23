@@ -517,5 +517,4 @@ route("POST", "/jobs/:id/approvals", async ({ params, body }) => {
   return reply(201, { requested: given.approver_user_ids.length });
 });
 
-// Last, so the named routes above win.
-route("POST", "/jobs/:id/:action", ({ params }) => setArchive(params.id, params.action));
+for (const action of ["archive", "restore"]) route("POST", `/jobs/:id/${action}`, ({ params }) => setArchive(params.id, action));

@@ -20,7 +20,7 @@ function filename(response: Response, url: string): string {
   return named ?? new URL(url).pathname.split("/").pop() ?? "download";
 }
 
-async function save(url: string): Promise<void> {
+async function save(url: string, newTab: boolean): Promise<void> {
   const response = await fetch(url, { credentials: "include" });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
@@ -29,13 +29,18 @@ async function save(url: string): Promise<void> {
   }
   const blob = await response.blob();
   const href = URL.createObjectURL(blob);
+  setTimeout(() => URL.revokeObjectURL(href), 60_000);
+  // A link that opens the file in a new tab does so here too.
+  if (newTab) {
+    window.open(href, "_blank", "noopener");
+    return;
+  }
   const anchor = document.createElement("a");
   anchor.href = href;
   anchor.download = filename(response, url);
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(href), 60_000);
 }
 
 async function fill(image: HTMLImageElement): Promise<void> {
@@ -44,6 +49,7 @@ async function fill(image: HTMLImageElement): Promise<void> {
   image.removeAttribute("src");
   const response = await fetch(url, { credentials: "include" });
   if (response.ok) image.src = URL.createObjectURL(await response.blob());
+  else image.dispatchEvent(new Event("error"));
 }
 
 export function installDemoLinks(): void {
@@ -56,7 +62,7 @@ export function installDemoLinks(): void {
       const url = apiUrl(anchor?.getAttribute("href") ?? null);
       if (!url) return;
       event.preventDefault();
-      void save(url);
+      void save(url, anchor?.target === "_blank");
     },
     true,
   );

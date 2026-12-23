@@ -7,6 +7,7 @@ import { blankProfile } from "@/lib/demo-sim/seed";
 import type { Application, Candidate, DemoState, Job, Stage } from "@/lib/demo-sim/types";
 import { PIPELINE_LABELS, type PipelineStage, type PortalJob } from "@/lib/types";
 import { DemoRefusal, refuse } from "../router";
+import { companySlug } from "./workspace-shared";
 import { signedIn } from "../session";
 import { requireSession } from "./auth";
 
@@ -80,7 +81,7 @@ export function portalJob(state: DemoState, job: Job): PortalJob & Record<string
     department: job.department,
     company_name: company?.name,
     tenant_name: company?.name,
-    company_slug: null,
+    company_slug: company ? companySlug(company) : null,
     status: job.status === "Open" ? "published" : job.status.toLowerCase(),
     jd_json: { ...job.jd, location: job.location, work_mode: job.mode },
     assessment_grade: setupOf(state, job.id).grade || null,
