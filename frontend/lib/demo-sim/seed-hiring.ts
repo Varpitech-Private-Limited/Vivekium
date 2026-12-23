@@ -95,7 +95,10 @@ export interface EmploymentCheck {
 export interface EvaluationCycle {
   version: number;
   at: string;
+  /** What two moments are compared by, to say what changed. */
   inputs: Record<string, string>;
+  /** What its applications are assessed, graded and reported on, whatever the job says later. */
+  kept: { job: Job; setup: Pick<JobSetup, "skills" | "analysis" | "grade" | "reportingTo">; company: string };
 }
 
 export interface HiringState {
@@ -115,8 +118,10 @@ export interface HiringState {
   applyInvites?: Record<string, string>;
   /** When AI Matching last ran, by job id. */
   matchRuns?: Record<string, string>;
-  /** The evaluation cycle in force, by job id. */
-  cycles?: Record<string, EvaluationCycle>;
+  /** Every evaluation cycle, oldest first, by job id. The last one is in force. */
+  cycles?: Record<string, EvaluationCycle[]>;
+  /** The version of the cycle an application was first matched in, by application id. */
+  matchedIn?: Record<string, number>;
 }
 
 export const newAnalysis = (): AnalysisSettings => ({
@@ -417,7 +422,7 @@ export function hiringSeed(jobs: Job[], ago: Ago): HiringState {
     },
     sources: { "app-vani-backend": "databank", "app-yash-backend": "sourced", "app-kunal-frontend": "databank" },
     applyInvites: { "app-yash-backend": ago(1) },
-    matchRuns: Object.fromEntries(["job-backend", "job-frontend", "job-data", "job-qa", "job-ops", "job-devops", "job-accounts", "job-talent", "job-finance", "job-accounts-assistant", "job-payroll-executive", "job-recruiter"].map((id) => [id, ago(1)])),
+    matchRuns: Object.fromEntries(["job-backend", "job-frontend", "job-data", "job-qa", "job-ops", "job-devops", "job-accounts", "job-talent", "job-finance", "job-accounts-assistant", "job-payroll-executive", "job-recruiter", "job-platform"].map((id) => [id, ago(1)])),
     reviews: {
       "app-jane-backend": [
         { id: "review-jane-1", reviewerId: "p-manager", reviewerName: "Divya Sample", rating: "pass", remarks: "Clear on how she designs and runs a service. Worth a second round on leading across teams.", rewritten: null, at: ago(2), updatedAt: ago(2) },
