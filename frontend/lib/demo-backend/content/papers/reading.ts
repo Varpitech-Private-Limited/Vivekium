@@ -47,8 +47,8 @@ const EMPHASIS: Record<string, number[]> = {
   CXO: [1, 2, 3, 3],
 };
 
-/** The areas a question speaks to: by its skill, or its own for a skill the demo does not know. */
-export const areasOf = ({ skill, areas }: PaperEntry): Area[] | undefined => SKILL_AREAS[skill] ?? areas;
+/** The areas a question speaks to: its own where it was written for any skill, and those of its skill otherwise. */
+export const areasOf = ({ skill, areas }: PaperEntry): Area[] | undefined => areas ?? SKILL_AREAS[skill];
 
 const gradeOf = (share: number): Grade => GRADES[share >= 0.8 ? 0 : share >= 0.6 ? 1 : share >= 0.35 ? 2 : 3];
 const graded = (share: number | null): Reading => ({ share, grade: share === null ? null : gradeOf(share) });
@@ -76,7 +76,9 @@ export function readPaper(paper: DemoPaper, answers: Answers, { skills, analysis
     });
   const area = (key: Area): GroupReading => {
     const asked = paper.questions.filter((question) => areasOf(question)?.includes(key));
-    return { key, lines: unique(asked.map(known)).map(read), asked, ...graded(shareOf(asked, answers)) };
+    // A skill keeps its one grade here, and shows only the answers about this area, as on the server.
+    const lines = unique(asked.map(known)).map((name) => ({ ...read(name), asked: asked.filter((question) => known(question) === name) }));
+    return { key, lines, asked, ...graded(shareOf(asked, answers)) };
   };
   const outcomes = analysis.outcomes.filter((text) => text.trim()).map((name): SkillReading => {
     const asked = paper.questions.filter(({ skill }) => OUTCOME_SKILLS[name]?.includes(skill));
