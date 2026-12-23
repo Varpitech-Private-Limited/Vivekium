@@ -93,6 +93,38 @@ const CATALOGUE: [code: string, label: string, group: string][] = [
   ["download_bgv_documents", "Download verification documents", CHECKS],
 ];
 
+const COMPANY = "Company", INSIGHT = "Dashboards and reports";
+/** Everything a company can switch off for a role, in the server's words and order (`PERMISSION_CATALOGUE`). */
+const COMPANY_CATALOGUE: typeof CATALOGUE = [
+  ["create_job", "Create jobs", JOB],
+  ["view_all_jobs", "View every job in the company", JOB],
+  ...CATALOGUE,
+  ["reject_jd", "Reject a job description", JOB],
+  ["view_databank", "View the databank", PEOPLE],
+  ["retrieve_disputed_assessment", "Reopen records for a dispute", REPORTS],
+  ["give_ai_feedback", "Give feedback on the V-HINT Analysis", REPORTS],
+  ["view_dashboard", "View the dashboard", INSIGHT],
+  ["view_intelligence_dashboards", "View the Intelligence Dashboard", INSIGHT],
+  ["manage_intelligence_configuration", "Manage HR configuration", INSIGHT],
+  ["export_records", "Export records in bulk", INSIGHT],
+  ["author_leadership_intelligence", "Write leadership input", INSIGHT],
+  ["complete_evaluation_inputs", "Complete inputs for an empty role", INSIGHT],
+  ["view_leadership_intelligence", "View leadership input", INSIGHT],
+  ["manage_staff", "Manage staff", COMPANY],
+  ["assign_roles", "Assign roles and access rules", COMPANY],
+  ["transfer_ownership", "Transfer ownership", COMPANY],
+  ["view_staff", "View staff", COMPANY],
+  ["view_staff_audit", "View the staff change log", COMPANY],
+  ["manage_departments", "Manage departments", COMPANY],
+  ["edit_company_profile", "Edit the company profile", COMPANY],
+  ["manage_compliance_documents", "Manage compliance documents", COMPANY],
+  ["view_compliance_documents", "View compliance documents", COMPANY],
+  ["manage_billing", "Manage billing", COMPANY],
+  ["view_billing", "View billing", COMPANY],
+  ["open_support_threads", "Contact support", COMPANY],
+  ["connect_own_mailbox", "Connect their own mailbox", COMPANY],
+];
+
 /** Each role on a job, and the account role whose permissions it starts from. */
 const ROLES: Record<string, { label: string; like: CompanyRole }> = {
   recruiter: { label: "Recruiter", like: "recruiter" },
@@ -218,7 +250,7 @@ export const demoCompanyAccess: CompanyAccessClient = {
       role,
       label: COMPANY_ROLE_LABELS[role],
       can_edit: (manageableRoles(me.role) as CompanyRole[]).includes(role),
-      capabilities: CATALOGUE.map(([code, name, group]) => ({
+      capabilities: COMPANY_CATALOGUE.map(([code, name, group]) => ({
         code, label: name, group, allowed_by_product: canEverHold(role, code), denied: refusedFor(s, companyId, role).includes(code),
       })),
     }));
@@ -226,6 +258,10 @@ export const demoCompanyAccess: CompanyAccessClient = {
   saveLimits: (role, denied) =>
     act((draft) => {
       mustManage(draft);
+      const unknown = denied.filter((code) => !COMPANY_CATALOGUE.some(([known]) => known === code)).sort();
+      if (unknown.length) refuse(`Unknown permission: ${unknown.join(", ")}`);
+      const beyond = refusedFor(draft, meOf(draft).companyId, role).filter((code) => !denied.includes(code) && !holds(meOf(draft), code)).sort();
+      if (beyond.length) refuse(`You can only give back permissions you hold yourself: ${beyond.join(", ")}`);
       (draft.access.limits[meOf(draft).companyId] ??= {})[role] = denied;
     }),
   policy: async () => policyOf(getState()),
