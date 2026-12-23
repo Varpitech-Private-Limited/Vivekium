@@ -65,7 +65,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
-from app.services import agent_loop, answer_quality, rating
+from app.services import agent_loop, answer_quality, compensation_guard, rating
 from app.services.assessment_contract import (
     BUCKET_BEHAVIOURAL,
     BUCKET_MUST_HAVE,
@@ -298,8 +298,10 @@ async def _rubric_score(
         rubric_bands=_rubric_text(rubric),
         candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
     )
-    payload: dict[str, Any] = {"question": framing, "answer": answer}
-    if related.strip():
+    payload: dict[str, Any] = {
+        "question": framing, "answer": compensation_guard.redact_answer(framing, answer),
+    }
+    if (related := compensation_guard.redact_answer("", related)).strip():
         payload[RELATED_KEY] = related
     if leadership_needs:
         payload[LEADERSHIP_KEY] = list(leadership_needs)
@@ -611,7 +613,7 @@ async def _rubric_scored(
                 items.append(ItemEvaluation(question.id, ANSWER_UNANSWERED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED))
                 continue
             used.append(
-                answer
+                compensation_guard.redact_answer(question.prompt, answer)
                 or format_rendering.transcript_line(
                     question_type,
                     dict(getattr(question, "payload_json", None) or {}),
@@ -641,7 +643,7 @@ async def _rubric_scored(
                 )
             items.append(ItemEvaluation(question.id, ANSWER_UNANSWERED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED))
             continue
-        used.append(answer)
+        used.append(compensation_guard.redact_answer(question.prompt, answer))
         await _record_evidence(session, context, skill, question, locators.get(key, ()))
         if question_type == question_types.EVIDENCE_BASED:
             score, prose_failure = await _format_evaluation(

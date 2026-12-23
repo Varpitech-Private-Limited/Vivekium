@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -47,7 +48,7 @@ class Syntax:
     #: The code without its comments and the strings that are no part of a
     #: statement, line for line. None when no parser finished.
     bare: str | None = field(default=None, repr=False, compare=False)
-    #: Whether every comment was found for certain, and so is out of `bare`.
+    #: Whether every comment was found for certain, and so is empty in `bare`.
     located: bool = field(default=False, compare=False)
 
 
@@ -90,10 +91,19 @@ def check(language: str, code: str) -> Syntax:
     return Syntax(False, f"it does not parse: {what}", bare, located)
 
 
+#: How a comment, a directive or a string opens, and what closes it.
+_OPENS = re.compile(rb"//|/\*|#[^\S\n]*(?:region|endregion|error|warning)\b|#|[A-Za-z@$]{0,2}(\"\"\"|\'\'\'|[\"'`])")
+
+
 def _without(source: bytes, asides: list[list[int]]) -> str:
+    """The source with the text of these places emptied. What opens and closes
+    them stays, and so does every line."""
     kept, at = [], 0
     for start, end in sorted(asides):
         if start >= at:
-            kept += [source[at:start], b" ", b"\n" * source.count(b"\n", start, end)]
+            opened = _OPENS.match(source, start, end)
+            mark = opened[0] if opened else b" "
+            closed = b"*/" if mark == b"/*" else (opened and opened[1]) or b""
+            kept += [source[at:start], mark, b"\n" * source.count(b"\n", start, end), closed]
             at = end
     return b"".join([*kept, source[at:]]).decode("utf-8", "replace")

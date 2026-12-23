@@ -81,7 +81,7 @@ from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
 from app.prompts import registry
-from app.services import answer_quality, llm_router
+from app.services import answer_quality, compensation_guard, llm_router
 
 logger = logging.getLogger(__name__)
 
@@ -180,11 +180,16 @@ def _recent(transcript: list[dict[str, Any]] | None) -> list[dict[str, str]]:
     HTTP request per turn and nothing holds the conversation between them.
     """
     rows = []
+    asked = ""
     for message in (transcript or [])[-TRANSCRIPT_TURNS * 2 :]:
         content = str(message.get("content") or "").strip()
+        speaker = "interviewer" if message.get("speaker") == "agent" else "candidate"
+        if speaker == "interviewer":
+            asked = content
+        else:
+            content = compensation_guard.redact_answer(asked, content)
         if not content:
             continue
-        speaker = "interviewer" if message.get("speaker") == "agent" else "candidate"
         rows.append({"speaker": speaker, "text": content[:600]})
     return rows
 
@@ -430,7 +435,7 @@ async def _decide_assess(state: _DecideState) -> _DecideState:
     """The model call. Every exception becomes stop=True, never a raised error."""
     payload: dict[str, Any] = {
         "current_question": state.get("question"),
-        "candidate_answer": state.get("answer"),
+        "candidate_answer": compensation_guard.redact_answer(state.get("question"), state.get("answer")),
         "conversation_so_far": _recent(state.get("transcript")),
     }
     specificity = _probe_specificity(int(state.get("specificity_reached") or 0))

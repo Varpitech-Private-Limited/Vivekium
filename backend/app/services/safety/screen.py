@@ -186,9 +186,9 @@ def _latin(char: str) -> str:
     return _ALIKE.get(char) or (variant[1].lower() if variant else char)
 
 
-def steering(texts: Sequence[str]) -> set[int]:
+def steering(texts: Sequence[str], also: re.Pattern[str] | None = None) -> set[int]:
     """Which of these texts to drop so that what is left, read in order as one
-    text, holds nothing that reads like an instruction."""
+    text, holds nothing that reads like an instruction, nor what `also` finds."""
     plain = [forms(text)[0] for text in texts]
     dropped = {n for n, text in enumerate(plain) if not text}
     empty = set(dropped)
@@ -199,22 +199,26 @@ def steering(texts: Sequence[str]) -> set[int]:
                 owners.append((len(joined), len(joined) + len(text), n))
                 joined += text + "\n"
         # Flat only once the lines are clean: a match there can run on for longer.
-        spans = _spans(joined) or _spans(joined.replace("\n", " "))
+        spans = _spans(joined, also) or _spans(joined.replace("\n", " "), also)
         if not spans:
             return dropped - empty
         dropped |= {n for start, end in spans for first, last, n in owners if start < last and end > first}
     return set(range(len(texts)))
 
 
-def _spans(text: str) -> list[tuple[int, int]]:
+def _spans(text: str, also: re.Pattern[str] | None) -> list[tuple[int, int]]:
     found = [*conversation_guardrails.violation_spans(text), *(m.span() for m in _ABOUT_THE_TEST.finditer(text))]
+    disguised = _DISGUISED
+    if also is not None:
+        found += [match.span() for match in also.finditer(text)]
+        disguised = (*_DISGUISED, _letters_only(also))
     # A bar between two words is a separator; inside one it is a letter.
     for reading in {text, text.replace("|", "l")}:
-        found += _disguised_spans(reading)
+        found += _disguised_spans(reading, disguised)
     return found
 
 
-def _disguised_spans(text: str, patterns: Sequence[re.Pattern[str]] = _DISGUISED) -> list[tuple[int, int]]:
+def _disguised_spans(text: str, phrases: Sequence[re.Pattern[str]]) -> list[tuple[int, int]]:
     """Where a phrase stands with its words glued, or its letters spaced out."""
     kept = list(_KEPT.finditer(text))
     glued = {at for match in _GLUED.finditer(text) for at in range(*match.span())}
@@ -224,12 +228,12 @@ def _disguised_spans(text: str, patterns: Sequence[re.Pattern[str]] = _DISGUISED
     )
     return [
         (kept[match.start()].start(), kept[match.end() - 1].end())
-        for pattern in patterns for match in pattern.finditer(letters)
+        for pattern in phrases for match in pattern.finditer(letters)
     ]
 
 
 def disguised(pattern: re.Pattern[str]) -> Callable[[str], bool]:
     """A test for one more phrase with its words glued or its letters spaced
     out. Its gaps may be `\\s+`, `\\s*` or a bounded character class."""
-    patterns = (_letters_only(pattern),)
-    return lambda text: bool(_disguised_spans(text, patterns))
+    phrases = (_letters_only(pattern),)
+    return lambda text: bool(_disguised_spans(text, phrases))

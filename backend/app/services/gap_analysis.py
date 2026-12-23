@@ -53,6 +53,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.prompts import registry
 from app.services import (
     agent_loop,
+    compensation_guard,
     generation_sufficiency,
     llm_router,
     ppi,
@@ -338,7 +339,10 @@ async def _write_probes(
             # also carries for the citation trail: an address is for the
             # audit, and a prompt handed identifiers would have them to quote.
             "what_the_candidate_was_asked_and_answered": [
-                {"question": row.get("question"), "answer": row.get("answer")}
+                {
+                    "question": row.get("question"),
+                    "answer": compensation_guard.redact_answer(row.get("question"), row.get("answer")),
+                }
                 for row in evidence
             ],
         },

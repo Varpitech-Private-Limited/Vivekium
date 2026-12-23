@@ -30,10 +30,8 @@ Fault = tuple[int, str] | None
 #: Where text stands that the program does not use, as (first byte, last byte).
 Asides = list[tuple[int, int]]
 
-#: Directives that hold words for a person or a tool, beside the comments.
-_NOTES = frozenset({
-    "preproc_region", "preproc_endregion", "preproc_error", "preproc_warning", "preproc_pragma", "preproc_call",
-})
+#: Directives that only hold words for a person, beside the comments.
+_NOTES = frozenset({"preproc_region", "preproc_endregion", "preproc_error", "preproc_warning"})
 _PLAIN_STRINGS = frozenset({"string", "string_literal", "concatenated_string", "raw_string_literal"})
 
 
@@ -62,7 +60,8 @@ def _read_python(source: bytes) -> tuple[Fault, Asides, bool]:
     for node in ast.walk(tree):
         # A string that is a whole statement, as a docstring is, does nothing.
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-            asides.append((starts[node.lineno - 1] + node.col_offset, starts[node.end_lineno - 1] + node.end_col_offset))
+            said = node.value
+            asides.append((starts[said.lineno - 1] + said.col_offset, starts[said.end_lineno - 1] + said.end_col_offset))
     return None, asides, located
 
 
@@ -87,7 +86,8 @@ def _read_grammar(language: str, source: bytes) -> tuple[Fault, Asides, bool]:
             and node.named_child_count == 1 and node.named_child(0).type in _PLAIN_STRINGS
         )
         if aside:
-            asides.append((node.start_byte, node.end_byte))
+            said = node.named_child(0) if node.type == "expression_statement" else node
+            asides.append((said.start_byte, said.end_byte))
         elif cursor.goto_first_child():
             continue
         while not cursor.goto_next_sibling():

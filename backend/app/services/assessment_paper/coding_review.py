@@ -9,10 +9,10 @@ What the record holds: `band` (strong, workable, weak), `reasoning`,
 `needs_human_review`. A review that never succeeded is `NOT_ASSESSED`, which is not a low grade.
 
 The candidate's code is data, and the reviewer reads the program only: its
-comments are taken out by a parser, and a line whose strings or names speak to
-the review is blanked. Such words anywhere, or comments that could not all be
-found, set `needs_human_review`. The stored answer is never changed: people read
-all of it.
+comments are emptied, where a parser found them. When the program itself speaks
+to the review, or states the person's pay, no model is asked. Then, and when a
+comment spoke to it or the comments could not all be found, the record says
+`needs_human_review`. The stored answer is never changed: people read all of it.
 """
 from __future__ import annotations
 
@@ -20,9 +20,7 @@ import asyncio
 import json
 import logging
 import re
-import secrets
 import uuid
-from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import llm_providers
 from app.models.assessment import AssessmentAnswer, AssessmentConversation, CandidateQuestion
 from app.prompts import fragments, registry
-from app.services import agent_loop, conversation_guardrails, llm_router
+from app.services import agent_loop, compensation_guard, conversation_guardrails, llm_router
 from app.services.assessment_formats import config as format_config
 from app.services.assessment_formats import types as question_types
 from app.services.assessment_paper import syntax
@@ -74,8 +72,6 @@ _LITERAL = re.compile(r"\"[^\"]*+\"|'[^']*+'|`[^`]*+`")
 _WORD_BREAK = re.compile(r"_+|(?<=[a-z0-9])(?=[A-Z])")
 _LONG_NAME = re.compile(r"\w{12,}+")
 _COMMENT_MARK = re.compile(r"^\W+")
-#: Messages blanked one by one. An answer with more is left to a person.
-_MAX_BLANKED = 5
 
 
 @dataclass(frozen=True)
@@ -110,44 +106,48 @@ def _normalise(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def _speaks(lines: Sequence[str]) -> bool:
-    """Whether these lines, already in their plain form, hold words to the
-    review: as prose, in names, over several strings, glued or spaced out."""
-    text = _LITERALS_MEET.sub("", " ".join(lines))
-    said = " ".join(part[0][1:-1] for part in _LITERAL.finditer(text))
+def _said(text: str) -> tuple[str, list[str]]:
+    """What the strings say, read as one text, and the long names."""
+    return " ".join(part[0][1:-1] for part in _LITERAL.finditer(text)), _LONG_NAME.findall(text)
+
+
+def _plain(text: str) -> str:
+    """One line of plain letters, without the marks a comment line opens with."""
+    lines = (_COMMENT_MARK.sub("", screen.forms(line)[1]) for line in text.split("\n"))
+    return _LITERALS_MEET.sub("", " ".join(lines))
+
+
+def _speaks(text: str) -> bool:
+    """Whether the text holds words to the review: as prose, in names, over
+    several strings, glued or spaced out."""
+    text = _plain(text)
+    said, names = _said(text)
     return any(_TO_THE_REVIEW.search(_WORD_BREAK.sub(" ", reading)) for reading in (text, said)) or any(
-        _spelled_out(part) for part in (said, *_LONG_NAME.findall(text))
+        _spelled_out(part) for part in (said, *names)
     )
 
 
-def _as_read(code: str, found: syntax.Syntax, marker: str) -> tuple[str | None, bool]:
+def _tells_pay(text: str) -> bool:
+    """Whether a string or a name states the person's own pay."""
+    said, names = _said(_plain(text))
+    return any(compensation_guard.states_own_pay(part) for part in (said, *(_WORD_BREAK.sub(" ", n) for n in names)))
+
+
+def _as_read(code: str, found: syntax.Syntax) -> tuple[str | None, bool]:
     """(what the reviewer model reads, whether a person should read the answer).
 
-    A filter can always be passed by someone, so it fails towards a person:
-    when the comments could not all be found, when anything spoke to the review,
-    and with nothing for the model (None) when words to it are still left.
+    The model reads the program with its comments emptied, and never a program
+    with a line taken out. A filter can always be passed by someone, so it fails
+    towards a person: when the comments could not all be found, when anything
+    spoke to the review, and with nothing for the model (None) when words to it,
+    or the person's own pay, are part of what it would read.
     """
-    program = found.bare if (found.bare or "").strip() else None
+    program = found.bare if re.search(r"\w", found.bare or "") else None
     read = program if program is not None else code
-    person = program is None or not found.located or _speaks(
-        [_COMMENT_MARK.sub("", screen.forms(line)[1]) for line in code.split("\n")]
-    )
-    lines = read.split("\n")
-    plain = [screen.forms(line)[1] for line in lines]
-    for at in range(len(lines)):
-        if _speaks(plain[at:at + 1]):
-            lines[at], plain[at] = marker, ""
-    for _ in range(_MAX_BLANKED):
-        if not _speaks(plain):
-            break
-        # The shortest run of lines that holds the first message left.
-        end = bisect_left(range(len(plain)), True, key=lambda n: _speaks(plain[:n + 1])) + 1
-        start = bisect_left(range(end), True, key=lambda n: not _speaks(plain[n:end])) - 1
-        for at in range(max(start, 0), end):
-            lines[at], plain[at] = marker, ""
-    if _speaks(plain) or not any(plain):
+    whole = program is not None and found.located
+    if _speaks(read) or _tells_pay(read) or (not whole and compensation_guard.states_own_pay(read)):
         return None, True
-    return "\n".join(lines), person
+    return read, not whole or _speaks(code)
 
 
 def _evaluator(code_seen: str, parses: bool | None, min_words: int):
@@ -182,9 +182,7 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
     guard = conversation_guardrails.inspect_answer(answer.code)
     # A fact for the reviewer, who weighs it; it lowers nothing by itself.
     found = await asyncio.to_thread(syntax.check, answer.language, answer.code)
-    # New for every request, so that no answer can hold it.
-    marker = f"[text removed {secrets.token_hex(8)}]"
-    seen, person = _as_read(answer.code, found, marker)
+    seen, person = _as_read(answer.code, found)
     # A pasted secret is redacted and is no attempt to steer the review.
     person = person or not guard.allowed or guard.violation not in (None, "credential_leak")
     if person:
@@ -205,7 +203,6 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
             "reviewer_notes": answer.expected_approach,
             "language": answer.language,
             "syntax_fact": found.fact,
-            "removed_text_marker": marker,
             "code": seen,
         },
         ensure_ascii=False,
