@@ -11,7 +11,7 @@
 
 ## 2. Versions
 
-A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-22`, terms `2026-12-23` (built, release pending; `2026-12-22` live). `consent_version` names the sentence and the statements shown beside it (`2026-12-21.2`; `2026-12-23.1` once W-96 is released); `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
+A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-22`, terms `2026-12-23` (built, release pending; `2026-12-22` live). `consent_version` (`assessment_consent_version`) names the sentence and the statements shown beside it: `2026-12-23.1` (built, release pending with W-96; `2026-12-21.2` live); `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
 
 ## 3. What the new text changes, for the owner and the lawyer
 
