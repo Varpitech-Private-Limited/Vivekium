@@ -279,7 +279,22 @@ async def _judge(name: str, state: journey.JourneyState) -> None:
             s=str(snapshots[0].id),
         )
         assert frozen_context[0].leadership_context_id == state.responses["leadership_context"]
+    elif name == "inputs_completed":
+        # Nobody held the Hiring Manager's seat, so the administrator did.
+        locked = await _rows(
+            "SELECT locked_at, locked_by FROM job_vhint_settings WHERE job_id = :j", j=job
+        )
+        assert [row.locked_by for row in locked] == [state.staff] and locked[0].locked_at
+        assert not await _rows("SELECT id FROM job_evaluation_cycles WHERE job_id = :j", j=job)
     elif name == "matched":
+        cycles = await _rows(
+            "SELECT id, version FROM job_evaluation_cycles WHERE job_id = :j", j=job
+        )
+        assert [row.version for row in cycles] == [1], "one run freezes one cycle"
+        bound = await _rows(
+            "SELECT evaluation_cycle_id FROM job_candidate_links WHERE job_id = :j", j=job
+        )
+        assert {row.evaluation_cycle_id for row in bound} == {cycles[0].id}
         rows = await _rows(
             "SELECT id, yukti_status, yukti_pre_score FROM job_candidate_links WHERE job_id = :j",
             j=job,

@@ -116,10 +116,10 @@ DEPARTMENT = "Settlements"
 #: facts and the locked V-HINT settings.
 COMPANY_FACTS = {
     "company_name": "Harness Settlements", "headquarters": "Pune", "industry": "Fintech",
-    "employee_band": "51-200",
+    "employee_band": "51 to 200",
 }
 VHINT_SETTINGS = {
-    "job_grade": "Managerial",
+    "job_grade": "Entry Level",
     "outcomes": [
         {"text": text}
         for text in (
