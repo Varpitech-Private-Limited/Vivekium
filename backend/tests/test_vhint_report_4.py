@@ -7,6 +7,7 @@ ninety, seventy-five and sixty.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import importlib.util
 import itertools
 import json
@@ -139,6 +140,53 @@ def test_a_working_area_is_the_weighted_mean_of_what_bears_on_it() -> None:
     assert block.score == 65.0
 
 
+def test_an_answer_is_listed_by_its_own_strength_and_not_by_the_skill_s_grade() -> None:
+    """A strong skill with one harmful choice: the fault is a gap, never aligned."""
+    listed = {
+        "aligned": ("Right", "Strongest choice", "Strong solution"),
+        "partial": ("Partly right", "Acceptable choice", "Workable solution"),
+        "gaps": ("Wrong", "Weak choice", "Harmful choice", "Weak solution",
+                 "No response recorded"),
+    }
+    for standing, words in listed.items():
+        for word in words:
+            unit = dataclasses.replace(_unit(1, "Code", 0.0), strength=word.lower())
+            assert unit.standing == standing, word
+    results = {evidence.RIGHT, evidence.PARTLY_RIGHT, evidence.WRONG, evidence.NO_RESPONSE,
+               *evidence.CASE_RESULT.values(), *evidence.CODING_RESULT.values()}
+    assert results == {word for words in listed.values() for word in words}
+    assert dataclasses.replace(_unit(1, "Code", None), strength="not assessed").standing is None
+    line = grading.Line("must_have_1", "Code", 95.0, (
+        _unit(1, "Code", 100.0, 5.0),
+        dataclasses.replace(_unit(2, "Code", 0.0), strength="harmful choice"),
+    ))
+    assert (line.grade, line.standings) == ("Highly Matching", ("aligned", "gaps"))
+
+
+def test_a_part_nobody_asked_about_is_never_strong_evidence() -> None:
+    units = [_unit(n, "Code", 100.0) for n in range(1, 13)]
+    areas = [axis for axis, _ in spec.AXES[D]]
+
+    def read(asked: list[str]) -> grading.Parameter:
+        axes = {D: {u.id: asked[n % len(asked)] for n, u in enumerate(units)}}
+        return grading.aligned(D, units, Tags(axes=axes))
+
+    whole, part = read(areas), read(areas[:3])
+    assert (whole.confidence, part.confidence) == (grading.STRONG, grading.MODERATE)
+    assert "except" in grading.coverage(part) and "Every part" in grading.coverage(whole)
+    # Nine skills in ten were asked about, and the tenth was not.
+    skills = [Skill(f"S{n}", "must_have", n, None if n == 10 else 100.0) for n in range(1, 11)]
+    asked = [_unit(n, f"S{n}", 100.0) for n in range(1, 10)]
+    assert grading.requirements(skills, asked, must_have_failed=False).confidence == grading.MODERATE
+    # Nor is the whole, when one of its sections is not.
+    assert grading.overall("CXO", [whole] * 3 + [part], [], must_have_failed=False).confidence == (
+        grading.MODERATE
+    )
+    assert grading.overall("CXO", [whole] * 4, [], must_have_failed=False).confidence == (
+        grading.STRONG
+    )
+
+
 def test_a_grade_word_and_a_recommendation_the_database_knows() -> None:
     path = pathlib.Path(__file__).parents[1] / "alembic/versions/0168_vhint_report_4.py"
     module = importlib.util.module_from_spec(
@@ -225,21 +273,37 @@ def test_a_minimum_counts_real_words_and_repeats_are_padding() -> None:
     assert [d.type for d in text_rules.repeated({"a": same, "b": f"{same} Then stopped."})] == [
         "repeated"
     ]
+    # Said elsewhere in the report, or copied from the notes it was given.
+    assert [d.type for d in text_rules.repeated({"b": same}, {"a": same})] == ["repeated"]
+    assert text_rules.repeated({"b": "Something else entirely, said only here."}, {"a": same}) == []
+
+
+def test_two_passages_never_open_alike() -> None:
+    one, two = "Across this work, checks come first.", "Across this work, checks came last."
+    assert [d.type for d in text_rules.repeated({"remarks": one, "groups.delivery": two})] == [
+        "same_opening"
+    ]
+    assert [d.type for d in text_rules.repeated({"narrative": two}, {"job.remarks": one})] == [
+        "same_opening"
+    ]
+    # A finding is one line of a table, not a passage.
+    assert text_rules.repeated({"lines.a.finding": one, "lines.b.finding": two}) == []
 
 
 def test_the_code_written_parts_meet_the_same_rules() -> None:
-    texts = [sections.OVERALL_NOT_ASSESSED]
-    texts += [
-        sections.not_assessed_remarks(label, purpose, spec.WHY_IT_MATTERS[key],
-                                      title="Data Engineer", level="CXO")
-        for key, label, purpose in spec.REPORT_PARAMETERS
-    ]
-    texts += [
-        predictions.block(reading, None)["rationale"]
+    """They say what is unknown, and no two of them say it in the same sentence."""
+    said = {"narrative": sections.OVERALL_NOT_ASSESSED}
+    said |= {
+        f"{key}.remarks": sections.not_assessed_remarks(key, title="Data Engineer", level="CXO")
+        for key, *_ in spec.REPORT_PARAMETERS
+    }
+    said |= {
+        f"{reading.key}.rationale": predictions.block(reading, None)["rationale"]
         for reading in (predictions.joining({}, None, pay_fit=None, today=date.today()),
                         predictions.stay({}, None))
-    ]
-    for text in texts:
+    }
+    assert text_rules.repeated(said) == []
+    for text in said.values():
         assert not text_rules.check_prose(
             text, location="x", limit=spec.REMARKS_MAX_WORDS, minimum=spec.REMARKS_MIN_WORDS
         ), text
@@ -444,7 +508,11 @@ async def test_a_paper_becomes_a_complete_report(seeded, model) -> None:
         ("Capabilities", "Not Matching"),
     ]
     assert job["grade"] == "Not Matching"  # (92.9 + 0 + 0) / 3
-    assert len(job["aligned"]) == 1 and len(job["gaps"]) == 2 and job["partial"] == []
+    # The Must-have skill had two strong answers and a half right one.
+    must_have, nice, capability = (cw.SKILLS[b][0] for b in ("must_have", "nice_to_have", "behavioural"))
+    assert [[t.split(":")[0] for t in job[key]] for key in ("aligned", "partial", "gaps")] == [
+        [must_have], [must_have], [nice, capability]
+    ]
     # All six bear on functional depth: (1 + 0.5 + 0 + 0 + 0 + 5) / 10 = 65.
     assert functional["grade"] == "Partly Matching"
     assert [c["grade"] for c in functional["chart"]] == ["Partly Matching"] + ["Not assessed"] * 3
@@ -609,6 +677,67 @@ async def test_a_draft_that_breaks_a_rule_is_sent_back_and_never_written(seeded,
     await _write(world)
     assert again.calls["overall"] == 2
     assert len(await _analyses(factory, world)) == 1
+
+
+@pytest.mark.parametrize("limit", [1, 99])
+async def test_a_section_that_repeats_another_is_written_again(seeded, monkeypatch, limit) -> None:
+    """The four are written side by side, so only the finished set can show it.
+    One that keeps repeating is not published: the report waits and is retried."""
+    factory, world = await seeded(FULL)
+    await _grade(world)
+    await _monitored(world)
+    same = "At a late export this person tells the lenders before anyone has to ask. "
+    labels = [label for _, label, _ in spec.REPORT_PARAMETERS]
+
+    def alike(kind, attempt, reply):
+        if kind in labels and attempt <= limit:
+            reply["remarks"] = same + reply["remarks"]
+        return reply
+
+    monkeypatch.setattr(llm_router, "invoke_llm", model := Model(spoil=alike))
+    if limit > 1:
+        with pytest.raises(generation.VHintGenerationFailed, match="repeats a sentence already in"):
+            await _write(world)
+        assert await _analyses(factory, world) == []
+        return
+    await _write(world)
+    (row,) = await _analyses(factory, world)
+    remarks = [p["remarks"] for p in row.content_json["parameters"]]
+    assert sum(same in text for text in remarks) == 1
+    # The first keeps its text; each of the others was told what to leave alone.
+    assert [model.calls[label] for label in labels] == [1, 2, 2, 2]
+    first, second = model.told(labels[1])
+    assert "already_written" not in first
+    assert any(same.strip() in text for text in second["already_written"])
+
+
+@pytest.mark.parametrize(
+    ("spoil", "reason"),
+    [
+        (lambda reply, line: reply.update(remarks=f"{pw.SHOWS['harmful']} {reply['remarks']}"),
+         "repeats a sentence already in the evidence"),
+        (lambda reply, line: reply["lines"][line]["points"].update(
+            aligned="Tells everyone early and keeps the figures honest for this job."),
+         "no evidence of that line counts as it"),
+        (lambda reply, line: reply["lines"][line]["points"].clear(), "missing"),
+    ],
+)
+async def test_notes_and_faults_out_of_place_are_refused(monkeypatch, spoil, reason) -> None:
+    """A note copied into the remarks, praise where every choice was harmful,
+    and a gap nobody explained."""
+    unit = dataclasses.replace(
+        _unit(1, "Ownership", 0.0), strength="harmful choice", shows=pw.SHOWS["harmful"]
+    )
+    assert text_rules.real_words(unit.shows) >= 6
+    block = grading.requirements([Skill("Ownership", "must_have", 1, 0.0)], [unit],
+                                 must_have_failed=False)
+    context = prose.Context(brief=prose.Brief("Engineer", "Junior"))
+    monkeypatch.setattr(llm_router, "invoke_llm", Model())
+    await prose.parameter(None, block, context=context)
+    line = block.lines[0].id
+    monkeypatch.setattr(llm_router, "invoke_llm", Model(spoil=lambda k, n, reply: spoil(reply, line)))
+    with pytest.raises(prose.VHintGenerationFailed, match=reason):
+        await prose.parameter(None, block, context=context)
 
 
 async def test_locked_settings_add_the_outcomes_and_the_two_readings(seeded, model) -> None:
@@ -922,6 +1051,23 @@ async def test_thirty_questions_grade_every_part_and_are_all_listed(seeded, monk
         name for name, _ in cw.SKILLS.values()
     }
     assert body["joining"]["grade"] in rating.GRADES and body["stay"]["grade"] in rating.GRADES
+    # Nothing is said twice anywhere in the report, and no two passages open alike.
+    said = {"narrative": body["overall"]["narrative"]} | {
+        f"{key}.{name}": body[key][name] for key in ("joining", "stay")
+        for name in ("statement", "rationale")
+    }
+    for name in ("strengths", "gaps", "focus"):
+        said |= {f"{name}[{n}]": text for n, text in enumerate(body["overall"][name])}
+    for block in body["parameters"]:
+        key = block["key"]
+        said[f"{key}.remarks"] = block["remarks"]
+        for name in ("aligned", "partial", "gaps", "contradictions", "probes"):
+            said |= {f"{key}.{name}[{n}]": text for n, text in enumerate(block[name])}
+        for group in block["groups"]:
+            said[f"{key}.groups.{group['key']}"] = group["remarks"]
+            said |= {f"{key}.{group['key']}.{line['name']}": line["finding"]
+                     for line in group["lines"]}
+    assert text_rules.repeated(said) == []
     assert set(_numbers(body)) == {".transcript.sections.items.number"}
 
     items = sorted(

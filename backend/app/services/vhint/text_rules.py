@@ -60,6 +60,10 @@ _GRADE_PHRASE = re.compile(
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 #: Sentences shorter than this may honestly recur ("Ask for an example.").
 _REPEAT_MIN_WORDS = 6
+#: Two passages that share this many first words read as one form filled in twice.
+_OPENING_WORDS = 4
+#: The texts that open a passage of the report.
+_OPENS = re.compile(r"(?:^|\.)(?:remarks|narrative|rationale|groups\.\w+)$")
 
 
 class VHintTextError(ValueError):
@@ -209,15 +213,45 @@ def check_section_words(text: Any, *, location: str) -> list[Defect]:
     return found
 
 
-def repeated(texts: Mapping[str, str]) -> list[Defect]:
-    """Sentences written twice in one reply: padding, whatever the length."""
+def _sentences(text: str) -> Iterable[str]:
+    for sentence in _SENTENCE.split(text):
+        if real_words(sentence) >= _REPEAT_MIN_WORDS:
+            yield " ".join(sentence.casefold().split()).rstrip(".!?")
+
+
+def _opening(location: str, text: str) -> str | None:
+    words = _REAL_WORD.findall(text.casefold())
+    if not _OPENS.search(location) or len(words) < _OPENING_WORDS:
+        return None
+    return " ".join(words[:_OPENING_WORDS])
+
+
+def repeated(texts: Mapping[str, str], said: Mapping[str, str] | None = None) -> list[Defect]:
+    """Sentences written twice, and passages that open alike. `said` is what the
+    rest of the report already says and what the writer was given to read: a
+    draft that copies a note of the evidence is a list of notes, not a reading."""
+    said = said or {}
     seen: dict[str, str] = {}
+    openings: dict[str, str] = {}
+    for location, text in said.items():
+        for key in _sentences(text):
+            seen.setdefault(key, location)
+        if start := _opening(location, text):
+            openings.setdefault(start, location)
     found = []
     for location, text in texts.items():
-        for sentence in _SENTENCE.split(text):
-            if real_words(sentence) < _REPEAT_MIN_WORDS:
-                continue
-            key = " ".join(sentence.casefold().split()).rstrip(".!?")
+        start = _opening(location, text)
+        if start in openings:
+            found.append(
+                Defect(
+                    "same_opening", location,
+                    f"{location} opens with the same words as {openings[start]}; open it on what "
+                    "is particular to this passage",
+                )
+            )
+        elif start:
+            openings[start] = location
+        for key in _sentences(text):
             if key in seen:
                 found.append(
                     Defect(
@@ -294,6 +328,7 @@ def report_defects(content: Mapping[str, Any]) -> list[str]:
             problems.append(f"parameters.{block['key']}.probes: three to five questions")
     for key in ("joining", "stay"):
         texts[f"{key}.rationale"] = content[key]["rationale"]
+    problems += [f"{d.location}: {d.type}" for d in repeated(texts)]
     problems += [
         f"{path}: fewer than {spec.REMARKS_MIN_WORDS} words"
         for path, text in texts.items() if real_words(text) < spec.REMARKS_MIN_WORDS

@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -50,6 +51,8 @@ JOIN_STAY_PROMPT = "vhint_join_stay"
 _TAG_DEADLINE = 150.0
 _WRITE_DEADLINE = 390.0
 _OVERALL_DEADLINE = 230.0
+#: For every section written a second time, together (`settle`).
+_REWRITE_DEADLINE = 110.0
 #: Generated tokens one writing loop may use: a parameter with many skills is
 #: about four thousand a draft, and three drafts must fit.
 _PROSE_TOKEN_BUDGET = 24_000
@@ -313,9 +316,12 @@ def may_contradict(line: Line, support: Support) -> bool:
 
 
 async def parameter(
-    session: AsyncSession, block: Parameter, *, context: Context
+    session: AsyncSession, block: Parameter, *, context: Context,
+    said: Mapping[str, str] | None = None, leave: Sequence[str] = (),
+    deadline: float = _WRITE_DEADLINE,
 ) -> dict[str, Any]:
-    """The prose of one assessed parameter."""
+    """The prose of one assessed parameter. `said` is what the finished
+    sections already say, by place; `leave` the sentences of it to stay off."""
     label, purpose = next(
         (name, why) for key, name, why in spec.REPORT_PARAMETERS if key == block.key
     )
@@ -328,7 +334,8 @@ async def parameter(
     }
     payload = {
         "job": context.brief.payload(),
-        "parameter": {"label": label, "purpose": purpose, "grade": block.grade},
+        "parameter": {"label": label, "purpose": purpose, "grade": block.grade,
+                      "open_on": spec.OPENS_ON[block.key]},
         "groups": [
             {
                 "key": group.key,
@@ -340,7 +347,8 @@ async def parameter(
                         "name": line.name,
                         "grade": line.grade,
                         "assessment": [
-                            {"task": u.task, "shows": u.shows, "strength": u.strength}
+                            {"task": u.task, "shows": u.shows, "strength": u.strength,
+                             "counts_as": u.standing or "not reviewed"}
                             for u in line.units
                         ],
                         "resume": list(context.support.get(line.name, nothing).resume),
@@ -359,37 +367,87 @@ async def parameter(
         payload["candidate_history"] = list(context.history)
     if block.key == spec.PERFORMANCE_OUTCOMES:
         payload["projects"] = list(context.projects)
+    if leave:
+        payload["already_written"] = list(leave)
+    # A note of the evidence copied into the report is a list, not a reading.
+    known = dict(said or {}) | {f"the evidence {u.id}": u.shows for ln in lines.values() for u in ln.units}
 
     def check(value: dict) -> list[Defect]:
-        return _parameter_defects(value, block, lines, groups, disputed, context.names)
+        return _parameter_defects(value, block, lines, groups, disputed, context.names, known)
 
     return await run(
         f"vhint_writing_{block.key}", WRITE_PROMPT, payload, check, session,
-        deadline=_WRITE_DEADLINE, tokens=_PROSE_TOKEN_BUDGET,
+        deadline=deadline, tokens=_PROSE_TOKEN_BUDGET,
     )
+
+
+def parameter_texts(value: Mapping[str, Any]) -> dict[str, str]:
+    """Every text of one parameter's draft, by its place in the draft."""
+    texts: dict[str, Any] = {}
+    for line_id, entry in _dict(value.get("lines")).items():
+        texts[f"lines.{line_id}.finding"] = _dict(entry).get("finding")
+        for standing, text in _dict(_dict(entry).get("points")).items():
+            texts[f"lines.{line_id}.points.{standing}"] = text
+    texts |= {f"groups.{key}": text for key, text in _dict(value.get("groups")).items()}
+    texts["remarks"] = value.get("remarks")
+    for index, entry in enumerate(_list(value.get("contradictions"))):
+        texts[f"contradictions[{index}].text"] = _dict(entry).get("text")
+    for name in ("assumptions", "probes"):
+        texts |= {f"{name}[{n}]": text for n, text in enumerate(_list(value.get(name)))}
+    return {place: text for place, text in texts.items() if isinstance(text, str)}
+
+
+async def settle(
+    session: AsyncSession, drafts: Sequence[tuple[Parameter, dict[str, Any]]], *,
+    context: Context, said: Mapping[str, str],
+) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+    """The parameters as one report. They were written side by side, so none knew
+    what the others say; one that repeats a finished section, or opens like it,
+    is written again with that text to stay off. Returns the drafts by parameter
+    and everything the report now says, by place."""
+    finished: dict[str, dict[str, Any]] = {}
+    said = dict(said)
+    until = time.monotonic() + _REWRITE_DEADLINE
+    for block, draft in drafts:
+        clashes = text_rules.repeated(parameter_texts(draft), said)
+        if clashes:
+            texts = parameter_texts(draft)
+            logger.info("vhint.section_rewritten key=%s clashes=%d", block.key, len(clashes))
+            draft = await parameter(
+                session, block, context=context, said=said,
+                leave=tuple(dict.fromkeys(texts[defect.location] for defect in clashes)),
+                deadline=max(until - time.monotonic(), 1.0),
+            )
+        finished[block.key] = draft
+        said |= {f"{block.key}.{place}": text for place, text in parameter_texts(draft).items()}
+    return finished, said
 
 
 def _parameter_defects(
     value: dict, block: Parameter, lines: Mapping[str, Line], groups, disputed: Collection[str],
-    names: Collection[str],
+    names: Collection[str], said: Mapping[str, str],
 ) -> list[Defect]:
     found: list[Defect] = []
-    texts: dict[str, str] = {}
 
     def prose(text: Any, location: str, low: int, high: int, grades: Collection[str] | None) -> None:
         found.extend(text_rules.check_prose(
             text, location=location, minimum=low, limit=high, names=names, grades=grades
         ))
-        if isinstance(text, str):
-            texts[location] = text
 
     written = _dict(value.get("lines"))
     for line_id, line in lines.items():
         entry = _dict(written.get(line_id))
         prose(entry.get("finding"), f"lines.{line_id}.finding",
               spec.FINDING_MIN_WORDS, spec.FINDING_MAX_WORDS, {line.grade})
-        prose(entry.get("consequence"), f"lines.{line_id}.consequence",
-              spec.CONSEQUENCE_MIN_WORDS, spec.CONSEQUENCE_MAX_WORDS, {line.grade})
+        points = _dict(entry.get("points"))
+        for standing in line.standings:
+            prose(points.get(standing), f"lines.{line_id}.points.{standing}",
+                  spec.CONSEQUENCE_MIN_WORDS, spec.CONSEQUENCE_MAX_WORDS, {line.grade})
+        for standing in sorted(set(points) - set(line.standings)):
+            found.append(Defect(
+                "standing", f"lines.{line_id}.points.{standing}",
+                f"remove lines.{line_id}.points.{standing}: no evidence of that line counts as it",
+            ))
     remarks = _dict(value.get("groups"))
     for group in groups:
         prose(remarks.get(group.key), f"groups.{group.key}",
@@ -412,7 +470,7 @@ def _parameter_defects(
             ))
         prose(entry.get("text"), f"contradictions[{index}].text", 1, spec.POINT_MAX_WORDS, None)
     found += text_rules.check_probes(value.get("probes"), location="probes", names=names)
-    return found + text_rules.repeated(texts)
+    return found + text_rules.repeated(parameter_texts(value), said)
 
 
 # ── The overall reading ──────────────────────────────────────────────────────
@@ -420,9 +478,10 @@ def _parameter_defects(
 
 async def overall(
     session: AsyncSession, *, context: Context, result: Overall,
-    blocks: Sequence[Mapping[str, Any]],
+    blocks: Sequence[Mapping[str, Any]], said: Mapping[str, str],
 ) -> dict[str, Any]:
-    """The opening page, written from the four finished parameters."""
+    """The opening page, written from the four finished parameters. `said` is
+    what they and the two readings say, so the page never copies them."""
     payload = {
         "job": context.brief.payload(),
         "overall": {
@@ -457,7 +516,7 @@ async def overall(
                     names=context.names,
                 )
                 texts[f"{name}[{index}]"] = str(text)
-        return found + (text_rules.repeated(texts) if not found else [])
+        return found + text_rules.repeated(texts, said)
 
     return await run(
         "vhint_overall", OVERALL_PROMPT, payload, check, session,

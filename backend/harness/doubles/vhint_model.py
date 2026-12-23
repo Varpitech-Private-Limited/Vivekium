@@ -24,9 +24,10 @@ OUTCOMES = [
     {"text": "Coach the junior engineers"},
 ]
 
-_HOW = ("careful", "early", "direct", "patient", "thorough", "practical", "open", "steady")
+_HOW = ("Careful", "Early", "Direct", "Patient", "Thorough", "Practical", "Open", "Steady")
 _WHAT = ("review", "handover", "estimate", "message", "decision", "check", "plan", "record")
-_WHO = ("the lenders", "the support team", "a new colleague", "the finance lead", "the night shift")
+_DID = ("reached", "helped", "protected", "steadied", "informed")
+_WHO = ("lenders", "support", "newcomers", "finance", "operators", "customers", "auditors")
 
 
 class Model:
@@ -39,11 +40,12 @@ class Model:
         self.spoil = spoil
         self.calls: Counter[str] = Counter()
         self.requests: list[tuple[str, dict]] = []
-        self._words = itertools.product(_WHO, _HOW, _WHAT)
+        #: Never started again: no two sections of one report may share a sentence.
+        self._words = itertools.cycle(itertools.product(_WHO, _DID, _WHAT, _HOW))
 
     def _sentence(self) -> str:
-        who, how, what = next(self._words)
-        return f"The work shows a {how} {what} that reached {who} before the deadline did any harm."
+        who, did, what, how = next(self._words)
+        return f"{how} {what} {did} {who} in that situation before the missed deadline did any harm."
 
     def _prose(self, words: int) -> str:
         text = self._sentence()
@@ -52,7 +54,9 @@ class Model:
         return text
 
     def _probes(self) -> list[str]:
-        return [f"Which {what} did you change last, and why?" for what in _WHAT[:spec.PROBE_MIN]]
+        asked = (next(self._words) for _ in range(spec.PROBE_MIN))
+        return [f"When a {how.lower()} {what} last {did} {who}, what did you change?"
+                for who, did, what, how in asked]
 
     def told(self, kind: str) -> list[dict]:
         return [payload for name, payload in self.requests if name == kind]
@@ -61,7 +65,6 @@ class Model:
         return self.answer(messages)
 
     def answer(self, messages) -> str:
-        self._words = itertools.product(_WHO, _HOW, _WHAT)
         payload = json.loads(messages[1]["content"])
         kind, reply = self._answer(payload, messages[0]["content"])
         self.calls[kind] += 1
@@ -112,13 +115,17 @@ class Model:
         lines = [line for group in payload["groups"] for line in group["lines"]]
         return {
             "lines": {
-                line["id"]: {"finding": self._sentence(), "consequence": self._sentence()}
+                line["id"]: {"finding": self._sentence(), "points": {
+                    place: self._sentence()
+                    for place in dict.fromkeys(e["counts_as"] for e in line["assessment"])
+                    if place != "not reviewed"
+                }}
                 for line in lines
             },
             "groups": {g["key"]: self._prose(spec.GROUP_MIN_WORDS) for g in payload["groups"]},
             "remarks": self._prose(spec.REMARKS_MIN_WORDS + 5),
             "contradictions": [
-                {"line": line["id"], "text": "Two readings differ. " + self._sentence()}
+                {"line": line["id"], "text": "Two readings differ: " + self._sentence()}
                 for line in lines if line["may_contradict"]
             ],
             "assumptions": [],
