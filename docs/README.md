@@ -143,6 +143,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [DEMO_IS_THE_PRODUCT_RELEASE_2026-12-22.md](verification/DEMO_IS_THE_PRODUCT_RELEASE_2026-12-22.md) | The demo runs the product: release and live check, 2026-12-22 |
 | [VHINT_DETAIL_AND_WEBSITE_RELEASE_2026-12-22.md](verification/VHINT_DETAIL_AND_WEBSITE_RELEASE_2026-12-22.md) | Detailed V-HINT Analysis and website: release and live check, 2026-12-22 |
 | [STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md](verification/STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md) | Staff host, two-way sign-in, demo scope and the candidates page: release and live check, 2026-12-23 |
+| [DEMO_WALK_2026-12-23.md](verification/DEMO_WALK_2026-12-23.md) | Every page and control of the demo walked in CI as every sample person: 0 faults |
 | [OWNER_SPECS_RELEASE_2026-12-22.md](verification/OWNER_SPECS_RELEASE_2026-12-22.md) | The release of job access, the Intelligence Dashboard and the owner's website text |
 | [OPTIMISATION_2026-12-22.md](verification/OPTIMISATION_2026-12-22.md) | Local before and after measurements of the 2026-12-22 performance and reliability change: defects fixed, query growth, read latency, first-load scripts, suites |
 | [DEMO_BOOKINGS_RELEASE_2026-12-21.md](verification/DEMO_BOOKINGS_RELEASE_2026-12-21.md) | The release of demo bookings, the theme choice, loaders and the legal card (W-72 to W-75) |

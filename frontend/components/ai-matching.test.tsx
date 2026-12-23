@@ -93,6 +93,12 @@ describe("what AI Matching needs", () => {
     expect(link.getAttribute("href")).toBe("/org/leadership");
   });
 
+  it("does not offer Run before the first check has answered", async () => {
+    checklist = () => new Promise(() => {});
+    await open(panel("a"));
+    expect((screen.getByRole("button", { name: "Run AI matching" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("checks again when asked and when an input on the page was saved", async () => {
     checklist = async () => readiness([MISSING]);
     const { rerender } = await open(panel("a"));

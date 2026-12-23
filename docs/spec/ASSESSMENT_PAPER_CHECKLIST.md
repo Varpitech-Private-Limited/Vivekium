@@ -218,16 +218,16 @@
 
 ## G. Demo
 
-- [ ] G1. No screen or button in the demo says it is not simulated. That message is removed from the code.
+- [x] G1. No screen or button in the demo says it is not simulated. That message is removed from the code.
   - Product: `coverage.test.ts` "answers every API call the product makes"; `scripts/demo-walk.mjs` looks for the old message.
   - Demo: `demo-scope.test.tsx` "never tells a visitor that something is not simulated" reads the whole demo source; `security-codes.test.ts` (the emailed codes that took the place of the notices).
 - [ ] G2. Everything on this page works in the demo, including the new paper, readiness, projects, video, report and PDF, and looks and behaves the same as the product.
   - Demo: the demo proofs above; `resume-reading.test.ts` (an uploaded PDF or Word resume is read and fills the profile); `workspace.test.ts` and `handlers/candidate-paper.test.ts` (reports are used as the server uses them).
-  - **Open:** no line above has a gap of the demo left; the walk of G3 has to pass.
+  - **Open:** the demo changed after the recorded walk of G3 (held stages, consent to share, role limits); the next full run has to pass.
 - [x] G4. The demo holds the company workspace and the candidate workspace only. No provider, staff or Business Development page, person, text or route, and no mention of the administration site.
-- [ ] G3. An automated walk opens every page and presses every control for every demo person, and fails on any unanswered call.
+- [x] G3. An automated walk opens every page and presses every control for every demo person, and fails on any unanswered call.
   - Demo: `scripts/demo-walk.mjs` (`npm run qa:demo`) opens every page it finds, for every person, presses every control, and takes three whole papers from the invitation to the PDF. It exits with an error on a fault. CI runs it in parallel parts (job `demo-walk`).
-  - **Open:** no clean run is recorded. The first in CI (51311534623, on an earlier state of the branch) found faults in several parts.
+  - Recorded: [DEMO_WALK_2026-12-23.md](../verification/DEMO_WALK_2026-12-23.md), all parts passed with 0 faults.
 
 ## H. Finishing
 

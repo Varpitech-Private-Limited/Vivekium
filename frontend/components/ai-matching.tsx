@@ -273,7 +273,7 @@ export function AiMatchingPanel({
         {canRun ? (
           <Button
             variant="secondary"
-            disabled={running || blocked}
+            disabled={running || blocked || (readiness === null && !checkError)}
             aria-describedby={blocked ? reasonId : undefined}
             onClick={() => void runMatching()}
           >
