@@ -33,7 +33,9 @@ async function wordText(bytes: ArrayBuffer): Promise<string | null> {
     .replace(/<w:br\b[^>]*\/>|<\/w:p>|<\/w:tr>/g, "\n")
     .replace(/<[^>]*>/g, "")
     .replace(/&(#x?)?(\w+);/g, (whole, number: string | undefined, name: string) =>
-      number ? String.fromCodePoint(Number.parseInt(name, number === "#x" ? 16 : 10) || 32) : (ENTITIES[name] ?? whole));
+      number ? String.fromCodePoint(Number.parseInt(name, number === "#x" ? 16 : 10) || 32) : (ENTITIES[name] ?? whole))
+    // Read as plain text only; a bracket decoded from an entity never becomes markup.
+    .replace(/[<>]/g, " ");
 }
 
 // ── PDF ─────────────────────────────────────────────────────────────────────

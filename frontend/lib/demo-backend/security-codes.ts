@@ -24,14 +24,22 @@ const LASTS_MS = 10 * 60_000;
 const RESEND_MS = 60_000;
 const TRIES = 5;
 
+/** 0 to 999,999, each equally likely: a draw past the last whole million is drawn again. */
+function sixDigits(): number {
+  const fair = 4_294_000_000; // 4,294 times 1,000,000, the most below 2 ** 32
+  for (;;) {
+    const [random] = crypto.getRandomValues(new Uint32Array(1));
+    if (random < fair) return random % 1_000_000;
+  }
+}
+
 /** A new code, which replaces the last one. Refused within a minute of it. */
 export function issueCode(draft: Kept, purpose: Purpose, subject: string): string {
   const codes = (draft.codes ??= {});
   const key = `${purpose}:${subject}`;
   const wait = codes[key] ? codes[key].sentAt + RESEND_MS - Date.now() : 0;
   if (wait > 0) throw refuse(429, `A security code was just sent. You can ask for another in ${Math.ceil(wait / 1000)} seconds.`);
-  const [random] = crypto.getRandomValues(new Uint32Array(1));
-  const code = String(random % 1_000_000).padStart(6, "0");
+  const code = String(sixDigits()).padStart(6, "0");
   codes[key] = { code, attempts: 0, sentAt: Date.now(), used: false };
   return code;
 }
