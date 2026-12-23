@@ -16,8 +16,8 @@ from a SECOND connection after the request committed or rolled back:
   skills. No leader is a step (W-54).
 * Create asks Sutra for a skills draft from its JD, after the commit
   (CONTRACT v10), and dispatches nothing else.
-* Matching and the JD index are dispatched AFTER the commit: a publish that
-  rolls back starts nothing.
+* The look at jobs waiting to be matched and the JD index are dispatched AFTER
+  the commit: a publish that rolls back starts nothing.
 
 MUTATION CHECKS, recorded: dropping `job_team.assign_creator` from `create_job`
 makes `test_the_recruiter_who_created_a_job_can_publish_it` fail (403);
@@ -48,7 +48,7 @@ CREATE_BODY = {
     "experience_max_years": 8,
     "jd_markdown": fx.JD_MARKDOWN,
 }
-PUBLISH_TASKS = {"pickready.run_matching", "pickready.index_document"}
+PUBLISH_TASKS = {"pickready.start_waiting_matching", "pickready.index_document"}
 
 
 @pytest.fixture

@@ -88,6 +88,7 @@ from app.services import company_logo
 from app.services import department_access
 from app.services import departments
 from app.services import direct_uploads, document_storage
+from app.services import evaluation_readiness
 from app.services import locks
 from app.services import rbac
 from app.services import staff_audit
@@ -278,6 +279,7 @@ async def _save_facts(
         target_id=user.tenant_id,
         metadata={"fields": sorted(body.model_dump(exclude_none=True))},
     )
+    await evaluation_readiness.wake(session, user.tenant_id)
     return tenant
 
 
@@ -395,6 +397,7 @@ async def update_company_profile(
         target_id=company.id,
         metadata={"sections": sorted(sent)},
     )
+    await evaluation_readiness.wake(session, user.tenant_id)
     return await _company_profile_out(session, user.tenant_id, company)
 
 

@@ -96,6 +96,8 @@ export interface LeadershipInput {
   savedBy: string;
   at: string;
   usedDraft: boolean;
+  /** An administrator wrote it while nobody held the role. */
+  onBehalf?: boolean;
   goals: string;
   requirements: string;
   ideal: string;
@@ -160,6 +162,7 @@ export const GRANTS: Record<string, string> = {
   open_support_threads: "A A A A A A o o o A A A A",
   connect_own_mailbox: "A A A A A A A A A A A A A",
   author_leadership_intelligence: "o o o o o o A A A o o o o",
+  complete_evaluation_inputs: "A A o o o o o o o o o o o",
   view_leadership_intelligence: "A o o o o o A A o o o o o",
   create_job: "A A A A C - - - - A o - -",
   view_company_jobs: "A A A A A A A A A A A A A",
@@ -644,25 +647,48 @@ export function leadersOf(s: DemoState, companyId: string): { company: StaffMemb
 export function saveLeadership(
   draft: DemoState,
   actorId: string,
-  values: Pick<LeadershipInput, "goals" | "requirements" | "ideal" | "usedDraft">,
+  values: Omit<LeadershipWords, "onBehalf">,
 ): void {
   const actor = findStaff(draft, actorId);
   if (!actor || !holds(actor, "author_leadership_intelligence")) return refuse("Only your company's leaders and department heads write this.");
+  write(draft, actor, actor.department, leaderInput(draft, actor), values);
+}
+
+type LeadershipWords = Pick<LeadershipInput, "goals" | "requirements" | "ideal" | "usedDraft" | "onBehalf">;
+
+function write(draft: DemoState, actor: StaffMember, department: string | null, before: LeadershipInput | undefined, values: LeadershipWords): void {
   const words = [values.goals, values.requirements, values.ideal].join("\n");
   if (!words.trim()) refuse("Write at least one of the three sections before saving.");
-  const before = leaderInput(draft, actor);
   const next: LeadershipInput = {
     ...values,
     id: before?.id ?? newId("lead-in"),
     companyId: actor.companyId,
     authorId: actor.id,
-    department: actor.department,
+    department,
     version: (before?.version ?? 0) + 1,
     savedBy: actor.name,
     at: now(),
     notUsed: linesNotUsed(words),
   };
   draft.leadership = [...draft.leadership.filter((item) => item !== before), next];
+}
+
+/** The leadership roles nobody holds, null being the company's own. */
+export const emptySeats = (s: DemoState, companyId: string): (string | null)[] => [
+  ...(leadersOf(s, companyId).company.length ? [] : [null]),
+  ...(s.workspaces.find((item) => item.companyId === companyId)?.departments ?? []).filter((name) => !headsOf(s, companyId, name).length),
+];
+
+/** What was last written for one of them. */
+export const seatInput = (s: DemoState, companyId: string, department: string | null) =>
+  s.leadership.find((item) => item.companyId === companyId && item.department === department && (department !== null || item.onBehalf));
+
+/** An administrator writes for a role nobody holds; the record keeps their name. */
+export function saveOnBehalf(draft: DemoState, actorId: string, department: string | null, values: Omit<LeadershipWords, "onBehalf">): void {
+  const actor = findStaff(draft, actorId);
+  if (!actor || !holds(actor, "complete_evaluation_inputs")) return refuse("Only a company administrator writes this for an empty role.");
+  if (!emptySeats(draft, actor.companyId).includes(department)) refuse("Somebody holds this role, so they write their own input.");
+  write(draft, actor, department, seatInput(draft, actor.companyId, department), { ...values, onBehalf: true });
 }
 
 /* Compliance documents */

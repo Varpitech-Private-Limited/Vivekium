@@ -127,6 +127,7 @@ export const CAP = {
    * Super Admin's visibility of all of it.
    */
   authorLeadershipIntelligence: "author_leadership_intelligence",
+  completeEvaluationInputs: "complete_evaluation_inputs",
   viewLeadershipIntelligence: "view_leadership_intelligence",
   /**
    * Feedback on the AI's V-HINT Analysis (W-41, migration 0150): every role
