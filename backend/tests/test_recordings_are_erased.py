@@ -333,6 +333,23 @@ def test_a_started_assessment_keeps_recording_when_its_job_is_archived(monkeypat
         _clean(subject, other)
 
 
+def test_a_finished_assessment_without_a_start_time_keeps_its_video(monkeypatch) -> None:
+    from app.workers import tasks_media
+
+    monkeypatch.setenv("TASK_DISPATCH_BACKEND", "record")
+    store, subject, other = _prepared(monkeypatch)
+    _execute("UPDATE assessment_conversations SET completed_at = now() WHERE id = :c",
+             c=str(subject.conv_id))
+    try:
+        asyncio.run(_stop_job(monkeypatch, subject, "archived"))
+        held = _held(store, subject)
+        assert held != (0, 0)
+        tasks_media.purge_assessment_media()
+        assert _held(store, subject) == held
+    finally:
+        _clean(subject, other)
+
+
 def test_a_restored_job_records_afresh_after_the_discard(monkeypatch) -> None:
     """The discarded recording is never written to again: its media is marked
     deleted, so no sweep would look at anything added to it."""
