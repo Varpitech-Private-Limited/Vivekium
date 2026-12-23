@@ -14,7 +14,7 @@ orphaned every stored file. Now nothing is removed from the database:
   GST records survive;
 * candidates and profiles stay linked to this tenant, never NULL, so the
   candidate RLS shows them to no other company;
-* the stored files are erased `tenant_archive_object_retention_days` later by
+* the company's stored files (`object_keys` below) are erased `tenant_archive_object_retention_days` later by
   `pickready.erase_archived_tenant_objects` (`erase_objects` below), which asks
   the rows (they still exist) for the keys, deletes each with a HEAD check and
   retries until every one is confirmed gone.
@@ -33,7 +33,6 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.models.candidate import Candidate
 from app.models.enums import UserStatus
 from app.models.job import Job
 from app.models.invite import StaffInvite
@@ -145,16 +144,23 @@ async def tenants_due_for_erasure(
 
 
 async def object_keys(session: AsyncSession, tenant_id: uuid.UUID) -> list[dict[str, str]]:
-    """Every stored object the tenant's rows name: its candidates' files (the
-    candidate erasure's own enumeration, so a resume shared with another
-    company's candidate is left alone), its conversation attachments and every
-    job's recordings and KPI file."""
+    """Every stored object that is the COMPANY's: the resumes it sourced, its
+    conversations' attachments and its jobs' recordings and KPI files.
+
+    A candidate's own files are not listed: their verification documents (V-47),
+    photo, project files, the resumes of anyone with an account, and anything
+    held for another company. They go when the candidate deletes the profile."""
     found: list[dict[str, str]] = []
-    candidate_ids = (
-        await session.execute(select(Candidate.id).where(Candidate.tenant_id == tenant_id))
-    ).scalars().all()
-    for candidate_id in candidate_ids:
-        found.extend(await erasure.candidate_object_keys(session, candidate_id))
+    resumes = await session.execute(
+        text(
+            "SELECT p.resume_public_id, p.resume_storage_provider, p.resume_url "
+            "FROM profiles p JOIN candidates c ON c.id = p.candidate_id "
+            "WHERE p.resume_public_id IS NOT NULL AND btrim(p.resume_public_id) <> '' "
+            f"AND c.tenant_id = :tenant AND {erasure.COMPANY_RESUME}"
+        ),
+        {"tenant": str(tenant_id)},
+    )
+    found.extend(erasure.resume_entry(*row) for row in resumes.all())
     attachments = await session.execute(
         text(
             "SELECT object_key FROM conversation_attachments WHERE tenant_id = :t "
@@ -176,12 +182,12 @@ async def object_keys(session: AsyncSession, tenant_id: uuid.UUID) -> list[dict[
 
 
 async def erase_objects(session: AsyncSession, tenant: Tenant) -> bool:
-    """One pass: delete every object the tenant's rows name, HEAD-confirmed.
+    """One pass: delete every object that is the company's, HEAD-confirmed.
     True when all are gone (stamps `objects_erased_at`); otherwise records the
     failure class and leaves it for the next run. Never gives up. Does not
     commit."""
     entries = await object_keys(session, tenant.id)
-    outcome = await erasure.delete_candidate_objects(entries)
+    outcome = await erasure.delete_candidate_objects(session, entries)
     tenant.objects_erase_attempts = int(tenant.objects_erase_attempts or 0) + 1
     tenant.objects_erase_last_failure = outcome.failure
     finished = not outcome.remaining and outcome.failure is None

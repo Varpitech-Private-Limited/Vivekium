@@ -570,7 +570,7 @@ async def test_a_device_pause_stops_the_clock_and_takes_no_answer(candidate, wor
         await cw.add_pause(factory, world, reason=PAUSE_DEVICE_LOSS, started_ago=30, expires_in=90)
         paused = pw.ok(tab.read())
         assert paused["paused"] is True and 80 <= paused["remaining_seconds"] <= 91
-        assert paused["question"] is None and "open" in tab.states(paused)
+        assert paused["question"] is None and "current" in tab.states(paused)
         assert tab.put(pw.SINGLE, pw.CHOICE).status_code == 409
         assert tab.submit().status_code == 409
         await pw.run(
@@ -1078,9 +1078,10 @@ async def test_only_text_entered_faster_than_a_hand_can_type_is_a_warning(
     candidate, world, gap_ms, noted
 ) -> None:
     """On the first coding answer: a paper has two, too few for a baseline. The
-    honest typist here writes 160 words a minute. Either way the paper goes on."""
+    honest typist here writes 160 words a minute, and both stop to think. Either
+    way the paper goes on."""
     factory = cw.sessions()
-    offsets = [n * gap_ms + 2_000 * (n // 60) for n in range(len(PASTED["code"]))]
+    offsets = [n * gap_ms + 2_000 * (n // 190) for n in range(len(PASTED["code"]))]
     behaviour = {"keydown_offsets_ms": offsets, "focus_ms": offsets[-1]}
     with cw.client(candidate) as http:
         tab = pw.Sitting(http, world)

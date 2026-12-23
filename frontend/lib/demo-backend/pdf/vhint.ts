@@ -270,8 +270,8 @@ class Flow {
     }
   }
 
-  /** A table under a navy head that repeats on every page it reaches. A row is cut only when it is longer than a page. */
-  table(head: string[], rows: Box[][][], widths: number[]): void {
+  /** A table under a navy head that repeats on every page it reaches. A row is cut only when it is longer than a page. `title` stays on the page of the first row. */
+  table(head: string[], rows: Box[][][], widths: number[], title: Box = gap(0)): void {
     const h = 1.7 * MM;
     const heads = head.map((word, index) => text(word, S.th, widths[index] - 4 * MM));
     const headH = Math.max(...heads.map(heightOf)) + 2 * h;
@@ -281,7 +281,8 @@ class Flow {
       this.y -= headH;
     };
     const tall = (row: Box[][]) => Math.max(...row.map(heightOf)) + 2 * h;
-    this.need(headH + Math.min(tall(rows[0]), FRAME / 2));
+    this.need(title.h + headH + Math.min(tall(rows[0]), FRAME / 2));
+    this.put([title]);
     drawHead();
     rows.forEach((row, number) => {
       let rest = row;
@@ -417,9 +418,8 @@ function groupOut(flow: Flow, group: Group): void {
   const widths = [46 * MM, 36 * MM, WIDTH - 82 * MM];
   const finding = widths[2] - 4 * MM;
   const head = whole([columns([text(group.label, S.h2, WIDTH - 45 * MM), [chip(group.grade, 45 * MM, "right")]], [WIDTH - 45 * MM, 45 * MM]), gap(1.5 * MM), steps(reach(group.grade), WIDTH), gap(2 * MM), ...paras(group.remarks, S.body, WIDTH), gap(2 * MM)]);
-  flow.need(head.h + (group.lines.length ? 30 * MM : 0));
-  flow.put([head]);
-  if (group.lines.length) {
+  if (!group.lines.length) flow.put([head]);
+  else {
     flow.table(
       ["Requirement", "Grade", "Finding and evidence"],
       group.lines.map((line) => [
@@ -428,6 +428,7 @@ function groupOut(flow: Flow, group: Group): void {
         [...text(line.finding, S.td, finding), ...line.evidence.flatMap((row) => [gap(2), ...text(`${evidenceLead(row)}${row.text}`, { ...S.tiny, color: MUTED }, finding)])],
       ]),
       widths,
+      head,
     );
   }
   flow.space(5 * MM);
