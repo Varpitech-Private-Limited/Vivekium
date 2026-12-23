@@ -6,13 +6,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { AnswerPayload } from "@/lib/assessment/contracts";
-import { DEMO_PAPERS, paperFor, type DemoPaper, type PaperEntry } from "@/lib/demo-backend/content/papers";
+import { DEMO_PAPERS, poolsFor, type DemoPaper, type PaperEntry } from "@/lib/demo-backend/content/papers";
 import { AREAS, OUTCOME_SKILLS, SKILL_AREAS, type Area } from "@/lib/demo-backend/content/papers/areas";
 import { modelAnswer } from "@/lib/demo-backend/content/papers/model-answers";
-import { paperReport, readPaper, sameSkill } from "@/lib/demo-backend/content/papers/reading";
+import { areasOf, paperReport, readPaper } from "@/lib/demo-backend/content/papers/reading";
+import { sameSkill } from "@/lib/demo-backend/content/papers/same";
 import { PAPERS } from "@/lib/demo-backend/content/question-sets";
 import { DOSSIERS } from "@/lib/demo-backend/content/reports";
 import { runtimeOf } from "@/lib/demo-backend/handlers/candidate-assessment";
+import { writePaper } from "@/lib/demo-backend/handlers/candidate-paper";
 import type { Line, VHintReport } from "@/lib/vhint-report";
 import { finishAssessment } from "./actions";
 import { buildReport } from "./hiring-report";
@@ -40,7 +42,7 @@ function sit(id: string, style: string): { report: VHintReport; paper: DemoPaper
   const state = createSeed();
   const application = state.applications.find((item) => item.id === id)!;
   const setup = state.hiring.setups[application.jobId];
-  const paper = paperFor(state.jobs.find((job) => job.id === application.jobId)!, setup.analysis.grade || setup.grade);
+  const paper = writePaper(state, application)!;
   const answers = Object.fromEntries(paper.questions.map((question, index) => [question.id, answer(question, STYLES[style](question, index))]));
   const at = new Date().toISOString();
   Object.assign(runtimeOf(application), { sessionId: "sess", paper: { paper, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], reached: 0, pending: null } });
@@ -119,7 +121,7 @@ describe("every report of the demo", () => {
     const required = [...skills.must, ...skills.nice, ...skills.behavioural];
     for (const part of report.parameters.slice(1)) {
       for (const group of part.groups.filter(({ key }) => key !== "expected_outcomes")) {
-        const about = paper.questions.map(({ skill }) => skill).filter((skill) => SKILL_AREAS[skill].includes(group.key as Area));
+        const about = paper.questions.filter((question) => areasOf(question)?.includes(group.key as Area)).map(({ skill }) => skill);
         for (const line of group.lines) expect(about.some((skill) => skill === line.name || (required.includes(line.name) && sameSkill(skill, line.name))), `${group.label}, ${line.name}`).toBe(true);
         expect(group.lines.length === 0, group.label).toBe(about.length === 0);
       }
@@ -185,10 +187,10 @@ describe("the areas of the demo's questions", () => {
     }
   });
 
-  it("name each outcome of the sample jobs by a skill that its own paper asks about", () => {
+  it("name each outcome of the sample jobs by a skill that the papers of its field ask about", () => {
     const outcomes = seed.jobs.flatMap((job) => {
       const setup = seed.hiring.setups[job.id];
-      return (setup?.analysis.outcomes ?? []).filter((text) => text.trim()).map((text) => ({ text, asked: paperFor(job, setup.analysis.grade || setup.grade).questions.map(({ skill }) => skill) }));
+      return (setup?.analysis.outcomes ?? []).filter((text) => text.trim()).map((text) => ({ text, asked: poolsFor(job, setup).own!.questions.map(({ skill }) => skill) }));
     });
     for (const { text, asked } of outcomes) expect(OUTCOME_SKILLS[text]?.some((skill) => asked.includes(skill)), text).toBe(true);
     expect(Object.keys(OUTCOME_SKILLS).filter((text) => !outcomes.some((item) => item.text === text))).toEqual([]);

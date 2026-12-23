@@ -1,13 +1,14 @@
-// The demo's papers are complete: the right number of each kind for the
-// level, every question with a key and an explanation, and nothing in the
-// order or the length of the options that gives the answer away.
+// The demo's written papers, from which every paper takes its questions: each
+// field has its own, every question has a key and an explanation, and nothing
+// in the order or the length of the options gives the answer away. What one
+// person is asked is in compose.test.ts.
 import { describe, expect, it } from "vitest";
 import type { AnswerPayload } from "@/lib/assessment/contracts";
 import { createSeed } from "@/lib/demo-sim/seed";
-import { newSetup } from "@/lib/demo-sim/seed-hiring";
-import { DEMO_PAPERS, credit, outcomeOf, paperFor, shareOf, type ChoiceQuestion, type PaperEntry } from "./index";
+import { newSetup, type JobSetup } from "@/lib/demo-sim/seed-hiring";
+import { DEMO_PAPERS, credit, outcomeOf, poolsFor, shareOf, type ChoiceQuestion, type PaperEntry } from "./index";
 import { modelAnswer } from "./model-answers";
-import { paperReport, readPaper, sameSkill } from "./reading";
+import { paperReport, readPaper } from "./reading";
 
 const papers = Object.values(DEMO_PAPERS);
 const choices = (questions: PaperEntry[]) => questions.filter((question): question is ChoiceQuestion => question.type !== "coding");
@@ -17,45 +18,14 @@ const best = (question: PaperEntry): AnswerPayload => {
   return { selected_option_id: question.options.find((option) => option.correct || option.level === "strongest")!.id };
 };
 
-/** The titles below whose field has a paper of its own above the first levels. */
-const SENIOR: Record<string, string> = { "Chief Technology Officer": "leadership-engineering", "Software Sales Manager": "managerial-sales" };
+/** The pool a job's questions come from first. */
+const poolOf = (title: string, department: string, grade: string) =>
+  poolsFor({ id: "job", title, department }, { grade: grade as JobSetup["grade"], skills: { must: [], nice: [], behavioural: [] } }).own?.key ?? null;
 
 describe("the demo papers", () => {
-  it.each([
-    ["junior-frontend", { conceptual: 15, case_study: 13, coding: 2 }],
-    ["junior-software", { conceptual: 15, case_study: 13, coding: 2 }],
-    ["junior-mobile", { conceptual: 15, case_study: 13, coding: 2 }],
-    ["junior-data", { conceptual: 15, case_study: 15, coding: 0 }],
-    ["junior-accounts", { conceptual: 15, case_study: 15, coding: 0 }],
-    ["junior-payroll", { conceptual: 15, case_study: 15, coding: 0 }],
-    ["junior-planning", { conceptual: 15, case_study: 15, coding: 0 }],
-    ["junior-recruiting", { conceptual: 15, case_study: 15, coding: 0 }],
-    ["junior-people-operations", { conceptual: 15, case_study: 15, coding: 0 }],
-    ["junior-sales", { conceptual: 15, case_study: 15, coding: 0 }],
-    ["junior-marketing", { conceptual: 15, case_study: 15, coding: 0 }],
-    ["junior-support", { conceptual: 15, case_study: 15, coding: 0 }],
-    ["junior-legal", { conceptual: 15, case_study: 15, coding: 0 }],
-    ["entry-operations", { conceptual: 15, case_study: 15, coding: 0 }],
-    ["managerial-engineering", { conceptual: 10, case_study: 20, coding: 0 }],
-    ["managerial-platform", { conceptual: 10, case_study: 20, coding: 0 }],
-    ["managerial-finance", { conceptual: 10, case_study: 20, coding: 0 }],
-    ["managerial-sales", { conceptual: 10, case_study: 20, coding: 0 }],
-    ["managerial-customer-support", { conceptual: 10, case_study: 20, coding: 0 }],
-    ["managerial-people", { conceptual: 10, case_study: 20, coding: 0 }],
-    ["senior-business", { conceptual: 10, case_study: 20, coding: 0 }],
-    ["leadership-engineering", { conceptual: 10, case_study: 20, coding: 0 }],
-    ["leadership-finance", { conceptual: 10, case_study: 20, coding: 0 }],
-  ])("%s holds the questions its level asks for", (key, wanted) => {
-    const { questions } = DEMO_PAPERS[key];
-    const count = (section: string) => questions.filter((question) => question.section === section).length;
-    expect({ conceptual: count("conceptual"), case_study: count("case_study"), coding: count("coding") }).toEqual(wanted);
-    expect(questions.map((question) => question.number)).toEqual(questions.map((_, index) => index + 1));
-    expect(new Set(questions.map((question) => question.id)).size).toBe(questions.length);
-  });
-
   it("fit every job in the seed", () => {
     const { jobs, hiring } = createSeed();
-    expect(Object.fromEntries(jobs.map((job) => [job.title, [hiring.setups[job.id].grade, paperFor(job, hiring.setups[job.id].grade).key]]))).toEqual({
+    expect(Object.fromEntries(jobs.map((job) => [job.title, [hiring.setups[job.id].grade, poolsFor(job, hiring.setups[job.id]).own?.key]]))).toEqual({
       "Senior Backend Engineer": ["Managerial", "managerial-engineering"],
       "Platform Engineer": ["Managerial", "managerial-platform"],
       "Site Reliability Engineer": ["Managerial", "managerial-platform"],
@@ -82,37 +52,19 @@ describe("the demo papers", () => {
     });
   });
 
-  it("ask about every requirement of every job, and about each must-have in a case or a coding question", () => {
-    const { jobs, hiring } = createSeed();
-    const missing = jobs.flatMap((job) => {
-      const { grade, skills } = hiring.setups[job.id];
-      const { questions } = paperFor(job, grade);
-      const about = (name: string) => questions.filter((question) => sameSkill(question.skill, name));
-      return [
-        ...[...skills.must, ...skills.nice, ...skills.behavioural].filter((name) => !about(name).length).map((name) => `${job.title}: no question on ${name}`),
-        ...skills.must.filter((name) => about(name).every((question) => question.section === "conceptual")).map((name) => `${job.title}: no case on ${name}`),
-      ];
-    });
-    expect(missing).toEqual([]);
-  });
-
   it.each([
-    ["Python Developer", "Engineering", true],
-    ["Team Lead", "Engineering", true],
-    ["Chief Technology Officer", "Leadership", true],
-    ["Marketing Manager", "Engineering", false],
-    ["Software Sales Manager", "Sales", false],
-    ["Civil Engineer", "Engineering", false],
-    ["Store Manager", "Planning", false],
-    ["Business Analyst", "Engineering", false],
-  ])("a visitor's %s in %s gets the paper of its level and field", (title, department, computing) => {
-    for (const level of ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"]) {
-      const { key, questions } = paperFor({ title, department }, level);
-      const junior = level === "Entry Level" || level === "Junior";
-      expect(questions.some((question) => question.type === "coding"), key).toBe(computing && junior);
-      expect(questions.filter((question) => question.section === "conceptual"), key).toHaveLength(junior ? 15 : 10);
-      if (!junior) expect(key).toBe(SENIOR[title] ?? (computing ? "managerial-engineering" : "senior-business"));
-    }
+    ["Python Developer", "Engineering", "junior-software", "managerial-engineering"],
+    ["Data Engineer", "Engineering", "junior-data", "managerial-engineering"],
+    ["Team Lead", "Engineering", null, "managerial-engineering"],
+    ["Chief Technology Officer", "Leadership", null, "leadership-engineering"],
+    ["Marketing Manager", "Engineering", "junior-marketing", null],
+    ["Software Sales Manager", "Sales", "junior-sales", "managerial-sales"],
+    ["Civil Engineer", "Engineering", null, null],
+    ["Staff Nurse", "Wards", null, null],
+    ["Operations Manager", "Operations", "entry-operations", "senior-business"],
+  ])("a visitor's %s in %s takes its questions from the papers of its own field, or from none", (title, department, early, senior) => {
+    for (const level of ["Entry Level", "Junior"]) expect(poolOf(title, department, level), level).toBe(early);
+    for (const level of ["Managerial", "Leadership", "CXO"]) expect(poolOf(title, department, level), level).toBe(senior);
   });
 
   it.each([
@@ -131,7 +83,7 @@ describe("the demo papers", () => {
     ["Legal Associate", "Legal", "junior-legal"],
     ["Contracts Executive", "Administration", "junior-legal"],
     ["Office Assistant", "Administration", "entry-operations"],
-  ])("a junior %s in %s gets %s", (title, department, key) => expect(paperFor({ title, department }, "Junior").key).toBe(key));
+  ])("a junior %s in %s gets %s", (title, department, key) => expect(poolOf(title, department, "Junior")).toBe(key));
 
   it.each([
     ["Finance Manager", "Finance", "Managerial", "managerial-finance"],
@@ -143,14 +95,14 @@ describe("the demo papers", () => {
     ["Platform Lead", "Technology", "Managerial", "managerial-engineering"],
     ["Engineering Director", "Engineering", "CXO", "leadership-engineering"],
     ["Business Analyst", "Finance", "Managerial", "managerial-finance"],
-    ["Legal Head", "Legal", "Leadership", "senior-business"],
-  ])("a %s in %s at the level %s gets %s", (title, department, level, key) => expect(paperFor({ title, department }, level).key).toBe(key));
+    ["Legal Head", "Legal", "Leadership", null],
+  ])("a %s in %s at the level %s gets %s", (title, department, level, key) => expect(poolOf(title, department, level)).toBe(key));
 
   it.each([
     ["Android Developer", "Engineering", "junior-mobile"],
     ["Onboarding Executive", "People", "junior-people-operations"],
     ["Finance", "Finance", "junior-accounts"],
-  ])("a junior %s in %s gets %s too", (title, department, key) => expect(paperFor({ title, department }, "Junior").key).toBe(key));
+  ])("a junior %s in %s gets %s too", (title, department, key) => expect(poolOf(title, department, "Junior")).toBe(key));
 
   it.each([
     ["Finance", "junior-accounts"],
@@ -162,7 +114,7 @@ describe("the demo papers", () => {
     ["Legal", "junior-legal"],
   ])("a first job in %s is never asked about operations, whatever its title", (department, key) => {
     for (const title of ["Executive", "Associate", "Office Assistant", "Coordinator", "Trainee"]) {
-      for (const level of ["Entry Level", "Junior"]) expect(paperFor({ title, department }, level).key, title).toBe(key);
+      for (const level of ["Entry Level", "Junior"]) expect(poolOf(title, department, level), title).toBe(key);
     }
   });
 
@@ -170,7 +122,7 @@ describe("the demo papers", () => {
     const { jobs, hiring, applications, personas, candidates } = createSeed();
     const people = personas.filter((persona) => persona.portal === "candidate").map((persona) => persona.id);
     const open = applications.filter((item) => people.includes(item.candidateId) && item.assessment.status === "invited");
-    const keys = open.map((item) => paperFor(jobs.find((job) => job.id === item.jobId)!, hiring.setups[item.jobId].grade).key);
+    const keys = open.map((item) => poolsFor(jobs.find((job) => job.id === item.jobId)!, hiring.setups[item.jobId]).own?.key);
     expect([...new Set(keys)].sort()).toEqual([
       "entry-operations", "junior-accounts", "junior-data", "junior-frontend", "junior-payroll", "junior-planning", "junior-recruiting", "junior-software", "leadership-finance", "managerial-engineering", "managerial-finance",
     ]);

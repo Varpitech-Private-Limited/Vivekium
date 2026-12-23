@@ -51,6 +51,26 @@ const ANSWERS: Record<string, string> = {
     due = [stop for stop in stops if not stop["done"] and stop["due_at"] <= now + minutes]
     return [stop["id"] for stop in sorted(due, key=lambda stop: (stop["due_at"], stop["id"]))]
 `,
+  lateByDepot: `def late_by_depot(parcels, today):
+    depots = {}
+    for parcel in parcels:
+        row = depots.setdefault(parcel["depot"], {"depot": parcel["depot"], "parcels": 0, "late": 0})
+        arrived = today if parcel["delivered"] is None else parcel["delivered"]
+        row["parcels"] += 1
+        if arrived > parcel["promised"]:
+            row["late"] += 1
+    return sorted(depots.values(), key=lambda row: (-row["late"], row["depot"]))
+`,
+  valueByCustomer: `def value_by_customer(rows):
+    counted = set()
+    totals = {}
+    for row in rows:
+        if row["cancelled"] or row["order_id"] in counted:
+            continue
+        counted.add(row["order_id"])
+        totals[row["customer"]] = totals.get(row["customer"], 0) + row["order_value"]
+    return sorted(totals.items(), key=lambda item: (-item[1], item[0]))
+`,
 };
 
 export function modelAnswer(question: CodingQuestion): { language: string; code: string } {
