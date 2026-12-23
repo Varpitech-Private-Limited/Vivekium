@@ -41,6 +41,24 @@ export function workspace(state: DemoState): { me: StaffMember | undefined; comp
 const NO_SETUP = newSetup();
 export const setupOf = (state: DemoState, jobId: string): JobSetup => state.hiring.setups[jobId] ?? NO_SETUP;
 
+/** What this application is assessed, graded and reported on: its cycle's kept
+ *  inputs, or the job as it stands while no run has matched it. The server's
+ *  `evaluation_cycles.inputs_for`. */
+export function inputsFor(state: DemoState, application: Application): { job: Job | undefined; setup: JobSetup; company: string | undefined } {
+  const job = findJob(state, application.jobId);
+  const setup = setupOf(state, application.jobId);
+  const version = state.hiring.matchedIn?.[application.id];
+  const kept = state.hiring.cycles?.[application.jobId]?.find((cycle) => cycle.version === version)?.kept;
+  return kept ? { ...kept, setup: { ...setup, ...kept.setup } } : { job, setup, company: job && findCompany(state, job.companyId)?.name };
+}
+
+/** Whether every step of the newest request of this kind on the job was approved. */
+export function isApproved(state: DemoState, jobId: string, workflow: "requisition" | "framework"): boolean {
+  const asked = state.access.approvals.filter((item) => item.jobId === jobId && item.workflow === workflow);
+  const newest = asked.map((item) => item.requestedAt).sort().at(-1);
+  return asked.length > 0 && asked.every((item) => item.requestedAt !== newest || item.status === "approved");
+}
+
 function edit(draft: DemoState, jobId: string): { job: Job; setup: JobSetup } {
   const job = findJob(draft, jobId);
   if (!job) throw new Error("This job is no longer in the demo.");
@@ -200,12 +218,7 @@ export function publishJob(draft: DemoState, jobId: string): void {
   const missing = publishBlockers(job, setup);
   if (missing.length) throw new Error(`Before this job can be published, ${missing.join("; ")}.`);
   if (setup.archivedAt) throw new Error("Restore this job before publishing it.");
-  const { policies, approvals } = draft.access;
-  const asked = approvals.filter((item) => item.jobId === jobId && item.workflow === "requisition");
-  // Every step of the newest request, not one of them.
-  const newest = asked.map((item) => item.requestedAt).sort().at(-1);
-  const approved = asked.length > 0 && asked.every((item) => item.requestedAt !== newest || item.status === "approved");
-  if (policies[job.companyId]?.requisition_approval_required && !approved) {
+  if (draft.access.policies[job.companyId]?.requisition_approval_required && !isApproved(draft, jobId, "requisition")) {
     throw new Error("Your company approves a requisition before the job is published. Ask for approval under Team.");
   }
   setup.publishedAt = now();

@@ -30,9 +30,9 @@ import {
   type TranscriptItem,
   type VHintReport,
 } from "@/lib/vhint-report";
-import { findCandidate, findCompany, findJob } from "./actions";
+import { findCandidate } from "./actions";
 import { referenceCode } from "./format";
-import { NEXT_STEP, setupOf } from "./hiring";
+import { inputsFor, NEXT_STEP } from "./hiring";
 import type { EmploymentCheck, JobSetup } from "./seed-hiring";
 import { type Application, type CandidateProfile, type DemoState, type Grade, type Job } from "./types";
 
@@ -298,7 +298,7 @@ const OFFERED: Record<string, string> = { Offered: "offered", Partly: "offered i
 interface Facts {
   job: Job;
   profile: CandidateProfile;
-  settings: ReturnType<typeof setupOf>["analysis"];
+  settings: JobSetup["analysis"];
   answers: Record<string, string>;
   employers: { employer: string; title: string; from: string; to: string }[];
   /** What the candidate's projects show. It supports a grade and never sets one. */
@@ -964,14 +964,13 @@ const money = (amount: string) => `Rs. ${Number(amount).toLocaleString("en-IN")}
 
 /** The V-HINT Analysis of one application, or null before its assessment is graded. */
 export function buildReport(state: DemoState, application: Application): VHintReport | null {
-  const job = findJob(state, application.jobId);
+  const { job, setup, company } = inputsFor(state, application);
   const candidate = findCandidate(state, application.candidateId);
   const profile = candidate?.profile;
   const dossier = DOSSIERS[application.id];
   const held = paperOf(application);
   if (!job || !profile || !application.assessment.report || (!dossier && !held)) return null;
 
-  const setup = setupOf(state, job.id);
   const { analysis: settings, skills } = setup;
   const checks = state.hiring.checks.filter((check) => check.candidateId === application.candidateId);
   const employers = profile.experience.length ? profile.experience.map(({ company, title, from, to }) => ({ employer: company, title, from, to })) : checks.map(({ employer, title, from, to }) => ({ employer, title, from, to }));
@@ -1011,7 +1010,7 @@ export function buildReport(state: DemoState, application: Application): VHintRe
       ].filter((fact) => fact.value),
     },
     job: {
-      employer: findCompany(state, job.companyId)?.name ?? "Vivekium customer",
+      employer: company ?? "Vivekium customer",
       title: job.title,
       grade_level: settings.grade || setup.grade,
       location: `${settings.workMode || MODE[job.mode]}, ${settings.location || job.location}`,
