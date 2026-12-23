@@ -269,13 +269,9 @@ async def test_a_locator_read_failure_raises_rather_than_scoring_unanswered(
     read before Miti runs, and a failed read raises: the scoring task fails and
     is retried rather than writing a grade from nothing."""
     recorder = _Recorder().install(monkeypatch)
-    from app.services.coding_assessment import evidence as coding_evidence
 
     async def _explode(session, link_id):
         raise RuntimeError("no locators")
-
-    async def _no_coding(session, conversation_id):
-        return {}
 
     class _Rows:
         def scalars(self):
@@ -292,7 +288,6 @@ async def test_a_locator_read_failure_raises_rather_than_scoring_unanswered(
             return None
 
     monkeypatch.setattr(answer_evidence, "answer_records", _explode)
-    monkeypatch.setattr(coding_evidence, "for_conversation", _no_coding)
     state, _competency, question, _message_id = _fixture()
 
     with pytest.raises(RuntimeError, match="no locators"):
