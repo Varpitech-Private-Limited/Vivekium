@@ -174,6 +174,10 @@ const nextConfig = {
       { source: "/pricing", destination: "/investment", permanent: true },
       // Retired 2026-12-19 (docs/DECISIONS.md F-11): stale and internal.
       { source: "/docs", destination: "/why", permanent: false },
+      // The workspace opens on Jobs. Not `redirect()` in a page: on a client
+      // navigation, such as after sign-in, that shows an empty workspace until
+      // the router has moved on.
+      { source: "/org", destination: "/org/jobs", permanent: false },
       ...Object.entries(RETIRED_DASHBOARDS).map(([key, section]) => ({
         source: `/org/intelligence/${key}`,
         destination: `/org/intelligence${section ? `#${section}` : ""}`,
