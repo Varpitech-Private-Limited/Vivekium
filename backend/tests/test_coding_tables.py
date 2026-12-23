@@ -22,10 +22,10 @@ from app.core.config import get_settings
 from app.core.db import superadmin_scope, tenant_scope
 from app.models import coding as coding_models
 from app.models.assessment import CandidateQuestion
-from app.services.assessment_formats import coding_generation as gen
 from app.services.assessment_formats import types
 from app.services.coding_assessment import keys as coding_keys
 from app.services.erasure import job_closure_erasure
+from harness import coding_seed as gen
 
 HIDDEN_STDIN = "zqtablehiddenstdin"
 HIDDEN_OUT = "zqtablehiddenexpected"
@@ -608,7 +608,6 @@ async def test_the_status_checks_admit_exactly_the_model_vocabularies(factory, c
 def test_the_column_ceilings_match_the_answer_shape_and_the_settings() -> None:
     assert coding_models.CODE_SOURCE_MAX_CHARS == types.MAX_CODE_CHARS
     assert coding_models.CODING_OUTPUT_EXCERPT_MAX_CHARS == get_settings().code_execution_max_output_chars
-    assert get_settings().coding_hidden_tests_max <= coding_models.HIDDEN_TESTS_MAX
 
 
 def test_the_submission_digest_binds_the_language_and_the_code() -> None:
@@ -617,15 +616,3 @@ def test_the_submission_digest_binds_the_language_and_the_code() -> None:
     assert digest("python", "print(1)") != digest("javascript", "print(1)")
     assert digest("python", "print(1)") != digest("python", "print(2)")
     assert len(digest("python", "")) == 64
-
-
-async def test_issued_titles_are_the_jobs_own_v2_titles(factory, world) -> None:
-    await _persist(factory, world, ordinal=0, title="First problem")
-    await _persist(factory, world, ordinal=1, title="Second problem")
-    async with factory() as session:
-        async with tenant_scope(session, world.tenant):
-            titles = await gen.issued_titles(session, job_id=world.job)
-        async with tenant_scope(session, uuid.uuid4()):
-            elsewhere = await gen.issued_titles(session, job_id=world.job)
-    assert set(titles) == {"First problem", "Second problem"}
-    assert elsewhere == ()

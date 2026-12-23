@@ -42,12 +42,10 @@ __all__ = [
     "QUESTION_TYPES",
     "OBJECTIVE_TYPES",
     "SUBJECTIVE_TYPES",
-    "SUPPORTING_TYPES",
     "TEXT_TYPES",
     "EVIDENCE_SUB_TYPES",
     "MCQ_OPTIONS_MIN",
     "MCQ_OPTIONS_MAX",
-    "MCQ_OPTIONS_DEFAULT",
     "CODING_LANGUAGES",
     "McqOption",
     "McqSinglePayload",
@@ -97,7 +95,6 @@ OBJECTIVE_TYPES: frozenset[str] = frozenset({MCQ_SINGLE, MCQ_MULTI, FILL_BLANK, 
 #: AI-evaluated after submission, against the stored rubric (section 6.2).
 SUBJECTIVE_TYPES: frozenset[str] = frozenset({EVIDENCE_BASED, CODING, SHORT_ANSWER})
 #: The minority of the assessment, by construction (section 1).
-SUPPORTING_TYPES: frozenset[str] = frozenset({MCQ_SINGLE, MCQ_MULTI, FILL_BLANK, CODING})
 #: Answered in prose. These go through the conversational machinery
 #: (classification, re-asks, follow-ups, per-turn rewriting); the others are
 #: delivered verbatim, because their answer key was written with them.
@@ -114,7 +111,6 @@ EVIDENCE_SUB_TYPES: tuple[str, ...] = (
 
 MCQ_OPTIONS_MIN = 3
 MCQ_OPTIONS_MAX = 6
-MCQ_OPTIONS_DEFAULT = 4
 MCQ_MULTI_MIN_OPTIONS = 4
 MCQ_MULTI_MIN_CORRECT = 2
 
