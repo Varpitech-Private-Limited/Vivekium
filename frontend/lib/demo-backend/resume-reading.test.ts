@@ -11,7 +11,7 @@ import { pdfSource } from "@/lib/demo-sim/pdf";
 import { getState, resetDemo } from "@/lib/demo-sim/store";
 import { handle } from "./backend";
 import { blobUrl, findUpload, handleBlob, heldFiles } from "./blobs";
-import { documentText } from "./document-text";
+import { documentText, pdfPages } from "./document-text";
 import { readResume, suggest } from "./resume-reading";
 import { signIn } from "./session";
 import { zipOf } from "./zip.fixture";
@@ -49,6 +49,12 @@ describe("the text of a file", () => {
 
   it("reads a Word file, its tables, tabs and letters", async () => {
     expect(await documentText(word("R&amp;D &#8211; caf&#xe9;", "Two</w:t><w:tab/><w:t>parts"), "cv.docx")).toBe("R&D \u2013 caf\u00e9\nTwo\tparts\n");
+  });
+
+  it("gives a page without text as an empty one", async () => {
+    const page = (id: number, more = "") => `${id} 0 obj\n<< /Type /Page /Parent 1 0 R ${more}>>\nendobj\n`;
+    const file = `%PDF-1.4\n1 0 obj\n<< /Type /Pages /Kids [2 0 R 3 0 R] /Count 2 >>\nendobj\n${page(2)}${page(3, "/Contents 4 0 R ")}4 0 obj\n<< /Length 26 >>\nstream\nBT 9 0 0 9 5 5 Tm (Hi) Tj ET\nendstream\nendobj\n`;
+    expect(await pdfPages(new Uint8Array(bytesOf(file.replace("/Length 26", "/Length 28"))))).toEqual(["", "Hi"]);
   });
 
   it("opens nothing that is damaged or locked", async () => {

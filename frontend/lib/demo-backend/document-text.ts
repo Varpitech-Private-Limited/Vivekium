@@ -9,10 +9,13 @@ const MOST = 20 * 1024 * 1024;
 
 /** The text, "" when the file holds none, or null when it cannot be opened (damaged, or locked by a password). */
 export async function documentText(bytes: ArrayBuffer, filename: string): Promise<string | null> {
-  const text = /\.docx$/i.test(filename) ? await wordText(bytes) : await pdfText(bytes);
-  // One form for every letter, and no character a reader cannot see.
-  return text === null ? null : text.normalize("NFKC").replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, "").replace(/\u2014/g, "-");
+  if (!/\.docx$/i.test(filename)) return (await pdfPages(new Uint8Array(bytes)))?.join("\n") ?? null;
+  const text = await wordText(bytes);
+  return text === null ? null : clean(text);
 }
+
+/** One form for every letter, and no character a reader cannot see. */
+const clean = (text: string) => text.normalize("NFKC").replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, "").replace(/\u2014/g, "-");
 
 // ── Word ────────────────────────────────────────────────────────────────────
 
@@ -253,8 +256,9 @@ function pageText(content: string, fonts: Map<string, Font>): string {
   return out;
 }
 
-async function pdfText(bytes: ArrayBuffer): Promise<string | null> {
-  const pdf = await openPdf(new Uint8Array(bytes));
+/** The text of each page, "" for a page without any (a scan), or null when the file cannot be opened (damaged, or locked by a password). */
+export async function pdfPages(bytes: Uint8Array): Promise<string[] | null> {
+  const pdf = await openPdf(bytes);
   if (!pdf) return null;
   const { objects } = pdf;
   const refs = (text: string) => [...text.matchAll(/(\d+)\s+\d+\s+R/g)].map((found) => Number(found[1]));
@@ -271,7 +275,7 @@ async function pdfText(bytes: ArrayBuffer): Promise<string | null> {
   if (!pages.length) return null;
 
   const known = new Map<number, Font>();
-  let out = "";
+  const out: string[] = [];
   for (const page of pages) {
     // A page takes its fonts from the group it is in when it names none.
     let holder = objects.get(page) ?? "";
@@ -293,7 +297,7 @@ async function pdfText(bytes: ArrayBuffer): Promise<string | null> {
       const parts = /^\s*\[/.test(direct) ? refs(direct) : [id];
       for (const part of parts) content += `${await pdf.stream(part)}\n`;
     }
-    out += `${pageText(content, fonts)}\n`;
+    out.push(clean(pageText(content, fonts)));
   }
   return out;
 }
