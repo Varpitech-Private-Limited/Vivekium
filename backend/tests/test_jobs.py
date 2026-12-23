@@ -226,18 +226,6 @@ def _stub_create_deps(monkeypatch) -> dict:
         jobs_api, "get_settings",
         lambda: SimpleNamespace(frontend_url="https://app.vivekium.com"),
     )
-    # Gate 1 (workflow section 18): job creation is refused until the client
-    # has filled in its Company Profile. Satisfied here rather than
-    # routed around, the same way `_satisfy_publication_gate` satisfies RBAC 21
-    # -- every test below is about some OTHER property of create_job, and a
-    # fake session cannot answer the gate's query honestly. The gate itself is
-    # tested directly in test_company_requirements_gate.py.
-    from app.services.hiring import company_requirements
-
-    async def _profile_complete(session, tenant_id):
-        return True
-
-    monkeypatch.setattr(company_requirements, "is_complete", _profile_complete)
     return calls
 
 

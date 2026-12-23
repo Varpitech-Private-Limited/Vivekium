@@ -147,7 +147,7 @@ def _open_company(monkeypatch):
     async def allowed(session, tenant_id):  # noqa: ANN001
         return None
 
-    monkeypatch.setattr("app.api.jobs._require_create_gates", allowed)
+    monkeypatch.setattr("app.api.jobs._require_credit", allowed)
 
 
 def test_a_recruiter_runs_the_job_they_created_and_no_other(

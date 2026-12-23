@@ -440,7 +440,7 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
                 text for line in (leadership.context.lines if leadership else ())
                 if (text := evidence.clean(line.text))
             ),
-            about_the_employer=evidence.clean(source.job.about_company, _EMPLOYER_CHARS),
+            about_the_employer=evidence.clean(source.given.about_the_employer, _EMPLOYER_CHARS),
         ),
         support={
             s.name: prose.Support(

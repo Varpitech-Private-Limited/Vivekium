@@ -68,7 +68,7 @@ ROOT_DIRS = ("api", "workers")
 #: the next reader needs to know whether the wiring was removed on purpose.
 LIVE: dict[str, str] = {
     "app.services.hiring": (
-        "api/jobs.py Gate 1; api/assessments.py; api/dashboard.py; "
+        "api/jobs.py; api/assessments.py; api/dashboard.py; "
         "workers/tasks.py pickready.draft_job_skills -> services/skills -> "
         "hiring.sutra"
     ),

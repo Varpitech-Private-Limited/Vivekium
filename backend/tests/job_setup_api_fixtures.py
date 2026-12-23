@@ -159,8 +159,8 @@ def recorded(name: str) -> list[dispatch.RecordedDispatch]:
 
 
 async def company_profile(world: fx.World, about: str | None) -> None:
-    """The tenant's Company Profile row: what Gate 1 asks at create and at JD
-    generation. `about=None` or blank is a profile that says nothing."""
+    """The tenant's Company Profile row, one of the inputs Run AI Matching
+    waits for. `about=None` or blank is a profile that says nothing."""
     async with fx.sessions()() as session:
         async with session.begin():
             async with superadmin_scope(session):

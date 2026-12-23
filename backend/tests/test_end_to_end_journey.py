@@ -299,7 +299,7 @@ class _Journey:
         )
 
     async def write_company_profile(self, session) -> None:
-        """Gate 1's precondition: the client says what the company does."""
+        """The client says what the company does."""
         await session.execute(
             text(
                 "INSERT INTO companies (id, tenant_id, about_company, created_at) "
@@ -582,7 +582,7 @@ async def test_one_full_journey_per_situation_type(situation_key: str) -> None:
                     journey.tenant_id,
                 ) == 1
 
-                # 2. COMPANY PROFILE, which is what Gate 1 asks for
+                # 2. COMPANY PROFILE
                 await journey.write_company_profile(session)
                 await session.flush()
                 assert await _scalar(

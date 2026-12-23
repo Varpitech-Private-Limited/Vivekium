@@ -159,7 +159,7 @@ async def _seed(factory, fx: _Fx) -> None:
                           jd_markdown=_JD_V1, status=JobStatus.ratified,
                           ratified_at=now, assessment_grade="non_managerial"))
                 # A JD that is whitespace and nothing else. Whitespace is not
-                # content, here for the same reason it is not content at Gate 1.
+                # content, and a blank document would index as one.
                 s.add(Job(id=fx.draft_job_id, tenant_id=fx.tenant_id,
                           title="Still a draft", jd_json={},
                           jd_markdown="   \n\n  ", status=JobStatus.draft,
