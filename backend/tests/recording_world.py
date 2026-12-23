@@ -95,6 +95,8 @@ async def seed(factory, world: World, *, consent: bool = True, job_purge_due_at=
                         assessment_mode=MODE_CONVERSATIONAL, consent_status="granted",
                         consented_at=now, consent_version="test",
                         privacy_policy_version="test", terms_version="test",
+                        # Nothing new begins without a consent to share (W-96).
+                        report_download="consented", report_download_version=2,
                     ))
 
 

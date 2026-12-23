@@ -350,7 +350,7 @@ class CapturingRouter:
 def as_read(sent: str) -> str:
     """A request as a model reads it. Some builders send JSON with every
     character outside ASCII escaped; an escape hides nothing from a model."""
-    return screen.plain(re.sub(r"\\+u([0-9a-f]{4})", lambda m: chr(int(m.group(1), 16)), sent))
+    return screen.forms(re.sub(r"\\+u([0-9a-f]{4})", lambda m: chr(int(m.group(1), 16)), sent))[1]
 
 
 def _leaked(sent: str) -> list[str]:

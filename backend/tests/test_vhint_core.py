@@ -337,8 +337,8 @@ async def test_the_candidate_answers_join_and_stay_without_seeing_the_employer_i
             assert scrubbed.json()["answers"]["keep_words"] == {"text": "Growth keeps me."}
             assert "2031-07-19" not in scrubbed.text
 
-            # Once the first turn is open the step is no longer due.
-            await cw.set_conversation(factory, world, turn_seq=1)
+            # Once the assessment has begun the step is no longer due.
+            await cw.set_conversation(factory, world, started_at=datetime.now(timezone.utc))
             assert client.get(url).json()["due"] is False
             done = client.post(f"{url}/finish")
             assert done.status_code == 200 and done.json()["finished"] is True

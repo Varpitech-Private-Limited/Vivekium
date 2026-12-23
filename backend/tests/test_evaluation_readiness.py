@@ -10,10 +10,12 @@ import asyncio
 import pytest
 from sqlalchemy import text
 
-from app.core.db import get_engine, superadmin_scope, tenant_scope
+from app.core.db import get_engine, tenant_scope
 from app.models.enums import Role
 from app.services import evaluation_cycles
 from app.services import evaluation_readiness as readiness
+from app.workers import tasks
+from app.workers.runtime import tenant_worker_session
 from tests import evaluation_fixtures as ex
 from tests import job_setup_api_fixtures as jx
 from tests import leadership_fixtures as lx
@@ -387,9 +389,23 @@ async def test_publishing_never_waits_and_the_run_starts_with_the_last_input() -
 
 
 async def _start_waiting(w: fx.World) -> int:
-    async with fx.sessions()() as session:
-        async with superadmin_scope(session):
-            return await readiness.start_waiting(session, w.tenant)
+    """As the task runs it: under the RLS role, inside this company."""
+    async with tenant_worker_session(w.tenant) as session:
+        return await readiness.start_waiting(session, w.tenant)
+
+
+async def test_the_wake_task_starts_its_own_companys_jobs_and_no_other() -> None:
+    w, other = await ex.complete(), await ex.complete()
+    try:
+        async with jx.api(w):
+            await asyncio.to_thread(tasks.start_waiting_matching, str(w.tenant))
+            sent = jx.recorded("pickready.run_matching")
+        started, untouched = await _cycles(w), await _cycles(other)
+    finally:
+        await jx.drop(w)
+        await jx.drop(other)
+    assert len(sent) == len(started) == 1
+    assert untouched == []
 
 
 async def test_a_saved_input_wakes_nothing_when_no_job_is_waiting() -> None:
