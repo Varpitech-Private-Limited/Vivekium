@@ -32,10 +32,12 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.assessment import AssessmentConversation
 from app.models.background_job import BackgroundJob
+from app.models.candidate import JobCandidateLink
 from app.models.department import CompanyDepartment
 from app.models.enums import UserStatus
 from app.models.evaluation_cycle import JobEvaluationCycle
@@ -50,7 +52,13 @@ from app.schemas.evaluation_readiness import (
     ReadinessGroup,
     ReadinessItem,
 )
-from app.services import assessment_contract, evaluation_cycles, hiring_approvals, jd_generation
+from app.services import (
+    assessment_contract,
+    evaluation_cycles,
+    hiring_approvals,
+    hiring_pipeline,
+    jd_generation,
+)
 from app.services import capabilities as caps
 from app.services import job_access, job_team, locks
 from app.services.audit import audit
@@ -319,11 +327,37 @@ async def _skills(session: AsyncSession, job: Job, manager: str | None) -> list[
     if refused is not None:
         items.append(
             ReadinessItem(
-                key="skills_approved", label="Evaluation framework approved", complete=False,
+                key="skills_approved", label="Skills and outcomes approved", complete=False,
                 detail=refused, **shared,
             )
         )
     return items
+
+
+async def _waiting_candidates(session: AsyncSession, job: Job) -> str | None:
+    """Invited before cycles, on a job that kept no contract: their questions are
+    written only once a run has taken them in."""
+    count = (
+        await session.execute(
+            select(func.count())
+            .select_from(JobCandidateLink)
+            .where(
+                JobCandidateLink.job_id == job.id,
+                JobCandidateLink.status == hiring_pipeline.ASSESSMENT_INVITED,
+                JobCandidateLink.evaluation_cycle_id.is_(None),
+                ~exists().where(
+                    AssessmentConversation.job_candidate_link_id == JobCandidateLink.id,
+                    AssessmentConversation.started_at.is_not(None),
+                ),
+            )
+        )
+    ).scalar_one()
+    if not count:
+        return None
+    who = "1 invited candidate is" if count == 1 else f"{count} invited candidates are"
+    return (
+        f"{who} waiting for AI Matching. Run it, so that the assessment questions can be written."
+    )
 
 
 async def check(session: AsyncSession, job: Job) -> Readiness:
@@ -378,6 +412,7 @@ async def check(session: AsyncSession, job: Job) -> Readiness:
         cycle=CycleOut(version=cycle.version, created_at=cycle.created_at) if cycle else None,
         inputs_changed=bool(changed),
         changed=[evaluation_cycles.CHANGED_WORDS[key] for key in changed],
+        waiting=await _waiting_candidates(session, job),
     )
 
 
