@@ -70,8 +70,7 @@ __all__ = [
     "baseline_established",
     "record_answer_behaviour",
     "count_new_text",
-    "take_untimed",
-    "record_missing_timings",
+    "record_code_typing",
     "PROFILE_VERSION",
 ]
 
@@ -365,61 +364,107 @@ def updated_profile(
     return current
 
 
-# ── Text whose typing has not been judged yet ────────────────────────────────
-# A paper's coding answer is saved many times and can be reopened, so the text
-# that needs keystrokes is what was ADDED since its typing was last judged,
-# drafts included. Only the count is kept, on the session's profile.
+# ── The typing of a paper's coding answer, in running totals ─────────────────
+# A coding answer is saved many times and can be marked and reopened, so no one
+# request shows how it was entered. Three counts per question run on the
+# session's profile: characters `added`, `keys` typed for them, and how much is
+# `fresh`, added since timings last arrived. A total is judged once it is long
+# enough to mean something, or when the answer is final, and only then starts
+# again: text brought in piece by piece adds up to the same total as one paste.
 
-_UNTIMED = "untimed_chars"
+_TYPING = "typing_totals"
+#: Below this share of the added characters the keystrokes were not recorded
+#: (a reloaded page, a phone keyboard, a client that sends few), which is
+#: stated and is no finding. Between it and `low_ratio_threshold` they were
+#: recorded and do not account for the text, which is one.
+_KEYS_RECORDED_SHARE = 0.5
+#: Less text than this is not worth a sentence in the report.
+_MIN_CHARACTERS_STATED = 20
+#: Words and signs. Whitespace and closing brackets are left out: an editor may
+#: write those by itself.
+_TOKEN = re.compile(r"\w+|[^\s\w)\]}]")
+
+
+def _length(text: str) -> int:
+    return sum(map(len, _TOKEN.findall(text)))
 
 
 def _new_characters(old: str, new: str) -> int:
-    """Characters in `new` that `old` did not have, whitespace left out. Whole
-    words and signs are compared, so moving code about is not new text."""
+    """Characters in `new` that `old` did not have. Whole words and signs are
+    compared, so moving code about is not new text."""
     start = len(commonprefix([old, new]))
     old, new = old[start:][::-1], new[start:][::-1]
     end = len(commonprefix([old, new]))
-    added = Counter(re.findall(r"\w+|\S", new[end:])) - Counter(re.findall(r"\w+|\S", old[end:]))
+    added = Counter(_TOKEN.findall(new[end:])) - Counter(_TOKEN.findall(old[end:]))
     return sum(len(token) * times for token, times in added.items())
+
+
+def _totals(ps: ProctoringSession, question_id: uuid.UUID) -> dict[str, int]:
+    held = (ps.behaviour_profile_json or {}).get(_TYPING, {}).get(str(question_id), {})
+    return {"added": 0, "keys": 0, "fresh": 0, **held}
+
+
+def _keep_totals(ps: ProctoringSession, question_id: uuid.UUID, totals: dict[str, int]) -> None:
+    profile = dict(ps.behaviour_profile_json or _empty_profile())
+    ps.behaviour_profile_json = {
+        **profile, _TYPING: {**profile.get(_TYPING, {}), str(question_id): totals},
+    }
 
 
 def count_new_text(ps: ProctoringSession, question_id: uuid.UUID, old: str, new: str) -> None:
     """Add what this write brought. Never more than the answer now holds, so
     text typed, saved and deleted again asks for no keystrokes."""
-    profile = dict(ps.behaviour_profile_json or _empty_profile())
-    untimed = dict(profile.get(_UNTIMED, {}))
-    key = str(question_id)
-    untimed[key] = min(
-        untimed.get(key, 0) + _new_characters(old, new), len("".join(new.split()))
-    )
-    ps.behaviour_profile_json = {**profile, _UNTIMED: untimed}
+    totals, brought, holds = _totals(ps, question_id), _new_characters(old, new), _length(new)
+    for name in ("added", "fresh"):
+        totals[name] = min(totals[name] + brought, holds)
+    _keep_totals(ps, question_id, totals)
 
 
-def take_untimed(ps: ProctoringSession, question_id: uuid.UUID) -> int:
-    """How much text waits to be judged; the count starts again from here."""
-    profile = dict(ps.behaviour_profile_json or _empty_profile())
-    untimed = dict(profile.get(_UNTIMED, {}))
-    waiting = untimed.pop(str(question_id), 0)
-    if waiting:
-        ps.behaviour_profile_json = {**profile, _UNTIMED: untimed}
-    return waiting
-
-
-def record_missing_timings(
-    session: AsyncSession, ps: ProctoringSession, question_id: uuid.UUID, *, characters: int
+async def record_code_typing(
+    session: AsyncSession, ps: ProctoringSession, conversation: AssessmentConversation,
+    question_id: uuid.UUID, behaviour: AnswerBehaviourIn | None, *, final: bool,
 ) -> None:
-    """State that text arrived with no timings. A fact for the proctoring
-    report: it is no attempt, and nothing that scores reads it."""
+    """Take the timings that came with a coding answer and judge its totals.
+    `behaviour` is None when none came: a client that stops sending them must
+    not look clean. Everything here is for a person to read."""
+    totals = _totals(ps, question_id)
+    if behaviour is not None and totals["fresh"]:
+        typed = len(behaviour.keydown_offsets_ms) - len(behaviour.backspace_offsets_ms)
+        # No more than the text needed, so keys pressed over nothing cannot be
+        # held in store for a later paste.
+        totals["keys"] = min(totals["keys"] + max(0, typed), totals["added"])
+        totals["fresh"] = 0
+        _keep_totals(ps, question_id, totals)
+        # No length: the ratio is judged on the totals below.
+        await record_answer_behaviour(
+            session, ps, conversation, question_id, behaviour, final_length=0
+        )
+    config = get_config()
+    added, keys = totals["added"], totals["keys"]
+    long_enough = added > config.low_ratio_min_length
+    if not (long_enough or final):
+        return
+    _keep_totals(ps, question_id, {"added": 0, "keys": 0, "fresh": 0})
+    if added < _MIN_CHARACTERS_STATED:
+        return
+    if keys < added * _KEYS_RECORDED_SHARE:
+        event_type = "TYPING_TIMINGS_MISSING"
+    elif long_enough and keys < added * config.low_ratio_threshold:
+        event_type = "LOW_TYPED_RATIO"
+    else:
+        return
     session.add(
         ProctoringEvent(
             tenant_id=ps.tenant_id, proctoring_session_id=ps.id,
-            event_type="TYPING_TIMINGS_MISSING", occurred_at=datetime.now(timezone.utc),
+            event_type=event_type, occurred_at=datetime.now(timezone.utc),
             path=catalog.PATH_C, warning_issued=False, question_id=question_id,
-            metadata_json={"characters": characters},
+            metadata_json={"typed_chars": keys, "final_length": added},
         )
     )
-    logger.warning(
-        "proctoring.typing_timings_missing session_id=%s question_id=%s", ps.id, question_id
+    await session.flush()
+    logger.info(
+        "proctoring.code_typing session_id=%s question_id=%s event=%s",
+        ps.id, question_id, event_type,
     )
 
 

@@ -200,9 +200,10 @@ def duration_phrase(total_ms: int | None) -> str:
 #: A gap in the monitoring, never an accusation: a lost connection or time
 #: running out leaves the same gap as a browser that was changed.
 TYPING_NOT_RECORDED = (
-    "The typing of at least one coding answer was not recorded, so how it was "
-    "entered could not be checked. This can happen when a connection is lost "
-    "or when the time runs out."
+    "For at least one coding answer, few or none of the keystrokes were "
+    "recorded, so how it was entered could not be checked. This can happen when "
+    "the page is reloaded, when a phone keyboard or an input method is used or "
+    "when the time runs out, as well as with text brought in from elsewhere."
 )
 
 _FINDINGS: dict[str, str] = {

@@ -182,9 +182,13 @@ async def require_consent(
     409 rather than 403, for the same reason the proctoring gate answers 409:
     the candidate is who they say they are and is allowed to be here; what is
     missing is a step of the flow, and the detail names it.
+
+    Nothing NEW begins, the paper or its recording, under a consent that does
+    not cover sharing (W-96). One already started goes on under the consent it
+    was started with (W-91).
     """
     consent = await find_consent(session, conversation.id)
-    if consent is None:
+    if consent is None or (conversation.started_at is None and not covers_sharing(consent)):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=CONSENT_REQUIRED_DETAIL
         )
@@ -199,18 +203,6 @@ def covers_sharing(consent: AssessmentConsent | None) -> bool:
         and consent.report_download == report_access.CONSENTED
         and (consent.report_download_version or 0) >= SHARING_VERSION
     )
-
-
-async def require_sharing_consent(
-    session: AsyncSession, conversation: AssessmentConversation
-) -> AssessmentConsent:
-    """The consent a NEW assessment starts under, or a 409 (W-96)."""
-    consent = await require_consent(session, conversation)
-    if not covers_sharing(consent):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=CONSENT_REQUIRED_DETAIL
-        )
-    return consent
 
 
 async def record_consent(

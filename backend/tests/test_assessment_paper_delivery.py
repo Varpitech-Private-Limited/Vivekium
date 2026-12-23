@@ -804,7 +804,7 @@ async def test_code_that_appears_after_a_reopen_is_measured(
         if through_a_draft:
             pw.ok(http.put(url, json={"answer": PASTED, "action": "save"}))
         pw.ok(http.put(url, json={"answer": PASTED, "action": "submit", "behaviour": FEW_KEYS}))
-    assert await _typing_events(factory, world) == ["LOW_TYPED_RATIO"]
+    assert await _typing_events(factory, world) == ["TYPING_TIMINGS_MISSING"]
 
 
 async def test_a_small_change_to_a_reopened_answer_is_not_noted(candidate, world) -> None:
@@ -821,6 +821,74 @@ async def test_a_small_change_to_a_reopened_answer_is_not_noted(candidate, world
         pw.ok(tab.open(pw.CODING))
         pw.ok(http.put(url, json={"answer": changed, "action": "submit", "behaviour": FEW_KEYS}))
     assert await _typing_events(factory, world) == before
+
+
+def _typing(count: int) -> dict:
+    """A person's typing: uneven, with a pause for thought now and then."""
+    offsets, at = [], 0
+    for n in range(count):
+        at += 170 + 60 * (n % 4) + (2_500 if n % 35 == 34 else 0)
+        offsets.append(at)
+    return {"keydown_offsets_ms": offsets, "focus_ms": at}
+
+
+async def _write_code(candidate, world, pieces: int, keys: int | None, *, by: str) -> list[str]:
+    """Enter `PASTED` in `pieces` writes, each `keys` keystrokes (None: one for
+    each character), as `by` says, submit it and return what was recorded."""
+    factory, text = cw.sessions(), PASTED["code"]
+    held = {"language": "python", "code": pw.CODING_PAYLOAD["starter_code"]}
+    with cw.client(candidate) as http:
+        tab = pw.Sitting(http, world)
+        _until_coding(tab)
+        url = f"{tab.url}/questions/{world.questions[pw.CODING]}"
+
+        def put(action: str, behaviour: dict | None) -> None:
+            pw.ok(http.put(url, json={"answer": held, "action": action, "behaviour": behaviour}))
+
+        for piece in range(pieces):
+            start, end = (len(text) * n // pieces for n in (piece, piece + 1))
+            held["code"] += text[start:end]
+            if by == "save":
+                put("save", None)
+                continue
+            put("mark", _typing(end - start if keys is None else keys))
+            pw.ok(tab.open(pw.CODING))
+        put("submit", _typing(len(text)) if by == "save" and keys is None else _typing(keys or 0))
+        row = await cw.conversation_row(factory, world)
+        assert row.status == "active" and row.submit_reason is None
+    return await _typing_events(factory, world)
+
+
+@pytest.mark.parametrize("by", ["save", "mark"])
+@pytest.mark.parametrize("pieces", [1, 10])
+async def test_a_paste_is_noted_whole_or_in_small_pieces(candidate, world, pieces, by) -> None:
+    noted = await _write_code(candidate, world, pieces, 4, by=by)
+    assert noted and set(noted) == {"TYPING_TIMINGS_MISSING"}
+
+
+async def test_text_the_recorded_keys_do_not_account_for_is_a_finding(candidate, world) -> None:
+    share = round(len(PASTED["code"]) / 10 * 0.6)
+    noted = await _write_code(candidate, world, 10, share, by="mark")
+    assert noted and set(noted) == {"LOW_TYPED_RATIO"}
+
+
+@pytest.mark.parametrize(("by", "pieces"), [("save", 20), ("mark", 1), ("mark", 6)])
+async def test_honest_typing_is_not_noted(candidate, world, by, pieces) -> None:
+    """Twenty saves in the middle of words, or marked and reopened."""
+    assert await _write_code(candidate, world, pieces, None, by=by) == []
+
+
+async def test_what_the_editor_wrote_by_itself_asks_for_no_keystrokes(candidate, world) -> None:
+    """The starter code, the indent and the closing brackets."""
+    factory, starter = cw.sessions(), pw.CODING_PAYLOAD["starter_code"]
+    with cw.client(candidate) as http:
+        tab = pw.Sitting(http, world)
+        _until_coding(tab)
+        code = {"language": "python", "code": starter + " " * 200 + ")]}" * 60}
+        pw.ok(tab.put(pw.CODING, {"language": "python", "code": starter}, "mark"))
+        pw.ok(tab.open(pw.CODING))
+        pw.ok(tab.put(pw.CODING, code))
+    assert await _typing_events(factory, world) == []
 
 
 @pytest.mark.parametrize("ending", ["submit", "mark", "time"])
@@ -901,6 +969,75 @@ async def test_another_candidate_of_any_company_finds_nothing(candidate, world) 
 
 
 # ── The changeover (A21) ─────────────────────────────────────────────────────
+
+
+#: Consent rows that do not cover sharing the report and the video (W-96).
+UNCOVERED = {
+    "refused": "report_download = 'declined', report_download_version = 2",
+    "withdrawn": "report_download = 'withdrawn', report_download_version = 2, "
+                 "report_download_withdrawn_at = now()",
+    "version 1": "report_download = 'consented', report_download_version = 1",
+}
+
+
+@pytest.mark.parametrize("row", UNCOVERED.values(), ids=UNCOVERED)
+async def test_nothing_new_begins_under_a_consent_that_does_not_cover_sharing(
+    candidate, world, row
+) -> None:
+    """Not the paper, not the old assessment by its own route, and no recording."""
+    factory = cw.sessions()
+    await pw.run(
+        factory, f"UPDATE assessment_consents SET {row} WHERE conversation_id = :c",
+        c=str(world.conversation),
+    )
+    base = f"{cw.BASE}/conversations/links/{world.link}"
+    with cw.client(candidate) as http:
+        tab = pw.Sitting(http, world)
+        for refused in (tab.start(), http.post(f"{base}/session-media/start")):
+            assert refused.status_code == 409, refused.text
+            assert refused.json()["detail"] == assessment_consent.CONSENT_REQUIRED_DETAIL
+        assert http.post(f"{base}/start").status_code == 409
+        # Nor by the old route when the invitation is from before the paper.
+        await cw.set_conversation(factory, world, mode="conversational")
+        assert http.post(f"{base}/start").status_code == 409
+        await cw.set_conversation(factory, world, mode="paper")
+        assert (await cw.conversation_row(factory, world)).started_at is None
+        assert await cw.committed(
+            factory, "SELECT id FROM video_recordings WHERE conversation_id = :c",
+            c=str(world.conversation),
+        ) == []
+        shown = http.get(f"{base}/consent").json()
+        assert shown["consented"] is False
+        assert shown["consent"]["statements"] == list(assessment_consent.STATEMENTS)
+        assert http.post(f"{base}/consent", json={"agreed": True}).json()["consented"] is True
+        assert http.post(f"{base}/session-media/start").status_code == 200
+        assert pw.ok(tab.start())["state"] == "in_progress"
+
+
+@pytest.mark.parametrize("row", UNCOVERED.values(), ids=UNCOVERED)
+@pytest.mark.parametrize("paper", [True, False], ids=["paper", "old"])
+async def test_a_candidate_already_started_resumes_under_the_earlier_consent(
+    candidate, monkeypatch, paper, row
+) -> None:
+    cw.quiet_models(monkeypatch)
+    factory = cw.sessions()
+    seed = pw.seed if paper else cw.seed
+    world = await seed(factory, candidate_id=candidate.candidate_id, started=True)
+    try:
+        await pw.run(
+            factory, f"UPDATE assessment_consents SET {row} WHERE conversation_id = :c",
+            c=str(world.conversation),
+        )
+        base = f"{cw.BASE}/conversations/links/{world.link}"
+        with cw.client(candidate) as http:
+            if paper:
+                assert pw.ok(pw.Sitting(http, world).start())["state"] == "in_progress"
+            else:
+                assert pw.ok(http.post(f"{base}/start"))["status"] == "active"
+            assert http.post(f"{base}/session-media/start").status_code == 200
+            assert http.get(f"{base}/consent").json()["consented"] is True
+    finally:
+        await cw.cleanup(factory, world)
 
 
 @pytest.mark.parametrize(
