@@ -113,7 +113,7 @@ async def connect(
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> ConnectOut:
     if body.provider not in PROVIDERS:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose Google or Microsoft.")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose Google or Microsoft.")
     tenant = await _tenant(session, user)
     me = await session.get(User, user.user_id)
     try:
@@ -124,7 +124,7 @@ async def connect(
             provider=body.provider,
         )
     except service.MailboxRefused as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     except ProviderNotConfigured as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     return ConnectOut(authorization_url=url)

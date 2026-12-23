@@ -237,7 +237,7 @@ async def record_consent(
     """
     if not agreed:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=AGREEMENT_REQUIRED_DETAIL,
         )
     existing = await find_consent(session, conversation.id)
