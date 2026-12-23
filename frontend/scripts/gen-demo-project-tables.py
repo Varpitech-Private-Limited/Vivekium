@@ -108,7 +108,7 @@ def sample_files() -> dict[str, bytes]:
     from tests.project_fixtures import SAMPLES
 
     return {
-        **{name: data for name, data in SAMPLES.items() if not name.endswith((".pdf", ".zip"))},
+        **{name: data for name, data in SAMPLES.items() if not name.endswith(".zip")},
         "package.json": b'{"dependencies": {"next": "16", "pg": "8"}, "devDependencies": {"vitest": "1"}}',
         "requirements.txt": b"# web\nfastapi>=0.1\nuvicorn[standard]\npandas==2\n",
         "pyproject.toml": b'[project]\nname = "x"\ndependencies = [\n  "sqlalchemy>=2",\n  "uvicorn[standard]>=0.1",\n]\n'
