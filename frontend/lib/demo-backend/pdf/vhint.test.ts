@@ -87,7 +87,7 @@ describe("the V-HINT PDF on the demo host", () => {
     const lines = strings(new TextDecoder("latin1").decode(vhintPdf(report)));
     const items = report.transcript.sections.flatMap((section) => section.items);
     for (const item of items) expect(lines).toContain(`Question ${item.number}. ${item.kind}`);
-    expect(lines.filter((line) => line === "Answer")).toHaveLength(items.length);
+    expect(lines.filter((line) => line === "Candidate's answer")).toHaveLength(items.length);
   });
 
   it("draws a radar for the whole and for each parameter, and holds no picture", () => {

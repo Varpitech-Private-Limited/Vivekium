@@ -469,7 +469,7 @@ function withNorthwindSettings(hiring: HiringState, ago: (days: number, hours?: 
     if (analysis.payMin && analysis.payMax) setup.pay = [Number(analysis.payMin), Number(analysis.payMax)];
   }
   if (hiring.setups["job-backend"]) hiring.setups["job-backend"].grade = "Managerial";
-  hiring.matchRuns = { ...hiring.matchRuns, "job-trainee": ago(3), "job-head-eng": ago(5), "job-cfo": ago(6) };
+  hiring.matchRuns = { ...hiring.matchRuns, "job-trainee": ago(3), "job-head-eng": ago(5), "job-cfo": ago(4) };
   hiring.decisions["app-kiran-backend"] = { choice: "Do not proceed", reason: "", by: "Divya Sample", at: ago(4) };
   hiring.decisions["app-omar-frontend"] = { choice: "Proceed to next round", reason: "The interview showed the accessibility work in depth.", by: "Divya Sample", at: ago(7) };
   const all = { period: true, title: true, pay: true, third_party: true, education: true, address: true, identity: true, rehire: true };

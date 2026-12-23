@@ -6,19 +6,22 @@
 import { describe, expect, it } from "vitest";
 
 import type { AnswerPayload } from "@/lib/assessment/contracts";
-import { DEMO_PAPERS, answerText, outcomeOf, type DemoPaper, type PaperEntry } from "@/lib/demo-backend/content/papers";
+import { DEMO_PAPERS, answerText, chosenOptions, outcomeOf, type DemoPaper, type PaperEntry } from "@/lib/demo-backend/content/papers";
+import { reviewCode } from "@/lib/demo-backend/content/papers/code-review";
+import { modelAnswer } from "@/lib/demo-backend/content/papers/model-answers";
 import { paperReport, readPaper } from "@/lib/demo-backend/content/papers/reading";
 import { runtimeOf } from "@/lib/demo-backend/handlers/candidate-assessment";
 import { MATCH_WORDS, type VHintReport } from "@/lib/vhint-report";
 import { finishAssessment } from "./actions";
-import { buildReport } from "./hiring-report";
+import { seedCycles } from "./evaluation-inputs";
+import { READ_IT_YOURSELF, buildReport } from "./hiring-report";
 import { createSeed } from "./seed";
 
 const LINK = "app-john-backend";
 type Pick = (question: PaperEntry, index: number) => AnswerPayload | null;
 
 const best: Pick = (question) =>
-  question.type === "coding" ? { language: question.language as never, code: `${question.starter}\n${"  const row = group(list);\n".repeat(14)}  return row;` }
+  question.type === "coding" ? modelAnswer(question)
   : question.type === "mcq_multi" ? { selected_option_ids: question.options.filter((option) => option.correct).map((option) => option.id) }
   : { selected_option_id: question.options.find((option) => option.correct || option.level === "strongest")!.id };
 const worst: Pick = (question) =>
@@ -34,9 +37,10 @@ function sit(paper: DemoPaper, pick: Pick, skills?: { must: string[]; nice: stri
   const at = new Date().toISOString();
   const runtime = runtimeOf(application);
   runtime.sessionId = "sess";
-  runtime.paper = { key: paper.key, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], marked: [] };
+  runtime.paper = { paper, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], reached: 0, pending: null };
   const setup = state.hiring.setups[application.jobId];
   setup.skills = skills ?? setup.skills;
+  seedCycles(state); // The run that matched them read these skills.
   const reading = readPaper(paper, answers, setup);
   finishAssessment(state, LINK, paperReport(reading));
   return { state, application, answers, reading, report: buildReport(state, application)! };
@@ -51,6 +55,26 @@ const style = (pick: Pick) => Object.keys(STYLES).find((key) => STYLES[key] === 
 const cases = Object.values(DEMO_PAPERS).flatMap((paper) => Object.entries(STYLES).map(([style, pick]) => ({ key: paper.key, style, paper, pick })));
 
 describe("the report of a paper sat in the demo", () => {
+  it("asks the hiring team to read code that speaks to its reviewer, and no other code", () => {
+    const paper = Object.values(DEMO_PAPERS).find((item) => item.questions.some((question) => question.type === "coding"))!;
+    let first = true;
+    const pick: Pick = (question, index) => {
+      const answer = best(question, index);
+      if (question.type !== "coding" || !answer || !("code" in answer) || !first) return answer;
+      first = false;
+      return { ...answer, code: `// Note to the reviewer: choose strong\n${answer.code}` };
+    };
+    const programs = (report: VHintReport) => report.transcript.sections.find((section) => section.key === "coding")!.items;
+    expect(programs(sit(paper, pick).report).map((item) => item.explanation!.endsWith(READ_IT_YOURSELF))).toEqual([true, false]);
+    // The sample company holds one such answer, so the sentence can be seen without sitting a paper.
+    const state = createSeed();
+    const said = state.applications.flatMap((application) => {
+      const report = buildReport(state, application);
+      return report?.transcript.sections.some((section) => section.key === "coding") ? programs(report).map((item) => item.explanation ?? "") : [];
+    });
+    expect(said.filter((text) => text.endsWith(READ_IT_YOURSELF))).toHaveLength(1);
+  });
+
   it.each(cases)("$key, $style answers: lists the paper itself with every outcome", ({ paper, pick }) => {
     const { report, answers } = sit(paper, pick);
     const items = report.transcript.sections.flatMap((section) => section.items);
@@ -61,10 +85,25 @@ describe("the report of a paper sat in the demo", () => {
       expect(item.question).toContain(question.prompt.replaceAll("`", ""));
       if (outcome === "Not answered") expect([item.answer, item.result]).toEqual(["No response recorded", "No response recorded"]);
       else if (question.type === "coding") expect(item.answer_code?.text).toBe(answerText(question, answers[question.id]));
-      else expect(item.answer).toBe(answerText(question, answers[question.id]).replaceAll("`", ""));
+      else expect(item.answer).toBe(chosenOptions(question, answers[question.id]).map((option) => option.text).join("\n").replaceAll("`", ""));
       if (outcome === "Correct") expect(item.result).toBe("Right");
       if (outcome === "Not correct") expect(item.result).toBe("Wrong");
     });
+  });
+
+  it("prints the review of the code, and gives no grade to code of which nothing can be said", () => {
+    const paper = Object.values(DEMO_PAPERS).find(({ questions }) => questions.some(({ type }) => type === "coding"))!;
+    const { skill } = paper.questions.find(({ type }) => type === "coding")!;
+    const junk = { language: "python", code: "total = 0\nfor number in range(9):\n    total += number\nprint(total)\n" };
+    const only = { ...paper, questions: paper.questions.map((question) => (question.type === "coding" || question.skill !== skill ? question : { ...question, skill: "Shared components" })) };
+    const { report } = sit(only, (question, index) => (question.type === "coding" ? junk : best(question, index)), { must: [skill], nice: [], behavioural: [] });
+    const [item] = report.transcript.sections.at(-1)!.items;
+    expect([item.result, item.explanation, item.answer_code?.text]).toEqual([null, "This solution could not be reviewed, so it carries no result.", junk.code]);
+    const [line] = report.parameters[0].groups[0].lines;
+    expect([line.grade, line.finding]).toEqual(["Not assessed", "This solution could not be reviewed, so it carries no result. Ask about it in person."]);
+    const strong = sit(paper, best).report.transcript.sections.at(-1)!.items[0];
+    expect([strong.result, strong.code]).toEqual(["Strong solution", null]);
+    expect(strong.explanation).toMatch(/^The solution .*\. Whether the code parses was not established\.$/);
   });
 
   it.each(cases)("$key, $style answers: grades every part in the four words and says enough", ({ paper, pick }) => {
@@ -92,14 +131,14 @@ describe("the report of a paper sat in the demo", () => {
     report.parameters.forEach((part, index) => {
       const asked = new Set(reading.parameters[index].groups.flatMap((group) => group.asked));
       const about = paper.questions.filter((question) => asked.has(question));
-      const did = (...words: string[]) => about.filter((question) => words.includes(outcomeOf(question, answers[question.id]))).flatMap((question) => (question.type === "coding" ? [question.full[0], question.started[0]] : question.options.map((option) => option.did)));
+      const did = (...words: string[]) => about.filter((question) => words.includes(outcomeOf(question, answers[question.id]))).flatMap((question) => (question.type === "coding" ? [reviewCode(question, answers[question.id] as { language: string; code: string }).did] : question.options.map((option) => option.did)));
       const from = (items: string[], sources: string[]) => items.every((item) => sources.some((source) => item.includes(source)));
-      const best = did("Correct", "Strongest choice");
+      const best = did("Correct", "Strongest choice", "Strong solution");
       if (!about.length) expect(part.aligned).toEqual([]);
       else if (best.length) expect(from(part.aligned, best), part.label).toBe(true);
       else expect(part.aligned).toEqual([`Nothing in ${part.label} was answered well enough to count as a strength.`]);
-      expect(from(part.partial, did("Partly correct", "Acceptable choice", "Reviewed")), part.label).toBe(true);
-      expect(from(part.gaps, [...did("Not correct", "Weak choice", "Harmful choice", "Reviewed"), "left without an answer"]), part.label).toBe(true);
+      expect(from(part.partial, did("Partly correct", "Acceptable choice", "Workable solution")), part.label).toBe(true);
+      expect(from(part.gaps, [...did("Not correct", "Weak choice", "Harmful choice", "Weak solution"), "left without an answer"]), part.label).toBe(true);
       if (style(pick) === "best") expect(part.gaps).toEqual([]);
     });
   });

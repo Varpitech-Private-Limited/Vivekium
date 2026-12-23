@@ -26,6 +26,7 @@ from app.models.proctoring import (
 )
 from app.services import rating, reference_code
 from app.services.assessment_formats import types as question_types
+from app.services.miti import paper
 from app.services.proctoring import phrasing
 from app.services.proctoring import report as proctoring_report
 from app.services.vhint import evidence, spec
@@ -319,6 +320,8 @@ PAPER_NOTE = (
     "question the candidate left blank reads No response recorded. Code is reviewed as "
     "written and is not run."
 )
+#: Under a coding answer the automatic review could not rely on. It accuses nobody.
+READ_IT_YOURSELF = "The automatic review could not rely on all of this code. Read it yourself."
 EARLIER_NOTE = (
     "The questions put to the candidate and the answers as recorded. This assessment was a "
     "conversation, so answers carry no result."
@@ -335,6 +338,8 @@ def _item(number: int, question: Any, record: Any, case: Any) -> dict[str, Any]:
         correct, explanation = None, review.get("reasoning")
         if not blank and result is None:
             explanation = "This solution could not be reviewed, so it carries no result."
+        if paper.must_be_read(record):
+            explanation = f"{explanation} {READ_IT_YOURSELF}"
     else:
         keys = payload.get("correct_option_ids") or [
             payload.get("correct_option_id")

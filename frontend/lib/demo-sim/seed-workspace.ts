@@ -85,6 +85,11 @@ export const WORKSPACE_PERSONAS: Persona[] = [
   { id: "p-owner-bluefinch", portal: "company", name: "Asha Sample", role: "Company Admin", email: "asha.sample@northwind.example", organisation: "Bluefinch Sample Health Ltd", about: "Runs the workspace day to day and manages the team below." },
 ];
 
+const FRAMEWORKS_APPROVED = [
+  "job-backend", "job-data", "job-trainee", "job-head-eng", "job-cfo", "job-qa", "job-ops", "job-devops", "job-accounts", "job-talent",
+  "job-finance", "job-accounts-assistant", "job-payroll-executive", "job-recruiter", "job-onboarding",
+];
+
 /** Northwind asks for approval of its final decisions; the other companies ask for none. */
 export function accessSeed(daysAgo: (days: number) => string): AccessState {
   const seat = (staffId: string, role: string, permissions: Record<string, boolean> = {}, jobId = "job-backend") => ({
@@ -100,6 +105,7 @@ export function accessSeed(daysAgo: (days: number) => string): AccessState {
       seat("p-manager", "hiring_manager", { download_reports: true }),
       // They asked for these jobs' approvals, which only somebody on the job may do.
       seat("p-manager", "hiring_manager", {}, "job-data"),
+      seat("p-manager", "hiring_manager", {}, "job-payroll"),
       seat("p-recruiter", "recruiter", {}, "job-frontend"),
       seat("p-staff-ceo", "ceo"),
       // Asked to approve this requisition, which only somebody on the job may do.
@@ -116,7 +122,10 @@ export function accessSeed(daysAgo: (days: number) => string): AccessState {
       // Two steps asked together: the HR Head approved, the Company Owner is next.
       ask("ask-data-req-1", "job-data", null, "requisition", 1, "p-hr", "Divya Sample", daysAgo(3), "approved"),
       ask("ask-data-req-2", "job-data", null, "requisition", 2, "p-owner", "Divya Sample", daysAgo(3), "pending"),
-      ask("ask-data-frame", "job-data", null, "framework", 1, "p-hr", "Divya Sample", daysAgo(2), "pending"),
+      // The Payroll Specialist's skills are not saved yet: they wait for this answer.
+      ask("ask-payroll-frame", "job-payroll", null, "framework", 1, "p-hr", "Divya Sample", daysAgo(2), "pending"),
+      // Every job already matched, and Onboarding Specialist, had its skills approved first.
+      ...FRAMEWORKS_APPROVED.map((id) => ask(`ask-frame-${id}`, id, null, "framework", 1, "p-hr", "Divya Sample", daysAgo(30), "approved")),
       ask("ask-front-req", "job-frontend", null, "requisition", 1, "p-staff-ceo", "Arjun Sample", daysAgo(16), "approved"),
       ask("ask-front-frame", "job-frontend", null, "framework", 1, "p-owner", "Arjun Sample", daysAgo(9), "approved"),
       ask("ask-sam", "job-backend", "app-sam-backend", "hiring_decision", 1, "p-owner", "Arjun Sample", daysAgo(6), "returned",

@@ -145,57 +145,34 @@ export const JUNIOR_MOBILE = buildPaper("junior-mobile", "Mobile engineering, Ju
   LOST_DELIVERIES, CHARGED_TWICE, EXPORT_STOPS, IS_IT_TESTED, UNTIDY_MODULE, REVIEW_CASE, GENERATED_CODE_CASE,
   coding({
     skill: OFFLINE,
-    // shortcut: the coding questions are in Java, because the product's editor has no Kotlin.
-    language: "java",
-    languages: ["java"],
-    prompt: "Write `toSend`. A phone has stored changes to deliveries while it was offline. The method returns the changes that still have to be sent.\n\nIf a delivery was changed several times, only its newest change is sent. Changes the server has already confirmed are left out. The result goes from the oldest to the newest.",
-    constraints: "Each `Change` has a `deliveryId`, a `madeAt` in milliseconds and `confirmed`.\nIf the newest change of a delivery is confirmed, nothing is sent for that delivery.\nAn empty list gives an empty result.",
-    starter: `record Change(String deliveryId, long madeAt, boolean confirmed) {}
-
-class Outbox {
-    static List<Change> toSend(List<Change> stored) {
-        // Your code here
-        return List.of();
-    }
-}
-`,
-    when: "asked to write the method that decides what a phone still has to send",
+    prompt: "Write `toSend`. A phone has stored changes to deliveries while it was offline. The function returns the changes that still have to be sent.\n\nIf a delivery was changed several times, only its newest change is sent. Changes the server has already confirmed are left out. The result goes from the oldest to the newest.",
+    constraints: "Each change has a `delivery_id`, a `made_at` in milliseconds and `confirmed` (true or false).\nIf the newest change of a delivery is confirmed, nothing is sent for that delivery.\nAn empty list gives an empty result.",
+    when: "asked to write the function that decides what a phone still has to send",
     ask: "Talk us through a piece of code of yours that works without a network. What did you do about old changes?",
     full: ["wrote a full solution for choosing what a phone still has to send", "Somebody who can write this can be trusted with work that drivers did without a signal."],
-    started: ["began the method for unsent changes and left most of it open", "The heart of an app that works offline is still missing, so ask to see it done in person."],
+    started: ["began the function for unsent changes and left most of it open", "The heart of an app that works offline is still missing, so ask to see it done in person."],
     explanation: "A clear answer finds the newest change of each delivery first and looks at the confirmation only afterwards, so an older change is never sent over a newer one.",
     looksFor: [
-      "Finds the newest change of each delivery before looking at whether it is confirmed",
-      "Never sends an older change of a delivery whose newest one is confirmed",
-      "Returns the result from the oldest to the newest",
-      "Does not change the list it was given",
+      { does: "keeps one change for each delivery", signs: ["delivery_?id", String.raw`\bmap\b|dict|dictionary|hashmap|group|\{\}|\bset\b`] },
+      { does: "finds the newest change by its time", signs: ["made_?at", String.raw`\bmax|[<>]|sort|order_?by|compar`] },
+      { does: "leaves out what the server has confirmed", signs: [String.raw`(not|!|if|filter|where|continue)[^;\n]*confirmed`] },
+      { does: "returns the result from the oldest to the newest", signs: ["sort|order_?by"] },
     ],
   }),
   coding({
     skill: "Reading and writing code",
-    language: "java",
-    languages: ["java"],
-    prompt: "Write `nextStops`. It takes a driver's stops for the day and returns the ids of the stops that are still open and must be reached within the next `minutes`.\n\nThe most urgent stop comes first. If two stops have the same time, the one with the smaller id comes first.",
-    constraints: "Each `Stop` has an `id`, a `dueAt` in minutes since midnight and `done`.\nA stop that is already late still counts and comes before the others.\nA stop due exactly at the end of the period counts.",
-    starter: `record Stop(int id, int dueAt, boolean done) {}
-
-class Route {
-    static List<Integer> nextStops(List<Stop> stops, int now, int minutes) {
-        // Your code here
-        return List.of();
-    }
-}
-`,
-    when: "asked to write the method that picks a driver's next stops",
-    ask: "Which unusual cases do you try before you call a method finished?",
+    prompt: "Write `nextStops`. It takes a driver's stops for the day, the time now and a number of `minutes`, and returns the ids of the stops that are still open and must be reached within that period.\n\nThe most urgent stop comes first. If two stops have the same time, the one with the smaller id comes first.",
+    constraints: "Each stop has an `id`, a `due_at` in minutes since midnight and `done` (true or false).\nA stop that is already late still counts and comes before the others.\nA stop due exactly at the end of the period counts.",
+    when: "asked to write the function that picks a driver's next stops",
+    ask: "Which unusual cases do you try before you call a function finished?",
     full: ["wrote a full solution for picking the next stops", "The rules were turned into working code, with their edges included."],
-    started: ["began the method for the next stops without finishing it", "It is too early to say how rules with edges would be handled in daily work."],
+    started: ["began the function for the next stops without finishing it", "It is too early to say how rules with edges would be handled in daily work."],
     explanation: "A strong answer keeps late stops, includes the last minute of the period and sorts by time first and id second.",
     looksFor: [
-      "Leaves out stops that are done",
-      "Keeps stops that are already late",
-      "Includes a stop due exactly at the end",
-      "Sorts by time and then by id",
+      { does: "leaves out stops that are done", signs: [String.raw`(not|!|if|filter|where|continue)[^;\n]*done`] },
+      { does: "keeps stops that are already late", signs: [String.raw`^(?![\s\S]*(due_?at["'\]]*\s*>=?\s*now|now\s*<=?\s*\S*due_?at))[\s\S]*due_?at`] },
+      { does: "counts a stop that is due at the very end of the period", signs: [String.raw`<=|>\s*(now|end|limit|until|\()`] },
+      { does: "sorts by time and then by id", signs: ["sort|order_?by|compar", String.raw`due_?at[^;\n]*\bid\b|then|\bid\b[^;\n]*due_?at`] },
     ],
   }),
 ]);

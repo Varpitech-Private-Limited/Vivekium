@@ -120,6 +120,9 @@ const ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "ei
 const numberWord = (n: number) => ONES[n] ?? "more than twenty";
 const countWord = (n: number) => ["never", "once", "twice"][n] ?? `${numberWord(n)} times`;
 const capital = (word: string) => word[0].toUpperCase() + word.slice(1);
+/** The summary's lead when nothing raised a concern (`phrasing.no_concern`): what was noted is counted, never denied. */
+const noConcern = (notes: number) =>
+  notes === 0 ? "No issues were detected during this assessment." : `No concern was found. ${notes === 1 ? "One note was" : `${capital(numberWord(notes))} notes were`} recorded.`;
 
 /** An approximate duration, never a figure. */
 export function durationPhrase(ms: number | null | undefined): string {
@@ -341,7 +344,8 @@ export function proctoringSection(recorded: MonitoringEvent[]): VHintReport["pro
   ];
   const checks: [string, string[]][] = [["Screen and browser", screen], ["Camera", of("camera")], ["Sound", of("audio")], ["Answer patterns", of("answers")]];
   const flagged = checks.some(([, sentences]) => sentences.length > 0);
-  const notable = said.find((row) => row.group !== "system" && row.type !== "BLOCKED_ACTION_ATTEMPTED")?.text;
+  // Blocked attempts lead only when nothing else does: they flag the report too.
+  const notable = (said.find((row) => row.group !== "system" && row.type !== "BLOCKED_ACTION_ATTEMPTED") ?? said.find((row) => row.type === "BLOCKED_ACTION_ATTEMPTED"))?.text;
   const gaps = gapsOf(events);
   return {
     status: flagged ? "Flagged for review" : "No flags observed",
@@ -352,8 +356,10 @@ export function proctoringSection(recorded: MonitoringEvent[]): VHintReport["pro
         ? "Assessment ended early because the camera or microphone stopped and was not restored within the rules the candidate was shown before starting."
         : warnings
           ? `Assessment completed. The candidate was warned ${countWord(warnings)} during the session.`
-          : "Assessment completed. The candidate's browser reported no issues.",
-      notable ? `The most notable thing detected: ${notable[0].toLowerCase()}${notable.slice(1)}` : "No issues were detected during this assessment.",
+          : events.length
+            ? "Assessment completed."
+            : "Assessment completed. The candidate's browser reported no issues.",
+      notable ? `The most notable thing detected: ${notable[0].toLowerCase()}${notable.slice(1)}` : noConcern(events.length),
       warnedSentence(warnings, Boolean(ended)),
       ...gaps.slice(0, 2),
     ].join(" "),

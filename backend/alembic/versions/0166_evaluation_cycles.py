@@ -28,6 +28,9 @@ Design: docs/architecture/ASSESSMENT_PAPER_DESIGN.md sections 1 and 3.
 The release before this one runs on it: every column is nullable or defaulted.
 The downgrade refuses once a run has frozen a cycle or somebody has written an
 input for an empty seat.
+
+Measured on 100,000 applications: ACCESS EXCLUSIVE on `job_candidate_links` for
+38.6 s, about 36 s of it the backfill of step 6 and 2.7 s without rows.
 """
 from __future__ import annotations
 

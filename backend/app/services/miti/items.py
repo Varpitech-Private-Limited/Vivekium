@@ -613,7 +613,7 @@ async def _rubric_scored(
                 items.append(ItemEvaluation(question.id, ANSWER_UNANSWERED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED))
                 continue
             used.append(
-                answer
+                compensation_guard.redact_answer(question.prompt, answer)
                 or format_rendering.transcript_line(
                     question_type,
                     dict(getattr(question, "payload_json", None) or {}),
@@ -643,7 +643,7 @@ async def _rubric_scored(
                 )
             items.append(ItemEvaluation(question.id, ANSWER_UNANSWERED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED))
             continue
-        used.append(answer)
+        used.append(compensation_guard.redact_answer(question.prompt, answer))
         await _record_evidence(session, context, skill, question, locators.get(key, ()))
         if question_type == question_types.EVIDENCE_BASED:
             score, prose_failure = await _format_evaluation(

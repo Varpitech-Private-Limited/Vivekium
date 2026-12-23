@@ -211,6 +211,7 @@ export function deleteCandidate(draft: DemoState, candidateId: string): void {
   draft.hiring.checks = draft.hiring.checks.filter((check) => check.candidateId !== candidateId);
   const left = new Set(draft.applications.map((a) => a.id));
   draft.hiring.decisions = Object.fromEntries(Object.entries(draft.hiring.decisions).filter(([id]) => left.has(id)));
+  draft.hiring.matchedIn = Object.fromEntries(Object.entries(draft.hiring.matchedIn ?? {}).filter(([id]) => left.has(id)));
   draft.consents = draft.consents.filter((consent) => !consent.key.startsWith(ASSESSMENT_CONSENT));
   sendEmail(draft, { to: email, toName: name, from: "Vivekium", template: "account_deleted", data: {} });
   draft.session.candidate = null;

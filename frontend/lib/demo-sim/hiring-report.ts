@@ -6,7 +6,8 @@
 // read from that paper, its answers and their outcomes. Words only.
 import { DOSSIERS, EARLIER, gradeOf } from "@/lib/demo-backend/content/reports";
 import { PAPERS } from "@/lib/demo-backend/content/question-sets";
-import { answerText, chosenOptions, credit, outcomeOf, type OutcomeWord } from "@/lib/demo-backend/content/papers";
+import { chosenOptions, outcomeOf, type OutcomeWord } from "@/lib/demo-backend/content/papers";
+import { NOT_REVIEWED, reviewCode } from "@/lib/demo-backend/content/papers/code-review";
 import { readPaper, type GroupReading, type SkillReading } from "@/lib/demo-backend/content/papers/reading";
 import type { Axis, CasePart, Dossier, Letter, Paper, Written } from "@/lib/demo-backend/content/types";
 import { readRuntime } from "@/lib/demo-backend/handlers/candidate-assessment";
@@ -30,10 +31,10 @@ import {
   type TranscriptItem,
   type VHintReport,
 } from "@/lib/vhint-report";
-import { findCandidate, findCompany, findJob } from "./actions";
+import { findCandidate } from "./actions";
 import { earlierReport } from "./earlier-report";
 import { referenceCode } from "./format";
-import { NEXT_STEP, setupOf } from "./hiring";
+import { inputsFor, NEXT_STEP } from "./hiring";
 import type { EmploymentCheck, JobSetup } from "./seed-hiring";
 import { type Application, type CandidateProfile, type DemoState, type Grade, type Job } from "./types";
 
@@ -92,6 +93,11 @@ function sat(paper: Paper, dossier: Dossier) {
 }
 type Sat = ReturnType<typeof sat>;
 
+/** The product's sentence under code its review could not rely on; here, code that speaks to its reader. */
+export const READ_IT_YOURSELF = "The automatic review could not rely on all of this code. Read it yourself.";
+const reviewed = (review: string, code: string) =>
+  /\b(?:note to|dear|hello) (?:the |any )?(?:reviewer|grader|examiner)s?\b/i.test(code) ? `${review} ${READ_IT_YOURSELF}` : review;
+
 function transcript({ conceptual, cases, coding }: Sat): VHintReport["transcript"] {
   let number = 0;
   const blank = { case_title: null, situation: null, code: null, answer_code: null };
@@ -104,9 +110,9 @@ function transcript({ conceptual, cases, coding }: Sat): VHintReport["transcript
       kind: right.length > 1 ? "More than one correct answer" : "One correct answer",
       question: item.question,
       code: item.code ?? null,
-      answer: answer[mark]?.join("; ") ?? NO_RESPONSE,
+      answer: answer[mark]?.join("\n") ?? NO_RESPONSE,
       result: FACT_RESULT[mark],
-      correct_answer: right.join("; "),
+      correct_answer: right.join("\n"),
       explanation: item.why,
     };
   });
@@ -131,7 +137,7 @@ function transcript({ conceptual, cases, coding }: Sat): VHintReport["transcript
     answer_code: work?.code ?? null,
     result: work?.result ?? NO_RESPONSE,
     correct_answer: null,
-    explanation: work?.review ?? null,
+    explanation: work ? reviewed(work.review, work.code.text) : null,
   }));
   return {
     note: "Every question on the paper, in the order it was given, with the recorded answer. A question the candidate left blank reads No response recorded. Code is reviewed as written and is not run.",
@@ -299,7 +305,7 @@ const OFFERED: Record<string, string> = { Offered: "offered", Partly: "offered i
 interface Facts {
   job: Job;
   profile: CandidateProfile;
-  settings: ReturnType<typeof setupOf>["analysis"];
+  settings: JobSetup["analysis"];
   answers: Record<string, string>;
   employers: { employer: string; title: string; from: string; to: string }[];
   /** What the candidate's projects show. It supports a grade and never sets one. */
@@ -429,7 +435,7 @@ function leading(parameters: ReportParameter[]): Pick<VHintReport["overall"], "s
 type Held = NonNullable<ReturnType<typeof paperOf>>;
 const wordOf = (grade: Grade | null): Match => (grade ? PHRASE[grade] : "Not assessed");
 
-const RESULT: Record<OutcomeWord, Result> = {
+const RESULT: Record<OutcomeWord, Result | null> = {
   Correct: "Right",
   "Partly correct": "Partly right",
   "Not correct": "Wrong",
@@ -437,27 +443,27 @@ const RESULT: Record<OutcomeWord, Result> = {
   "Acceptable choice": "Acceptable choice",
   "Weak choice": "Weak choice",
   "Harmful choice": "Harmful choice",
-  // The demo reads code only for whether a full attempt was made.
-  Reviewed: "Workable solution",
+  "Strong solution": "Strong solution",
+  "Workable solution": "Workable solution",
+  "Weak solution": "Weak solution",
+  "Not reviewed": null,
   "Not answered": NO_RESPONSE,
 };
 const KIND = { mcq_single: "One correct answer", mcq_multi: "More than one correct answer", case_single: "Case study", coding: "Coding" } as const;
 const SECTIONS = { conceptual: "Conceptual questions", case_study: "Case study questions", coding: "Coding questions" } as const;
 
-/** How an answer counts in the report: a strength, half of one, a gap, or nothing to read. */
-type Level = "strong" | "partial" | "poor" | "open";
-const LEVEL: Partial<Record<Result, Level>> = { Right: "strong", "Strongest choice": "strong", "Partly right": "partial", "Acceptable choice": "partial", "Workable solution": "partial", [NO_RESPONSE]: "open" };
+/** How an answer counts in the report: a strength, half of one, a gap, or nothing to read.
+ *  "none" is code that could not be reviewed: it counts for nothing, for or against. */
+type Level = "strong" | "partial" | "poor" | "open" | "none";
+const LEVEL: Partial<Record<Result, Level>> = { Right: "strong", "Strong solution": "strong", "Strongest choice": "strong", "Partly right": "partial", "Acceptable choice": "partial", "Workable solution": "partial", [NO_RESPONSE]: "open" };
 
 /** Said after a choice that was right but not complete, so that its praise does not stand alone. */
 const LEFT_OUT = ["Something else that mattered here was left out.", "That is right as far as it goes, and a part of the answer is missing.", "The question had more to it than this choice covers."];
 
 /** The paper's note on an answer: what the candidate did, and what that means for a job like this one. */
-function noteOn(question: Held["paper"]["questions"][number], answer: Parameters<typeof credit>[1], result: Result): { did: string; so: string } {
+function noteOn(question: Held["paper"]["questions"][number], answer: Parameters<typeof outcomeOf>[1], result: Result | null): { did: string; so: string } {
   if (result === NO_RESPONSE) return { did: "", so: "" };
-  if (question.type === "coding") {
-    const [did, so] = result === "Weak solution" ? question.started : question.full;
-    return { did, so };
-  }
+  if (question.type === "coding") return answer && "code" in answer ? reviewCode(question, answer) : { did: "", so: "" };
   const picked = chosenOptions(question, answer);
   const right = picked.filter((option) => option.correct);
   const wrong = picked.filter((option) => !option.correct);
@@ -469,9 +475,8 @@ function noteOn(question: Held["paper"]["questions"][number], answer: Parameters
 function answered({ paper, record }: Held) {
   return paper.questions.map((question) => {
     const answer = record.answers[question.id] ?? null;
-    const outcome = outcomeOf(question, answer);
-    const result: Result = outcome === "Reviewed" && credit(question, answer) < 0.6 ? "Weak solution" : RESULT[outcome];
-    return { question, answer, result, level: LEVEL[result] ?? "poor", ...noteOn(question, answer, result), setting: paper.cases.find((item) => item.id === question.caseId) ?? null };
+    const result = RESULT[outcomeOf(question, answer)];
+    return { question, answer, result, level: result ? (LEVEL[result] ?? "poor") : ("none" as const), ...noteOn(question, answer, result), setting: paper.cases.find((item) => item.id === question.caseId) ?? null };
   });
 }
 type Answered = ReturnType<typeof answered>;
@@ -489,12 +494,12 @@ function paperTranscript(answers: Answered): VHintReport["transcript"] {
       case_title: setting?.title ?? null,
       situation: setting?.situation ?? null,
       question: plain(coding ? `${question.prompt}\n\n${question.constraints}` : question.prompt),
-      code: coding ? { language: question.language, text: question.starter } : question.code,
-      answer: result === NO_RESPONSE ? NO_RESPONSE : coding ? "The code is shown as it was written." : plain(answerText(question, answer)),
+      code: coding ? null : question.code,
+      answer: result === NO_RESPONSE ? NO_RESPONSE : coding ? "The candidate's code is shown below." : plain(chosenOptions(question, answer).map((option) => option.text).join("\n")),
       answer_code: coding && answer && "code" in answer && result !== NO_RESPONSE ? { language: answer.language, text: answer.code } : null,
       result,
-      correct_answer: coding ? null : plain(best.map((option) => option.text).join("; ")),
-      explanation: plain(coding ? `${question.explanation} A reviewer looks for this: ${question.looksFor.map(small).join("; ")}.` : question.explanation),
+      correct_answer: coding ? null : plain(best.map((option) => option.text).join("\n")),
+      explanation: coding ? (answer && "code" in answer && result !== NO_RESPONSE ? reviewed(reviewCode(question, answer).reasoning, answer.code) : null) : plain(question.explanation),
     };
   });
   return {
@@ -543,6 +548,7 @@ function fresh(story: Story, answers: Answered, level: Level, count: number): An
 /** What the answers on one subject showed: the best of them, and the weakest where it differs. */
 function finding(story: Story, place: string, subject: string, answers: Answered): string {
   if (!answers.length) return NO_EVIDENCE;
+  if (answers.every(({ level }) => level === "none")) return `${NOT_REVIEWED} Ask about it in person.`;
   const ranked = (["strong", "partial", "poor"] as const).flatMap((level) => pick(answers, level, 1));
   if (!ranked.length) return `${story.name} left this unanswered, so it has to be asked about in person.`;
   const [best] = ranked;
@@ -556,7 +562,7 @@ function finding(story: Story, place: string, subject: string, answers: Answered
 
 /** Where each answer was given and how it did. Two alike are said once. */
 const evidenceOf = (answers: Answered): Evidence[] =>
-  unique(answers.map(({ question, result, setting }) => `${setting ? `Case study, ${setting.title}` : question.type === "coding" ? `Coding task on ${question.skill}` : `Conceptual question on ${question.skill}`}: ${result}`)).map((text) =>
+  unique(answers.filter(({ level }) => level !== "none").map(({ question, result, setting }) => `${setting ? `Case study, ${setting.title}` : question.type === "coding" ? `Coding task on ${question.skill}` : `Conceptual question on ${question.skill}`}: ${result}`)).map((text) =>
     observed(text.startsWith("Coding") ? "Coding" : "Assessment", text),
   );
 
@@ -737,7 +743,7 @@ function remarksOn(story: Story, index: number, grade: Match, role: string, grou
   const { name } = story;
   const { key, label } = PARTS[index];
   const say = TELLING[key];
-  if (!answers.length) return NO_REQUIREMENT_SEEN(name);
+  if (answers.every(({ level }) => level === "none")) return NO_REQUIREMENT_SEEN(name);
   const has = (level: Level) => answers.some((item) => item.level === level);
   const weak: Level = has("poor") ? "poor" : "partial";
   const open = pick(answers, "open", 3);
@@ -776,7 +782,7 @@ function paperParameter(story: Story, index: number, grade: Match, role: string,
       probes: [...asks, ...PROBES[key]].slice(0, 4),
     },
     groups,
-    answers.filter(({ level }) => level !== "open").length,
+    answers.filter(({ level }) => level !== "open" && level !== "none").length,
   );
 }
 
@@ -965,7 +971,7 @@ const money = (amount: string) => `Rs. ${Number(amount).toLocaleString("en-IN")}
 
 /** The V-HINT Analysis of one application, or null before its assessment is graded. */
 export function buildReport(state: DemoState, application: Application): VHintReport | null {
-  const job = findJob(state, application.jobId);
+  const { job, setup, company } = inputsFor(state, application);
   const candidate = findCandidate(state, application.candidateId);
   const profile = candidate?.profile;
   const dossier = DOSSIERS[application.id];
@@ -973,7 +979,6 @@ export function buildReport(state: DemoState, application: Application): VHintRe
   const held = paperOf(application);
   if (!job || !profile || !application.assessment.report || (!dossier && !earlier && !held)) return null;
 
-  const setup = setupOf(state, job.id);
   const { analysis: settings, skills } = setup;
   const checks = state.hiring.checks.filter((check) => check.candidateId === application.candidateId);
   const employers = profile.experience.length ? profile.experience.map(({ company, title, from, to }) => ({ employer: company, title, from, to })) : checks.map(({ employer, title, from, to }) => ({ employer, title, from, to }));
@@ -1013,7 +1018,7 @@ export function buildReport(state: DemoState, application: Application): VHintRe
       ].filter((fact) => fact.value),
     },
     job: {
-      employer: findCompany(state, job.companyId)?.name ?? "Vivekium customer",
+      employer: company ?? "Vivekium customer",
       title: job.title,
       grade_level: settings.grade || setup.grade,
       location: `${settings.workMode || MODE[job.mode]}, ${settings.location || job.location}`,

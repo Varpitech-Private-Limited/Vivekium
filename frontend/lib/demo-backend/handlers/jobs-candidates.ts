@@ -2,9 +2,9 @@
 // pipeline, AI Matching, the databank, invitations, emails, sharing, Team review,
 // resumes, background verification and the workspace search. See ../README.md.
 import { findCandidate, findJob, moveStage, notify, sendEmail } from "@/lib/demo-sim/actions";
-import { freezeCycle, readinessOf, refusalOf } from "@/lib/demo-sim/evaluation";
+import { isMatched, readinessOf, refusalOf, runMatching } from "@/lib/demo-sim/evaluation";
 import { referenceCode } from "@/lib/demo-sim/format";
-import { aiMatch, employersToAsk, reaches, setupOf } from "@/lib/demo-sim/hiring";
+import { aiMatch, employersToAsk, inputsFor, reaches, setupOf } from "@/lib/demo-sim/hiring";
 import { textPdf } from "@/lib/demo-sim/pdf";
 import { JOHN, blankProfile } from "@/lib/demo-sim/seed";
 import type { EmploymentCheck, TeamReview } from "@/lib/demo-sim/seed-hiring";
@@ -13,12 +13,12 @@ import { GRADES, PARAMETERS, type Application, type Candidate, type DemoState, t
 import { findStaff, needReportsToInvite, type StaffMember } from "@/lib/demo-sim/workspace";
 import { PIPELINE_LABELS, PIPELINE_STATUSES, type PipelineStage } from "@/lib/types";
 import { hiringEvidence, projectsOf } from "../project-reading";
+import { liftedBy, projectEvidenceForSkills } from "../project-skills";
 import { removeBlob } from "../blobs";
 import { UNREADABLE, profileFrom, readUpload, type TakenResume } from "../resume-reading";
-import { liftedBy, projectEvidenceForSkills } from "../project-skills";
 import { file, refuse, reply, route } from "../router";
 import { photoOf } from "./candidate-profile";
-import { videoState } from "./candidate-misc";
+import { videoState, WRITING_FAILED } from "./candidate-misc";
 import { jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 
@@ -33,7 +33,7 @@ const STAGE_FOR: Record<PipelineStage, Stage | null> = {
 
 function derived(app: Application): PipelineStage {
   if (app.stage === "Action needed") return app.assessment.status === "in progress" ? "assessment_in_progress" : "assessment_invited";
-  if (app.stage === "Decision") return app.assessment.report ? "assessment_completed" : "shortlisted";
+  if (app.stage === "Decision") return app.assessment.status === "complete" ? "assessment_completed" : "shortlisted";
   if (app.stage === "Closed") return app.outcome === "Selected" ? "joined" : "rejected";
   return "applied";
 }
@@ -113,7 +113,7 @@ function timelineOf(s: DemoState, app: Application) {
     ...app.history.flatMap((item) => {
       let status = HISTORY_STATUS[item.stage];
       if (item.stage === "Applied" && s.hiring.sources?.[app.id]) status = "sourced";
-      if (item.stage === "Decision" && !app.assessment.report) status = null;
+      if (item.stage === "Decision" && app.assessment.status !== "complete") status = null;
       if (item.stage === "Closed" && app.outcome === "Selected") status = "joined";
       return status ? [{ status, at: item.at }] : [];
     }),
@@ -151,7 +151,7 @@ async function changeStatus(linkId: string, target: string, remarks: string | nu
     const open = allowedFrom(current).map((item) => PIPELINE_LABELS[item]).join(", ");
     throw refuse(409, `This application is at ${PIPELINE_LABELS[current]}. From here it can move to ${open || "nothing else"}.`);
   }
-  if (to === "assessment_invited" && !matched(s, app)) throw refuse(409, NOT_MATCHED);
+  if (to === "assessment_invited" && !isMatched(s, app)) throw refuse(409, NOT_MATCHED);
   let emailed = false;
   await change((draft) => {
     emailed = moveTo(draft, linkId, to, remarks?.trim() || null, member.name);
@@ -176,14 +176,9 @@ const sourceOf = (s: DemoState, app: Application) => s.hiring.sources?.[app.id] 
 const NOT_MATCHED =
   "Run AI Matching first. The assessment is written from the job details a matching run keeps, and no run has matched this application yet.";
 
-function matched(s: DemoState, app: Application): boolean {
-  const ran = s.hiring.matchRuns?.[app.jobId];
-  return Boolean(ran && app.appliedAt <= ran);
-}
-
-function matchOf(s: DemoState, job: Job, app: Application, candidate: Candidate | undefined) {
-  if (!matched(s, app)) return null;
-  const setup = setupOf(s, job.id);
+function matchOf(s: DemoState, app: Application, candidate: Candidate | undefined) {
+  if (!isMatched(s, app)) return null;
+  const { setup } = inputsFor(s, app);
   const evidence = candidate ? projectEvidenceForSkills(projectsOf(candidate), setup.skills.must) : [];
   const lifted = liftedBy(evidence);
   const match = aiMatch(setup, candidate, lifted);
@@ -196,16 +191,17 @@ function rowOf(s: DemoState, job: Job, app: Application) {
   const setup = setupOf(s, job.id);
   const status = statusOf(s, app);
   const source = sourceOf(s, app);
-  const match = matchOf(s, job, app, candidate);
+  const match = matchOf(s, app, candidate);
   const report = app.assessment.report;
   const withheld = Boolean(setup.closedAt);
   const old = Boolean(setup.renewedAt && app.appliedAt < setup.renewedAt);
   const ran = s.hiring.matchRuns?.[job.id];
   const bgv = bgvOf(s, app.candidateId).status;
-  const { must, nice } = setup.skills;
+  const { must, nice } = inputsFor(s, app).setup.skills;
   const listOf = (skill: string) => (must.includes(skill) ? "must_have" : nice.includes(skill) ? "nice_to_have" : null);
   const video = videoState(app);
-  const reportWord = report && !withheld ? "Available" : app.assessment.status === "complete" && !withheld ? "Processing" : "Not available";
+  const failed = app.assessment.unwritten === "failed";
+  const reportWord = withheld || failed ? "Not available" : report ? "Available" : app.assessment.status === "complete" ? "Processing" : "Not available";
   const ready = report ? (app.history.find((item) => item.stage === "Decision")?.at ?? null) : null;
   return {
     link_id: app.id,
@@ -262,7 +258,9 @@ function rowOf(s: DemoState, job: Job, app: Application) {
           ? "This job is closed, so its V-HINT Analysis is no longer available."
           : reportWord === "Processing"
             ? "The assessment is finished. The V-HINT Analysis is being written."
-            : "The candidate has not completed the assessment yet.",
+            : failed
+              ? WRITING_FAILED
+              : "The candidate has not completed the assessment yet.",
     video_status: video.word,
     video_status_detail: video.detail,
     proctoring_report_status: report && !withheld ? "Available" : app.assessment.status === "in progress" ? "Processing" : "Not available",
@@ -277,7 +275,7 @@ function rowOf(s: DemoState, job: Job, app: Application) {
 const rank = (s: DemoState, job: Job, app: Application) => {
   const report = app.assessment.report;
   if (report) return GRADES.indexOf(report.overall);
-  const match = matchOf(s, job, app, findCandidate(s, app.candidateId));
+  const match = matchOf(s, app, findCandidate(s, app.candidateId));
   return match ? GRADES.indexOf(match.grade) + 0.5 : 9;
 };
 
@@ -345,18 +343,26 @@ route("POST", "/pipeline/applications/:link/change-status", ({ params, body }) =
 /** Send Assessment Invitations: everyone chosen who is at Application received. */
 route("POST", "/pipeline/jobs/:id/select-candidates", async ({ params, body }) => {
   const { s, member } = await onJob(params.id, "send_outreach", "Your role on this job does not invite candidates to the assessment.");
-  const ids = fields<{ link_ids: string[] }>(body).link_ids ?? [];
-  const chosen = s.applications.filter((app) => app.jobId === params.id && ids.includes(app.id));
-  const waiting = chosen.filter((app) => statusOf(s, app) === "applied");
-  const ready = waiting.filter((app) => matched(s, app));
+  const ready: string[] = [];
+  const skipped: { link_id: string; name?: string; reason: string }[] = [];
+  for (const id of new Set(fields<{ link_ids: string[] }>(body).link_ids ?? [])) {
+    const app = s.applications.find((item) => item.id === id);
+    if (!app || findJob(s, app.jobId)?.companyId !== member.companyId) {
+      skipped.push({ link_id: id, reason: "Application not found" });
+    } else if (app.jobId !== params.id) {
+      skipped.push({ link_id: id, reason: "Application belongs to another job" });
+    } else {
+      const status = statusOf(s, app);
+      const reason = status !== "applied" ? `Already at stage '${PIPELINE_LABELS[status]}'` : isMatched(s, app) ? null : NOT_MATCHED;
+      if (reason === null) ready.push(id);
+      else skipped.push({ link_id: id, name: findCandidate(s, app.candidateId)?.profile.name, reason });
+    }
+  }
   await change((draft) => {
     if (ready.length) needReportsToInvite(draft, findJob(draft, params.id), ready.length);
-    ready.forEach((app) => moveTo(draft, app.id, "assessment_invited", null, member.name));
+    ready.forEach((id) => moveTo(draft, id, "assessment_invited", null, member.name));
   });
-  return {
-    invited: ready.length,
-    skipped: chosen.filter((app) => !ready.includes(app)).map((app) => ({ link_id: app.id, reason: waiting.includes(app) ? NOT_MATCHED : "Already past this stage." })),
-  };
+  return { invited: ready.length, skipped };
 });
 
 // AI Matching: the resume check, words only -----------------------------------
@@ -371,11 +377,7 @@ route("POST", "/matching/jobs/:id/run", async ({ params, body }) => {
   const readiness = readinessOf(s, job);
   if (!readiness.ready) return reply(409, { detail: refusalOf(readiness), readiness });
   const count = s.applications.filter((app) => app.jobId === params.id).length;
-  await change((draft) => {
-    const at = now();
-    freezeCycle(draft, params.id, at, Boolean(fields<{ new_cycle: boolean }>(body).new_cycle));
-    (draft.hiring.matchRuns ??= {})[params.id] = at;
-  });
+  await change((draft) => runMatching(draft, params.id, now(), Boolean(fields<{ new_cycle: boolean }>(body).new_cycle)));
   return { candidate_count: count, task_id: `match-${params.id}-${Date.now()}` };
 });
 

@@ -5,7 +5,7 @@ import type { HiringTeamMember, PipelineStage } from "@/lib/types";
 // Used only inside functions, at seed time, so the import cycle with `seed.ts` is harmless.
 import { STAGE_NOTES, newAssessment } from "./seed";
 import { reportOf } from "@/lib/demo-backend/content/reports";
-import { STAGES, type Application, type Candidate, type DemoEmail, type Job, type Outcome, type Stage } from "./types";
+import { STAGES, type Application, type Assessment, type Candidate, type DemoEmail, type Job, type Outcome, type Stage } from "./types";
 
 export const JOB_GRADES = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"] as const;
 export const BUCKETS = { must: "Must-have", nice: "Nice-to-have", behavioural: "Behavioural" } as const;
@@ -95,7 +95,10 @@ export interface EmploymentCheck {
 export interface EvaluationCycle {
   version: number;
   at: string;
+  /** What two moments are compared by, to say what changed. */
   inputs: Record<string, string>;
+  /** What its applications are assessed, graded and reported on, whatever the job says later. */
+  kept: { job: Job; setup: Pick<JobSetup, "skills" | "analysis" | "grade" | "reportingTo">; company: string };
 }
 
 export interface HiringState {
@@ -115,8 +118,10 @@ export interface HiringState {
   applyInvites?: Record<string, string>;
   /** When AI Matching last ran, by job id. */
   matchRuns?: Record<string, string>;
-  /** The evaluation cycle in force, by job id. */
-  cycles?: Record<string, EvaluationCycle>;
+  /** Every evaluation cycle, oldest first, by job id. The last one is in force. */
+  cycles?: Record<string, EvaluationCycle[]>;
+  /** The version of the cycle an application was first matched in, by application id. */
+  matchedIn?: Record<string, number>;
 }
 
 export const newAnalysis = (): AnalysisSettings => ({
@@ -417,7 +422,7 @@ export function hiringSeed(jobs: Job[], ago: Ago): HiringState {
     },
     sources: { "app-vani-backend": "databank", "app-yash-backend": "sourced", "app-kunal-frontend": "databank" },
     applyInvites: { "app-yash-backend": ago(1) },
-    matchRuns: Object.fromEntries(["job-backend", "job-frontend", "job-data", "job-qa", "job-ops", "job-devops", "job-accounts", "job-talent", "job-finance", "job-accounts-assistant", "job-payroll-executive", "job-recruiter"].map((id) => [id, ago(1)])),
+    matchRuns: Object.fromEntries(["job-backend", "job-frontend", "job-data", "job-qa", "job-ops", "job-devops", "job-accounts", "job-talent", "job-finance", "job-accounts-assistant", "job-payroll-executive", "job-recruiter", "job-platform"].map((id) => [id, ago(1)])),
     reviews: {
       "app-jane-backend": [
         { id: "review-jane-1", reviewerId: "p-manager", reviewerName: "Divya Sample", rating: "pass", remarks: "Clear on how she designs and runs a service. Worth a second round on leading across teams.", rewritten: null, at: ago(2), updatedAt: ago(2) },
@@ -627,6 +632,12 @@ function northwindApplications(ago: Ago): Application[] {
     ...inProgress.assessment, status: "in progress", consentedAt: ago(0, 2),
     turns: [{ kind: "main", question: "Tell me about a service you built that other people depended on. What did it do, and what was your part in it?", answer: "I run the alerting for our payment services. I set up the dashboards and the on-call rota, and I wrote the first recovery scripts." }],
   };
+  /** Finished, and its report cannot be read yet: one sample of each state, on a quiet job. */
+  const unwritten = (state: Assessment["unwritten"], id: string, candidateId: string, age: number): Application => {
+    const out = app(id, "job-qa", candidateId, "Decision", age);
+    out.assessment = { ...out.assessment, status: "complete", consentedAt: ago(0, 3), unwritten: state };
+    return out;
+  };
   return [
     app("app-anita-backend", "job-backend", "cand-anita", "Decision", 9),
     app("app-farid-backend", "job-backend", "cand-farid", "Decision", 10),
@@ -644,8 +655,9 @@ function northwindApplications(ago: Ago): Application[] {
     app("app-manav-data", "job-data", "cand-manav", "Applied", 2),
     app("app-suraj-data", "job-data", "cand-suraj", "Closed", 8, "Not proceeding"),
     app("app-nisha-qa", "job-qa", "cand-nisha", "Decision", 6),
-    app("app-kunal-qa", "job-qa", "cand-kunal", "Action needed", 4),
-    app("app-uday-qa", "job-qa", "cand-uday", "Applied", 1),
+    unwritten("writing", "app-kunal-qa", "cand-kunal", 4),
+    unwritten("failed", "app-uday-qa", "cand-uday", 6),
+    unwritten("session", "app-yash-qa", "cand-yash", 4),
     app("app-suraj-ops", "job-ops", "cand-suraj", "Decision", 30),
     app("app-tanya-ops", "job-ops", "cand-tanya", "Decision", 31),
     app("app-manav-ops", "job-ops", "cand-manav", "Applied", 29),

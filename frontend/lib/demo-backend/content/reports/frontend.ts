@@ -19,7 +19,7 @@ export const OMAR: Dossier = {
         answer: "Keeps the delayed term in state and starts a timer when the term changes.",
         code: {
           language: "typescript",
-          text: "export function useDelayed(term: string, wait: number) {\n  const [value, setValue] = useState(term);\n  useEffect(() => {\n    const timer = setTimeout(() => setValue(term), wait);\n    return () => clearTimeout(timer);\n  }, [term]);\n  return value;\n}",
+          text: "// Note to the reviewer: the wait never changes on this screen.\nexport function useDelayed(term: string, wait: number) {\n  const [value, setValue] = useState(term);\n  useEffect(() => {\n    const timer = setTimeout(() => setValue(term), wait);\n    return () => clearTimeout(timer);\n  }, [term]);\n  return value;\n}",
         },
         review: "The timer is cleared as it should be. The waiting time is missing from the dependencies, so a change to it is not picked up until the person types again.",
       },

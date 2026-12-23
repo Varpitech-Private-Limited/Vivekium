@@ -115,6 +115,8 @@ export interface Assessment {
   turns: Turn[];
   /** Words only, filled when the assessment is complete. */
   report: Report | null;
+  /** Where the report of a sample application stands instead: still being written, waiting for the session's record, or given up. */
+  unwritten?: "writing" | "session" | "failed";
 }
 
 export type Outcome = "Selected" | "Not proceeding" | "Withdrawn";
