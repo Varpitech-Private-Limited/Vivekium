@@ -48,7 +48,12 @@ async function fill(image: HTMLImageElement): Promise<void> {
   if (!url) return;
   image.removeAttribute("src");
   const response = await fetch(url, { credentials: "include" });
-  if (response.ok) image.src = URL.createObjectURL(await response.blob());
+  if (response.ok) {
+    const href = URL.createObjectURL(await response.blob());
+    // The picture stays; the copy of its file does not outlive it.
+    image.addEventListener("load", () => URL.revokeObjectURL(href), { once: true });
+    image.src = href;
+  }
   else image.dispatchEvent(new Event("error"));
 }
 

@@ -679,9 +679,9 @@ const DOCUMENTS: [ComplianceDocumentType, string, ComplianceSlot["group"]][] = [
 /** Every filed document opens this one page, whatever was chosen. */
 export const SAMPLE_DOCUMENT = "/demo/sample-document.pdf";
 
-export const documentSlots = (workspace: Workspace | undefined): ComplianceSlot[] =>
+export const documentSlots = (documents: Workspace["documents"]): ComplianceSlot[] =>
   DOCUMENTS.map(([document_type, label, group]) => {
-    const file = workspace?.documents.find((item) => item.type === document_type);
+    const file = documents.find((item) => item.type === document_type);
     return {
       document_type,
       label,

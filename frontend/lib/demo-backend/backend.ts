@@ -1,7 +1,6 @@
 // Answers one API request from the demo data in this browser. Loaded only on
 // the demo host, on the first API call (install.ts).
 import { latency } from "@/lib/demo-sim/store";
-import { filesRead } from "./blobs";
 import { apiPath, DemoRefusal, DemoReply, match, type Method } from "./router";
 import "./handlers";
 
@@ -37,7 +36,7 @@ export async function handle(request: Request): Promise<Response> {
   }
   const { body, form } = await readBody(request);
   const query = new URL(request.url, "http://demo.invalid").searchParams;
-  await Promise.all([latency(), filesRead()]);
+  await latency();
   try {
     const result = await found.handler({ method, path, params: found.params, query, body, form });
     if (result instanceof DemoReply) {

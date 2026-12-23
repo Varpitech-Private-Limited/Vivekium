@@ -134,8 +134,10 @@ route("GET", "/companies/me/profile/research/:task", ({ params }) => {
 
 /* Compliance documents */
 
-const slots = (companyId: string) => documentSlots(workspaceOf(getState(), companyId) ?? undefined);
-const DOCUMENT_TYPES = documentSlots(undefined).map((slot) => slot.document_type);
+/** What the company has filed. A document whose file went with the tab is not filed: the page asks for it again. */
+const filed = (companyId: string) => (workspaceOf(getState(), companyId)?.documents ?? []).filter((item) => !item.key || storedBlob(item.key));
+const slots = (companyId: string) => documentSlots(filed(companyId));
+const DOCUMENT_TYPES = documentSlots([]).map((slot) => slot.document_type);
 
 route("GET", "/companies/me/compliance-documents", () => {
   const viewer = me();
@@ -166,9 +168,9 @@ route("GET", "/companies/me/compliance-documents/:type/download", ({ params }) =
   const viewer = me();
   need(viewer, "view_compliance_documents", "Your role cannot see the company's documents.");
   const s = getState();
-  const row = workspaceOf(s, viewer.companyId)?.documents.find((item) => item.type === params.type);
+  const row = filed(viewer.companyId).find((item) => item.type === params.type);
   if (!row) throw refuse(404, "Document not found");
-  const label = documentSlots(undefined).find((slot) => slot.document_type === params.type)?.label ?? "Document";
+  const label = documentSlots([]).find((slot) => slot.document_type === params.type)?.label ?? "Document";
   const stored = row.key ? storedBlob(row.key) : undefined;
   return file(stored ?? textPdf([label, "", companyOf(s, viewer.companyId).name, `Filed by ${row.by}`, "", "Sample document. This company is invented."]), row.fileName, stored?.type || "application/pdf");
 });

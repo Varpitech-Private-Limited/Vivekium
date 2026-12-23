@@ -8,7 +8,7 @@ import { textPdf, dataCopyLines } from "@/lib/demo-sim/pdf";
 import { EMAIL } from "@/lib/demo-sim/workspace";
 import type { Candidate, Consent, DemoState } from "@/lib/demo-sim/types";
 import type { AnswerValue, FormFieldDef, FormSectionDef } from "@/components/candidate-profile-form";
-import { findUpload, storedBlob } from "../blobs";
+import { findUpload, forgetUnused, removeBlob, storedBlob } from "../blobs";
 import { NOT_PUBLIC, projectOut, projectsOf, readRepository, readZip, type ProjectRow } from "../project-reading";
 import { file, refuse, reply, route } from "../router";
 import { signOut } from "../session";
@@ -375,6 +375,7 @@ export function takeResume(candidate: Candidate, uploadId: string): void {
   }
   candidate.profile.resume = { fileName: upload.filename, updatedAt: at };
   extraOf(candidate).resumeSize = upload.sizeBytes;
+  removeBlob(upload.key);
 }
 
 route("GET", "/portal/me/resume", () => storedResume(me()));
@@ -471,6 +472,8 @@ route("POST", "/portal/me/projects", async ({ form }) => {
       ...read,
     };
     extraOf(candidate).projects = [...list, project];
+    // Read once, above. Only what was understood is kept, as in the product.
+    files.forEach((item) => removeBlob(item!.key));
     return reply(201, projectOut(project));
   });
 });
@@ -621,6 +624,7 @@ route("DELETE", "/portal/me", ({ body }) => {
     me(draft);
     deleteCandidate(draft, id);
   });
+  forgetUnused(true);
   signOut();
   return { deleted: true, sign_in_identity_deleted: true, sign_in_identity_note: null };
 });

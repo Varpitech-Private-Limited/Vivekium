@@ -2,6 +2,7 @@
 // and turning a demo-sim refusal into the refusal the server sends.
 import { getState, update } from "@/lib/demo-sim/store";
 import type { WorkspaceExtras } from "@/lib/demo-sim/seed-workspace";
+import { storedBlob } from "../blobs";
 import type { Company, DemoState } from "@/lib/demo-sim/types";
 import { findStaff, holds, type StaffMember, type Workspace } from "@/lib/demo-sim/workspace";
 import { DemoRefusal, refuse } from "../router";
@@ -60,7 +61,11 @@ export function passwordRule(password: string | undefined): void {
 export const companySlug = (company: Company) =>
   company.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 130);
 
-export const logoOf = (s: DemoState, companyId: string) => workspaceOf(s, companyId)?.logo ?? null;
+/** The uploaded logo, while its file is held. */
+export const logoOf = (s: DemoState, companyId: string) => {
+  const logo = workspaceOf(s, companyId)?.logo;
+  return logo && storedBlob(logo.key) ? logo : null;
+};
 
 /** The logo's address relative to the API base, or null for a company with none. */
 export function logoPath(s: DemoState, companyId: string): string | null {

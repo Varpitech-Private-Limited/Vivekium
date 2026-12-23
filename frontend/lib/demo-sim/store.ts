@@ -8,9 +8,6 @@ import type { DemoState } from "./types";
 
 export const STORAGE_KEY = "vivekium-demo-v5";
 
-/** The browser cache that holds uploaded files (lib/demo-backend/blobs.ts). */
-export const DEMO_FILES = "vivekium-demo-files";
-
 let state: DemoState | null = null;
 /** False when the browser refuses storage; the demo then lasts until reload. */
 let saved = true;
@@ -69,8 +66,12 @@ export async function act(recipe: (draft: DemoState) => void): Promise<void> {
 
 export function resetDemo(): void {
   commit(createSeed());
-  if (typeof caches !== "undefined") void caches.delete(DEMO_FILES);
+  resets.forEach((listener) => listener());
 }
+
+const resets = new Set<() => void>();
+/** Called after a reset, by whatever holds something outside the state. */
+export const onReset = (listener: () => void) => void resets.add(listener);
 
 export function storageWorks(): boolean {
   return saved;

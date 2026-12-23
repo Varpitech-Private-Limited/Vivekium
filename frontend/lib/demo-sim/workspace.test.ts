@@ -345,7 +345,7 @@ describe("the other pages", () => {
   it("files and replaces one document in its slot", () => {
     fileDocument(s, NW, "pan_card", "Asha Sample", { fileName: "pan-old.pdf", size: 10 });
     fileDocument(s, NW, "pan_card", "Meera Sample", { fileName: "pan-new.pdf", size: 10 });
-    const filed = documentSlots(workspaceFor(s, NW)).filter((slot) => slot.document);
+    const filed = documentSlots(workspaceFor(s, NW).documents).filter((slot) => slot.document);
     expect(filed).toHaveLength(3);
     expect(filed.find((slot) => slot.document_type === "pan_card")?.document?.uploaded_by_name).toBe("Meera Sample");
   });

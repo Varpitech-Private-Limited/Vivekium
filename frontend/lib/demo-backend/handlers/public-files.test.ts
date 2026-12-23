@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
+// @vitest-environment-options {"url": "http://demo.localhost/"}
 // The pages anyone may read, and the files a workspace downloads: the employer
 // pages, a logo, a filed document and the GST invoice.
 import { Blob as NodeBlob } from "node:buffer";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { getState, resetDemo } from "@/lib/demo-sim/store";
+import { getState, resetDemo, update } from "@/lib/demo-sim/store";
 import { handle } from "../backend";
-import { blobUrl, findUpload, handleBlob } from "../blobs";
+import { blobUrl, findUpload, handleBlob, heldFiles } from "../blobs";
+import { installDemoFetch } from "../install";
 import { amountInWords, taxes } from "../pdf/invoice";
 import { signIn } from "../session";
 
@@ -69,6 +71,58 @@ describe("public pages and workspace files", () => {
     expect(await (await ask("GET", logo_url)).text()).toBe("png");
     expect((await (await ask("GET", "/jobs/public/job-backend")).json()).company_logo_url).toBe(logo_url);
     vi.restoreAllMocks();
+  });
+
+  it("holds an uploaded file in this tab only, and forgets it with what it belonged to", async () => {
+    const form = new FormData();
+    vi.spyOn(Request.prototype, "formData").mockResolvedValue(form);
+    const send = (method: string, path: string) => handle(new Request(`http://demo.localhost/api/v1${path}`, { method, body: "x", headers: { "Content-Type": "multipart/form-data" } }));
+    const file = async () => {
+      form.set("document_type", "pan_card");
+      form.set("upload_id", await upload("compliance-document", "real.pdf", "application/pdf", "secret words"));
+      expect((await send("POST", "/companies/me/compliance-documents")).status).toBe(201);
+    };
+    const saved = () => JSON.stringify({ ...window.localStorage });
+
+    await file();
+    await file();
+    expect(heldFiles()).toBe(2); // the one document: its bytes and its upload record
+    expect(saved()).not.toContain("secret words");
+    await ask("DELETE", "/companies/me/compliance-documents/pan_card");
+    expect(heldFiles()).toBe(0);
+
+    await file();
+    await upload("company-logo", "never-filed.png", "image/png", "png");
+    resetDemo();
+    expect(heldFiles()).toBe(0);
+
+    signIn({ portal: "candidate", personaId: "cand-john" });
+    form.set("photo_upload_id", await upload("candidate-photo", "me.png", "image/png", "face"));
+    expect((await send("PUT", "/portal/me/photo")).status).toBe(200);
+    form.set("resume_upload_id", await upload("resume", "cv.pdf", "application/pdf", "life"));
+    expect((await send("PUT", "/portal/me/resume")).status).toBe(200);
+    expect(heldFiles()).toBe(2); // the photo; the resume went once it was read
+    expect((await ask("DELETE", "/portal/me", JSON.stringify({ confirmation: "DELETE" }))).status).toBe(200);
+    expect(heldFiles()).toBe(0);
+    vi.restoreAllMocks();
+  });
+
+  it("asks for a document again when its file went with the tab", async () => {
+    update((draft) => {
+      draft.workspaces.find((item) => item.companyId === "co-northwind")!.documents = [{ type: "pan_card", fileName: "real.pdf", size: 9, at: "2026-12-01T00:00:00Z", by: "Asha Sample", key: "uploads/compliance-document/gone" }];
+    });
+    const slots = await (await ask("GET", "/companies/me/compliance-documents")).json();
+    expect(slots.find((slot: { document_type: string }) => slot.document_type === "pan_card").document).toBeNull();
+  });
+
+  it("deletes the file cache an earlier version left", () => {
+    const remove = vi.fn(async () => true);
+    vi.stubGlobal("caches", { delete: remove });
+    const plain = window.fetch;
+    installDemoFetch();
+    expect(remove).toHaveBeenCalledWith("vivekium-demo-files");
+    window.fetch = plain;
+    vi.stubGlobal("caches", undefined);
   });
 
   it("answers an unknown address as the product does, and says so on the console", async () => {
