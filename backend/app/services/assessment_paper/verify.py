@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from app.services import conversation_guardrails
 from app.services.assessment_formats import types
 from app.services.assessment_paper import blueprint as bp
-from app.services.assessment_paper import screen
+from app.services.safety import screen
 
 #: Reading speed and thinking time behind the one hour check. Minutes.
 WORDS_PER_MINUTE = 230
