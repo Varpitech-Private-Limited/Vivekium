@@ -34,7 +34,7 @@ export const MEENA: Dossier = {
   },
   functional: {
     remarks:
-      "Meena has a clear method. She sets two explanations against each other, asks what each would predict and looks at the pattern. Her messages to planners say what is missing, which decision it touches and when the figure will be there. Twice she was slower to speak than to work. When a depot was missing from the morning report she wanted to find the cause before telling anybody, with the meeting half an hour away. When her own team had caused an error she described it as a technical change. A good manager will help her to trust the early message.",
+      "Meena has a clear method. She sets two explanations against each other, asks what each would lead to and looks at the pattern. Her messages to planners say what is missing, which decision it touches and when the figure will be there. Twice she was slower to speak than to work. When a depot was missing from the morning report she wanted to find the cause before telling anybody, with the meeting half an hour away. When her own team had caused an error she described it as a technical change. A good manager will help her to trust the early message.",
     aligned: ["Compares explanations before choosing one", "Writes for the decision at hand"],
     partial: ["Warning people before the cause is known", "Saying plainly that her own team was at fault"],
     gaps: [],

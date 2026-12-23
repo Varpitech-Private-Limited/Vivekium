@@ -18,6 +18,9 @@ STORED = re.compile(
     r"|PrismStatementWithheld|prism_report_is_immutable"
     # The owner's website sentence of 2026-12-21, published as written.
     r"|the V-HINT report experience"
+    # The owner's wording of the one download button (V-HINT PDF Requirements,
+    # checklist D13). Only this exact label; the report itself is V-HINT Analysis.
+    r"|Download V-HINT Report \(PDF\)"
 )
 ROOTS = (BACKEND / "app", BACKEND / "harness", REPO / "frontend", REPO / "infra")
 

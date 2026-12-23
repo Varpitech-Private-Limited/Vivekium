@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The V-HINT report on screen: the owner's section order, a grade in words on
+// The V-HINT Analysis on screen: the owner's section order, a grade in words on
 // every section, part and skill, charts with a text alternative, and the
 // questions and answers last. The report is a sample one, built as the demo does.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
