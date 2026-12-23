@@ -111,7 +111,7 @@ const ROLES: Record<string, { label: string; like: CompanyRole }> = {
 const meOf = (s: DemoState) => findStaff(s, s.session.company) ?? refuse("Choose somebody to view the workspace as.");
 const refusedFor = (s: DemoState, companyId: string, role: string) => s.access.limits[companyId]?.[role] ?? [];
 
-function permissions(s: DemoState, companyId: string, role: string, own: Record<string, boolean> = {}): JobPermission[] {
+export function permissions(s: DemoState, companyId: string, role: string, own: Record<string, boolean> = {}): JobPermission[] {
   const { label: roleLabel, like } = ROLES[role] ?? refuse("Choose a role on this job.");
   return CATALOGUE.map(([code, label, group]) => {
     const locked = !canEverHold(like, code)

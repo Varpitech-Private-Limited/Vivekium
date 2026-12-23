@@ -24,6 +24,7 @@
  * PEOPLE=p-owner,cand-john walks only those people. PAGES=/org/jobs walks only
  * pages that start so. BROWSERS=2 runs fewer side by side (3 is the most).
  * WIDTH=360 presses the controls on a phone's width; both widths are always looked at.
+ * Each assessment a candidate can take is also sat, from the consent to handing it in.
  * Every page is opened and checked; of pages of one kind, the first PER_KIND are pressed.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -68,6 +69,9 @@ const EXPECTED = [
   ["PUT", /^\/leadership\/on-behalf$/, [409], "saving a leader's sections with nothing written"],
   ["POST", /\/manager-decision$/, [422], "a decision against the recommendation, sent without its reason"],
   ["POST", /\/settings\/lock$/, [409], "locking the V-HINT settings before the questions are answered; the sentence names them"],
+  ["GET", /^\/jobs\/public\/[^/]+$/, [404], "a posting that has ended; the page says so"],
+  ["GET", /^\/portal\/jobs\/[^/]+$/, [403], "the same page asks the candidate's own route next, which a company person may not read"],
+  ["GET", /^\/companies\/invites\//, [410], "an invitation that was already used; the page says so"],
   ["GET", /^\/bgv\/form\//, [409], "an employment form that was already sent back"],
   ["POST", /\/skills\/save$/, [409], "saving the skills of a job that has no must-have skill"],
   ["POST", /^\/auth\/firebase\/session$/, [403], "joining by signing in, with an address that has no account yet"],
@@ -276,6 +280,56 @@ async function walk(browser, person, first) {
     await quiet(page);
   };
 
+  /** Sit the paper that is open, by the way forward each screen offers. */
+  const FORWARD = [/^Submit answer$/, /^Submit the paper$/, /^Start the clock$/, /^Start the assessment/i, /\bagree\b/i, /^Finish and continue$/, /^Save and continue$/, /^Continue to the assessment$/, /^Continue Without Projects$/, /^Continue$/, /^Yes/];
+  const sit = async () => {
+    const main = () => page.locator("main").innerText({ timeout: 2000 }).catch(() => "");
+    let steps = 0;
+    let questions = 0;
+    let idle = 0;
+    while (steps < LIMIT && idle < 40) {
+      const text = await main();
+      if (/Your paper is handed in/.test(text)) {
+        await shot(`${where}_done`);
+        if (process.env.VERBOSE) console.log(`  ${person.id} ${where}: ${questions} questions, ${steps} presses`);
+        return steps;
+      }
+      // A choice, or code, before the button that needs it.
+      const choices = page.locator('main [role="radio"]:visible,main [role="checkbox"]:visible,main input[type="radio"]:visible,main input[type="checkbox"]:visible');
+      const chosen = await choices.evaluateAll((items) => items.some((item) => item.checked || item.getAttribute("aria-checked") === "true")).catch(() => true);
+      if ((await choices.count()) && !chosen) await choices.nth(steps % (await choices.count())).click({ timeout: 2000 }).catch(() => undefined);
+      const editor = page.locator(".monaco-editor:visible").first();
+      if (await editor.count()) {
+        await editor.click({ timeout: 2000 }).catch(() => undefined);
+        await page.keyboard.type("answer = 1");
+      }
+      await fill(page);
+      let went = false;
+      for (const name of FORWARD) {
+        const button = page.getByRole("button", { name }).last();
+        if (!(await button.isVisible().catch(() => false)) || !(await button.isEnabled().catch(() => false))) continue;
+        last = `sitting: ${await button.innerText().catch(() => name.source)}`;
+        went = await button.click({ timeout: 4000 }).then(() => true, () => false);
+        break;
+      }
+      if (!went) {
+        idle += 1;
+        await page.waitForTimeout(300);
+        continue;
+      }
+      idle = 0;
+      steps += 1;
+      if (/Submit answer/.test(last)) questions += 1;
+      await quiet(page);
+      await collect();
+      const over = await page.evaluate(wide).catch(() => null);
+      if (over) fault("sideways scroll", `in the paper at ${WIDTH}px by ${over}`);
+    }
+    await shot(`${where}_stopped`);
+    fault("paper not finished", `after ${questions} answers, at: ${(await main()).replace(/\s+/g, " ").slice(0, 160)}`);
+    return steps;
+  };
+
   const queue = [person.home, ...(first ? DOORS[person.portal] : [])];
   /** The names pressed on each address, so `?metric=x` presses only what `?` adds. */
   const known = {};
@@ -410,6 +464,12 @@ async function walk(browser, person, first) {
     if (steps >= LIMIT) fault("stuck", `more than ${LIMIT} presses`);
   }
 
+  for (const path of [...visited].filter((item) => item.startsWith("/portal/assessments/"))) {
+    where = `${path} (sitting)`;
+    await open(path);
+    presses += await sit();
+  }
+
   // The navigation once more, by clicking, so no page depends on a fresh load.
   where = "navigation";
   await open(person.home);
@@ -421,6 +481,7 @@ async function walk(browser, person, first) {
   for (const href of rail) {
     last = `click ${href}`;
     await page.locator(`nav a[href="${href}"]:visible`).first().click({ timeout: 5000 }).catch((error) => fault("navigation", `${href}: ${error.message.split("\n")[0]}`));
+    await page.waitForURL((url) => url.pathname === href.replace(/\?.*/, ""), { timeout: 60_000 }).catch(() => fault("navigation", `${href} was not opened`));
     await quiet(page);
     await collect();
     await menu();
