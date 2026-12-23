@@ -8,7 +8,7 @@ import { COMPANY_ROLE_LABELS, manageableRoles } from "@/lib/staff-roles";
 import { findCandidate, findJob } from "./actions";
 import { act, getState, newId } from "./store";
 import type { DemoState } from "./types";
-import { ROLE_COLUMNS, byRole, canEverHold, findStaff, holds, refuse, teamOf, titleOf, type CompanyRole } from "./workspace";
+import { ROLE_COLUMNS, byRole, canEverHold, findStaff, holds, refuse, teamOf, titleOf, type CompanyRole, type StaffMember } from "./workspace";
 
 export interface Assignment {
   id: string;
@@ -147,6 +147,34 @@ const team = async (jobId: string) => {
 };
 
 const seat = (s: DemoState, id: string) => s.access.assignments.find((item) => item.id === id) ?? refuse("This person is no longer on the job's team.");
+
+/** Who a new job's team starts with (`job_team.assign_creator`, `sync_named`): the person who
+ *  creates it, in their own role, and the colleagues the form names for a seat this person may fill. */
+export function openTeam(draft: DemoState, jobId: string, named: { role: string; email: string }[]): void {
+  const me = meOf(draft);
+  const open = (person: StaffMember, role: string) =>
+    draft.access.assignments.push({ id: newId("seat"), jobId, staffId: person.id, role, permissions: {}, at: new Date().toISOString(), by: me.name });
+  const own = Object.keys(ROLES).find((key) => ROLES[key].like === me.role);
+  if (own) open(me, own);
+  seatNamed(draft, jobId, named);
+}
+
+/** The colleagues a job's form names, each into an empty seat this person may fill; anybody else stays a name. */
+export function seatNamed(draft: DemoState, jobId: string, named: { role: string; email: string }[]): void {
+  const me = meOf(draft);
+  const { department } = jobOf(draft, jobId);
+  const open = (person: StaffMember, role: string) =>
+    draft.access.assignments.push({ id: newId("seat"), jobId, staffId: person.id, role, permissions: {}, at: new Date().toISOString(), by: me.name });
+  if (!manager(draft)) return;
+  for (const { role: shown, email } of named) {
+    const role = shown === "hr_head" ? "head_hr" : shown;
+    const taken = members(draft, jobId);
+    const person = teamOf(draft, me.companyId).find((item) => item.status === "active" && item.email.toLowerCase() === email.toLowerCase());
+    if (!ROLES[role] || !person || person === me || taken.some((item) => item.job_role === role || item.user_id === person.id)) continue;
+    if (person.role === "functional_head" && person.department && person.department !== department) continue;
+    open(person, role);
+  }
+}
 
 export const demoTeam = (jobId: string): JobTeamClient => ({
   team: () => team(jobId),

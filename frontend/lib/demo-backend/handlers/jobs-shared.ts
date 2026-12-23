@@ -4,7 +4,7 @@ import { permissions } from "@/lib/demo-sim/access";
 import { findCompany, findJob } from "@/lib/demo-sim/actions";
 import { frozenReason, jobStatus, reaches, seatOn, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
 import type { JobSetup } from "@/lib/demo-sim/seed-hiring";
-import { getState, newId } from "@/lib/demo-sim/store";
+import { getState } from "@/lib/demo-sim/store";
 import type { DemoState, Job } from "@/lib/demo-sim/types";
 import { CAPABILITIES, holds, kindOf, type StaffMember } from "@/lib/demo-sim/workspace";
 import type { Approval } from "@/lib/job-access";
@@ -19,35 +19,6 @@ const NATURAL: Record<string, string> = {
   recruiter: "recruiter", hiring_manager: "hiring_manager", interview_manager: "interview_manager", coordinator: "coordinator",
   recruitment_manager: "hr_manager", hr_manager: "head_hr", chro: "chro", cxo: "cxo", ceo: "ceo", md: "md", bgv_officer: "bgv_officer",
 };
-
-const openSeat = (draft: DemoState, jobId: string, staffId: string, role: string, by: string) =>
-  draft.access.assignments.push({ id: newId("seat"), jobId, staffId, role, permissions: {}, at: now(), by });
-
-/** The person who created a job is on its team, in their own role (`job_team.assign_creator`). */
-export function assignCreator(draft: DemoState, member: StaffMember, jobId: string): void {
-  const role = NATURAL[member.role];
-  if (role) openSeat(draft, jobId, member.id, role, member.name);
-}
-
-/** The seats the job form names, and the job role each one is. */
-const NAMED: Record<string, string> = { recruiter: "recruiter", hiring_manager: "hiring_manager", hr_head: "head_hr" };
-
-/** Colleagues named on the job form join an empty seat; anybody else stays a name (`job_team.sync_named`). */
-export function syncNamed(draft: DemoState, member: StaffMember, jobId: string): void {
-  if (!holds(member, "assign_roles")) return;
-  const job = findJob(draft, jobId);
-  for (const named of setupOf(draft, jobId).hiringTeam ?? []) {
-    const role = NAMED[named.role];
-    const seats = draft.access.assignments.filter((item) => item.jobId === jobId);
-    if (!job || !role || seats.some((item) => item.role === role)) continue;
-    const person = draft.staff.find(
-      (item) => item.companyId === job.companyId && item.status === "active" && item.email.toLowerCase() === named.email.toLowerCase(),
-    );
-    if (!person || person.id === member.id || seats.some((item) => item.staffId === person.id)) continue;
-    if (person.role === "functional_head" && person.department && person.department !== job.department) continue;
-    openSeat(draft, jobId, person.id, role, member.name);
-  }
-}
 
 /** Everything this person may do on this job. */
 export function permissionsOn(s: DemoState, member: StaffMember, job: Job): string[] {

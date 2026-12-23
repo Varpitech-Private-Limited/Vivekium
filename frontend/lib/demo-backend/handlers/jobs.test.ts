@@ -144,6 +144,32 @@ describe("company hiring routes", () => {
     expect(getState().access.assignments.filter((item) => item.jobId === created.body.id).map((item) => [item.staffId, item.role])).toEqual([[named.id, "recruiter"]]);
   });
 
+  it("puts the person who creates a job on its team, and the colleagues the form names", async () => {
+    const draft = { title: "Support Engineer", department_id: "Engineering", grade: "Junior", jd_markdown: "## About the role\n\nHelp customers.\n\n## Skills\n\n- Linux" };
+    as("p-recruiter");
+    const id = (await call("POST", "/jobs", { ...draft, hiring_team: [] })).body.id;
+    expect((await call("GET", `/jobs/${id}`)).status).toBe(200);
+    expect((await call("GET", `/jobs/${id}/access`)).body).toMatchObject({ job_role: "recruiter", reach: "assigned" });
+    as("p-hr");
+    const manager = getState().staff.find((item) => item.id === "p-manager")!;
+    const named = (await call("POST", "/jobs", { ...draft, hiring_team: [{ role: "hiring_manager", name: manager.name, email: manager.email }] })).body.id;
+    expect((await call("GET", `/jobs/${named}/team`)).body.members.map((item: { job_role: string }) => item.job_role).sort()).toEqual(["head_hr", "hiring_manager"]);
+  });
+
+  it("adds, renames and moves a skill by the server's rules", async () => {
+    as("p-owner");
+    const id = (await call("POST", "/jobs", { title: "Support Engineer", department_id: "Engineering", grade: "Junior", jd_markdown: "## About the role\n\nHelp customers.\n\n## Skills\n\n- Linux\n- SQL", hiring_team: [] })).body.id;
+    const skills = `/api/v2/assessments/jobs/${id}/skills`;
+    const names = (body: { buckets: Record<string, { name: string }[]> }, bucket: string) => body.buckets[bucket].map((item) => item.name);
+    // A list with a name the bucket holds already keeps the rest.
+    expect(names((await call("POST", `${skills}/bulk`, { bucket: "must_have", names: ["linux", "Docker", " docker "] })).body, "must_have")).toEqual(["Linux", "SQL", "Docker"]);
+    expect(await call("POST", skills, { bucket: "nice_to_have", name: "sql" })).toMatchObject({ status: 409, body: { detail: '"SQL" is already an entry under Must-have on this job.' } });
+    expect(await call("POST", `${skills}/bulk`, { bucket: "must_have", names: ["A", "B", "C"] })).toMatchObject({ status: 409, body: { detail: "Must-have can take two more skills (the limit is five). Nothing was added." } });
+    expect((await call("PATCH", `${skills}/must_have:SQL`, { name: "Docker" })).status).toBe(409);
+    expect(names((await call("PATCH", `${skills}/must_have:SQL`, { bucket: "nice_to_have" })).body, "nice_to_have")).toEqual(["SQL"]);
+    expect((await call("POST", skills, { bucket: "behavioural", name: "Culture fit" })).status).toBe(422);
+  });
+
   it("verifies an employer from start to decision", async () => {
     as("p-owner");
     const before = await call("GET", "/bgv/candidates/cand-farid");
