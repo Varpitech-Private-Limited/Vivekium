@@ -7,7 +7,7 @@ import type { ComplianceDocumentType, ComplianceSlot, StaffRole, SupportMessage,
 import { DemoRefusal } from "../demo-backend/router";
 import { sendEmail } from "./actions";
 import { PLANS, ROLLOVER_MONTHS, TRIAL_DAYS, addMonths, blankWorkspace, gstOn, planExpiry } from "./seed-workspace";
-import { newId } from "./store";
+import { getState, newId } from "./store";
 import type { DemoState, Job } from "./types";
 
 export type CompanyRole = StaffRole | "client";
@@ -230,8 +230,10 @@ const cell = (role: CompanyRole, capability: string) => GRANTS[capability]?.spli
 export const byRole = (role: CompanyRole, capability: string) => /[A-Z]/.test(cell(role, capability));
 export const canEverHold = (role: CompanyRole, capability: string) => /[a-z]/i.test(cell(role, capability));
 
+/** A company's own limit on a role is above everything set for a person (`rbac.company_refusals`). */
 export function holds(member: StaffMember | undefined, capability: string): boolean {
   if (!member || member.status !== "active" || !canEverHold(member.role, capability)) return false;
+  if (getState().access.limits[member.companyId]?.[member.role]?.includes(capability)) return false;
   return member.pins[capability] ?? byRole(member.role, capability);
 }
 

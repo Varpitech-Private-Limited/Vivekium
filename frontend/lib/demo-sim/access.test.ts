@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 // Job teams, limits and approvals keep the product's rules in the demo.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeEach, expect, it } from "vitest";
 
 import { demoApprovals, demoCompanyAccess, demoJobApprovals, demoTeam } from "./access";
 import { publishJob } from "./hiring";
 import { getState, resetDemo, update } from "./store";
+import { findStaff, holds } from "./workspace";
 
 const as = (id: string) => update((draft) => void (draft.session.company = id));
 const team = demoTeam("job-backend");
@@ -34,6 +37,19 @@ it("puts the company's limit above a setting made on the job", async () => {
   expect(await answer("p-manager", "download_reports")).toMatchObject({ allowed: true });
   await demoCompanyAccess.saveLimits("hiring_manager", ["download_reports"]);
   expect(await answer("p-manager", "download_reports")).toMatchObject({ allowed: false, source: "ceiling" });
+});
+
+it("lists every permission the server lets a company switch off, and switches it off for the account", async () => {
+  const source = readFileSync(resolve(process.cwd(), "../backend/app/services/capabilities.py"), "utf-8");
+  const labels = (name: string) => [...source.slice(source.indexOf(`${name}: dict`)).split("\n}")[0].matchAll(/^ {4}(\w+): \("([^"]+)", _/gm)].map(([, code, label]) => [code.toLowerCase(), label]);
+  const stated = labels("PERMISSION_CATALOGUE");
+  const listed = (await demoCompanyAccess.limits())[0].capabilities.map(({ code, label }) => [code, label]);
+  expect(listed).toEqual([...stated.slice(0, 2), ...labels("JOB_PERMISSIONS"), ...stated.slice(2)]);
+
+  const recruiter = () => findStaff(getState(), "p-recruiter");
+  expect(holds(recruiter(), "view_databank")).toBe(true);
+  await demoCompanyAccess.saveLimits("recruiter", ["view_bgv_findings", "view_databank"]);
+  expect(holds(recruiter(), "view_databank")).toBe(false);
 });
 
 it("holds publishing until the requisition is approved, step by step", async () => {

@@ -269,7 +269,7 @@ route("GET", "/companies/me/access/ceilings", async () => {
 route("PUT", "/companies/me/access/ceilings", async ({ body }) => {
   const viewer = me();
   const { role, denied } = fields<{ role: StaffRole; denied: string[] }>(body);
-  if (!role || !manageableRoles(viewer.role).includes(role)) throw refuse(403, "You can only set limits for roles below your own level.");
+  if (!role || !manageableRoles(viewer.role).includes(role)) throw refuse(403, "You may not set the access of this role.");
   await attempt(() => demoCompanyAccess.saveLimits(role, denied ?? []));
   return { roles: await demoCompanyAccess.limits() };
 });

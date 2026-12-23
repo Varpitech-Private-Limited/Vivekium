@@ -16,7 +16,7 @@ import { hiringEvidence, projectsOf } from "../project-reading";
 import { liftedBy, projectEvidenceForSkills } from "../project-skills";
 import { removeBlob } from "../blobs";
 import { UNREADABLE, profileFrom, readUpload, type TakenResume } from "../resume-reading";
-import { file, refuse, reply, route } from "../router";
+import { DemoRefusal, file, refuse, reply, route } from "../router";
 import { sharingOf } from "./candidate-assessment";
 import { photoOf } from "./candidate-profile";
 import { videoState, WRITING_FAILED } from "./candidate-misc";
@@ -407,19 +407,27 @@ route("GET", "/matching/jobs/:id/tasks/:task", async ({ params }) => {
 /** The end of the address given to a resume that names none, as the product gives it. */
 const NO_EMAIL = "@placeholder.invalid";
 
+/** How long one batch may read files (`DATABANK_SECONDS`). */
+const BATCH_MS = 75_000;
+
 /** Each file on its own: one that does not open costs that file only. The person is who the resume says it is. */
 route("POST", "/jobs/:id/candidates/databank", async ({ params, form }) => {
   const { job } = await onJob(params.id, "upload_resumes", "Your role on this job does not add candidate profiles.");
   const uploads = (form?.getAll("upload_ids") ?? []).map(String);
-  if (uploads.length === 0) throw refuse(422, "Choose at least one resume.");
-  if (uploads.length > 25) throw refuse(422, "Up to 25 resumes at a time.");
+  if (uploads.length === 0) throw refuse(400, "Select at least one resume file.");
+  if (uploads.length > 25) throw refuse(400, `Upload up to 25 resumes at a time. You selected ${uploads.length}.`);
+  const deadline = Date.now() + BATCH_MS;
   const results: { filename: string; ok: boolean; identified?: boolean; email?: string; error?: string }[] = [];
   for (const upload of uploads) {
+    if (Date.now() >= deadline) {
+      results.push({ filename: "resume", ok: false, error: "Not read yet, because this batch ran out of time. Upload this file again." });
+      continue;
+    }
     let taken: TakenResume;
     try {
       taken = await readUpload(upload);
     } catch (error) {
-      results.push({ filename: "resume", ok: false, error: error instanceof Error ? error.message : String(error) });
+      results.push({ filename: "resume", ok: false, error: error instanceof DemoRefusal ? error.message : "This file could not be processed. Please retry it." });
       continue;
     }
     const { filename, read } = taken;
@@ -710,10 +718,11 @@ route("POST", "/candidates/links/:link/team-reviews/rewrite", async ({ params, b
 
 // Resumes, read through the authorized route ---------------------------------------------
 
-async function resume(linkId: string) {
+async function resume(linkId: string, download: boolean) {
   const { app, s } = await onLink(linkId, "view_review_screen", "Your role on this job does not open candidate profiles.");
+  if (download) await onLink(linkId, "download_profiles", "Your role on this job does not download candidate profiles.");
   const candidate = findCandidate(s, app.candidateId);
-  if (!candidate?.profile.resume) throw refuse(404, "This candidate has no resume.");
+  if (!candidate?.profile.resume) throw refuse(404, "Resume not found");
   const name = candidate.profile.resume.fileName;
   if (candidate.id === JOHN) return file(await (await fetch("/demo/john-doe-resume.pdf")).blob(), name, "application/pdf");
   const { profile } = candidate;
@@ -726,7 +735,7 @@ async function resume(linkId: string) {
   return file(textPdf(lines), name, "application/pdf");
 }
 
-for (const reading of ["resume-file", "resume-preview"]) route("GET", `/candidates/profiles/:link/${reading}`, ({ params }) => resume(params.link));
+for (const reading of ["resume-file", "resume-preview"]) route("GET", `/candidates/profiles/:link/${reading}`, ({ params, query }) => resume(params.link, query.get("download") === "true"));
 
 route("GET", "/candidates/:id/photo", async ({ params }) => {
   const { candidate } = await onCandidate(params.id, "view_review_screen");

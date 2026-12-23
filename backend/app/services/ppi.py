@@ -125,7 +125,7 @@ FORBIDDEN_COMPETENCY_TERMS: tuple[str, ...] = (
 
 FORBIDDEN_COMPETENCY_DETAIL = (
     "Culture is not assessable as a Behavioural Competency. Cultural fit cannot "
-    "be judged accurately from a single assessment, so PPI does not claim to "
+    "be judged accurately from a single assessment, so Vivekium does not claim to "
     "measure it. Please use a competency describing an observable behaviour."
 )
 
