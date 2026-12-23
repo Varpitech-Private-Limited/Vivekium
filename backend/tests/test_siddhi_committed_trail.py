@@ -12,10 +12,6 @@ before the commit, and this repository has shipped exactly that.
     statements stay withheld and are named nowhere in the stored row, the
     support verdicts (including a passage found elsewhere) come back intact,
     and the quality gate reads its grades out of the STORED record;
-  * `resolve_evidence` resolves locators only inside the report's own
-    application, under the tenant's RLS session: another application's
-    message, another source's chunk and another tenant's chunk all resolve to
-    nothing.
 """
 from __future__ import annotations
 
@@ -71,9 +67,7 @@ class _Fx:
         self.conversations = {name: uuid.uuid4() for name in ("mine", "theirs")}
         self.messages = {name: uuid.uuid4() for name in ("mine", "theirs")}
         self.question_id = uuid.uuid4()
-        self.chunks = {
-            name: uuid.uuid4() for name in ("mine", "theirs", "other_tenant")
-        }
+        self.chunks = {"mine": uuid.uuid4()}
         self.report_id = uuid.uuid4()
         self.written_at = datetime.now(timezone.utc)
 
@@ -145,12 +139,6 @@ async def _seed(factory, fx: _Fx) -> None:
                         content=f"{name}: {ANSWER}",
                     ))
                 s.add(_chunk(fx.chunks["mine"], fx.tenant_id, fx.links["mine"], ELSEWHERE))
-                s.add(_chunk(fx.chunks["theirs"], fx.tenant_id, fx.links["theirs"],
-                             "theirs: " + ELSEWHERE))
-                # Another tenant's chunk that names MY application as its source:
-                # only RLS stands between it and my report's citation view.
-                s.add(_chunk(fx.chunks["other_tenant"], fx.other_tenant_id,
-                             fx.links["mine"], "other tenant: " + ELSEWHERE, ordinal=1))
                 await s.flush()
 
 
@@ -319,113 +307,6 @@ async def test_the_composed_namespace_survives_the_commit_and_reads_back_whole()
             miti_overall_grade="Matching",
         )
         assert "grade_disagrees_with_scoring" in {f.issue for f in verdict.findings}
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-        await second.dispose()
-
-
-async def test_resolution_is_scoped_to_this_application_under_the_tenants_rls() -> None:
-    from app.core.db import tenant_scope
-
-    engine, factory = await _engine_or_skip()
-    second, second_factory = await _engine_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        await _compose_and_commit(factory, fx)
-        row = await _read_report(second_factory, fx)
-        read = trail.read_trail(row.gap_analysis_json)
-
-        # Plant a locator to the other application's chunk and to the other
-        # tenant's chunk beside the real one, as a corrupted or hostile trail
-        # would: none of them may resolve.
-        planted = trail.CitationTrail(
-            available=True,
-            version=read.version,
-            statements=(
-                *read.statements,
-                trail.TrailStatement(
-                    section="must_have", kind="finding", item="Distributed Systems",
-                    text="planted", refs=(), support_level=support.LEVEL_WEAK,
-                    support_reason=support.REASON_ELSEWHERE,
-                    support_passages=(
-                        f"context_chunks:{fx.chunks['theirs']}",
-                        f"context_chunks:{fx.chunks['other_tenant']}",
-                    ),
-                ),
-            ),
-            nodes=read.nodes,
-            withheld=read.withheld,
-        )
-        async with second_factory() as s:
-            async with s.begin():
-                async with tenant_scope(s, fx.tenant_id):
-                    resolved = await trail.resolve_evidence(
-                        s, planted, link_id=fx.links["mine"],
-                        chunk_source_ids=(fx.links["mine"],),
-                    )
-        mine = resolved[f"context_chunks:{fx.chunks['mine']}"]
-        assert mine.excerpt == ELSEWHERE
-        assert resolved[f"context_chunks:{fx.chunks['theirs']}"].excerpt is None
-        assert resolved[f"context_chunks:{fx.chunks['other_tenant']}"].excerpt is None
-
-        answers = {
-            ref: value for ref, value in resolved.items()
-            if value.kind == "answer" and value.excerpt is not None
-        }
-        assert list(answers.values())[0].excerpt.startswith("mine:")
-        assert all(not value.excerpt.startswith("theirs:") for value in answers.values())
-
-        shaped = trail.view(planted, resolved)
-        blob = json.dumps(shaped)
-        for secret in (SECRET, "theirs:", "other tenant:", str(fx.chunks["mine"]),
-                       str(fx.messages["mine"]), "context_chunks", "assessment_messages"):
-            assert secret not in blob, secret
-    finally:
-        await _cleanup(factory, fx)
-        await engine.dispose()
-        await second.dispose()
-
-
-async def test_the_one_read_call_serves_the_committed_trail_words_only() -> None:
-    """`trail.citation_view` is what the report API serves: read, resolve,
-    shape, through the tenant's session, from the committed row."""
-    from app.core.db import tenant_scope
-
-    engine, factory = await _engine_or_skip()
-    second, second_factory = await _engine_or_skip()
-    fx = _Fx()
-    try:
-        await _seed(factory, fx)
-        await _compose_and_commit(factory, fx)
-        row = await _read_report(second_factory, fx)
-        async with second_factory() as s:
-            async with s.begin():
-                async with tenant_scope(s, fx.tenant_id):
-                    shaped = await trail.citation_view(
-                        s, row.gap_analysis_json, link_id=fx.links["mine"],
-                        chunk_source_ids=(fx.links["mine"],),
-                    )
-                    empty = await trail.citation_view(
-                        s, {"groups": []}, link_id=fx.links["mine"], chunk_source_ids=(),
-                    )
-        assert empty == {"trail_available": False, "statements": []}
-        assert shaped["trail_available"] is True
-        [remark] = [
-            entry for entry in shaped["statements"]
-            if entry["item"] == "Distributed Systems" and entry["kind"] == "finding"
-        ]
-        assert remark["support"] == support.SUPPORT_NOTES[support.REASON_ELSEWHERE]
-        kinds = [entry["kind"] for entry in remark["evidence"]]
-        assert kinds[-1] == trail.EVIDENCE_KIND_WORDS[trail.SUPPORTING_PASSAGE]
-        assert remark["evidence"][-1]["excerpt"] == ELSEWHERE
-        answer = next(e for e in remark["evidence"] if e["kind"] == "The candidate's answer")
-        assert answer["excerpt"].startswith("mine:")
-        blob = json.dumps(shaped)
-        assert SECRET not in blob
-        for identifier in (*fx.messages.values(), *fx.chunks.values(), fx.question_id):
-            assert str(identifier) not in blob
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()

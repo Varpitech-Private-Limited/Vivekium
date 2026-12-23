@@ -554,9 +554,7 @@ def _item(number: int, exchange: TranscriptExchangeOut, remark: str | None) -> d
     explanation = " ".join(
         dict.fromkeys(
             part.strip() for part in (
-                detail.coding_outcome if detail else None,
                 detail.evaluation_reasoning if detail else None,
-                detail.review_reasoning if detail else None,
                 detail.not_executed_note if detail else None,
                 remark,
             ) if part and part.strip()

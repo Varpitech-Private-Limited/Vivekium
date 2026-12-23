@@ -16,7 +16,7 @@
 
 import * as React from "react";
 import { Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
-import { signInWithEmailAndPassword } from "firebase/auth";
+import { signInWithEmailAndPassword } from "@/lib/firebase-auth";
 import { useRouter } from "next/navigation";
 
 import { ApiError, apiGet, apiPost } from "@/lib/api";

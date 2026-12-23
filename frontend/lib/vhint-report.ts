@@ -1,0 +1,190 @@
+// V-HINT Analysis 4.0, exactly as docs/architecture/ASSESSMENT_PAPER_DESIGN.md
+// section 4 fixes it. One payload feeds the screen, the server PDF and the demo
+// PDF. Every grade is a word; nothing here holds a score.
+
+export type Match = "Highly Matching" | "Matching" | "Partly Matching" | "Not Matching" | "Not assessed";
+export type Confidence = "Strong evidence" | "Moderate evidence" | "Limited evidence";
+
+export type Evidence = {
+  source: "Resume" | "Assessment" | "Coding" | "Project" | "Employer input" | "Candidate input" | "Document";
+  status:
+    | "Verified"
+    | "Candidate-reported"
+    | "Employer-reported"
+    | "Document-supported"
+    | "Observed in assessment"
+    | "Pending"
+    | "Contradictory";
+  text: string;
+};
+
+const STANDING: Record<Exclude<Evidence["status"], "Observed in assessment">, string> = {
+  Verified: "verified",
+  "Candidate-reported": "as the candidate stated it",
+  "Employer-reported": "as the employer reported it",
+  "Document-supported": "supported by a document",
+  Pending: "not confirmed yet",
+  Contradictory: "does not agree with other evidence",
+};
+
+/** The words before an evidence line on the screen and in the PDF. What was seen in the assessment names its own place. */
+export const evidenceLead = ({ source, status }: Evidence): string => (status === "Observed in assessment" ? "" : `${source}, ${STANDING[status]}: `);
+
+export type Line = { name: string; grade: Match; finding: string; evidence: Evidence[] };
+
+export type Group = { key: string; label: string; grade: Match; remarks: string; lines: Line[] };
+
+export type ParameterKey = "job_requirements" | "functional_alignment" | "business_match" | "performance_outcomes";
+
+export type ReportParameter = {
+  key: ParameterKey;
+  label: string;
+  purpose: string;
+  grade: Match;
+  confidence: Confidence;
+  coverage: string;
+  chart: { label: string; grade: Match }[];
+  groups: Group[];
+  aligned: string[];
+  partial: string[];
+  gaps: string[];
+  contradictions: string[];
+  assumptions: string[];
+  remarks: string;
+  probes: string[];
+};
+
+export type Prediction = {
+  grade: Match;
+  likelihood: "Very High" | "High" | "Medium" | "Low" | "Not assessed";
+  statement: string;
+  rationale: string;
+  signals: { label: string; reading: string }[];
+  unknowns: string[];
+  probes: string[];
+  limits: string;
+};
+
+export type Result =
+  | "Right"
+  | "Partly right"
+  | "Wrong"
+  | "Strongest choice"
+  | "Acceptable choice"
+  | "Weak choice"
+  | "Harmful choice"
+  | "Strong solution"
+  | "Workable solution"
+  | "Weak solution"
+  | "No response recorded";
+
+export type Code = { language: string; text: string };
+
+export type TranscriptItem = {
+  number: number;
+  kind: string;
+  case_title: string | null;
+  situation: string | null;
+  question: string;
+  code: Code | null;
+  answer: string;
+  answer_code: Code | null;
+  result: Result | null;
+  correct_answer: string | null;
+  explanation: string | null;
+};
+
+export type EmployerCheck = {
+  employer: string;
+  response: string;
+  period: string;
+  title: string;
+  compensation: string;
+  education: string;
+  address: string;
+  identity: string;
+};
+
+export type VHintReport = {
+  report_version: "4.0";
+  from_earlier_assessment: boolean;
+  header: {
+    title: string;
+    subtitle: string;
+    company: string;
+    legal_name: string;
+    confidentiality: string;
+    report_date: string;
+    candidate_reference: string;
+    job_reference: string;
+  };
+  candidate: { name: string; headline: string | null; facts: { label: string; value: string }[] };
+  job: {
+    employer: string;
+    title: string;
+    grade_level: string;
+    location: string | null;
+    reporting_line: string | null;
+    compensation: string | null;
+    joining_requirement: string | null;
+  };
+  scale: { grade: Match; meaning: string }[];
+  overall: {
+    grade: Match;
+    recommendation: string;
+    narrative: string;
+    confidence: Confidence;
+    radar: { key: string; label: string; grade: Match }[];
+    strengths: string[];
+    gaps: string[];
+    focus: string[];
+    must_have_note: string | null;
+  };
+  parameters: ReportParameter[];
+  joining: Prediction;
+  stay: Prediction;
+  proctoring: {
+    status: "No flags observed" | "Flagged for review" | "Not captured" | "Not enabled";
+    summary: string;
+    checks: { label: string; status: string }[];
+    events: { at: string; label: string; detail: string }[];
+    review_note: string | null;
+  };
+  background: { status: string; employers: EmployerCheck[] };
+  transcript: { note: string; sections: { key: string; label: string; items: TranscriptItem[] }[] };
+};
+
+/** What `GET /vhint/links/{link_id}` adds beside the report for the reader: the
+ * manager's recorded decision, and whether this person may record one. */
+export type VHintReportResponse = VHintReport & {
+  job_id?: string;
+  decision?: { choice: string; reason: string | null; at: string } | null;
+  can_decide?: boolean;
+};
+
+/** `GET /vhint/links/{link_id}/state`: where a report stands before it can be read. */
+export type ReportState = {
+  state: "ready" | "being_written" | "waiting";
+  message: string;
+  /** What has to happen first, one sentence each. */
+  waiting_for: string[];
+};
+
+/** The company behind the report, printed in its header. */
+export const LEGAL_NAME = "Varpitech Private Limited";
+
+/** Best first. Order is all a reader sees of it; no rank is shown. */
+export const MATCH_WORDS = ["Highly Matching", "Matching", "Partly Matching", "Not Matching"] as const;
+
+/** How far a chart reaches for a grade. Geometry only, never shown. */
+export function reach(grade: Match): number {
+  const index = (MATCH_WORDS as readonly string[]).indexOf(grade);
+  return index < 0 ? 0 : MATCH_WORDS.length - index;
+}
+
+/** Blocks of text separated by a blank line. */
+export const paragraphs = (text: string): string[] =>
+  text
+    .split(/\n\s*\n/)
+    .map((part) => part.trim())
+    .filter(Boolean);

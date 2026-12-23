@@ -28,7 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import FunctionalSkillsReport, ReportDimension
-from app.models.candidate import Candidate, JobCandidateLink
+from app.models.candidate import JobCandidateLink
 from app.schemas.assessments import (
     AiScoreSnapshotOut,
     AiScoreTagOut,
@@ -330,7 +330,6 @@ async def report_out(
     # moves nothing above it: no grade in this payload is read from it.
     proctoring = await proctoring_report.load_report_out(session, link.id)
     proctoring_state = await proctoring_report.load_state(session, link.id)
-    candidate = await session.get(Candidate, link.candidate_id)
 
     return FunctionalReportOut(
         id=report.id,

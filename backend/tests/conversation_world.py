@@ -254,8 +254,6 @@ def _allocation(question_type: str) -> int:
     settings = get_settings()
     if question_type in ("mcq_single", "mcq_multi", "fill_blank"):
         return settings.assessment_time_objective_seconds
-    if question_type == "coding":
-        return settings.assessment_time_coding_seconds
     return settings.assessment_time_prose_seconds
 
 

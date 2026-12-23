@@ -110,6 +110,16 @@ describe("submitting", () => {
     expect(http.apiUpload).not.toHaveBeenCalled();
   });
 
+  it("does not offer a main resume that could not be read, and says why", async () => {
+    http.apiGet.mockResolvedValue(context({
+      resume: { has_resume: true, filename: "main.docx", problem: "This file could not be read." } as ApplyContext["resume"],
+    }));
+    render(<ApplyForm jobId="job-1" jobTitle="Data Engineer" source="direct" />);
+    expect((await screen.findByText(/this file could not be read/i))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Main Resume" })).toBeNull();
+    expect(screen.getByText(/resume file/i)).toBeTruthy();
+  });
+
   it("asks the server what a 409 meant, and shows the already-applied state it answers", async () => {
     http.apiGet
       .mockResolvedValueOnce(context())

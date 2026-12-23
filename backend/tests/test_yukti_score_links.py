@@ -22,6 +22,7 @@ from sqlalchemy import text
 from app.core.db import superadmin_scope
 from app.services import llm_router, locks
 from app.services.yukti import config, scoring
+from tests import evaluation_fixtures as ex
 from tests import skills_fixtures as fx
 
 RESUME = "\n".join(
@@ -101,6 +102,7 @@ async def _seed(*, resume: str | None = RESUME) -> tuple[fx.World, uuid.UUID]:
                     ),
                     {"l": link, "t": w.tenant, "j": w.job, "c": candidate, "p": profile},
                 )
+    await ex.freeze(w.job)
     return w, link
 
 
@@ -202,9 +204,10 @@ async def test_a_resume_with_no_text_is_not_assessed_without_a_model_call(monkey
     assert not summary.degraded, "a blank resume is the candidate's state, not an outage"
 
 
-async def test_late_leadership_input_is_ranked_on_and_no_skills_lock_is_held(monkeypatch) -> None:
-    """A leader writes after the skills were saved: the judge reads it (W-54),
-    and while the judge runs another session can take the job's SKILLS lock."""
+async def test_leadership_input_joins_the_next_cycle_and_no_skills_lock_is_held(monkeypatch) -> None:
+    """A leader writes after the skills were saved: the judge reads it from the
+    cycle frozen next (W-54), never from the one already in force. While the
+    judge runs another session can take the job's SKILLS lock."""
     from tests import leadership_fixtures as lf
 
     w, link_id = await _seed()
@@ -220,47 +223,18 @@ async def test_late_leadership_input_is_ranked_on_and_no_skills_lock_is_held(mon
     try:
         ceo = await lf.add_leader(w, "ceo")
         await lf.save(w, ceo, goals=lf.CEO_LINE)
+        await _score(w, link_id)
+        async with fx.sessions()() as session, session.begin():
+            async with superadmin_scope(session):
+                await session.execute(
+                    text("UPDATE job_candidate_links SET evaluation_cycle_id = NULL "
+                         "WHERE id = :l"), {"l": link_id},
+                )
+        await ex.freeze(w.job)
         summary, _ = await _score(w, link_id)
     finally:
         await fx.drop(w)
     assert summary.outcomes[link_id].status == config.STATUS_SCORED
-    assert lf.CEO_LINE in json.dumps(router.calls[0]["needs"])
-    assert free == [True]
-
-
-async def test_the_callers_job_update_is_committed_before_the_skills_lock(monkeypatch) -> None:
-    """A matching run has already updated the jobs row, and an application takes
-    SKILLS and then that row. Holding the row while waiting for SKILLS is a
-    deadlock, so by the time the lock is asked for the row must be free."""
-    from app.models import JobCandidateLink, Profile
-    from app.models.job import Job
-    from app.services.leadership import context as leadership_context
-
-    monkeypatch.setattr(llm_router, "chat_completion", Router())
-    w, link_id = await _seed()
-    real = leadership_context.refresh
-    reached: list[uuid.UUID] = []
-
-    async def _refresh(db, job):
-        async with fx.sessions()() as other, other.begin():
-            async with superadmin_scope(other):
-                row = await other.execute(
-                    text("SELECT id FROM jobs WHERE id = :j FOR UPDATE NOWAIT"), {"j": w.job}
-                )
-                reached.append(row.scalar_one())
-        await real(db, job)
-
-    monkeypatch.setattr(leadership_context, "refresh", _refresh)
-    try:
-        async with fx.sessions()() as session:
-            async with superadmin_scope(session):
-                job = await session.get(Job, w.job)
-                link = await session.get(JobCandidateLink, link_id)
-                profile = await session.get(Profile, link.profile_id)
-                await session.execute(
-                    text("UPDATE jobs SET title = title WHERE id = :j"), {"j": w.job}
-                )
-                await scoring.score_links(session, job, [(link, profile)])
-    finally:
-        await fx.drop(w)
-    assert reached == [w.job]
+    assert lf.CEO_LINE not in json.dumps(router.calls[0]["needs"])
+    assert lf.CEO_LINE in json.dumps(router.calls[1]["needs"])
+    assert free == [True, True]

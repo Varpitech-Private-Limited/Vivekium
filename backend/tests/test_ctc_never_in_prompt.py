@@ -33,6 +33,7 @@ from __future__ import annotations
 import ast
 import json
 import pathlib
+import re
 import uuid
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -43,6 +44,7 @@ from sqlalchemy import text
 
 from app.core.db import superadmin_scope
 from app.services import compensation_guard, llm_router
+from app.services.safety import screen
 from tests import skills_fixtures as fx
 
 APP = pathlib.Path(__file__).resolve().parents[1] / "app"
@@ -63,7 +65,7 @@ class Builder:
 
 #: Every call site into the model router, and how it keeps compensation out.
 PROMPT_BUILDERS: dict[str, Builder] = {
-    "app/services/vhint/generation.py::_invoke": Builder(
+    "app/services/vhint/prose.py::invoke": Builder(
         "V-HINT",
         "strip_keys over every payload and redact_text over every free text; pay "
         "facts are compared in code (services/vhint/facts), never sent",
@@ -109,30 +111,17 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "tests/test_leadership_draft.py::test_the_leadership_draft_carries_no_compensation",
     ),
     # ── Phase 3 / 4: the assessment ─────────────────────────────────────────
-    "app/services/assessment_questions/generate.py::_write_prose.execute": Builder(
-        "Phase 3 WP2 (redacted at the stage 2 integration)",
-        "resume passages and parsed fields, redacted; the skills and role summary",
+    "app/services/assessment_paper/writing.py::_call": Builder(
+        "W-89 assessment paper",
+        "the job, its outcomes and leadership input; for a personal situation "
+        "the resume and project evidence; for the check, the written questions",
         CANARY,
-        "_write_prose redacts the resume text and summary; _resume_excerpt strips compensation keys",
+        "PaperInputs.for_writer and screen.prepare redact every free text",
     ),
-    "app/services/coding_assessment/review.py::review_code_quality.execute": Builder(
-        "Phase 4 WP-4B2",
-        "the coding question, the candidate's program and its test outcome words",
+    "app/services/assessment_paper/coding_review.py::review.execute": Builder(
+        "W-89 the assessment paper",
+        "the coding question, its reviewer notes and the candidate's program",
         REVIEWED,
-    ),
-    "app/services/assessment_formats/generation.py::anchor_evidence.execute": Builder(
-        "Phase 3", "the resume, its summary and project evidence, each redacted", CANARY,
-        "test_the_evidence_anchoring_prompt_carries_no_compensation",
-    ),
-    "app/services/assessment_formats/generation.py::write_structured.execute": Builder(
-        "Phase 3 / Phase 4", "the role summary and resume excerpt, each redacted", CANARY,
-        "test_the_structured_question_prompt_carries_no_compensation",
-    ),
-    "app/services/assessment_formats/coding_generation.py::write_coding_question.execute": Builder(
-        "Phase 4 WP-4B1",
-        "job title, grade, experience band, Sutra's role summary and one skill",
-        CANARY,
-        "build_messages is the one place the request is assembled; no compensation, JD or resume field",
     ),
     "app/services/ppi_interview.py::write_question.execute": Builder(
         "Phase 3", "JD markdown, resume, anchor and recent turns, each redacted", CANARY,
@@ -279,16 +268,60 @@ SENTINEL = "CTC_SENTINEL_7319"
 AMOUNT = "73,19,000"
 NEEDLES = (SENTINEL, AMOUNT, "7319000", "7319")
 
-RESUME_WITH_PAY = "\n".join(
-    [
-        "Senior data engineer",
-        "Owned the Kafka ingestion pipeline serving the fraud team in production",
-        f"Current CTC: {AMOUNT} per annum ({SENTINEL})",
-        "Tuned slow SQL queries with query plans",
-        f"Expected salary {SENTINEL}",
-    ]
-)
-JD_WITH_PAY = fx.JD_MARKDOWN + f"\n## Compensation\nCTC {AMOUNT} ({SENTINEL}) per annum, negotiable."
+
+def _split_amount(line: str) -> str:
+    """Nothing but the figure is left to say that this is pay."""
+    amount = re.search(r"\d\d,\d\d,\d{3}", line)
+    figure = amount.group(0) if amount else AMOUNT
+    return f"{figure[:4]}\u200b{figure[4:]}"
+
+
+#: How a file can hide a pay line from a pattern while a model still reads it.
+#: Each one rewrites the WHOLE line, so nothing plain in it gives it away.
+DISGUISES = {
+    "as written": str,
+    "zero width": "\u200b".join,
+    "soft hyphen": "\u00ad".join,
+    "word joiner": "\u2060".join,
+    "full width": lambda line: "".join(
+        chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else c for c in line
+    ),
+    "split amount": _split_amount,
+}
+
+
+def _resume(pay) -> str:
+    return "\n".join(
+        [
+            "Senior data engineer",
+            "Owned the Kafka ingestion pipeline serving the fraud team in production",
+            pay(f"Current CTC: {AMOUNT} per annum ({SENTINEL})"),
+            "Tuned slow SQL queries with query plans",
+            pay(f"Expected salary {SENTINEL}"),
+        ]
+    )
+
+
+def _jd(pay) -> str:
+    said = pay(f"CTC {AMOUNT} ({SENTINEL}) per annum, negotiable.")
+    return f"{fx.JD_MARKDOWN}\n## Compensation\n{said}"
+
+
+PAY = DISGUISES["as written"]
+RESUME_WITH_PAY = _resume(PAY)
+JD_WITH_PAY = _jd(PAY)
+
+
+@pytest.fixture(params=DISGUISES)
+def pay_as(request, monkeypatch):
+    """Every canary that asks for this runs once for each way of writing pay."""
+    pay = DISGUISES[request.param]
+    for name, value in (("PAY", pay), ("RESUME_WITH_PAY", _resume(pay)), ("JD_WITH_PAY", _jd(pay))):
+        monkeypatch.setitem(globals(), name, value)
+    return pay
+
+
+every_disguise = pytest.mark.usefixtures("pay_as")
 COMPENSATION = {"ctc_min": 7319000, "ctc_max": 7319000, "note": SENTINEL, "currency": "INR"}
 VALIDATION = {
     "current_ctc": f"{AMOUNT} {SENTINEL}",
@@ -314,10 +347,19 @@ class CapturingRouter:
         return json.dumps(self.sent, ensure_ascii=False)
 
 
+def as_read(sent: str) -> str:
+    """A request as a model reads it. Some builders send JSON with every
+    character outside ASCII escaped; an escape hides nothing from a model."""
+    return screen.forms(re.sub(r"\\+u([0-9a-f]{4})", lambda m: chr(int(m.group(1), 16)), sent))[1]
+
+
+def _leaked(sent: str) -> list[str]:
+    return [needle for needle in NEEDLES if needle in as_read(sent)]
+
+
 def _assert_no_pay(router: CapturingRouter) -> None:
     assert router.sent, "the builder never reached the router, so the canary proved nothing"
-    sent = router.text()
-    leaked = [needle for needle in NEEDLES if needle in sent]
+    leaked = _leaked(router.text())
     assert not leaked, f"compensation reached a prompt: {leaked}"
 
 
@@ -351,6 +393,8 @@ def _yukti_answer(task_type: str, messages: list[dict]) -> str:
 
 
 async def _seed_yukti_world() -> tuple[fx.World, uuid.UUID]:
+    from tests import evaluation_fixtures
+
     w = await fx.seed(
         skills=[
             ("must_have", "Kafka stream processing", True, "sutra", None, "Ran Kafka in production."),
@@ -399,9 +443,11 @@ async def _seed_yukti_world() -> tuple[fx.World, uuid.UUID]:
                         "v": json.dumps(VALIDATION),
                     },
                 )
+    await evaluation_fixtures.freeze(w.job)
     return w, link
 
 
+@every_disguise
 async def test_the_yukti_prompt_carries_no_compensation(monkeypatch) -> None:
     """The real path: `score_links` builds the job context from the contract
     and the JD, anonymises and redacts the resume, and calls the
@@ -470,6 +516,7 @@ async def test_the_jd_description_prompt_carries_no_compensation_keys(monkeypatc
     _assert_no_pay(router)
 
 
+@every_disguise
 async def test_resume_extraction_carries_no_compensation(monkeypatch) -> None:
     from app.services import resume_parsing
 
@@ -519,7 +566,7 @@ def _leadership_context_with_pay():
                 source="leadership_ceo",
                 scope="company",
                 list_name="company_priorities",
-                text=f"We offer a CTC of {AMOUNT} for this band, {SENTINEL}.",
+                text=PAY(f"We offer a CTC of {AMOUNT} for this band, {SENTINEL}."),
                 profile_id=str(uuid.uuid4()),
                 version=1,
             ),
@@ -527,72 +574,86 @@ def _leadership_context_with_pay():
     )
 
 
+@every_disguise
 async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
-    from app.services.vhint import generation, grading, spec
+    """Every builder of the V-HINT Analysis, with pay planted in every text it
+    is given: names, evidence, the resume, projects, history and answers."""
+    from datetime import date
 
+    from app.services.vhint import evidence, generation, grading, predictions, prose, spec
+
+    said = PAY(f"CTC {AMOUNT} {SENTINEL}")
     router = CapturingRouter(lambda task, messages: "{}")
     monkeypatch.setattr(llm_router, "invoke_llm", router)
-    dim = SimpleNamespace(
-        name="Python", description=RESUME_WITH_PAY, remark=f"Current CTC {AMOUNT} {SENTINEL}."
+    brief = prose.Brief(
+        f"Data Engineer {said}", "Junior", role_summary=JD_WITH_PAY, leaders_need=(said,),
+        about_the_employer=said,
     )
-    outcomes = [{"id": "o1", "text": f"CTC {AMOUNT} {SENTINEL}", "status": "Reached"}]
-    exchange = generation.Exchange(
-        "q1", "What do you earn?", f"My current CTC is {AMOUNT} {SENTINEL}.", None, None
+    unit = evidence.Unit(
+        "e1", f"Python {said}", spec.MUST_HAVE, "Assessment", 82.0, 1.0, "strongest choice",
+        f"The task. {said}", f"The candidate said {said}",
     )
-    grades = grading.compute(
-        job_grade="Junior", items=[], outcome_statuses=["Reached"] * 5, must_have_failed=False
+    skills = [
+        grading.Skill(unit.skill, spec.MUST_HAVE, 1, 82.0),
+        grading.Skill(f"Kafka {said}", spec.MUST_HAVE, 2, None),
+    ]
+    block = grading.requirements(skills, [unit], must_have_failed=False)
+    context = prose.Context(
+        brief=brief,
+        support={unit.skill: prose.Support(resume=(RESUME_WITH_PAY,), projects=({"name": said},))},
+        history=(said,), projects=({"name": said},), names=(unit.skill,),
     )
+    finished = {
+        key: [said] for key in ("aligned", "partial", "gaps", "contradictions")
+    } | {"label": "Job", "grade": "Matching", "confidence": "Limited", "coverage": said,
+         "remarks": said}
+    result = grading.overall("Junior", [block], skills, must_have_failed=False)
+    # The buy-out limit is money, and the candidate's own words may state pay.
+    inputs = {
+        "stay_horizon_years": 3, "needed_by_date": "2027-01-31", "max_notice_days": 30,
+        "notice_buyout_allowed": True, "notice_buyout_limit_inr": 7319000,
+        "decision_days_after_final_round": 5,
+        "role_offer": {
+            key: {"level": "Offered", "example": None}
+            for key in ("growth", "scope", "pay_path", "manager_style", "learning",
+                        "location_flexibility")
+        },
+        "past_leavers_note": f"Two left over {said}.",
+    }
+    answers = {
+        "notice": {"notice_days": 90, "negotiable": "Yes"},
+        "reason_looking_now": {"text": f"My current {said}."},
+        "keep_words": {"text": f"Above {said}."},
+        "top_drivers": {"drivers": ["growth", "pay_path"]},
+        "past_jobs": {"jobs": [{
+            "employer": "Acme", "from": "2020-01", "to": "2022-01",
+            "reason": f"My {said}.", "ended_by": "My choice",
+        }]},
+    }
+    readings = (
+        predictions.joining(answers, inputs, pay_fit="Within range", today=date(2026, 12, 1)),
+        predictions.stay(answers, inputs),
+    )
+    assert all(reading.assessed for reading in readings)
+    job = SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY)
     for call in (
-        lambda: generation._tag(
-            None, job_title="Data Engineer", job_grade="Junior", to_tag={"i1": dim},
-            outcomes=outcomes, exchanges=[exchange],
+        lambda: prose.tag(
+            None, brief=brief, units=[unit], outcomes=[{"id": "o1", "text": said}]
         ),
-        lambda: generation._write(
-            None, job_title="Data Engineer", job_grade="Junior", grades=grades,
-            items=[(dim, spec.MUST_HAVE_SUB)], outcomes=outcomes, qa={"A": [exchange]},
-        ),
-        lambda: generation.suggest_outcomes(
-            None, job=SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY),
-            job_grade="Junior",
-        ),
-        lambda: generation.suggest_role_offer(
-            None, job=SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY),
-            job_grade="Junior",
-        ),
-        # Join and Stay: the buy-out limit is money and the candidate's own
-        # words may carry pay; neither reaches the model.
-        lambda: generation._join_stay_section(
-            None,
-            answers={
-                "notice": {"notice_days": 90, "negotiable": "Yes"},
-                "reason_looking_now": {"text": f"My current CTC is {AMOUNT} {SENTINEL}."},
-                "keep_words": {"text": f"A CTC above {AMOUNT} {SENTINEL}."},
-                "top_drivers": {"drivers": ["growth", "pay_path"]},
-                "past_jobs": {"jobs": [{
-                    "employer": "Acme", "from": "2020-01", "to": "2022-01",
-                    "reason": f"My CTC was {AMOUNT} {SENTINEL}.", "ended_by": "My choice",
-                }]},
-            },
-            job_title="Data Engineer",
-            inputs={
-                "stay_horizon_years": 3, "needed_by_date": "2027-01-31", "max_notice_days": 30,
-                "notice_buyout_allowed": True, "notice_buyout_limit_inr": 7319000,
-                "decision_days_after_final_round": 5,
-                "role_offer": {
-                    key: {"level": "Offered", "example": None}
-                    for key in ("growth", "scope", "pay_path", "manager_style", "learning",
-                                "location_flexibility")
-                },
-                "past_leavers_note": f"Two left over CTC {AMOUNT} {SENTINEL}.",
-            },
-            pay_fit="Within range",
-        ),
+        lambda: prose.parameter(None, block, context=context),
+        lambda: prose.overall(None, context=context, result=result, blocks=[finished], said={}),
+        lambda: prose.joining_and_stay(None, title=brief.title, readings=readings, names=()),
+        lambda: generation.suggest_outcomes(None, job=job, job_grade="Junior", kpi_text=said),
+        lambda: generation.suggest_role_offer(None, job=job, job_grade="Junior"),
     ):
+        before = len(router.sent)
         with pytest.raises(generation.VHintGenerationFailed):
             await call()
+        assert len(router.sent) > before
     _assert_no_pay(router)
 
 
+@every_disguise
 def test_the_sutra_payload_carries_no_compensation() -> None:
     from app.services.hiring import sutra
 
@@ -605,90 +666,38 @@ def test_the_sutra_payload_carries_no_compensation() -> None:
     _assert_no_pay(router)
 
 
-def test_the_coding_question_request_carries_no_compensation() -> None:
-    """`write_coding_question.execute` sends exactly `build_messages`, which
-    is pure, so the canary runs the builder itself over a job whose
-    compensation and JD carry the sentinel. The role summary is Sutra's
-    output, written from the redacted `sutra._payload` canaried above."""
+@every_disguise
+async def test_the_paper_requests_carry_no_compensation(monkeypatch) -> None:
+    """Both writers' requests, for every kind of question, with the sentinel in
+    every free text they read, as a caller that forgot to redact would hold it."""
     from app.services.assessment_contract import ContractSkill
-    from app.services.assessment_formats import coding_generation as gen
-    from app.services.code_execution import limits
+    from app.services.assessment_paper import blueprint, inputs, verify, writing
 
-    languages = ["python"]
-    messages = gen.build_messages(
-        job=_job_namespace(),
-        skill=ContractSkill(
-            id=uuid.uuid4(),
-            name="Log analysis and incident triage",
-            bucket="must_have",
-            priority=1,
-            evidence_line="Has traced a production incident from logs to its root cause.",
-        ),
-        role_summary="Keeps the payments platform running and leads its incident response.",
-        grade="managerial",
-        languages=languages,
-        reference_language="python",
-        limits={key: limits.for_language(key) for key in languages},
+    skills = tuple(
+        ContractSkill(id=uuid.uuid4(), name=f"Skill {bucket}", bucket=bucket, priority=1, evidence_line="Has run it.")
+        for bucket in ("must_have", "behavioural")
+    )
+    job = inputs.PaperInputs(
+        contract=SimpleNamespace(role_summary=RESUME_WITH_PAY), title="Senior Data Engineer", level="Junior",
+        level_inferred=False, is_it=True, role_family="data", job_description=JD_WITH_PAY,
+        outcomes=(RESUME_WITH_PAY,), leadership=({"from": "Department head", "text": RESUME_WITH_PAY},),
+    )
+    personal = inputs.personal_context(
+        parsed={}, resume_text=RESUME_WITH_PAY, project_evidence=RESUME_WITH_PAY, passages=(RESUME_WITH_PAY,),
+        project_names=(), degraded=(),
     )
     router = CapturingRouter(lambda task, messages: "{}")
-    router.sent.append(messages)
-    _assert_no_pay(router)
-
-
-async def test_the_prose_question_request_carries_no_compensation(monkeypatch) -> None:
-    """`_write_prose.execute` sends the request `_write_prose` assembles; the
-    canary hands it a resume and a summary carrying the sentinel, as a caller
-    that forgot to redact would."""
-    from app.services.assessment_questions import generate
-
-    competency = uuid.uuid4()
-    router = CapturingRouter(lambda task, messages: "{}")
     _install(monkeypatch, router)
-    await generate._write_prose(
-        None,
-        job=SimpleNamespace(title="Senior Data Engineer"),
-        contract=SimpleNamespace(grade="managerial", role_summary="Runs the data platform."),
-        slots=[
-            SimpleNamespace(
-                index=0, category="must_have", skill_name="Kafka", competency_id=competency
-            )
-        ],
-        skills={competency: SimpleNamespace(evidence_line="Has run Kafka in production.")},
-        resume_excerpt=RESUME_WITH_PAY,
-        resume_text=RESUME_WITH_PAY,
-        project_evidence="",
-    )
-    _assert_no_pay(router)
-
-
-# The five call sites that were once registered PENDING (TEST-01 / AI-13). Each
-# runs the real builder with the pay lines in every input it reads.
-
-
-async def test_the_evidence_anchoring_prompt_carries_no_compensation(monkeypatch) -> None:
-    from tests import test_assessment_formats_generation as gen
-
-    router = CapturingRouter(lambda task, messages: json.dumps({"questions": []}))
-    _install(monkeypatch, router)
-    await gen._anchor(gen._slots(1), resume=RESUME_WITH_PAY)
+    units = verify.units_of(blueprint.plan(blueprint.blueprint_for("Junior", is_it=True), skills))
+    for unit in units:
+        await writing.write(
+            None, [unit], job, personal if unit.personal else None, revisions={}, avoid=[], longest=(), seconds=60
+        )
     _assert_no_pay(router)
     assert "Owned the Kafka ingestion pipeline" in router.text()
 
 
-async def test_the_structured_question_prompt_carries_no_compensation(monkeypatch) -> None:
-    from app.services.assessment_formats import generation, types
-    from tests import test_assessment_formats_generation as gen
-
-    router = CapturingRouter(lambda task, messages: "{}")
-    _install(monkeypatch, router)
-    await generation.write_structured(
-        None, job=gen._job(), skill=gen._skill(), role_summary=gen.ROLE_SUMMARY,
-        slot=gen._structured_slot(types.MCQ_SINGLE), resume_excerpt=RESUME_WITH_PAY,
-    )
-    _assert_no_pay(router)
-    assert "Owned the Kafka ingestion pipeline" in router.text()
-
-
+@every_disguise
 async def test_the_question_writer_prompt_carries_no_compensation(monkeypatch) -> None:
     from app.services import ppi_interview
     from tests import test_loop_engineering as le
@@ -698,16 +707,17 @@ async def test_the_question_writer_prompt_carries_no_compensation(monkeypatch) -
     job, row, competency, context = le._question()
     job.jd_markdown = JD_WITH_PAY
     row.question_type = "evidence_based"
-    row.resume_anchor = f"Current CTC: {AMOUNT} per annum ({SENTINEL})"
+    row.resume_anchor = PAY(f"Current CTC: {AMOUNT} per annum ({SENTINEL})")
     await ppi_interview.write_question(
         session=None, job=job, row=row, competency=competency, context=context,
         resume_excerpt=RESUME_WITH_PAY,
-        transcript=[{"speaker": "candidate", "content": f"I earn {AMOUNT} CTC {SENTINEL}.\nI ran Kafka."}],
+        transcript=[{"speaker": "candidate", "content": PAY(f"I earn {AMOUNT} CTC {SENTINEL}.") + "\nI ran Kafka."}],
     )
     _assert_no_pay(router)
     assert "Owned the Kafka ingestion pipeline" in router.text()
 
 
+@every_disguise
 async def test_the_chunk_prefix_prompt_carries_no_compensation(monkeypatch) -> None:
     from app.services.rag import contextual
 
@@ -721,6 +731,7 @@ async def test_the_chunk_prefix_prompt_carries_no_compensation(monkeypatch) -> N
     assert "Owned the Kafka ingestion pipeline" in router.text()
 
 
+@every_disguise
 async def test_the_evaluators_evidence_carries_no_compensation(monkeypatch) -> None:
     """The text the five Miti evaluators are shown is built here, from the
     ledger, so this is where a pay line has to be gone."""
@@ -746,7 +757,7 @@ async def test_the_evaluators_evidence_carries_no_compensation(monkeypatch) -> N
     )
     sent = json.dumps([view.text for view in views])
     assert "Owned the Kafka ingestion pipeline" in sent
-    assert not [needle for needle in NEEDLES if needle in sent]
+    assert not _leaked(json.dumps([view.text for view in views], ensure_ascii=False))
 
 
 # ── 3. The guard ─────────────────────────────────────────────────────────────
@@ -794,6 +805,49 @@ def test_a_pay_line_is_removed(line: str) -> None:
 def test_a_technical_line_that_looks_like_pay_is_kept(line: str) -> None:
     assert compensation_guard.redact_text(line) == line
     assert not compensation_guard.redact(line).removed
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Expected sal\u200bary: negotiable",
+        "Expected sal\u00adary: negotiable",
+        "Drawing 18 L\u200bPA",
+        "Drawing 18 \uff2c\uff30\uff21",
+        "\uff23\uff34\uff23 to be discussed",
+        "Drawing 73,1\u200b9,000",
+        "Drawing \uff17\uff13,\uff11\uff19,\uff10\uff10\uff10",
+        "Drawing \u20b9\u2060 45,000",
+        "Expected s\u00e1lary: negotiable",
+    ],
+)
+def test_pay_a_reader_would_not_see_is_still_pay(line: str) -> None:
+    assert compensation_guard.mentions_compensation(line)
+    assert compensation_guard.redact_text(f"Owned the pipeline\n{line}\nTuned SQL") == (
+        "Owned the pipeline\nTuned SQL"
+    )
+    long = "Owned the Kafka ingestion pipeline. " * 10 + f"{line}. " + "Tuned slow queries. " * 5
+    kept = compensation_guard.redact_text(long)
+    assert line not in kept and "Tuned slow queries." in kept
+    key = line.split(":")[0]
+    if "lary" in key:
+        assert compensation_guard.strip_keys({key: 1, "title": "Engineer"}) == {"title": "Engineer"}
+
+
+def test_a_control_character_never_joins_a_pay_word_to_the_next() -> None:
+    assert compensation_guard.mentions_compensation("Current CTC\x0cnegotiable")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "R\u00e9sum\u00e9 of Zo\u00eb, na\u00efve Bayes at \u5317\u4eac",
+        "\u0915\u094d\u200d\u0937 and a family emoji \U0001f468\u200d\U0001f469",
+        "Full width \uff2b\uff41\uff46\uff4b\uff41, a soft\u00adhyphen and a\tcolumn",
+    ],
+)
+def test_text_without_pay_comes_back_exactly_as_written(line: str) -> None:
+    assert compensation_guard.redact(line) == compensation_guard.Redaction(line, False)
 
 
 def test_a_long_single_line_resume_loses_only_the_pay_sentence() -> None:

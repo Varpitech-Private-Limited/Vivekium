@@ -21,6 +21,7 @@ from app.services.assessment_consent import (
     STATEMENTS,
 )
 from tests import conversation_world as cw
+from tests import paper_world as pw
 from tests.candidate_session import close_candidate_session, create_candidate_session
 
 
@@ -52,11 +53,11 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
 ) -> None:
     cw.quiet_models(monkeypatch)
     factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id, consented=False)
+    world = await pw.seed(factory, candidate_id=candidate.candidate_id, consented=False)
     try:
         with cw.client(candidate) as http:
             shown = http.get(f"{cw.BASE}/conversations/links/{world.link}/consent")
-            refused = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            refused = http.post(f"{pw.BASE}/{world.link}/start")
             unticked = http.post(
                 f"{cw.BASE}/conversations/links/{world.link}/consent",
                 json={"agreed": False},
@@ -65,7 +66,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
                 f"{cw.BASE}/conversations/links/{world.link}/consent",
                 json={"agreed": True},
             )
-            started = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            started = http.post(f"{pw.BASE}/{world.link}/start")
 
         assert shown.status_code == 200, shown.text
         body = shown.json()
@@ -83,8 +84,8 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         assert refused.json()["detail"] == CONSENT_REQUIRED_DETAIL
         assert accepted.status_code == 200, accepted.text
         assert accepted.json()["consented"] is True
-        # The screen states the employer's download for this job only beside
-        # the tick, so the one agreement records it as given.
+        # The screen states beside the tick that the hiring team may download
+        # the report and the video, so the one agreement records it as given.
         assert accepted.json()["report_download"] == "Consented"
         assert started.status_code == 200, started.text
 
@@ -103,8 +104,6 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
             c=str(candidate.candidate_id),
         )
         assert stage_b[0].n == 0
-        row = await cw.conversation_row(factory, world)
-        assert row.mode == "conversational"
     finally:
         await cw.cleanup(factory, world)
 
@@ -136,8 +135,8 @@ async def test_everything_the_row_records_as_given_was_stated_on_the_screen(cand
         await cw.cleanup(factory, world)
 
 
-def test_the_session_text_has_no_em_dash() -> None:
-    assert chr(8212) not in SESSION_TEXT
+def test_the_statements_have_no_em_dash() -> None:
+    assert chr(8212) not in "".join(STATEMENTS)
 
 
 async def test_there_is_no_mode_route(candidate) -> None:

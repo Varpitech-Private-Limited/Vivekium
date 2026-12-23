@@ -229,13 +229,15 @@ def classify(filename: str) -> Classification:
     if base in SKIPPED_FILENAMES:
         return Classification(FAMILY_CONFIG, "Notice or lock file", None, SKIPPED_FILENAMES[base])
     if base in MANIFEST_FILENAMES or base.startswith("dockerfile"):
-        return Classification(FAMILY_MANIFEST, base, "manifest")
+        # "Dockerfile.anything" is one label: the rest of the name is the candidate's.
+        label = "dockerfile" if base.startswith("dockerfile") else base
+        return Classification(FAMILY_MANIFEST, label, "manifest")
     if base in DOCUMENT_FILENAMES:
         return Classification(FAMILY_DOCUMENT, "Text", "text")
     if extension in FORMATS:
         return FORMATS[extension]
     return Classification(
-        FAMILY_UNSUPPORTED, extension.lstrip(".").upper() or "Unknown", None, _NOT_READ_UNKNOWN
+        FAMILY_UNSUPPORTED, "Unknown", None, _NOT_READ_UNKNOWN
     )
 
 

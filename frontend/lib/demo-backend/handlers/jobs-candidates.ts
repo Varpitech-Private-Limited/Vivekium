@@ -2,7 +2,9 @@
 // pipeline, AI Matching, the databank, invitations, emails, sharing, Team review,
 // resumes, background verification and the workspace search. See ../README.md.
 import { findCandidate, findJob, moveStage, notify, sendEmail } from "@/lib/demo-sim/actions";
-import { aiMatch, employersToAsk, setupOf } from "@/lib/demo-sim/hiring";
+import { freezeCycle, readinessOf, refusalOf } from "@/lib/demo-sim/evaluation";
+import { referenceCode } from "@/lib/demo-sim/format";
+import { aiMatch, employersToAsk, reaches, setupOf } from "@/lib/demo-sim/hiring";
 import { textPdf } from "@/lib/demo-sim/pdf";
 import { JOHN } from "@/lib/demo-sim/seed";
 import type { EmploymentCheck, TeamReview } from "@/lib/demo-sim/seed-hiring";
@@ -11,9 +13,10 @@ import { GRADES, PARAMETERS, type Application, type Candidate, type DemoState, t
 import { findStaff, type StaffMember } from "@/lib/demo-sim/workspace";
 import { PIPELINE_LABELS, PIPELINE_STATUSES, type PipelineStage } from "@/lib/types";
 import { hiringEvidence, projectsOf } from "../project-reading";
-import { file, refuse, route } from "../router";
+import { file, refuse, reply, route } from "../router";
+import { photoOf } from "./candidate-profile";
 import { videoState } from "./candidate-misc";
-import { jobsFor, now, onJob, permissionsOn, reaches } from "./jobs-shared";
+import { jobsFor, now, onJob, permissionsOn } from "./jobs-shared";
 import { change, fields, me } from "./workspace-shared";
 
 // The product's twelve stages over the demo's five ---------------------------------
@@ -161,14 +164,7 @@ const NOTICE: Record<string, string> = {
   Immediate: "Immediate", "Maximum of 30 Days": "Within 30 days", "Maximum of 60 Days": "Within 60 days", "Maximum of 90 Days": "Within 90 days",
 };
 
-/** A readable handle for one application: COMPANY-JOB-CANDIDATE. A label; it authorises nothing. */
-function code(text: string): string {
-  let hash = 7;
-  for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  const letters = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
-  return Array.from({ length: 4 }, (_, i) => letters[(hash >>> (i * 5)) % letters.length]).join("");
-}
-export const referenceOf = (app: Application, job: Job) => `${code(job.companyId)}-${code(job.id)}-${code(app.candidateId)}`;
+export const referenceOf = (app: Application, job: Job) => referenceCode(job.companyId, job.id, app.candidateId);
 
 const sourceOf = (s: DemoState, app: Application) => s.hiring.sources?.[app.id] ?? "applied";
 
@@ -331,7 +327,7 @@ route("POST", "/pipeline/applications/:link/change-status", ({ params, body }) =
 
 /** Send Assessment Invitations: everyone chosen who is at Application received. */
 route("POST", "/pipeline/jobs/:id/select-candidates", async ({ params, body }) => {
-  const { s, member } = await onJob(params.id, "update_pipeline_status", "Your role on this job does not invite candidates to the assessment.");
+  const { s, member } = await onJob(params.id, "send_outreach", "Your role on this job does not invite candidates to the assessment.");
   const ids = fields<{ link_ids: string[] }>(body).link_ids ?? [];
   const chosen = s.applications.filter((app) => app.jobId === params.id && ids.includes(app.id));
   const ready = chosen.filter((app) => statusOf(s, app) === "applied");
@@ -344,11 +340,20 @@ route("POST", "/pipeline/jobs/:id/select-candidates", async ({ params, body }) =
 
 // AI Matching: the resume check, words only -----------------------------------
 
-route("POST", "/matching/jobs/:id/run", async ({ params }) => {
-  const { s } = await onJob(params.id, "trigger_matching", "Your role on this job does not run AI Matching.");
+route("GET", "/jobs/:id/evaluation-readiness", async ({ params }) => {
+  const { s, job } = await onJob(params.id, "view_company_jobs");
+  return readinessOf(s, job);
+});
+
+route("POST", "/matching/jobs/:id/run", async ({ params, body }) => {
+  const { s, job } = await onJob(params.id, "trigger_matching", "Your role on this job does not run AI Matching.");
+  const readiness = readinessOf(s, job);
+  if (!readiness.ready) return reply(409, { detail: refusalOf(readiness), readiness });
   const count = s.applications.filter((app) => app.jobId === params.id).length;
   await change((draft) => {
-    (draft.hiring.matchRuns ??= {})[params.id] = now();
+    const at = now();
+    freezeCycle(draft, params.id, at, Boolean(fields<{ new_cycle: boolean }>(body).new_cycle));
+    (draft.hiring.matchRuns ??= {})[params.id] = at;
   });
   return { candidate_count: count, task_id: `match-${params.id}-${Date.now()}` };
 });
@@ -463,7 +468,7 @@ route("GET", "/dashboard/jobs/:id/candidates/:link/profile", async ({ params }) 
     why_this_candidate: report.summary,
     dimensions: PARAMETERS.map((name) => ({
       dimension: name.toLowerCase().replace(/[^a-z]+/g, "_"), label: name, question: QUESTION[name],
-      rating: report.parameters[name].grade, rated: true, insufficient_evidence: false, evidence_refs: [report.parameters[name].note],
+      rating: report.parameters[name].grade, rated: report.parameters[name].grade !== null, insufficient_evidence: report.parameters[name].grade === null, evidence_refs: [report.parameters[name].note],
     })),
     category_ratings: {},
     overall_rating: report.overall,
@@ -509,7 +514,7 @@ route("POST", "/dashboard/jobs/:id/candidates/:link/integrity-disposition", asyn
 
 const EMAIL_TEXT: Record<string, (role: string) => { subject: string; body: string }> = {
   application_confirmation: (role) => ({ subject: `We have your application for ${role}`, body: `Thank you for applying for ${role}. The hiring team is reading every application, and you will hear from us as soon as there is news.` }),
-  assessment_reminder: (role) => ({ subject: `A reminder: your assessment for ${role}`, body: `Your assessment for ${role} is ready. It is a conversation about your own work, and you can take it when it suits you this week.` }),
+  assessment_reminder: (role) => ({ subject: `A reminder: your assessment for ${role}`, body: `Your assessment for ${role} is ready. It is one paper of up to an hour, and you can take it when it suits you this week.` }),
   shortlist: (role) => ({ subject: `You are shortlisted for ${role}`, body: `The team would like to meet you for the next round for ${role}. We will write with times shortly.` }),
   rejected: (role) => ({ subject: `About your application for ${role}`, body: `Thank you for your time on ${role}. We have decided not to take your application further, and we wish you well with your search.` }),
   hold: (role) => ({ subject: `Your application for ${role} is on hold`, body: `The hiring for ${role} is paused for now. Your application stays with us, and we will write as soon as it moves.` }),
@@ -653,9 +658,13 @@ async function resume(linkId: string) {
   return file(textPdf(lines), name, "application/pdf");
 }
 
-route("GET", "/candidates/profiles/:link/:endpoint", ({ params }) => {
-  if (params.endpoint !== "resume-file" && params.endpoint !== "resume-preview") throw refuse(404, "Not found");
-  return resume(params.link);
+for (const reading of ["resume-file", "resume-preview"]) route("GET", `/candidates/profiles/:link/${reading}`, ({ params }) => resume(params.link));
+
+route("GET", "/candidates/:id/photo", async ({ params }) => {
+  const { candidate } = await onCandidate(params.id, "view_review_screen");
+  const photo = photoOf(candidate);
+  if (!photo) throw refuse(404, "Candidate not found");
+  return reply(200, photo, { "Content-Type": photo.type || "image/jpeg" });
 });
 
 // Background verification: the candidate's last two employers --------------------------------

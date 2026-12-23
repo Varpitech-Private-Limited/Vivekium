@@ -26,6 +26,8 @@
  * pause intervals and refuses the old field with a 422.
  */
 
+import type { WarningOut } from "@/lib/proctoring/api";
+
 export type QuestionType =
   | "evidence_based"
   | "mcq_single"
@@ -68,78 +70,9 @@ export interface FillBlankPayloadView {
   blanks: FillBlankView[];
 }
 
-/** A coding question issued before payload version 2: one language and one
- *  starter. Old rows only; nothing new is issued in this shape. */
-export interface CodingPayloadView {
-  language: string;
-  language_options: string[];
-  starter_code: string;
-  constraints: string;
-}
-
-/** One visible sample test: what the candidate may run their code against
- *  and read. `id` is the server's opaque key (`v1`, `v2`, ...) and is never
- *  shown; a sample is named by its position. The hidden tests the final
- *  answer is checked against are not a field of anything the browser
- *  receives. */
-export interface CodingVisibleTestView {
-  id: string;
-  stdin: string;
-  expected_stdout: string;
-  /** Why the sample's output is what it is; may be empty. */
-  explanation: string;
-}
-
-/** The limits one language's programs run under, as the server stores them.
- *  Carried on the payload because the server sends it; NOTHING renders it,
- *  because every figure here is a number on an assessment screen. */
-export interface CodingLanguageLimitsView {
-  cpu_seconds: number;
-  cpu_extra_seconds: number;
-  wall_seconds: number;
-  memory_kb: number;
-  stack_kb: number;
-  max_processes: number;
-  max_file_kb: number;
-  max_output_chars: number;
-}
-
-/**
- * The candidate view of a coding question at payload version 2: exactly the
- * keys `services/coding_assessment/payload.candidate_projection` returns
- * (`CANDIDATE_FIELDS`).
- *
- * Candidate-safe BY CONSTRUCTION: the hidden tests, their expected outputs
- * and the reference solution live in `coding_question_keys` on the server and
- * are never part of a payload, so this type has no field that could carry
- * them, and `coding-contract.test.ts` fails if one is ever added.
- */
-export interface CodingPayloadViewV2 {
-  payload_version: 2;
-  title: string;
-  io: "stdin_stdout";
-  input_format: string;
-  output_format: string;
-  constraints: string;
-  /** The languages this question offers, in configured order. */
-  languages: string[];
-  /** Starter code keyed by language, one entry per offered language. */
-  starter_code: Record<string, string>;
-  visible_tests: CodingVisibleTestView[];
-  limits: Record<string, CodingLanguageLimitsView>;
-}
-
-export function isCodingPayloadV2(
-  payload: QuestionPayloadView
-): payload is CodingPayloadViewV2 {
-  return (payload as { payload_version?: unknown }).payload_version === 2;
-}
-
 export type QuestionPayloadView =
   | McqPayloadView
   | FillBlankPayloadView
-  | CodingPayloadView
-  | CodingPayloadViewV2
   | Record<string, never>;
 
 export interface QuestionOut {
@@ -212,13 +145,11 @@ export interface HistoryEntry {
 /**
  * Where the conversation stands.
  *
- * `preparing`: the questions for this candidate are being written; ask again
- * shortly. `paused`: the proctoring layer paused the session (a camera or
+ * `paused`: the proctoring layer paused the session (a camera or
  * microphone was lost) and no answer is accepted until it resumes.
  */
 export type ConversationStatus =
   | "active"
-  | "preparing"
   | "paused"
   | "completed"
   | "terminated";
@@ -236,7 +167,7 @@ export interface ConversationTurn {
    *  409 and writes nothing, so a retry after a lost response can never be
    *  filed as the answer to the next question. */
   turn_seq: number;
-  /** Null when no turn is open (preparing, completed, terminated). */
+  /** Null when no turn is open (completed, terminated). */
   turn: TurnClock | null;
   /** Whether spoken answers can be taken right now (the server's
    *  transcription is configured). False means the microphone control is
@@ -385,6 +316,9 @@ export interface ProctoringBridge {
   /** The recorded timings for the answer being submitted, or null when
    *  nothing was captured. Clears the capture. */
   collectAnswerBehaviour(questionKey: string): AnswerBehaviour | null;
+  /** A warning that came with the answer to a paper's request, not with a
+   *  monitoring one. It opens the same window and is closed the same way. */
+  onWarning(warning: WarningOut): void;
   /** The conversation told us it ended (completed or terminated), so
    *  monitoring can stop and media can be released. */
   onConversationEnded(status: "completed" | "terminated"): void;

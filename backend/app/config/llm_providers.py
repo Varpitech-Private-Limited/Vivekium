@@ -179,7 +179,6 @@ TaskType = Literal[
     "leadership_draft",
     "assessment_context",
     # ── Scoring ──
-    "behavioral_assessment",
     "dimension_evaluation",
     "triangulation",
     # ── Ranking (Vivekium release, Phase 2) ──
@@ -192,13 +191,12 @@ TaskType = Literal[
     # ── Retrieval intelligence (RPN-AI-UP-001 W6.2) ──
     "context_prefix",
     # ── Assessment question formats (assessment-spec-doc.md) ──
-    "format_composition",
     "answer_evaluation",
     "fill_blank_equivalence",
-    "coding_question_generation",
-    # Phase 3 WP2: the per-candidate prose questions against the locked
-    # skills contract. Background, inside pickready.generate_candidate_questions.
-    "question_generation",
+    # The assessment paper: its questions, and the blind reading of their keys.
+    # Background, inside pickready.generate_candidate_questions.
+    "assessment_paper_writing",
+    "assessment_paper_check",
     "coding_quality_review",
     # ── Background verification (add-features spec 2026-09-05) ──
     "bgv_reply_extraction",
@@ -247,7 +245,6 @@ MODEL_FOR_TASK: dict[str, str] = {
     # the text a hiring team later reads as criteria, so the Terra half.
     "leadership_draft": MODEL_TERRA,
     "assessment_context": MODEL_TERRA,
-    "behavioral_assessment": MODEL_TERRA,
     # Miti: five isolated rubric-anchored evaluators.
     "dimension_evaluation": MODEL_TERRA,
     # Miti: contradiction reasoning and benign-explanation generation.
@@ -273,24 +270,16 @@ MODEL_FOR_TASK: dict[str, str] = {
     # person will not want to rewrite is worth the better model. Surfaced here
     # rather than left as a silent judgment call.
     "email_composition": MODEL_TERRA,
-    # Assessment question formats. `format_composition` WRITES a structured
-    # question's payload (an MCQ with distractors that are real misconceptions,
-    # a fill-blank's accepted answers, a coding problem's expected approach)
-    # and anchors an evidence question to a quotable resume item; both are
-    # evidence-grounded writing. `answer_evaluation` JUDGES an evidence or
-    # coding answer against its rubric and must state its reasoning, which is
-    # the reasoning tier's job by definition.
-    "format_composition": MODEL_TERRA,
+    # `answer_evaluation` JUDGES an evidence answer against its rubric and must
+    # state its reasoning, which is the reasoning tier's job by definition.
     "answer_evaluation": MODEL_TERRA,
-    # A coding question: the statement, a starter program per language, the
-    # visible and hidden tests AND a reference solution that must pass every
-    # one of them in the sandbox. Writing that is correct under execution is
-    # the hardest writing task in the product, so it is Terra.
-    "coding_question_generation": MODEL_TERRA,
-    # Writes the per-candidate questions every answer is judged against.
-    "question_generation": MODEL_TERRA,
-    # Judges the quality of a candidate's program beside its hidden-test
-    # results. It JUDGES, so it is on the reasoning tier with the other judges.
+    # Writes the questions every candidate is judged by, and answers them again
+    # without the key. A second reading weaker than the first confirms nothing,
+    # so both are Terra.
+    "assessment_paper_writing": MODEL_TERRA,
+    "assessment_paper_check": MODEL_TERRA,
+    # Judges the quality of a candidate's program against its reviewer
+    # notes. It JUDGES, so it is on the reasoning tier with the other judges.
     "coding_quality_review": MODEL_TERRA,
     # Web research, both halves, and BOTH WERE ON LUNA UNDER `extraction` UNTIL
     # 2026-09-08. That was the single reason AI Reach returned two or three
@@ -424,7 +413,6 @@ TASK_TIMEOUTS: dict[str, float] = {
     # screen polls the run-status record, so nobody's request is blocked.
     "leadership_draft": 60.0,
     # Background.
-    "behavioral_assessment": 60.0,
     "dimension_evaluation": 60.0,
     "triangulation": 60.0,
     # Background (the matching run on the bulk queue, the per-profile rescore
@@ -457,17 +445,12 @@ TASK_TIMEOUTS: dict[str, float] = {
     "company_profile_research": 40.0,
     # Background. One reasoning pass over a reduced evidence pack.
     "project_evidence": 60.0,
-    # Background: one structured payload, or one batch of evidence anchors,
-    # written inside the question-generation task.
-    "format_composition": 60.0,
     # Background: one evaluation with reasoning, inside the scoring task.
     "answer_evaluation": 60.0,
-    # Background, inside question generation. The longest single document the
-    # assessment asks for: four starter programs, up to thirteen tests and a
-    # reference solution in one JSON object.
-    "coding_question_generation": 90.0,
-    # Background: one call writes every prose question for one candidate.
-    "question_generation": 60.0,
+    # Background, several at once inside one paper. A linked situation with four
+    # questions is the longest document; the check reads as much and writes little.
+    "assessment_paper_writing": 100.0,
+    "assessment_paper_check": 80.0,
     # Background, inside the submission task. One review with reasoning and
     # verbatim citations, the same size of job as `answer_evaluation`.
     "coding_quality_review": 60.0,
@@ -496,7 +479,6 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     "assessment_context": 50.0,
     "skills_drafting": 120.0,
     "leadership_draft": 120.0,
-    "behavioral_assessment": 140.0,
     "dimension_evaluation": 140.0,
     "triangulation": 140.0,
     # Two attempts at the cap, and no more: the per-profile rescore runs in the
@@ -514,14 +496,12 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     # Both dropped again when the retry budget went to two attempts.
     "company_profile_research": 80.0,
     "project_evidence": 140.0,
-    "format_composition": 140.0,
     "answer_evaluation": 140.0,
     "fill_blank_equivalence": 24.0,
-    # Two attempts at the 90s cap. The generation loop around it re-asks with
-    # the sandbox's verdict, so a third router attempt would buy less than a
-    # second loop attempt does.
-    "coding_question_generation": 180.0,
-    "question_generation": 140.0,
+    # One full attempt and a short second one: the rounds around these calls ask
+    # again anyway, and the whole paper has eight minutes.
+    "assessment_paper_writing": 130.0,
+    "assessment_paper_check": 100.0,
     "coding_quality_review": 140.0,
 }
 
@@ -558,7 +538,6 @@ TASK_MAX_TOKENS: dict[str, int] = {
     "assessment_context": 2048,
     "email_composition": 1024,
     # Seven stages over a whole matrix.
-    "behavioral_assessment": 4096,
     "dimension_evaluation": 4096,
     "triangulation": 4096,
     # One candidate (AI-03): a verdict and a quote per skill (up to ten),
@@ -586,12 +565,12 @@ TASK_MAX_TOKENS: dict[str, int] = {
     # Three sections at the top of their word range, plus the sources list.
     "company_profile_research": 8192,
     "project_evidence": 4096,
-    "format_composition": 4096,
     "answer_evaluation": 4096,
-    # Four starter programs, a reference solution and up to thirteen tests.
-    "coding_question_generation": 8192,
-    # Up to fifteen questions of about eighty tokens, with JSON around them.
-    "question_generation": 4096,
+    # Five conceptual questions, or one situation with four, each option with
+    # its reason, plus the reasoning tier's own tokens.
+    "assessment_paper_writing": 12288,
+    # A few letters for each question, after working every one of them out.
+    "assessment_paper_check": 8192,
     # Four criterion scores, reasoning and a handful of quoted fragments.
     "coding_quality_review": 4096,
     # A boolean and one sentence of reason.
@@ -627,6 +606,7 @@ NEVER_COMPRESSED_TASKS: frozenset[str] = frozenset(
         "coding_quality_review",
         "yukti_matching",
         "fill_blank_equivalence",
+        "assessment_paper_check",
     }
 )
 
@@ -650,7 +630,6 @@ TASK_RETRY_BUDGET: dict[str, int] = {
     # Interactive: a person pressed Save and is waiting.
     "assessment_context": 2,
     "email_composition": 3,
-    "behavioral_assessment": 3,
     "dimension_evaluation": 3,
     "triangulation": 3,
     # Two, for the Lambda budget argued at TASK_TOTAL_BUDGET above.
@@ -659,11 +638,10 @@ TASK_RETRY_BUDGET: dict[str, int] = {
     "extraction": 3,
     "bgv_reply_extraction": 3,
     "project_evidence": 3,
-    "format_composition": 3,
     "answer_evaluation": 3,
     "fill_blank_equivalence": 2,
-    "coding_question_generation": 2,
-    "question_generation": 3,
+    "assessment_paper_writing": 2,
+    "assessment_paper_check": 2,
     "coding_quality_review": 3,
     # TWO, NOT THREE, and both are interactive. Measured on the live pilot
     # 2026-09-08: the judge timed out at 25 seconds, the router spent a second
@@ -1183,7 +1161,6 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     "bd_reach_evaluate": 0.60,
     "company_profile_research": 0.40,
     # Background.
-    "behavioral_assessment": 0.25,
     "dimension_evaluation": 0.25,
     "triangulation": 0.25,
     # One resume in (AI-03); the ceiling was sized for five and is kept: above report_synthesis
@@ -1197,15 +1174,11 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     "extraction": 0.12,
     "bgv_reply_extraction": 0.05,
     "project_evidence": 0.25,
-    "format_composition": 0.25,
     "answer_evaluation": 0.25,
-    # A fully budgeted call (the whole context plus 8192 output tokens on the
-    # reasoning tier) is about 0.17 USD, and every ceiling here sits at twice
-    # its task's worst case (`test_router_recovery`). The same row as the
-    # other 8192-token background writers.
-    "coding_question_generation": 0.40,
-    # 4096 output tokens on the reasoning tier, the behavioral_assessment row.
-    "question_generation": 0.25,
+    # 12288 and 8192 output tokens on the reasoning tier, at twice the worst
+    # case (`test_router_recovery`).
+    "assessment_paper_writing": 0.50,
+    "assessment_paper_check": 0.40,
     # The same row as `answer_evaluation`, the same size of judging call.
     "coding_quality_review": 0.25,
     # A source pack in and 3072 tokens out on the reasoning tier: the

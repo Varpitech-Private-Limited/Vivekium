@@ -100,9 +100,13 @@ export function ProctoringShell({
   const [session, setSession] = React.useState<SessionOut | null>(null);
   const [warningsUsed, setWarningsUsed] = React.useState(0);
   const [warning, setWarning] = React.useState<WarningOut | null>(null);
+  /** The warning is closed and the server has not answered yet, so its clock still stands. */
+  const [closing, setClosing] = React.useState(false);
   const [endedMessage, setEndedMessage] = React.useState<string | null>(null);
   const [pause, setPause] = React.useState<PauseView>(NO_PAUSE);
   const [retrying, setRetrying] = React.useState(false);
+  /** False once the assessment is over and the camera has been released. */
+  const [monitoring, setMonitoring] = React.useState(true);
 
   const config = loaded?.config ?? null;
   const runtime = React.useRef<SessionRuntime | null>(null);
@@ -124,7 +128,7 @@ export function ProctoringShell({
   React.useEffect(() => {
     let cancelled = false;
     setConfigError(null);
-    fetchClientConfig()
+    fetchClientConfig(linkId)
       .then((response) => {
         if (!cancelled) setLoaded(response);
       })
@@ -138,7 +142,7 @@ export function ProctoringShell({
     return () => {
       cancelled = true;
     };
-  }, [configAttempt]);
+  }, [configAttempt, linkId]);
 
   // Whatever happens, the camera light goes out. A tab closed mid-assessment
   // must not leave a stream running behind it.
@@ -253,7 +257,8 @@ export function ProctoringShell({
   const acknowledge = React.useCallback(() => {
     setWarning(null);
     // The server holds the question timer until it hears this.
-    void runtime.current?.acknowledgeWarning();
+    setClosing(true);
+    void runtime.current?.acknowledgeWarning().finally(() => setClosing(false));
     void runtime.current?.requestFullscreen();
   }, []);
 
@@ -287,10 +292,14 @@ export function ProctoringShell({
       // Held still: a warning on screen or the device pause. The player
       // freezes its countdown and refuses input while this is true, and
       // re-reads the server's clock when it turns false.
-      paused: warning !== null || pauseOpen,
+      paused: warning !== null || closing || pauseOpen,
       fieldHooksFor: (questionKey: string) => runtime.current?.fieldHooksFor(questionKey) ?? NO_HOOKS,
       collectAnswerBehaviour: (questionKey: string): AnswerBehaviour | null =>
         runtime.current?.collectAnswerBehaviour(questionKey) ?? null,
+      onWarning: (issued: WarningOut) => {
+        setWarningsUsed(issued.number);
+        setWarning(issued);
+      },
       onConversationEnded: (status: "completed" | "terminated") => {
         // Flush what is queued before the detectors are torn down, so the
         // last few events reach the report rather than dying with the page.
@@ -299,6 +308,7 @@ export function ProctoringShell({
         void active.flush().finally(() => {
           active.stop();
           runtime.current = null;
+          setMonitoring(false);
         });
         if (status === "terminated" && phase !== "ended") {
           finish("This assessment was ended early. " + ANSWERS_SAVED);
@@ -309,7 +319,7 @@ export function ProctoringShell({
     // carry `paused` for the player that reads it while the contract it is
     // checked against here still declares the member it replaces.
     return value;
-  }, [config, endedMessage, finish, pauseOpen, phase, session, warning, warningsUsed]);
+  }, [closing, config, endedMessage, finish, pauseOpen, phase, session, warning, warningsUsed]);
 
   if (phase === "consenting") {
     return (
@@ -362,12 +372,17 @@ export function ProctoringShell({
 
   return (
     <ProctoringProvider value={bridge}>
-      {children}
-      <MonitoringIndicator
-        warningsUsed={warningsUsed}
-        maxWarnings={session.max_warnings}
-        paused={pauseOpen}
-      />
+      {/* As tall as the window, so the status stands at its foot on a short page too. */}
+      <div className="flex min-h-[calc(100dvh-5.5rem-var(--demo-bar,0px))] flex-col md:min-h-[calc(100dvh-2rem-var(--demo-bar,0px))]">
+        <div className="min-w-0 flex-1">{children}</div>
+        {monitoring ? (
+          <MonitoringIndicator
+            warningsUsed={warningsUsed}
+            maxWarnings={session.max_warnings}
+            paused={pauseOpen}
+          />
+        ) : null}
+      </div>
       <WarningModal message={warning?.message ?? null} onAcknowledge={acknowledge} />
       <PauseOverlay
         view={pause}

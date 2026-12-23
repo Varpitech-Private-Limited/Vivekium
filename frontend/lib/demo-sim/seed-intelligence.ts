@@ -149,7 +149,7 @@ export const PROFILES: Record<string, HistoryProfile> = {
   "job-finance": {
     applications: 15, shortlist: 0.35, joiners: [1],
     channels: ["careers_board", "agency"],
-    recruiter: "Farah Sample", manager: "Farah Sample", interviewer: "Farah Sample", approver: "Farah Sample",
+    recruiter: "Arjun Sample", manager: "Neha Sample", interviewer: "Neha Sample", approver: "Asha Sample",
   },
   "job-people": {
     applications: 12, shortlist: 0.45, joiners: [],
@@ -438,7 +438,7 @@ export function seedIntelligence(now: Date = new Date()): IntelligenceStore {
     "job-fleet": requisition({ business_unit: "Platform", positions: 2, priority: "High", demand_type: "new" }, null),
     "job-sales": requisition({ business_unit: "Hospital sales", role_family: "Sales", positions: 2, priority: "High", demand_type: "new", target_days_to_fill: 60, planned_channels: ["careers_board", "agency"] }, 52, { approval_required: false, approval_source: "publication" }),
     "job-support": requisition({ business_unit: "Customer care", positions: 1, priority: "Medium", demand_type: "replacement", replacement_reference: "Support lead who left in September" }, 33, { approval_required: false, approval_source: "publication" }),
-    "job-finance": requisition({ role_family: "Finance", positions: 1, priority: "Critical", demand_type: "new", target_days_to_fill: 75 }, 47, { approval_required: false, approval_source: "publication" }),
+    "job-finance": requisition({ business_unit: "Corporate", role_family: "Finance", positions: 1, priority: "Critical", demand_type: "new", target_days_to_fill: 75 }, 47, { approval_required: false, approval_source: "publication" }),
     "job-people": requisition({ role_family: "Human resources", positions: 1, priority: "Medium", demand_type: "new" }, 26, { approval_required: false, approval_source: "publication" }),
     "job-platform": requisition({ role_family: "Software engineering", positions: 2, priority: "High", demand_type: "new", target_days_to_fill: 50 }, 44, { approval_required: false, approval_source: "publication" }),
   };

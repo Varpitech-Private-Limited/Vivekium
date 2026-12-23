@@ -21,8 +21,8 @@ and `locks.SCORING = "functional_assessment.scoring"` are persisted names.
 
 THE BOUNDED RETRY OF A NOT-ASSESSED RUN (P5-D4)
 ------------------------------------------------
-A skill Miti could not assess (every substantive answer's evaluation failed,
-a coding result the sandbox never produced) is a fact about the PLATFORM, not
+A skill Miti could not assess (every substantive answer's evaluation failed)
+is a fact about the PLATFORM, not
 the candidate. Before the final attempt the run writes NO report: the live
 evaluation row records `not_assessed` and the attempt count, the task
 returns, and the hourly `release_held_assessments` sweep re-dispatches it. On
@@ -45,7 +45,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -63,6 +63,8 @@ from app.services.assessment_pipeline.types import (
     RUN_WRITTEN,
     ProvenanceRecorder,
 )
+from app.services.miti import paper as miti_paper
+from app.services.miti.grades import ANSWER_GRADED, SkillGrade
 from app.services.miti.items import UNANSWERED_SCORE
 from app.services.rating import GRADES, grade_for_percent
 from app.services.siddhi import remarks as siddhi_remarks
@@ -124,6 +126,30 @@ def _note(gap_analysis_json: dict[str, Any]) -> str | None:
     return str(value) if value else None
 
 
+async def _record_bank_outcomes(
+    session: AsyncSession, questions: Sequence[Any], skills: Sequence[SkillGrade]
+) -> None:
+    """Tell the question bank how each reused question was answered (A19).
+
+    In the transaction that inserts the one immutable report, so a second run
+    can never count an answer twice. A blank is not recorded: a question nobody
+    answered says nothing about how hard it is.
+    """
+    bank_ids = {q.id: q.bank_item_id for q in questions if q.bank_item_id is not None}
+    graded = [
+        (bank_ids[item.question_id], item.score / 100)
+        for skill in skills
+        for item in skill.items
+        if item.question_id in bank_ids and item.status == ANSWER_GRADED
+    ]
+    if not graded:
+        return
+    from app.services.assessment_paper import bank  # noqa: PLC0415
+
+    for bank_item_id, points in graded:
+        await bank.record_outcome(session, bank_item_id=bank_item_id, points=points)
+
+
 async def run_assessment(
     session: AsyncSession, job: Job, link: JobCandidateLink
 ) -> RunResult:
@@ -168,6 +194,12 @@ async def run_assessment(
     attempt = previous + 1
     final_attempt = attempt >= get_settings().miti_not_assessed_attempts
 
+    # A PAPER NEVER TAKES THE RETRY. Its grades are points already on its rows,
+    # and the scoring task held it until every coding review finished or gave
+    # up, so another attempt would read exactly the same thing.
+    is_paper = miti_paper.is_paper(conversation)
+    final_attempt = final_attempt or is_paper
+
     provenance = ProvenanceRecorder()
     # EVERYTHING THE RUN SPENDS IS BILLED TO THIS APPLICATION, and the scope
     # wraps every stage so a run that dies part way still reports its spend.
@@ -175,7 +207,9 @@ async def run_assessment(
         session, tenant_id=job.tenant_id, job_id=job.id, link_id=link.id
     ):
         # The transcript is indexed before Miti reads related passages from it.
-        await stage_evidence.ensure_transcript_indexed(session, link.id)
+        # A paper has none.
+        if not is_paper:
+            await stage_evidence.ensure_transcript_indexed(session, link.id)
         inputs = await stage_evidence.load_inputs(
             session,
             job=job,
@@ -207,15 +241,20 @@ async def run_assessment(
                 f"Miti produced no aggregate for link {link.id}: "
                 f"{'; '.join(miti.outcome.blocking_reasons) if miti.outcome else 'no outcome'}"
             )
-        if not miti.complete:
+        failed_skills = [
+            grade for grade in miti.skills
+            if (miti_paper.needs_a_person(grade) if is_paper else not grade.assessed)
+        ]
+        if failed_skills:
             # THE ALARM. A CloudWatch metric filter counts this token
             # (`infra/modules/observability/scoring.tf`, `miti_not_assessed_final`).
             logger.error(
                 "miti.not_assessed_final_report link_id=%s attempts=%d skills=%d",
-                link.id, attempt, len(miti.not_assessed_skills),
+                link.id, attempt, len(failed_skills),
             )
         uncertainty = await grading.evidence_uncertainty(session, inputs)
-        composed = await composition.compose(
+        compose = composition.compose_paper if is_paper else composition.compose
+        composed = await compose(
             session, inputs, miti, provenance=provenance, uncertainty=uncertainty
         )
         report_id = await persistence.write_report(
@@ -236,6 +275,8 @@ async def run_assessment(
             note=_note(composed.fields["gap_analysis_json"]),
         )
         await persistence.mark_assessment_completed(session, inputs)
+        if is_paper:
+            await _record_bank_outcomes(session, inputs.questions, miti.skills)
     logger.info(
         "functional_assessment.report_written link_id=%s report_id=%s mode=%s attempts=%d",
         link.id, report_id, composed.fields["scoring_mode"], attempt,

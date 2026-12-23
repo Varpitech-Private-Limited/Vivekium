@@ -144,10 +144,7 @@ from app.models.job_scorecard_binding import JobScorecardBinding
 # The immutable skills contract locked at a job's first assessment start
 # (migration 0118). Read by `services/assessment_contract`.
 from app.models.job_skill_snapshot import JobSkillSnapshot
-# A coding question's answer key, its Run history and its final submission
-# (migration 0124). The key is read and written only by
-# `services/coding_assessment/keys`.
-from app.models.coding import CodingQuestionKey, CodingRun, CodingSubmission
+from app.models.evaluation_cycle import JobEvaluationCycle
 # A company's public self-registration before it is a customer (migration
 # 0134). Read and written only by `api/company_onboarding`.
 from app.models.company_registration import CompanyRegistration
@@ -241,9 +238,7 @@ __all__ = [
     "ReviewDisposition",
     "JobScorecardBinding",
     "JobSkillSnapshot",
-    "CodingQuestionKey",
-    "CodingRun",
-    "CodingSubmission",
+    "JobEvaluationCycle",
     "AgentToolApprovalRule",
     "ContextChunk",
     "EvidenceClaim",

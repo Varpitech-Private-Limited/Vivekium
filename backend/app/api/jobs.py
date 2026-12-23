@@ -49,6 +49,7 @@ from app.models.company import Company
 from app.models.enums import JobStatus, LinkSource
 from app.models.job import REPORTING_TO_OPTIONS, Job
 from app.models.tenant import Tenant
+from app.schemas.evaluation_readiness import Readiness
 from app.schemas.jobs import (
     AssessmentDisputeIn,
     AssessmentRetentionOut,
@@ -70,7 +71,6 @@ from app.schemas.jobs import (
     PublishJobOut,
     ReportingToOptionsOut,
     ReviewProfileOut,
-    jd_body_is_empty,
 )
 from app.schemas.ranking import RankedCandidateOut, RankedCandidatesOut
 from uuid import uuid4 as _uuid4
@@ -82,6 +82,7 @@ from app.services import company_logo
 from app.services import credits
 from app.services import department_access
 from app.services import departments
+from app.services import evaluation_readiness
 from app.services import hiring_approvals
 from app.services import job_access
 from app.services import job_assessment_retention
@@ -99,6 +100,7 @@ from app.services import skills
 from app.services import status_hygiene
 from app.services import telemetry_events
 from app.services.audit import audit, record_action
+from app.services.projects import reading
 from app.services.vhint import job_settings as vhint_job_settings
 from app.services.vhint import spec as vhint_spec
 from app.workers.dispatch import dispatch_after_commit
@@ -203,34 +205,6 @@ def jd_markdown_for(job: Job) -> str:
         min_years=job.experience_min_years,
         max_years=job.experience_max_years,
     ).strip()
-
-
-def has_publishable_jd(job: Job) -> bool:
-    """Is there any real job description to publish?
-
-    The RESOLVED document: an explicit `jd_markdown`, or, for a job written
-    before the document existed (migration 0022), one renderable from its
-    `jd_json` sections. Headings alone are not a job description, by the one
-    test create and publish share (`schemas.jobs.jd_body_is_empty`).
-    """
-    stored = (job.jd_markdown or "").strip()
-    if stored:
-        return not jd_body_is_empty(stored)
-
-    # No document yet: fall back to the per-section contract. Checked SECTION BY
-    # SECTION rather than by rendering, because the rendering supplies its own
-    # boilerplate (an "experience is set by the hiring team" line for a job with
-    # no band) and an emptiness test must not be satisfied by filler this code
-    # wrote itself.
-    sections = job.jd_json or {}
-    return any(
-        str(sections.get(key) or "").strip() if not isinstance(sections.get(key), list)
-        else any(str(item).strip() for item in sections.get(key) or [])
-        for key in (
-            "description", "role", "responsibilities", "accountabilities",
-            "education", "skills",
-        )
-    )
 
 
 def _with_public_url(job: Job) -> JobOut:
@@ -828,8 +802,10 @@ async def publish_job(
             "job_identifier": str(job.id),
         },
     )
-    # Both AFTER the commit: a publish that rolls back must start nothing.
-    dispatch_after_commit(session, "pickready.run_matching", args=[str(job.id)])
+    # Both AFTER the commit: a publish that rolls back must start nothing. AI
+    # Matching starts now if the job's evaluation inputs are complete and waits
+    # quietly if not; publishing never does.
+    await evaluation_readiness.wake(session, job.tenant_id)
     # The JD is public and final at this point, so it becomes retrievable
     # (RPN-AI-UP-001 W2.1). At publish rather than at draft save: a draft is
     # edited repeatedly, and indexing every intermediate state would re-embed a
@@ -863,7 +839,7 @@ async def publication_missing_steps(session: AsyncSession, job: Job) -> list[str
     ranking and the assessment, not whether a job may go live (W-54).
     """
     missing: list[str] = []
-    if not has_publishable_jd(job):
+    if not jd_generation.has_publishable_jd(job):
         missing.append(PUBLISH_STEP_JD)
     if not await assessment_contract.skills_saved(session, job.id):
         missing.append(PUBLISH_STEP_SKILLS)
@@ -1391,6 +1367,18 @@ async def list_jobs(
     return [_with_public_url(j) for j in rows]
 
 
+@router.get("/{job_id}/evaluation-readiness", response_model=Readiness)
+async def get_evaluation_readiness(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.VIEW_COMPANY_JOBS)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> Readiness:
+    """What AI Matching still needs on this job, checked now. Reads only."""
+    return await evaluation_readiness.check(
+        session, await _get_visible_job(session, user, job_id)
+    )
+
+
 @router.get("/{job_id}", response_model=JobDetailOut)
 async def get_job(
     job_id: uuid.UUID,
@@ -1848,6 +1836,7 @@ async def _store_one_databank_resume(
     user: CurrentUser,
     job: Job,
     upload_id: uuid.UUID,
+    reader: reading.Reader,
 ) -> DatabankUploadResultOut:
     """Link one resume, uploaded straight to storage and checked on arrival
     (rebuild phase 3, task 3.7), to the job. Never raises."""
@@ -1872,9 +1861,12 @@ async def _store_one_databank_resume(
     # Cheap, local identity read so a candidate row can exist NOW. The real
     # parse (LLM extraction + embedding) is still a background task and still runs
     # afterwards; nothing slow happens in this request (claude.md rule 4).
-    identity = await run_in_threadpool(
-        resume_parsing.extract_contact_identity, data, filename
-    )
+    try:
+        identity = await run_in_threadpool(
+            resume_parsing.extract_contact_identity, data, filename, reader
+        )
+    except reading.DocumentRefused as exc:
+        return DatabankUploadResultOut(filename=filename, ok=False, error=str(exc))
     email = identity.get("email")
     identified = bool(email)
     if not identified:
@@ -2025,24 +2017,27 @@ async def upload_databank_candidates(
         )
 
     results: list[DatabankUploadResultOut] = []
-    for upload_id in upload_ids:
-        try:
-            async with session.begin_nested():
+    with reading.Reader() as reader:  # one process for the whole batch
+        for upload_id in upload_ids:
+            try:
+                async with session.begin_nested():
+                    results.append(
+                        await _store_one_databank_resume(
+                            session, user, job, upload_id, reader
+                        )
+                    )
+            except Exception as exc:  # noqa: BLE001 -- one bad file, not a failed batch
+                logger.warning(
+                    "databank.file_failed job_id=%s upload_id=%s error=%s",
+                    job_id, upload_id, type(exc).__name__,
+                )
                 results.append(
-                    await _store_one_databank_resume(session, user, job, upload_id)
+                    DatabankUploadResultOut(
+                        filename="resume",
+                        ok=False,
+                        error="This file could not be processed. Please retry it.",
+                    )
                 )
-        except Exception as exc:  # noqa: BLE001 -- one bad file, not a failed batch
-            logger.warning(
-                "databank.file_failed job_id=%s upload_id=%s error=%s",
-                job_id, upload_id, type(exc).__name__,
-            )
-            results.append(
-                DatabankUploadResultOut(
-                    filename="resume",
-                    ok=False,
-                    error="This file could not be processed. Please retry it.",
-                )
-            )
 
     created = [r for r in results if r.ok]
     for result in created:

@@ -369,6 +369,14 @@ def test_every_previous_employer_is_a_row_and_only_a_confirmed_answer_verifies(w
     assert "Verified" not in json.dumps([asked, never])
     # Reading a verification finding is on the record.
     assert len(world.audit(bgv_workflow.AUDIT_FINDINGS_READ)) == 1
+    # That form was sent back before it asked about an identity proof.
+    sql(
+        "UPDATE bgv_verifications SET form_answers_json = form_answers_json || "
+        " '{\"identity_verified_at_onboarding\": true}' "
+        "WHERE candidate_id = :c AND responded_at IS NOT NULL", c=world.candidate,
+    )
+    newer = world.call("owner", "GET", url(world)).json()["background"]["employers"][0]
+    assert newer == {**answered, "identity": "Yes"}
 
 
 @pytest.mark.parametrize(
@@ -537,6 +545,10 @@ def test_an_earlier_report_and_a_new_one_carry_the_same_header(world: World) -> 
         "subtitle": "Other words.", "confidentiality": "Other words.",
     })
     assert earlier == head() == spec.REPORT_HEADER
+    # The sample company says the same words.
+    demo = (BACKEND.parent / "frontend/lib/demo-sim/hiring-report.ts").read_text(encoding="utf-8")
+    for key in ("title", "subtitle", "company", "confidentiality"):
+        assert f'{key}: "{spec.REPORT_HEADER[key]}"' in demo, key
 
 
 def test_a_version_three_analysis_opens_and_downloads(world: World) -> None:  # noqa: F811

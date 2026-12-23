@@ -86,3 +86,12 @@ opentelemetry-exporter-otlp-proto-http>=1.27
 # imports `opentelemetry.semconv` directly and fails at import without it,
 # while it otherwise arrives only transitively through the sdk.
 opentelemetry-semantic-conventions>=0.48b0
+# Syntax of a coding answer (services/assessment_paper/syntax.py), one grammar per
+# language offered. MIT, prebuilt wheels. Pinned: a grammar decides what parses.
+tree-sitter==0.26.0
+tree-sitter-javascript==0.25.0
+tree-sitter-typescript==0.23.2
+tree-sitter-java==0.23.5
+tree-sitter-c-sharp==0.23.5
+tree-sitter-cpp==0.23.4
+tree-sitter-go==0.25.0

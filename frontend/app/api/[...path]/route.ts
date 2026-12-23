@@ -18,6 +18,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
+import { isDemoHost } from "@/lib/demo-backend/runtime";
+
 // Never prerendered, never cached: this is a live pass-through carrying
 // per-user credentials, and a cached response would serve one user's data to
 // the next.
@@ -58,6 +60,11 @@ function backendOrigin(): string | null {
 }
 
 async function forward(request: NextRequest): Promise<Response> {
+  // The demo answers its API in the browser (lib/demo-backend) and never
+  // reaches the real one. CloudFront names the viewer's host, as in proxy.ts.
+  const viewer = request.headers.get("x-viewer-host") ?? request.headers.get("host") ?? "";
+  if (isDemoHost(viewer.split(":")[0].toLowerCase())) return NextResponse.json({ detail: "Not Found" }, { status: 404 });
+
   const origin = backendOrigin();
   if (!origin) {
     // A misconfigured deployment must say so in the logs rather than answer

@@ -21,13 +21,20 @@ from app.models.candidate import Candidate, JobCandidateLink
 from app.models.dual_mode import MODE_CONVERSATIONAL, MODE_VIDEO_INTERVIEW
 from app.models.job import Job
 from app.models.tenant import Tenant
-from app.models.vhint import JobVHintSettings, VHintAnalysis
+from app.models.vhint import VHintAnalysis
 from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
 from app.schemas.vhint_report import VHintReport
-from app.services import assessment_transcript, bgv_runs, reference_code, vhint_view
+from app.services import (
+    assessment_transcript,
+    bgv_runs,
+    evaluation_cycles,
+    reference_code,
+    vhint_view,
+)
 from app.services.proctoring import phrasing
 from app.services.proctoring import report as proctoring_report
-from app.services.vhint import facts, join_stay, legacy, spec
+from app.services.projects.skills import project_names
+from app.services.vhint import evidence, facts, join_stay, legacy, spec
 
 NOT_MONITORED = "No proctoring report was recorded for this assessment."
 
@@ -85,12 +92,6 @@ async def latest_analysis(session: AsyncSession, link_id: UUID) -> VHintAnalysis
     ).scalars().first()
 
 
-async def _settings(session: AsyncSession, job_id: UUID) -> JobVHintSettings | None:
-    return (
-        await session.execute(select(JobVHintSettings).where(JobVHintSettings.job_id == job_id))
-    ).scalars().first()
-
-
 async def _older_report(
     session: AsyncSession, link: JobCandidateLink
 ) -> FunctionalSkillsReport | None:
@@ -117,11 +118,12 @@ async def load(
     `detail` is `view_detailed_analysis` and `findings` is `view_bgv_findings`:
     what the reader may not see is left out here, before anything is rendered.
     """
-    settings = await _settings(session, link.job_id)
     analysis = await latest_analysis(session, link.id)
     background = await background_section(session, link, findings=findings)
     if analysis is not None and analysis.report_version == "4.0":
-        payload = dict(analysis.content_json) | {"background": background}
+        payload = evidence.with_project_names(
+            analysis.content_json, analysis.project_ids_json, await project_names(session, link.id)
+        ) | {"background": background}
         written_at, source_id = analysis.created_at, analysis.id
     else:
         source = (
@@ -136,7 +138,7 @@ async def load(
             else (source.synthesized_at, source.id)
         )
         payload = await _earlier(
-            session, link, settings=settings, analysis=analysis, source=source,
+            session, link, analysis=analysis, source=source,
             written_at=written_at, background=background, findings=findings,
         )
     payload["header"] = payload["header"] | spec.REPORT_HEADER
@@ -146,11 +148,12 @@ async def load(
 
 
 async def _earlier(
-    session: AsyncSession, link: JobCandidateLink, *, settings: JobVHintSettings | None,
+    session: AsyncSession, link: JobCandidateLink, *,
     analysis: VHintAnalysis | None, source: FunctionalSkillsReport | None,
     written_at: datetime, background: dict[str, Any], findings: bool,
 ) -> dict[str, Any]:
     job = await session.get(Job, link.job_id)
+    settings = (await evaluation_cycles.inputs_for(session, link.id)).settings
     candidate = await session.get(Candidate, link.candidate_id)
     tenant = await session.get(Tenant, link.tenant_id)
     rows = [] if source is None else list(
@@ -397,7 +400,8 @@ def _employer_row(row: Mapping[str, Any], word: str | None) -> dict[str, str]:
         return "Not confirmed" if key in answers else "Not reported"
 
     def third_party(key: str) -> str:
-        if word is None:
+        # A form sent back before an item was asked says nothing about it.
+        if word is None or (answers and key not in answers):
             return "Not reported"
         if word != bgv_runs.EMPLOYER_CONFIRMED:
             return item(key)
@@ -412,8 +416,7 @@ def _employer_row(row: Mapping[str, Any], word: str | None) -> dict[str, str]:
         "compensation": item("compensation_accurate"),
         "education": third_party("education_verified_at_onboarding"),
         "address": third_party("address_verified_at_onboarding"),
-        # The employer form does not ask about an identity proof.
-        "identity": "Not reported",
+        "identity": third_party("identity_verified_at_onboarding"),
     }
 
 

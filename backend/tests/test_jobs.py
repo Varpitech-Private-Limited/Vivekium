@@ -30,6 +30,7 @@ from app.schemas.jobs import (
 from pydantic import ValidationError
 
 from tests.job_access_doubles import reach_every_job
+from tests.project_fixtures import pdf_bytes
 
 
 def _user(role: Role = Role.recruiter) -> CurrentUser:
@@ -770,6 +771,11 @@ def _stub_publish_deps(monkeypatch) -> dict:
     monkeypatch.setattr(jobs_api.assessment_contract, "skills_saved", _skills_saved)
     monkeypatch.setattr(jobs_api, "_require_not_frozen", _not_frozen)
     monkeypatch.setattr(jobs_api.skills, "after_jd_saved", _after_jd)
+
+    async def _wake(session, tenant_id):
+        calls["tasks"].append(("wake", tenant_id))
+
+    monkeypatch.setattr(jobs_api.evaluation_readiness, "wake", _wake)
     monkeypatch.setattr(
         jobs_api, "dispatch_after_commit",
         lambda session, name, **k: calls["tasks"].append((name, k.get("args"))),
@@ -806,11 +812,8 @@ async def test_publish_returns_the_public_application_link(monkeypatch) -> None:
     assert out.public_url == expected
     assert calls["audit"]["action"] == "job_published"
     assert calls["audit"]["new_state"] == {"lifecycle_state": "PUBLISHED"}
-    # Matching and the JD index, both AFTER the commit.
-    assert calls["tasks"] == [
-        ("pickready.run_matching", [str(job.id)]),
-        ("pickready.index_document", ["jd", str(job.id)]),
-    ]
+    # The jobs waiting to be matched are looked at again, and the JD is indexed.
+    assert calls["tasks"] == [("wake", job.tenant_id), ("pickready.index_document", ["jd", str(job.id)])]
 
 
 @pytest.mark.asyncio
@@ -894,7 +897,7 @@ def _upload_ids(*names: str) -> list[uuid.UUID]:
     return [
         uuid.UUID(uploads.add(
             "sourced-resume",
-            b"MZ not a pdf" if name.startswith("broken") else b"%PDF-1.4 body " + name.encode(),
+            b"MZ not a pdf" if name.startswith("broken") else pdf_bytes(name),
             name,
             "application/pdf",
         ))
@@ -911,7 +914,7 @@ def _stub_databank_deps(monkeypatch) -> dict:
     async def _fake_audit(session, **kwargs):
         calls["audit"] = kwargs
 
-    def _identity(data, filename):
+    def _identity(data, filename, _reader):
         # "anon-*.pdf" carries no email, which forces the placeholder path.
         if filename.startswith("anon"):
             return {"full_name": None, "email": None, "phone": None}

@@ -171,31 +171,6 @@ export interface CustomerListResponse {
   page_size: number;
 }
 
-// ---- Admin ----
-
-export interface TenantProfile {
-  id: string;
-  name: string;
-  industry?: string | null;
-  culture?: string | null;
-  details?: string | null;
-  created_at: string;
-  client_email?: string | null;
-  client_name?: string | null;
-  client_phone?: string | null;
-  editable: boolean;
-}
-
-export interface AuditLogEntry {
-  id: string;
-  tenant_id: string | null;
-  actor_id?: string | null;
-  actor_email?: string | null;
-  action: string;
-  detail?: string | Record<string, unknown> | null;
-  created_at: string;
-}
-
 // ---- Company ----
 
 /** Roles creatable through the staff page (contract rev 2). */
@@ -275,22 +250,6 @@ export interface BDUser {
   created_at?: string | null;
   signed_in: boolean;
 }
-
-export type ApprovalLevelName =
-  | "requested"
-  | "recommended"
-  | "approved"
-  | "ratified";
-
-export interface ApprovalLevelConfigEntry {
-  active: boolean;
-  approver_user_id: string | null;
-}
-
-export type ApprovalLevelsConfig = Record<
-  ApprovalLevelName,
-  ApprovalLevelConfigEntry
->;
 
 // ---- Jobs ----
 
@@ -888,20 +847,6 @@ export interface EmailDraftsResponse {
   skipped: { link_id: string; name?: string; reason: string }[];
 }
 
-export interface EmailLogEntry {
-  id: string;
-  email_type: string;
-  recipient_email: string;
-  subject: string;
-  body: string;
-  status: "queued" | "sent" | "failed";
-  error?: string | null;
-  edited_by_human: boolean;
-  generated_by_ai: boolean;
-  created_at: string;
-  sent_at?: string | null;
-}
-
 /** Per-user permission matrix (spec §7.1). */
 export interface StaffPermissions {
   user_id: string;
@@ -1022,19 +967,6 @@ export interface PostingPreview {
   frozen_at: string | null;
   frozen_reason: string | null;
 }
-
-export interface PortalApplication {
-  id: string;
-  job_id?: string;
-  job_title: string;
-  company_name?: string;
-  status: string;
-  updated_at?: string;
-}
-
-// ---- Verification form (public) ----
-
-
 
 // ---- Dashboard ----
 
@@ -1243,20 +1175,6 @@ export interface MatchingTaskStatus {
 
 // ---- Proctoring (proctoring spec sections 6 and 7) ----
 
-export interface ProctoringReportFindings {
-  screen_browser: string[];
-  camera: string[];
-  audio: string[];
-  answer_patterns: string[];
-}
-
-export interface ProctoringActivityRow {
-  time: string;
-  what_happened: string;
-  how_long: string;
-  what_the_system_did: string;
-}
-
 /**
  * Mirrors `schemas/proctoring.ProctoringReportOut`. Words only: counts are
  * spelled out and durations are approximate, because this travels inside
@@ -1264,40 +1182,6 @@ export interface ProctoringActivityRow {
  * specification forbids counts, timings and internal terms in the
  * recruiter's view. The only digits are clock times.
  */
-/**
- * Mirrors `schemas/proctoring.ProctoringStateOut`: where one application's
- * Proctoring Report stands, in the server's words. `message` is null for a
- * finished report with complete monitoring.
- */
-export type ProctoringStateName =
-  | "no_session"
-  | "in_progress"
-  | "generating"
-  | "failed"
-  | "ready"
-  | "partially_unavailable"
-  | "no_events";
-
-export interface ProctoringState {
-  state: ProctoringStateName;
-  message: string | null;
-}
-
-export interface ProctoringReport {
-  candidate: string;
-  assessment: string;
-  date_line: string;
-  outcome: string;
-  summary: string;
-  findings: ProctoringReportFindings;
-  activity_log: ProctoringActivityRow[];
-  closing: string;
-  /** True when a monitoring gap, a degraded device or an unavailable audio
-   *  analysis means the report describes less than the whole session. */
-  monitoring_was_incomplete: boolean;
-  generated_at: string;
-}
-
 // ── Background verification (add-features spec 2026-09-05) ────────────────
 
 export type BgvDomainMatch = "matched" | "mismatched" | "indeterminate";
@@ -1524,3 +1408,30 @@ export interface ProviderSupportThreadPage {
   open_total: number;
 }
 
+/** One input AI Matching needs. `backend/app/schemas/evaluation_readiness.py`. */
+export interface ReadinessItem {
+  key: string;
+  label: string;
+  complete: boolean;
+  detail: string | null;
+  owner: string | null;
+  owner_role: string | null;
+  href: string | null;
+  completed_by: string | null;
+  on_behalf_of: string | null;
+}
+
+/** GET /jobs/{job_id}/evaluation-readiness, and inside a refused run. */
+export interface EvaluationReadiness {
+  ready: boolean;
+  checked_at: string;
+  groups: {
+    key: "company" | "people" | "leadership" | "hiring_team" | "job" | "skills" | "report";
+    label: string;
+    complete: boolean;
+    items: ReadinessItem[];
+  }[];
+  cycle: { version: number; created_at: string } | null;
+  inputs_changed: boolean;
+  changed: string[];
+}

@@ -14,24 +14,22 @@ import { apiPost } from "@/lib/api";
 import { CAP } from "@/lib/permissions";
 import { usePermissions } from "@/lib/use-permissions";
 
-import type { VHintReport } from "./types";
-
 export const VERDICTS = ["Accurate", "Partly accurate", "Not accurate"] as const;
 const NOTE_LIMIT = 2000;
 const SELECT = "mt-1 block h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
 
-function parts(report: VHintReport): [string, string][] {
-  const keys = ["A", "B", "C", "D"] as const;
-  return [
-    ["", "The whole analysis"],
-    ["overall", "Overall analysis"],
-    ...keys.map((key): [string, string] => [key, report.parameters[key].label]),
-    ["facts", "Facts for the decision"],
-    ...(report.join_stay ? [["join_stay", report.join_stay.title] as [string, string]] : []),
-  ];
-}
+/** The server's names for the parts of an analysis (backend/app/api/ai_feedback.py). */
+const PARTS = [
+  ["", "The whole analysis"],
+  ["overall", "Overall Analysis"],
+  ["A", "Job-based Requirements"],
+  ["B", "Functional Alignment"],
+  ["C", "Business Match"],
+  ["D", "Performance Outcomes"],
+  ["join_stay", "Joining and Stay Predictions"],
+] as const;
 
-export function VHintFeedback({ linkId, report }: { linkId: string; report: VHintReport }) {
+export function VHintFeedback({ linkId }: { linkId: string }) {
   const { can } = usePermissions();
   const [verdict, setVerdict] = React.useState<string | null>(null);
   const [section, setSection] = React.useState("");
@@ -65,7 +63,7 @@ export function VHintFeedback({ linkId, report }: { linkId: string; report: VHin
   return (
     <Card>
       <CardHeader>
-        <h2 className="text-lg font-bold">Was this analysis accurate?</h2>
+        <h3 className="text-heading">Was this analysis accurate?</h3>
         <p className="text-sm text-muted-foreground">
           Your answer goes to the Vivekium team to improve the AI. It does not change this analysis.
         </p>
@@ -88,7 +86,7 @@ export function VHintFeedback({ linkId, report }: { linkId: string; report: VHin
         <label className="block text-sm font-medium">
           Which part
           <select className={SELECT} value={section} onChange={(event) => setSection(event.target.value)}>
-            {parts(report).map(([value, label]) => (
+            {PARTS.map(([value, label]) => (
               <option key={value || "all"} value={value}>
                 {label}
               </option>

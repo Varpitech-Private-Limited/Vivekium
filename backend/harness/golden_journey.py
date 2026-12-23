@@ -16,12 +16,9 @@ is who is calling and who judges:
 
 WHAT IS FAKE, AND ONLY THAT
 -----------------------------
-The model, at the router (`harness.doubles.golden_model`); the code execution
-provider, at its provider seam (`code_execution.override_provider` with the
-product's own `FakeProvider`, scripted by lookup and never executing); and
-speech to text, at `video.transcribe.run_transcription`, the one function that
-calls Amazon Transcribe. Object storage is the harness's in-memory S3, because
-it is infrastructure the CI job does not run, like the database it does.
+The model, at the router (`harness.doubles.golden_model`). Object storage is the
+harness's in-memory S3, because it is infrastructure the CI job does not run,
+like the database it does. A paper's code is read by the model and never run.
 Everything else is the product: the routes, `require_capability`, RLS, the
 proctoring gate, the dispatcher (on its `record` backend), the task bodies
 (run through `runtime.run_task`, the one path to a task body), Miti, Siddhi,
@@ -29,16 +26,14 @@ Yukti and the proctoring report.
 
 THE DEPLOYMENT IT RUNS AS (`deployment`)
 -----------------------------------------
-Four settings are DEPLOYMENT DATA and are set for the duration of the journey,
-then restored: a bucket, Transcribe enabled (voice is offered only where it
-can work), and the question
-mix. The mix is the one deliberate departure from the defaults: at the default
-70/20/10 every budget the skills store allows (8 to 15) carries exactly ONE
-objective question, so a single assessment can never hold both a multiple
-choice and a fill-in-the-blank item. `0.7 / 0.1 / 0.2` makes a budget of ten
-seven prose, one coding and two objective questions (one of each objective
-format for this grade), which is every format CONTRACT v4 item 1 names, in one
-candidate's assessment, through the production `budget.mix` arithmetic.
+The bucket is DEPLOYMENT DATA: set for the duration of the journey, then
+restored.
+
+TWO ENDINGS
+-----------
+The candidate hands the paper in, or leaves it open and the clock ends it
+(`expire`): the browser is gone, so the sweep the start scheduled closes it.
+Everything after that is one path.
 
 A DISPATCHED TASK IS RUN BY NAME, NEVER BY DRAINING
 -----------------------------------------------------
@@ -53,16 +48,16 @@ from __future__ import annotations
 import io
 import json
 import uuid
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Protocol
 
+from app.services.vhint.join_stay import DRIVER_KEYS
 from app.workers import dispatch as dispatch_mod
 
 __all__ = [
     "GATES",
     "Client",
-    "Deployment",
     "JourneyError",
     "JourneyState",
     "deployment",
@@ -111,6 +106,36 @@ HEAD_FIELDS = {
 #: world (a department row is what onboarding leaves behind).
 DEPARTMENT = "Settlements"
 
+#: What a run asks for beyond the skills and the leaders' input: the company's
+#: facts and the locked V-HINT settings.
+COMPANY_FACTS = {
+    "company_name": "Harness Settlements", "headquarters": "Pune", "industry": "Fintech",
+    "employee_band": "51 to 200",
+}
+VHINT_SETTINGS = {
+    "job_grade": "Entry Level",
+    "outcomes": [
+        {"text": text}
+        for text in (
+            "Close the settlement ledger by the first working day of each month",
+            "Reconcile every partner bank before the next posting run",
+            "Write the runbook another engineer uses during an incident",
+            "Bring the two new partner banks onto the settlement platform",
+            "Lead the review after each production incident",
+        )
+    ],
+    "pay_min_inr": 1800000,
+    "pay_max_inr": 2600000,
+    "join_stay": {
+        "stay_horizon_years": 3,
+        "needed_by_date": "2027-03-01",
+        "max_notice_days": 60,
+        "notice_buyout_allowed": False,
+        "decision_days_after_final_round": 5,
+        "role_offer": {key: {"level": "Offered"} for key in DRIVER_KEYS},
+    },
+}
+
 #: The ordered gates. The pytest module judges state at every one of these,
 #: the harness records each as a trajectory stage. The leaders save first
 #: (2026-09-29); then CONTRACT v10's order: the JD, the skills drafted from it,
@@ -126,18 +151,19 @@ GATES = (
     "posting_previewed",
     "job_published",
     "applied",
+    "inputs_completed",
     "matched",
     "invited",
     "questions_written",
     "proctoring_opened",
     "started",
-    "voice_transcribed",
-    "coding_run",
+    "answered",
     "completed",
-    "coding_executed",
+    "coding_reviewed",
     "graded",
     "reported",
     "proctoring_reported",
+    "analysis_written",
     "reranked",
     "profile_read",
 )
@@ -172,44 +198,15 @@ RIVAL_RESUME_LINES = (
 )
 RIVAL_RESUME_FILENAME = "arjun-rao-resume.docx"
 
-#: What the candidate says aloud on the spoken turn, as Transcribe returns it.
-SPOKEN_ANSWER = (
-    "When the partner bank sent the settlement file twice I stopped the posting "
-    "job, compared the file identifiers against the ledger, reversed the "
-    "duplicated entries inside one transaction and then added an idempotency "
-    "check so the same file could never post again."
-)
-
-#: Typed prose answers, cycled per prose turn: substantive, specific, first
-#: person, and free of digits so no sentence reads as a number about anybody.
-TYPED_ANSWERS = (
-    "I owned the reconciliation service end to end. When a partner bank changed "
-    "its file layout without notice I wrote a parser that validated every row "
-    "against the ledger before posting, rolled it out behind a flag, and the "
-    "break rate fell to nothing within the week.",
-    "The hardest call was choosing to partition the settlement entries table by "
-    "value date rather than by bank. It made the nightly reconciliation queries "
-    "cheap, and I proved it by replaying a month of production traffic against "
-    "a copy before we switched.",
-    "A rollback I led went wrong because a downstream report still read the old "
-    "column. I restored it from the audit trail, wrote the incident review, and "
-    "since then every schema change ships with a reader inventory.",
-    "I explain it to new engineers as three rules: never post a file twice, "
-    "never trust a total without the entries, and always leave a trail another "
-    "person can follow at three in the morning.",
-    "Under a regulator deadline I split the reconciliation backlog by bank, "
-    "fixed the two banks with the most breaks first, and kept the finance team "
-    "updated twice a day until the backlog was clear.",
-    "If I rebuilt it I would make every posting idempotent from day one and "
-    "keep reconciliation state in the database rather than in files, because "
-    "that is where every outage I handled started.",
-    "A colleague wanted to retry failed postings automatically. I showed that a "
-    "retry without an idempotency key would double post, we agreed on keys "
-    "first, and then turned retries on.",
-    "Before production I run the reconciliation against a replay of the "
-    "previous day, compare every matched pair with the ledger, and only promote "
-    "the change when the two agree exactly.",
-)
+#: Questions the candidate sets aside with a wrong answer. Reopened and put
+#: right when they hand the paper in; left as they are when the clock ends it.
+#: None opens a linked case, which is set aside whole.
+MARKED = (5, 10, 12, 15, 20)
+#: Marked with no answer chosen, and reopened like the others.
+MARKED_EMPTY = 8
+#: Answered wrong and final at once.
+WRONG = (3, 18)
+QUESTIONS = 30
 
 #: The per-job answer an application posts (owner 2026-12-21).
 VALIDATION = {
@@ -261,9 +258,6 @@ PROCTORING_EVENT = "BLOCKED_ACTION_ATTEMPTED"
 #: loop, and a follow-up or re-ask legitimately adds turns.
 MAX_TURNS = 40
 
-#: The question mix set by `deployment`, and why, in the module docstring.
-QUESTION_SHARES = {"prose": 0.7, "coding": 0.1, "objective": 0.2}
-
 
 def resume_docx(lines: tuple[str, ...] = RESUME_LINES) -> bytes:
     """A real DOCX, so the upload validator and the text extractor both run
@@ -276,15 +270,6 @@ def resume_docx(lines: tuple[str, ...] = RESUME_LINES) -> bytes:
     buffer = io.BytesIO()
     document.save(buffer)
     return buffer.getvalue()
-
-
-@dataclass
-class Deployment:
-    """The doubles installed for one journey, so a judge can read them."""
-
-    store: Any
-    sandbox: Any
-    transcriptions: list[str] = field(default_factory=list)
 
 
 @contextmanager
@@ -313,39 +298,17 @@ def _swap(module: Any, name: str, value: Any) -> Iterator[None]:
 
 
 @contextmanager
-def deployment() -> Iterator[Deployment]:
+def deployment() -> Iterator[None]:
     """Install the journey's doubles and deployment data, and restore every
     one of them on the way out, whatever happened inside."""
-    from app.core.config import get_settings  # noqa: PLC0415
-    from app.services import code_execution, object_storage  # noqa: PLC0415
-    from app.services.code_execution.fake import FakeProvider  # noqa: PLC0415
-    from app.services.video import transcribe  # noqa: PLC0415
-    from harness.doubles.golden_model import script_sandbox  # noqa: PLC0415
+    from app.services import object_storage  # noqa: PLC0415
     from harness.doubles.storage import InMemoryObjectStore  # noqa: PLC0415
 
-    store = InMemoryObjectStore()
-    sandbox = FakeProvider()
-    installed = Deployment(store=store, sandbox=sandbox)
-
-    def _transcribe(**kwargs: Any) -> dict[str, Any]:
-        installed.transcriptions.append(str(kwargs.get("audio_key") or ""))
-        return {"results": {"transcripts": [{"transcript": SPOKEN_ANSWER}]}}
-
-    with ExitStack() as stack:
-        stack.enter_context(
-            _settings(
-                s3_bucket="golden-journey-private",
-                transcribe_enabled=True,
-                assessment_share_prose=QUESTION_SHARES["prose"],
-                assessment_share_coding=QUESTION_SHARES["coding"],
-                assessment_share_objective=QUESTION_SHARES["objective"],
-            )
-        )
-        stack.enter_context(_swap(object_storage, "_client", store))
-        stack.enter_context(_swap(transcribe, "run_transcription", _transcribe))
-        script_sandbox(sandbox, get_settings().code_execution_language_list)
-        stack.enter_context(code_execution.override_provider(sandbox))
-        yield installed
+    with (
+        _settings(s3_bucket="golden-journey-private"),
+        _swap(object_storage, "_client", InMemoryObjectStore()),
+    ):
+        yield
 
 
 @contextmanager
@@ -400,7 +363,10 @@ class JourneyState:
     conversation: uuid.UUID | None = None
     proctoring_session: uuid.UUID | None = None
     responses: dict[str, Any] = field(default_factory=dict)
-    answered: dict[str, int] = field(default_factory=dict)
+    #: Every question's recorded answer, by its number on the paper: the words
+    #: chosen (None for a blank, the program for code) and the result the
+    #: report must state for it.
+    answered: dict[int, tuple[str | None, str]] = field(default_factory=dict)
     ran: set[str] = field(default_factory=set)
     tasks_run: list[str] = field(default_factory=list)
 
@@ -512,121 +478,88 @@ def _apply(
     return uuid.UUID(str(body["link_id"]))
 
 
-# ── The assessment, one turn at a time ──────────────────────────────────────
+# ── The assessment paper ────────────────────────────────────────────────────
+
+_RESULT = {
+    "mcq_single": ("Right", "Wrong"),
+    "mcq_multi": ("Right", "Wrong"),
+    "case_single": ("Strongest choice", "Harmful choice"),
+}
 
 
-def _count(state: JourneyState, kind: str) -> None:
-    state.answered[kind] = state.answered.get(kind, 0) + 1
+def _choose(question: dict[str, Any], *, right: bool) -> tuple[dict[str, Any], str, str]:
+    """(the answer to send, its words, the result the report must state). The
+    scripted writer opens every option with a verb that says how good it is."""
+    from harness.doubles import golden_model, paper_model  # noqa: PLC0415
+
+    kind = question["type"]
+    if kind == "coding":
+        code = golden_model.PAPER_CODE
+        return {"language": question["payload"]["language"], "code": code}, code, "Strong solution"
+    verb = paper_model.RIGHT if right else paper_model.VERBS["harmful"]
+    options = question["payload"]["options"]
+    chosen = [o for o in options if o["text"].startswith(verb)]
+    if not chosen:  # a question with two right answers has fewer wrong verbs
+        chosen = [o for o in options if not o["text"].startswith(paper_model.RIGHT)][:1]
+    words = "; ".join(o["text"] for o in chosen)
+    result = _RESULT[kind][0 if right else 1]
+    if kind == "mcq_multi":
+        return {"selected_option_ids": [o["id"] for o in chosen]}, words, result
+    return {"selected_option_id": chosen[0]["id"]}, words, result
 
 
-def _typed(state: JourneyState) -> str:
-    answer = TYPED_ANSWERS[state.answered.get("typed", 0) % len(TYPED_ANSWERS)]
-    _count(state, "typed")
-    return answer
-
-
-def _speak(client: Client, state: JourneyState, turn_seq: int, gate: Gate) -> dict[str, Any]:
-    """Record, upload, transcribe (the dispatched task, Transcribe doubled at
-    its boundary) and read back the final transcript. The respond body names
-    the recording and nothing else: the transcript IS the answer."""
-    conversation = state.conversation
-    status, body = client.call(
-        "voice_begin",
-        "POST",
-        f"{ASSESS}/conversations/{conversation}/voice/begin",
-        json={"turn_seq": turn_seq},
+def _put(client: Client, state: JourneyState, question: dict[str, Any], action: str, *, right: bool) -> dict[str, Any]:
+    answer, words, result = _choose(question, right=right)
+    number = question["number"]
+    if action == "mark" and number == MARKED_EMPTY:
+        answer, words, result = None, None, "No response recorded"
+    body: dict[str, Any] = {"answer": answer, "action": action}
+    if question["type"] == "coding":
+        body["behaviour"] = {
+            "keydown_offsets_ms": [n * 180 for n in range(len(words or ""))], "focus_ms": 60_000,
+        }
+    status, view = client.call(
+        "answer", "PUT", f"{ASSESS}/papers/{state.link}/questions/{question['id']}", json=body
     )
-    _expect("voice_begin", status, body, 200)
-    voice_id = body["id"]
-    audio = b"\x1a\x45\xdf\xa3" + b"\x00" * 4096
-    status, link = client.call(
-        "voice_upload_link",
-        "POST",
-        f"{ASSESS}/conversations/{conversation}/voice/{voice_id}/upload-link",
-        json={"content_type": "audio/webm;codecs=opus", "size_bytes": len(audio)},
-    )
-    _expect("voice_upload_link", status, link, 200)
-    _browser_put(link, audio)
-    status, body = client.call(
-        "voice_upload", "POST", f"{ASSESS}/conversations/{conversation}/voice/{voice_id}/audio"
-    )
-    _expect("voice_upload", status, body, 200)
-    _run_dispatched(state, "pickready.transcribe_voice_answer")
-    status, body = client.call(
-        "voice_status", "GET", f"{ASSESS}/conversations/{conversation}/voice/{voice_id}"
-    )
-    _expect("voice_status", status, body, 200)
-    if body.get("status") != "transcribed" or body.get("transcript") != SPOKEN_ANSWER:
-        raise JourneyError(f"the spoken answer was not transcribed: {body}")
-    state.responses["voice_id"] = voice_id
-    gate("voice_transcribed", state)
-    _count(state, "voice")
-    return {"turn_seq": turn_seq, "answer": "", "voice_answer_id": voice_id}
+    state.answered[number] = (words, result)
+    return _expect("answer", status, view, 200)
 
 
-def _code(client: Client, state: JourneyState, question_id: str, turn_seq: int, gate: Gate) -> dict[str, Any]:
-    """Press Run on the visible samples, then send the same program as the
-    final answer through `respond`, exactly as the editor does."""
-    from harness.doubles.golden_model import CODING  # noqa: PLC0415
-
-    base = f"{ASSESS}/conversations/{state.conversation}/coding/{question_id}"
-    status, body = client.call(
-        "coding_run",
-        "POST",
-        f"{base}/runs",
-        json={"language": "python", "source": CODING.candidate, "client_token": "golden-journey-run"},
-    )
-    _expect("coding_run", status, body, 202)
-    run_id = body["run_id"]
-    for _poll in range(5):
-        status, body = client.call("coding_run_poll", "GET", f"{base}/runs/{run_id}")
-        _expect("coding_run_poll", status, body, 200)
-        if body.get("status") != "queued":
-            break
-    state.responses["coding_run"] = body
-    gate("coding_run", state)
-    _count(state, "coding")
-    return {
-        "turn_seq": turn_seq,
-        "answer": "",
-        "answer_payload": {"language": "python", "code": CODING.candidate},
-    }
-
-
-def _answer_every_turn(client: Client, state: JourneyState, opened: dict[str, Any], gate: Gate) -> None:
-    from app.services.assessment_formats import types  # noqa: PLC0415
-    from harness.doubles.golden_model import FILL_BLANK_ANSWER, MCQ_CORRECT  # noqa: PLC0415
-
-    turn = opened
-    for _ in range(MAX_TURNS):
-        if turn.get("status") == "completed":
-            return
-        if turn.get("status") != "active":
-            raise JourneyError(f"the assessment stopped as {turn.get('status')}: {turn}")
-        turn_seq = int(turn["turn_seq"])
-        question = turn.get("question") or {}
-        kind = question.get("question_type")
-        if kind == types.MCQ_SINGLE:
-            body = {"turn_seq": turn_seq, "answer_payload": {"selected_option_id": MCQ_CORRECT}}
-            _count(state, "mcq")
-        elif kind == types.FILL_BLANK:
-            body = {"turn_seq": turn_seq, "answer_payload": {"values": [FILL_BLANK_ANSWER]}}
-            _count(state, "fill_blank")
-        elif kind == types.CODING:
-            body = _code(client, state, str(question["id"]), turn_seq, gate)
-        elif "voice" not in state.answered and turn.get("voice_input_available"):
-            body = _speak(client, state, turn_seq, gate)
-        else:
-            body = {"turn_seq": turn_seq, "answer": _typed(state)}
-        status, turn = client.call(
-            "respond", "POST", f"{ASSESS}/conversations/{state.conversation}/respond", json=body
+def _sit(client: Client, state: JourneyState, view: dict[str, Any], *, reopen: bool) -> None:
+    """Answer the paper in order, setting some questions aside, then put those
+    right (`reopen`) or leave them as they are."""
+    for number in range(1, QUESTIONS + 1):
+        question = view["question"]
+        if question is None or question["number"] != number:
+            raise JourneyError(f"question {number} is not on screen: {question}")
+        aside = number in MARKED or number == MARKED_EMPTY
+        view = _put(
+            client, state, question, "mark" if aside else "submit",
+            right=number not in (*MARKED, *WRONG),
         )
-        _expect("respond", status, turn, 200)
-    raise JourneyError(f"the assessment did not complete within {MAX_TURNS} turns")
+    if view["marked_count"] != len(MARKED) + 1:
+        raise JourneyError(f"the paper lost a marked question: {view['marked_count']}")
+    ids = {item["number"]: item["id"] for item in view["items"]}
+    status, body = client.call(
+        "reopen_final", "GET", f"{ASSESS}/papers/{state.link}/questions/{ids[WRONG[0]]}"
+    )
+    _expect("reopen_final", status, body, 409)
+    for number in sorted((*MARKED, MARKED_EMPTY)) if reopen else ():
+        status, view = client.call(
+            "reopen", "GET", f"{ASSESS}/papers/{state.link}/questions/{ids[number]}"
+        )
+        _expect("reopen", status, view, 200)
+        _put(client, state, view["question"], "submit", right=True)
 
 
-def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
-    """The journey, from an empty funded tenant to the recruiter reading words."""
+def drive(
+    client: Client, state: JourneyState, gate: Gate, *,
+    expire: Callable[[JourneyState], None] | None = None,
+) -> JourneyState:
+    """The journey, from an empty funded tenant to the recruiter reading words.
+
+    `expire` moves the paper past its deadline: given, the candidate never
+    hands the paper in and the clock ends it."""
     # ── Leadership Intelligence: the CEO and the department's head save ───
     client.as_leader("ceo")
     status, body = client.call(
@@ -710,11 +643,26 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
     state.responses["frozen_setup"] = body
     gate("applied", state)
 
+    # ── What AI Matching asks for. Nobody waited for it until here ────────
+    refused, body = client.call("run_too_early", "POST", f"{V1}/matching/jobs/{state.job}/run")
+    _expect("run_too_early", refused, body, 409)
+    if body["readiness"]["ready"]:
+        raise JourneyError(f"a run was refused with nothing missing: {body}")
+    status, body = client.call("company_facts", "PUT", f"{V1}/companies/me/profile/facts",
+                               json=COMPANY_FACTS)
+    _expect("company_facts", status, body, 200)
+    # Nobody is this job's Hiring Manager, so the administrator stands in.
+    settings_path = f"{V2}/vhint/jobs/{state.job}/settings"
+    status, body = client.call("vhint_settings", "PUT", settings_path, json=VHINT_SETTINGS)
+    _expect("vhint_settings", status, body, 200)
+    status, body = client.call("vhint_lock", "POST", f"{settings_path}/lock")
+    _expect("vhint_lock", status, body, 200)
+    gate("inputs_completed", state)
+
     # ── AI Matching (Yukti, the resume stage) ─────────────────────────────
     status, body = client.call("run_matching", "POST", f"{V1}/matching/jobs/{state.job}/run")
     _expect("run_matching", status, body, 202)
-    # Publish asked for a run too; both read the same saved skills.
-    _run_dispatched(state, "pickready.run_matching", at_least=2)
+    _run_dispatched(state, "pickready.run_matching")
     status, body = client.call("ranked_before", "GET", f"{V1}/jobs/{state.job}/candidates")
     _expect("ranked_before", status, body, 200)
     state.responses["ranked_before"] = body
@@ -758,11 +706,10 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
     _expect("accept_consent", status, body, 200)
     gate("proctoring_opened", state)
 
-    status, opened = client.call("start", "POST", f"{ASSESS}/conversations/links/{state.link}/start")
+    status, opened = client.call("start", "POST", f"{ASSESS}/papers/{state.link}/start")
     _expect("start", status, opened, 200)
-    if opened.get("status") != "active":
-        raise JourneyError(f"the start did not open a turn: {opened}")
-    state.conversation = uuid.UUID(str(opened["conversation_id"]))
+    if opened["state"] != "in_progress" or len(opened["items"]) != QUESTIONS:
+        raise JourneyError(f"the start did not open the paper: {opened}")
     gate("started", state)
 
     status, body = client.call(
@@ -789,14 +736,24 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
     )
     _expect("proctoring_warning_ack", status, body, 200)
 
-    _answer_every_turn(client, state, opened, gate)
+    _sit(client, state, opened, reopen=expire is None)
+    gate("answered", state)
+    if expire is None:
+        status, body = client.call(
+            "submit", "POST", f"{ASSESS}/papers/{state.link}/submit", json={"confirm": True}
+        )
+        _expect("submit", status, body, 200)
+    else:
+        from app.services.assessment_paper import clock  # noqa: PLC0415
+        from app.workers import runtime  # noqa: PLC0415
+
+        expire(state)
+        runtime.run_task({"task": clock.SWEEP_TASK, "kwargs": {}})
     gate("completed", state)
 
-    # ── The work completion asked for, in the order the product needs it ──
-    # The coding answer is executed first: scoring holds while a submission
-    # is owed, and the submission's own completion dispatches scoring again.
-    _run_dispatched(state, "pickready.execute_coding_submission")
-    gate("coding_executed", state)
+    # The code is reviewed first: its own completion asks for the grading.
+    _run_dispatched(state, "pickready.review_paper_coding")
+    gate("coding_reviewed", state)
     _run_dispatched(state, "pickready.index_document")
     _run_dispatched(state, "pickready.run_functional_assessment")
     gate("graded", state)
@@ -811,6 +768,12 @@ def drive(client: Client, state: JourneyState, gate: Gate) -> JourneyState:
     _expect("proctoring_report", status, body, 200)
     state.responses["proctoring_report"] = body
     gate("proctoring_reported", state)
+    # Both reports exist now, and each of them ordered the V-HINT Analysis (D9).
+    _run_dispatched(state, "pickready.generate_vhint_analysis", at_least=2)
+    status, body = client.call("vhint_report", "GET", f"{V2}/vhint/links/{state.link}")
+    _expect("vhint_report", status, body, 200)
+    state.responses["vhint_report"] = body
+    gate("analysis_written", state)
 
     status, body = client.call("ranked_after", "GET", f"{V1}/jobs/{state.job}/candidates")
     _expect("ranked_after", status, body, 200)

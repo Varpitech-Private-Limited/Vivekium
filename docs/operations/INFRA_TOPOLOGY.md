@@ -1,6 +1,6 @@
 # Infrastructure topology
 
-**Status:** current. **Reviewed:** 2026-12-14 against `infra/production/` and `infra/modules/` (read, not re-measured in AWS). Live state was last recorded in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) and [WAVE1_RELEASES_2026-12-10.md](../history/verification/WAVE1_RELEASES_2026-12-10.md). Why each piece sits where it does: [CLOUD_WORKLOADS.md](../architecture/CLOUD_WORKLOADS.md). Releasing: [DEPLOY_AWS.md](DEPLOY_AWS.md). Recovery: [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
+**Status:** current. **Reviewed:** 2026-12-14 against `infra/production/` and `infra/modules/` (read, not re-measured in AWS); 2026-12-23 (hosts, the project rule and the paper schedule). Live state was last recorded in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) and [WAVE1_RELEASES_2026-12-10.md](../history/verification/WAVE1_RELEASES_2026-12-10.md). Why each piece sits where it does: [CLOUD_WORKLOADS.md](../architecture/CLOUD_WORKLOADS.md). Releasing: [DEPLOY_AWS.md](DEPLOY_AWS.md). Recovery: [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
 
 One environment, production: AWS account `646145579297`, region `ap-south-1`, composed by `infra/production/main.tf` from the modules in `infra/modules/`. Name prefix `vivekium`. There is no staging site and no standing server; idle cost is meant to be close to zero (register I-31, I-38).
 
@@ -8,7 +8,7 @@ One environment, production: AWS account `646145579297`, region `ap-south-1`, co
 
 | Piece | Detail |
 |---|---|
-| Hosts | `vivekium.com`, `www`, `app`, `demo`, one CloudFront distribution (`PriceClass_200`), one ACM certificate in `us-east-1` |
+| Hosts | `vivekium.com`, `www`, `app`, `demo` and the unlisted staff host `admin` (W-97, [record](../verification/STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md)), one CloudFront distribution (`PriceClass_200`), served with one wildcard ACM certificate in `us-east-1`, so a host name appears in no certificate log |
 | DNS | Route 53 zone for `vivekium.com` with alias records; the name servers moved from Squarespace to this zone on 2026-12-10 ([DNS_DELEGATION_2026-12-10.md](../history/verification/DNS_DELEGATION_2026-12-10.md)); mail stays on Google Workspace |
 | Origins | `/api/*` to the api function URL, everything else to the web function URL, `/_next/static/*` from the web assets bucket; the Razorpay and inbound-mail webhook paths to the webhooks function |
 | Origin access | Function URLs use `AWS_IAM`; CloudFront signs requests, and a Lambda@Edge function (`vivekium-edge-body-hash`) adds the body hash a signed POST needs |
@@ -41,11 +41,11 @@ No Redis is created. The readiness route `/health` still pings Redis at its loca
 
 ## 4. Object store (`storage`)
 
-Three private buckets, AES256, versioned, public access blocked: `uploads` (every application file; browsers upload with signed links; `incoming/` expires after 2 days), `media` (session media) and `web_assets` (`/_next/static`, read by CloudFront). Old versions expire after 30 days. An upload event goes to the `waiting-person` queue.
+Three private buckets, AES256, versioned, public access blocked: `uploads` (every application file; browsers upload with signed links; `incoming/` expires after 2 days; `project-intake/` after 30 days, for a project original whose deletion never succeeded, built, release pending), `media` (session media) and `web_assets` (`/_next/static`, read by CloudFront). Old versions expire after 30 days. An upload event goes to the `waiting-person` queue.
 
 ## 5. Queues and schedules (`queues`, `schedules`, `mail`)
 
-Five SQS queues, each with a dead-letter queue: `waiting-person` and `mail` (300 s visibility), `scoring`, `bulk`, `data-duties` (1,200 s). EventBridge Scheduler runs one nightly schedule per sweep in `backend/app/workers/schedule.py` at 02:00 Asia/Kolkata, enabled, each sending the dispatch message to `data-duties`; the code also creates one-time schedules. Detail: [BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
+Five SQS queues, each with a dead-letter queue: `waiting-person` and `mail` (300 s visibility), `scoring`, `bulk`, `data-duties` (1,200 s). EventBridge Scheduler runs one nightly schedule per sweep in `backend/app/workers/schedule.py` at 02:00 Asia/Kolkata, enabled, each sending the dispatch message to `data-duties`; the code also creates one-time schedules. `reconcile_assessment_papers` joins both kinds with the assessment paper (built, release pending). Detail: [BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
 
 ## 6. Network (`network`, `nat`)
 

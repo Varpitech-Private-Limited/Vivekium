@@ -137,9 +137,9 @@ A list withholds what its reader may not see: without `view_candidate_ratings` t
 candidate table carries no grade, tag or provenance, refuses the grade filter and is in
 order of arrival; without `view_bgv` it carries no verification word. The V-HINT Analysis
 without `view_detailed_analysis` keeps grades, summaries and facts, and leaves out answers,
-evidence, sub-parameters and the questions written from them, on the page and in its PDF.
-The Q and A PDF, the assessment report PDF and a recording's download need
-`download_reports` and `view_detailed_analysis`.
+evidence, sub-sections, the questions written from them and the transcript, on the page and in its PDF.
+The V-HINT report PDF and a recording's download need `download_reports`; watching a
+recording needs `view_detailed_analysis`.
 
 ---
 

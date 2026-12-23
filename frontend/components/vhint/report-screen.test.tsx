@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+// Where a report opens: loading, not ready with the reason, failed, ready with
+// its one download, and the work that follows a reading.
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const { api, apiGet, apiPost, downloadFile } = vi.hoisted(() => ({ api: vi.fn(), apiGet: vi.fn(), apiPost: vi.fn(), downloadFile: vi.fn() }));
+vi.mock("@/lib/api", () => ({
+  api,
+  apiGet,
+  apiPost,
+  ApiError: class ApiError extends Error {
+    constructor(public status: number, public detail: unknown, message?: string) {
+      super(message);
+    }
+  },
+}));
+vi.mock("@/lib/download", () => ({ downloadFile }));
+vi.mock("@/components/assessment-video-section", () => ({ AssessmentVideoSection: () => <p>Session video</p> }));
+vi.mock("./feedback", () => ({ VHintFeedback: () => <p>Feedback form</p> }));
+
+import { ApiError } from "@/lib/api";
+import { buildReport } from "@/lib/demo-sim/hiring-report";
+import { createSeed } from "@/lib/demo-sim/seed";
+import type { VHintReportResponse } from "@/lib/vhint-report";
+import { VHintReportScreen } from "./report-screen";
+
+const state = createSeed();
+const report: VHintReportResponse = {
+  ...buildReport(state, state.applications.find((item) => item.id === "app-meena-data")!)!,
+  job_id: "job-data",
+  decision: null,
+  can_decide: true,
+};
+const access = (status: string | null, over: object = {}) => ({
+  consent: { status, employer_request: { sent: false, status: null } },
+  access: { download_open: true, message: null, download_opens: null, download_closes: null, copy_flag: null, can_request: false, undertaking: "I will delete my copy.", ...over },
+  bgv: null,
+});
+const open = (can: (capability: string) => boolean = () => true) => render(<VHintReportScreen linkId="l1" can={can} />);
+const DOWNLOAD = "Download V-HINT Report (PDF)";
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("VHintReportScreen", () => {
+  it("shows the report with one download that saves the server's file", async () => {
+    api.mockResolvedValue(report);
+    apiGet.mockResolvedValue(access("Consented"));
+    downloadFile.mockResolvedValue(undefined);
+    open();
+    expect(screen.getByText("Loading the report")).toBeTruthy();
+    const button = await screen.findByRole("button", { name: DOWNLOAD });
+    expect(screen.getByRole("heading", { name: "Overall Analysis" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /download/i })).toHaveLength(1);
+    fireEvent.click(button);
+    expect(await screen.findByRole("button", { name: "Preparing the PDF" })).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("button", { name: DOWNLOAD })).toBeTruthy());
+    expect(downloadFile).toHaveBeenCalledWith("/api/v2/vhint/links/l1/pdf");
+    for (const text of ["Hiring manager's decision", "Session video", "Feedback form"]) expect(screen.getByText(text)).toBeTruthy();
+  });
+
+  it("says in plain words why a download failed, and offers it again", async () => {
+    api.mockResolvedValue(report);
+    apiGet.mockResolvedValue(access(null));
+    downloadFile.mockRejectedValue(new Error("The PDF could not be made. Try again in a minute."));
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: DOWNLOAD }));
+    expect(await screen.findByText("The PDF could not be made. Try again in a minute.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: DOWNLOAD }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("offers the download for a flagged session and before the access answer arrives", async () => {
+    api.mockResolvedValue({ ...report, proctoring: { ...report.proctoring, status: "Flagged for review" } });
+    apiGet.mockReturnValue(new Promise(() => undefined));
+    open();
+    expect(await screen.findByRole("button", { name: DOWNLOAD })).toBeTruthy();
+  });
+
+  it("puts the reason and the request in place of the download after a refusal", async () => {
+    api.mockResolvedValue(report);
+    const refused = access("Did not consent", { download_open: false, message: "The candidate chose view only.", can_request: true });
+    apiGet.mockResolvedValue(refused);
+    apiPost.mockResolvedValue(refused);
+    open();
+    const ask = (await screen.findByRole("button", { name: /ask the candidate/i })) as HTMLButtonElement;
+    expect(screen.getByText("The candidate chose view only.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: DOWNLOAD })).toBeNull();
+    expect(ask.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(ask);
+    await waitFor(() => expect(apiPost).toHaveBeenCalledWith("/api/v2/report-access/links/l1/request", { undertaking: true }));
+  });
+
+  it("does not promise that the report can still be read when a refusal comes without a reason", async () => {
+    api.mockResolvedValue(report);
+    apiGet.mockResolvedValue(access("Withdrawn", { download_open: false, message: null }));
+    open();
+    const region = await screen.findByRole("region", { name: "Download not available" });
+    expect(region.textContent).toMatch(/no current consent to share this report/);
+    expect(region.textContent).not.toMatch(/read it|view it/i);
+  });
+
+  it("tells a reader without the download permission why there is no button", async () => {
+    api.mockResolvedValue(report);
+    apiGet.mockResolvedValue(access("Consented"));
+    open((capability) => capability !== "download_reports");
+    expect(await screen.findByText(/does not include downloading it/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: DOWNLOAD })).toBeNull();
+  });
+
+  it("says what a report that is not ready waits for", async () => {
+    apiGet.mockResolvedValue(access(null));
+    api.mockImplementation((path: string) =>
+      path.endsWith("/state")
+        ? Promise.resolve({ state: "waiting", message: "There is no V-HINT Analysis yet.", waiting_for: ["The candidate has not finished the assessment."] })
+        : Promise.reject(new ApiError(404, null, "The V-HINT Analysis is not ready yet."))
+    );
+    open();
+    expect(await screen.findByText("There is no V-HINT Analysis yet. The candidate has not finished the assessment.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/proctoring report/i);
+    api.mockResolvedValue(report);
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByRole("button", { name: DOWNLOAD })).toBeTruthy();
+  });
+
+  it("shows the server's sentence and a retry when the report could not be loaded", async () => {
+    apiGet.mockResolvedValue(access(null));
+    api.mockRejectedValue(new ApiError(500, null, "Something went wrong on our side."));
+    open();
+    expect(await screen.findByText("Something went wrong on our side.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    // The recording answers separately, so it stays.
+    expect(screen.getByText("Session video")).toBeTruthy();
+  });
+
+  it("records a decision and shows the server's refusal", async () => {
+    api.mockResolvedValueOnce(report);
+    apiGet.mockResolvedValue(access(null));
+    open();
+    await screen.findByRole("button", { name: DOWNLOAD });
+    api.mockRejectedValueOnce(new Error("Give a reason."));
+    fireEvent.click(screen.getByRole("button", { name: "Hold" }));
+    expect(await screen.findByText("Give a reason.")).toBeTruthy();
+    api.mockResolvedValueOnce({ ...report, decision: { choice: "Hold", reason: "Pay first", at: "2026-12-23T00:00:00Z" } });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Pay first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Hold" }));
+    expect(await screen.findByText("Recorded: Hold. Pay first")).toBeTruthy();
+    expect(api).toHaveBeenLastCalledWith("/api/v2/vhint/links/l1/manager-decision", { method: "POST", body: { decision: "Hold", reason: "Pay first" } });
+  });
+});

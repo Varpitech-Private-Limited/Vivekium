@@ -33,7 +33,6 @@ from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
 from app.schemas.assessments import (
     FunctionalReportOut,
-    ReportCitationsOut,
     TranscriptOut,
 )
 from app.services import job_access
@@ -153,56 +152,6 @@ async def get_report(
     link = await _application_in_tenant(session, user, link_id, not_found="Report not found")
     report = await _report_for(session, link)
     return await vhint_view.report_out(session, link, report)
-
-
-@router.get("/reports/links/{link_id}/citations", response_model=ReportCitationsOut)
-async def get_report_citations(
-    link_id: uuid.UUID,
-    request: Request,
-    user: CurrentUser = Depends(require_capability(caps.VIEW_DETAILED_ANALYSIS)),
-    session: AsyncSession = Depends(get_tenant_db, scope="function"),
-) -> ReportCitationsOut:
-    """What each statement of the V-HINT Analysis rests on: the question asked,
-    the answer given, the passage read, resolved at READ time from the stored
-    trail's locators and scoped to this application alone.
-
-    The same capability as the report and the transcript: someone who may
-    read the grade may read the evidence for it. Words and the candidate's own
-    text only; no id, no locator and no position crosses this boundary. A
-    report written before the trail existed answers `trail_available: false`.
-    """
-    from app.services.siddhi import trail as siddhi_trail  # noqa: PLC0415
-
-    link = await _application_in_tenant(session, user, link_id, not_found="Report not found")
-    report = await _report_for(session, link)
-    # A cited passage may come from this application's own transcript chunks
-    # or from the resume it was sent with, and from nowhere else.
-    sources = {
-        source
-        for source in (link.id, link.profile_id, link.yukti_profile_id)
-        if source is not None
-    }
-    view = await siddhi_trail.citation_view(
-        session,
-        report.gap_analysis_json,
-        link_id=link.id,
-        chunk_source_ids=sources,
-    )
-    await audit.record_action(
-        session,
-        action=audit.REPORT_CITATIONS_VIEWED,
-        actor_user_id=user.user_id,
-        actor_role=_actor_role(user),
-        tenant_id=user.tenant_id,
-        resource_type="functional_skills_report",
-        resource_id=report.id,
-        job_id=link.job_id,
-        application_id=link.id,
-        candidate_id=link.candidate_id,
-        request_method=request.method,
-        request_path=request.url.path,
-    )
-    return ReportCitationsOut.model_validate(view)
 
 
 # ── Report immutability ──────────────────────────────────────────────────────

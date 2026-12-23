@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -392,35 +392,6 @@ class AiScoreSnapshotOut(BaseModel):
     tags: list[AiScoreTagOut] = []
 
 
-class CitationEvidenceOut(BaseModel):
-    """One piece of evidence a report statement rests on, resolved at read
-    time. Words and the candidate's own text only: no id, no locator, no
-    position."""
-
-    kind: str
-    question: str | None = None
-    excerpt: str | None = None
-
-
-class CitationStatementOut(BaseModel):
-    section: str
-    item: str
-    kind: str
-    text: str
-    #: The trail's words-only marker when the statement's support is weak.
-    support: str | None = None
-    evidence: list[CitationEvidenceOut] = []
-
-
-class ReportCitationsOut(BaseModel):
-    """What each statement of a V-HINT Analysis rests on. `trail_available` is
-    False for a report written before the citation trail existed, which is a
-    different answer from an empty trail."""
-
-    trail_available: bool
-    statements: list[CitationStatementOut] = []
-
-
 class FunctionalReportOut(NumberFreeDelivery):
     # THE SERIALISER-LEVEL NUMBER BAN (spec-doc6 D8). Inherited rather than
     # asserted in the route: this model is the last shape a delivered V-HINT
@@ -495,6 +466,10 @@ class FunctionalReportOut(NumberFreeDelivery):
     report_download_allowed: bool = False
 
 
+#: Milliseconds since the field was first focused, within one day.
+OffsetMs = Annotated[int, Field(ge=0, le=24 * 3600 * 1000)]
+
+
 class AnswerBehaviourIn(BaseModel):
     """Keystroke and mouse TIMINGS for the answer being submitted (proctoring
     spec 4.5). Offsets in milliseconds from when the field was first focused.
@@ -503,8 +478,8 @@ class AnswerBehaviourIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    keydown_offsets_ms: list[int] = Field(default_factory=list, max_length=20_000)
-    backspace_offsets_ms: list[int] = Field(default_factory=list, max_length=20_000)
+    keydown_offsets_ms: list[OffsetMs] = Field(default_factory=list, max_length=20_000)
+    backspace_offsets_ms: list[OffsetMs] = Field(default_factory=list, max_length=20_000)
     #: Blocked paste, drop and clipboard attempts on this field.
     blocked_action_count: int = Field(default=0, ge=0, le=10_000)
     #: Total milliseconds the field held focus.
@@ -517,7 +492,7 @@ class AnswerBehaviourIn(BaseModel):
     mouse_clicks: int = Field(default=0, ge=0, le=100_000)
     #: Offsets of clicks on MCQ options, for rapid-fire versus considered
     #: selection.
-    option_click_offsets_ms: list[int] = Field(default_factory=list, max_length=1_000)
+    option_click_offsets_ms: list[OffsetMs] = Field(default_factory=list, max_length=1_000)
     #: Scroll events while the question was being read.
     scroll_events: int = Field(default=0, ge=0, le=100_000)
 
@@ -566,12 +541,6 @@ class TranscriptAnswerDetailOut(BaseModel):
     AI evaluation is its reasoning, never its number. `not_executed_note` is
     present on every LEGACY coding answer so a reader cannot mistake a
     read-only judgement for a verified run.
-
-    An EXECUTED coding answer (Phase 4) carries the four `coding_*` / review
-    fields instead, all prose: the outcome sentence with its counts spelled
-    out, the compiler's message when the code did not compile, and the
-    code-quality review's reasoning and verbatim citations. No hidden test,
-    no reference and no number crosses here.
     """
 
     #: The candidate view of the payload, so the recruiter sees the options
@@ -589,10 +558,6 @@ class TranscriptAnswerDetailOut(BaseModel):
     evaluation_reasoning: str | None = None
     evaluation_citations: list[str] = []
     not_executed_note: str | None = None
-    coding_outcome: str | None = None
-    compile_error: str | None = None
-    review_reasoning: str | None = None
-    review_citations: list[str] = []
     time_spent: str | None = None
 
 

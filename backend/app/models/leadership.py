@@ -37,7 +37,16 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import CheckConstraint, ForeignKey, ForeignKeyConstraint, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -84,7 +93,7 @@ class LeadershipProfile(Base, UUIDPKMixin, CreatedAtMixin):
         UUID(as_uuid=True), ForeignKey("users.id", name="fk_leadership_profiles_author")
     )
     #: The AUTHOR'S role at save time. Taken from the user row, never from a
-    #: request.
+    #: request. On an `on_behalf` row, the seat it speaks for.
     author_role: Mapped[str] = mapped_column(String(24), nullable=False)
     #: A Functional Head's department, taken from `users.department_id` at save
     #: time. NULL for the CEO and the MD.
@@ -101,6 +110,11 @@ class LeadershipProfile(Base, UUIDPKMixin, CreatedAtMixin):
     #: Whether an AI draft was generated before this save and which sources it
     #: read. Provenance only: the saved text is the leader's.
     draft_provenance_json: Mapped[dict | None] = mapped_column(JSONB)
+    #: Migration 0166. An administrator (`author_user_id`) wrote this for a
+    #: leader's seat nobody holds.
+    on_behalf: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
 
 
 class JobLeadershipContext(Base, UUIDPKMixin, CreatedAtMixin):

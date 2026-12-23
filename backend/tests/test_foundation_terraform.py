@@ -464,8 +464,10 @@ def test_public_and_worker_functions_hold_reserved_concurrency():
     assert "threshold = 50" in budget and "threshold = 80" in budget
 
 
-def test_only_abandoned_raw_recording_segments_expire_by_age():
+def test_only_abandoned_uploads_expire_by_age():
     """INF-10: kept candidate data leaves with its job (V-30), not by a timer."""
     storage = _source(MODULES / "storage" / "main.tf")
     assert 'prefix = rule.value' in storage and '"assessment-raw/"' in storage
-    assert storage.count("expiration {\n        days") == 2  # incoming/ and assessment-raw/
+    assert '"project-intake/"' in storage
+    # incoming/, assessment-raw/ and project-intake/: files nothing was kept from.
+    assert storage.count("expiration {\n        days") == 3

@@ -19,7 +19,7 @@
 import { seatTitle } from "@/lib/staff-roles";
 import * as React from "react";
 import { Check, Eye, EyeOff, Loader2, MailCheck } from "lucide-react";
-import { signInWithEmailAndPassword } from "firebase/auth";
+import { signInWithEmailAndPassword } from "@/lib/firebase-auth";
 import { useRouter } from "next/navigation";
 
 import { cn } from "@/lib/utils";

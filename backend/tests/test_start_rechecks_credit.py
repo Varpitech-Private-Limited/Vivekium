@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import pytest
 
-from app.api.assessment_conversation import START_CREDIT_DETAIL
+from app.services.entitlements import START_ASSESSMENT_DETAIL as START_CREDIT_DETAIL
 from tests import conversation_world as cw
+from tests import paper_world as pw
 from tests.candidate_session import close_candidate_session, create_candidate_session
 
 
@@ -35,10 +36,10 @@ async def test_an_unpayable_first_start_is_refused_and_writes_nothing(
 ) -> None:
     cw.quiet_models(monkeypatch)
     factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id, demo=False)
+    world = await pw.seed(factory, candidate_id=candidate.candidate_id, demo=False)
     try:
         with cw.client(candidate) as http:
-            refused = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            refused = http.post(f"{pw.BASE}/{world.link}/start")
         assert refused.status_code == 402, refused.text
         assert refused.json()["detail"] == START_CREDIT_DETAIL
         for word in ("credit", "balance", "billing", "subscription"):
@@ -46,7 +47,6 @@ async def test_an_unpayable_first_start_is_refused_and_writes_nothing(
 
         row = await cw.conversation_row(factory, world)
         assert row.started_at is None
-        assert row.turn_seq == 0
         assert row.skill_snapshot_id is None, "the contract was locked for a start that was refused"
         snapshots = await cw.committed(
             factory, "SELECT id FROM job_skill_snapshots WHERE job_id = :j", j=str(world.job)
@@ -59,10 +59,10 @@ async def test_an_unpayable_first_start_is_refused_and_writes_nothing(
 async def test_a_demonstration_tenant_is_never_refused(candidate, monkeypatch) -> None:
     cw.quiet_models(monkeypatch)
     factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id, demo=True)
+    world = await pw.seed(factory, candidate_id=candidate.candidate_id, demo=True)
     try:
         with cw.client(candidate) as http:
-            started = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            started = http.post(f"{pw.BASE}/{world.link}/start")
         assert started.status_code == 200, started.text
         assert (await cw.conversation_row(factory, world)).started_at is not None
     finally:
@@ -74,14 +74,16 @@ async def test_a_running_assessment_is_never_stopped_over_credit(candidate, monk
     strand a candidate half way through."""
     cw.quiet_models(monkeypatch)
     factory = cw.sessions()
-    world = await cw.seed(
-        factory, candidate_id=candidate.candidate_id, demo=False, started=True
-    )
+    world = await pw.seed(factory, candidate_id=candidate.candidate_id, demo=True)
     try:
         with cw.client(candidate) as http:
-            resumed = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            pw.ok(http.post(f"{pw.BASE}/{world.link}/start"))
+            await pw.run(
+                factory, "UPDATE tenants SET is_demo = false WHERE id = :t", t=str(world.tenant)
+            )
+            resumed = http.post(f"{pw.BASE}/{world.link}/start")
         assert resumed.status_code == 200, resumed.text
-        assert resumed.json()["turn_seq"] == 1
+        assert resumed.json()["state"] == "in_progress"
     finally:
         await cw.cleanup(factory, world)
 
@@ -95,7 +97,7 @@ async def test_the_start_does_not_count_its_own_invitation_twice(candidate, monk
 
     cw.quiet_models(monkeypatch)
     factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id, demo=False)
+    world = await pw.seed(factory, candidate_id=candidate.candidate_id, demo=False)
     try:
         async with factory() as s:
             async with s.begin():
@@ -105,7 +107,7 @@ async def test_the_start_does_not_count_its_own_invitation_twice(candidate, monk
                         idempotency_key=f"start-own-{world.tenant}",
                     )
         with cw.client(candidate) as http:
-            started = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
+            started = http.post(f"{pw.BASE}/{world.link}/start")
         assert started.status_code == 200, started.text
     finally:
         await cw.cleanup(factory, world)

@@ -41,6 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.models.dual_mode import (
     MODE_CONVERSATIONAL,
+    MODE_PAPER,
     MODE_VIDEO_INTERVIEW,
     VideoRecording,
 )
@@ -64,6 +65,7 @@ MODE_NOT_STARTED_LABEL = "Not started"
 MODE_LABELS: dict[str, str] = {
     MODE_CONVERSATIONAL: "Conversational",
     MODE_VIDEO_INTERVIEW: "Video interview",
+    MODE_PAPER: "Assessment paper",
 }
 
 

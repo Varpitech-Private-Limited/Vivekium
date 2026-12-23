@@ -43,7 +43,10 @@ export function MonitoringIndicator({
 }) {
   return (
     <div
-      className="fixed bottom-4 right-4 z-40 flex items-center gap-2 border border-border bg-surface px-3 py-2 text-xs shadow-card"
+      // A row of its own at the foot of the page, edge to edge, so it never
+      // floats over a question.
+      className="sticky bottom-[var(--demo-bar,0px)] z-20 -mx-6 -mb-6 mt-8 flex items-center justify-center gap-2 border-t border-border bg-surface px-6 py-2.5 text-xs md:-mx-10 md:-mb-8"
+      data-testid="monitoring-status"
       role="status"
       aria-live="polite"
     >

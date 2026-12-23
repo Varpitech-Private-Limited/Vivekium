@@ -197,7 +197,17 @@ def duration_phrase(total_ms: int | None) -> str:
 # A template with neither describes a fact whose count carries no meaning
 # (more than one screen is connected or it is not).
 
+#: A gap in the monitoring, never an accusation: a lost connection or time
+#: running out leaves the same gap as a browser that was changed.
+TYPING_NOT_RECORDED = (
+    "For at least one coding answer, few or none of the keystrokes were "
+    "recorded, so how it was entered could not be checked. This can happen when "
+    "the page is reloaded, when a phone keyboard or an input method is used or "
+    "when the time runs out, as well as with text brought in from elsewhere."
+)
+
 _FINDINGS: dict[str, str] = {
+    "TYPING_TIMINGS_MISSING": TYPING_NOT_RECORDED,
     "FULLSCREEN_EXITED": "Left the assessment screen {times}, for {duration}.",
     "WINDOW_FOCUS_LOST": "Left the assessment screen {times}, for {duration}.",
     "DEVICE_DETECTED_PHONE": "A phone was visible on camera {times}, for {duration}.",
@@ -297,9 +307,9 @@ _FINDINGS: dict[str, str] = {
     ),
     "BLOCKED_ACTION_ATTEMPTED": BLOCKED_ACTIONS_NOTE,
     "FAST_TEXT_ENTRY": (
-        "{answers} completed far faster than the candidate's own typing "
-        "elsewhere in the assessment makes likely. This can also happen when a "
-        "candidate has planned their answer in advance."
+        "{answers} entered faster than a person can usually type, or far faster "
+        "than the candidate's own typing elsewhere in the assessment. This can "
+        "also happen with an assistive input method."
     ),
     "QUICK_ANSWER_AFTER_GAP": (
         "{answers} typed in a very short time after a long stretch with no "
@@ -402,10 +412,11 @@ _ACTIVITY: dict[str, str] = {
     "INTEGRITY_CHECK_FAILED": "Monitoring stopped responding and did not recover",
     "INTEGRITY_CHECK_WARNING": "Monitoring stopped responding and recovered",
     "MONITORING_INTERRUPTED": "Monitoring was interrupted",
+    "TYPING_TIMINGS_MISSING": "A coding answer arrived without a record of its typing",
     "SESSION_QUALITY_DEGRADED": "Monitoring ran at a reduced rate",
     "LOW_LIGHT": "Lighting was poor",
     "BLOCKED_ACTION_ATTEMPTED": "A blocked action was attempted",
-    "FAST_TEXT_ENTRY": "An answer was typed much faster than the candidate's usual pace",
+    "FAST_TEXT_ENTRY": "An answer was entered much faster than typing usually is",
     "QUICK_ANSWER_AFTER_GAP": "An answer was typed very quickly after a long stretch with no typing",
     "RECRUITER_CONTINUED": "The hiring team chose to continue the assessment",
     "RECRUITER_STOPPED": "The hiring team chose to stop the assessment",
@@ -618,7 +629,7 @@ _WARNINGS: dict[str, tuple[str, str]] = {
         "type your answers yourself",
     ),
     "FAST_TEXT_ENTRY": (
-        "Your last answer was entered much faster than your own typing earlier",
+        "Your last answer was entered much faster than typing usually is",
         "type your answers yourself as you think them through",
     ),
     "QUICK_ANSWER_AFTER_GAP": (
@@ -774,14 +785,31 @@ def pause_message(
     )
 
 
-def candidate_rules(config: ProctoringConfig) -> list[str]:
+_PAPER_RULES = (
+    "The paper has 30 questions, shown one at a time. You can mark a question "
+    "for later and come back to it. Only marked questions open again. An answer "
+    "you submit is final.",
+    "One clock of 60 minutes covers the whole paper, measured by our server. "
+    "When the time runs out, your paper is handed in with the answers you have "
+    "chosen.",
+)
+_CONVERSATION_RULES = (
+    "Questions come one at a time in a fixed order. You cannot skip a question "
+    "or change an answer once you submit it.",
+    "Each question has its own time limit, measured by our server. When the "
+    "time runs out, whatever you have written is submitted.",
+)
+
+
+def candidate_rules(config: ProctoringConfig, *, paper: bool = True) -> list[str]:
     """The monitoring rules, read to the candidate before they start.
 
     Composed from the SAME configuration the server enforces, so the screen
     can never describe a rule the pipeline is not applying: change the grace
     or the pause count and this text changes with it. Served by
     `GET /proctoring/config`; the consent screen renders it and words nothing
-    itself.
+    itself. `paper=False` is the assessment that existed before the paper, for
+    a candidate finishing one (W-91).
     """
     grace = duration_phrase(config.device_grace_seconds * _MS_PER_SECOND)
     warnings = number_word(config.max_warnings)
@@ -820,14 +848,7 @@ def candidate_rules(config: ProctoringConfig) -> list[str]:
                 "Copying, cutting, pasting and dragging text are blocked, and "
                 "every attempt is noted in the report."
             ),
-            (
-                "Questions come one at a time in a fixed order. You cannot skip a "
-                "question or change an answer once you submit it."
-            ),
-            (
-                "Each question has its own time limit, measured by our server. "
-                "When the time runs out, whatever you have written is submitted."
-            ),
+            *(_PAPER_RULES if paper else _CONVERSATION_RULES),
         ]
     )
     return rules

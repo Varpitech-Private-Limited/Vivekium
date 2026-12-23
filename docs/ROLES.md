@@ -125,3 +125,4 @@ A "yes" is the default before anybody changes anything. For everybody without `v
 | `download_bgv_documents` | yes | no | no | no | no | no | no | no | no | no | no | no | yes |
 | `view_candidate_communication` | yes | yes | yes | yes | yes | no | no | no | no | no | no | yes | no |
 | `manage_intelligence_configuration` | yes | yes | yes | no | no | no | no | no | no | no | no | no | no |
+| `complete_evaluation_inputs` | yes | yes | no | no | no | no | no | no | no | no | no | no | no |

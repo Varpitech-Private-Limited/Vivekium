@@ -1,194 +1,134 @@
 // @vitest-environment jsdom
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+// The V-HINT Analysis on screen: the owner's section order, a grade in words on
+// every section, part and skill, charts with a text alternative, and the
+// questions and answers last. The report is a sample one, built as the demo does.
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { buildReport } from "@/lib/demo-sim/hiring-report";
+import { createSeed } from "@/lib/demo-sim/seed";
+import { MATCH_WORDS, type VHintReport } from "@/lib/vhint-report";
 import { VHintReportView } from "./report";
-import { SHORT_NOTE, type VHintReport } from "./types";
 
-const parameter = (label: string, grade: string) => ({
-  label,
-  grade,
-  emphasis: "Moderate",
-  summary: "Shown with a real example.",
-  probes: ["Tell us about a recent example."],
-});
-const fact = { value: "Not answered", vs_requirement: "Job requirement not set" };
-const notSet = "Job requirement not set";
+const state = createSeed();
+const sample = (id: string): VHintReport => buildReport(state, state.applications.find((item) => item.id === id)!)!;
+const GRADES = [...MATCH_WORDS, "Not assessed"];
 
-const report: VHintReport = {
-  job_id: "j",
-  job: { title: "Data Engineer", grade: "Junior" },
-  candidate: { name: "Asha Rao" },
-  date: "today",
-  lock_status: "Locked",
-  overall: {
-    phrase: "Matching",
-    recommendation: "Proceed with focus areas",
-    summary: "Strong on the work.",
-    focus: [],
-    first_questions: [],
-    must_have_cap_applied: false,
-  },
-  parameters: {
-    A: parameter("Job-based requirements", "Very High"),
-    B: parameter("Functional alignment", "High"),
-    C: parameter("Business match", "Medium"),
-    D: {
-      ...parameter("Performance outcomes", "Low"),
-      outcomes: [{ id: "o1", text: "Keep close on time", status: "Not clear", description: "Some." }],
-    },
-  },
-  qa: {},
-  proof: { attached: false, note: null },
-  facts: {
-    expected_pay: fact,
-    notice: fact,
-    work_mode_location: fact,
-    current_pay: "Not answered",
-    documents: { pan: "Yes", aadhaar: "Yes", pf_uan: "No" },
-    resignation_acceptance: "Yes",
-    requirements: { pay_range: notSet, joining_window: notSet, work_mode_location: notSet },
-  },
-  decision: null,
-  can_decide: false,
-};
+afterEach(cleanup);
 
 describe("VHintReportView", () => {
-  it("keeps the spec's order, states grades in words and offers no question control", () => {
-    const { container } = render(<VHintReportView report={report} onDecide={vi.fn()} />);
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "Overall analysis",
-      "Job-based requirements",
-      "Functional alignment",
-      "Business match",
-      "Performance outcomes",
-      "Facts for the decision",
-      "Hiring manager's decision",
+  it("keeps the owner's order, with the questions and answers last", () => {
+    render(<VHintReportView report={sample("app-meena-data")} />);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((item) => item.textContent)).toEqual([
+      "Candidate",
+      "Job brief",
+      "How to read the grades",
+      "Overall Analysis",
+      "Job-based Requirements",
+      "Functional Alignment",
+      "Business Match",
+      "Performance Outcomes",
+      "Joining Prediction",
+      "Stay Prediction",
+      "Proctoring and Session Integrity",
+      "Background Verification",
+      "Questions and Answers",
     ]);
-    expect(screen.getAllByText("Very High").length).toBeGreaterThan(0);
-    expect(screen.getByText("Not clear")).toBeTruthy();
-    expect(container.textContent).not.toMatch(/\d/);
-    expect(container.querySelector("input, textarea, button")).toBeNull();
+    expect(screen.queryByRole("img", { name: /photo/i })).toBeNull();
+    expect(document.querySelector("img")).toBeNull();
   });
 
-  it("says nothing about the detail the server left out", () => {
-    const bare = (label: string, grade: string) => ({ ...parameter(label, grade), probes: [] });
-    const { container } = render(
+  it("grades every section, every part and every single skill in a word", () => {
+    const report = sample("app-jane-backend");
+    render(<VHintReportView report={report} />);
+    for (const parameter of report.parameters) {
+      const section = screen.getByRole("region", { name: parameter.label });
+      expect(within(section).getAllByText(parameter.grade).length).toBeGreaterThan(0);
+      for (const group of parameter.groups) {
+        const heading = within(section).getByRole("heading", { level: 3, name: group.label });
+        expect(GRADES).toContain(heading.nextElementSibling!.textContent);
+        for (const line of group.lines) {
+          const name = within(section).getAllByRole("heading", { level: 5, name: line.name })[0];
+          expect(name.nextElementSibling!.textContent).toBe(line.grade);
+        }
+      }
+    }
+    const [job] = report.parameters;
+    expect(job.groups.map((group) => group.label)).toEqual(["Must-have", "Nice-to-have", "Capabilities"]);
+  });
+
+  it("puts no number, percentage or index beside a grade", () => {
+    render(<VHintReportView report={sample("app-farhan-head-eng")} />);
+    const words = [...document.querySelectorAll("section span")].map((item) => item.textContent ?? "").filter((text) => GRADES.some((grade) => text.includes(grade)));
+    expect(words.length).toBeGreaterThan(20);
+    for (const text of words) expect(text).not.toMatch(/\d/);
+    expect(document.body.textContent).not.toMatch(/\d\s*%|\bscore\b|\u2014/i);
+  });
+
+  it("gives each radar its words as a text alternative, and lists them beside it", () => {
+    const report = sample("app-meena-data");
+    render(<VHintReportView report={report} />);
+    const radar = screen.getByRole("img", { name: /^Overall Analysis radar/ });
+    for (const axis of report.overall.radar) expect(radar.getAttribute("aria-label")).toContain(`${axis.label}: ${axis.grade}`);
+    expect(screen.getAllByRole("img", { name: /radar/ })).toHaveLength(5);
+    expect(within(screen.getByRole("list", { name: "Grade for each parameter" })).getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("moves the reader and the keyboard focus to a section", () => {
+    const report = sample("app-meena-data");
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<VHintReportView report={report} />);
+    const nav = screen.getByRole("navigation", { name: "Report sections" });
+    fireEvent.click(within(nav).getByRole("link", { name: /Stay Prediction/ }));
+    expect(document.activeElement?.id).toBe("vhint-stay");
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "vhint-transcript" } });
+    expect(document.activeElement?.id).toBe("vhint-transcript");
+    // Every stop leads somewhere.
+    for (const link of within(nav).getAllByRole("link")) expect(document.querySelector(link.getAttribute("href")!)).not.toBeNull();
+  });
+
+  it("lists every question with the answer given and how it went, a case told once", () => {
+    const report = sample("app-farid-backend");
+    render(<VHintReportView report={report} />);
+    const section = screen.getByRole("region", { name: "Questions and Answers" });
+    const items = report.transcript.sections.flatMap((part) => part.items);
+    expect(within(section).getAllByText("Candidate's answer")).toHaveLength(items.length);
+    for (const item of items) expect(within(section).getByRole("heading", { level: 4, name: `${item.number}. ${item.question}` })).toBeTruthy();
+    for (const word of ["Right", "Wrong", "Strongest choice", "Weak choice"]) expect(within(section).getAllByText(word).length).toBeGreaterThan(0);
+    const [{ situation }] = report.transcript.sections[1].items;
+    expect(within(section).getAllByText(situation!)).toHaveLength(1);
+  });
+
+  it("shows a flagged session clearly, and one background row for each employer", () => {
+    const report = sample("app-farid-backend");
+    render(<VHintReportView report={report} />);
+    const proctoring = screen.getByRole("region", { name: "Proctoring and Session Integrity" });
+    expect(within(proctoring).getByText("Flagged for review")).toBeTruthy();
+    expect(within(proctoring).getByText(report.proctoring.events[0].detail)).toBeTruthy();
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByRole("rowheader")).toHaveLength(report.background.employers.length);
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      "Employer", "Response", "Period of work", "Job title", "Compensation", "Third-party checks reported by the employer", "Education", "Address", "Identity proof",
+    ]);
+  });
+
+  it("opens an older report in the same layout and says so", () => {
+    render(<VHintReportView report={{ ...sample("app-meena-data"), from_earlier_assessment: true }} />);
+    expect(screen.getByText(/took an earlier form of the assessment/)).toBeTruthy();
+  });
+
+  it("stays readable when the detail was withheld", () => {
+    const report = sample("app-meena-data");
+    render(
       <VHintReportView
         report={{
           ...report,
-          parameters: {
-            A: bare("Job-based requirements", "Very High"),
-            B: bare("Functional alignment", "High"),
-            C: bare("Business match", "Medium"),
-            D: bare("Performance outcomes", "Low"),
-          },
+          parameters: report.parameters.map((item) => ({ ...item, chart: [], groups: [], aligned: [], partial: [], gaps: [], probes: [] })),
+          transcript: { note: "The questions and answers are part of the detailed analysis.", sections: [] },
         }}
-        onDecide={vi.fn()}
-      />,
+      />
     );
-    expect(container.textContent).toContain("Very High");
-    for (const heading of ["First questions", "Questions you may ask", "Questions and answers"]) {
-      expect(container.textContent).not.toContain(heading);
-    }
-  });
-
-  it("shows Join and Stay after the decision, with the footnote under both lines", () => {
-    const section = {
-      title: "Join and Stay",
-      footnote: "Based on what the candidate told us. Not a promise.",
-      join: { line: "Likely to join", grade: "High", paragraph: "Open to a buy-out." },
-      stay: {
-        line: "Likely to stay for 3 years",
-        grade: "Not assessed",
-        paragraph: "Wants growth.",
-        own_words: "A clear path.",
-        drivers: [{ key: "growth", label: "Growth", fit: "Partly fits" }],
-        tenure: [
-          {
-            employer: "Acme",
-            from: "2021-01",
-            to: "2023-02",
-            reason: "For growth.",
-            source: "Confirmed by employer",
-          },
-        ],
-        next_round_questions: ["What would growth look like to you?"],
-      },
-    };
-    render(<VHintReportView report={{ ...report, join_stay: section }} onDecide={vi.fn()} />);
-    const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(titles.slice(-2)).toEqual(["Hiring manager's decision", "Join and Stay"]);
-    expect(screen.getAllByText(section.footnote)).toHaveLength(2);
-    for (const text of [
-      "Likely to join",
-      "Likely to stay for 3 years",
-      "Not assessed",
-      "Partly fits",
-      "A clear path.",
-      "Confirmed by employer",
-      "As the candidate stated them. Not verified.",
-      "What would growth look like to you?",
-    ])
-      expect(screen.getByText(text)).toBeTruthy();
-  });
-
-  it("shows long text as one paragraph per blank-line block", () => {
-    const long = { ...report, overall: { ...report.overall, summary: "First part.\n\nSecond part." } };
-    render(<VHintReportView report={long} onDecide={vi.fn()} />);
-    expect(screen.getByText("First part.").tagName).toBe("P");
-    expect(screen.getByText("Second part.").tagName).toBe("P");
-  });
-
-  it("shows sub-parameter text and outcome descriptions whole, in paragraphs", () => {
-    const sub = { key: "qualification", label: "Qualification", grade: "High", text: "Sub first.\n\nSub second." };
-    const long = {
-      ...report,
-      parameters: {
-        ...report.parameters,
-        A: { ...report.parameters.A, sub: [sub] },
-        D: { ...report.parameters.D, outcomes: [{ id: "o1", text: "Keep close on time", status: "Reached", description: "Outcome first.\n\nOutcome second." }] },
-      },
-    };
-    render(<VHintReportView report={long} onDecide={vi.fn()} />);
-    for (const text of ["Sub first.", "Sub second.", "Outcome first.", "Outcome second."]) expect(screen.getByText(text).tagName).toBe("P");
-  });
-
-  it("says so under each text recorded as short, and nothing on other or older analyses", () => {
-    const line = { line: "Likely to join", grade: "High", paragraph: "Join text." };
-    const full: VHintReport = {
-      ...report,
-      parameters: {
-        ...report.parameters,
-        A: { ...report.parameters.A, sub: [{ key: "qualification", label: "Qualification", grade: "High", text: "Sub text." }] },
-        B: { ...report.parameters.B, summary: "Summary for B." },
-      },
-      join_stay: {
-        title: "Join and Stay",
-        footnote: "Based on what the candidate told us. Not a promise.",
-        join: line,
-        stay: { ...line, line: "Likely to stay", paragraph: "Stay text.", own_words: null, drivers: [], tenure: [], next_round_questions: [] },
-      },
-    };
-    const texts = {
-      overall_summary: "Strong on the work.",
-      "parameters.A.sub.qualification": "Sub text.",
-      "parameters.B.summary": "Summary for B.",
-      "parameters.D.outcomes.o1": "Some.",
-      join_paragraph: "Join text.",
-      stay_paragraph: "Stay text.",
-    };
-    const { container, rerender } = render(
-      <VHintReportView report={{ ...full, short_sections: Object.keys(texts) }} onDecide={vi.fn()} />,
-    );
-    const view = within(container);
-    for (const text of Object.values(texts)) {
-      expect(view.getByText(text).nextElementSibling?.textContent).toBe(SHORT_NOTE);
-    }
-    expect(view.getAllByText(SHORT_NOTE)).toHaveLength(Object.keys(texts).length);
-    for (const other of [{ ...full, short_sections: [] }, full]) {
-      rerender(<VHintReportView report={other} onDecide={vi.fn()} />);
-      expect(view.queryByText(SHORT_NOTE)).toBeNull();
-    }
+    expect(screen.getByText("The questions and answers are part of the detailed analysis.")).toBeTruthy();
+    expect(screen.getAllByRole("img", { name: /radar/ })).toHaveLength(1);
   });
 });

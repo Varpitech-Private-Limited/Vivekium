@@ -198,6 +198,7 @@ SKILLS = [
 
 async def _context(w: fx.World) -> inputs.JobContext:
     from app.models.job import Job
+    from app.services import evaluation_cycles
 
     async with fx.sessions()() as session:
         async with session.begin():
@@ -207,7 +208,12 @@ async def _context(w: fx.World) -> inputs.JobContext:
                     {"md": fx.JD_MARKDOWN, "j": w.job},
                 )
                 job = await session.get(Job, w.job)
-                return await inputs.job_context(session, job)
+                cycle = await evaluation_cycles.freeze(
+                    session, job, created_by=None, task_id=None, given_by=[]
+                )
+                # Edited after the freeze, so the context below is the cycle's.
+                job.jd_markdown = "## Description\n\nMilk the cows.\n"
+                return await inputs.job_context(session, job, cycle)
 
 
 async def test_the_context_judges_must_have_and_nice_to_have() -> None:
@@ -221,4 +227,4 @@ async def test_the_context_judges_must_have_and_nice_to_have() -> None:
     # No leadership input on this job, so no named need.
     assert ctx.needs == ()
     assert len(ctx.contract_digest) == 64
-    assert "streaming pipelines" in ctx.jd_text
+    assert "streaming pipelines" in ctx.jd_text and "cows" not in ctx.jd_text

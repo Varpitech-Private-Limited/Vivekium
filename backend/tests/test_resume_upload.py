@@ -18,8 +18,9 @@ from app.api import candidates as cand_mod
 from app.services import object_storage, resume_storage
 from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION, complete_profile
 from tests.direct_upload_fixtures import FakeUploads
+from tests.project_fixtures import pdf_bytes
 
-PDF = b"%PDF-1.4 minimal resume bytes"
+PDF = pdf_bytes()
 
 
 class _FakeSettings:
