@@ -332,14 +332,18 @@ export function usePaper(linkId: string, bridgePaused: boolean) {
     };
   }, [refresh, running]);
 
+  // The monitoring lets go first, while the last view still says paused.
+  const wasPaused = React.useRef(bridgePaused);
+  React.useEffect(() => {
+    if (wasPaused.current && !bridgePaused) void refresh();
+    wasPaused.current = bridgePaused;
+  }, [bridgePaused, refresh]);
+
   const wasHeld = React.useRef(held);
   React.useEffect(() => {
-    if (wasHeld.current && !held) {
-      void refresh();
-      if (unsaved.current) void flushRef.current();
-    }
+    if (wasHeld.current && !held && unsaved.current) void flushRef.current();
     wasHeld.current = held;
-  }, [held, refresh]);
+  }, [held]);
 
   /** The face reached zero. The server decides: it either says the paper is
    *  finished, or that a pause moved the deadline and the clock carries on. */
