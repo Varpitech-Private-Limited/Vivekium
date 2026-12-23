@@ -77,7 +77,7 @@ number.
   and closes when it receives the recovery; a loss reported after it ended is
   dated back by its measured duration, never by more than the grace.
 - **An expired pause is settled on the next thing that arrives** (an event
-  batch, a heartbeat, or the hourly `reconcile_proctoring_sessions`), which
+  batch, a heartbeat, or `reconcile_proctoring_sessions`), which
   RETURNS the termination so it commits.
 - **A heartbeat gap is recorded, never a termination**: a dead network, the
   platform's own outage and a deploy look identical from the server.
@@ -114,7 +114,7 @@ nothing from proctoring. This replaces the client-reported `paused_ms`.
 ## The report (spec section 7)
 
 Generated once by `pickready.generate_proctoring_report`, ordered when the
-assessment ends (submitted, out of time or terminated), or by the hourly
+assessment ends (submitted, out of time or terminated), or by the nightly
 `pickready.reconcile_proctoring_sessions` sweep when that was lost. The V-HINT
 Analysis of a monitored session waits for it and includes it (W-95,
 `services/vhint/gate.py`), so a missing one is repaired by the sweep and never
@@ -134,7 +134,7 @@ built by `report.load_state` from the session and report rows, never from the
 absence of events. The states: `no_session` (no monitoring session exists),
 `in_progress` (the session has not ended), `generating` (ended, report not
 there yet), `failed` (ended more than `proctoring_report_overdue_minutes` ago
-and still no report; the hourly sweep is retrying), `partially_unavailable`
+and still no report; the nightly sweep is retrying), `partially_unavailable`
 (report exists with `monitoring_was_incomplete`), `no_events` (report exists,
 monitoring complete, nothing recorded) and `ready` (no message). A renderer
 shows the message instead of a clean-looking blank, and above a partial report.

@@ -1,8 +1,8 @@
 // On the demo host, every request the product makes to its API is answered in
 // this browser. Nothing else changes: the pages, the shell and the components
 // are the product's own. Other requests (the page's own scripts and images)
-// go to this origin as usual, and the content security policy refuses any
-// other origin.
+// go to this origin as usual, github.ts asks GitHub for a repository a visitor
+// names, and the content security policy refuses any other origin.
 import { apiPath } from "./router";
 import { isDemoRuntime } from "./runtime";
 

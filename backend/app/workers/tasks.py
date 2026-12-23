@@ -55,6 +55,7 @@ from app.models import (
 from app.models.dual_mode import MODE_PAPER
 from app.workers.dispatch import dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
+from app.workers.schedule import schedule_once_after_commit
 from app.workers.runtime import (
     TaskContext,
     resolve_tenant_id as _resolve_tenant_id,
@@ -1147,7 +1148,7 @@ def run_functional_assessment(link_id: str):
     REVOKE (migration 0130), and an existing report found under the lock means
     return before anything is spent. A run that could not assess a skill
     writes no report and returns; this task's own retry does not re-run it,
-    the hourly `release_held_assessments` sweep does, bounded by
+    the nightly `release_held_assessments` sweep does, bounded by
     `miti_not_assessed_attempts`.
     """
     from app.models.assessment import AssessmentConversation
@@ -1236,7 +1237,7 @@ def run_functional_assessment(link_id: str):
                     dispatch_after_commit(
                         session, "pickready.generate_vhint_analysis", args=[str(link_id)],
                         resource_type="job_candidate_link", resource_id=link.id,
-                        idempotent=True,
+                        idempotent=True, tenant_id=link.tenant_id,
                     )
                 await session.commit()
     _run(_task())
@@ -1248,11 +1249,13 @@ def run_functional_assessment(link_id: str):
     rls="tenant",
     max_attempts=2,
     backoff_seconds=5.0,
+    bind=True,
 )
-def generate_vhint_analysis(link_id: str):
+def generate_vhint_analysis(ctx: TaskContext, link_id: str):
     """Write one V-HINT Analysis from the stored report. A draft that never
-    meets the rules raises: nothing is written, the job reads failed, and the
-    hourly sweep orders it again.
+    meets the rules raises: nothing is written and the job reads failed. The
+    first run that fails sets one run of the sweep for soon after; the nightly
+    sweep orders every later one (`vhint.gate.owed` bounds them).
 
     THE GATE COMES BEFORE THE LEASE. The graded report and the proctoring
     report each order this task after their own commit, so the later of the two
@@ -1273,6 +1276,21 @@ def generate_vhint_analysis(link_id: str):
         if tenant_id is None:
             logger.warning("vhint.link_missing link_id=%s", link_id)
             return
+        try:
+            await _write(tenant_id)
+        except Exception:
+            # Set at the first attempt: a run stopped for time has no last one.
+            # If a later attempt writes the Analysis, the sweep finds nothing owed.
+            if ctx.attempt == 1:
+                async with _tenant_worker_session(tenant_id) as session:
+                    if not await gate.failed_before(session, uuid.UUID(str(link_id))):
+                        schedule_once_after_commit(
+                            session, gate.SWEEP, datetime.now(timezone.utc) + gate.RETRY_AFTER
+                        )
+                        await session.commit()
+            raise
+
+    async def _write(tenant_id):
         async with _tenant_worker_session(tenant_id) as session:
             link = await session.get(JobCandidateLink, uuid.UUID(str(link_id)))
             reason = await gate.blocked_by(session, uuid.UUID(str(link_id)))
@@ -1578,6 +1596,7 @@ def release_held_assessments(tenant_id: str | None = None):
     bounds the search to recent reports.
     """
     from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
+    from app.models.candidate import JobCandidateLink
     from app.services import entitlements
     from app.services.vhint import gate
 
@@ -1627,12 +1646,22 @@ def release_held_assessments(tenant_id: str | None = None):
             owed = await gate.owed(
                 session, tenant_id=uuid.UUID(str(tenant_id)) if tenant_id else None
             )
+            companies = dict(
+                (
+                    await session.execute(
+                        select(JobCandidateLink.id, JobCandidateLink.tenant_id).where(
+                            JobCandidateLink.id.in_(owed)
+                        )
+                    )
+                ).tuples().all()
+            )
             for link_id in owed:
-                # Recorded with its application, so `gate.owed` can count the
-                # failures and stop asking.
+                # Recorded with its application and its company, so `gate` can
+                # count the failures, stop asking and tell the company so.
                 dispatch_after_commit(
                     session, gate.TASK, args=[str(link_id)],
                     resource_type="job_candidate_link", resource_id=link_id, idempotent=True,
+                    tenant_id=companies[link_id],
                 )
             await session.commit()
             logger.info(
@@ -2582,12 +2611,14 @@ def process_candidate_project(project_id: str):
     EXECUTION IS CLAIMED AND VISIBLE (2026-11-01, `services/projects/lifecycle`).
     Only one delivery moves `submitted` to `processing`; a second finds a live
     worker and stands down. `updated_at` is touched every minute while the
-    pipeline works, so a quiet `processing` row means a lost worker. A repository
-    or an upload that cannot be fetched right now is COUNTED ON THE ROW, and at
-    the bound the project is ended as `failed_extraction` with a sentence the
-    candidate can act on, instead of rolling back to an unchanged `submitted`
-    row for ever. Below the bound the error is still raised so the runtime's
-    retry and the job ledger both see the failure.
+    pipeline works, so a quiet `processing` row means a lost worker. A lost
+    worker, a repository or an upload that cannot be fetched right now, and a
+    run in which the reader read nothing are COUNTED ON THE ROW, and at the
+    bound the project is ended as `failed_extraction` with a sentence the
+    candidate can act on, instead of staying unread for ever while the
+    assessment waits. Below the bound a failed fetch is still raised so the
+    runtime's retry and the job ledger both see the failure; a failed reading
+    is asked for again as a new job.
     """
     import asyncio
 
@@ -2615,7 +2646,7 @@ def process_candidate_project(project_id: str):
     async def _task():
         async with _worker_session() as session:
             verdict = await lifecycle.claim(session, pid)
-            if verdict in (lifecycle.BUSY, lifecycle.MISSING):
+            if verdict in (lifecycle.BUSY, lifecycle.MISSING, lifecycle.ENDED):
                 logger.warning(
                     "project_evidence.not_claimed project_id=%s verdict=%s",
                     project_id, verdict,
@@ -2628,6 +2659,13 @@ def process_candidate_project(project_id: str):
                 if project.status in EVIDENCE_READY_STATUSES:
                     await lifecycle.refresh_matching(session, project.candidate_id)
                 await session.commit()
+            except project_pipeline.NothingRead:
+                await session.rollback()
+                ended = await lifecycle.record_fetch_failure(session, pid, nothing_read=True)
+                logger.warning(
+                    "project_evidence.nothing_read project_id=%s ended=%s", project_id, ended
+                )
+                return
             except (RepositoryUnavailable, project_pipeline.SourceUnavailable) as exc:
                 await session.rollback()
                 ended = await lifecycle.record_fetch_failure(session, pid)
@@ -2664,7 +2702,7 @@ def process_candidate_project(project_id: str):
     rls_reason="a sweep: one run reads every tenant's rows",
 )
 def reconcile_project_intake():
-    """Hourly sweeper for the two states that must not persist quietly.
+    """Nightly sweeper for the states that must not persist quietly.
 
     1. Temporary originals whose deletion failed: evidence is durable, the
        staged objects should be gone, so retry the verified deletion. This is

@@ -4,7 +4,7 @@ The sample data and behaviour behind the demo. `demo.vivekium.com` runs the prod
 
 ## Rules
 
-- No request leaves the browser. Do not import `lib/api`, `lib/auth-context`, Firebase, or a module that does. `no-network.test.ts` follows every import and fails; the demo's content security policy also blocks other origins.
+- No request leaves the browser, but one: `lib/demo-backend/github.ts` asks GitHub for a public repository a visitor names, by its address alone. Do not import `lib/api`, `lib/auth-context`, Firebase, or a module that does. `no-network.test.ts` follows every import and fails; the demo's content security policy also blocks every other origin.
 - Never write a page for the demo. A product page that needs data gets a route in `lib/demo-backend/handlers/`.
 - Links in emails and notifications are product paths (`/portal/...`, `/org/...`, `/join`, `/verify-employment/...`).
 - Grades are the words in `GRADES`. No number stands beside a person's assessment.
