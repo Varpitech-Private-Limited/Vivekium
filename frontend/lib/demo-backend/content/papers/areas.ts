@@ -42,6 +42,16 @@ export const SKILL_AREAS: Record<string, Area[]> = {
   "Shared components": ["functional_depth", "scale"],
   "System design": ["functional_depth", "scale"],
   "Test automation": ["functional_depth", "sustainability"],
+  "Campaign planning": ["functional_depth", "strategic_agenda", "business_impact"],
+  "Content writing": CRAFT,
+  "Contract review": ["functional_depth", "business_impact"],
+  "Discovery calls": ["functional_depth", "business_model"],
+  "Legal research": CRAFT,
+  "Marketing analytics": ["functional_depth", "business_impact"],
+  Negotiation: ["stakeholder_influence", "business_model"],
+  "Pipeline management": ["functional_depth", "business_impact"],
+  "Ticket handling": ["functional_depth", "delivery"],
+  Troubleshooting: ["functional_depth", "sustainability"],
   // The rules and customers of the sector.
   GST: ["functional_depth", "sector_context"],
   "Statutory compliance": ["functional_depth", "sector_context"],
@@ -51,6 +61,12 @@ export const SKILL_AREAS: Record<string, Area[]> = {
   "Trust and the law": ["sector_context"],
   "Working safely": ["execution", "sector_context"],
   "Honest interfaces": ["sector_context", "business_impact"],
+  Confidentiality: ["sector_context"],
+  "Data privacy": ["sector_context"],
+  "Honest claims": ["sector_context", "business_impact"],
+  "Honest selling": ["business_model", "business_impact"],
+  "Knowing the limits": ["sector_context"],
+  "Pictures and rights": ["sector_context"],
   // Planning, order and finishing.
   "Attention to detail": ["execution", "business_impact"],
   "Diagnosing a fault": ["execution"],
@@ -63,6 +79,10 @@ export const SKILL_AREAS: Record<string, Area[]> = {
   "Planning the work": ["execution", "delivery"],
   "Putting things right": ["execution", "business_impact"],
   "Releasing safely": ["execution", "delivery"],
+  "Handing over": ["execution", "delivery"],
+  "Managing deadlines": ["execution", "delivery"],
+  "Setting priorities": ["execution", "strategic_agenda", "delivery"],
+  "Working carefully": ["execution", "sustainability"],
   // People.
   "Leading people": ["leadership", "scale"],
   Delegation: ["leadership", "scale"],
@@ -76,6 +96,8 @@ export const SKILL_AREAS: Record<string, Area[]> = {
   "Working with design": ["stakeholder_influence"],
   "Working with others": ["stakeholder_influence"],
   "Written communication": ["stakeholder_influence"],
+  "Customer conversations": ["stakeholder_influence", "business_model"],
+  "Working with other teams": ["stakeholder_influence", "scale"],
   // The business and its results.
   "Customers and commitments": ["stakeholder_influence", "business_model"],
   "Money and value": ["business_model", "business_impact"],
@@ -93,6 +115,7 @@ export const SKILL_AREAS: Record<string, Area[]> = {
   "Improving the work": ["sustainability"],
   "Learning the job": ["sustainability"],
   Ownership: ["sustainability"],
+  "Weighing risks": ["strategic_agenda", "business_impact"],
   "Risk and resilience": ["growth_stage", "sustainability"],
 };
 
