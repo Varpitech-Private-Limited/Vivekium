@@ -158,7 +158,7 @@ sweep write one row. A report moves no grade or ranking (P3).
 The platform has no time-based candidate-data purge; personal data is deleted
 by cascade with the candidate or the application, and the proctoring tables
 cascade the same way. `proctoring_event_retention_days` is 0 by default,
-meaning "the platform's policy"; a positive value enables the hourly
+meaning "the platform's policy"; a positive value enables the nightly
 `pickready.purge_proctoring_events`. Choosing a number is an owner decision
 and this implementation does not invent one.
 
@@ -177,7 +177,7 @@ What a reviewer sees of the recording (`GET /videos/links/{link_id}`): the four 
 
 Detection runs on the candidate's machine, so every integrity signal (focus loss, full-screen exit, a blocked paste or copy, the integrity self-check, the heartbeat's device flags) is **browser-reported, not server-proven** (FE-07). A candidate who controls their own browser can keep the heartbeat flowing and never send an event; the server would then see a quiet session. The heartbeat, the self-check and server-side counting raise the effort for a determined technical candidate; they do not stop one. What the server does know on its own: the clock (it is server-authoritative and the paper is handed in at the deadline), heartbeat gaps, answer timing and draft cadence, and recording continuity. No server-side detection exists beyond that, and none is claimed.
 
-Report wording follows from this. A session with no events reads "the candidate's browser reported no issues", never "no issues detected" or "clean": the absence of a report line is not evidence of good conduct. A monitoring gap is reported as a gap, never as a clean period. A hiring decision must not rest on the absence of events.
+Report wording follows from this. A session with no events reads "the candidate's browser reported no issues", never "no issues detected" or "clean": the absence of a report line is not evidence of good conduct. A session in which something was noted and nothing raised a concern counts the notes instead of denying them: "No concern was found. Two notes were recorded." A blocked copy or paste is named at the head of the summary when nothing weightier was found, never summed up as no issues. Both are built, release pending. A monitoring gap is reported as a gap, never as a clean period. A hiring decision must not rest on the absence of events.
 
 ## Explicitly not built
 

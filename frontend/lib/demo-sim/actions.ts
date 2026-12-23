@@ -14,7 +14,7 @@ import {
   type Report,
   type Stage,
 } from "./types";
-import { needReportsToInvite, spendReport } from "./workspace";
+import { needReportsForInvites, spendReport } from "./workspace";
 
 const now = () => new Date().toISOString();
 
@@ -86,7 +86,7 @@ function announce(draft: DemoState, application: Application): void {
 export function moveStage(draft: DemoState, applicationId: string, stage: Stage, outcome: Outcome | null = null): void {
   const application = draft.applications.find((item) => item.id === applicationId);
   if (!application || application.stage === stage) return;
-  if (stage === "Action needed") needReportsToInvite(draft, findJob(draft, application.jobId));
+  if (stage === "Action needed") needReportsForInvites(draft, findJob(draft, application.jobId));
   application.stage = stage;
   application.outcome = stage === "Closed" ? (outcome ?? "Not proceeding") : null;
   if (stage === "Action needed" && application.assessment.status === "not invited") {

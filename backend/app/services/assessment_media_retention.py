@@ -361,7 +361,12 @@ async def due_recordings(
     effective_due = func.least(
         VideoRecording.media_purge_due_at,
         Job.closed_at,
-        case((AssessmentConversation.started_at.is_(None), Job.archived_at)),
+        # A deletion cannot be undone, so a finished row without a start time stays.
+        case((
+            AssessmentConversation.started_at.is_(None)
+            & AssessmentConversation.completed_at.is_(None),
+            Job.archived_at,
+        )),
     )
     return list(
         (

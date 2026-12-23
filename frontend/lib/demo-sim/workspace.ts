@@ -540,7 +540,7 @@ function held(s: DemoState, companyId: string, except?: string): number {
 }
 
 /** The server's three questions about the balance (`services/entitlements.py`), each a 402 in its words. */
-export function needReportsToInvite(s: DemoState, job: Job | undefined, count = 1): void {
+export function needReportsForInvites(s: DemoState, job: Job | undefined, count = 1): void {
   if (!job) return;
   const left = reportsOf(s, job.companyId);
   const required = count + held(s, job.companyId);
@@ -560,7 +560,7 @@ export function needReportToStart(s: DemoState, job: Job | undefined, applicatio
   throw new DemoRefusal(402, "This assessment cannot be started right now. Please try again later, and contact the hiring team if this continues.");
 }
 
-export function needReportsToCreateJob(s: DemoState, companyId: string): void {
+export function needReportsForNewJob(s: DemoState, companyId: string): void {
   if (reportsOf(s, companyId) > 0) return;
   throw new DemoRefusal(402, "Your reports are used up, so new jobs cannot be created. Buy a plan to continue creating jobs and assessing candidates.");
 }

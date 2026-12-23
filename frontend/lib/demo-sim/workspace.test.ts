@@ -29,7 +29,7 @@ import {
   fileDocument,
   findStaff,
   needReportToStart,
-  needReportsToCreateJob,
+  needReportsForNewJob,
   holds,
   inviteStaff,
   openSupport,
@@ -294,9 +294,9 @@ describe("reports and plans", () => {
     expect(() => needReportToStart(s, jobOf("app-john-backend"), "app-john-backend")).not.toThrow();
     holds(open - 1);
     expect(() => needReportToStart(s, jobOf("app-john-backend"), "app-john-backend")).toThrow("This assessment cannot be started right now.");
-    expect(() => needReportsToCreateJob(s, NW)).not.toThrow();
+    expect(() => needReportsForNewJob(s, NW)).not.toThrow();
     holds(0);
-    expect(() => needReportsToCreateJob(s, NW)).toThrow("Your reports are used up, so new jobs cannot be created.");
+    expect(() => needReportsForNewJob(s, NW)).toThrow("Your reports are used up, so new jobs cannot be created.");
 
     finishAssessment(s, "app-john-backend", reportOf("app-jane-backend")!);
     expect([balance(nw()), lotsLeft()]).toEqual([-1, 0]);

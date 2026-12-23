@@ -107,7 +107,18 @@ The consent is the one tick that starts the assessment; its wording is in [ASSES
 - **Removal (V-21).** Everything for a job closes and is removed 30 days after the job closes.
 - **Permissions still apply.** Downloading needs `download_reports`. A reader without `view_detailed_analysis` gets the grades and summaries without evidence, probing questions or transcript. A reader without `view_bgv_findings` gets the background section withheld. Each says so in the report.
 
-**Routes**, under `/api/v2/vhint`: `GET /links/{id}` (the report), `/links/{id}/state` (ready, being written, waiting and for what, or failed and what the company can do), `/links/{id}/pdf`, `POST /links/{id}/manager-decision`. Consent and requests are under `/api/v2/report-access`, the video under `/api/v1/videos`. The one button is Download V-HINT Report (PDF); the file is `Vivekium_VHINT_<Candidate>_<JobRef>_<YYYYMMDD>.pdf`, and every page repeats the candidate, the position and the company.
+**Routes**, under `/api/v2/vhint`: `GET /links/{id}` (the report), `/links/{id}/state` (below), `/links/{id}/pdf`, `POST /links/{id}/manager-decision`. Consent and requests are under `/api/v2/report-access`, the video under `/api/v1/videos`. The one button is Download V-HINT Report (PDF); the file is `Vivekium_VHINT_<Candidate>_<JobRef>_<YYYYMMDD>.pdf`, and every page repeats the candidate, the position and the company.
+
+**Where a report stands** (`vhint/reading.py`; the candidates table and the dashboard ask the same rule, `standing`, so a row offers a report exactly when the route opens it):
+
+| State | When |
+|---|---|
+| `ready` | The report opens. An assessment graded before the V-HINT Analysis existed opens as an earlier report |
+| `waiting` | The assessment has not started, is not finished, or was stopped; the answer says which |
+| `being_written` | The answers are being graded, the record of the monitored session is being prepared, or the Analysis is being written |
+| `failed` | Nothing orders it any more: six runs failed, or seven days passed since grading. The sentence says how to order it again: lock or change the V-HINT settings, or contact support when the record of the session is what could not be prepared |
+
+A run that a person orders again reads as `being_written`.
 
 ## 12. BGV section and wording guardrails
 
@@ -168,7 +179,7 @@ Background verification is always read live, because an employer may answer afte
 
 | Step | Who |
 |---|---|
-| When: graded, and the proctoring report exists for a monitored session | `vhint/gate.py`; the first run that fails orders one more 30 minutes later, the nightly sweep orders an owed one for 7 days, 200 a run, and stops after 6 failures. From then the report's state is `failed`, with what the company can do |
+| When: graded, and the proctoring report exists for a monitored session | `vhint/gate.py`; the first run that fails orders one more 30 minutes later, the nightly sweep orders an owed one for 7 days, 200 a run, and stops after 6 failures (`failed`, section 11) |
 | Grades | `vhint/grading.py`, code |
 | Which working area a question bears on | One model call (`vhint_tagging`) |
 | Remarks, findings, the overall narrative, joining and stay | Model calls (`vhint_writing`, `vhint_overall`, `vhint_join_stay`), each a bounded loop that sends a draft back with the rule it broke |

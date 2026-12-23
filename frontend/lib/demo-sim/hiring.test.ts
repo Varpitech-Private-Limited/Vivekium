@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { reportOf } from "@/lib/demo-backend/content/reports";
@@ -9,6 +11,7 @@ import {
   acceptInvitation, aiMatch, answerCheck, closeJob, createJob, draftJd, duplicateJob, employersToAsk, familyFor, jobStatus, publishBlockers, publishJob, registerCompany, saveAnalysis, saveDetails, saveJd, saveSkills, sendCheck, setArchived, staffInvitation, workspace, currentJobs,
 } from "./hiring";
 import { buildReport } from "./hiring-report";
+import { CHECK_ITEMS } from "./seed-hiring";
 import type { DemoState } from "./types";
 import { balance, holds, inviteStaff, setActive, workspaceFor } from "./workspace";
 
@@ -237,4 +240,12 @@ describe("people in the workspace", () => {
     expect(staffInvitation(s, id)).toBeNull();
     expect(staffInvitation(s, "e-1")).toBeNull();
   });
+});
+
+it("asks a former employer the product's own statements, in its order", () => {
+  const source = readFileSync(resolve(process.cwd(), "../backend/app/services/bgv_form.py"), "utf-8");
+  const items = source.slice(source.indexOf("FORM_ITEMS:"), source.indexOf("ITEM_KEYS:"));
+  const stated = [...items.matchAll(/FormItem\(\s*"\w+",\s*"([^"]+)",?( required=False)?/g)];
+  expect(CHECK_ITEMS.map(({ label, required }) => [label, required])).toEqual(stated.map(([, label, optional]) => [label, !optional]));
+  expect(stated).toHaveLength(8);
 });
