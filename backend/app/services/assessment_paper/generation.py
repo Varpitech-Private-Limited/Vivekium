@@ -407,7 +407,7 @@ async def _write_and_check(
         doubts = [
             f"question {slot.part}: {doubt}" if len(unit.slots) > 1 else doubt
             for slot, question in zip(unit.slots, written[unit.key]["questions"])
-            if (doubt := verify.disagreement(slot, question, readings.get(slot.number)))
+            if (doubt := verify.disagreement(slot, question, readings.get(slot.number), level=inputs.level))
         ]
         if doubts:
             refused[unit.key] = ("; ".join(doubts), written[unit.key])

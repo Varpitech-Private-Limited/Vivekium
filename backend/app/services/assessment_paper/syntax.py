@@ -14,7 +14,7 @@ import json
 import logging
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.services.assessment_formats.types import MAX_CODE_CHARS
@@ -44,6 +44,9 @@ class Syntax:
     parses: bool | None
     #: The same for the reviewer, with where the first fault is.
     fact: str
+    #: The code without its comments and the strings that are no part of a
+    #: statement, line for line. None when no parser finished.
+    bare: str | None = field(default=None, repr=False, compare=False)
 
 
 NOT_ESTABLISHED = Syntax(None, "not established")
@@ -56,10 +59,11 @@ def check(language: str, code: str) -> Syntax:
         raise ValueError(f"no parser for {language!r}")
     if len(code) > MAX_CODE_CHARS:
         raise ValueError("the code is longer than an answer may be")
+    source = code.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8", "replace")
     try:
         child = subprocess.run(
             [sys.executable, "-m", "app.services.assessment_paper.syntax_child", language],
-            input=code.encode("utf-8", "replace"), capture_output=True, timeout=PARSE_SECONDS,
+            input=source, capture_output=True, timeout=PARSE_SECONDS,
             env=child_environment(), cwd=Path(__file__).resolve().parents[3], check=False,
         )
     except subprocess.TimeoutExpired:
@@ -74,9 +78,20 @@ def check(language: str, code: str) -> Syntax:
     if found is None:
         logger.warning("paper_syntax.not_finished language=%s chars=%d", language, len(code))
         return NOT_ESTABLISHED
-    if not found:
-        return Syntax(True, "it parses")
-    line, missing = found
+    fault, asides = found
+    bare = _without(source, asides)
+    if fault is None:
+        return Syntax(True, "it parses", bare)
+    line, missing = fault
     where = f"near line {_LINE_WORDS[line]}" if line < len(_LINE_WORDS) else f"after line {_LINE_WORDS[-1]}"
     what = f"a '{missing}' is missing {where}" if missing else f"the part that begins {where} cannot be read"
-    return Syntax(False, f"it does not parse: {what}")
+    return Syntax(False, f"it does not parse: {what}", bare)
+
+
+def _without(source: bytes, asides: list[list[int]]) -> str:
+    kept, at = [], 0
+    for start, end in sorted(asides):
+        if start >= at:
+            kept += [source[at:start], b" ", b"\n" * source.count(b"\n", start, end)]
+            at = end
+    return b"".join([*kept, source[at:]]).decode("utf-8", "replace")

@@ -89,7 +89,7 @@ KEY_MARKERS: tuple[str, ...] = (
 #: phrase that names somebody's pay, never a word that merely can.
 _PAY_PHRASES = re.compile(
     r"(?<![a-z])(?:"
-    r"ctc"
+    r"ctc|c\.\s?t\.\s?c(?:\.|\b)"
     r"|salar(?:y|ies)"
     r"|compensation"
     r"|remuneration"
@@ -122,6 +122,36 @@ _PAY_AMOUNT = re.compile(
     r")",
     re.IGNORECASE,
 )
+
+#: An amount of money: with a currency, in lakhs or thousands, or five digits.
+_MONEY = (
+    r"(?:(?:[$\u20ac\u00a3\u20b9]|(?:usd|inr|eur|gbp|aed|sgd|rs\.?)\s?)\s?\d[\d,.]*+(?:\s?(?:lakhs?|lacs?|crores?|cr|[lkm])\b)?"
+    r"|\d[\d,.]*+\s?(?:lakhs?|lacs?|crores?|cr|[lk])\b|\d[\d,]{4,}+(?![\d.]))"
+)
+_LABEL = (
+    r"(?:my\s+)?(?:(?:current|present|expected|last\s+drawn|offered|annual|total|fixed)(?:\s+package)?"
+    r"|package|expectations?|expecting|in[\s-]?hand)"
+)
+#: What may follow an amount that is somebody's pay. A noun may not: "expected:
+#: 25k requests" and "a budget of 25 lakhs managed" are about the work.
+_PAY_ENDS = r"(?=\s*(?:$|[,.;|/()+&-]|(?:per|a)\s+(?:year|month|annum)\b|(?:to|and|plus|fixed|base|gross|annually|yearly|monthly|negotiable)\b))"
+#: Pay said without a word of `_PAY_PHRASES`, only where a statement begins:
+#: a label and an amount, or a person earning one.
+_PAY_STATED = re.compile(
+    r"(?:^|[.;|\u2022(])[^\S\n]*+(?:"
+    rf"{_LABEL}(?:\s*[/,&]\s*{_LABEL})?(?:\s*[:=\u2013-]\s*|\s+(?:is|was|of)\s+|\s+){_MONEY}{_PAY_ENDS}"
+    rf"|(?:(?:i\s+(?:am|was)|i'm|currently|presently)\s+){{0,2}}(?:earning|drawing)\s+(?:about\s+|around\s+)?{_MONEY}{_PAY_ENDS}"
+    rf"|{_MONEY}\s+(?:base|fixed|in[\s-]?hand)\s*(?:$|[,.;|/()+&]|(?:plus|and)\b)"
+    r")",
+    re.IGNORECASE | re.MULTILINE,
+)
+#: A line that holds an amount and nothing else, which the label on a line
+#: before it explains. Not a year.
+_ONLY_AMOUNT = re.compile(
+    rf"^\W*(?!(?:19|20)\d\d\W*$)(?:{_MONEY}|\d[\d,.]*+)\s*(?:(?:per|a)\s+(?:year|month)|fixed|\W)*", re.IGNORECASE
+)
+_ONLY_LABEL = re.compile(rf"^\W*{_LABEL}\W*", re.IGNORECASE)
+_LABEL_LINE_CHARS = 40
 
 #: A line longer than this is split into sentences before redaction, so one
 #: offending sentence in a resume that was extracted as a single line does not
@@ -158,7 +188,7 @@ def mentions_compensation(text: str | None) -> bool:
     # As written too: a control character that parts two words is dropped from
     # the plain form, which would join them.
     return any(
-        _PAY_PHRASES.search(form) or _PAY_AMOUNT.search(form)
+        _PAY_PHRASES.search(form) or _PAY_AMOUNT.search(form) or _PAY_STATED.search(form)
         for form in (text, *screen.forms(text))
     )
 
@@ -200,8 +230,22 @@ def redact(text: str | None) -> Redaction:
         return Redaction("", False)
     kept: list[str] = []
     removed = False
+    #: The last line named pay and gave no amount, so a bare amount after it is
+    #: the pay. `label` is where that line stands when it was kept.
+    waiting, label = False, None
     for line in str(text).splitlines():
+        read = screen.forms(line)[1]
+        if waiting and _ONLY_AMOUNT.fullmatch(read):
+            if label is not None:
+                del kept[label:]
+                label = None
+            removed = True
+            continue
         survivor, dropped = _redact_line(line)
+        if read:
+            short = len(read) <= _LABEL_LINE_CHARS and not any(char.isdigit() for char in read)
+            named = short and not dropped and bool(_ONLY_LABEL.fullmatch(read))
+            waiting, label = short and (dropped or named), len(kept) if named else None
         removed = removed or dropped
         if survivor is not None:
             kept.append(survivor)

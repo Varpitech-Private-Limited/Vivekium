@@ -780,6 +780,17 @@ async def test_the_evaluators_evidence_carries_no_compensation(monkeypatch) -> N
         "Expected: 73,19,000",
         "18.5 LPA fixed",
         "Gross pay slips available on request",
+        "Current package: 18 lakhs",
+        "My current package is 18 lakhs",
+        "C.T.C: 18 lakhs a year",
+        "C. T. C. 18",
+        "Earning USD 90,000 a year",
+        "I am currently earning 18 lakhs a year",
+        "$120k base",
+        "$120k base plus bonus",
+        "Expected: 25L",
+        "Current / Expected: 18L / 25L",
+        "Notice: 30 days | Current: 18L | Expected: 25L",
     ],
 )
 def test_a_pay_line_is_removed(line: str) -> None:
@@ -800,11 +811,37 @@ def test_a_pay_line_is_removed(line: str) -> None:
         "Handled 2,000 requests per second",
         "Worked hand in hand with product",
         "Completed a take-home coding exercise",
+        "Managed a project budget of 25 lakhs",
+        "Delivered a works package of 25 lakhs for the metro",
+        "Built a product earning USD 90,000 a year",
+        "Grew revenue by a third on a $120k base",
+        "Earned $90,000 in grants",
+        "Saved 18 lakhs a year in cloud cost",
+        "Expected: 25k requests per second",
+        "Expected 100000 rows, received 99000 rows",
+        "Current package version 4.2 of the library",
+        "Current: Senior Engineer at Northwind",
+        "Fixed 12000 defects in the billing module",
+        "Present: 2021 to 2024",
     ],
 )
 def test_a_technical_line_that_looks_like_pay_is_kept(line: str) -> None:
     assert compensation_guard.redact_text(line) == line
     assert not compensation_guard.redact(line).removed
+
+
+@pytest.mark.parametrize("pay", [
+    "Salary\n1800000", "Salary:\n\n\u20b9 18,00,000 per year", "Current package\n18 lakhs", "Expected\n25L",
+    "Current CTC\nExpected CTC\n18\n25",
+])
+def test_an_amount_under_its_label_goes_with_it(pay: str) -> None:
+    kept = compensation_guard.redact(f"Owned the Kafka pipeline\n{pay}\nTuned SQL")
+    assert (kept.text, kept.removed) == ("Owned the Kafka pipeline\nTuned SQL", True)
+
+
+@pytest.mark.parametrize("text_", ["Expected\nOutcomes were met", "Fixed\n120 defects", "Projects\n12\n2019", "2019\n2021"])
+def test_a_number_under_an_ordinary_line_is_kept(text_: str) -> None:
+    assert compensation_guard.redact(text_) == compensation_guard.Redaction(text_, False)
 
 
 @pytest.mark.parametrize(

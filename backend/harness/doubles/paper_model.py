@@ -55,11 +55,11 @@ def _choice(asked: Mapping[str, Any]) -> dict[str, Any]:
     return question
 
 
-def _situation(asked: Mapping[str, Any]) -> dict[str, Any]:
+def _situation(asked: Mapping[str, Any], level: str) -> dict[str, Any]:
     return {
         "case": asked["case"],
         "title": f"A break before the close {next(_serial)}",
-        "situation": f"The team finds a difference before the monthly close. The facts are {_marks(50)}.",
+        "situation": f"The team finds a difference before the monthly close. The facts are {_marks(50)}. It is {level} work.",
         "questions": [
             {
                 "part": part["part"],
@@ -89,7 +89,7 @@ def _coding(asked: Mapping[str, Any]) -> dict[str, Any]:
 def write(request: Mapping[str, Any]) -> dict[str, Any]:
     """What a well-behaved writer returns for `writing.write_request`."""
     if "situations" in request:
-        return {"situations": [_situation(asked) for asked in request["situations"]]}
+        return {"situations": [_situation(asked, request["job"]["level"]) for asked in request["situations"]]}
     return {
         "questions": [
             {"number": asked["number"], **(_choice(asked) if "answers" in asked else _coding(asked))}
@@ -105,6 +105,7 @@ def check(request: Mapping[str, Any]) -> dict[str, Any]:
         order = list(VERBS.values())
         return {"answers": [
             {"case": case["case"], "part": question["part"], **clear,
+             "level": case["situation"].rsplit(" It is ", 1)[1].split(" work.")[0],
              "ranking": sorted(question["options"], key=lambda o: order.index(question["options"][o].split()[0]))}
             for case in request["situations"] for question in case["questions"]
         ]}

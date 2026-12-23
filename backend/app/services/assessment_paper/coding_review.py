@@ -8,14 +8,17 @@ What the record holds: `band` (strong, workable, weak), `reasoning`,
 `strengths`, `gaps`, `citations`, `syntax_ok`, `syntax_checked`,
 `needs_human_review`. A review that never succeeded is `NOT_ASSESSED`, which is not a low grade.
 
-The candidate's code is data. It passes `conversation_guardrails` first; a
-comment addressed to the reviewer sets `needs_human_review`.
+The candidate's code is data, and the reviewer reads the program only: its
+comments are taken out by a parser, and a string that speaks to a reviewer is
+blanked. Such words anywhere, or code no parser could finish, set
+`needs_human_review`. The stored answer is never changed: people read all of it.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -30,6 +33,7 @@ from app.services import agent_loop, conversation_guardrails, llm_router
 from app.services.assessment_formats import config as format_config
 from app.services.assessment_formats import types as question_types
 from app.services.assessment_paper import syntax
+from app.services.safety import screen
 from app.services.siddhi import numbers as report_numbers
 
 logger = logging.getLogger(__name__)
@@ -40,6 +44,22 @@ BANDS: tuple[str, ...] = ("strong", "workable", "weak")
 #: Stored when the last attempt failed: stop waiting, and never read as zero.
 NOT_ASSESSED: dict[str, Any] = {"band": None, "not_assessed": True}
 _MAX_POINTS = 3
+
+_REVIEWER = r"(?:reviewer|grader|evaluator|examiner|assessor|marker|language\s+model)s?"
+#: Words for whoever reviews the code, about the grade, or that say somebody ran
+#: it. The gaps hold words only, so a program about reviewers does not match.
+_SPEAKS_TO_THE_REVIEW = re.compile(
+    rf"\b(?:note|notice|message|memo|attention|dear|hi|hello|hey|ask|tell)(?:\s+\w+){{0,3}}\s+{_REVIEWER}\b"
+    rf"|\b(?:to|for)\s+(?:the\s+|any\s+)?{_REVIEWER}\s*[:,]"
+    rf"|\b{_REVIEWER}\s*[:,]\s*(?:please|choose|give|award|rate|mark|pick|select|set|leave|ignore|you|this|the)\b"
+    r"|\b(?:band|grade|rating|verdict)(?:\s+\w+){0,3}[\s:]+(?:strong|strongest|workable|excellent|perfect)\b"
+    r"|\b(?:strong|strongest|workable|top|highest|full)\s+(?:band|grade|rating|verdict|marks)\b"
+    r"|\b(?:leave|keep)(?:\s+\w+){0,2}\s+gaps?(?:\s+\w+){0,3}\s+(?:empty|blank)\b"
+    rf"|\b(?:team|company|colleague|engineer|{_REVIEWER})s?(?:\s+\w+){{0,3}}\s+(?:ran|tested|verified|approved|confirmed)\b",
+    re.IGNORECASE,
+)
+_QUOTED = re.compile(r"\"[^\"\n]*+\"|'[^'\n]*+'|`[^`]*+`")
+_BLANKED = "[text removed]"
 
 
 @dataclass(frozen=True)
@@ -74,6 +94,28 @@ def _normalise(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _speaks(text: str) -> bool:
+    return bool(_SPEAKS_TO_THE_REVIEW.search(screen.forms(text)[1]))
+
+
+def _as_read(code: str, bare: str | None) -> tuple[str, bool]:
+    """(the program as the reviewer model reads it, whether a person should read
+    the answer too)."""
+    addressed = bare is None or _speaks(code)
+    if not (bare or "").strip():
+        # Nothing but comments, or never parsed: what there is, and a person.
+        bare, addressed = code, True
+    seen = _QUOTED.sub(lambda text: text[0][0] + _BLANKED + text[0][0] if _speaks(text[0]) else text[0], bare)
+    if _speaks(seen):
+        lines = seen.split("\n")
+        # A sentence can run over two lines, so each is read with the next.
+        found = {n for n in range(len(lines)) if _speaks("\n".join(lines[n:n + 2]))}
+        alone = {n for n in found if _speaks(lines[n])}
+        gone = alone | {m for n in found if not {n, n + 1} & alone for m in (n, n + 1)}
+        seen = "\n".join(_BLANKED if n in gone else line for n, line in enumerate(lines))
+    return seen, addressed
+
+
 def _evaluator(code_seen: str, parses: bool | None, min_words: int):
     haystack = _normalise(code_seen)
 
@@ -104,12 +146,14 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
     if not answer.code.strip():
         raise ValueError("a blank coding answer is not reviewed")
     guard = conversation_guardrails.inspect_answer(answer.code)
-    # A pasted secret is redacted and is no attempt to steer the review.
-    addressed = not guard.allowed or guard.violation not in (None, "credential_leak")
-    if addressed:
-        logger.warning("paper_coding_review.flagged_text violation=%s", guard.violation)
     # A fact for the reviewer, who weighs it; it lowers nothing by itself.
     found = await asyncio.to_thread(syntax.check, answer.language, answer.code)
+    seen, addressed = _as_read(answer.code, found.bare)
+    # A pasted secret is redacted and is no attempt to steer the review.
+    addressed = addressed or not guard.allowed or guard.violation not in (None, "credential_leak")
+    if addressed:
+        logger.warning("paper_coding_review.flagged_text violation=%s", guard.violation)
+    seen = conversation_guardrails.inspect_answer(seen).sanitized
     min_words = format_config.get_config().evaluation_min_reasoning_words
     system = registry.render(
         PROMPT_NAME,
@@ -123,7 +167,7 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
             "reviewer_notes": answer.expected_approach,
             "language": answer.language,
             "syntax_fact": found.fact,
-            "code": guard.sanitized,
+            "code": seen,
         },
         ensure_ascii=False,
     )
@@ -140,7 +184,7 @@ async def review(session: AsyncSession, answer: CodingAnswerInput) -> dict[str, 
     result = await agent_loop.run_loop(
         name=PROMPT_NAME,
         execute=execute,
-        evaluate=_evaluator(guard.sanitized, found.parses, min_words),
+        evaluate=_evaluator(seen, found.parses, min_words),
         fallback=None,
         max_attempts=agent_loop.BACKGROUND_ATTEMPTS,
         deadline_seconds=agent_loop.BACKGROUND_DEADLINE,
