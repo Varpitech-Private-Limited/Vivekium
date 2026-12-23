@@ -17,7 +17,7 @@ On a laptop, open `http://demo.localhost:3000` (any browser resolves `*.localhos
 | `session.ts` | Who is signed in (chosen on the hub at `/`), and the `/auth/me` answer |
 | `blobs.ts` | Uploads, in this tab's memory only: a visitor's file may be real. A file goes when the demo's data stops naming it, when the account is deleted and on Reset; call `removeBlob(key)` once a file that the data never names has been read. After a reload it is gone, so a route treats a missing file as one never added |
 | `links.ts` | Answers a plain link or an image whose address is an API route |
-| `project-reading.ts` | A candidate's projects: the states, the retry, the hiring team's view, the prepared projects of the sample people. `project-files.ts` holds the readers, `project-archive.ts` the ZIP rules, `github.ts` the repository, `project-record.ts` the record and `project-skills.ts` what a project shows for a skill |
+| `project-reading.ts` | A candidate's projects: the states, the retry, the hiring team's view, the prepared projects of the sample people. `project-files.ts` holds the readers, `project-archive.ts` the ZIP rules, `github.ts` the repository, `project-record.ts` the record, `project-summary.ts` what is written from it and `project-skills.ts` what a project shows for a skill |
 | `pdf/` | The V-HINT Analysis and the GST invoice, drawn in the browser |
 | `handlers/*.ts` | Routes by product area |
 | `content/` | The written V-HINT Analyses of the sample candidates |

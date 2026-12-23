@@ -116,7 +116,7 @@ describe("projects in the demo", () => {
     const { status_detail, understood } = await add(LINK);
     expect(status_detail).toBe("Your project has been read.");
     expect(understood).toMatchObject({
-      summary: null,
+      summary: "A software engineering project using Python and pandas that defines forecast_cash.",
       own_words: "Forecasts the weekly cash of a small shop from its bills.",
       domains: ["Software engineering"],
       technologies: ["Python", "pandas"],
@@ -137,7 +137,15 @@ describe("projects in the demo", () => {
     expect(asked.join(" ")).not.toMatch(/john|doe|example\.com|What I did/i);
 
     const evidence = hiringEvidence(projectsOf(john()));
-    expect(evidence.projects.find((item) => item.name === "Work")).toMatchObject({ own_words: understood!.own_words, validation_areas: [], potential_gaps: [] });
+    expect(evidence.projects.find((item) => item.name === "Work")).toMatchObject({
+      own_words: understood!.own_words,
+      capabilities: ["Defines forecast_cash (src/cash.py)", 'Has a written part about "Cash model" (README.md)'],
+      validation_areas: [
+        "Ask them to explain the choices behind forecast_cash in src/cash.py, and what they would write differently now.",
+      ],
+      potential_gaps: [],
+      evidence_strength: "Moderate",
+    });
     expect(evidence.counts.submitted).toBe(evidence.submissions.length);
     // The commit stays on the record; other people's names never do.
     expect(projectsOf(john()).at(-1)!.live!.revision).toBe(SHA);
