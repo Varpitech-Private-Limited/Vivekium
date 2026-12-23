@@ -270,10 +270,12 @@ const sample = (accept = "") =>
 /** Which of `parts` presses something. */
 const partOf = (name, parts) => [...name].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 9973, 7) % parts;
 
-const quiet = async (page) => {
+/** Wait until nothing loads any more; false when something still did after `timeout`. */
+const quiet = async (page, timeout = 8000) => {
   await page.waitForTimeout(40);
-  await page.waitForFunction(() => !window.__walk?.pending && !document.querySelector('[aria-busy="true"],.animate-spin') && document.querySelector("main")?.innerText.trim(), null, { timeout: 8000, polling: 60 }).catch(() => undefined);
+  const settled = await page.waitForFunction(() => !window.__walk?.pending && !document.querySelector('[aria-busy="true"],.animate-spin') && document.querySelector("main")?.innerText.trim(), null, { timeout, polling: 60 }).then(() => true, () => false);
   await page.waitForTimeout(20);
+  return settled;
 };
 
 async function walk(browser, { person, part = 0, parts = 1, paper, team, projects, width: WIDTH = SCREEN }, first) {
@@ -347,7 +349,8 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
   const load = async (path) => {
     await page.goto(`${BASE}${path}`, { waitUntil: "domcontentloaded", timeout: 120_000 });
     await page.waitForSelector("main", { timeout: 60_000 }).catch(() => undefined);
-    await quiet(page);
+    // A page that still loads has nothing to press, and would pass without a press.
+    if (!(await quiet(page, 60_000))) fault("still loading", `${path} after a minute`);
   };
   /** Remember what the demo holds, for the addresses that only this press led to. */
   const keep = async (paths) => {
