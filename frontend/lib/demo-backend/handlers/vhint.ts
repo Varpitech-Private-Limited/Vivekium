@@ -449,7 +449,7 @@ route("POST", `${V}/links/:id/feedback`, ({ params, body }) => {
 // ── Access and background verification (V-12, V-13, V-21) ──────────────────
 
 const UNDERTAKING = "I will delete my copy when the job closes, and will not use it for another job or purpose.";
-const NOT_CONSENTED = "The candidate has not consented to download for this job. You can view the report, or send the candidate a request with your undertaking.";
+const NOT_CONSENTED = "This V-HINT Analysis cannot be downloaded, because there is no current consent to download it for this job.";
 
 function employerStatus(check: EmploymentCheck): string {
   const verdict = check.decision?.verified;

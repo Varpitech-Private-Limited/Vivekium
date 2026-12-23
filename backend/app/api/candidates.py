@@ -389,6 +389,8 @@ async def preview_resume(
             reading.read_document, resume_bytes, profile.resume_original_filename, "html"
         )
     except reading.DocumentRefused as exc:
+        if exc.temporary:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         raise HTTPException(status_code=422, detail="This resume could not be opened safely, so it is not shown.") from exc
 
     filename = html.escape(profile.resume_original_filename or "Resume")

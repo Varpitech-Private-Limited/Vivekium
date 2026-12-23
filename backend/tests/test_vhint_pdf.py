@@ -8,13 +8,13 @@ from __future__ import annotations
 import io
 import re
 import time
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pypdf import PdfReader
 from reportlab.pdfbase.pdfmetrics import stringWidth
 
-from app.schemas.vhint_report import VHintReport
+from app.schemas.vhint_report import EVIDENCE_STANDING, Evidence, VHintReport
 from app.services.vhint import legacy, pdf, pdf_text
 from tests.vhint_earlier_fixture import older_report, recorded
 from tests.vhint_report_fixture import payload
@@ -43,8 +43,9 @@ def _strings(value: Any, at: str = "") -> list[tuple[str, str]]:
     return [(at, value)] if isinstance(value, str) and value else []
 
 
-#: Keys and flags, which are not words for a reader.
-_NOT_PRINTED = re.compile(r"\.key$|^\.report_version$")
+#: Keys and flags, which are not words for a reader. Where an evidence line
+#: comes from is said in a sentence, and has its own test.
+_NOT_PRINTED = re.compile(r"\.key$|^\.report_version$|\.evidence\.(source|status)$")
 
 
 @pytest.mark.parametrize(
@@ -161,6 +162,22 @@ def test_long_names_and_unbroken_strings_stay_on_the_page() -> None:
     reader = _render(report)
     assert _overruns(reader) == []
     assert _flat(unbroken) in "".join(_pages(reader))
+
+
+def test_an_evidence_line_says_where_it_comes_from_in_words() -> None:
+    text = "".join(_pages(_render(payload(4))))
+    for words in (
+        "Case study, Slow orders every morning: Strongest choice",
+        "Resume, as the candidate stated it: Lists a cluster migration in 2024.",
+        "STRONGEST CHOICE", "CORRECT ANSWER",
+    ):
+        assert _flat(words) in text, words
+    # The stored label is not a reader's words.
+    for label in ("observed in assessment", "candidate-reported", "document-supported"):
+        assert _flat(label) not in text.casefold(), label
+    # Every other standing the shape allows has its words.
+    statuses = set(get_args(Evidence.model_fields["status"].annotation))
+    assert statuses - set(EVIDENCE_STANDING) == {"Observed in assessment"}
 
 
 def test_the_background_table_prints_every_column() -> None:

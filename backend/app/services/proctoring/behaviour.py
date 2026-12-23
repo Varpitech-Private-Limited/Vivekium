@@ -378,11 +378,6 @@ def updated_profile(
 # again: text brought in piece by piece adds up to the same total as one paste.
 
 _TYPING = "typing_totals"
-#: Below this share of the added characters the keystrokes were not recorded
-#: (a reloaded page, a phone keyboard, a client that sends few), which is
-#: stated and is no finding. Between it and `low_ratio_threshold` they were
-#: recorded and do not account for the text, which is one.
-_KEYS_RECORDED_SHARE = 0.5
 #: Less text than this is not worth a sentence in the report.
 _MIN_CHARACTERS_STATED = 20
 #: Words and signs. Whitespace and closing brackets are left out: an editor may
@@ -455,7 +450,10 @@ async def record_code_typing(
     _keep_totals(ps, question_id, {"added": 0, "keys": 0, "fresh": 0})
     if added < _MIN_CHARACTERS_STATED:
         return warning
-    if keys < added * _KEYS_RECORDED_SHARE:
+    # Under `keys_recorded_share` the keystrokes were not recorded, which is no
+    # finding. Between it and `low_ratio_threshold` they do not account for the
+    # text, which is one.
+    if keys < added * config.keys_recorded_share:
         event_type = "TYPING_TIMINGS_MISSING"
     elif long_enough and keys < added * config.low_ratio_threshold:
         event_type = "LOW_TYPED_RATIO"

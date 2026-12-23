@@ -46,7 +46,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
-from app.services import deletion_requests, erasure
+from app.services import assessment_media_retention, deletion_requests, erasure
 
 
 async def _factory_or_skip():
@@ -326,8 +326,8 @@ async def test_every_store_in_the_product_is_enumerated() -> None:
         kinds = {entry["kind"] for entry in found}
         assert kinds == {
             erasure.KIND_RESUME,
-            erasure.KIND_VIDEO_RAW,
-            erasure.KIND_VIDEO_COMPRESSED,
+            assessment_media_retention.OBJECT_KIND_RAW,
+            assessment_media_retention.OBJECT_KIND_COMPRESSED,
             erasure.KIND_PROJECT_INTAKE,
             erasure.KIND_CONVERSATION_ATTACHMENT,
         }

@@ -80,6 +80,7 @@ __all__ = [
     "is_paper",
     "must_have_evidence",
     "needs_a_person",
+    "review_flags",
     "review_owed",
     "scoring_waits",
     "weight_of",
@@ -260,6 +261,22 @@ def needs_a_person(grade: SkillGrade) -> bool:
         grade.bucket == BUCKET_MUST_HAVE
         or grade.items[0].failure != items.FAILURE_NO_QUESTION
     )
+
+
+def review_flags(
+    skills: Sequence[ContractSkill], questions: Sequence[Any], structured: Mapping[str, Any]
+) -> list[str]:
+    """Why a person must read a coding answer themselves: its text speaks to the
+    reviewer (`assessment_paper.coding_review`). It moves no grade."""
+    asked = {
+        question.competency_id for question in questions
+        if question.question_type == question_types.CODING
+        and _review(structured.get(str(question.id))).get("needs_human_review") is True
+    }
+    return [
+        f"the code written for {skill.name} could not be relied on in full by the automatic review; read it yourself"
+        for skill in skills if skill.id in asked
+    ]
 
 
 def must_have_evidence(

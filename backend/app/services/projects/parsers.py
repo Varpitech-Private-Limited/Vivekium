@@ -27,15 +27,12 @@ import json
 import logging
 import re
 import struct
-import tomllib
 import zipfile
 from collections import Counter
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import IO, Any, Callable, Iterable
 from xml.etree import ElementTree
-
-import yaml
 
 from app.services.projects import archive_safety, invisible_text
 from app.services.projects.formats import (
@@ -379,6 +376,8 @@ _REQUIREMENT = re.compile(r"[<>=!~\[;#@ ]")
 
 
 def _load_yaml(text: str) -> Any:
+    import yaml  # noqa: PLC0415 -- a resume never needs it, and each start of the reader is waited for
+
     try:
         return yaml.safe_load(text)
     except (yaml.YAMLError, ValueError, RecursionError):
@@ -402,6 +401,8 @@ def _dependencies(name: str, text: str) -> list[str]:
         lines = (line.strip() for line in text.splitlines())
         return [_REQUIREMENT.split(line, maxsplit=1)[0] for line in lines if line and line[0] not in "-#"]
     if name in {"pyproject.toml", "cargo.toml", "pipfile"}:
+        import tomllib  # noqa: PLC0415 -- as in `_load_yaml`
+
         payload = tomllib.loads(text)
         project = payload.get("project") or {}
         poetry = ((payload.get("tool") or {}).get("poetry") or {})
