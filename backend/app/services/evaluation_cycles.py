@@ -216,6 +216,9 @@ class ApplicationInputs:
     #: The settings are the cycle's, so no later edit can change them.
     settings_kept: bool
     employer: str | None
+    #: The job's own words, else the company's: a job created before the Company
+    #: Profile was written holds no copy of it.
+    about_the_employer: str | None
 
     @property
     def settings_version(self) -> int:
@@ -244,15 +247,17 @@ async def inputs_for(session: AsyncSession, link_id: uuid.UUID) -> ApplicationIn
     company = cycle.company if cycle is not None else None
     if company is None:
         company = await company_facts(session, link.tenant_id)
+    read = job if cycle is None else job_as_frozen(job, cycle)
     return ApplicationInputs(
         cycle=cycle,
-        job=job if cycle is None else job_as_frozen(job, cycle),
+        job=read,
         settings=None if facts is None else Settings(
             outcomes_json=facts.pop("outcomes"), join_stay_json=facts.pop("join_stay"),
             locked=locked, **facts,
         ),
         settings_kept=kept,
         employer=company["name"],
+        about_the_employer=(read.about_company or "").strip() or company["about"],
     )
 
 

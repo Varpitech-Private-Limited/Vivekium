@@ -1,36 +1,29 @@
-"""The hiring workflow's setup gates, as real checks.
+"""The hiring workflow's setup gate on the experience band, as real checks.
 
-`docs/spec/HIRING_WORKFLOW.md` names eight gates. This module covers the two
-that guard JOB SETUP and had no enforcement before:
+`docs/spec/HIRING_WORKFLOW.md` names the gates. This module covers Gate 2, the
+experience band spans at most five years, and holds that the Company Profile
+refuses no new job.
 
-    Gate 1  Company Hiring Requirements exist before a job can be created
-    Gate 2  the experience band spans at most five years
-
-Gates 3 and 4 (the saved skills and the finalised matrix, before
-publication) are already covered by `test_assessment_setup_gate.py` and by
+Gate 4 (publication) is covered by `test_assessment_setup_gate.py` and by
 `api/jobs._publication_blocked`; Gate 5 lives in `test_databank_onboarding.py`,
 Gate 8 in `test_job_closure.py`.
 
-Everything here is a unit test over pure validation or a fake session, except
-the one case that has to see a real row, which asks the database.
+Everything here is a unit test over pure validation or over the source.
 """
 from __future__ import annotations
 
-import uuid
+import pathlib
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.core.config import get_settings
+from app.api import jobs as jobs_api
 from app.schemas.jobs import (
     MAX_EXPERIENCE_SPAN_YEARS,
     JDGenerateIn,
     JobCreateIn,
     JobPatchIn,
 )
-from app.services.hiring import company_requirements
 
 
 # ── Gate 2: the experience band ──────────────────────────────────────────────
@@ -118,120 +111,18 @@ def test_the_gate_covers_every_route_that_accepts_a_band() -> None:
         )
 
 
-# ── Gate 1: the Company Profile ─────────────────────────────────────
+# ── Gate 1 no longer stands before a job ─────────────────────────────────────
 
-class _FakeScalars:
-    def __init__(self, row) -> None:
-        self._row = row
-
-    def first(self):
-        return self._row
-
-
-class _FakeResult:
-    def __init__(self, row) -> None:
-        self._row = row
-
-    def scalars(self):
-        return _FakeScalars(self._row)
-
-
-class _FakeSession:
-    """Answers the one query `is_complete` makes."""
-
-    def __init__(self, row) -> None:
-        self._row = row
-
-    async def execute(self, *args, **kwargs):
-        return _FakeResult(self._row)
-
-
-@pytest.mark.asyncio
-async def test_creation_is_blocked_with_a_named_way_out() -> None:
-    blocked = await company_requirements.creation_blocked(
-        _FakeSession(None), uuid.uuid4()
-    )
-    assert blocked == company_requirements.MISSING_MESSAGE
-    # The message names the page and what to write there, because
-    # "job creation blocked" sends a recruiter to ask a colleague.
-    assert "Company Profile" in blocked
-
-
-@pytest.mark.asyncio
-async def test_creation_is_allowed_once_the_profile_says_what_the_company_does() -> None:
-    assert (
-        await company_requirements.creation_blocked(
-            _FakeSession("We build payments infrastructure for Indian SMEs."),
-            uuid.uuid4(),
-        )
-        is None
-    )
-
-
-@pytest.mark.asyncio
-async def test_whitespace_is_not_content() -> None:
-    """A profile holding three spaces has told a recruiter nothing, and would
-    seed a job's About section with three spaces."""
-    for empty in (None, "", "   ", " " + chr(10) + chr(9)):
-        assert await company_requirements.is_complete(
-            _FakeSession(empty), uuid.uuid4()
-        ) is False
-
-
-@pytest.mark.asyncio
-async def test_the_gate_reads_the_table_rather_than_a_completion_stamp() -> None:
-    """Asked of the `companies` row's own text.
-
-    This is the case a stamp on `tenants` would have got wrong: a stamp can be
-    true while the section behind it is blank, and the product has paid for
-    that mistake once already. A tenant with no `companies` row at all is the
-    same answer as one whose About section is empty, because a recruiter
-    reading the refusal takes the same action either way.
-    """
-    engine = create_async_engine(get_settings().database_url)
-    try:
-        async with engine.connect():
-            pass
-    except Exception:  # noqa: BLE001 -- no DB reachable
-        await engine.dispose()
-        pytest.skip("no database reachable")
-
-    factory = async_sessionmaker(engine, expire_on_commit=False)
-    tenant_id = uuid.uuid4()
-    try:
-        async with factory() as session:
-            await session.execute(
-                text("SELECT set_config('app.bypass_rls','on',false)")
-            )
-            await session.execute(
-                text(
-                    "INSERT INTO tenants (id, name, domain, status) "
-                    "VALUES (:id, :name, :domain, 'active')"
-                ),
-                {
-                    "id": str(tenant_id),
-                    "name": f"Gate1 {tenant_id.hex[:8]}",
-                    "domain": f"gate1-{tenant_id.hex[:8]}.invalid",
-                },
-            )
-            # No `companies` row at all: never opened the page.
-            assert await company_requirements.is_complete(session, tenant_id) is False
-
-            await session.execute(
-                text(
-                    "INSERT INTO companies (id, tenant_id, created_at) "
-                    "VALUES (gen_random_uuid(), :t, now())"
-                ),
-                {"t": str(tenant_id)},
-            )
-            # A row with an empty About section is still nothing said.
-            assert await company_requirements.is_complete(session, tenant_id) is False
-
-            await session.execute(
-                text("UPDATE companies SET about_company = :a WHERE tenant_id = :t"),
-                {"a": "We build payments infrastructure.", "t": str(tenant_id)},
-            )
-            assert await company_requirements.is_complete(session, tenant_id) is True
-            await session.rollback()
-    finally:
-        await engine.dispose()
+def test_nothing_refuses_a_new_job_over_the_company_profile() -> None:
+    """Gate 1 moved to Run AI Matching (W-92, 2026-12-23): creating, publishing
+    and applying never wait for an input. `test_evaluation_readiness.py` holds
+    both halves over the real routes; this keeps the old refusal from coming
+    back as a module or a sentence."""
+    app = pathlib.Path(jobs_api.__file__).resolve().parents[1]
+    assert not (app / "services" / "hiring" / "company_requirements.py").exists()
+    offenders = [
+        path.relative_to(app).as_posix()
+        for path in app.rglob("*.py")
+        if "has not filled in its Company Profile" in path.read_text(encoding="utf-8")
+    ]
+    assert offenders == []

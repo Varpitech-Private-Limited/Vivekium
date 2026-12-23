@@ -193,6 +193,9 @@ describe("AI Matching in the demo", () => {
 
   it("creates, publishes and takes an application while the inputs are missing", async () => {
     as("p-owner");
+    update((draft) => {
+      draft.companies.find((company) => company.id === draft.jobs[0].companyId)!.about = "";
+    });
     const { id } = (await call("POST", "/jobs", {
       title: "Support Engineer", department_id: "Engineering", grade: "Junior", jd_markdown: "## About the role\n\nHelp customers.\n\n## Skills\n\n- Linux\n- SQL", hiring_team: [],
     })).body;
@@ -212,7 +215,7 @@ describe("AI Matching in the demo", () => {
 
     as("p-owner");
     const still = missing(await check(id));
-    expect(still).toEqual(["hiring_manager", "outcomes", "joining_and_stay", "skills_approved", "settings_locked"]);
+    expect(still).toEqual(["company_about", "hiring_manager", "outcomes", "joining_and_stay", "skills_approved", "settings_locked"]);
     expect((await call("GET", `/jobs/${id}/candidates`)).body.results.map((item: { full_name: string }) => item.full_name)).toEqual(["John Doe"]);
     const refused = await call("POST", `/matching/jobs/${id}/run`);
     expect([refused.status, missing(refused.body.readiness)]).toEqual([409, still]);

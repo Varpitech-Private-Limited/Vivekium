@@ -410,8 +410,8 @@ async def _may_add_departments(session: AsyncSession, user: CurrentUser) -> bool
     )
 
 
-async def _require_create_gates(session: AsyncSession, tenant_id: uuid.UUID) -> None:
-    """The two gates on starting a new job, in order, before any work.
+async def _require_credit(session: AsyncSession, tenant_id: uuid.UUID) -> None:
+    """The one gate on starting a new job, before any work.
 
     The credit gate (spec §11) is checked at the MOMENT of creation and nowhere
     else: a job created while the pool had credit stays created if the pool
@@ -420,10 +420,8 @@ async def _require_create_gates(session: AsyncSession, tenant_id: uuid.UUID) -> 
     `entitlements.restriction_reason`'s answer, the one place a credit gate
     is worded.
 
-    Gate 1 (workflow §18): the Company Profile must say something. It is what
-    every job on the tenant is derived from and what this job's narrative
-    sections are seeded from. Asked of the TABLE, and only at creation: a job
-    created before the client wrote their profile stays created.
+    An empty Company Profile refuses nothing here (W-92): only Run AI Matching
+    waits for the company's inputs (`services/evaluation_readiness`).
     """
     from app.services import entitlements  # noqa: PLC0415
 
@@ -434,11 +432,6 @@ async def _require_create_gates(session: AsyncSession, tenant_id: uuid.UUID) -> 
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=refused
         )
-    from app.services.hiring import company_requirements  # noqa: PLC0415
-
-    blocked = await company_requirements.creation_blocked(session, tenant_id)
-    if blocked:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=blocked)
 
 
 @router.post("", response_model=JobOut, status_code=status.HTTP_201_CREATED)
@@ -468,7 +461,7 @@ async def create_job(
     refused, because the job itself was created correctly. Matching starts at
     publication.
     """
-    await _require_create_gates(session, user.tenant_id)
+    await _require_credit(session, user.tenant_id)
 
     # Snapshot the company's narrative sections onto the job (spec §3.2). An
     # explicit value in the create body wins; otherwise the company profile
@@ -1744,12 +1737,12 @@ async def generate_jd(
     draft returned for an unreachable agent would present "we could not ask"
     as "this is what it wrote".
 
-    THE CREATE GATES RUN FIRST (Vivekium release). The credit gate and Gate 1
-    (the Company Profile) used to run only at `POST /jobs`, AFTER the model had
-    already been paid to write a draft the recruiter could then never save.
-    Both are asked here BEFORE the writer is reached, with the same sentences.
+    THE CREDIT GATE RUNS FIRST (Vivekium release). It used to run only at
+    `POST /jobs`, AFTER the model had already been paid to write a draft the
+    recruiter could then never save. It is asked here BEFORE the writer is
+    reached, with the same sentence.
     """
-    await _require_create_gates(session, user.tenant_id)
+    await _require_credit(session, user.tenant_id)
     brief = {
         "title": body.title,
         # The renamed "Skills" box, with the deprecated key_requirements folded

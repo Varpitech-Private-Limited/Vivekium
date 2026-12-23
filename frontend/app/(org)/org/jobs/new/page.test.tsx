@@ -16,14 +16,6 @@ const toast = vi.hoisted(() => vi.fn());
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/lib/api", () => api);
-vi.mock("@/lib/auth-context", () => ({
-  useAuth: () => ({
-    user: { tenant_id: "t1" },
-    hasCapability: () => true,
-    capabilities: [],
-    loading: false,
-  }),
-}));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@/components/app-shell", () => ({
   PageHeader: ({ title }: { title: React.ReactNode }) => <h1>{title}</h1>,
@@ -72,9 +64,6 @@ beforeEach(() => {
   apiGet.mockImplementation((path: string) => {
     if (path === "/jobs/reporting-to-options") {
       return Promise.resolve({ options: ["CTO"], other_value: "Others" });
-    }
-    if (path === "/companies/me/profile") {
-      return Promise.resolve({ about_company: "We build payments." });
     }
     if (path === "/companies/departments") {
       return Promise.resolve([
@@ -266,6 +255,12 @@ describe("Create Job", () => {
       positions: 3, priority: "Medium", demand_type: "new", replacement_reference: null,
       agency_involved: false, agency_fee_terms: null, planned_channels: [], bgv_cost: null,
     });
+  });
+
+  it("never waits for the Company Profile", () => {
+    render(<CreateJobPage />);
+    expect(screen.queryByText(/Company Profile/)).toBeNull();
+    expect(apiGet).not.toHaveBeenCalledWith("/companies/me/profile");
   });
 
   it("offers exactly the five job levels, in order", () => {

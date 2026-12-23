@@ -229,12 +229,10 @@ async def _seed_staff(
 async def _seed_company_profile(
     session: AsyncSession, tenant: uuid.UUID, *, about: str | None
 ) -> None:
-    """The Gate 1 row: `companies.about_company`, asked of the TABLE.
+    """The Company Profile row, one of the inputs Run AI Matching waits for.
 
-    `about` may be None deliberately. A scenario that asserts job creation is
-    refused without a profile needs the row to exist and the section to be
-    empty, because an absent `companies` row and a blank `about_company` are
-    two different states and the gate reads the second.
+    `about` may be None deliberately: a row whose section is empty is a
+    different state from no row at all, and both count as missing.
     """
     await session.execute(
         sa.text(

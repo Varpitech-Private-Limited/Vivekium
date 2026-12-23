@@ -15,8 +15,10 @@ from sqlalchemy import text
 from app.core.db import get_engine, tenant_scope
 from app.main import app
 from app.models.enums import Role
+from app.models.job import Job
 from app.services import evaluation_cycles
 from app.services import evaluation_readiness as readiness
+from app.services.hiring import sutra
 from app.workers import tasks
 from app.workers.runtime import tenant_worker_session
 from tests import evaluation_fixtures as ex
@@ -520,6 +522,31 @@ async def test_a_job_is_created_published_and_applied_to_with_inputs_missing(mon
     assert _missing(after) == still
     assert "Early Applicant" in listed.text
     assert refused.status_code == 409 and _missing(refused.json()["readiness"]) == still
+
+
+async def test_a_job_from_before_the_company_profile_reads_the_profile() -> None:
+    """It holds no copy of the company's words, so its Skills and its report
+    take them from the profile. What the job says itself still wins."""
+    about = "We run payment rails for small lenders."
+    w = await ex.complete()
+    try:
+        link = await ex.add_application(w)
+        await jx.sql(w, "UPDATE jobs SET about_company = NULL, work_life = ' ' WHERE id = :j", j=w.job)
+        await jx.sql(
+            w, "UPDATE companies SET work_life = 'Two days at home.' WHERE tenant_id = :t", t=w.tenant
+        )
+        await ex.bind(link, await ex.freeze(w.job))
+        async with tenant_worker_session(w.tenant) as session:
+            read = await sutra._narrative(session, await session.get(Job, w.job))
+            reported = (await evaluation_cycles.inputs_for(session, link)).about_the_employer
+        await jx.sql(w, "UPDATE jobs SET about_company = 'The lending desk.' WHERE id = :j", j=w.job)
+        async with tenant_worker_session(w.tenant) as session:
+            own = await sutra._narrative(session, await session.get(Job, w.job))
+    finally:
+        await jx.drop(w)
+    assert read == {"about_company": about, "work_life": "Two days at home."}
+    assert reported == about
+    assert own["about_company"] == "The lending desk."
 
 
 async def test_the_job_says_when_an_invited_candidate_waits_for_a_run() -> None:
