@@ -122,6 +122,8 @@ GENERATE_TASK = "pickready.generate_candidate_questions"
 WRITE_TASK = "pickready.write_interview_question"
 SCORE_TASK = "pickready.run_functional_assessment"
 PROCTORING_REPORT_TASK = "pickready.generate_proctoring_report"
+#: The transcript's evidence index; it reads only the neutralised answers.
+INDEX_TASK = "pickready.index_document"
 #: The least time between a failed preparation and the next request.
 RETRY_GAP_SECONDS = 60
 
@@ -935,6 +937,7 @@ async def finish(iv: Interview, reason: str) -> None:
         )
     dispatch_after_commit(session, SCORE_TASK, args=[str(iv.link.id)])
     dispatch_after_commit(session, PROCTORING_REPORT_TASK, args=[str(iv.link.id)])
+    dispatch_after_commit(session, INDEX_TASK, args=["assessment", str(iv.link.id)])
     logger.info("interview.finished conversation_id=%s reason=%s", conversation.id, reason)
 
 

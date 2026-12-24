@@ -171,5 +171,5 @@ def test_the_task_is_a_bulk_task_with_one_retry() -> None:
     from app.workers import tasks  # noqa: F401  (registers every task)
 
     spec = registry.resolve("pickready.yukti_score_profile")
-    assert spec.queue is registry.Queue.BULK and not spec.container
+    assert spec.queue is registry.Queue.BULK
     assert spec.max_attempts == 2

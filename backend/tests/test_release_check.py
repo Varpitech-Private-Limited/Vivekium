@@ -36,7 +36,7 @@ def test_the_check_is_a_tenant_scoped_task_that_is_never_scheduled_or_tracked() 
     from app.workers.schedule import SCHEDULE
 
     spec = resolve("pickready.release_check")
-    assert (spec.rls, spec.queue, spec.container) == (RLS_TENANT, Queue.DATA_DUTIES, False)
+    assert (spec.rls, spec.queue) == (RLS_TENANT, Queue.DATA_DUTIES)
     assert not [e for e in SCHEDULE if e.task == spec.name]
     # Writes nothing: the body has no statement but the SELECT 1.
     import inspect

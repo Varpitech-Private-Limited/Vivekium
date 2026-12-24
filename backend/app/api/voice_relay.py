@@ -69,7 +69,7 @@ async def relay_events(
     "/conversations/{conversation_id}/voice/sessions/{session_id}/audio", status_code=204,
     dependencies=[Depends(rate_limit("voice_relay_audio", limit=AUDIO_PER_SECOND, window=1))],
 )
-async def post_audio_chunk(
+async def relay_audio_chunk(
     conversation_id: uuid.UUID,
     session_id: uuid.UUID,
     request: Request,
