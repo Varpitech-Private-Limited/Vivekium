@@ -173,7 +173,7 @@ async def test_a_flagged_short_reply_reaches_the_model_and_is_confirmed(monkeypa
 
     async def _invoke(route, messages, **kwargs):
         sent.append(messages[-1]["content"])
-        return json.dumps({"label": "abusive", "confidence": "high", "reason": "aimed at a person"})
+        return json.dumps({"label": "abusive", "confidence": "high", "reason": "aimed at a person", "injection": False})
 
     monkeypatch.setattr(answer_classification.llm_router, "invoke_llm", _invoke)
     verdict = await answer_classification.classify(

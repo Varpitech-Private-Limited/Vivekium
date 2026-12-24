@@ -636,7 +636,9 @@ async def _judge(
     if verdict.label in _SETTLED:
         return Judged()
     violation = flag if flag is not None and verdict.label == flag else None
-    removed = conversation_guardrails.NEUTRALISED in text
+    # Decided before pay redaction can merge the marker away: the guard's own
+    # injection flag, or its marker in the text it neutralised.
+    removed = flag == followup.LABEL_INJECTION or conversation_guardrails.NEUTRALISED in guard.model_text
     # An injection label that confirms no flag is an attempt too.
     attempt = verdict.injection or (verdict.label == followup.LABEL_INJECTION and violation is None)
     if attempt:

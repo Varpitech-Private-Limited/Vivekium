@@ -267,9 +267,14 @@ def _interpret(raw: str | None, sent: str = "") -> Classification:
         return _degraded("unknown_label")
 
     spans: tuple[tuple[int, int], ...] = ()
-    injection = payload.get("injection", label == "injection")
+    # A missing or non-boolean injection verdict is unusable: the caller holds the answer.
+    injection = payload.get("injection")
     if not isinstance(injection, bool):
         logger.info("answer_classification.injection_invalid")
+        return _degraded("spans_invalid")
+    if not injection and payload.get("spans"):
+        # Offsets with "no attempt" contradict themselves.
+        logger.info("answer_classification.injection_contradicts_spans")
         return _degraded("spans_invalid")
     if injection:
         # An attempt with no offsets cannot be removed: an unusable verdict.
@@ -358,6 +363,22 @@ def _gate(raw: str | None) -> agent_loop.Critique:
                 "label",
                 "classification.label",
                 "use exactly one allowed relevance label",
+            )
+        )
+    if not isinstance(payload.get("injection"), bool):
+        return agent_loop.reject_defects(
+            agent_loop.Defect(
+                "schema",
+                "classification.injection",
+                "include injection as true or false",
+            )
+        )
+    if payload["injection"] and "spans" not in payload:
+        return agent_loop.reject_defects(
+            agent_loop.Defect(
+                "schema",
+                "classification.spans",
+                "when injection is true, include spans as character offsets",
             )
         )
     if not str(payload.get("reason") or "").strip():
