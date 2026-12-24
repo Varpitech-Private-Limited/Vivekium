@@ -11,9 +11,10 @@ AFTER the commit.
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Awaitable, TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +59,7 @@ from app.services.skills import READY_FOR_CANDIDATES
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+T = TypeVar("T")
 
 NOT_INVITED_DETAIL = (
     "This assessment is not open to you yet. The hiring team invites "
@@ -347,6 +349,17 @@ def _require_supported_browser(request: Request) -> None:
         raise HTTPException(status_code=422, detail=UNSUPPORTED_BROWSER_DETAIL)
 
 
+async def _committed(call: Awaitable[T]) -> T | JSONResponse:
+    """The route's work, with a refusal RETURNED rather than raised, so what
+    the request already did commits: an interview closed on open (time up, a
+    session ended), a preparation asked for. Every refusal in the engine comes
+    before the answer is written."""
+    try:
+        return await call
+    except HTTPException as exc:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
 @router.get(
     "/conversations/links/{link_id}/readiness",
     response_model=ReadinessOut,
@@ -375,14 +388,18 @@ async def start_interview(
     request: Request,
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> dict[str, Any]:
+) -> dict[str, Any] | JSONResponse:
     """Start the interview, or come back to it. A reload returns the same
     prompt, draft and clock; a wait for the next question is polled here
     (every three seconds, inside the limit)."""
     iv = await _interview_by_link(session, user, link_id, request)
-    state, message = await turns.start(iv)
+    started = await _committed(turns.start(iv))
+    if isinstance(started, JSONResponse):
+        return started
+    state, message = started
     if state not in (turns.IN_PROGRESS, turns.FINISHED):
-        raise HTTPException(status_code=409, detail=message or turns.PREPARING_DETAIL)
+        # Returned, not raised: a preparation this start asked for commits.
+        return JSONResponse(status_code=409, content={"detail": message or turns.PREPARING_DETAIL})
     return await turns.view(iv)
 
 
@@ -396,16 +413,18 @@ async def respond(
     body: InterviewAnswerIn,
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> dict[str, Any]:
+) -> dict[str, Any] | JSONResponse:
     """Answer the prompt on screen, and only that one. A stale `turn_seq` is
     a 409 with nothing written; an answer after the deadline and its grace is
     a 409 and is not recorded."""
     tally = cost_telemetry.begin()
     iv = await _interview_by_id(session, user, conversation_id)
-    await turns.respond(
+    refused = await _committed(turns.respond(
         iv, turn_seq=body.turn_seq, answer=body.answer, input_kind=body.input,
         behaviour=body.behaviour,
-    )
+    ))
+    if isinstance(refused, JSONResponse):
+        return refused
     await cost_telemetry.flush(
         session,
         scope=cost_telemetry.AssessmentScope(
@@ -431,7 +450,9 @@ async def save_draft(
 ) -> Response:
     """Keep the unsent answer for the prompt on screen."""
     iv = await _interview_by_id(session, user, conversation_id)
-    await turns.save_draft(iv, turn_seq=body.turn_seq, answer=body.answer)
+    refused = await _committed(turns.save_draft(iv, turn_seq=body.turn_seq, answer=body.answer))
+    if isinstance(refused, JSONResponse):
+        return refused
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

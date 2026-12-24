@@ -182,11 +182,12 @@ async def test_questions_from_another_contract_are_rewritten_before_the_first_an
         await cw.cleanup(factory, world)
 
 
-async def test_leadership_written_after_the_questions_rewrites_them_before_the_start(
+async def test_leadership_written_after_the_cycle_froze_leaves_the_questions_alone(
     candidate, monkeypatch
 ) -> None:
-    """The questions match the skills, but a leader wrote since: they are
-    written again for the new context rather than bound to it (W-54)."""
+    """The application's evaluation cycle froze its inputs, leadership
+    included (W-92): a leader writing since changes the next cycle, never the
+    questions written for this one."""
     from tests import leadership_fixtures as lf
     from tests import skills_fixtures as fx
 
@@ -197,10 +198,10 @@ async def test_leadership_written_after_the_questions_rewrites_them_before_the_s
         await lf.save(company, await lf.add_leader(company, "ceo"), goals=lf.CEO_LINE)
         with iw.client(candidate) as http:
             started = http.post(f"{iw.BASE}/conversations/links/{world.link}/start")
-        assert started.status_code == 409, started.text
+        assert started.status_code == 200, started.text
         row = await cw.conversation_row(factory, world)
-        assert row.started_at is None and row.skill_snapshot_id is None
-        assert dispatch_mod.recorded_names().count(GENERATE) == 1
+        assert row.started_at is not None and row.contract_digest == row.questions_contract_digest
+        assert dispatch_mod.recorded_names().count(GENERATE) == 0
     finally:
         await cw.cleanup(factory, world)
 

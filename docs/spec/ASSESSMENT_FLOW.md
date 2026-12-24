@@ -1,6 +1,6 @@
 # Assessment flow: invitation to V-HINT Analysis
 
-**Status:** current, released 2026-12-24 (register W-89 to W-96). **Reviewed:** 2026-12-23 against `services/assessment_paper/`, `services/assessment_consent.py`, `services/miti/paper.py` and `services/vhint/gate.py`. The assessment it replaced: [record](../history/removal-conversation-assessment-2026-12-23.md). This page is the sequence, the rules and the interfaces. Question kinds and points: [ASSESSMENT_QUESTION_FORMATS.md](ASSESSMENT_QUESTION_FORMATS.md). Code answers: [CODING_ASSESSMENT.md](CODING_ASSESSMENT.md). Monitoring: [PROCTORING.md](PROCTORING.md). The report: [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md). The owner's checklist: [ASSESSMENT_PAPER_CHECKLIST.md](ASSESSMENT_PAPER_CHECKLIST.md).
+**Status:** current for the interview engine, release pending (register W-106; questions, grading and consent sections are updated by their owners). **Reviewed:** 2026-12-25 against `services/assessment_conversation/`, `services/assessment_consent.py`, `services/miti/paper.py` and `services/vhint/gate.py`. The assessment it replaced: [record](../history/removal-conversation-assessment-2026-12-23.md). This page is the sequence, the rules and the interfaces. Question kinds and points: [ASSESSMENT_QUESTION_FORMATS.md](ASSESSMENT_QUESTION_FORMATS.md). Code answers: [CODING_ASSESSMENT.md](CODING_ASSESSMENT.md). Monitoring: [PROCTORING.md](PROCTORING.md). The report: [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md). The owner's checklist: [ASSESSMENT_PAPER_CHECKLIST.md](ASSESSMENT_PAPER_CHECKLIST.md).
 
 ## 1. The sequence
 
@@ -8,12 +8,12 @@
 |---|---|---|---|
 | Apply | `POST /portal/jobs/{id}/apply` | the link, a snapshot of the profile facts and the per-job answer | `parse_resume`, the confirmation email |
 | Invite | `services/assessment_invitations`, the one writer | the `assessment_conversations` row (the invitation), the stage | `send_assessment_invitation`, `generate_candidate_questions` |
-| Prepare | `services/assessment_paper/generation.py` | the whole paper or nothing: `candidate_questions`, `assessment_cases`, the contract digest | nothing |
+| Prepare | `services/assessment_conversation/generation.py` (`prepare`) | the plan in `composition_json`, the prepared questions and two reserves, the contract digest | nothing |
 | Consent and rules | `GET/POST .../consent`, `GET /proctoring/config` | the one consent act | nothing |
 | Joining and stay | `.../join-stay` | `join_stay_answers` (each question can be skipped) | nothing |
-| Start | `POST /assessments/papers/{link_id}/start` | the contract binding, `started_at`, `deadline_at` | a one-time check at the deadline |
-| Answer | `PUT /assessments/papers/{link_id}/questions/{id}` | `assessment_answers` | nothing |
-| End | submit, time out, or a session ended by proctoring | `submit_reason`, the points; also `completed_at` and the charge, unless proctoring ended the session | `review_paper_coding` or `run_functional_assessment`, and `generate_proctoring_report` |
+| Readiness and start | `GET .../links/{link_id}/readiness`, `POST .../links/{link_id}/start` (`services/assessment_conversation/turns.py`) | the contract binding, `started_at`, `deadline_at`, the first question | a one-time check at the deadline, the next live question |
+| Answer | `POST .../conversations/{id}/respond`, `PUT .../draft` | `assessment_messages`, `assessment_answers` (one per main question; the extra turn revises it) | the next live question |
+| End | the last main question answered, time out, a session ended by proctoring, or no question written (`generation_failed`) | `submit_reason`; also `completed_at` and the charge, unless the session ended | `run_functional_assessment` and `generate_proctoring_report` (none for `generation_failed`) |
 | Grade | `functional_assessment.run_assessment` | the evaluation, the insert-only report row, `assessment_completed` | `generate_vhint_analysis` |
 | Report | `services/vhint/generation.py` | the insert-only V-HINT Analysis | nothing |
 
@@ -38,29 +38,26 @@
 
 ## 3. Preparation
 
-The candidate's page reads `GET /assessments/papers/{link_id}`. The state is one of `waiting_projects`, `preparing`, `failed`, `ready`, `in_progress`, `finished`.
+The candidate's page reads `GET /assessments/conversations/links/{link_id}/readiness`. The state is one of `preparing`, `waiting_projects`, `waiting_company`, `ready`, `in_progress`, `finished`, `failed` ([design](../architecture/AI_INTERVIEW_DESIGN.md) section 5).
 
-- **Projects first, for every kind of job** (W-93). No question is written until every project the candidate gave is read ([PROJECT_EVIDENCE_INTELLIGENCE.md](PROJECT_EVIDENCE_INTELLIGENCE.md)). A project that could not be read blocks too, until the candidate retries or removes it; the state is `waiting_projects` with that sentence. With no project nothing waits. A paper written before the candidate's latest project was read is written again before the start, and the requests are paced because each run is paid.
-- **One run has a deadline** (`assessment_paper_deadline_seconds`, 480) below the window after which a lost run is noticed (`assessment_question_redispatch_seconds`, 600). Progress is kept in `composition_json`, so a second run continues.
+- **Nothing starts until the inputs are complete** (W-92). The application must be in a matching run's evaluation cycle, which froze the leadership and hiring inputs, the JD, the Skills and the company inputs; until then the state is `waiting_company`.
+- **Projects first, for every kind of job** (W-93). No question is written until every project the candidate gave is read; the state is `waiting_projects`. Questions written before the candidate's latest project was read are written again before the start, and the requests are paced because each run is paid (`assessment_question_redispatch_seconds`).
 - **Failure is a state.** The candidate reads one sentence and Try again, which waits 60 seconds after a failure because each run is paid.
-- **An invitation that had not started when the paper was released becomes a paper.**
-- **Nothing begins on a closed or archived job** (a default, [O-C1](../decisions/OPEN.md)). Until `started_at` is set, the consent, joining and stay, the proctoring session, the recording and its parts, the paper and the start all answer 409: "This job has closed, so this assessment can no longer be started." The invitation link answers `window_closed`. Video stored before the job stopped is deleted at once by `pickready.purge_assessment_media`, and nothing can be added to that recording again: after a restore, starting the recording opens a new one. A paper already started can be finished.
+- **An unfinished assessment of an older format restarts as the interview** when its candidate opens it (`assessment_conversation/restart.py`, design section 8). Completed ones are never touched.
+- **Nothing begins on a closed or archived job** (a default, [O-C1](../decisions/OPEN.md)): "This job has closed, so this interview can no longer be started." An interview already started can be finished.
 
 ## 4. The start
 
-In one transaction and in this order: a job that is still open (section 3), the employer's credit for one report (402 when it is short; every other open invitation and running assessment is reserved, W-47), a prepared paper, an active proctoring session, the consent of section 8, `assessment_contract.lock_contract`, then `started_at` and `deadline_at`. A paper written against another contract is thrown away and written again; nothing has been asked yet. A repeated start returns the running paper.
+`POST /assessments/conversations/links/{link_id}/start`, in one transaction and in this order: desktop Chrome or Edge, a job that is still open, the employer's credit for one report (402 when it is short, W-47), prepared questions, an active proctoring session, the consent of section 8, `assessment_contract.lock_contract`, then `started_at`, `deadline_at` and the first question. Questions written against another contract are thrown away and written again. Not ready is a 409 with the sentence. A repeated start returns the running interview: the chat, the draft and the clock.
 
-## 5. The clock, answering and the end
+## 5. The clock, the turns and the end
 
-- **One clock of 60 minutes** (`clock.py`), measured by the server from the start and the recorded pauses (a lost camera or microphone, a warning). The browser sends no time. An answer in flight has `assessment_submit_grace_seconds` (5). The time left stays in view at the top of the paper.
-- **A lost connection does not stop the clock.** The rules before the start say so, and so does the screen when it happens. The screen keeps the answer on the device and sends it when the connection is back. An answer that arrives after the time is over does not count.
-- **A lost camera or microphone stops the clock and hides the question.** The server sends no question, takes no answer and accepts no submission until the device is back. A warning stops the clock for 30 seconds at most and leaves the question in place.
-- **The monitoring status has a row of its own** at the foot of the page, on a phone as well, and never covers a question.
-- **Actions:** `save` keeps a choice, `mark` keeps the question for later, `submit` is final. Only a marked question opens again. A linked case is answered part by part, and only the whole case can be marked. A question's state is `current`, `unseen`, `marked`, `submitted` or `locked`.
-- **A question is shown when it is reached.** An unseen or locked one is not served, and no answer key ever leaves the server.
-- **The paper ends once**, with a `submit_reason`: `candidate`, `time_up` or `session_ended`. Every saved choice counts at the end; a question with none is "No response" and earns nothing.
-- **Nobody has to come back.** `pickready.reconcile_assessment_papers` runs once at each deadline, when proctoring ends a session, and every night. All three close a paper by the same route.
-- **Credit.** A finished paper spends one report. A session ended by proctoring spends none.
+- **One clock of 60 minutes** (`clock.py`), measured by the server from the start and two kinds of pause only: `generation` (the next question is being written) and `warning` (a proctoring warning is on screen). No clock per question. An answer in flight has `assessment_submit_grace_seconds` (5); a later one is not recorded.
+- **The turns** (`turns.py`, `followup.py`, design section 4): under 15 words gets one follow-up; 15 words or more and off topic gets one redirect; a confirmed abuse or injection is warned, labelled and recorded, then the interview moves on. At most one extra turn per main question, never counted. Every answer names its `turn_seq`; any other number is a 409.
+- **A question not written yet** opens a `generation` pause and the screen waits; past `assessment_generation_wait_seconds` (600) the interview ends as `generation_failed`, with no charge.
+- **The interview ends once**, with a `submit_reason`: `candidate` (every main question answered), `time_up` or `session_ended`. Unanswered positions stay unanswered.
+- **Nobody has to come back.** `pickready.reconcile_interviews` runs once at each deadline, when proctoring ends a session, and every night.
+- **Credit.** A completed interview spends one report, once (an idempotent ledger key). A session that ended spends none.
 
 ## 6. Grading
 
@@ -86,18 +83,13 @@ One tick before the assessment, to the Terms of Service and the Privacy Policy, 
 
 The row stores the versions of the wording, and a new assessment does not start without it. The candidate can withdraw at any time from the portal; what that closes is in [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 11.
 
-## 9. Assessments started before the release (W-91)
+## 9. API
 
-A candidate who had started finishes the assessment they began, under the wording and rules they accepted, on the routes under `/assessments/conversations/`: one question at a time, a clock per question (`assessment_time_*`), follow-ups, and spoken answers where `TRANSCRIBE_ENABLED` is on. The paper's routes answer 409 for them, and nobody new can start one. Its answers are graded by the prose methods of `miti/items.py` and the dimension evaluators, and its report opens in the 4.0 layout. The engine is removed when the last one finishes. How it worked: [the record](../history/removal-conversation-assessment-2026-12-23.md).
-
-## 10. API
-
-All under `/api/v2/assessments/papers/{link_id}`, for the candidate who owns the application. Shapes: `backend/app/schemas/assessment_paper.py`.
+All under `/api/v2/assessments/conversations/`, for the candidate who owns the application (anyone else's is 404). Shapes: `backend/app/schemas/assessment_conversation.py`; the contract is design section 5.
 
 | Route | Does | Limit a minute |
 |---|---|---|
-| `GET /` | The state, the clock and the state of each question | 120 |
-| `POST /start` | Section 4 | 10 |
-| `GET /questions/{id}` | One question that is open to this person | 120 |
-| `PUT /questions/{id}` | `save`, `mark` or `submit`; `behaviour` carries typing timings, which only the monitoring rules read | 90 |
-| `POST /submit` | Hands the paper in | 90 |
+| `GET links/{link_id}/readiness` | Section 3 | 60 |
+| `POST links/{link_id}/start` | Section 4, and the poll while the next question is written | 40 |
+| `POST {conversation_id}/respond` | One answer: `{turn_seq, answer, input, behaviour?}`; `behaviour` carries typing timings, which only the monitoring rules read, and is read only for typed text | 40 |
+| `PUT {conversation_id}/draft` | Keeps the unsent answer for a reload | 30 |

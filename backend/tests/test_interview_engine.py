@@ -685,8 +685,9 @@ async def test_every_message_is_filed_under_its_questions_own_id(candidate, worl
         iw.ok(tab.start())
         iw.ok(tab.respond(iw.SHORT))
         iw.ok(tab.respond(iw.LONG))
-    keys = {m.question_key for m in await cw.messages(cw.sessions(), world)}
-    assert keys == {str(world.questions[0])}
+    keys = [m.question_key for m in await cw.messages(cw.sessions(), world)]
+    # question, short answer, follow-up, answer: the first question; then the second.
+    assert keys == [str(world.questions[0])] * 4 + [str(world.questions[1])]
 
 
 def test_the_violation_events_are_in_the_proctoring_catalog() -> None:
