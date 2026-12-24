@@ -360,8 +360,44 @@ def test_every_aws_service_the_code_calls_is_granted_somewhere():
         service for service in _boto_services()
         if not re.search(rf'"{prefix.get(service, service)}:', granted)
     }
-    # Spoken answers stay off until Whisper replaces Transcribe (A-33).
-    assert missing <= {"transcribe"}, missing
+    assert not missing, missing
+
+
+def test_only_the_api_may_open_a_transcribe_stream_and_nothing_runs_a_batch_job():
+    """Spoken answers stream from the browser over a WebSocket the api presigns;
+    batch transcription (StartTranscriptionJob) is removed from the product."""
+    iam = _source(MODULES / "functions" / "iam.tf")
+    (voice,) = [b for b in _blocks(iam, "data", "aws_iam_policy_document") if "transcribe:" in b]
+    assert '"transcribe:StartStreamTranscriptionWebSocket"' in voice
+    assert 'each.key == "api" ? data.aws_iam_policy_document.voice_stream.json' in iam
+    for path in (MODULES, PRODUCTION):
+        for tf in path.rglob("*.tf"):
+            text = _source(tf)
+            assert "transcribe:StartTranscriptionJob" not in text, tf
+            assert "transcribe:GetTranscriptionJob" not in text, tf
+    call = _module_call(_source(PRODUCTION / "main.tf"), "functions")
+    assert 'TRANSCRIBE_STREAMING_ENABLED = "true"' in call
+    assert 'TRANSCRIBE_REGION            = "ap-south-1"' in call
+    assert 'TRANSCRIBE_LANGUAGE_CODE     = "en-IN"' in call
+    assert "TRANSCRIBE_BUCKET" not in call and "TRANSCRIBE_ENABLED " not in call
+
+
+def test_a_voice_stream_cap_pages_and_transcribe_spend_has_its_own_budget():
+    observability = _module_source("observability")
+    (metric_filter,) = [
+        b for b in _blocks(observability, "resource", "aws_cloudwatch_log_metric_filter")
+        if "voice_stream_limit_hit" in b
+    ]
+    assert 'var.function_names["api"]' in metric_filter
+    assert any(
+        "VoiceStreamLimitHit" in b or "voice_stream_limit_hit" in b
+        for b in _blocks(observability, "resource", "aws_cloudwatch_metric_alarm")
+    )
+    budget = _source(PRODUCTION / "budget.tf")
+    (transcribe,) = [b for b in _blocks(budget, "resource", "aws_budgets_budget") if "Amazon Transcribe" in b]
+    assert "var.transcribe_monthly_budget_usd" in transcribe
+    assert "subscriber_email_addresses = [var.alert_email]" in transcribe
+    assert _variable_default(_source(PRODUCTION / "variables.tf"), "transcribe_monthly_budget_usd") == "10"
 
 
 def test_the_media_task_gets_the_workers_settings_and_data_access():
