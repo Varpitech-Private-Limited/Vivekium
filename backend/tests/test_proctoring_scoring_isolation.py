@@ -49,6 +49,8 @@ PERMITTED_IMPORTERS: dict[str, str] = {
     # Carved out of api/assessments.py on 2026-09-24 (PLAN-p3 WP0), carrying
     # the same narrow permission: the gate on the conversation, and nothing else.
     "api/assessment_conversation.py": "the gate on the conversation",
+    # The voice stream URL is issued only while the session runs (W-106).
+    "api/assessment_voice.py": "the gate on the conversation",
     # The conversation engine that replaced the body of `respond` (PLAN-p3
     # WP3, 2026-09-24). It HANDS the answer field's timings to proctoring's
     # behaviour log, exactly as `respond` did, and reads nothing back.

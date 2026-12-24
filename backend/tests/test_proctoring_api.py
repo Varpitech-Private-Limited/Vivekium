@@ -170,6 +170,39 @@ async def test_a_failed_system_check_refuses_to_open_a_session() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("ua", [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0",
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Mobile Safari/537.36",
+    "",
+])
+async def test_a_browser_other_than_desktop_chrome_or_edge_is_refused(ua) -> None:
+    """The request headers decide; the page's own browser flag says yes here."""
+    engine, factory = await _factory_or_skip()
+    fx = _Fx()
+    try:
+        await _seed(factory, fx)
+        from app.api import proctoring as api
+        from app.core.db import superadmin_scope
+        from app.services.browser_policy import UNSUPPORTED_BROWSER_DETAIL
+
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    with pytest.raises(HTTPException) as caught:
+                        await api.create_session(
+                            fx.link_id, _create_body(),
+                            SimpleNamespace(headers={"user-agent": ua}),
+                            user=_user(fx), session=s,
+                        )
+                    assert caught.value.status_code == 422
+                    assert caught.value.detail == UNSUPPORTED_BROWSER_DETAIL
+    finally:
+        await _cleanup(factory, fx)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_another_candidates_application_is_not_reachable() -> None:
     engine, factory = await _factory_or_skip()
     fx = _Fx()
