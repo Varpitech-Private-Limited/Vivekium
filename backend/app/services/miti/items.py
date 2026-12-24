@@ -142,10 +142,8 @@ RELATED_KEY = "other_answers_bearing_on_this_skill"
 EXTRA_KEY = "extra_turn_answer"
 #: The longest reason the report shows beside one question's word.
 REASON_WORDS = 40
-#: What an AI interview question left unanswered reads as in the report.
-UNANSWERED_REASON = "No answer was given to this question."
-#: What one whose judgement could not run reads as.
-NOT_ASSESSED_REASON = "This answer could not be graded, so it carries no result."
+UNANSWERED_REASON = interview.UNANSWERED_REASON
+NOT_ASSESSED_REASON = interview.NOT_ASSESSED_REASON
 #: The user payload key for what the company's leaders need (owner 2026-12-20,
 #: W-54). It places a score inside the band the answer earned, never the band.
 LEADERSHIP_KEY = "what_this_company_needs"

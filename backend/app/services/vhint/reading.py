@@ -301,7 +301,7 @@ _WITHOUT_DETAIL: dict[str, Any] = {
     "scale": True,
     "overall": {
         "grade": True, "recommendation": True, "narrative": True, "confidence": True,
-        "radar": True, "must_have_note": True,
+        "radar": True, "must_have_note": True, "conduct_note": True,
     },
     "parameters": {
         "key": True, "label": True, "purpose": True, "grade": True, "confidence": True,

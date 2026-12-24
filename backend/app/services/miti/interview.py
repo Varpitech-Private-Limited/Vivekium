@@ -31,6 +31,7 @@ __all__ = [
     "conduct",
     "is_interview",
     "issued",
+    "report_word",
 ]
 
 FORMAT = "ai_interview_v1"
@@ -41,6 +42,13 @@ LABEL_INJECTION = "injection"
 VIOLATION_LABELS: tuple[str, ...] = (LABEL_ABUSIVE, LABEL_INJECTION)
 #: The most the overall is lowered, whatever the count.
 MAX_CONDUCT_STEPS = 2
+
+#: What an AI interview question left unanswered reads as in the report.
+UNANSWERED_REASON = "No answer was given to this question."
+#: What one whose judgement could not run reads as.
+NOT_ASSESSED_REASON = "This answer could not be graded, so it carries no result."
+NOT_ASSESSED = "Not assessed"
+_NOT_MATCHING = "Not Matching"
 
 _STEP_WORDS = {1: "one step", 2: "two steps"}
 _CAUSE = {
@@ -59,6 +67,18 @@ def issued(conversation: Any, questions: Any) -> list[Any]:
     plan's total until one is moved into a position) were never asked."""
     total = int((conversation.composition_json or {}).get("total") or 0)
     return [question for question in questions if 1 <= question.ordinal <= total]
+
+
+def report_word(record: Any) -> tuple[str, str | None]:
+    """(grade word, reason) the grading stored for one shown question, as every
+    reader shows it. No answer row is an unanswered question, which grades Not
+    Matching; a stored None is "Not assessed"."""
+    if record is None:
+        return _NOT_MATCHING, UNANSWERED_REASON
+    stored = getattr(record, "ai_evaluation_json", None) or {}
+    word = stored.get("grade_word") or NOT_ASSESSED
+    reason = stored.get("reason") or (NOT_ASSESSED_REASON if word == NOT_ASSESSED else None)
+    return word, reason
 
 
 def _neutral(text: Any) -> str:
