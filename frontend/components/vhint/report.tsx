@@ -115,7 +115,7 @@ function Facts({ rows, className }: { rows: [string, string | null][]; className
   );
 }
 
-/** The navy band is written as a raw token: the theme turns `bg-navy-600` into a
+/** The navy band is written as a raw token: the theme turns `bg-violet-600` into a
  * white button with a black label in dark mode, and this is not a button. */
 function Header({ report }: { report: VHintReport }) {
   const { header, candidate, job } = report;
@@ -126,7 +126,7 @@ function Header({ report }: { report: VHintReport }) {
   ];
   return (
     <div className="space-y-4">
-      <header className="rounded-xl bg-[hsl(var(--navy-600))] p-5 text-white dark:border dark:border-border dark:bg-surface sm:p-8">
+      <header className="rounded-xl bg-[hsl(var(--violet-600))] p-5 text-white dark:border dark:border-border dark:bg-surface sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-white/25 pb-4">
           <p className="flex items-center gap-2.5 font-display text-heading">
             <LogoGlyph className="h-7 w-7 shrink-0" />
@@ -431,7 +431,7 @@ const THIRD_PARTY_TITLE = "Third-party checks by the previous employer";
 
 function Background({ value }: { value: VHintReport["background"] }) {
   const cell = "border border-border px-3 py-2 align-top text-table";
-  const head = "border border-white/25 bg-[hsl(var(--navy-600))] px-3 py-2 text-left align-bottom text-body-sm font-semibold text-white dark:border-border dark:bg-secondary";
+  const head = "border border-white/25 bg-[hsl(var(--violet-600))] px-3 py-2 text-left align-bottom text-body-sm font-semibold text-white dark:border-border dark:bg-secondary";
   return (
     <Section
       id="vhint-background"

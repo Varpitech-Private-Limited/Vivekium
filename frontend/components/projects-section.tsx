@@ -506,7 +506,7 @@ export function ProjectsSection() {
                     </p>
                     {files.length > 0 ? (
                       <progress
-                        className="block h-2 w-full accent-navy-600 dark:accent-white"
+                        className="block h-2 w-full accent-violet-600 dark:accent-white"
                         aria-label="Upload progress"
                         max={100}
                         value={progress}

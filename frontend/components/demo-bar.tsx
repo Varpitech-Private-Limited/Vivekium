@@ -23,7 +23,7 @@ export function DemoBar() {
     <div
       role="note"
       data-demo-bar
-      className="fixed inset-x-0 bottom-0 z-[45] flex h-[var(--demo-bar)] items-center justify-center gap-0.5 bg-navy-600 px-2 text-xs text-white dark:bg-white dark:text-black"
+      className="fixed inset-x-0 bottom-0 z-[45] flex h-[var(--demo-bar)] items-center justify-center gap-0.5 bg-violet-600 px-2 text-xs text-white dark:bg-white dark:text-black"
     >
       <p className="min-w-0 flex-1 px-1 leading-4 md:flex-none md:px-2">
         <span className="md:hidden">Demo data</span>

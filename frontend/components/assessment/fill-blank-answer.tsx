@@ -78,7 +78,7 @@ export function FillBlankAnswer({
                   value={values[index] ?? ""}
                   disabled={disabled}
                   onChange={(event) => setValue(index, event.target.value)}
-                  className="mx-1 inline-block h-8 border-0 border-b-2 border-input bg-surface px-1 align-baseline font-medium transition-[border-color] duration-150 hover:border-field-hover focus-visible:border-navy-600 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  className="mx-1 inline-block h-8 border-0 border-b-2 border-input bg-surface px-1 align-baseline font-medium transition-[border-color] duration-150 hover:border-field-hover focus-visible:border-violet-600 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                   {...events}
                 />
               ) : null}

@@ -107,14 +107,14 @@ for (const theme of ["  :root", "  .dark"]) {
   assertRatio(`${name} field border (idle) vs surface`, t["field-border"], surface, NON_TEXT);
   assertRatio(`${name} field border (idle) vs canvas`, t["field-border"], canvas, NON_TEXT);
   assertRatio(`${name} field border (hover) vs surface`, t["field-border-hover"], surface, NON_TEXT);
-  assertRatio(`${name} focus ring vs surface`, t["navy-400"], surface, NON_TEXT);
+  assertRatio(`${name} focus ring vs surface`, t["violet-400"], surface, NON_TEXT);
 
   // Ink is every word on the screen. If this fails nothing else matters.
   assertRatio(`${name} ink vs surface`, t["ink"], surface, TEXT);
   assertRatio(`${name} ink vs canvas`, t["ink"], canvas, TEXT);
 
   // Primary action: white on navy in light, near-black on light navy in dark.
-  assertRatio(`${name} primary fg vs primary`, t["ink-inverse"] ?? [0, 0, theme === "  :root" ? 100 : 8], t["navy-600"], TEXT);
+  assertRatio(`${name} primary fg vs primary`, t["ink-inverse"] ?? [0, 0, theme === "  :root" ? 100 : 8], t["violet-600"], TEXT);
 
   // The reference teal is dark enough for both structural accents and normal
   // text on the warm card surface. Keep both uses pinned to the relevant bar.

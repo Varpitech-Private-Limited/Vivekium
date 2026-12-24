@@ -53,8 +53,8 @@ export function SupportStatusBadge({
       variant={status === "resolved" ? "outline" : "default"}
       className={cn(
         status === "resolved"
-          ? "border-navy-200 text-ink"
-          : "bg-navy-600 text-white hover:bg-navy-600",
+          ? "border-violet-200 text-ink"
+          : "bg-violet-600 text-white hover:bg-violet-600",
       )}
     >
       {label}
@@ -110,7 +110,7 @@ export function SupportMessageBubble({
           // types is ever interpreted as markup.
           "whitespace-pre-wrap break-words",
           mine
-            ? "border-navy-600 bg-navy-600 text-white"
+            ? "border-violet-600 bg-violet-600 text-white"
             : "border-border bg-card text-foreground",
         )}
       >

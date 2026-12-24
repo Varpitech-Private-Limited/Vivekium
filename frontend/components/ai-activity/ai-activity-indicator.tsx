@@ -119,7 +119,7 @@ export function AiActivityIndicator({
                 ? "border-destructive bg-destructive"
                 : evidenced
                   ? "border-teal-600 bg-teal-600"
-                  : "border-navy-600 bg-navy-600/20"
+                  : "border-violet-600 bg-violet-600/20"
             )}
           />
         </span>

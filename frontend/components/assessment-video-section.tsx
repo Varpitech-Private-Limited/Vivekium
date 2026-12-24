@@ -385,7 +385,7 @@ export function AssessmentVideoSection({
             <video
               controls
               autoPlay
-              className="aspect-video w-full rounded-lg border bg-navy-900"
+              className="aspect-video w-full rounded-lg border bg-violet-900"
               src={playerUrl}
               onError={() => {
                 setPlayerUrl(null);

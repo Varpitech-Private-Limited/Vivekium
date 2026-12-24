@@ -61,7 +61,7 @@ describe("the tokens the theme reads", () => {
     }
     // The four the dark theme must redefine, or the editor would be drawn
     // dark-on-dark: the text, the background and the two text accents.
-    for (const token of ["ink", "surface", "navy-400", "teal-700"] as const) {
+    for (const token of ["ink", "surface", "violet-400", "teal-700"] as const) {
       expect(DARK[token], `--${token} in .dark`).toBeDefined();
       expect(DARK[token]).not.toBe(LIGHT[token]);
     }
@@ -81,7 +81,7 @@ describe("the conversion", () => {
 
   it("refuses a token it cannot read rather than drawing some other colour", () => {
     expect(() => hslTripletToHex("")).toThrow(/Not an HSL token value/);
-    expect(() => hslTripletToHex("var(--navy-400)")).toThrow(/Not an HSL token value/);
+    expect(() => hslTripletToHex("var(--violet-400)")).toThrow(/Not an HSL token value/);
   });
 });
 

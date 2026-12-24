@@ -27,7 +27,7 @@ export default function NotFound() {
     <div className="mx-auto flex min-h-[70vh] w-full max-w-xl flex-col items-center justify-center px-6 py-16 text-center">
       <span
         aria-hidden="true"
-        className="grid h-12 w-12 place-items-center border border-border bg-navy-50 text-navy-600"
+        className="grid h-12 w-12 place-items-center border border-border bg-violet-50 text-violet-600"
       >
         <FileQuestion className="h-6 w-6" />
       </span>

@@ -60,7 +60,7 @@ export function ReportPreview({
   return (
     <figure
       className={cn(
-        "rounded-2xl border border-border bg-surface p-5 text-ink shadow-[0_24px_60px_-30px_hsl(var(--navy-900)/0.45)] sm:p-6",
+        "rounded-2xl border border-border bg-surface p-5 text-ink shadow-[0_24px_60px_-30px_hsl(var(--violet-900)/0.45)] sm:p-6",
         className,
       )}
     >

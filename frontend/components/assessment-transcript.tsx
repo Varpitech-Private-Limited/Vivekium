@@ -196,7 +196,7 @@ function McqDetail({ detail }: { detail: TranscriptAnswerDetail }) {
                 "flex flex-wrap items-start justify-between gap-2 border p-2.5 text-sm",
                 // Navy marks what the candidate did; teal marks what the
                 // evidence says. The word beside it carries the meaning.
-                wasChosen ? "border-navy-600" : "border-border",
+                wasChosen ? "border-violet-600" : "border-border",
                 isCorrect ? "bg-teal-50" : "bg-surface",
               ].join(" ")}
             >
@@ -229,7 +229,7 @@ function FillBlankDetail({ detail }: { detail: TranscriptAnswerDetail }) {
           <React.Fragment key={index}>
             {segment}
             {index < segments.length - 1 ? (
-              <span className="mx-1 border-b-2 border-navy-600 px-1 font-medium">
+              <span className="mx-1 border-b-2 border-violet-600 px-1 font-medium">
                 {(values[index] ?? "").trim() || BLANK_MARKER}
               </span>
             ) : null}

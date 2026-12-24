@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Fraunces, Geist_Mono, Outfit } from "next/font/google";
+import { Figtree, Geist_Mono, Outfit } from "next/font/google";
 
 import "./globals.css";
 import { ChunkRecovery } from "@/components/chunk-recovery";
@@ -15,33 +15,24 @@ import {
 } from "@/lib/site";
 
 /**
- * The three faces every route needs (DESIGN.md section 3).
+ * The faces every route needs (owner brief 2026-12-24, DESIGN.md section 3).
  *
- *  - Outfit is the working face: body, navigation, forms, tables, dialogs,
- *    reports and marketing copy. `body` carries it,
- *    so a component gets it without asking. It replaced Inter Tight on
- *    2026-09-28; it is a touch wider, so a label that fit before is not
- *    assumed to fit now.
- *  - Geist Mono carries reference codes, system identifiers, URLs and code.
- *    Nothing else: ordinary metadata stays in Outfit with tabular numerals.
- *  - Fraunces is the sole heading and Vivekium wordmark face. It replaces the
- *    previous split editorial setup, so headings never fall back to a second
- *    serif family on authenticated routes.
+ *  - Figtree is the text face: body, navigation, forms, tables, reports and
+ *    marketing copy. `body` carries it.
+ *  - Outfit is the heading face: every h1 to h6 and the display roles.
+ *  - Geist Mono carries reference codes, identifiers and code, nothing else.
  *
- * Both are variable fonts (one file per subset carries every weight) and are
- * SIL Open Font License 1.1, which permits commercial use and self-hosting.
- * next/font downloads them at BUILD time and serves them from this origin, so
- * no request reaches a font CDN at runtime and the CSP's `font-src 'self'`
- * holds. It also emits a metric-matched fallback face, which is what keeps the
- * swap from shifting layout.
+ * All are variable fonts under the SIL Open Font License 1.1. next/font
+ * downloads them at BUILD time and serves them from this origin, so the CSP's
+ * `font-src 'self'` holds, and it emits a metric-matched fallback face.
  */
-const sans = Outfit({
+const sans = Figtree({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-sans",
 });
 
-const heading = Fraunces({
+const heading = Outfit({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-display",
@@ -99,11 +90,9 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    // The browser chrome colour must match the canvas token, or the phone's
-    // status bar paints a different product above the page. These two were the
-    // pre-navy palette and had been stale since the recolour.
-    { media: "(prefers-color-scheme: light)", color: "#F6F2EB" },
-    { media: "(prefers-color-scheme: dark)", color: "#000000" },
+    // The browser chrome matches the page: white, or ink in the dark theme.
+    { media: "(prefers-color-scheme: light)", color: "#FFFFFF" },
+    { media: "(prefers-color-scheme: dark)", color: "#060E36" },
   ],
   width: "device-width",
   initialScale: 1,

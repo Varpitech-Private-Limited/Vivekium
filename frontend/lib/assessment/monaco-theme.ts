@@ -27,10 +27,10 @@ export const THEME_TOKENS = [
   "surface",
   "muted",
   "border-token",
-  "navy-50",
-  "navy-100",
-  "navy-400",
-  "navy-500",
+  "violet-50",
+  "violet-100",
+  "violet-400",
+  "violet-500",
   "teal-100",
   "teal-600",
   "teal-700",
@@ -76,7 +76,7 @@ export function hslTripletToHex(triplet: string): string {
 }
 
 /**
- * The theme, from a token reader. `readToken("navy-400")` returns the raw
+ * The theme, from a token reader. `readToken("violet-400")` returns the raw
  * custom property value (`210 80% 38%`).
  */
 export function buildMonacoTheme(
@@ -93,11 +93,11 @@ export function buildMonacoTheme(
     inherit: false,
     rules: [
       { token: "", foreground: ink },
-      { token: "keyword", foreground: bare("navy-400"), fontStyle: "bold" },
+      { token: "keyword", foreground: bare("violet-400"), fontStyle: "bold" },
       { token: "string", foreground: bare("teal-700") },
       { token: "regexp", foreground: bare("teal-700") },
-      { token: "number", foreground: bare("navy-500") },
-      { token: "constant", foreground: bare("navy-500") },
+      { token: "number", foreground: bare("violet-500") },
+      { token: "constant", foreground: bare("violet-500") },
       // Comments in ink, italic. Never dimmed: text is never grey.
       { token: "comment", foreground: ink, fontStyle: "italic" },
       { token: "type", foreground: bare("teal-900") },
@@ -109,10 +109,10 @@ export function buildMonacoTheme(
       "editorLineNumber.foreground": hex("ink"),
       "editorLineNumber.activeForeground": hex("ink"),
       "editorGutter.background": hex("muted"),
-      "editor.lineHighlightBackground": hex("navy-50"),
-      "editor.lineHighlightBorder": hex("navy-50"),
-      "editor.selectionBackground": hex("navy-100"),
-      "editor.inactiveSelectionBackground": hex("navy-100"),
+      "editor.lineHighlightBackground": hex("violet-50"),
+      "editor.lineHighlightBorder": hex("violet-50"),
+      "editor.selectionBackground": hex("violet-100"),
+      "editor.inactiveSelectionBackground": hex("violet-100"),
       "editorCursor.foreground": hex("ink"),
       "editorBracketMatch.background": hex("teal-100"),
       "editorBracketMatch.border": hex("teal-600"),
@@ -121,7 +121,7 @@ export function buildMonacoTheme(
       "editorWidget.border": hex("border-token"),
       "editorIndentGuide.background1": hex("border-token"),
       "editorWhitespace.foreground": hex("border-token"),
-      focusBorder: hex("navy-400"),
+      focusBorder: hex("violet-400"),
     },
   };
 }

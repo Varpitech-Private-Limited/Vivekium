@@ -25,7 +25,7 @@ export function DemoBanner() {
   const router = useRouter();
   useDemo();
   return (
-    <div className="sticky top-0 z-40 flex h-11 items-center justify-between gap-3 bg-navy-600 px-4 text-xs text-white sm:text-sm dark:bg-white dark:text-black">
+    <div className="sticky top-0 z-40 flex h-11 items-center justify-between gap-3 bg-violet-600 px-4 text-xs text-white sm:text-sm dark:bg-white dark:text-black">
       <p className="min-w-0 leading-tight" role="note">
         Sample data, nothing here is real
         {storageWorks() ? null : ". This browser is not saving changes"}

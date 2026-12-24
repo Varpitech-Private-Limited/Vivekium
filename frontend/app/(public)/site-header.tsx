@@ -70,7 +70,7 @@ export function SiteHeader() {
       className={cn(
         "fixed inset-x-0 top-0 z-50 w-full border-b transition-[background-color,border-color,box-shadow] duration-200 motion-reduce:transition-none has-[[data-mobile-menu][open]]:bg-surface",
         scrolled
-          ? "border-border bg-surface shadow-[0_14px_40px_-22px_hsl(var(--navy-900)/0.35)]"
+          ? "border-border bg-surface shadow-[0_14px_40px_-22px_hsl(var(--violet-900)/0.35)]"
           : "border-transparent bg-canvas",
       )}
     >
@@ -100,7 +100,7 @@ export function SiteHeader() {
                   className="h-4 w-4 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none"
                 />
               </summary>
-              <ul className="absolute right-0 top-full mt-2 grid w-60 gap-0.5 rounded-xl border border-border bg-surface p-2 shadow-[0_24px_60px_-30px_hsl(var(--navy-900)/0.45)]">
+              <ul className="absolute right-0 top-full mt-2 grid w-60 gap-0.5 rounded-xl border border-border bg-surface p-2 shadow-[0_24px_60px_-30px_hsl(var(--violet-900)/0.45)]">
                 {menu.links.map(({ href, label }) => (
                   <li key={href}>
                     {link(href, label, "flex min-h-11 items-center rounded-lg px-3 text-ink hover:bg-secondary")}
@@ -126,7 +126,7 @@ export function SiteHeader() {
           </summary>
           <nav
             aria-label="Site sections"
-            className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto border-y border-border bg-surface px-5 py-4 shadow-[0_24px_40px_-24px_hsl(var(--navy-900)/0.45)]"
+            className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto border-y border-border bg-surface px-5 py-4 shadow-[0_24px_40px_-24px_hsl(var(--violet-900)/0.45)]"
           >
             {link(HOME.href, HOME.label, "flex min-h-11 items-center rounded-lg px-3 font-medium text-ink hover:bg-secondary")}
             {GROUPS.map((menu) => (

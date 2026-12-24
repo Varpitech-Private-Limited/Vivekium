@@ -31,7 +31,7 @@ export function DemandSplit({ metrics }: { metrics: MetricCard[] }) {
   const find = byId(metrics);
   const parts = [
     { label: "Filled", count: countOf(find.filled_positions), fill: "bg-teal-600" },
-    { label: "Open", count: countOf(find.open_positions), fill: "bg-navy-600" },
+    { label: "Open", count: countOf(find.open_positions), fill: "bg-violet-600" },
     { label: "Cancelled or closed", count: countOf(find.cancelled_positions), fill: "bg-field" },
   ].filter((part): part is typeof part & { count: number } => part.count !== null);
   const total = parts.reduce((sum, part) => sum + part.count, 0);
@@ -64,7 +64,7 @@ function BarRows({ rows }: { rows: { label: string; left: number; width: number;
           <span className="flex items-center gap-3">
             <span className="relative h-5 min-w-0 flex-1 bg-muted" aria-hidden="true">
               <span
-                className="absolute inset-y-0 min-w-0.5 rounded-r bg-navy-600"
+                className="absolute inset-y-0 min-w-0.5 rounded-r bg-violet-600"
                 style={{ left: `${row.left}%`, width: `${row.width}%` }}
               />
             </span>
