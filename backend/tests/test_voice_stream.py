@@ -63,6 +63,12 @@ def _own_account_window(monkeypatch):
     monkeypatch.setattr(voice_stream, "_TENANT_KEY", f"voice:test_tenant_grants:{uuid.uuid4()}")
 
 
+def _endpoint(url: str) -> tuple[str, str | None, int | None, str]:
+    """The parsed scheme, host, port and path: a prefix test would accept a host later in the URL."""
+    parts = urlsplit(url)
+    return parts.scheme, parts.hostname, parts.port, parts.path
+
+
 def _query(url: str) -> dict[str, str]:
     return {key: values[0] for key, values in parse_qs(urlsplit(url).query).items()}
 
@@ -300,7 +306,7 @@ async def test_the_candidates_own_interview_gets_a_url_and_the_url_is_never_logg
             out = _stream(http, world)
             assert out.status_code == 200, out.text
             body = out.json()
-            assert body["url"].startswith("wss://transcribestreaming.ap-south-1.amazonaws.com:8443/")
+            assert _endpoint(body["url"]) == ("wss", "transcribestreaming.ap-south-1.amazonaws.com", 8443, "/stream-transcription-websocket")
             assert body["language_code"] == "en-IN" and body["sample_rate"] == 16000
             again = _stream(http, world)
             assert again.status_code == 429
@@ -458,7 +464,7 @@ async def test_the_route_grants_sarvam_then_transcribe_on_fallback(candidate, sa
             )
             assert fallback.status_code == 200, fallback.text
             assert fallback.json()["provider"] == "transcribe"
-            assert fallback.json()["url"].startswith("wss://transcribestreaming.")
+            assert _endpoint(fallback.json()["url"])[:2] == ("wss", "transcribestreaming.ap-south-1.amazonaws.com")
 
             report = http.post(
                 f"{cw.BASE}/conversations/{world.conversation}/voice/limit",
