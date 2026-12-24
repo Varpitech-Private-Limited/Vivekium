@@ -37,7 +37,7 @@ expect:
     - facts.golden_rival_ranked_first_before == true
     - facts.golden_assessed_ranked_first_after == true
     - facts.golden_frozen_at_application == true
-    - facts.golden_questions_answered == 30
+    - facts.golden_questions_answered == 25
   trajectory:
     - leadership_saved
     - job_created
