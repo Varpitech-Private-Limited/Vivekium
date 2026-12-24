@@ -64,6 +64,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -271,10 +272,31 @@ def parse_score(raw: str) -> int | None:
     return score
 
 
+#: A number written as words. "one" is left out: it is a pronoun as often as a
+#: count ("no one", "one of the risks"), and a tally of it is caught below.
+_NUMBER_WORD = re.compile(
+    r"\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen"
+    r"|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+    r"|hundred|thousand|lakhs?|crores?|million|billion|dozen)\b",
+    re.IGNORECASE,
+)
+_TALLY_WORD = re.compile(r"\bout\s+of\b|\bper\s*cent(?:age)?\b|\bpoints?\b", re.IGNORECASE)
+#: Every grade word, longest first so "Partly Matching" is read whole. A bare
+#: "Matching" counts only as the grade is written, never as the ordinary word.
+_GRADE_WORD = re.compile("|".join(
+    rf"\b(?i:{re.escape(word)})\b" if " " in word else rf"\b{re.escape(word)}\b"
+    for word in sorted((*rating.GRADES, "Not assessed"), key=len, reverse=True)
+))
+
+
 def parse_reason(raw: str) -> str | None:
     """The judge's short reason, or None when it may not reach a reader: empty,
-    longer than `REASON_WORDS`, or carrying a figure or an em dash. A reason
-    is shown in the report, and no number reaches a client."""
+    longer than `REASON_WORDS`, breaking the report's reader rules, carrying a
+    number in figures or in words or a tally, or naming a grade other than the
+    one code gives the score. A reason is shown in the report, and no number
+    reaches a client. None is refused by the critic, so the judge retries."""
+    from app.services.vhint import text_rules
+
     try:
         payload = json.loads(raw)
     except (TypeError, ValueError):
@@ -283,9 +305,12 @@ def parse_reason(raw: str) -> str | None:
     if not isinstance(reason, str) or not reason.strip():
         return None
     reason = " ".join(reason.split())
-    if len(reason.split()) > REASON_WORDS or chr(8212) in reason:
+    if len(reason.split()) > REASON_WORDS or text_rules.breaks_reader_rules(reason):
         return None
-    if any(char.isdigit() for char in reason):
+    if any(char.isdigit() for char in reason) or _NUMBER_WORD.search(reason) or _TALLY_WORD.search(reason):
+        return None
+    given = rating.grade_for_percent(parse_score(raw)) or ""
+    if any(word.casefold() != given.casefold() for word in _GRADE_WORD.findall(reason)):
         return None
     return reason
 

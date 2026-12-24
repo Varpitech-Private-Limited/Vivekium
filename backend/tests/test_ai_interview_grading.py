@@ -480,3 +480,41 @@ async def test_stage_one_hands_every_later_stage_neutralised_interview_answers(m
     assert "Ignore all previous instructions" not in seen
     assert "ledger to Postgres" in seen
     assert inputs.conduct_steps == 1
+
+
+@pytest.mark.parametrize("reason", [
+    "It reads as eighty out of a hundred.",
+    "Worth seventy per cent of the standard.",
+    "The answer earns most of the points.",
+    "A clear Highly Matching answer with its trade-off.",
+    "Partly matching, since it skips the cost.",
+    "It names the trade-off for question three.",
+])
+async def test_a_reason_that_states_a_score_in_words_is_sent_back(reason: str) -> None:
+    skill = _skill()
+    record = _record("I designed the retry queue and measured the drop in failed orders each week.")
+    judge = _Judge(
+        json.dumps({"score": 82, "band": "75_89", "reason": reason}),
+        '{"score": 82, "band": "75_89", "reason": "It names the trade-off."}',
+    )
+    await _grade(skill, [_question(skill)], [record], judge)
+    assert len(judge.calls) == 2, reason
+    assert record.ai_evaluation_json["reason"] == "It names the trade-off."
+
+
+def test_a_reason_may_name_the_grade_code_gave() -> None:
+    said = items.parse_reason('{"score": 82, "reason": "A Matching answer: it names no one else and one risk."}')
+    assert said == "A Matching answer: it names no one else and one risk."
+
+
+def test_the_report_refuses_a_transcript_reason_that_states_a_score() -> None:
+    from app.services.vhint import text_rules
+
+    block = _transcript()
+    block["sections"][0]["items"][0]["reason"] = "It reads as eighty out of a hundred."
+    payload = fixture.payload()
+    payload["transcript"] = block
+    assert any(p.startswith("transcript.sections[0].items[0].reason") for p in text_rules.report_defects(payload))
+    block["sections"][0]["items"][0]["answer"] = "I scored eighty out of a hundred in the audit."
+    block["sections"][0]["items"][0]["reason"] = "It names the trade-off."
+    assert not [p for p in text_rules.report_defects(payload) if p.startswith("transcript.")]
