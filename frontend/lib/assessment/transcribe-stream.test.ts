@@ -7,6 +7,9 @@
 // session closes itself on stop, on silence and at its length cap, saying
 // "busy" only for the account's stream limit.
 
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { crc32 as zlibCrc32 } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -337,5 +340,41 @@ describe("a live stream", () => {
     await h.start();
     h.track.onended?.();
     expect(h.ends).toEqual([{ reason: "mic_lost" }]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The recorded spoken answer is gone: the mic streams to the box instead.
+
+describe("the recorded spoken answer is removed", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const root = resolve(here, "..", "..");
+  const swept = ["components/assessment", "lib/assessment"].flatMap((dir) =>
+    readdirSync(join(root, dir))
+      .filter((name) => /\.(ts|tsx)$/.test(name) && name !== "transcribe-stream.test.ts")
+      .map((name) => join(root, dir, name))
+  );
+  // Built from parts so this file is never a hit.
+  const RETIRED = [
+    ["Voice", "Answer"].join(""),
+    ["voice", "answer", "id"].join("_"),
+    ["Media", "Recorder"].join(""),
+    ["voice", "answer"].join("-"),
+  ];
+
+  it("sweeps a real tree", () => {
+    expect(swept.length).toBeGreaterThan(20);
+    // Positive control: a name that is still there is found.
+    expect(swept.some((file) => readFileSync(file, "utf-8").includes("MicButton"))).toBe(true);
+  });
+
+  it("names none of the recorder's pieces and ships none of its files", () => {
+    const hits = swept.flatMap((file) =>
+      RETIRED.filter((name) => readFileSync(file, "utf-8").includes(name)).map(
+        (name) => `${file} names ${name}`
+      )
+    );
+    expect(hits).toEqual([]);
+    expect(existsSync(join(root, "components/assessment", `${RETIRED[3]}.tsx`))).toBe(false);
   });
 });

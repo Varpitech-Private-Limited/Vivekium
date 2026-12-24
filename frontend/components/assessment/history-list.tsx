@@ -1,46 +1,50 @@
 "use client";
 
-// The answers already given, read-only (Appendix B section 3: "Fixed order,
-// no skipping. Past answers viewable, never editable").
+// The interview so far, read-only: every line the server sent, in order
+// (AI_INTERVIEW_DESIGN section 5, `InterviewOut.messages`).
 //
-// THE SERVER'S WORDS, VERBATIM. Every line comes from the conversation's
-// `history`: the question as the candidate read it and the answer as the
-// server recorded it, which for a spoken answer is its final transcript, for
-// a structured answer is the server's own rendering, and for a turn that ran
-// out of time with nothing given is the server's own sentence saying so. Nothing here
-// re-words, summarises or re-orders an entry, because the transcript a
-// recruiter reads is written from the same record and the two must agree.
+// THE SERVER'S WORDS, VERBATIM. Questions, follow-ups, redirects, warnings,
+// notices and the candidate's own answers all come from the server. Nothing
+// here re-words, summarises or re-orders a line, because the transcript the
+// hiring team reads is written from the same record.
 //
-// THERE IS NO EDIT CONTROL, AND NONE CAN BE ADDED WITHOUT A ROUTE. The PATCH
-// that let the latest prose answer be edited is deleted on the server. An
-// answer is evaluated as it was given; letting it be rewritten after the next
-// question has been seen would let the next question inform the last answer.
+// THERE IS NO EDIT CONTROL. Answers are final once sent: there is no route to
+// change one, so there is nothing here to offer it.
 
 import * as React from "react";
 
 import { AssistantMessage, CandidateMessage } from "@/components/assessment/chat-message";
-import type { HistoryEntry } from "@/lib/assessment/contracts";
+import type { InterviewMessage } from "@/lib/assessment/contracts";
 
-export function HistoryList({ entries }: { entries: HistoryEntry[] }) {
-  if (entries.length === 0) return null;
+export function HistoryList({ messages }: { messages: InterviewMessage[] }) {
+  if (messages.length === 0) return null;
   return (
-    <ol className="space-y-8" aria-label="Your answers so far" data-testid="history-list">
-      {entries.map((entry, index) => (
-        <li key={index} className="space-y-6">
-          <div>
-            <p className="sr-only">Question</p>
-            <AssistantMessage>
-              <p className="whitespace-pre-wrap">{entry.question}</p>
-            </AssistantMessage>
-          </div>
-          <div>
-            <p className="sr-only">Your answer</p>
+    <ol className="space-y-6" aria-label="The interview so far" data-testid="history-list">
+      {messages.map((message, index) => (
+        <li key={index} data-kind={message.kind} data-speaker={message.speaker}>
+          {message.speaker === "candidate" ? (
             <CandidateMessage>
+              <p className="sr-only">Your answer</p>
               <p className="whitespace-pre-wrap" data-testid="answer-bubble">
-                {entry.answer}
+                {message.text}
               </p>
             </CandidateMessage>
-          </div>
+          ) : (
+            <AssistantMessage>
+              {message.kind === "warning" ? (
+                <p
+                  className="whitespace-pre-wrap rounded-xl border border-warning bg-warning/10 p-3"
+                  data-testid="warning-line"
+                >
+                  {message.text}
+                </p>
+              ) : message.kind === "notice" ? (
+                <p className="whitespace-pre-wrap text-sm text-muted-foreground">{message.text}</p>
+              ) : (
+                <p className="whitespace-pre-wrap text-pretty">{message.text}</p>
+              )}
+            </AssistantMessage>
+          )}
         </li>
       ))}
     </ol>

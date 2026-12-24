@@ -12,17 +12,29 @@
 // has moved on is reported to the player, which re-reads the conversation;
 // any other failure is retried at the next interval and said on screen.
 //
-// IN THIS BROWSER, BECAUSE A RELOAD MUST NOT EMPTY THE BOX. The server keeps
-// the draft for expiry but does not hand it back, so local storage is what
-// puts the candidate's own words back in front of them after a refresh or a
-// tab crash. Keyed by application and by turn, so two open assessments cannot
-// overwrite each other and a re-ask never inherits the previous attempt's
-// text.
+// IN THIS BROWSER, BECAUSE A RELOAD MUST NOT EMPTY THE BOX. The server hands
+// its draft back in `InterviewOut.draft`, but local storage is written sooner
+// and also remembers how the words were written (typed, by voice, or both),
+// which the server's copy does not. Keyed by application and by turn, so two
+// open assessments cannot overwrite each other and a follow-up never inherits
+// the previous turn's text.
 
 import * as React from "react";
 
 import { ApiError, apiPut } from "@/lib/api";
-import type { AnswerPayload, AutosaveState, DraftBody } from "@/lib/assessment/contracts";
+import type {
+  AnswerPayload,
+  AutosaveState,
+  DraftBody,
+  InputSource,
+} from "@/lib/assessment/contracts";
+
+/** The interview's answer box: its text and how that text was written.
+ *  `input` is null while the box is empty and untouched. */
+export interface ChatDraft {
+  text: string;
+  input: InputSource | null;
+}
 
 /** How long after the last change the local copy is written. Short enough
  *  that a refresh a second after typing keeps the text; long enough that a
@@ -50,19 +62,19 @@ function storageProblem(action: string, error: unknown): void {
   );
 }
 
-export function readDraft(linkId: string, turnKey: string): AnswerPayload | null {
+export function readDraft<T extends object = AnswerPayload>(linkId: string, turnKey: string): T | null {
   try {
     const raw = window.localStorage.getItem(draftKey(linkId, turnKey));
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
-    return parsed !== null && typeof parsed === "object" ? (parsed as AnswerPayload) : null;
+    return parsed !== null && typeof parsed === "object" ? (parsed as T) : null;
   } catch (error) {
     storageProblem("read", error);
     return null;
   }
 }
 
-export function writeDraft(linkId: string, turnKey: string, value: AnswerPayload): void {
+export function writeDraft(linkId: string, turnKey: string, value: object): void {
   try {
     window.localStorage.setItem(draftKey(linkId, turnKey), JSON.stringify(value));
   } catch (error) {
@@ -79,13 +91,13 @@ export function clearDraft(linkId: string, turnKey: string): void {
 }
 
 /** The body the server stores for a turn. An empty answer is sent as an
- *  empty prose string whatever the format, which tells the server there is
- *  nothing to submit on the candidate's behalf; a structured shape with
- *  nothing selected would be refused by its validator. */
-export function draftBody(turnSeq: number, value: AnswerPayload | null, empty: boolean, prose: boolean): DraftBody {
-  if (empty || value === null) return { turn_seq: turnSeq, answer: "" };
-  if (prose && "text" in value) return { turn_seq: turnSeq, answer: value.text };
-  return { turn_seq: turnSeq, answer_payload: value };
+ *  empty string, which tells the server there is nothing to keep. */
+export function draftBody(turnSeq: number, text: string): DraftBody {
+  return { turn_seq: turnSeq, answer: text.trim() === "" ? "" : text };
+}
+
+export function isEmptyDraft(value: ChatDraft | null): boolean {
+  return value === null || value.text.trim() === "";
 }
 
 export interface AutosaveOptions {
@@ -94,9 +106,7 @@ export interface AutosaveOptions {
   /** Null when no turn is answerable. */
   turnKey: string | null;
   turnSeq: number | null;
-  value: AnswerPayload | null;
-  isEmpty: (value: AnswerPayload | null) => boolean;
-  prose: boolean;
+  value: ChatDraft | null;
   /** False while the session is paused or a submission is in flight: the
    *  server refuses a draft then, and there is nothing new to say. */
   enabled: boolean;
@@ -115,8 +125,6 @@ export function useAutosaveDraft({
   turnKey,
   turnSeq,
   value,
-  isEmpty,
-  prose,
   enabled,
   onStale,
 }: AutosaveOptions): AutosaveState {
@@ -126,14 +134,15 @@ export function useAutosaveDraft({
   const lastSentAt = React.useRef(0);
   const inFlight = React.useRef(false);
   const timer = React.useRef<number | null>(null);
-  const latest = React.useRef({ value, turnSeq, conversationId, prose, enabled, isEmpty });
-  latest.current = { value, turnSeq, conversationId, prose, enabled, isEmpty };
+  const latest = React.useRef({ value, turnSeq, conversationId, enabled });
+  latest.current = { value, turnSeq, conversationId, enabled };
   const onStaleRef = React.useRef(onStale);
   onStaleRef.current = onStale;
 
+  // The server keeps only the text, so only the text decides a send.
   const serialise = React.useCallback(
-    (candidate: AnswerPayload | null) =>
-      latest.current.isEmpty(candidate) ? "" : JSON.stringify(candidate),
+    (candidate: ChatDraft | null) =>
+      candidate === null || isEmptyDraft(candidate) ? "" : candidate.text,
     []
   );
 
@@ -153,7 +162,7 @@ export function useAutosaveDraft({
     if (turnKey === null) {
       localCopy.current = null;
     } else {
-      const existing = readDraft(linkId, turnKey);
+      const existing = readDraft<ChatDraft>(linkId, turnKey);
       localCopy.current = existing === null ? null : JSON.stringify(existing);
     }
     setState("idle");
@@ -187,7 +196,7 @@ export function useAutosaveDraft({
     try {
       await apiPut(
         `/api/v2/assessments/conversations/${current.conversationId}/draft`,
-        draftBody(sentFor, current.value, serialised === "", current.prose)
+        draftBody(sentFor, serialised)
       );
       inFlight.current = false;
       if (latest.current.turnSeq !== sentFor) return;
@@ -219,15 +228,15 @@ export function useAutosaveDraft({
   // The local copy, debounced.
   React.useEffect(() => {
     if (turnKey === null) return;
-    const serialised = isEmpty(value) ? null : JSON.stringify(value);
+    const serialised = isEmptyDraft(value) ? null : JSON.stringify(value);
     if (serialised === localCopy.current) return;
     const local = window.setTimeout(() => {
       if (serialised === null) clearDraft(linkId, turnKey);
-      else writeDraft(linkId, turnKey, value as AnswerPayload);
+      else writeDraft(linkId, turnKey, value as ChatDraft);
       localCopy.current = serialised;
     }, AUTOSAVE_DEBOUNCE_MS);
     return () => window.clearTimeout(local);
-  }, [isEmpty, linkId, turnKey, value]);
+  }, [linkId, turnKey, value]);
 
   // The server copy, at most once per interval, always the latest value.
   React.useEffect(() => {
