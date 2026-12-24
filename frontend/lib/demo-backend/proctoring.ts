@@ -11,7 +11,9 @@ import type { ClientEventType } from "@/lib/proctoring/catalog";
 import type { VHintReport } from "@/lib/vhint-report";
 
 /** Events only the server records. */
-type ServerEventType = "FAST_TEXT_ENTRY" | "QUICK_ANSWER_AFTER_GAP" | "UNIFORM_TEXT_ENTRY" | "LOW_TYPED_RATIO" | "TYPING_TIMINGS_MISSING" | "MONITORING_INTERRUPTED" | "ABUSIVE_INPUT" | "PROMPT_INJECTION_ATTEMPT" | "KEYBOARD_SHORTCUT_BLOCKED";
+type ServerEventType = "FAST_TEXT_ENTRY" | "QUICK_ANSWER_AFTER_GAP" | "UNIFORM_TEXT_ENTRY" | "LOW_TYPED_RATIO" | "TYPING_TIMINGS_MISSING" | "MONITORING_INTERRUPTED" | "ABUSIVE_INPUT" | "PROMPT_INJECTION_ATTEMPT" | "KEYBOARD_SHORTCUT_BLOCKED"
+  // Server only, kept so earlier reports still read.
+  | "CAMERA_PERMISSION_LOST" | "CAMERA_STREAM_FAILED" | "CAMERA_STREAM_INTERRUPTED" | "MIC_PERMISSION_LOST" | "MIC_STREAM_FAILED" | "MIC_STREAM_INTERRUPTED" | "DEVICE_RECOVERED";
 export type EventType = ClientEventType | ServerEventType;
 
 export interface MonitoringEvent {
