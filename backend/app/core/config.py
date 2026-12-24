@@ -337,6 +337,24 @@ class Settings(BaseSettings):
     # message, while "similar to our customers" keeps working.
     tavily_api_key: str = ""
 
+    # Live speech to text for spoken interview answers, primary provider
+    # (AI_INTERVIEW_DESIGN 7.1, register W-107): Sarvam AI realtime streaming
+    # through the serverless relay (services/voice_relay.py). The key is a
+    # backend secret only; with no key Sarvam is off and Amazon Transcribe
+    # streaming serves every mic session. Transcribe is never primary.
+    sarvam_api_key: str = ""
+    voice_primary_provider: Literal["sarvam", "transcribe"] = "sarvam"
+    sarvam_model: str = "saaras:v4"
+    sarvam_language_code: str = "auto"
+    sarvam_mode: str = "codemix"
+    sarvam_stream_url: str = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
+    #: The relay's same-origin path, routed by CloudFront to the voice-relay function.
+    voice_relay_path: str = "/api/voice-relay"
+
+    @property
+    def sarvam_enabled(self) -> bool:
+        return bool(self.sarvam_api_key.strip()) and self.voice_primary_provider == "sarvam"
+
     # ── Outbound platform email (register I-60) ─────────────────────────────
     # The primary is the Google Workspace SMTP relay. Amazon SES is the
     # failover: used only when the primary certainly did not accept a message
