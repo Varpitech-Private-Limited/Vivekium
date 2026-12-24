@@ -684,7 +684,7 @@ async def test_the_interview_writer_prompt_carries_no_compensation(monkeypatch) 
         contract=SimpleNamespace(role_summary=RESUME_WITH_PAY, skills=skills), title="Senior Data Engineer",
         level="Junior", level_inferred=False, job_description=JD_WITH_PAY, outcomes=(RESUME_WITH_PAY,),
         leadership=({"from": "Department head", "text": RESUME_WITH_PAY},
-                    {"from": inputs.COMPANY_VOICE, "text": RESUME_WITH_PAY}),
+                    {"from": "Company leadership", "text": RESUME_WITH_PAY}),
     )
     personal = inputs.personal_context(
         parsed={}, resume_text=RESUME_WITH_PAY, project_evidence=RESUME_WITH_PAY, passages=(RESUME_WITH_PAY,),

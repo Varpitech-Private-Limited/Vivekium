@@ -15,6 +15,7 @@ waits on it with the clock paused (`generation` pause).
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -26,9 +27,10 @@ from app.models.assessment import AssessmentAnswer, AssessmentConversation, Cand
 from app.models.assessment_paper import AssessmentCase
 from app.models.candidate import JobCandidateLink
 from app.models.dual_mode import MODE_CONVERSATIONAL
+from app.core.config import get_settings
 from app.models.job import Job
 from app.prompts import registry
-from app.services import evaluation_cycles
+from app.services import agent_loop, evaluation_cycles
 from app.services.assessment_conversation import inputs as interview_inputs
 from app.services.assessment_conversation import writer
 from app.services.assessment_conversation.slots import (
@@ -44,6 +46,9 @@ WRITTEN_PREPARED, WRITTEN_LIVE, WRITTEN_RESERVE = "prepared", "live", "reserve"
 
 #: Attempts for a question written before the interview: nobody is waiting yet.
 PREPARE_ATTEMPTS = 3
+#: A question is not started with less of the run left than this, and time is
+#: kept back from the platform's own limit to record a failure.
+MIN_WRITE_SECONDS, RESERVED_SECONDS = 60.0, 45.0
 #: A live question is written with the candidate's clock paused: one retry,
 #: inside a waiting-person worker (120 s, with the wait before a retry).
 LIVE_ATTEMPTS, LIVE_DEADLINE = 2, 75.0
@@ -155,10 +160,18 @@ async def prepare(session: AsyncSession, conversation: AssessmentConversation) -
     wanted = [s for s in _slots(conversation) if s.phase == PREPARED]
     wanted += [Slot.from_json(row) for row in record["reserves"]]
     missing: list[str] = []
+    ends = time.monotonic() + _seconds_allowed()
     for slot in wanted:
         if slot.position in written:
             continue
-        result = await writer.write(session, slot, inputs, personal, avoid=avoid, attempts=PREPARE_ATTEMPTS)
+        left = ends - time.monotonic()
+        if left < MIN_WRITE_SECONDS:
+            missing.append(f"{slot.position} {slot.slot}: the run ran out of time")
+            continue
+        result = await writer.write(
+            session, slot, inputs, personal, avoid=avoid, attempts=PREPARE_ATTEMPTS,
+            deadline=min(left, agent_loop.BACKGROUND_DEADLINE),
+        )
         if result.degraded:
             missing.append(f"{slot.position} {slot.slot}: {'; '.join(result.reasons)[:200]}")
             continue
@@ -172,6 +185,12 @@ async def prepare(session: AsyncSession, conversation: AssessmentConversation) -
         "interview.prepared link_id=%s level=%s total=%d prepared=%d",
         link.id, record["level"], record["total"], len(wanted),
     )
+
+
+def _seconds_allowed() -> float:
+    allowed = float(get_settings().assessment_paper_deadline_seconds)
+    remaining = agent_loop.platform_remaining.get()
+    return allowed if remaining is None else min(allowed, remaining() - RESERVED_SECONDS)
 
 
 # ── Live, one ahead ──────────────────────────────────────────────────────────

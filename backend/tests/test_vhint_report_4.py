@@ -24,7 +24,7 @@ from app.models.candidate import JobCandidateLink
 from app.models.proctoring import OUTCOME_COMPLETED, OUTCOME_TERMINATED_WARNINGS
 from app.services import llm_router, rating
 from app.services.assessment_contract import ContractSkill
-from app.services.assessment_paper import blueprint
+from app.services.assessment_conversation import slots
 from app.services.miti import paper
 from app.services.proctoring import report as proctoring_report
 from app.services.projects.skills import project_evidence_for_skills, project_names
@@ -747,17 +747,13 @@ async def test_a_must_have_no_question_tested_is_not_assessed(seeded, model) -> 
 
 
 @pytest.mark.parametrize("level", spec.JOB_GRADES)
-@pytest.mark.parametrize("is_it", [True, False])
-def test_the_paper_asks_about_every_must_have_twice(level, is_it) -> None:
+def test_the_interview_asks_about_every_must_have_and_behavioural_skill(level) -> None:
     skills = tuple(
         ContractSkill(uuid.uuid4(), f"{bucket} {n}", bucket, n, None)
         for bucket in ("must_have", "nice_to_have", "behavioural") for n in range(1, 6)
     )
-    asked = Counter(
-        slot.skill.name for slot in blueprint.plan(blueprint.blueprint_for(level, is_it=is_it), skills)
-    )
-    assert all(asked[s.name] >= 2 for s in skills if s.bucket == "must_have")
-    assert all(asked[s.name] >= 1 for s in skills)
+    asked = Counter(slot.skill_name for slot in slots.plan_for(skills, level))
+    assert all(asked[s.name] >= 1 for s in skills if s.bucket != "nice_to_have")
 
 
 @pytest.mark.parametrize(

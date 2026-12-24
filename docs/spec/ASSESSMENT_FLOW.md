@@ -8,7 +8,7 @@
 |---|---|---|---|
 | Apply | `POST /portal/jobs/{id}/apply` | the link, a snapshot of the profile facts and the per-job answer | `parse_resume`, the confirmation email |
 | Invite | `services/assessment_invitations`, the one writer | the `assessment_conversations` row (the invitation), the stage | `send_assessment_invitation`, `generate_candidate_questions` |
-| Prepare | `services/assessment_paper/generation.py` | the whole paper or nothing: `candidate_questions`, `assessment_cases`, the contract digest | nothing |
+| Prepare | `services/assessment_conversation/generation.py` | the plan in `composition_json` (`ai_interview_v1`), the prepared questions and two reserves in `candidate_questions`, the contract digest | nothing |
 | Consent and rules | `GET/POST .../consent`, `GET /proctoring/config` | the one consent act | nothing |
 | Joining and stay | `.../join-stay` | `join_stay_answers` (each question can be skipped) | nothing |
 | Start | `POST /assessments/papers/{link_id}/start` | the contract binding, `started_at`, `deadline_at` | a one-time check at the deadline |

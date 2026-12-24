@@ -22,7 +22,7 @@ from app.services import assessment_contract, compensation_guard, evaluation_cyc
 from app.services.assessment_contract import AssessmentContract, ContractNotReady, ContractSkill
 from app.services.assessment_conversation.slots import level_of, skill_key
 from app.services.hiring import runbook_data
-from app.services.leadership.context import SOURCE_CEO, SOURCE_LABELS
+from app.services.leadership.context import SOURCE_LABELS
 from app.services.safety import screen
 
 JD_MAX_CHARS = 6000
@@ -34,9 +34,6 @@ PROJECT_MAX_CHARS = 6000
 HISTORY_KEYS = ("company", "title", "start", "end")
 EDUCATION_KEYS = ("degree", "institution", "year")
 FACTS_MAX, SKILLS_MAX, FACT_MAX_CHARS = 20, 60, 200
-
-#: Who speaks for the company as a whole, as the writer is told it.
-COMPANY_VOICE = SOURCE_LABELS[SOURCE_CEO]
 
 
 @lru_cache(maxsize=1)
@@ -67,18 +64,17 @@ class InterviewInputs:
     def for_writer(self) -> dict[str, Any]:
         """The job as a writer reads it. Pay is removed here, at the one place
         the request is assembled."""
-        lines = [
-            {"from": line["from"], "text": text}
-            for line in self.leadership if (text := compensation_guard.redact_text(line["text"]))
-        ]
         return {
             "title": self.title,
             "level": self.level,
             "role_summary": compensation_guard.redact_text(self.contract.role_summary),
             "job_description": compensation_guard.redact_text(self.job_description)[:JD_MAX_CHARS],
             "outcomes_expected": [text for o in self.outcomes if (text := compensation_guard.redact_text(o))],
-            "company_hiring_philosophy": [line["text"] for line in lines if line["from"] == COMPANY_VOICE],
-            "what_leaders_need": [line for line in lines if line["from"] != COMPANY_VOICE],
+            # The lines from "Company leadership" are the company hiring philosophy.
+            "what_leaders_need": [
+                {"from": line["from"], "text": text}
+                for line in self.leadership if (text := compensation_guard.redact_text(line["text"]))
+            ],
             "vivekium_hiring_philosophy": list(vivekium_philosophy()),
         }
 

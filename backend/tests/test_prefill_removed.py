@@ -191,7 +191,7 @@ def test_the_generator_writes_no_prefill_and_reads_no_portable_record() -> None:
     window that sized a portable fact's freshness."""
     import ast
 
-    from app.services.assessment_paper import generation as generate
+    from app.services.assessment_conversation import generation as generate
 
     tree = ast.parse(inspect.getsource(generate))
     keywords = {
