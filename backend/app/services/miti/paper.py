@@ -39,14 +39,8 @@ about the candidate.
 from __future__ import annotations
 
 import logging
-import uuid
-from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.models.assessment import AssessmentAnswer, CandidateQuestion
 from app.services import rating
 from app.services.assessment_contract import BUCKET_MUST_HAVE, ContractSkill
 from app.services.assessment_formats import types as question_types
@@ -65,10 +59,6 @@ from app.services.miti.grades import (
 
 logger = logging.getLogger(__name__)
 
-#: How long scoring waits for a coding answer's review before it goes on without
-#: it. Two nights: a review lost shortly before one sweep is resent by the next.
-REVIEW_MAX_WAIT = timedelta(hours=48)
-
 __all__ = [
     "CODING_BANDS",
     "CODING_BAND_POINTS",
@@ -82,8 +72,6 @@ __all__ = [
     "must_have_evidence",
     "needs_a_person",
     "review_flags",
-    "review_owed",
-    "scoring_waits",
     "weight_of",
 ]
 
@@ -103,7 +91,6 @@ EVALUATORS_NOT_RUN = (
 )
 
 FAILURE_CODING_REVIEW_FAILED = "coding_review_failed"
-FAILURE_CODING_REVIEW_PENDING = "coding_review_pending"
 
 
 def is_paper(conversation: Any) -> bool:
@@ -131,38 +118,6 @@ def coding_band(record: Any) -> str | None:
     return band if band in CODING_BANDS else None
 
 
-def review_owed(question: Any, record: Any) -> bool:
-    """A coding answer whose review has neither finished nor given up."""
-    return (
-        question.question_type == question_types.CODING
-        and record is not None
-        and bool(_code(record))
-        and coding_band(record) is None
-        and not _review(record).get("not_assessed")
-    )
-
-
-async def scoring_waits(session: AsyncSession, conversation_id: uuid.UUID) -> int:
-    """How many coding answers scoring must still wait for.
-
-    The review's own completion dispatches scoring again. An answer older than
-    `REVIEW_MAX_WAIT` stops being waited for and reads "Not assessed".
-    """
-    cutoff = datetime.now(timezone.utc) - REVIEW_MAX_WAIT
-    rows = (
-        await session.execute(
-            select(CandidateQuestion, AssessmentAnswer)
-            .join(AssessmentAnswer, AssessmentAnswer.question_id == CandidateQuestion.id)
-            .where(
-                AssessmentAnswer.conversation_id == conversation_id,
-                AssessmentAnswer.submitted_at > cutoff,
-                CandidateQuestion.question_type == question_types.CODING,
-            )
-        )
-    ).all()
-    return sum(review_owed(question, answer) for question, answer in rows)
-
-
 def evaluate_question(question: Any, record: Any) -> ItemEvaluation:
     """One question's points as an internal 0 to 100 score. Pure.
 
@@ -175,13 +130,11 @@ def evaluate_question(question: Any, record: Any) -> ItemEvaluation:
             return ItemEvaluation(question.id, ANSWER_UNANSWERED, 0, weight, METHOD_UNANSWERED)
         band = coding_band(record)
         if band is None:
-            failure = (
-                FAILURE_CODING_REVIEW_PENDING
-                if review_owed(question, record)
-                else FAILURE_CODING_REVIEW_FAILED
-            )
+            # The coding review is gone (W-106) and is never waited for: code it
+            # did not review before then reads "Not assessed".
             return ItemEvaluation(
-                question.id, ANSWER_NOT_ASSESSED, None, weight, METHOD_CODING, failure
+                question.id, ANSWER_NOT_ASSESSED, None, weight, METHOD_CODING,
+                FAILURE_CODING_REVIEW_FAILED,
             )
         points = CODING_BAND_POINTS[band]
         return ItemEvaluation(
@@ -234,7 +187,7 @@ def grade_skills(
     structured: Mapping[str, Any],
 ) -> tuple[SkillGrade, ...]:
     """Every skill of the locked contract, in contract order. None is dropped."""
-    by_skill: dict[uuid.UUID, list[ItemEvaluation]] = {}
+    by_skill: dict[Any, list[ItemEvaluation]] = {}
     for question in questions:
         if question.competency_id is None:
             continue

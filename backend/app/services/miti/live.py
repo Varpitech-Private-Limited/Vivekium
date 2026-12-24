@@ -375,6 +375,7 @@ async def evaluate_application(
     structured: Mapping[str, Any],
     subject_names: Sequence[str] = (),
     allow_incomplete: bool = False,
+    conduct_steps: int = 0,
     invoke: Any = None,
     item_invoke: Any = None,
     passages: items.PassageReader | None = None,
@@ -396,6 +397,8 @@ async def evaluate_application(
     paid for and discarded. A caller writing a final report with skills shown
     "Not assessed" passes True and gets the full aggregate, with the overall
     withheld when a Must-have is among them.
+
+    `conduct_steps` lowers the overall after the caps (`miti.interview`).
     """
     contract = await load_contract(session, conversation_id)
 
@@ -443,6 +446,7 @@ async def evaluate_application(
         contradiction_report=await _contradictions(session, job=job, link=link),
         review_disposition=disposition,
         review_decided_by=decided_by,
+        conduct_steps=conduct_steps,
     )
     result.outcome = await pipeline.evaluate(inputs, invoke=invoke or _invoke)
     if lost:

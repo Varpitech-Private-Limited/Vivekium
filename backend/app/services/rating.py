@@ -41,6 +41,8 @@ __all__ = [
     "band_index_for",
     "grade_for_percent",
     "grade_for_ten",
+    "lower_score",
+    "lower_word",
     "parameter_grade_for_percent",
     "parameter_word_for_phrase",
 ]
@@ -130,6 +132,25 @@ def grade_for_percent(score: int | float | None) -> str | None:
         if percent >= floor:
             return grade
     return GRADE_NOT
+
+
+def lower_score(score: float, steps: int) -> float:
+    """`score` moved down `steps` grade words: each step lands one point below
+    the floor of the word it is in. Never below the scale; a Not Matching
+    score stays where it is. INTERNAL, like every score."""
+    floors = dict(GRADE_FLOORS)
+    for _ in range(max(0, steps)):
+        floor = floors.get(grade_for_percent(score) or GRADE_NOT)
+        if floor is None:
+            break
+        score = min(score, floor - 1)
+    return score
+
+
+def lower_word(word: str, steps: int) -> str:
+    """The grade word `steps` places down `GRADES`, never below Not Matching.
+    Agrees with `lower_score` position by position."""
+    return GRADES[min(GRADES.index(word) + max(0, steps), len(GRADES) - 1)]
 
 
 def parameter_word_for_phrase(phrase: str | None) -> str | None:

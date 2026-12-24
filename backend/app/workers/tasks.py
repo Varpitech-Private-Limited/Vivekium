@@ -1157,7 +1157,6 @@ def run_functional_assessment(link_id: str):
     from app.services import entitlements, locks
     from app.services.assessment_pipeline import persistence
     from app.services.functional_assessment import run_assessment
-    from app.services.miti import paper as miti_paper
 
     async def _task():
         # BEFORE the work, never after. A lease taken after the model calls
@@ -1203,16 +1202,6 @@ def run_functional_assessment(link_id: str):
                     dispatch_after_commit(session, "pickready.reconcile_assessment_papers")
                     await session.commit()
                     raise RuntimeError(f"the paper of application {link_id} is not closed")
-                # A paper is scored once its code has been reviewed.
-                if conversation is not None:
-                    if miti_paper.is_paper(conversation):
-                        owed = await miti_paper.scoring_waits(session, conversation.id)
-                        if owed:
-                            logger.info(
-                                "functional_assessment.held_for_review link_id=%s open=%d",
-                                link_id, owed,
-                            )
-                            return
                 if await entitlements.restriction_reason(
                     session, link.tenant_id, entitlements.ACTION_BILLABLE_AI_WORK
                 ) is not None:

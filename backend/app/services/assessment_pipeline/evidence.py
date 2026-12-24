@@ -391,9 +391,15 @@ async def load_inputs(
     The transcript, the answer locators, the structured answers, the
     candidate's name parts and the Validation section. Every read RAISES on a
     failure; none is absorbed into "nothing recorded".
+
+    AN AI INTERVIEW (`miti.interview`) is graded on its main questions only
+    (an unused reserve was never asked), each on the main answer and the extra
+    turn answer as `assessment_answers.answer_json` holds them, neutralised,
+    and carries its conduct steps.
     """
     from app.models.candidate import Candidate
     from app.services.assessment_pipeline.validation import validation_section
+    from app.services.miti import interview
 
     messages = (
         await session.execute(
@@ -403,14 +409,27 @@ async def load_inputs(
         )
     ).scalars().all()
     candidate = await session.get(Candidate, link.candidate_id)
+    structured = await structured_answers(session, link.id)
+    answers = answers_by_key(messages)
+    conduct_steps = 0
+    if interview.is_interview(conversation):
+        questions = interview.issued(conversation, questions)
+        answers = {
+            str(question.id): [
+                text for text in interview.answer_text(structured.get(str(question.id))) if text
+            ]
+            for question in questions
+        }
+        conduct_steps = (await interview.conduct(session, conversation.id)).steps
     return AssessmentInputs(
         job=job,
         link=link,
         conversation=conversation,
         questions=tuple(questions),
-        answers=answers_by_key(messages),
+        answers=answers,
         locators=await answer_records(session, link.id),
-        structured=await structured_answers(session, link.id),
+        structured=structured,
         subject_names=tuple(str(getattr(candidate, "full_name", "") or "").split()),
         validation=await validation_section(session, link),
+        conduct_steps=conduct_steps,
     )
