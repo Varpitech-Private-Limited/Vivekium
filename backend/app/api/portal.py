@@ -1725,6 +1725,7 @@ async def add_project(
     from sqlalchemy import func as sa_func
 
     from app.models.project import CandidateProject
+    from app.services import locks
     from app.services.projects import intake as project_intake
     from app.services.projects import repository as project_repository
     from app.services.projects.limits import from_settings as project_limits
@@ -1732,6 +1733,8 @@ async def add_project(
     candidate = await candidate_identity.require_candidate(session, user.user_id)
     limits = project_limits()
 
+    # The count and the insert are one step for this candidate.
+    await locks.advisory_xact_lock(session, locks.PROJECT_INTAKE, candidate.id)
     existing = (
         await session.execute(
             select(sa_func.count(CandidateProject.id)).where(
