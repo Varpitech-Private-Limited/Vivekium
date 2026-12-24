@@ -1,6 +1,6 @@
 import type { Dossier } from "../types";
 
-export const OMAR: Dossier = {
+export const ARUN: Dossier = {
   marks: {
     conceptual: "RRRPRWRPRRRRRWW",
     cases: "SKAKAKKKAAKKK",
@@ -27,7 +27,7 @@ export const OMAR: Dossier = {
   },
   grades: { overall: "P", job: "M", functional: "P", business: "P", outcomes: "P" },
   narrative:
-    "Omar builds interfaces that everybody can use, and he knows why this matters. He made every menu work from the keyboard before a deadline, and he understands what a screen reader says and where the focus belongs when a dialog opens. His code is tidy and correct. For a junior post that is a good base.\n\nHis view ends at the edge of the component. When the screen was slow he cut the images before he measured, when a colleague disagreed about focus lines he added his own without a word, and when he found a wrong figure he took it to his manager while the meeting drew closer. He needs a team that talks to him often, and he says so himself.",
+    "Arun builds interfaces that everybody can use, and he knows why this matters. He made every menu work from the keyboard before a deadline, and he understands what a screen reader says and where the focus belongs when a dialog opens. His code is tidy and correct. For a junior post that is a good base.\n\nHis view ends at the edge of the component. When the screen was slow he cut the images before he measured, when a colleague disagreed about focus lines he added his own without a word, and when he found a wrong figure he took it to his manager while the meeting drew closer. He needs a team that talks to him often, and he says so himself.",
   focus: ["How he works with a designer who sees it differently", "What he does when he notices a mistake"],
   skills: {
     TypeScript: ["H", "Narrows types correctly and prefers a type that has to be checked for data from outside. His function for depot totals was correct and easy to read.", "Uses TypeScript daily at Backwater Example Technologies."],
@@ -56,7 +56,7 @@ export const OMAR: Dossier = {
   },
   functional: {
     remarks:
-      "Omar is a careful craftsman who is still learning the parts of the job that lie between people. He would not release a screen that two colleagues cannot use, and that was the right call. Then he added a focus line without telling the designer, who would have found it in the finished product. He wanted to replace all six buttons before he started on the week's feature, and would have missed the week. For a junior engineer these are normal lessons. A lead who asks early and often would help him learn them within months.",
+      "Arun is a careful craftsman who is still learning the parts of the job that lie between people. He would not release a screen that two colleagues cannot use, and that was the right call. Then he added a focus line without telling the designer, who would have found it in the finished product. He wanted to replace all six buttons before he started on the week's feature, and would have missed the week. For a junior engineer these are normal lessons. A lead who asks early and often would help him learn them within months.",
     aligned: ["Does not let a screen exclude people"],
     partial: ["Bringing colleagues to a shared component"],
     gaps: ["Speaking up when he disagrees", "Fitting improvement into the week's work"],
@@ -74,7 +74,7 @@ export const OMAR: Dossier = {
   },
   business: {
     remarks:
-      "Omar thinks about the person at the screen more than about the company behind it. For staff who lose a damage form in the yard he suggested a warning when the connection is weak, which tells them about the loss and does not prevent it. He would argue for the repair by saying that staff are unhappy, where the number of lost records would convince a manager sooner. When a task came without a reason he built it and asked at the end. He has good material to learn from, because dispatch is a trade he already knows from his present client.",
+      "Arun thinks about the person at the screen more than about the company behind it. For staff who lose a damage form in the yard he suggested a warning when the connection is weak, which tells them about the loss and does not prevent it. He would argue for the repair by saying that staff are unhappy, where the number of lost records would convince a manager sooner. When a task came without a reason he built it and asked at the end. He has good material to learn from, because dispatch is a trade he already knows from his present client.",
     aligned: ["Knows the daily work of dispatchers"],
     partial: ["Explaining why a repair should come first"],
     gaps: ["Designing for weak connections", "Asking what a task is meant to change"],
@@ -92,7 +92,7 @@ export const OMAR: Dossier = {
   },
   outcomes: {
     remarks:
-      "Of the results this job names, Omar can contribute to two from the start: screens that work with a keyboard, and shared components in place of single buttons. He has done both in his present job. The other three ask for habits he does not have yet. He changes a slow page before he knows why it is slow, he relies on reviewers to remember what a test could check, and he asks a colleague to look over his work instead of adding a check. With a clear definition of done and regular reviews these are within reach.",
+      "Of the results this job names, Arun can contribute to two from the start: screens that work with a keyboard, and shared components in place of single buttons. He has done both in his present job. The other three ask for habits he does not have yet. He changes a slow page before he knows why it is slow, he relies on reviewers to remember what a test could check, and he asks a colleague to look over his work instead of adding a check. With a clear definition of done and regular reviews these are within reach.",
     aligned: ["Accessible screens in daily use", "A shared component library in use at a client"],
     partial: ["Protecting a fix against later changes"],
     gaps: ["Measuring before and after a change", "Raising a mistake early"],
@@ -117,14 +117,14 @@ export const OMAR: Dossier = {
   },
   joining: {
     likelihood: "Medium",
-    statement: "Omar may join, and another company is ahead in time.",
+    statement: "Arun may join, and another company is ahead in time.",
     rationale: "He would resign once he has a written offer and has thirty days to serve. The role is remote within India, so he can stay in Kochi. He is in the final round with a product company there, and that answer may come first.",
     unknowns: ["When the other company will decide", "Expected pay"],
     probes: ["What would make you choose this role over the one in Kochi?", "By when do you need an answer from us?"],
   },
   stay: {
     likelihood: "Medium",
-    statement: "Omar may stay if he has company in his work.",
+    statement: "Arun may stay if he has company in his work.",
     rationale: "He wants a path to a senior role and regular time with his manager and team, because remote work can be lonely. He stayed for more than two years with his first employer and has been with the present one since 2023. A remote post without contact would lose him.",
     unknowns: ["How often the team would meet him"],
     probes: ["What does a good week of remote work look like for you?", "What did your last manager do that helped you?"],

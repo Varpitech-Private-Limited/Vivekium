@@ -218,11 +218,11 @@ export const ANITA: Dossier = {
   },
 };
 
-export const FARID: Dossier = {
+export const NITIN: Dossier = {
   marks: { conceptual: "RRRRWRRWRW", cases: "AAAAAKASAASASSAKAKAK" },
   grades: { overall: "M", job: "M", functional: "M", business: "M", outcomes: "P" },
   narrative:
-    "Farid is an experienced engineer whose judgement is sound and seldom surprising. He knows Python well, understands what a contract between teams is for and asks the commercial team the right first question. He looks after people: knowledge is shared by working together, and the busiest person is not simply asked to do more.\n\nHis answers weaken where a result has to be proved or planned for. He released a faster search to everybody and waited for the calls to stop, and he would delete old shipments to make room for growth. The role is judged on lasting results, so this is where the next conversation should go. The session was also flagged for a person to review, which has no part in any grade.",
+    "Nitin is an experienced engineer whose judgement is sound and seldom surprising. He knows Python well, understands what a contract between teams is for and asks the commercial team the right first question. He looks after people: knowledge is shared by working together, and the busiest person is not simply asked to do more.\n\nHis answers weaken where a result has to be proved or planned for. He released a faster search to everybody and waited for the calls to stop, and he would delete old shipments to make room for growth. The role is judged on lasting results, so this is where the next conversation should go. The session was also flagged for a person to review, which has no part in any grade.",
   focus: ["Results he can show with before and after figures", "How he plans capacity for shipment tracking"],
   skills: {
     Python: ["H", "Every Python problem was read correctly, including a shared default value and the cases a payment test must cover.", "Leads the Python services for shipment tracking at Oak Sample Software."],
@@ -234,7 +234,7 @@ export const FARID: Dossier = {
   },
   job: {
     remarks:
-      "Farid covers what the job lists. Python is his strongest skill and he uses it with care, down to details that many people at this level miss. PostgreSQL and system design are good enough to start with, although two answers suggest that he has met less pressure on the database than this role will bring. Event queues are the least certain area: his way of keeping messages in order would slow the evening peak. These are gaps in exposure more than in ability, and his shipment tracking work gives him a base to learn from quickly.",
+      "Nitin covers what the job lists. Python is his strongest skill and he uses it with care, down to details that many people at this level miss. PostgreSQL and system design are good enough to start with, although two answers suggest that he has met less pressure on the database than this role will bring. Event queues are the least certain area: his way of keeping messages in order would slow the evening peak. These are gaps in exposure more than in ability, and his shipment tracking work gives him a base to learn from quickly.",
     aligned: ["Thorough knowledge of Python", "Requests that can be repeated without harm"],
     partial: ["Behaviour of a page when one service is slow", "Locking in PostgreSQL"],
     gaps: ["Keeping order in a queue without losing speed"],
@@ -251,7 +251,7 @@ export const FARID: Dossier = {
   },
   functional: {
     remarks:
-      "Farid would fit into the working rhythm of a lead role. He compares the cost of delays before he sets an order, prepares a second engineer to take over a system and asks other teams to sign up to a written contract. When a design discussion had stalled he went with the majority, which ends the meeting and may not end the disagreement. His first response to a failed run was to start it again while reading the logs. That is understandable, and with money involved it can be expensive.",
+      "Nitin would fit into the working rhythm of a lead role. He compares the cost of delays before he sets an order, prepares a second engineer to take over a system and asks other teams to sign up to a written contract. When a design discussion had stalled he went with the majority, which ends the meeting and may not end the disagreement. His first response to a failed run was to start it again while reading the logs. That is understandable, and with money involved it can be expensive.",
     aligned: ["Sets priorities with both teams at the table", "Develops a second person for every system"],
     partial: ["First response when payments are at stake"],
     gaps: [],
@@ -269,7 +269,7 @@ export const FARID: Dossier = {
   },
   business: {
     remarks:
-      "Farid pays attention to the business in a way that many engineers do not. For the very large customer his first question was what had been promised about each order and what a late one costs, which is the fact that shapes the design. On the transport rule he moved to a signature step in the driver app before checking what the rule asks for. His plan for the quarter favoured visible promises over upkeep. He would gain from a commercial partner he meets regularly, and is likely to use one well.",
+      "Nitin pays attention to the business in a way that many engineers do not. For the very large customer his first question was what had been promised about each order and what a late one costs, which is the fact that shapes the design. On the transport rule he moved to a signature step in the driver app before checking what the rule asks for. His plan for the quarter favoured visible promises over upkeep. He would gain from a commercial partner he meets regularly, and is likely to use one well.",
     aligned: ["Starts from the promise made to the customer"],
     partial: ["Checking a rule before building for it", "Weighing upkeep against visible work"],
     gaps: [],
@@ -287,7 +287,7 @@ export const FARID: Dossier = {
   },
   outcomes: {
     remarks:
-      "This is the part of the result that keeps the recommendation cautious. Farid improves things and then moves on. A faster search went out to every region at once with no comparison, a purchase was judged by whether the supplier delivered on time and old shipments would be deleted to make room. Upkeep waits for a fault to make the case. None of this is careless, and his managers may simply not have asked for evidence. The job will ask for it every month, so he needs to show that he can work this way.",
+      "This is the part of the result that keeps the recommendation cautious. Nitin improves things and then moves on. A faster search went out to every region at once with no comparison, a purchase was judged by whether the supplier delivered on time and old shipments would be deleted to make room. Upkeep waits for a fault to make the case. None of this is careless, and his managers may simply not have asked for evidence. The job will ask for it every month, so he needs to show that he can work this way.",
     aligned: ["Fixes the point of failure and saves progress"],
     partial: ["Stating openly that a date is at risk"],
     gaps: ["Comparing before and after", "Planning capacity ahead of need"],
@@ -312,14 +312,14 @@ export const FARID: Dossier = {
   },
   joining: {
     likelihood: "Medium",
-    statement: "Farid may join, and his notice period uses all of the time available.",
+    statement: "Nitin may join, and his notice period uses all of the time available.",
     rationale: "His notice runs up to sixty days, which is the whole joining window for this job. He lives in Hyderabad and we do not know whether he would move. An early talk about dates and place would show quickly whether this can work.",
     unknowns: ["Willingness to move to Bengaluru", "Whether his notice can be shortened", "Expected pay"],
     probes: ["Could your employer release you earlier?", "Would you move, and what would you need for that?"],
   },
   stay: {
     likelihood: "High",
-    statement: "Farid is likely to stay once he has settled.",
+    statement: "Nitin is likely to stay once he has settled.",
     rationale: "He has worked for two employers in about ten years and stayed for several years with each. He values the people around him and builds them up. The open point is place: a long commute between cities would wear down an otherwise steady pattern.",
     unknowns: ["Family or other ties to Hyderabad"],
     probes: ["What has kept you at Oak Sample Software?", "What would a good third year here look like for you?"],

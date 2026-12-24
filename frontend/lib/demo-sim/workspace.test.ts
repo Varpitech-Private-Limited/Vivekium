@@ -61,7 +61,7 @@ const values = (id: string, change = {}) => {
   const { name, phone, role, department } = person(id);
   return { name, phone, role: role as Exclude<CompanyRole, "client">, department, ...change };
 };
-const invite = (change = {}) => ({ name: "Zoya Sample", email: "zoya.sample@northwind.example", phone: "+91 90000 00000", role: "recruiter" as const, department: null, ...change });
+const invite = (change = {}) => ({ name: "Swati Sample", email: "swati.sample@northwind.example", phone: "+91 90000 00000", role: "recruiter" as const, department: null, ...change });
 
 describe("permissions", () => {
   it("match the table in docs/ROLES.md, cell by cell", () => {
@@ -140,7 +140,7 @@ describe("the team", () => {
     const id = inviteStaff(s, OWNER, invite());
     expect(person(id).status).toBe("invited");
     expect(holds(person(id), "view_dashboard")).toBe(false);
-    expect(s.emails[0]).toMatchObject({ template: "staff_invite", to: "zoya.sample@northwind.example" });
+    expect(s.emails[0]).toMatchObject({ template: "staff_invite", to: "swati.sample@northwind.example" });
     expect(() => inviteStaff(s, OWNER, invite())).toThrow(/already uses/);
     expect(() => inviteStaff(s, OWNER, invite({ email: "b@northwind.example", role: "functional_head" }))).toThrow(/department/);
     expect(() => inviteStaff(s, OWNER, invite({ email: "b@northwind.example", role: "client" }))).toThrow(/below your own level/);
@@ -342,7 +342,7 @@ describe("the other pages", () => {
     expect(person("p-functional").department).toBe("Technology");
     expect(s.jobs.find((item) => item.id === "job-backend")?.department).toBe("Technology");
     expect(s.leadership.map((item) => item.department)).toEqual([null, "Technology", "Finance", "Planning"]);
-    expect(departmentsOf(s, "co-saffron")).toEqual(["Finance", "People", "Technology"]);
+    expect(departmentsOf(s, "co-saffron")).toEqual(["Finance", "People", "Production", "Quality", "Supply Chain", "Technology"]);
     setActive(s, OWNER, "p-functional", false);
     removeDepartment(s, OWNER, "Technology");
     expect(departmentsOf(s, NW)).toEqual(["Finance", "People", "Planning"]);

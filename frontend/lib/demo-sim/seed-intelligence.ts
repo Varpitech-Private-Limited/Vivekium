@@ -104,7 +104,7 @@ export const PROFILES: Record<string, HistoryProfile> = {
   "job-frontend": {
     applications: 34, shortlist: 0.38, joiners: [2],
     channels: ["careers_board", "databank", "recruiter_sourced", "apply_link"],
-    recruiter: "Kabir Sample", manager: "Divya Sample", interviewer: "Leela Sample", approver: "Gita Sample",
+    recruiter: "Karthik Sample", manager: "Divya Sample", interviewer: "Leela Sample", approver: "Gita Sample",
   },
   "job-data": {
     applications: 27, shortlist: 0.45, joiners: [3],
@@ -114,7 +114,7 @@ export const PROFILES: Record<string, HistoryProfile> = {
   "job-qa": {
     applications: 14, shortlist: 0.4, joiners: [],
     channels: ["careers_board", "apply_link", "databank"],
-    recruiter: "Kabir Sample", manager: "Divya Sample", interviewer: "Leela Sample", approver: "Meera Sample",
+    recruiter: "Karthik Sample", manager: "Divya Sample", interviewer: "Leela Sample", approver: "Meera Sample",
   },
   "job-ops": {
     applications: 21, shortlist: 0.45, joiners: [],
@@ -124,7 +124,7 @@ export const PROFILES: Record<string, HistoryProfile> = {
   "job-devops": {
     applications: 31, shortlist: 0.4, joiners: [1],
     channels: ["careers_board", "databank", "agency", "referral"],
-    recruiter: "Kabir Sample", manager: "Rohan Sample", interviewer: "Leela Sample", approver: "Gita Sample",
+    recruiter: "Karthik Sample", manager: "Rohan Sample", interviewer: "Leela Sample", approver: "Gita Sample",
   },
   "job-accounts": {
     applications: 17, shortlist: 0.5, joiners: [2],
@@ -134,7 +134,7 @@ export const PROFILES: Record<string, HistoryProfile> = {
   "job-talent": {
     applications: 24, shortlist: 0.45, joiners: [1],
     channels: ["careers_board", "referral", "recruiter_sourced"],
-    recruiter: "Kabir Sample", manager: "Meera Sample", interviewer: "Kavya Sample", approver: "Asha Sample",
+    recruiter: "Karthik Sample", manager: "Meera Sample", interviewer: "Kavya Sample", approver: "Asha Sample",
   },
   "job-sales": {
     applications: 22, shortlist: 0.4, joiners: [2],
@@ -154,20 +154,20 @@ export const PROFILES: Record<string, HistoryProfile> = {
   "job-people": {
     applications: 12, shortlist: 0.45, joiners: [],
     channels: ["careers_board", "referral"],
-    recruiter: "Farah Sample", manager: "Farah Sample", interviewer: "Farah Sample", approver: "Farah Sample",
+    recruiter: "Kavita Sample", manager: "Kavita Sample", interviewer: "Kavita Sample", approver: "Kavita Sample",
   },
   "job-platform": {
     applications: 20, shortlist: 0.4, joiners: [2],
     channels: ["careers_board", "databank"],
-    recruiter: "Farah Sample", manager: "Farah Sample", interviewer: "Farah Sample", approver: "Farah Sample",
+    recruiter: "Kavita Sample", manager: "Kavita Sample", interviewer: "Kavita Sample", approver: "Kavita Sample",
   },
 };
 
 const FIRST = [
-  "Aarav", "Anika", "Bhavna", "Chetan", "Deepa", "Eshan", "Farida", "Gaurav", "Hema", "Imran", "Jaya", "Karan",
-  "Lata", "Manish", "Nandini", "Omkar", "Pallavi", "Qasim", "Ritu", "Suresh", "Tanvi", "Uday", "Vani", "Waseem",
-  "Yamini", "Zubin", "Alok", "Bina", "Chirag", "Diya", "Ekta", "Firoz", "Gauri", "Harish", "Ira", "Jatin",
-  "Kiran", "Lakshmi", "Mohan", "Nisha", "Om", "Pooja", "Ravi", "Sneha", "Tarun", "Usha", "Varun", "Zara",
+  "Aarav", "Anika", "Bhavna", "Chetan", "Deepa", "Eshan", "Falguni", "Gaurav", "Hema", "Ishaan", "Jaya", "Karan",
+  "Lata", "Manish", "Nandini", "Omkar", "Pallavi", "Quinn", "Ritu", "Suresh", "Tanvi", "Uday", "Vani", "Wilson",
+  "Yamini", "Zubin", "Alok", "Bina", "Chirag", "Diya", "Ekta", "Felix", "Gauri", "Harish", "Ira", "Jatin",
+  "Kiran", "Lakshmi", "Mohan", "Nisha", "Om", "Pooja", "Ravi", "Sneha", "Tarun", "Usha", "Varun", "Zoe",
 ];
 const LAST = ["Example", "Sample", "Placeholder"];
 
@@ -330,7 +330,7 @@ export function seedIntelligence(now: Date = new Date()): IntelligenceStore {
     item(NORTHWIND, "metric_target", "Time to shortlist, Target: 4, Recruitment team agreement", { metric_id: "time_to_shortlist", value: 4, source: "Recruitment team agreement" }, start, null, "time_to_shortlist"),
     // The other sample companies have only begun: their dashboards ask for more.
     item("co-bluefinch", "assessment_charge", `Per assessment, ${inr(700)}`, { basis: "each", amount: 700, currency: "INR" }, start, null, "", "Asha Sample"),
-    item("co-saffron", "action_sla", "Profile review, Hours allowed: 72", { action_type: "profile_review", hours: 72 }, start, null, "profile_review", "Farah Sample"),
+    item("co-saffron", "action_sla", "Profile review, Hours allowed: 72", { action_type: "profile_review", hours: 72 }, start, null, "profile_review", "Kavita Sample"),
   ];
 
   let count = 0;

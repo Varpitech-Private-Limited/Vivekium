@@ -71,6 +71,17 @@ export const blankWorkspace = (companyId: string, createdAt: string): Workspace 
 
 const northwind = "Northwind Example Pvt Ltd";
 
+/** The workspace of each company that only posts jobs: id, website, departments, days since it joined. */
+const MORE_COMPANIES: [string, string, string[], number][] = [
+  ["co-kaveri", "kaveri-motors.example", ["Finance", "Maintenance", "Operations", "Safety"], 75],
+  ["co-indus", "indus-bank.example", ["Compliance", "Credit", "Retail Banking"], 95],
+  ["co-ganga", "ganga-pharma.example", ["Quality", "Regulatory", "Sales"], 50],
+  ["co-coral", "coral-retail.example", ["Merchandising", "Stores"], 40],
+  ["co-deccan", "deccan-infra.example", ["Projects"], 65],
+  ["co-lotus", "lotus-hotels.example", ["Front Office", "Kitchen"], 35],
+  ["co-banyan", "banyan-schools.example", ["Academics", "School Leadership"], 55],
+];
+
 /** The rest of the Northwind team, so every company role can be tried. */
 export const WORKSPACE_PERSONAS: Persona[] = [
   { id: "p-staff-ceo", portal: "company", name: "Gita Sample", role: "CEO", email: "gita.sample@northwind.example", organisation: northwind, about: "Writes what the whole company needs from the people it hires." },
@@ -78,8 +89,8 @@ export const WORKSPACE_PERSONAS: Persona[] = [
   { id: "p-chro", portal: "company", name: "Kavya Sample", role: "CHRO", email: "kavya.sample@northwind.example", organisation: northwind, about: "Leads HR, and approves what the company sends them." },
   { id: "p-cxo", portal: "company", name: "Rohan Sample", role: "Chief Technology Officer", email: "rohan.sample@northwind.example", organisation: northwind, about: "Takes part in leadership hiring, and approves what is sent to them." },
   { id: "p-finance-head", portal: "company", name: "Neha Sample", role: "Functional Head", email: "neha.sample@northwind.example", organisation: northwind, about: "Writes what the department needs from the people it hires." },
-  { id: "p-recruiter-2", portal: "company", name: "Kabir Sample", role: "Talent Partner", email: "kabir.sample@northwind.example", organisation: northwind, about: "Publishes jobs, keeps candidates informed and records decisions." },
-  { id: "p-coordinator", portal: "company", name: "Sana Sample", role: "HR / TA Coordinator", email: "sana.sample@northwind.example", organisation: northwind, about: "Arranges interviews and keeps candidates informed." },
+  { id: "p-recruiter-2", portal: "company", name: "Karthik Sample", role: "Talent Partner", email: "karthik.sample@northwind.example", organisation: northwind, about: "Publishes jobs, keeps candidates informed and records decisions." },
+  { id: "p-coordinator", portal: "company", name: "Shreya Sample", role: "HR / TA Coordinator", email: "shreya.sample@northwind.example", organisation: northwind, about: "Arranges interviews and keeps candidates informed." },
   { id: "p-bgv", portal: "company", name: "Tara Sample", role: "BGV / Compliance", email: "tara.sample@northwind.example", organisation: northwind, about: "Handles background verification on the jobs they are added to." },
   // The same person in a second company, so the workspace switcher has somewhere to go.
   { id: "p-owner-bluefinch", portal: "company", name: "Asha Sample", role: "Company Admin", email: "asha.sample@northwind.example", organisation: "Bluefinch Sample Health Ltd", about: "Runs the workspace day to day and manages the team below." },
@@ -227,23 +238,23 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
       member("p-finance-head", "Neha Sample", "functional_head", { department: "Finance" }),
       member("p-chro", "Kavya Sample", "chro"),
       member("p-cxo", "Rohan Sample", "cxo", { roleTitle: "Chief Technology Officer" }),
-      member("p-recruiter-2", "Kabir Sample", "recruiter", { roleTitle: "Talent Partner" }),
-      member("p-coordinator", "Sana Sample", "coordinator", { pins: { view_staff: true } }),
+      member("p-recruiter-2", "Karthik Sample", "recruiter", { roleTitle: "Talent Partner" }),
+      member("p-coordinator", "Shreya Sample", "coordinator", { pins: { view_staff: true } }),
       member("p-bgv", "Tara Sample", "bgv_officer"),
       member("staff-nila", "Nila Sample", "recruiter", { status: "invited", joined: false }),
-      member("staff-zara", "Zara Sample", "interview_manager", { status: "invited", joined: false }),
+      member("staff-nandita", "Nandita Sample", "interview_manager", { status: "invited", joined: false }),
       member("staff-omkar", "Omkar Sample", "hiring_manager", { status: "disabled" }),
       member("p-owner-bluefinch", "Asha Sample", "recruitment_manager", { ...bluefinch, email: "asha.sample@northwind.example" }),
       member("staff-kiran", "Kiran Sample", "client", { ...bluefinch, email: "kiran.sample@bluefinch.example" }),
       member("staff-tanvi", "Tanvi Sample", "hr_manager", { ...bluefinch, email: "tanvi.sample@bluefinch.example" }),
-      member("staff-farah", "Farah Sample", "client", { ...saffron, email: "farah.sample@saffron.example" }),
-      member("staff-imran", "Imran Sample", "recruitment_manager", { ...saffron, email: "imran.sample@saffron.example" }),
+      member("staff-kavita", "Kavita Sample", "client", { ...saffron, email: "kavita.sample@saffron.example" }),
+      member("staff-rajesh", "Rajesh Sample", "recruitment_manager", { ...saffron, email: "rajesh.sample@saffron.example" }),
     ],
     audit: [
-      change("aud-nw-6", 1, "Zara Sample", "Invited as Interviewer."),
-      change("aud-nw-5", 2, "Sana Sample", "Permissions changed. View staff: granted."),
+      change("aud-nw-6", 1, "Nandita Sample", "Invited as Interviewer."),
+      change("aud-nw-5", 2, "Shreya Sample", "Permissions changed. View staff: granted."),
       change("aud-5", 3, "Nila Sample", "Invited as Recruiter."),
-      change("aud-nw-4", 9, "Kabir Sample", "Role changed from Recruiter to Talent Partner."),
+      change("aud-nw-4", 9, "Karthik Sample", "Role changed from Recruiter to Talent Partner."),
       change("aud-nw-3", 18, "Neha Sample", "Accepted the invitation."),
       change("aud-nw-2", 19, "Neha Sample", "Invited as Functional Head."),
       change("aud-nw-1", 30, "Rohan Sample", "Invited as Chief Technology Officer."),
@@ -285,12 +296,14 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
       {
         ...blankWorkspace("co-saffron", daysAgo(60)),
         website: "saffron.example",
-        departments: ["Finance", "People", "Technology"],
+        departments: ["Finance", "People", "Production", "Quality", "Supply Chain", "Technology"],
         lots: [growth.lot],
         purchases: [growth.purchase],
         ledger: newestFirst([growth.row, ...used("sf", "NON_STEM", [14, 10, 2]), ...used("sf", "STEM", [7])]),
-        documents: [{ type: "pan_card", fileName: "sample-pan.pdf", size: 1_000, at: daysAgo(58), by: "Farah Sample" }],
+        documents: [{ type: "pan_card", fileName: "sample-pan.pdf", size: 1_000, at: daysAgo(58), by: "Kavita Sample" }],
       },
+      // The companies of the other industries: jobs on the board, no team to sign in as.
+      ...MORE_COMPANIES.map(([companyId, website, departments, age]) => ({ ...blankWorkspace(companyId, daysAgo(age)), website, departments: [...departments] })),
     ],
     leadership: [
       {
@@ -406,7 +419,7 @@ export function createWorkspaceSeed(daysAgo: (days: number, hours?: number) => s
         createdAt: daysAgo(15),
         assignedTo: "Priya Sample",
         messages: [
-          message("sm-4", "customer", "Farah Sample", "Our accounts team needs the invoice for the Growth plan.", 15),
+          message("sm-4", "customer", "Kavita Sample", "Our accounts team needs the invoice for the Growth plan.", 15),
           message("sm-5", "staff", "Priya Sample", "It is on the Billing page, under Purchases and invoices.", 14),
         ],
       },

@@ -377,10 +377,10 @@ describe("changing the job", () => {
 
     await waitFor(() => expect(answers.j2).toBeTruthy());
     await act(async () =>
-      answers.j2(rankedPage([candidate({ link_id: "l-zoya", full_name: "Zoya Analyst" })]))
+      answers.j2(rankedPage([candidate({ link_id: "l-swati", full_name: "Swati Analyst" })]))
     );
     await act(async () => answers.j1(rankedPage(ROWS)));
-    expect(screen.getByText("Zoya Analyst")).toBeTruthy();
+    expect(screen.getByText("Swati Analyst")).toBeTruthy();
     expect(screen.queryByText("Asha Applied")).toBeNull();
   });
 });
