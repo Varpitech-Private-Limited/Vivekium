@@ -79,6 +79,11 @@ const PUBLIC_PREFIXES = [
   "/assessments/invite",
 ];
 
+/** The 404 is not a protected page: no sign-in redirect and no outage screen over it. */
+function onNotFoundPage(): boolean {
+  return typeof document !== "undefined" && document.querySelector("[data-not-found]") !== null;
+}
+
 function isPublicPath(pathname: string): boolean {
   if (pathname === "/") return true;
   return PUBLIC_PREFIXES.some(
@@ -165,10 +170,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // The server has definitively refused the session and the silent refresh
       // inside api() could not save it. On a protected route there is nothing
       // left to render, so send them to sign in once, remembering where they
-      // were. Public routes render signed-out and are left alone.
+      // were. Public routes render signed-out and are left alone, and so is
+      // the 404: an unknown address is not a protected page, and sending it
+      // to sign in replaced "We could not find that page" with Login.
       if (
         typeof window !== "undefined" &&
-        !isPublicPath(window.location.pathname)
+        !isPublicPath(window.location.pathname) &&
+        !onNotFoundPage()
       ) {
         const next = encodeURIComponent(
           window.location.pathname + window.location.search
@@ -331,7 +339,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
       }}
     >
-      {unreachable && !user && !isPublicPath(pathname ?? "") ? (
+      {unreachable && !user && !isPublicPath(pathname ?? "") && !onNotFoundPage() ? (
         <div
           role="alert"
           className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center"

@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 
 export default function NotFound() {
   return (
-    <div className="site-light flex min-h-screen flex-col overflow-x-clip bg-white text-ink">
+    <div data-not-found className="site-light flex min-h-screen flex-col overflow-x-clip bg-white text-ink">
       <SiteHeader />
       <main id="main" className="vs flex-1">
         <section className="sec sl">
