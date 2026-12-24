@@ -64,13 +64,6 @@ METHOD_RUBRIC = "rubric"                           # the stored rubric written w
 METHOD_GENERAL_STANDARD = "general_standard"       # a rubric-scored row with no stored rubric
 METHOD_BEHAVIOURAL_STANDARD = "behavioural_standard"  # one judgement across a behavioural skill
 METHOD_UNANSWERED = "unanswered"                   # nothing gradeable was given
-#: `ItemEvaluation.failure` of an AI interview answer the classifier read an
-#: injection attempt in (`miti.interview.NEEDS_REVIEW`). Both route the report
-#: to a person (`aggregation`); neither is a conduct penalty.
-FAILURE_HELD_FOR_REVIEW = "held_for_review"
-FAILURE_SPAN_REMOVED = "span_removed"
-REVIEW_FAILURES: tuple[str, ...] = (FAILURE_HELD_FOR_REVIEW, FAILURE_SPAN_REMOVED)
-
 METHODS: tuple[str, ...] = (
     METHOD_OBJECTIVE,
     METHOD_CODING,
@@ -115,6 +108,10 @@ class ItemEvaluation:
     weight: float
     method: str
     failure: str | None = None
+    #: `miti.interview.NEEDS_REVIEW` of an AI interview answer the classifier
+    #: read an attempt to direct the AI in. Any value routes the report to a
+    #: person (`aggregation`); it is never a conduct penalty. In-process only.
+    review: str | None = None
 
     def __post_init__(self) -> None:
         if self.status not in ANSWER_STATUSES:

@@ -527,7 +527,7 @@ async def test_a_held_answer_is_never_read_by_a_model_and_takes_the_lowest_grade
     judge = _Judge()
     grade = await _grade(skill, [_question(skill)], [record], judge)
     assert judge.calls == [] and grade.status == ANSWER_GRADED and grade.grade == rating.GRADE_NOT
-    assert grade.items[0].failure == items.FAILURE_HELD_FOR_REVIEW and grade.items[0].weight > 0
+    assert grade.items[0].review == interview.REVIEW_NOT_ASSESSED and grade.items[0].weight > 0
     assert grade.used_answers == ()
     assert record.ai_evaluation_json == {"grade_word": rating.GRADE_NOT, "reason": interview.HELD_REASON}
     assert interview.report_word(record) == (rating.GRADE_NOT, interview.HELD_REASON)
@@ -552,17 +552,17 @@ async def test_an_answer_with_its_span_removed_is_graded_on_what_remains_and_sen
     judge = _Judge()
     grade = await _grade(skill, [_question(skill)], [record], judge)
     assert grade.status == ANSWER_GRADED and judge.payloads()[0]["answer"].endswith("[content removed]")
-    assert grade.items[0].failure == items.FAILURE_SPAN_REMOVED
+    assert grade.items[0].review == interview.REVIEW_SPAN_REMOVED
 
 
-@pytest.mark.parametrize("failure", [items.FAILURE_HELD_FOR_REVIEW, items.FAILURE_SPAN_REMOVED])
-def test_an_answer_held_for_review_routes_the_report_to_a_person(failure: str) -> None:
+@pytest.mark.parametrize("review", [interview.REVIEW_NOT_ASSESSED, interview.REVIEW_SPAN_REMOVED])
+def test_an_answer_held_for_review_routes_the_report_to_a_person(review: str) -> None:
     from app.services.miti.grades import ItemEvaluation
 
     plain = _skill_grade(80)
     flagged = SkillGrade(
         skill_id=plain.skill_id, name=plain.name, bucket=plain.bucket, priority=1, status=ANSWER_GRADED,
-        score=80, grade=plain.grade, items=(ItemEvaluation(uuid.uuid4(), ANSWER_GRADED, 80, 1.0, "rubric", failure),),
+        score=80, grade=plain.grade, items=(ItemEvaluation(uuid.uuid4(), ANSWER_GRADED, 80, 1.0, "rubric", review=review),),
     )
     assert not any("direct the AI" in r for r in aggregation.aggregate((), skill_grades=[plain]).review_reasons)
     out = aggregation.aggregate((), skill_grades=[flagged])

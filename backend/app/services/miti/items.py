@@ -89,8 +89,6 @@ from app.services.miti.grades import (
     ANSWER_GRADED,
     ANSWER_NOT_ASSESSED,
     ANSWER_UNANSWERED,
-    FAILURE_HELD_FOR_REVIEW,
-    FAILURE_SPAN_REMOVED,
     METHOD_BEHAVIOURAL_STANDARD,
     METHOD_EVIDENCE,
     METHOD_GENERAL_STANDARD,
@@ -466,11 +464,13 @@ async def _interview_item(
         # a person reads the report (`aggregation`).
         _store_word(record, rating.GRADE_NOT, interview.HELD_REASON)
         return ItemEvaluation(
-            question.id, ANSWER_GRADED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED, FAILURE_HELD_FOR_REVIEW
+            question.id, ANSWER_GRADED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED, review=review
         ), None
     if not answer_quality.assess(said).substantive:
         _store_word(record, rating.GRADE_NOT, UNANSWERED_REASON)
-        return ItemEvaluation(question.id, ANSWER_UNANSWERED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED), None
+        return ItemEvaluation(
+            question.id, ANSWER_UNANSWERED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED, review=review
+        ), None
     # Evidence is filed before the grade is asked for, as for every item.
     await record_evidence()
     rubric, method = question.rubric_json, METHOD_RUBRIC
@@ -487,10 +487,9 @@ async def _interview_item(
         failure = judged.failure or FAILURE_EVALUATION_DEGRADED
         _log_not_assessed(context, skill, question.id, failure)
         _store_word(record, None, NOT_ASSESSED_REASON)
-        return ItemEvaluation(question.id, ANSWER_NOT_ASSESSED, None, weight, method, failure), said
+        return ItemEvaluation(question.id, ANSWER_NOT_ASSESSED, None, weight, method, failure, review), said
     _store_word(record, rating.grade_for_percent(judged.score), judged.reason)
-    flagged = FAILURE_SPAN_REMOVED if review == interview.REVIEW_SPAN_REMOVED else None
-    return ItemEvaluation(question.id, ANSWER_GRADED, judged.score, weight, method, flagged), said
+    return ItemEvaluation(question.id, ANSWER_GRADED, judged.score, weight, method, review=review), said
 
 
 def _store_word(record: Any, word: str | None, reason: str | None) -> None:

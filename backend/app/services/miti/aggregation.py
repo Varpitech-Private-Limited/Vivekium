@@ -66,7 +66,7 @@ from typing import Any, Mapping, Sequence
 from app.services import rating
 from app.services.miti import caps
 from app.services.miti.dimensions import DIM_AUTHENTICITY, DimensionResult, band_for
-from app.services.miti.grades import ANSWER_NOT_ASSESSED, REVIEW_FAILURES, SkillGrade, must_have_failed
+from app.services.miti.grades import ANSWER_NOT_ASSESSED, SkillGrade, must_have_failed
 
 __all__ = [
     # Re-exported deliberately: `pipeline` reads the authenticity dimension
@@ -1023,7 +1023,7 @@ def aggregate(
             + ", ".join(sorted(out.insufficient_skills))
         )
     held = sorted({
-        grade.name for grade in skill_grades for item in grade.items if item.failure in REVIEW_FAILURES
+        grade.name for grade in skill_grades for item in grade.items if item.review
     })
     if held:
         reasons.append(
