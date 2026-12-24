@@ -31,6 +31,7 @@ locals {
         AWS_LWA_READINESS_CHECK_PATH = "/api/health"
         AWS_LWA_INVOKE_MODE          = "response_stream"
         REQUIRE_JWT_SECRET           = "true"
+        VOICE_RELAY_ONLY             = "true"
       }
     }
     web = { command = null, timeout = 30, memory = 1024, reserved = 100, env = {} }

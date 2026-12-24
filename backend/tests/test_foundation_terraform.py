@@ -201,17 +201,28 @@ def test_only_the_http_functions_start_the_web_adapter_in_the_python_image():
 def test_the_sarvam_relay_streams_from_the_api_image_behind_cloudfront():
     """AI_INTERVIEW_DESIGN 7.1: the relay runs the api image and app, streams its
     NDJSON through a RESPONSE_STREAM URL behind origin access control, holds
-    the api's data access and no Transcribe grant, and CloudFront sends only
+    only its parameters and the relay store (no database, bucket, model,
+    queue or Transcribe grant) and serves only the relay routes, and CloudFront sends only
     GET /api/voice-relay/* to it, before the /api/* behaviour."""
     functions = _module_source("functions")
     relay = re.search(r"\n\s*voice-relay\s*=\s*\{(.*?)\n    \}", functions, re.S).group(1)
     assert 'command = ["api"], timeout = 330, memory = 512, reserved = 30, image = "api"' in relay
     assert 'AWS_LWA_INVOKE_MODE          = "response_stream"' in relay
+    assert 'VOICE_RELAY_ONLY             = "true"' in relay
+    assert functions.count('VOICE_RELAY_ONLY             = "true"') == 1
     assert "var.images[try(each.value.image, each.key)].uri" in functions
     assert 'voice-relay = "RESPONSE_STREAM"' in functions
     assert 'authorization_type = "AWS_IAM"' in functions
     iam = _source(MODULES / "functions" / "iam.tf")
-    assert 'contains(["api", "voice-relay", "worker", "worker-long"], each.key) ? data.aws_iam_policy_document.data.json' in iam
+    assert 'contains(["api", "worker", "worker-long"], each.key) ? data.aws_iam_policy_document.data.json' in iam
+    assert 'each.key == "voice-relay" ? data.aws_iam_policy_document.relay.json' in iam
+    start = iam.index('data "aws_iam_policy_document" "relay"')
+    narrow = iam[start: iam.index('data "aws_iam_policy_document"', start + 1)]
+    granted = set(re.findall(r'"((?:\w|-)+:\w+)"', narrow))
+    assert granted == {
+        "ssm:GetParametersByPath", "dynamodb:DeleteItem", "dynamodb:GetItem",
+        "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem",
+    }, granted
     assert 'each.key == "api" ? data.aws_iam_policy_document.voice_stream.json' in iam
 
     edge = _source(MODULES / "edge" / "distribution.tf")
@@ -315,7 +326,7 @@ def test_the_nat_swaps_before_installing_and_a_new_script_means_a_new_instance()
 def test_the_parameter_path_is_granted_as_the_loader_asks_for_it():
     """The loader calls GetParametersByPath with the trailing slash."""
     iam = (REPO / "infra" / "modules" / "functions" / "iam.tf").read_text(encoding="utf-8")
-    assert iam.count('parameter${var.parameter_path}",') == iam.count('sid     = "OwnParameters"') == 2
+    assert iam.count('parameter${var.parameter_path}",') == iam.count('sid     = "OwnParameters"') == 3
     main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
     assert re.search(r'parameter_path\s+= "/vivekium/production/"', main)
 

@@ -336,6 +336,10 @@ class Settings(BaseSettings):
     sarvam_stream_url: str = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
     #: The relay's same-origin path, routed by CloudFront to the voice-relay function.
     voice_relay_path: str = "/api/voice-relay"
+    #: True on the voice-relay function only: every path but the relay's own and
+    #: `/api/health` (its readiness and release check) answers 404 there, so
+    #: the function that holds no database grant serves no route needing one.
+    voice_relay_only: bool = False
 
     @property
     def sarvam_enabled(self) -> bool:

@@ -113,6 +113,27 @@ data "aws_iam_policy_document" "data" {
   }
 }
 
+# voice-relay only: its parameters (the Sarvam key) and the short-lived store
+# the relay sessions live in, with the item actions backend/app/core/kv.py uses.
+# No database, bucket, model or queue: the process serves only the relay routes
+# (VOICE_RELAY_ONLY).
+data "aws_iam_policy_document" "relay" {
+  statement {
+    sid     = "OwnParameters"
+    actions = ["ssm:GetParametersByPath"]
+    resources = [
+      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${trimsuffix(var.parameter_path, "/")}",
+      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${var.parameter_path}",
+    ]
+  }
+
+  statement {
+    sid       = "RelaySessions"
+    actions   = ["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"]
+    resources = [var.table_arn]
+  }
+}
+
 # both workers: consume the queues and send mail.
 data "aws_iam_policy_document" "worker" {
   statement {
@@ -185,8 +206,8 @@ data "aws_iam_policy_document" "combined" {
   for_each = local.functions
   source_policy_documents = compact([
     data.aws_iam_policy_document.base[each.key].json,
-    # voice-relay: the api's data access (its parameters, the short-lived store); no Transcribe grant.
-    contains(["api", "voice-relay", "worker", "worker-long"], each.key) ? data.aws_iam_policy_document.data.json : "",
+    contains(["api", "worker", "worker-long"], each.key) ? data.aws_iam_policy_document.data.json : "",
+    each.key == "voice-relay" ? data.aws_iam_policy_document.relay.json : "",
     contains(["worker", "worker-long"], each.key) ? data.aws_iam_policy_document.worker.json : "",
     each.key == "api" ? data.aws_iam_policy_document.voice_stream.json : "",
     each.key == "migrate" ? data.aws_iam_policy_document.migrate.json : "",
