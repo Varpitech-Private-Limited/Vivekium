@@ -296,7 +296,7 @@ async def _refuse_if_undeliverable(email: str) -> None:
     this says nothing about whether an account exists."""
     if await security_email.take_undeliverable("registration", email):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=security_email.UNDELIVERABLE_DETAIL,
         )
 

@@ -2,6 +2,8 @@
 
 **Status:** current. Alarms publish to the `vivekium-alerts` topic; the weekly `scheduled.yml` fails if its email subscription is pending. Account, region and profile: [DEPLOY_AWS.md](DEPLOY_AWS.md).
 
+The assessment's alarms (`vivekium-assessment-task-failed`, `vivekium-papers-not-swept`, `vivekium-ai-check-failed`) are in [ASSESSMENT_RUNBOOK.md](ASSESSMENT_RUNBOOK.md).
+
 ## http-5xx
 
 `vivekium-api-http-5xx` or `vivekium-web-http-5xx`: the function answered HTTP 5xx at least 3 times in 5 minutes. Lambda `Errors` does not see this, because an API that returns 500 has not crashed.

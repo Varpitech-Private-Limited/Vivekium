@@ -71,12 +71,12 @@ def _require_name(name: str | None) -> str:
     shown = display_name(name or "")
     if not shown:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="A department needs a name.",
         )
     if len(shown) > DEPARTMENT_NAME_MAX:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"A department name is at most {DEPARTMENT_NAME_MAX} characters.",
         )
     return shown
@@ -138,7 +138,7 @@ async def require_department(
     ).scalars().first()
     if department is None or not (department.is_active or department.id == held):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=DEPARTMENT_NOT_FOUND,
         )
     return department
@@ -251,7 +251,7 @@ async def assign_job_department(
             row.normalized_name for row in await list_departments(session, job.tenant_id)
         }:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=DEPARTMENT_NOT_SET_UP,
             )
         department = await resolve_or_create(session, job.tenant_id, name)

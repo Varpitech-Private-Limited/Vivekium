@@ -42,4 +42,4 @@ def require_valid(password: str) -> None:
     """422 with the rule sentence when the password breaks it."""
     detail = problem(password)
     if detail:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=detail)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
