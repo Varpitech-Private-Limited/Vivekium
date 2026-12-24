@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 const CROSSING = [
   ["components/auth-shell.tsx", /<a\s+href=\{href\}/],
   ["components/company-register-flow.tsx", /<a href="\/company\/login"/],
-  ["components/landing/investment-section.tsx", /<a\s+href=\{buyNowHref\(plan\)\}/],
+  ["components/site/pricing/plan-cards.tsx", /<a\s+href=\{buyNowHref\(plan\)\}/],
 ] as const;
 
 describe("links that cross hosts", () => {

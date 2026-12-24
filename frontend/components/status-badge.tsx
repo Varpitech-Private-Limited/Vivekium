@@ -8,8 +8,8 @@ import { cn } from "@/lib/utils";
  * Colour is meaning here, not decoration, so every chip pairs a tinted
  * background with a matching FOREGROUND from the same ramp: a status is never
  * conveyed by a grey wash, and the label always reads at full contrast. The
- * ramp is the shared rating ramp from the design brief, reused so a green in
- * one table means the same thing as a green in the next.
+ * ramp is the shared rating ramp from the design brief, reused so a violet in
+ * one table means the same thing as a violet in the next.
  *
  * A status the map does not know falls back to the neutral chip rather than
  * rendering unstyled, because a new backend stage must never look broken.

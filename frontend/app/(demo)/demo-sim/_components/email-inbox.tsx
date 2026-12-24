@@ -18,14 +18,14 @@ import { cn } from "@/lib/utils";
 export function EmailPreview({ email }: { email: DemoEmail }) {
   const body = renderEmail(email);
   return (
-    <article className="rounded-xl border border-border bg-canvas p-4 sm:p-8" aria-label={body.subject}>
+    <article className="rounded-2xl border border-border bg-violet-50 p-4 sm:p-8" aria-label={body.subject}>
       <dl className="mx-auto max-w-xl space-y-1 pb-5 text-sm">
         <div><dt className="inline font-semibold">From: </dt><dd className="inline">{email.from}</dd></div>
         <div><dt className="inline font-semibold">To: </dt><dd className="inline break-all">{email.toName}, {email.to}</dd></div>
         <div><dt className="inline font-semibold">Subject: </dt><dd className="inline">{body.subject}</dd></div>
         <div><dt className="inline font-semibold">Sent: </dt><dd className="inline">{moment(email.at)}</dd></div>
       </dl>
-      <div className="mx-auto max-w-xl rounded-xl border border-border bg-surface p-5 sm:p-8">
+      <div className="mx-auto max-w-xl rounded-2xl border border-border bg-surface p-5 sm:p-8">
         <Logo height={28} />
         <h2 className="mt-6 text-heading font-semibold">{body.heading}</h2>
         <p className="mt-4 text-body">Hello {email.toName},</p>
@@ -67,7 +67,7 @@ export function EmailInbox({ emails, showRecipient = false }: { emails: DemoEmai
   }
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-      <ul className="max-h-[60vh] divide-y divide-border overflow-y-auto rounded-xl border border-border bg-surface lg:max-h-[70vh]">
+      <ul className="max-h-[60vh] divide-y divide-border overflow-y-auto rounded-2xl border border-border bg-surface lg:max-h-[70vh]">
         {emails.map((email) => (
           <li key={email.id}>
             <button

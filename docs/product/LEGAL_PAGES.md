@@ -5,13 +5,13 @@
 
 ## 1. Where the text lives
 
-- One source, `frontend/lib/legal/documents.ts`: the Privacy Policy (15 sections, with the Cancellation and Refund Policy as section 14) and the Terms & Conditions (23 sections). The owner's text of 21 December 2026 is kept word for word, checked by `website-copy.test.tsx`; section 5 lists what the 2026-12-22 text adds and section 6 what the 2026-12-24 text changes.
+- One source, `frontend/lib/legal/documents.ts`: the Privacy Policy (15 sections, with the Cancellation and Refund Policy as section 14) and the Terms & Conditions (23 sections). The owner's text of 21 December 2026 is kept word for word, checked by `website-copy.test.tsx`; section 5 lists what the 2026-12-22 text adds and section 6 what the 2026-12-24 text changes (section 7: the website brief's edits).
 - `/privacy` and `/terms` render it, and so does the card the portals open (`components/legal/`). `legal.test.tsx` checks that both read the same, that sections are numbered in order and that each page's contents list links to them.
 - The assessment consent sentence names "Terms of Service" and "Privacy Policy". Those names open the card; the Terms page itself is headed "Terms & Conditions".
 
 ## 2. Versions
 
-A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-22`, terms `2026-12-24`. `consent_version` (`assessment_consent_version`) names the sentence and the statements shown beside it: `2026-12-24.1`; `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
+A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-24`, terms `2026-12-24`. `consent_version` (`assessment_consent_version`) names the sentence and the statements shown beside it: `2026-12-24.1`; `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
 
 ## 3. What the new text changes, for the owner and the lawyer
 
@@ -23,7 +23,7 @@ A candidate agrees once per assessment, and the row stores `privacy_policy_versi
 | Cancellation | At any time, ending at the paid period | May not be available after activation, provisioning or delivery |
 | Plan terms | Rollover, Trial and renewal written in the Terms | The Terms point to the Plans & Pricing page |
 | Marketing email | "We do not send marketing email" | Promotional communications where permitted, with consent where required, and an opt-out |
-| Grievances | Acknowledged in 7 days, answered in 30 | Acknowledged in 48 hours, addressed in the period the law sets. Grievance Officer named: Manjunath Madugula |
+| Grievances | Acknowledged in 7 days, answered in 30 | Acknowledged in 48 hours, addressed in the period the law sets. Grievance Officer of Varpitech Private Limited, no person named (section 7) |
 | Liability | None for indirect loss; no cap | Capped at the amount paid in the 12 months before the event (V-33) |
 | New clauses | | Minimum age 18, indemnity, confidentiality, warranty disclaimer, promises about transfers outside India, no training of a competing service |
 | No longer stated | Tenant isolation, encryption in transit, audit records, Databank consent and withdrawal, no use of protected characteristics, notice before erasure for inactivity, and that a signed order form overrides the Terms | |
@@ -69,6 +69,18 @@ Terms sections 6 and 10 change, and the Plans & Pricing page with section 10. Th
 
 **Who is asked to agree again.** Nobody because of the date. The product stores no acceptance of the Terms for an account, and no screen compares versions at sign-in. A candidate agrees once for each assessment, before it starts, and that row stores the new version. A candidate who had agreed and not started is shown the consent again because the consent wording changed (W-96). One who had started is not asked, and keeps the wording and versions already accepted.
 
-## 7. What none of these changes touch
+## 7. The website brief of 2026-12-24 (W-102)
+
+In a separate commit for the company's lawyer, who has not reviewed it (O-L1); release pending. No other legal wording changes.
+
+| Place | Change |
+|---|---|
+| Privacy 12 | "Grievance Officer, Varpitech Private Limited" replaces the officer's name; email, address and telephone unchanged |
+| Privacy 7 | Adds: "The same employer may keep a candidate's V-HINT Analysis and photo only where the candidate has agreed." |
+| Terms 6 | An assessment that ends before completion, for any reason including loss of camera or microphone, is unfinished and uses no report |
+| Terms 10 | Adds after the unfinished-assessment sentence that this includes one ended by a camera or microphone stop |
+| Both | Effective date is the day the change goes live |
+
+## 8. What none of these changes touch
 
 No price, refund term or commercial term changes. Removal of inactive profiles is off (`consent_auto_deletion_enabled`), so the policy does not promise it.

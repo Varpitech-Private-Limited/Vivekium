@@ -165,7 +165,7 @@ export function BgvResultsPanel({ candidateId }: { candidateId: string }) {
             {/* Teal carries what is corroborated; a mismatch stays neutral
                 prose because provenance is context, never a verdict. */}
             {item.domain_match_result === "matched" ? (
-              <Badge className="mt-2 border-teal-600 bg-transparent text-teal-700">
+              <Badge className="mt-2 border-transparent bg-teal-50 text-teal-700">
                 {DOMAIN_COPY.matched}
               </Badge>
             ) : (

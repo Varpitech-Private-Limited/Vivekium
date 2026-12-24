@@ -3,18 +3,16 @@
  *
  * WHY THIS EXISTS SEPARATELY FROM `scripts/check-contrast.mjs`
  * -------------------------------------------------------------
- * That script asserts the BRAND tokens: that navy is readable, that teal-700
- * is the text teal and that teal-600 is still below the bar. This asserts the
- * pairs THIS surface composes, which is a different question: a token can be
+ * That script asserts the BRAND tokens one by one. This asserts the pairs
+ * THIS surface composes, which is a different question: a token can be
  * fine on white and fail against the background it is actually painted on.
  *
  * spec-doc6 §8.3: "Accessibility is a gate, not a polish item... contrast
  * assertions passing in both themes." Both themes is the operative half. The
- * rating ramp INVERTS between them (the light theme's `-fg` is a dark ink and
- * the dark theme's is a pale tint), so a pair checked in one theme tells you
- * nothing about the other, and the failure mode is a pale green pill on a pale
- * green background that nobody notices until somebody with the dark theme on
- * tries to read a grade.
+ * violet rating ramp is redefined for the ink page (the weakest chips turn
+ * from white to dark card fills), so a pair checked in one theme tells you nothing
+ * about the other, and the failure mode is a pale violet pill nobody notices
+ * until somebody with the dark theme on tries to read a grade.
  *
  * The triples are read out of `app/globals.css`, the same strings the browser
  * resolves, so this cannot pass against a copy that has drifted.
@@ -102,20 +100,24 @@ function darkToken(name: string): [number, number, number] {
   return DARK[name] ?? LIGHT[name];
 }
 
-//: The pairs column 4 actually paints (`grade.ts` GRADE_CLASS): `bg-rating-N-bg`
-//: with `text-rating-N`, one per grade word.
+//: The pairs the grade chip actually paints (`rating-label.tsx` BAND_STYLES):
+//: `bg-rating-N-bg` with `text-rating-N`, one per grade word.
 const GRADE_PAIRS: Array<[string, string, string]> = [
   ["Highly Matching", "rating-1", "rating-1-bg"],
   ["Matching", "rating-2", "rating-2-bg"],
   ["Partly Matching", "rating-3", "rating-3-bg"],
-  ["Not Matching", "rating-5", "rating-5-bg"],
+  ["Not Matching", "rating-4", "rating-4-bg"],
 ];
+
+//: WCAG 1.4.11: the Not Matching chip is a white (light) or card (dark) fill,
+//: so its ink border is what separates it from the page.
+const NON_TEXT_MINIMUM = 3;
 
 //: WCAG 1.4.3. The grade label is 12px bold, which is not "large text" under
 //: 1.4.3's definition (18.66px bold / 24px regular), so the full 4.5 applies.
 const TEXT_MINIMUM = 4.5;
 
-describe("the ReadyPick Grade, light theme", () => {
+describe("the grade chips, light theme", () => {
   it.each(GRADE_PAIRS)("%s is readable", (_label, fg, bg) => {
     expect(ratio(LIGHT[`${fg}-fg`], LIGHT[bg])).toBeGreaterThanOrEqual(
       TEXT_MINIMUM
@@ -126,17 +128,28 @@ describe("the ReadyPick Grade, light theme", () => {
     expect(
       ratio(LIGHT["warning-foreground"] ?? [0, 0, 100], LIGHT.warning)
     ).toBeGreaterThanOrEqual(TEXT_MINIMUM);
-    expect(LIGHT.warning).not.toEqual(LIGHT["rating-5-fg"]);
+    expect(LIGHT.warning).not.toEqual(LIGHT["rating-4-bg"]);
+  });
+
+  it("the Not Matching chip's ink border stands off the page", () => {
+    expect(ratio(LIGHT.ink, LIGHT["rating-4-bg"])).toBeGreaterThanOrEqual(NON_TEXT_MINIMUM);
+    expect(ratio(LIGHT.ink, LIGHT.canvas)).toBeGreaterThanOrEqual(NON_TEXT_MINIMUM);
+  });
+
+  it("the primary button and the Confirmed label are readable", () => {
+    expect(ratio(LIGHT["primary-foreground"], LIGHT["violet-600"])).toBeGreaterThanOrEqual(TEXT_MINIMUM);
+    expect(ratio(LIGHT["teal-700"], LIGHT["teal-50"])).toBeGreaterThanOrEqual(TEXT_MINIMUM);
   });
 
   it("the gradeless states paint ink on the muted surface, never grey on grey", () => {
     // Text is never grey in this product, enforced at the token: `--ink` is
     // what `--muted-foreground` resolves to. This asserts the CONSEQUENCE.
-    expect(ratio(LIGHT.ink, LIGHT.muted)).toBeGreaterThanOrEqual(TEXT_MINIMUM);
+    // `--muted` is an alias, `var(--violet-50)`, so the triple is read there.
+    expect(ratio(LIGHT.ink, LIGHT["violet-50"])).toBeGreaterThanOrEqual(TEXT_MINIMUM);
   });
 });
 
-describe("the ReadyPick Grade, dark theme", () => {
+describe("the grade chips, dark theme", () => {
   it.each(GRADE_PAIRS)("%s is readable", (_label, fg, bg) => {
     expect(
       ratio(darkToken(`${fg}-fg`), darkToken(bg))
@@ -150,16 +163,26 @@ describe("the ReadyPick Grade, dark theme", () => {
   });
 
   it("the gradeless states paint ink on the muted surface", () => {
-    expect(ratio(darkToken("ink"), darkToken("muted"))).toBeGreaterThanOrEqual(
+    expect(ratio(darkToken("ink"), darkToken("violet-50"))).toBeGreaterThanOrEqual(
       TEXT_MINIMUM
     );
   });
 
-  it("the ramp actually inverts, which is why both themes are checked", () => {
+  it("the Not Matching chip's ink border stands off the page", () => {
+    expect(ratio(darkToken("ink"), darkToken("rating-4-bg"))).toBeGreaterThanOrEqual(NON_TEXT_MINIMUM);
+    expect(ratio(darkToken("ink"), darkToken("canvas"))).toBeGreaterThanOrEqual(NON_TEXT_MINIMUM);
+  });
+
+  it("the primary button and the Confirmed label are readable", () => {
+    expect(ratio(darkToken("primary-foreground"), darkToken("violet-600"))).toBeGreaterThanOrEqual(TEXT_MINIMUM);
+    expect(ratio(darkToken("teal-700"), darkToken("teal-50"))).toBeGreaterThanOrEqual(TEXT_MINIMUM);
+  });
+
+  it("the ramp is actually redefined, which is why both themes are checked", () => {
     // If this ever stopped being true, the dark-theme assertions above would
     // be checking the light theme's numbers and reporting a pass for a pair
     // nobody had looked at.
-    expect(darkToken("rating-1-fg")).not.toEqual(LIGHT["rating-1-fg"]);
+    expect(darkToken("rating-4-bg")).not.toEqual(LIGHT["rating-4-bg"]);
   });
 });
 

@@ -49,7 +49,8 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | File | Holds |
 |---|---|
 | [product/PRD.md](product/PRD.md) | Product requirements, current behaviour, with decided-pending sections labelled |
-| [product/LANDING_PAGE.md](product/LANDING_PAGE.md) | The public site, from the owner's text and brief of 2026-12-21: wording, pages, visuals, plans and prices (built, not deployed) |
+| [product/LANDING_PAGE.md](product/LANDING_PAGE.md) | The public site: pages, wording rules, redirects, plans and prices (W-102, built, release pending) |
+| [product/website-brief-2026-12-24.md](product/website-brief-2026-12-24.md) | The owner's website and violet rebrand brief, text verbatim |
 | [product/LEGAL_PAGES.md](product/LEGAL_PAGES.md) | The Privacy Policy and Terms of 2026-12-21: source, versions, what changed, open points (built, not deployed) |
 | [product/Readypick Hiring Philosophy.md](product/Readypick%20Hiring%20Philosophy.md) | The Runbook, RPN-PHIL-001 v1.4. Owner-filed. Loaded by code at this path |
 | [decisions/REGISTER.md](decisions/REGISTER.md) | Every decision in force, with status and the Pending changes table |

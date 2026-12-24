@@ -9,11 +9,7 @@
 // the first divergence would be a customer and a support agent each believing
 // they were looking at the same page.
 //
-// NAVY IS STRUCTURE, TEAL IS EVIDENCE. There is no evidence on this screen: a
-// support thread carries no citation, no grade and nothing corroborated. So it
-// is plain navy and neutral throughout, and teal is deliberately unused rather
-// than spent on a status chip it would only decorate. Teal means something in
-// this product; spending it here would cost it that meaning everywhere else.
+// Violet is the brand and teal means only "Confirmed"; nothing here is confirmed, so no teal.
 
 import * as React from "react";
 
@@ -53,8 +49,8 @@ export function SupportStatusBadge({
       variant={status === "resolved" ? "outline" : "default"}
       className={cn(
         status === "resolved"
-          ? "border-navy-200 text-ink"
-          : "bg-navy-600 text-white hover:bg-navy-600",
+          ? "border-violet-200 text-ink"
+          : "bg-violet-600 text-white hover:bg-violet-600",
       )}
     >
       {label}
@@ -110,7 +106,7 @@ export function SupportMessageBubble({
           // types is ever interpreted as markup.
           "whitespace-pre-wrap break-words",
           mine
-            ? "border-navy-600 bg-navy-600 text-white"
+            ? "border-violet-600 bg-violet-600 text-white"
             : "border-border bg-card text-foreground",
         )}
       >

@@ -20,8 +20,8 @@ PUBLIC_ROOTS = [
     FRONTEND / "app" / "(public)",
     FRONTEND / "app" / "page.tsx",
     FRONTEND / "app" / "layout.tsx",
-    FRONTEND / "app" / "opengraph-image.tsx",
-    FRONTEND / "components" / "landing",
+    FRONTEND / "app" / "not-found.tsx",
+    FRONTEND / "components" / "site",
     FRONTEND / "lib" / "site.ts",
 ]
 

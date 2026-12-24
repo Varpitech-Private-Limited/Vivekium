@@ -165,7 +165,7 @@ export function ErrorState({
     <div
       role="alert"
       className={cn(
-        "flex flex-col items-center justify-center rounded-xl border border-border bg-surface px-6 py-12 text-center",
+        "flex flex-col items-center justify-center rounded-2xl border border-border bg-surface px-6 py-12 text-center",
         className
       )}
     >
@@ -424,7 +424,7 @@ export function RowCard({
   return (
     <div
       className={cn(
-        "rounded-xl border border-border bg-surface p-4 shadow-card",
+        "rounded-2xl border border-border bg-surface p-4 shadow-card",
         className
       )}
     >

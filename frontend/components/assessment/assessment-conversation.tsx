@@ -568,7 +568,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                     />
                   }
                 >
-                  <p className="type-eyebrow text-teal-700">
+                  <p className="type-eyebrow text-violet-700">
                     {conversation.is_reask
                       ? `Re-asking ${conversation.progress_label}`
                       : conversation.progress_label}
@@ -587,7 +587,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                       <p>
                         Your spoken answer was transcribed but did not reach us. It has not been lost.
                       </p>
-                      <blockquote className="whitespace-pre-wrap border-l-2 border-teal-600 bg-surface p-3 leading-7">
+                      <blockquote className="whitespace-pre-wrap border-l-2 border-violet-600 bg-surface p-3 leading-7">
                         {voiceRetry.transcript}
                       </blockquote>
                       <Button

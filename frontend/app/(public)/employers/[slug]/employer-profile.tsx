@@ -197,7 +197,7 @@ export function EmployerProfile({ slug }: { slug: string }) {
       <section className="relative overflow-hidden border-b border-border py-16 lg:py-20">
         <div
           aria-hidden="true"
-          className="absolute -top-40 left-1/2 h-[28rem] w-[44rem] -translate-x-1/2 rounded-full bg-navy-600/15 blur-[120px]"
+          className="absolute -top-40 left-1/2 h-[28rem] w-[44rem] -translate-x-1/2 rounded-full bg-violet-600/15 blur-[120px]"
         />
         <div className="relative mx-auto max-w-5xl px-6 lg:px-10">
           <div className="flex flex-wrap items-start justify-between gap-6">
@@ -233,7 +233,7 @@ export function EmployerProfile({ slug }: { slug: string }) {
                 <Card className="h-full shadow-card">
                   <CardContent className="p-6">
                     <section.icon
-                      className="h-6 w-6 text-navy-600"
+                      className="h-6 w-6 text-violet-600"
                       aria-hidden="true"
                     />
                     <h2 className="mt-4 text-base font-semibold">
@@ -254,7 +254,7 @@ export function EmployerProfile({ slug }: { slug: string }) {
         {sections.length > 0 ? <Separator className="mb-10" /> : null}
         <div>
           <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-teal-700" aria-hidden="true" />
+            <Sparkles className="h-5 w-5 text-violet-600" aria-hidden="true" />
             <h2 className="text-2xl font-semibold">Careers at {data.name}</h2>
           </div>
           <p className="mt-2 leading-7">

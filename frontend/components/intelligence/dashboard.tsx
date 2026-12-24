@@ -134,7 +134,7 @@ function SectionNav({ sections }: { sections: IntelligenceSection[] }) {
                 aria-current={section.key === current ? "location" : undefined}
                 className={cn(
                   "-ml-px flex min-h-11 items-center border-l-2 px-3 py-1.5 hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  section.key === current ? "border-navy-600 font-semibold" : "border-transparent",
+                  section.key === current ? "border-violet-600 font-semibold" : "border-transparent",
                 )}
               >
                 {section.number}. {section.title}

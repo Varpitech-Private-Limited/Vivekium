@@ -69,7 +69,7 @@ function AllJobsTable({ summary }: { summary: DashboardSummary }) {
       role="region"
       aria-label="People per stage, every job"
       tabIndex={0}
-      className="max-h-[75vh] overflow-y-auto rounded-xl border border-border bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="max-h-[75vh] overflow-y-auto rounded-2xl border border-border bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <table
         aria-label="People per stage, every job"
@@ -149,7 +149,7 @@ function OneJobTable({ summary }: { summary: DashboardSummary }) {
           See these candidates
         </Link>
       </div>
-      <div className="overflow-hidden rounded-xl border border-border bg-surface">
+      <div className="overflow-hidden rounded-2xl border border-border bg-surface">
         <table
           aria-label={`People per stage, ${job.title}`}
           className="w-full table-fixed text-table [font-variant-numeric:tabular-nums]"

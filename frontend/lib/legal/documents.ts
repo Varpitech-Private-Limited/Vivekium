@@ -52,7 +52,7 @@ export const TERMS_OF_SERVICE: LegalDocument = {
       "Candidates must take an assessment personally, answer truthfully and follow the rules shown before it begins. The camera and microphone must stay on for the whole assessment, one time limit covers all of its questions, and an answer cannot be changed once it is submitted. Copying, cutting, pasting and dragging text are blocked, and each attempt is recorded. The time stops while the assessment is paused for a lost camera or microphone, and it does not stop when the internet connection is lost. The assessment ends early if the camera or microphone stops and is not restored within the limits stated in those rules.",
       "The camera and microphone record the assessment session as a video with sound. The recording is stored for the client organisation's hiring team for that job. They can view and download it only where the candidate's consent allows it. The recording is deleted when the job closes, as described in section 7 of the Privacy Policy.",
       "New assessments have no spoken answers. Where an assessment that began earlier offers them, an answer the candidate speaks is converted into text, and the text becomes the answer. The separate audio file made for that answer is deleted once it has been processed. This does not affect the session recording, which is kept as described above.",
-      "An assessment is complete when the candidate submits it or its time has run out. If a candidate does not open an assessment, no V-HINT Analysis is prepared from it. If a candidate leaves an assessment and does not return, a V-HINT Analysis may be prepared from the answers already given. If an assessment ends early because the camera or microphone was lost, a V-HINT Analysis may be prepared from the answers already given. Information already given in an unfinished assessment is kept and deleted in the same way as other assessment data for that job.",
+      "An assessment is complete when the candidate submits it or its time has run out. If a candidate does not open an assessment, no V-HINT Analysis is prepared from it. If a candidate leaves an assessment and does not return, a V-HINT Analysis may be prepared from the answers already given. If an assessment ends before it is completed, for any reason, including loss of the camera or microphone, it is treated as unfinished and uses no report from the client organisation's plan. Information already given in an unfinished assessment is kept and deleted in the same way as other assessment data for that job.",
     ]],
     ["7. Permitted use and restrictions", [
       "Subject to these Terms and any applicable subscription or written agreement, we grant you a limited, non-exclusive, non-transferable and revocable right to access and use the Platform for its intended personal or internal business purpose. You must not:",
@@ -79,7 +79,7 @@ export const TERMS_OF_SERVICE: LegalDocument = {
     ["10. Subscriptions, orders, pricing and payment", [
       "Plans, features, usage limits, validity periods and prices are described on the Plans & Pricing page or in an applicable order or written proposal. Prices are displayed in Indian Rupees, and applicable taxes will be stated at checkout or in the relevant invoice. An order is accepted when Varpitech confirms it or provisions the relevant service. Payments may be processed through third-party payment gateways; their terms apply to payment processing. We are not responsible for a transaction failure caused by a bank or payment gateway, but we will reasonably assist with payment-related enquiries.",
       "Unless expressly stated otherwise in the applicable plan or written agreement, subscriptions and unused entitlements are governed by the validity, usage, rollover and other conditions displayed when the order is placed. You are responsible for reviewing those conditions before purchase.",
-      "One report is one candidate's V-HINT Analysis for one job. It is used when the candidate completes the assessment, which means the candidate has submitted it or its time has run out. An assessment that is never opened, or is started and not completed, uses no report.",
+      "One report is one candidate's V-HINT Analysis for one job. It is used when the candidate completes the assessment, which means the candidate has submitted it or its time has run out. An assessment that is never opened, or is started and not completed, uses no report. This includes an assessment that ends early because the camera or microphone stopped.",
     ]],
     ["11. Cancellation and refunds", [
       "Cancellation and refund requests are governed by the Cancellation and Refund Policy set out in the Privacy & Refund Policy page, which forms part of these Terms. In general, a cancellation request should be made promptly and may not be available after service activation, provisioning, commencement or delivery. A refund request may be submitted within 7 days of payment and is subject to the deductions and conditions described in that Policy. Statutory rights that cannot be excluded remain unaffected.",
@@ -133,7 +133,7 @@ export const PRIVACY_POLICY: LegalDocument = {
   path: "/privacy",
   heading: "Privacy Policy",
   lead: "How Varpitech handles personal data when you visit Vivekium, use its services or interact with us.",
-  effective: "Effective date: 22 December 2026",
+  effective: "Effective date: 24 December 2026",
   preamble: "This Privacy Policy explains how VARPITECH PRIVATE LIMITED (\"Varpitech\", \"we\", \"us\" or \"our\") collects, uses, shares and protects personal data through www.vivekium.com, Vivekium applications and related services (collectively, the \"Platform\"). By using the Platform, you acknowledge this Policy. Where consent is required by applicable law, we will seek it in the manner required by law.",
   sections: [
     ["1. Personal data we may collect", [
@@ -196,6 +196,7 @@ export const PRIVACY_POLICY: LegalDocument = {
         "Records that remain after a job closes: the application and its stages, the candidate's consent records and the client organisation's billing entries.",
         "Candidate profile: the profile, resume and applications have no fixed end date. They are kept until the candidate deletes the profile or we act on a deletion request.",
       ],
+      "The same employer may keep a candidate's V-HINT Analysis and photo only where the candidate has agreed.",
       "When a candidate deletes their profile, we delete the profile, resume, applications, assessment data, recordings, background verification records and candidate sign-in. Stored files are deleted shortly after the profile. We keep a record that the deletion took place, audit records of actions on the Platform, billing entries that do not name the candidate, and a log of emails sent with the address and content removed. If the same address is also used to sign in for a client organisation, that sign-in is kept. Copies that a client organisation has already downloaded are not removed by the deletion.",
       "Deleted data can remain in backups for a time. Automatic database backups are kept for 7 days, and earlier versions of stored files for 30 days. Database snapshots taken before some system updates are kept until newer ones replace them, so they have no fixed number of days.",
     ]],
@@ -216,7 +217,7 @@ export const PRIVACY_POLICY: LegalDocument = {
     ]],
     ["12. Grievance Officer and contact", [
       "For privacy questions, requests or grievances, contact:",
-      "Grievance Officer: Manjunath Madugula",
+      "Grievance Officer, Varpitech Private Limited",
       "Email: contact@vivekium.com",
       "Address: VARPITECH PRIVATE LIMITED, Survey No. 64, Building No. 9, 13th Floor, Madhapur, Shaikpet, Hyderabad, Telangana, India – 500081.",
       "Telephone: +91 8121 999 603.",

@@ -412,7 +412,7 @@ function Item({ item }: { item: ReadinessItem }) {
   return (
     <li className="flex gap-2">
       {item.complete ? (
-        <Check className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
+        <Check className="mt-0.5 h-4 w-4 shrink-0 text-violet-700" aria-hidden="true" />
       ) : (
         <CircleDashed className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       )}

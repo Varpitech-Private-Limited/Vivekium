@@ -14,7 +14,7 @@ from app.services.proctoring import phrasing
 
 def test_bold_in_an_email_carries_a_real_style_attribute():
     html = email_render.text_to_html("Your code:\n\n**660927**")
-    assert '<strong style="font-weight:700;color:#111827">660927</strong>' in html
+    assert '<strong style="font-weight:700;color:#060E36">660927</strong>' in html
     assert "\\" not in html
 
 

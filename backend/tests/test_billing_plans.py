@@ -194,10 +194,10 @@ def test_nothing_names_the_retired_top_up_or_new_subscriptions() -> None:
 
 #: The Investment page shows its plans at once (owner, 2026-12-19), so it holds
 #: the one copy of the list, and the next test pins it to C-11.
-INVESTMENT = REPO / "frontend" / "components" / "landing" / "investment-section.tsx"
+INVESTMENT = REPO / "frontend" / "components" / "site" / "pricing" / "plan-cards.tsx"
 #: The demo simulation makes no request, so its sample prices are its own.
-#: The fixture is the owner's website text, which the page is tested against.
-PRICE_EXEMPT = ("investment-section.tsx", "demo-sim", ".test.", "website-copy.json")
+#: The home FAQ answer is the founder's brief text, word for word (W-102).
+PRICE_EXEMPT = ("plan-cards.tsx", "demo-sim", ".test.", "content.ts")
 
 
 def test_the_investment_page_list_is_c11() -> None:
@@ -229,5 +229,4 @@ def test_the_trial_is_a_first_time_purchase_everywhere_it_is_labelled() -> None:
     # Positive control: the new label is in the source this sweep reads.
     assert sweep(re.compile(r"First Time Purchase"), exempt=(THIS_FILE,))
     # The site spec test lists the old tag to prove the page no longer shows it.
-    site_spec = THIS_FILE.parents[2] / "frontend" / "components" / "landing" / "website-spec.test.tsx"
-    assert not sweep(OLD_TRIAL_TAGS, exempt=(THIS_FILE, site_spec))
+    assert not sweep(OLD_TRIAL_TAGS, exempt=(THIS_FILE,))

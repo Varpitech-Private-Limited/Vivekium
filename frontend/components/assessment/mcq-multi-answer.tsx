@@ -63,7 +63,7 @@ export function McqMultiAnswer({
         return (
           <label
             key={option.id}
-            className="flex cursor-pointer items-start gap-3 rounded-lg border border-input bg-surface px-4 py-3 text-sm transition-[border-color,background-color] duration-150 hover:border-field-hover has-[[data-state=checked]]:border-navy-600 has-[[data-state=checked]]:bg-navy-50"
+            className="flex cursor-pointer items-start gap-3 rounded-lg border border-input bg-surface px-4 py-3 text-sm transition-[border-color,background-color] duration-150 hover:border-field-hover has-[[data-state=checked]]:border-violet-600 has-[[data-state=checked]]:bg-violet-50"
           >
             <Checkbox
               checked={checked}

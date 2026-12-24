@@ -338,7 +338,7 @@ function MessagesView() {
                     onClick={() => setSelected(thread.id)}
                     aria-current={thread.id === selected ? "true" : undefined}
                     className={`w-full rounded-md border p-3 text-left text-sm ${
-                      thread.id === selected ? "border-navy-600" : ""
+                      thread.id === selected ? "border-violet-600" : ""
                     }`}
                   >
                     <span className="flex items-center justify-between gap-2">

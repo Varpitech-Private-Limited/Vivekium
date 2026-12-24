@@ -108,7 +108,7 @@ export function EmployerDirectory() {
           {search ? (
             <button
               type="button"
-              className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md hover:bg-navy-600/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md hover:bg-violet-600/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label="Clear search"
               onClick={() => setSearch("")}
             >
@@ -166,9 +166,9 @@ export function EmployerDirectory() {
                   >
                     <Card className="h-full shadow-card transition-shadow duration-150 hover:shadow-card-hover">
                       <CardContent className="flex h-full flex-col gap-3 p-6">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-navy-600/10">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-600/10">
                           <Building2
-                            className="h-5 w-5 text-navy-600"
+                            className="h-5 w-5 text-violet-600"
                             aria-hidden="true"
                           />
                         </div>

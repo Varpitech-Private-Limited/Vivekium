@@ -1,13 +1,15 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { addDays, istDay, MAX_DAYS_AHEAD } from "@/components/calendar/ist-days";
+import { isPublicHoliday } from "@/components/site/demo/public-holidays";
 
 /**
  * Free demo slots, read from Cal.com's public API. It runs on the server so
- * that the page's connect-src does not have to name Cal.com.
+ * that the page's connect-src does not have to name Cal.com. Cal.com does not
+ * know Indian public holidays, so their slots are dropped here.
  */
 const EVENT = {
-  eventTypeSlug: "product-demo",
+  eventTypeSlug: "30min",
   username: "manjunath-madugula-vivekium",
   timeZone: "Asia/Kolkata",
 };
@@ -55,7 +57,8 @@ export async function GET(request: NextRequest) {
       .flat()
       .map((slot) => slot.start);
     if (slots.some((slot) => Number.isNaN(Date.parse(slot)))) throw new Error("Cal.com sent an unreadable slot");
-    return NextResponse.json({ slots }, { headers: { "Cache-Control": `public, max-age=${CACHE_SECONDS}` } });
+    const open = slots.filter((slot) => !isPublicHoliday(istDay(Date.parse(slot))));
+    return NextResponse.json({ slots: open }, { headers: { "Cache-Control": `public, max-age=${CACHE_SECONDS}` } });
   } catch (error) {
     console.error("demo-slots: could not read Cal.com", error);
     return refuse("We could not load the free times.", 502);

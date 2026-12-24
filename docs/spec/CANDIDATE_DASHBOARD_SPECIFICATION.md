@@ -283,8 +283,8 @@ they're the same thing.
 > Implementation note: the standing project rule is that text is never grey, enforced at
 > the token (`--muted-foreground: var(--ink)`). Where this document's "never pure black"
 > conflicts with that rule, the standing rule wins and the conflict is recorded in
-> `CONTRADICTIONS.md`. The band colours above must also be reconciled against the navy
-> `#012654` / teal `#00888A` brand palette in `DESIGN.md`.
+> `CONTRADICTIONS.md`. The band colours above must also be reconciled against the
+> violet brand palette in `DESIGN.md`.
 
 ### Typography:
 - **Candidate name:** 13.5px, bold, high contrast

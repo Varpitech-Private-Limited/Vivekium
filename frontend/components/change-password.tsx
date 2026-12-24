@@ -183,7 +183,7 @@ export function ChangePasswordCard() {
       <CardContent className="space-y-4">
         {notice ? (
           <p role="status" className="flex items-start gap-2 text-sm">
-            <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
+            <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-violet-700" aria-hidden="true" />
             {notice}
           </p>
         ) : null}

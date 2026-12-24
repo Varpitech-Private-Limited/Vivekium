@@ -99,7 +99,7 @@ export async function openOrderCheckout(
     name: options.name,
     description: options.description,
     prefill: options.prefill ?? {},
-    theme: { color: "#0A2540" },
+    theme: { color: "#7F43EC" },
     handler: (response: OrderCheckoutHandlerPayload) => options.onSuccess(response),
     modal: { ondismiss: () => options.onDismiss?.() },
   });

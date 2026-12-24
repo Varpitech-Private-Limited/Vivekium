@@ -161,7 +161,7 @@ export function ForgotPassword({
       <p className="text-sm font-semibold">Reset your password</p>
       {notice ? (
         <p role="status" className="flex items-start gap-2 text-sm">
-          <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
+          <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-violet-600" aria-hidden="true" />
           {notice}
         </p>
       ) : null}

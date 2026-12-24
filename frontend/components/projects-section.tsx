@@ -119,7 +119,7 @@ export function StatusBadge({ status }: { status: string }) {
           ? "border-destructive/40 text-destructive"
           : pending
             ? "border-border"
-            : "border-teal-600/40 text-teal-700 dark:text-teal-300")
+            : "border-violet-200 text-violet-700")
       }
     >
       {pending ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> : null}
@@ -506,7 +506,7 @@ export function ProjectsSection() {
                     </p>
                     {files.length > 0 ? (
                       <progress
-                        className="block h-2 w-full accent-navy-600 dark:accent-white"
+                        className="block h-2 w-full accent-violet-600 dark:accent-white"
                         aria-label="Upload progress"
                         max={100}
                         value={progress}

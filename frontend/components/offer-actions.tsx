@@ -62,7 +62,7 @@ export function OfferDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Offer outcome, {candidateName}</DialogTitle>
+          <DialogTitle>Offer outcome: {candidateName}</DialogTitle>
           <DialogDescription>Record what happened and the day it happened.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -118,7 +118,7 @@ export function JoinerExit({ linkId, candidateName, onChanged }: { linkId: strin
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Record exit, {candidateName}</DialogTitle>
+            <DialogTitle>Record exit: {candidateName}</DialogTitle>
             <DialogDescription>Only when this joiner has left the company. It counts towards early attrition.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">

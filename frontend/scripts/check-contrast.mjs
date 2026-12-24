@@ -1,20 +1,13 @@
 #!/usr/bin/env node
 /**
- * Contrast verification for the navy/teal brand tokens and the field
- * affordance.
+ * Contrast gate for the violet brand tokens, in the light and the dark theme.
  *
- * The acceptance criterion is that an interactive field is distinguishable AT
- * REST, not only on focus, and the brief says to verify the computed contrast
- * rather than eyeball it. So this reads the HSL triples straight out of
- * `app/globals.css` -- the same strings the browser resolves -- converts them
- * to sRGB, and reports WCAG ratios.
- *
- * Two different thresholds apply and conflating them is the usual mistake:
- *  - WCAG 1.4.11 (non-text contrast) asks for 3:1 on the boundary of an
- *    interactive control against its adjacent surface. That is the bar for a
- *    field BORDER.
- *  - WCAG 1.4.3 asks for 4.5:1 on text. That is the bar for anything we print
- *    IN the brand colour.
+ * Reads the HSL triples straight out of `app/globals.css` (the same strings
+ * the browser resolves), converts them to sRGB and checks WCAG ratios:
+ *  - 4.5:1 (WCAG 1.4.3) for text: headings, paragraphs, links, the primary
+ *    button label, the Confirmed label, every rating chip and the code editor.
+ *  - 3:1 (WCAG 1.4.11) for the boundary of a control: field borders and the
+ *    focus ring.
  *
  * Exits non-zero if any assertion fails, so CI can gate on it.
  */
@@ -90,37 +83,57 @@ const failures = [];
 const rows = [];
 
 function assertRatio(label, fg, bg, minimum) {
+  if (!fg || !bg) {
+    failures.push(`${label}: a token is missing from globals.css`);
+    rows.push({ label, ratio: "n/a", min: minimum.toFixed(1), ok: false });
+    return;
+  }
   const value = ratio(fg, bg);
   const ok = value >= minimum;
   rows.push({ label, ratio: value.toFixed(2), min: minimum.toFixed(1), ok });
   if (!ok) failures.push(`${label}: ${value.toFixed(2)}:1 < ${minimum}:1`);
 }
 
-for (const theme of ["  :root", "  .dark"]) {
-  const t = tokens(theme);
-  const name = theme.trim();
-  // Fields sit on a card in every form we ship, so the card surface is the
-  // adjacent colour, not the page canvas.
+const light = tokens("  :root");
+const darkOnly = tokens("  .dark");
+const dark = { ...light, ...darkOnly };
+
+for (const [name, t] of [[":root", light], [".dark", dark]]) {
   const surface = t["surface"];
   const canvas = t["canvas"];
 
+  // Text tokens on both backgrounds a page uses.
+  for (const [label, bg] of [["surface", surface], ["canvas", canvas]]) {
+    assertRatio(`${name} ink (headings) vs ${label}`, t["ink"], bg, TEXT);
+    assertRatio(`${name} muted-ink (text) vs ${label}`, t["muted-ink"], bg, TEXT);
+  }
+
+  // Links: violet-600 in light; in dark globals.css paints violet text as violet-300.
+  const link = name === ".dark" ? t["violet-300"] : t["violet-600"];
+  assertRatio(`${name} violet link text vs surface`, link, surface, TEXT);
+  assertRatio(`${name} violet link text vs canvas`, link, canvas, TEXT);
+
+  // Primary button: violet with a white label in both themes.
+  assertRatio(`${name} primary label vs violet-600 button`, t["primary-foreground"], t["violet-600"], TEXT);
+
+  // Controls at rest and the focus ring.
   assertRatio(`${name} field border (idle) vs surface`, t["field-border"], surface, NON_TEXT);
   assertRatio(`${name} field border (idle) vs canvas`, t["field-border"], canvas, NON_TEXT);
   assertRatio(`${name} field border (hover) vs surface`, t["field-border-hover"], surface, NON_TEXT);
-  assertRatio(`${name} focus ring vs surface`, t["navy-400"], surface, NON_TEXT);
+  assertRatio(`${name} focus ring vs surface`, t["violet-400"], surface, NON_TEXT);
 
-  // Ink is every word on the screen. If this fails nothing else matters.
-  assertRatio(`${name} ink vs surface`, t["ink"], surface, TEXT);
-  assertRatio(`${name} ink vs canvas`, t["ink"], canvas, TEXT);
+  // The Confirmed label, the only use of teal.
+  assertRatio(`${name} Confirmed teal-700 on teal-50`, t["teal-700"], t["teal-50"], TEXT);
 
-  // Primary action: white on navy in light, near-black on light navy in dark.
-  assertRatio(`${name} primary fg vs primary`, t["ink-inverse"] ?? [0, 0, theme === "  :root" ? 100 : 8], t["navy-600"], TEXT);
+  // Rating chips, Very High (1) to the weakest word (5).
+  for (const step of [1, 2, 3, 4, 5]) {
+    assertRatio(`${name} rating-${step} chip text on its fill`, t[`rating-${step}-fg`], t[`rating-${step}-bg`], TEXT);
+  }
 
-  // The reference teal is dark enough for both structural accents and normal
-  // text on the warm card surface. Keep both uses pinned to the relevant bar.
-  assertRatio(`${name} teal-600 as a FILL/RULE vs surface`, t["teal-600"], surface, NON_TEXT);
-  assertRatio(`${name} teal-600 as TEXT vs surface`, t["teal-600"], surface, TEXT);
-  assertRatio(`${name} teal-700 as TEXT vs surface`, t["teal-700"], surface, TEXT);
+  // The code editor (lib/assessment/monaco-theme.ts) draws these on the surface.
+  assertRatio(`${name} editor keyword violet-700 vs surface`, t["violet-700"], surface, TEXT);
+  assertRatio(`${name} editor number violet-800 vs surface`, t["violet-800"], surface, TEXT);
+  assertRatio(`${name} editor string teal-700 vs surface`, t["teal-700"], surface, TEXT);
 }
 
 const width = Math.max(...rows.map((row) => row.label.length));

@@ -389,7 +389,7 @@ function JobCard({ job }: { job: BDJobCard }) {
               href={`mailto:${job.contact_email}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-1 block text-brand-700 underline underline-offset-4 dark:text-brand-200"
+              className="mt-1 block text-brand-700 underline underline-offset-4"
             >
               {job.contact_email}
             </a>
@@ -420,15 +420,14 @@ function JobCard({ job }: { job: BDJobCard }) {
           company_url is dropped server-side, so this link always works. The
           posting link is separate rather than folded into one label, because
           "which of two different pages does this open" should never depend on
-          reading the suffix. Links carry a dark-theme colour explicitly:
-          brand-700 is a dark navy and disappears on the BD surface, which is
-          exactly what made working links read as disabled. */}
+          reading the suffix. Links are violet, which globals.css lifts in the
+          dark theme, so a working link never reads as disabled. */}
       <div className="mt-4 space-y-1.5">
         <a
           href={job.company_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-1.5 text-xs font-semibold text-brand-700 underline underline-offset-4 dark:text-brand-200"
+          className="flex items-center gap-1.5 text-xs font-semibold text-brand-700 underline underline-offset-4"
         >
           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           Official company site{companyDomain ? ` (${companyDomain})` : ""}
@@ -438,7 +437,7 @@ function JobCard({ job }: { job: BDJobCard }) {
             href={job.job_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1.5 text-xs font-semibold text-brand-700 underline underline-offset-4 dark:text-brand-200"
+            className="flex items-center gap-1.5 text-xs font-semibold text-brand-700 underline underline-offset-4"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             Open the job posting

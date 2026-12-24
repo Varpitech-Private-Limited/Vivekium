@@ -7,7 +7,7 @@ const DEPTHS = [-3, -2, -1, 0, 1, 2, 3];
 
 /**
  * Vivekium AI's avatar: the product mark, and while `thinking` its four
- * chevrons turn in three dimensions around a glossy teal ball. It is CSS
+ * chevrons turn in three dimensions around a glossy violet ball (`.vk-ai-ball` in globals.css). It is CSS
  * transforms and a gradient on the vector mark, not a 3D model, and it holds
  * still under `prefers-reduced-motion`. Decorative: pair it with words that say what is
  * happening.
