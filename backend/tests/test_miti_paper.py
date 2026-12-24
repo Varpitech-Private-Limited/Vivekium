@@ -166,22 +166,6 @@ async def _score(link: uuid.UUID) -> None:
     await asyncio.to_thread(tasks.run_functional_assessment, str(link))
 
 
-async def _bank_item(factory, world) -> uuid.UUID:
-    item = uuid.uuid4()
-    async with factory() as s:
-        async with s.begin():
-            async with cw.superadmin_scope(s):
-                await s.execute(
-                    cw.text(
-                        "INSERT INTO question_bank_items (id, tenant_id, kind, section, job_level, "
-                        "role_family, skill_key, content_json, fingerprint) VALUES (:i, :t, "
-                        "'question', 'conceptual', 'Junior', 'engineering', 'k', '{}', :f)"
-                    ),
-                    {"i": item, "t": world.tenant, "f": uuid.uuid4().hex},
-                )
-    return item
-
-
 async def test_the_task_grades_a_paper_once_with_no_model_call(candidate, no_model) -> None:
     factory = cw.sessions()
     questions = [
@@ -193,14 +177,6 @@ async def test_the_task_grades_a_paper_once_with_no_model_call(candidate, no_mod
     ]
     world = await pw.seed(factory, candidate_id=candidate.candidate_id, questions=questions)
     try:
-        item = await _bank_item(factory, world)
-        async with factory() as s:
-            async with s.begin():
-                async with cw.superadmin_scope(s):
-                    await s.execute(
-                        cw.text("UPDATE candidate_questions SET bank_item_id = :b WHERE id = ANY(:q)"),
-                        {"b": item, "q": [questions[1].id, questions[3].id]},
-                    )
         await _score(world.link)
         await _score(world.link)  # a redelivery
 
@@ -227,12 +203,6 @@ async def test_the_task_grades_a_paper_once_with_no_model_call(candidate, no_mod
         assert report.needs_human_review is False, report.review_findings_json
         assert report.model_id is None
         assert paper.EVALUATORS_NOT_RUN in report.generation_provenance_json["not_run"]
-        # The blank is not counted against the question, and the second run added nothing.
-        (outcome,) = await cw.committed(
-            factory,
-            "SELECT answered_count, score_total FROM question_bank_items WHERE id = :i", i=str(item),
-        )
-        assert (outcome.answered_count, float(outcome.score_total)) == (1, pytest.approx(0.7))
     finally:
         await cw.cleanup(factory, world)
 

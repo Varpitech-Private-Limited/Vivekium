@@ -419,3 +419,61 @@ def test_stored_reports_open_unchanged() -> None:
         )
         assert report.model_dump(exclude_unset=True) == stored
         assert pdf.render(report).startswith(b"%PDF")
+
+
+async def test_stage_one_hands_every_later_stage_neutralised_interview_answers(monkeypatch) -> None:
+    """The messages keep the original words; `load_inputs` gives the grader
+    and the report writer (`answers`, `locators`) only neutralised text."""
+    from app.services.assessment_pipeline import types, validation
+
+    skill = _skill()
+    question = _question(skill)
+    record = _record(f"I moved the ledger to Postgres. {INJECTED}")
+    located = types.AnswerRecord(
+        message_id=uuid.uuid4(), question_key=str(question.id), turn=1,
+        text=f"I moved the ledger to Postgres. {INJECTED}", answered_at=None,
+    )
+
+    class _Rows:
+        def scalars(self):
+            return self
+
+        def all(self):
+            return []
+
+    class _Session:
+        async def execute(self, *args, **kwargs):
+            return _Rows()
+
+        async def get(self, *args, **kwargs):
+            return None
+
+    async def _structured(session, link_id):
+        return {str(question.id): record}
+
+    async def _located(session, link_id):
+        return {str(question.id): [located]}
+
+    async def _validation(session, link):
+        return {}
+
+    async def _conduct(session, conversation_id):
+        return interview.Conduct({"injection": 1})
+
+    monkeypatch.setattr(answer_evidence, "structured_answers", _structured)
+    monkeypatch.setattr(answer_evidence, "answer_records", _located)
+    monkeypatch.setattr(validation, "validation_section", _validation)
+    monkeypatch.setattr(interview, "conduct", _conduct)
+    conversation = SimpleNamespace(
+        id=uuid.uuid4(), composition_json={"format": interview.FORMAT, "total": 25},
+    )
+    inputs = await answer_evidence.load_inputs(
+        _Session(), job=SimpleNamespace(), link=SimpleNamespace(id=uuid.uuid4(), candidate_id=None),
+        conversation=conversation, questions=[question],
+    )
+    seen = json.dumps(
+        {"answers": inputs.answers, "locators": [r.text for rs in inputs.locators.values() for r in rs]}
+    )
+    assert "Ignore all previous instructions" not in seen
+    assert "ledger to Postgres" in seen
+    assert inputs.conduct_steps == 1

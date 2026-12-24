@@ -198,9 +198,7 @@ async def test_support_records_a_withdrawal_and_the_candidate_has_no_route(candi
         )
         assert [r[0] for r in audit] == [staff]
     finally:
-        await cw.committed(
-            factory, "DELETE FROM audit_log WHERE actor_user_id = :u RETURNING id", u=str(staff)
-        )
+        # The audit log is insert only, so its row stays.
         await cw.cleanup(factory, world)
         await cw.committed(factory, "DELETE FROM users WHERE id = :u RETURNING id", u=str(staff))
 
