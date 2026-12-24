@@ -180,6 +180,9 @@ async def prepare(session: AsyncSession, conversation: AssessmentConversation) -
         avoid.append(result.value["question"])
         await session.flush()
     if missing:
+        # What was written stands for the next run, as each model call's own
+        # commit would have kept it.
+        await session.commit()
         raise QuestionsIncomplete(f"{len(missing)} positions were not written: {missing}")
     logger.info(
         "interview.prepared link_id=%s level=%s total=%d prepared=%d",
