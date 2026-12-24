@@ -6,9 +6,10 @@
  * the ways back: a `getUserMedia` call that asks for video, a
  * `MediaRecorder`, `video: true`, the word for the device in anything a
  * candidate could read (comments are stripped first, so an explanation is
- * not a hit), the withdraw control and its route, and the video retention
- * choice. Test files are not swept: they name these things to assert their
- * absence.
+ * not a hit), and the withdraw control and its route. (The choice to keep an
+ * already stored video stays on the privacy page for a candidate who said
+ * yes, so it can be turned off.) Test files are not swept: they name these
+ * things to assert their absence.
  */
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -46,9 +47,7 @@ const CODE: Array<[string, RegExp]> = [
   ["a media recorder", new RegExp("Media" + "Recorder")],
   ["video: true", new RegExp("video" + "\\s*:\\s*true")],
   ["the withdraw control", new RegExp("Withdraw" + " download consent", "i")],
-  ["the withdraw route", new RegExp("act\\(\\s*[\"'`]" + "withdraw")],
-  ["the video retention choice", new RegExp("retain" + "_video")],
-];
+  ["the withdraw route", new RegExp("act\\(\\s*[\"'`]" + "withdraw")],];
 const WORDING: [string, RegExp] = ["the video device", new RegExp("\\b" + "camera" + "s?\\b", "i")];
 
 function walk(path: string, out: string[] = []): string[] {
@@ -91,9 +90,7 @@ describe("the candidate side without video", () => {
       "new Media" + "Recorder(stream)",
       "{ vid" + "eo: true }",
       "Withdraw download" + " consent",
-      'act("with' + 'draw", {})',
-      "retain_" + "video",
-    ];
+      'act("with' + 'draw", {})',    ];
     CODE.forEach(([name, pattern], index) => expect(pattern.test(samples[index]), name).toBe(true));
     expect(WORDING[1].test(withoutComments('<p>Turn on your came' + 'ra</p>'))).toBe(true);
     expect(WORDING[1].test(withoutComments("// the came" + "ra is gone"))).toBe(false);
