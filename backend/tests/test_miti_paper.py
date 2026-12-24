@@ -374,3 +374,36 @@ async def test_a_project_is_recorded_beside_the_answers_and_moves_no_grade(
     finally:
         await pw.drop_projects(factory, candidate.candidate_id)
         await cw.cleanup(factory, world)
+
+
+async def test_the_held_sweep_leaves_a_paper_with_an_owed_review_until_the_wait_ends(
+    candidate,
+) -> None:
+    """Papers submitted before the AI interview are still graded: while a code
+    review may be owed (`REVIEW_MAX_WAIT`), the sweep does not order scoring."""
+    factory = cw.sessions()
+    world = await pw.seed(
+        factory, candidate_id=candidate.candidate_id,
+        questions=[pw.Q("must_have"), pw.Q("nice_to_have", "coding", "owed")],
+    )
+
+    def ordered() -> bool:
+        return ("pickready.run_functional_assessment", str(world.link)) in {
+            (call.name, call.args[0]) for call in dispatch.recorded() if call.args
+        }
+
+    try:
+        dispatch.clear_recorded()
+        await asyncio.to_thread(tasks.release_held_assessments, str(world.tenant))
+        assert not ordered()
+        async with factory() as s:
+            async with s.begin():
+                async with cw.superadmin_scope(s):
+                    await s.execute(
+                        cw.text("UPDATE assessment_answers SET submitted_at = :o WHERE conversation_id = :c"),
+                        {"o": datetime.now(timezone.utc) - paper.REVIEW_MAX_WAIT, "c": world.conversation},
+                    )
+        await asyncio.to_thread(tasks.release_held_assessments, str(world.tenant))
+        assert ordered()
+    finally:
+        await cw.cleanup(factory, world)

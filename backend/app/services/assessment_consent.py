@@ -210,7 +210,11 @@ async def record_consent(
     only: a row that is not the current consent (`is_current`: an earlier
     version, such as the tick of an assessment restarted in the AI interview
     format, or one withdrawn since) is updated in place to the terms the
-    candidate is agreeing to now. One row per conversation.
+    candidate is agreeing to now. One row per conversation, with one
+    exception: a standing consent on the text that names the video
+    (`report_access.VIDEO_VERSION`) is kept for the recordings made under it,
+    detached from the conversation (the session it covered is gone), and the
+    new consent is a new row.
 
     Only acceptance is recorded. A decline collects nothing and stores
     nothing; the caller simply does not start the assessment.
@@ -228,6 +232,14 @@ async def record_consent(
         conversation.started_at is not None or is_current(existing)
     ):
         return existing
+    if (
+        existing is not None
+        and existing.report_download == report_access.CONSENTED
+        and existing.report_download_version == report_access.VIDEO_VERSION
+    ):
+        existing.conversation_id = None
+        await session.flush()
+        existing = None
     terms = terms_for()
     consent = existing or AssessmentConsent(
         tenant_id=conversation.tenant_id,

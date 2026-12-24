@@ -2,7 +2,9 @@
 candidate's side of the download consent (V-12, V-13; Phase 4 steps 5 and 6).
 
 The candidate has no withdraw route (W-106): consent is withdrawn through
-Vivekium support, as the assessment terms say.
+Vivekium support, as the assessment terms say. Support records it on the
+platform route below, gated by `handle_support_threads` (the platform support
+capability, a GLOBAL permission row since migration 0093).
 
 Employer routes read with `view_candidate_reports`, ask for a download with
 `download_reports`, and answer 404 for a job the caller does not reach. The
@@ -24,8 +26,10 @@ from app.api.deps import (
     CurrentUser,
     get_candidate_db,
     get_current_candidate,
+    get_superadmin_db,
     get_tenant_db,
     require_capability,
+    require_platform_capability,
 )
 from app.models.candidate import JobCandidateLink
 from app.models.job import Job
@@ -44,6 +48,7 @@ from app.services import capabilities as caps
 router = APIRouter()
 
 ACTION_REQUESTED = "report_access.requested"
+ACTION_WITHDRAWN = "report_access.withdrawn"
 ACTION_ANSWERED = "report_access.request_answered"
 
 
@@ -185,6 +190,36 @@ async def my_access(
             "employers": follow_ups,
         },
     }
+
+
+@router.post("/staff/tenants/{tenant_id}/links/{link_id}/withdraw")
+async def staff_withdraw(
+    tenant_id: uuid.UUID,
+    link_id: uuid.UUID,
+    user: CurrentUser = Depends(require_platform_capability(caps.HANDLE_SUPPORT_THREADS)),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
+) -> dict:
+    """Vivekium support records a candidate's withdrawal of the download
+    consent. Takes effect at once. An application of another company than the
+    one named is 404."""
+    link = await session.get(JobCandidateLink, link_id)
+    if link is None or link.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="Application not found")
+    row = await report_access.withdraw(session, link_id=link.id, candidate_id=link.candidate_id)
+    await audit.record_action(
+        session,
+        action=ACTION_WITHDRAWN,
+        actor_user_id=user.user_id,
+        actor_role=getattr(user.role, "value", user.role),
+        tenant_id=link.tenant_id,
+        resource_type="job_candidate_link",
+        resource_id=link.id,
+        job_id=link.job_id,
+        application_id=link.id,
+        candidate_id=link.candidate_id,
+        metadata={"recorded_by": "support"},
+    )
+    return {"report_download": report_access.CONSENT_WORDS[row.report_download]}
 
 
 @router.post("/me/links/{link_id}/request")

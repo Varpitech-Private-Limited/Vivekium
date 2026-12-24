@@ -489,11 +489,13 @@ def test_the_skill_grade_statuses_tie_a_score_to_an_assessment() -> None:
 
 def test_json_scoring_prompt_is_versioned() -> None:
     """Version 3 names the related-passages key the item stage sends, so the
-    judge is told what the extra field is (context, never the graded answer)."""
+    judge is told what the extra field is (context, never the graded answer).
+    Version 5 names the extra turn answer and asks for a reason."""
     from app.prompts import registry
 
-    assert registry.version(items.SCORING_PROMPT).startswith("4+")
-    assert items.RELATED_KEY in registry.load(items.SCORING_PROMPT).text
+    assert registry.version(items.SCORING_PROMPT).startswith("5+")
+    text = registry.load(items.SCORING_PROMPT).text
+    assert items.RELATED_KEY in text and items.EXTRA_KEY in text and '"reason"' in text
 
 
 # ── 7. related passages: context through an injected reader, never a score ───
