@@ -34,6 +34,8 @@ PROJECT_MAX_CHARS = 6000
 HISTORY_KEYS = ("company", "title", "start", "end")
 EDUCATION_KEYS = ("degree", "institution", "year")
 FACTS_MAX, SKILLS_MAX, FACT_MAX_CHARS = 20, 60, 200
+#: Earlier answers a live question is written from, and how much of each.
+EARLIER_MAX, ANSWER_MAX_CHARS = 6, 1500
 
 
 @lru_cache(maxsize=1)
@@ -94,6 +96,9 @@ class PersonalContext:
     #: The resume passages about the job's skills.
     resume_passages: tuple[screen.Screened, ...] = ()
     project_evidence: tuple[screen.Screened, ...] = ()
+    #: (an earlier main question, the candidate's answer to it), for a question
+    #: written during the interview. The question is ours; the answer is screened.
+    earlier: tuple[tuple[str, screen.Screened], ...] = ()
     #: Reads that failed and text that was dropped, for the plan's record.
     degraded: tuple[str, ...] = ()
 
@@ -107,6 +112,9 @@ class PersonalContext:
         for name in ("skills", "resume", "resume_passages", "project_evidence"):
             said[name] = [text for item in getattr(self, name) if (text := sent(item))]
         return said
+
+    def earlier_for_writer(self) -> list[dict[str, str]]:
+        return [{"question": question, "answer": text} for question, answer in self.earlier if (text := sent(answer))]
 
     def claimed(self, skills: Sequence[ContractSkill]) -> frozenset[str]:
         """The `skill_key`s of the job's skills this resume names."""
@@ -125,9 +133,11 @@ def sent(value: screen.Screened) -> str:
 
 def personal_context(
     *, parsed: Mapping[str, Any], resume_text: str, passages: Sequence[str], project_evidence: str,
-    degraded: tuple[str, ...],
+    degraded: tuple[str, ...], answers: Sequence[tuple[str, str]] = (),
 ) -> PersonalContext:
-    """Everything a candidate wrote, prepared in one call, in the order it is sent."""
+    """Everything a candidate wrote, prepared in one call, in the order it is
+    sent: one request is screened whole, so no instruction forms across two of
+    its texts."""
     texts: list[screen.Untrusted] = []
 
     def add(source: str, value: Any, limit: int) -> int:
@@ -145,6 +155,8 @@ def personal_context(
     raw = [] if any(item.text for item in texts) else [add("resume", resume_text, RESUME_MAX_CHARS)]
     read = [add("resume", text, RESUME_MAX_CHARS) for text in passages]
     evidence = [add("project_evidence", project_evidence, PROJECT_MAX_CHARS)]
+    asked = [(question, answer) for question, answer in answers if answer and answer.strip()][-EARLIER_MAX:]
+    answered = [add("answer", answer, ANSWER_MAX_CHARS) for _, answer in asked]
     said, quarantined = screen.prepare(texts)
 
     def facts(found: list[list[tuple[str, int]]]) -> Facts:
@@ -156,6 +168,7 @@ def personal_context(
     return PersonalContext(
         employment_history=facts(history), education=facts(education), skills=some(skills), resume=some(raw),
         resume_passages=some(read), project_evidence=some(evidence),
+        earlier=tuple((compensation_guard.redact_text(q), said[at]) for (q, _), at in zip(asked, answered)),
         degraded=(*degraded, *(f"{source}:quarantined" for source in quarantined)),
     )
 
@@ -201,7 +214,8 @@ async def read_inputs(
 
 
 async def read_personal(
-    session: AsyncSession, job: Job, link: JobCandidateLink, skills: Sequence[ContractSkill]
+    session: AsyncSession, job: Job, link: JobCandidateLink, skills: Sequence[ContractSkill],
+    answers: Sequence[tuple[str, str]] = (),
 ) -> PersonalContext:
     """The candidate side, through the typed evidence layer. A read that fails
     costs the interview that context, never the interview, and is recorded.
@@ -229,7 +243,7 @@ async def read_personal(
                 degraded.append(f"resume_passages:{read.reason}")
     return personal_context(
         parsed=parsed, resume_text=(profile.resume_text if profile else None) or "", passages=passages,
-        project_evidence=projects.text, degraded=tuple(degraded),
+        project_evidence=projects.text, degraded=tuple(degraded), answers=answers,
     )
 
 

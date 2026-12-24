@@ -212,12 +212,13 @@ async def write_live(
     link = await session.get(JobCandidateLink, conversation.job_candidate_link_id)
     job = await session.get(Job, conversation.job_id)
     inputs = await interview_inputs.read_inputs(session, job, conversation)
-    personal = await interview_inputs.read_personal(session, job, link, [writer.skill_of(inputs, slot)])
+    personal = await interview_inputs.read_personal(
+        session, job, link, [writer.skill_of(inputs, slot)], answers=await _earlier(session, conversation, position)
+    )
     asked = await _questions(session, link.id)
     avoid = [*await interview_inputs.seen_by(session, job, link), *(row.prompt for row in asked)]
-    earlier = writer.earlier_answers(await _earlier(session, conversation, position))
     result = await writer.write(
-        session, slot, inputs, personal, avoid=avoid, earlier=earlier,
+        session, slot, inputs, personal, avoid=avoid,
         attempts=LIVE_ATTEMPTS, deadline=LIVE_DEADLINE,
     )
     # The model call committed; decide under the conversation's row lock.

@@ -9,13 +9,13 @@ model only words them.
 What is sent: the job without pay (`InterviewInputs.for_writer`), the
 candidate's screened background (`PersonalContext.for_writer`), and for a
 question written during the interview the candidate's earlier answers,
-screened the same way (`earlier_answers`). Neither call holds a transaction.
+screened in the same call (`PersonalContext.earlier`). Neither call holds a
+transaction.
 """
 from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
 from typing import Any, Sequence
 
 from app.config import llm_providers
@@ -23,11 +23,10 @@ from app.prompts import fragments, registry
 from app.services import agent_loop, compensation_guard, llm_router, rating
 from app.services.assessment_contract import ContractSkill
 from app.services.assessment_conversation import style
-from app.services.assessment_conversation.inputs import InterviewInputs, PersonalContext, sent
+from app.services.assessment_conversation.inputs import InterviewInputs, PersonalContext
 from app.services.assessment_conversation.slots import (
     CONCEPT, DEPTH, LEADERSHIP, PROJECT, SITUATION, STRATEGY, Slot,
 )
-from app.services.safety import screen
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +37,7 @@ GOOD_LOOKS_LIKE = "what_good_looks_like"
 #: The four grade words, best first: the rubric's bands.
 GRADES = rating.GRADES
 MAX_BAND_CHARS = 400
-#: Earlier answers a live question is written from, and how much of each.
-EARLIER_MAX, ANSWER_MAX_CHARS, AVOID_MAX = 6, 1500, 40
+AVOID_MAX = 40
 
 #: What each kind of slot is for, as the writer reads it.
 FOCUS: dict[str, str] = {
@@ -72,28 +70,13 @@ FOCUS: dict[str, str] = {
 BUCKETS = {"must_have": "Must-have", "nice_to_have": "Nice-to-have", "behavioural": "Behavioural"}
 
 
-@dataclass(frozen=True)
-class Earlier:
-    """One earlier main question and the candidate's answer, as it is sent."""
-
-    question: str
-    answer: screen.Screened
-
-
-def earlier_answers(pairs: Sequence[tuple[str, str]]) -> tuple[Earlier, ...]:
-    """The last few (question, answer) pairs, answers screened in one call."""
-    kept = [(q, a) for q, a in pairs if a and a.strip()][-EARLIER_MAX:]
-    said, _ = screen.prepare([screen.Untrusted("answer", answer, ANSWER_MAX_CHARS) for _, answer in kept])
-    return tuple(Earlier(compensation_guard.redact_text(q), s) for (q, _), s in zip(kept, said))
-
-
 def skill_of(inputs: InterviewInputs, slot: Slot) -> ContractSkill:
     return next(s for s in inputs.contract.skills if str(s.id) == slot.competency_id)
 
 
 def request(
     slot: Slot, inputs: InterviewInputs, personal: PersonalContext, *,
-    avoid: Sequence[str], earlier: Sequence[Earlier] = (),
+    avoid: Sequence[str],
 ) -> dict[str, Any]:
     """Exactly what the writer is sent."""
     skill = skill_of(inputs, slot)
@@ -107,8 +90,8 @@ def request(
         "candidate": personal.for_writer(),
         "do_not_repeat": [compensation_guard.redact_text(text)[:300] for text in avoid][-AVOID_MAX:],
     }
-    if earlier:
-        asked["earlier_answers"] = [{"question": e.question, "answer": sent(e.answer)} for e in earlier]
+    if earlier := personal.earlier_for_writer():
+        asked["earlier_answers"] = earlier
     return asked
 
 
@@ -146,7 +129,7 @@ def defects(written: dict[str, Any], avoid: Sequence[str]) -> list[str]:
 
 async def write(
     session: Any, slot: Slot, inputs: InterviewInputs, personal: PersonalContext, *,
-    avoid: Sequence[str], earlier: Sequence[Earlier] = (), attempts: int = 2,
+    avoid: Sequence[str], attempts: int = 2,
     deadline: float = agent_loop.BACKGROUND_DEADLINE,
 ) -> agent_loop.LoopResult[dict[str, Any] | None]:
     """{question, rubric} for this slot, or a degraded result with the reasons.
@@ -159,7 +142,7 @@ async def write(
         no_evaluation=fragments.NO_EVALUATION,
         no_numbers=fragments.NO_NUMBERS_TO_A_CANDIDATE,
     )
-    payload = json.dumps(request(slot, inputs, personal, avoid=avoid, earlier=earlier), ensure_ascii=False)
+    payload = json.dumps(request(slot, inputs, personal, avoid=avoid), ensure_ascii=False)
 
     async def execute(reflection: str) -> dict[str, Any]:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": payload}]
