@@ -14,13 +14,11 @@ shared engine hands the next run a socket that looks healthy and fails on use.
 
 `@task` records the name, the destination and the retry policy in ONE
 declaration (see `registry`): one of five SQS queues, consumed by a worker
-function. Only `process_assessment_video` runs as an on-demand Fargate task,
-started from its queue message, which stops when the process exits.
+function.
 
 Retries live in `runtime.run_task`, inside the invocation; an SQS redelivery
 of a tracked run is refused by the ledger claim, so the two cannot multiply. There is no soft
-time limit any more: the ceiling is the Lambda's timeout or the Fargate task's
-`stopTimeout`, and because the retry loop lives inside the thing that gets
+time limit any more: the ceiling is the Lambda's timeout, and because the retry loop lives inside the thing that gets
 killed, a task that outran its budget is not retried. That is the behaviour the
 `dont_autoretry_for` exclusion list used to buy, now structural.
 

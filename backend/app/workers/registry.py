@@ -27,10 +27,7 @@ cannot use up the capacity a person is waiting on:
   data-duties     erasure, maintenance and every timed sweep (the nightly and
                   one-time schedules send to this queue).
 
-`container=True` marks the one task that is CPU work for many minutes,
-`process_assessment_video`: the worker that receives its message starts one
-on-demand Fargate task with it (`workers/container.py`) instead of running it.
-Everything else runs in the worker function that consumes its queue.
+Every task runs in the worker function that consumes its queue.
 
 RETRIES LIVE HERE, IN ONE PLACE
 -------------------------------
@@ -137,14 +134,6 @@ class TaskSpec:
     rls: str | None = None
     #: Why a "bypass" task needs the escape hatch, in words. Empty for "tenant".
     rls_reason: str = ""
-    #: True for the one task the worker starts as a Fargate task instead of
-    #: running it (see the module docstring).
-    container: bool = False
-
-    @property
-    def placement(self) -> str:
-        """Where the body runs, as the ledger's `route` column records it."""
-        return "ecs" if self.container else "lambda"
 
 
 _REGISTRY: dict[str, TaskSpec] = {}
@@ -163,7 +152,6 @@ def task(
     retry_on: tuple[type[BaseException], ...] = (Exception,),
     bind: bool = False,
     summary: str = "",
-    container: bool = False,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Register `fn` as the implementation of `name`.
 
@@ -206,7 +194,6 @@ def task(
             summary=summary or (fn.__doc__ or "").strip().split("\n")[0],
             rls=rls,
             rls_reason=rls_reason.strip(),
-            container=container,
         )
         return fn
 

@@ -174,7 +174,7 @@ def test_mail_events_reach_the_api_route_that_records_them():
 
 
 def test_each_function_runs_the_image_of_its_runtime():
-    """Phase 3 task 3.1: one Python image (api, worker, media task) and one
+    """Phase 3 task 3.1: one Python image (api, workers, migrate) and one
     Node image (web), each promoted by its own digest."""
     composition = _source(PRODUCTION / "main.tf")
     images = re.search(r"images\s*=\s*\{([^}]*)\}", _module_call(composition, "functions"))
@@ -184,7 +184,6 @@ def test_each_function_runs_the_image_of_its_runtime():
         "api": "python_image", "worker": "python_image", "worker-long": "python_image",
         "migrate": "python_image", "web": "node_image",
     }
-    assert "local.python_image.uri" in _module_call(composition, "media_task")
 
 
 def test_only_the_http_functions_start_the_web_adapter_in_the_python_image():
@@ -443,29 +442,11 @@ def test_a_voice_stream_cap_pages_and_transcribe_spend_has_its_own_budget():
     assert _variable_default(_source(PRODUCTION / "variables.tf"), "transcribe_monthly_budget_usd") == "10"
 
 
-def test_the_media_task_gets_the_workers_settings_and_data_access():
-    """It had no variables at all, so it looked for a database on localhost and
-    for no bucket, and its role could read neither."""
-    call = _module_call(_source(_PRODUCTION), "media_task")
-    assert "module.functions.environment" in call
-    assert "module.functions.data_policy_json" in call
-    task = _module_source("media_task")
-    assert re.search(r"environment\s*=\s*\[for k, v in merge\(var\.environment", task)
-    assert "policy = var.data_policy_json" in task
-
-
 def test_the_nightly_sweeps_are_switched_on():
     """All twenty rules sat DISABLED at the module's phase 2 default."""
     call = _module_call(_source(_PRODUCTION), "schedules")
     assert re.search(r"^\s*enabled\s*=\s*true\s*$", call, re.M)
 
-
-def test_the_media_task_revision_outlives_the_apply_that_replaces_it():
-    """R1: the live worker-long names this revision until the alias moves.
-    Deregistering it on apply makes ECS refuse new tasks, so a failed or
-    rolled-back release would break video processing."""
-    (task,) = _blocks(_module_source("media_task"), "resource", "aws_ecs_task_definition")
-    assert re.search(r"^\s*skip_destroy\s*=\s*true\s*$", task, re.M)
 
 def test_the_registry_expires_the_prefixes_the_release_really_uses():
     """S6: the rule once named `sha-`, which no tag starts with, so nothing expired."""

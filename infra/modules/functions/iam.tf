@@ -171,32 +171,6 @@ data "aws_iam_policy_document" "migrate" {
   }
 }
 
-# worker-long only: start the video task from its queue message, passing its
-# two roles to ECS and nothing else (backend/app/workers/container.py).
-data "aws_iam_policy_document" "start_media" {
-  statement {
-    sid       = "StartMediaTask"
-    actions   = ["ecs:RunTask"]
-    resources = [var.media_task.task_definition_arn]
-    condition {
-      test     = "ArnEquals"
-      variable = "ecs:cluster"
-      values   = [var.media_task.cluster_arn]
-    }
-  }
-
-  statement {
-    sid       = "PassMediaRoles"
-    actions   = ["iam:PassRole"]
-    resources = var.media_task.role_arns
-    condition {
-      test     = "StringEquals"
-      variable = "iam:PassedToService"
-      values   = ["ecs-tasks.amazonaws.com"]
-    }
-  }
-}
-
 # api only: presign the browser's Amazon Transcribe streaming WebSocket. The
 # browser opens it with the URL's signature; audio never reaches the backend.
 data "aws_iam_policy_document" "voice_stream" {
@@ -214,7 +188,6 @@ data "aws_iam_policy_document" "combined" {
     # voice-relay: the api's data access (its parameters, the short-lived store); no Transcribe grant.
     contains(["api", "voice-relay", "worker", "worker-long"], each.key) ? data.aws_iam_policy_document.data.json : "",
     contains(["worker", "worker-long"], each.key) ? data.aws_iam_policy_document.worker.json : "",
-    each.key == "worker-long" ? data.aws_iam_policy_document.start_media.json : "",
     each.key == "api" ? data.aws_iam_policy_document.voice_stream.json : "",
     each.key == "migrate" ? data.aws_iam_policy_document.migrate.json : "",
   ])

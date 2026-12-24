@@ -46,17 +46,6 @@ variable "queues" {
   }))
 }
 
-variable "media_task" {
-  description = "The media_task module's outputs: where worker-long starts the video task, and the two roles it passes."
-  type = object({
-    cluster_arn         = string
-    task_definition_arn = string
-    container_name      = string
-    security_group_id   = string
-    role_arns           = list(string)
-  })
-}
-
 variable "queue_concurrency" {
   description = "Worker concurrency cap per queue. SQS event sources accept 2 at least, so lower values are raised to 2."
   type        = map(number)

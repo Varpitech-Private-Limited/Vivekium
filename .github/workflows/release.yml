@@ -104,7 +104,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        # python: backend/ (api, workers, migrate, media task). node: frontend/ (web).
+        # python: backend/ (api, voice-relay, workers, migrate). node: frontend/ (web).
         include:
           - image: python
             context: backend

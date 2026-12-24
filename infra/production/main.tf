@@ -62,7 +62,7 @@ module "database" {
   name_prefix               = local.name_prefix
   vpc_id                    = module.network.vpc_id
   subnet_ids                = module.network.private_subnet_ids
-  client_security_group_ids = [module.functions.security_group_id, module.media_task.security_group_id]
+  client_security_group_ids = [module.functions.security_group_id]
 }
 
 module "tables" {
@@ -133,13 +133,6 @@ module "functions" {
   db_secret_arn          = module.database.master_user_secret_arn
   db_endpoint            = module.database.endpoint
   db_name                = module.database.database_name
-  media_task = {
-    cluster_arn         = module.media_task.cluster_arn
-    task_definition_arn = module.media_task.task_definition_arn
-    container_name      = module.media_task.container_name
-    security_group_id   = module.media_task.security_group_id
-    role_arns           = [module.media_task.task_role_arn, module.media_task.execution_role_arn]
-  }
 }
 
 # Razorpay and inbound-mail webhooks: check, queue, answer; no database (task 3.10).
@@ -153,19 +146,6 @@ module "webhooks" {
   queue                    = module.queues.queues["waiting-person"]
   parameter_path           = "/vivekium/production/webhooks/"
   environment              = { ENVIRONMENT = "production" }
-}
-
-module "media_task" {
-  source                   = "../modules/media_task"
-  name_prefix              = local.name_prefix
-  permissions_boundary_arn = local.workload_boundary_arn
-  image_uri                = local.python_image.uri
-  # The task runs the same code as the workers, so it takes their settings and
-  # their data access: without them it looked for a database on localhost.
-  environment      = module.functions.environment
-  data_policy_json = module.functions.data_policy_json
-  vpc_id           = module.network.vpc_id
-  subnet_ids       = module.network.private_subnet_ids
 }
 
 module "edge" {

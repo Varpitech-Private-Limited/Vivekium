@@ -161,29 +161,6 @@ async def test_dedupe_key_allows_one_active_job_and_a_new_one_after_it_ends(fact
 # -- Capacity, bounds, 202 is not success -------------------------------------
 
 
-async def test_a_capacity_refusal_is_blocked_with_backoff_and_not_retried_early(factory) -> None:
-    """The worker records a refused container start (`container.start`); the
-    sweep then leaves the row alone until its backoff has passed."""
-    job_id = await seed(factory, queued_at=datetime.now(timezone.utc) - timedelta(minutes=5))
-    attempts: list[uuid.UUID] = []
-
-    async def counted(job, attempt):
-        attempts.append(job.id)
-        return jobs.Outcome(True)
-
-    async with factory() as session:
-        await jobs.block_for_capacity(session, str(job_id), "run_task_capacity")
-    async with factory() as session:
-        async with superadmin_scope(session):
-            await jobs.sweep(session, counted)
-    after = await bypass_read(factory, job_id)
-    assert job_id not in attempts  # the sweep saw the backoff
-    assert (after.state, after.failure_class) == ("capacity_blocked", "capacity")
-    assert after.next_retry_at > datetime.now(timezone.utc)
-    view = jobs.public_view(after)
-    assert view["state"] == "capacity_blocked" and "busy" in view["message"]
-
-
 async def test_dispatch_attempts_are_bounded_and_end_in_a_stated_failure(factory) -> None:
     job_id = await seed(
         factory, state="capacity_blocked", failure_class="capacity",

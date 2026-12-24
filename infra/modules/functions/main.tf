@@ -38,19 +38,9 @@ locals {
       command = ["lambda", "app.workers.entrypoints.lambda_worker.lambda_handler"], timeout = 120, memory = 1024, reserved = 20
       env     = { REQUIRE_JWT_SECRET = "true" }
     }
-    # Also starts the video task from its bulk message (backend/app/workers/container.py).
     worker-long = {
       command = ["lambda", "app.workers.entrypoints.lambda_worker.lambda_handler"], timeout = 900, memory = 1024, reserved = 15
-      env = {
-        REQUIRE_JWT_SECRET = "true"
-        MEDIA_TASK = jsonencode({
-          cluster         = var.media_task.cluster_arn
-          task_definition = var.media_task.task_definition_arn
-          container       = var.media_task.container_name
-          subnets         = var.subnet_ids
-          security_groups = [var.media_task.security_group_id]
-        })
-      }
+      env     = { REQUIRE_JWT_SECRET = "true" }
     }
     # Run by the release before `live` moves (task 3.9); the only reader of the master secret.
     migrate = {

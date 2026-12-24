@@ -1,15 +1,13 @@
 #!/bin/sh
 # One image, several roles. The same digest backs the api function (the `api`
 # role behind the Lambda Web Adapter, see lambda-adapter-gate.sh), the worker
-# function (`lambda`), the media task on Fargate (`agent`), the local stack and
-# the migration job, so dependency drift between them is impossible.
+# function (`lambda`), the local stack and the migration job, so dependency drift between them is impossible.
 #
-# Usage: docker-entrypoint.sh [api|agent|lambda|migrate] [extra args...]
+# Usage: docker-entrypoint.sh [api|lambda|migrate] [extra args...]
 #
 # The Celery `worker`, `mail-worker` and `beat` roles were removed on
 # 2026-09-04. Work now waits in five SQS queues consumed by the worker
-# functions; video processing runs as one on-demand Fargate task per message
-# (the `agent` role below), and the sweeps are EventBridge Scheduler rules
+# functions, and the sweeps are EventBridge Scheduler rules
 # sending the same payload a dispatch sends. What the mail-worker split existed to
 # guarantee -- that a staff invitation can never wait behind an LLM chain --
 # now holds structurally: the two kinds of work do not share a pool, because
@@ -50,13 +48,6 @@ case "$ROLE" in
       --host 0.0.0.0 --port "$PORT" \
       --proxy-headers --forwarded-allow-ips='*' \
       $WORKER_FLAG "$@"
-    ;;
-  agent)
-    # One dispatched task, then exit. The Fargate task stops when this process
-    # ends, and that is when the meter stops. There is deliberately no loop:
-    # a process that waited for more work would be the always-on pool this
-    # architecture exists to remove.
-    exec python -m app.workers.entrypoints.ecs_task "$@"
     ;;
   lambda)
     # The Lambda runtime interface client, for the three functions that run

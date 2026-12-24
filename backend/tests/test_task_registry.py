@@ -73,10 +73,8 @@ def test_every_task_name_is_namespaced() -> None:
         "app.workers.tasks_webhooks",
         "app.workers.entrypoints.webhooks",
         "app.workers.dispatch",
-        "app.workers.container",
         "app.workers.runtime",
         "app.workers.entrypoints.lambda_worker",
-        "app.workers.entrypoints.ecs_task",
     ],
 )
 def test_every_deferred_import_in_a_worker_module_resolves(module_name: str) -> None:
@@ -272,15 +270,6 @@ def test_every_scheduled_sweep_waits_in_data_duties() -> None:
     one thing and run in another."""
     wrong = [e.task for e in SCHEDULE if resolve(e.task).queue is not Queue.DATA_DUTIES]
     assert not wrong, wrong
-
-
-def test_no_task_starts_a_container() -> None:
-    """The one container task, video processing, went with session recording
-    (W-106)."""
-    # Only the application's own tasks: test_queue_dispatch registers a probe.
-    product = [spec for spec in all_specs() if spec.fn.__module__.startswith("app.workers.")]
-    assert [spec.name for spec in product if spec.container] == []
-    assert {spec.placement for spec in product} == {"lambda"}
 
 
 def test_the_queues_are_the_queues_terraform_creates() -> None:

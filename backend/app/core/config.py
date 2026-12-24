@@ -47,7 +47,7 @@ REAL_USER_ENVIRONMENTS = frozenset({"production", "pilot"})
 
 import os
 from functools import lru_cache
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -106,8 +106,7 @@ class Settings(BaseSettings):
     # target group, and the product is fully down.
     #
     # 12 + 3 gives 4 x 15 = 60 at the autoscaler's own maximum, leaving room
-    # for the Lambda workers (one engine each, account concurrency 10) and the
-    # on-demand Fargate agents, which are unbounded and take one engine each.
+    # for the Lambda workers (one engine each, account concurrency 10).
     #
     # These are the numbers for THIS instance class. Moving to a larger one is
     # the other half of the trade and raises them; the rule is that the product
@@ -228,11 +227,6 @@ class Settings(BaseSettings):
     #: every function as JSON (QUEUE_URLS); `aws` dispatch refuses a task whose
     #: queue is missing here rather than guess.
     queue_urls: dict[str, str] = {}
-    #: Where the worker starts the one `container=True` task (`workers/
-    #: container.py`): JSON with `cluster`, `task_definition`, `container`,
-    #: `subnets` and `security_groups`. Terraform sets it (MEDIA_TASK) on the
-    #: worker that consumes that task's queue; empty refuses the start.
-    media_task: dict[str, Any] = {}
 
     # One-time schedules (`workers/schedule.schedule_once`, CLOUD_WORKLOADS
     # group 4) under the `aws` backend: the EventBridge Scheduler group, the
@@ -663,8 +657,8 @@ class Settings(BaseSettings):
     #: generation failed, with no charge.
     assessment_generation_wait_seconds: int = 600
     #: How long a START waits before dispatching question generation again for
-    #: a conversation whose questions are still missing. Generation runs on its
-    #: own Fargate task, and a start polled every few seconds must not start
+    #: a conversation whose questions are still missing. Generation runs in its
+    #: own worker invocation, and a start polled every few seconds must not start
     #: one each time.
     assessment_question_redispatch_seconds: int = 600
 

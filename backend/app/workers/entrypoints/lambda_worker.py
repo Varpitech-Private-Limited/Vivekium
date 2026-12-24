@@ -13,8 +13,7 @@ Each record body is the wire format `dispatch.payload_for` produces (from a
 dispatch, a sweep re-drive, or a nightly or one-time schedule), and nothing
 else is accepted: a body this cannot read is a programming error, not a variant
 to be tolerated, and guessing at it would run some other task than the one that
-was asked for. The `container=True` task is not run here; its message starts a
-Fargate task (`workers/container.py`).
+was asked for.
 
 WHY THE PLATFORM BUDGET IS PASSED INTO THE RETRY LOOP
 -----------------------------------------------------
@@ -31,9 +30,7 @@ import json
 import logging
 from typing import Any
 
-from app.workers import container
 from app.workers.entrypoints import bootstrap
-from app.workers.registry import resolve
 from app.workers.runtime import PermanentTaskFailure, run_task
 
 bootstrap()
@@ -48,12 +45,8 @@ def _body(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def handle(record: dict[str, Any], remaining) -> None:
-    """Run (or, for the container task, start) one message. Raises on failure."""
-    body = _body(record)
-    if resolve(body["task"]).container:
-        container.start(body, record["messageId"])
-        return
-    run_task(body, remaining_seconds=remaining)
+    """Run one message. Raises on failure."""
+    run_task(_body(record), remaining_seconds=remaining)
 
 
 def lambda_handler(event: Any, context: Any) -> dict[str, Any]:
