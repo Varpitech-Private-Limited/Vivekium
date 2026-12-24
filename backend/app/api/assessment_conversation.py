@@ -967,14 +967,15 @@ def _consent_state(
     terms = assessment_consent.shown_terms(conversation, consent)
     choice = consent.report_download if consent is not None else None
     return ConsentStateOut(
-        # Before the start an earlier wording is asked again (W-96).
+        # Before the start an earlier version is asked again (W-96, W-106).
         consented=consent is not None and (
-            conversation.started_at is not None or assessment_consent.covers_sharing(consent)
+            conversation.started_at is not None or assessment_consent.is_current(consent)
         ),
         report_download=report_access.CONSENT_WORDS.get(choice or ""),
         consent=ConsentTermsOut(
             text=terms.text,
             statements=list(terms.statements),
+            checkbox_label=terms.checkbox_label,
             consent_version=terms.consent_version,
             privacy_policy_version=terms.privacy_policy_version,
             terms_version=terms.terms_version,

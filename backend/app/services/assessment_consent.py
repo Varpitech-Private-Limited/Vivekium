@@ -6,12 +6,14 @@ The gate asks the TABLE, never a stamp, and it runs in `start_conversation`
 beside the proctoring gate.
 
 ONE CONSENT SINCE 2026-09-24 (Appendix B section 1: one assessment mode). The
-screen shows one agreement, `assessment_consent_text`, and beside it
-`STATEMENTS`: what that one tick also records and the Terms it names do not
-say (the session recording, and sharing the report and the video with the
-hiring team, download included: W-96). Rows keep `assessment_mode =
-'conversational'`, the one mode, so the column and its CHECK read every row
-ever written.
+screen shows the full assessment terms of the AI interview,
+`assessment_consent_text`, one statement on each line, in a scrolling box,
+and under it one tick, `CHECKBOX_LABEL` (W-106). The terms say that no video
+is taken and that the hiring team may view and download the report and the
+transcript (`SHARING_TEXT`). Rows keep `assessment_mode = 'conversational'`,
+the one mode, so the column and its CHECK read every row ever written.
+Withdrawal is through Vivekium support, as the terms say; there is no withdraw
+control in the candidate interface.
 
 THIS IS NOT THE PROCTORING CONSENT. The proctoring consent screen covers
 monitoring; this consent covers what the assessment itself collects and
@@ -49,55 +51,19 @@ AGREEMENT_REQUIRED_DETAIL = (
 )
 
 
-#: What the assessment records: the proctored session, with sound.
-SESSION_TEXT = "My camera and microphone record the session."
-#: Who sees the result (W-96). Its version and digest are stamped on the row,
-#: so the row names what was shown.
-SHARING_TEXT = (
-    "My report and the video of the session are shared with the hiring team "
-    "for this job. They may view and download both, for this job only, and may "
-    "not use them for another job or purpose within the organisation without "
-    "my consent."
+#: The one tick under the terms box (W-106, owner spec section 9). Exactly this.
+CHECKBOX_LABEL = (
+    "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to "
+    "the collection and AI analysis of my answers."
 )
-#: 1 covered downloading the report only; 2 covers the report and the video.
-SHARING_VERSION = 2
-#: Shown beside the one tick. A change here moves `assessment_consent_version`.
-STATEMENTS: tuple[str, ...] = (SESSION_TEXT, SHARING_TEXT)
-
-_ONE_TICK = "I agree to Vivekium's Terms of Service and Privacy Policy."
-#: What an assessment still in progress may have been agreed under, by
-#: `consent_version`: (text, statements). A candidate midway finishes the old
-#: assessment under the words they accepted (W-91). Goes with the old engine.
-_EARLIER_WORDINGS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "2026-12-11": (
-        "Before you begin the assessment, please understand and agree to the "
-        "following. Your camera and microphone record the whole session, audio "
-        "and video, while you answer. The recording is compressed and stored "
-        "securely, and only the hiring team for this role can view it. It is "
-        "deleted when the job closes. If you choose to speak an answer, your speech is "
-        "converted to text by an automated speech-to-text service (Amazon "
-        "Transcribe); only the text is kept, and that text is your final answer. "
-        "Vivekium collects what you submit during the assessment: your written "
-        "and spoken answers, your responses to multiple-choice, fill-in-the-blank "
-        "and coding questions, and session data such as timings and interaction "
-        "records. Copying and pasting are blocked, and every attempt is recorded. "
-        "Your answers are analyzed by AI as part of your evaluation and may be "
-        "included in the report the hiring team receives about your candidacy. "
-        "If you do not agree, you will not be able to take the assessment.",
-        (),
-    ),
-    "2026-12-21": (_ONE_TICK, ()),
-    "2026-12-21.2": (
-        _ONE_TICK,
-        (
-            "My camera and microphone record the session, the employer can view the "
-            "recording and my reports, and any answer I speak is turned into text.",
-            "The employer may download my reports for this job only. They may not use "
-            "them for another job or purpose within the organisation without my consent.",
-        ),
-    ),
-}
-#: Shown for a wording not held here, rather than words nobody agreed to.
+#: Who sees the result (W-96, W-106): the terms line that the row's sharing
+#: version and digest record. No video is taken in an AI interview.
+SHARING_TEXT = "The hiring team for this job may view and download your report and transcript."
+#: 1 covered downloading the report only; 2 the report and the session video;
+#: 3 the report and the interview transcript (the AI interview, no video).
+SHARING_VERSION = 3
+#: Shown when an assessment was started under a consent version whose words
+#: are no longer configured, rather than words nobody agreed to.
 _EARLIER_UNKNOWN = "You accepted the consent terms when you started this assessment."
 
 
@@ -110,7 +76,9 @@ class ConsentTerms:
 
     assessment_mode: str
     text: str
+    #: The terms one statement each, in the order of `text`.
     statements: tuple[str, ...]
+    checkbox_label: str
     consent_version: str
     privacy_policy_version: str
     terms_version: str
@@ -122,10 +90,12 @@ def terms_for() -> ConsentTerms:
     is still stamped, as `conversational`, because the consent row's CHECK and
     every row written before today carry it."""
     settings = get_settings()
+    text = settings.assessment_consent_text
     return ConsentTerms(
         assessment_mode=MODE_CONVERSATIONAL,
-        text=settings.assessment_consent_text,
-        statements=STATEMENTS,
+        text=text,
+        statements=tuple(line.strip() for line in text.splitlines() if line.strip()),
+        checkbox_label=CHECKBOX_LABEL,
         consent_version=settings.assessment_consent_version,
         privacy_policy_version=settings.assessment_privacy_policy_version,
         terms_version=settings.assessment_terms_version,
@@ -144,16 +114,17 @@ def shown_terms(
         or consent.consent_version == current.consent_version
     ):
         return current
-    if consent.consent_version not in _EARLIER_WORDINGS:
-        logger.error(
-            "consent.wording_not_held version=%s conversation_id=%s",
-            consent.consent_version, conversation.id,
-        )
-    text, statements = _EARLIER_WORDINGS.get(consent.consent_version, (_EARLIER_UNKNOWN, ()))
+    # A restarted assessment (`restart.reset_if_older`) has no start, so only
+    # a future version bump in the middle of an interview reaches here.
+    logger.error(
+        "consent.wording_not_held version=%s conversation_id=%s",
+        consent.consent_version, conversation.id,
+    )
     return ConsentTerms(
         assessment_mode=consent.assessment_mode,
-        text=text,
-        statements=statements,
+        text=_EARLIER_UNKNOWN,
+        statements=(),
+        checkbox_label="",
         consent_version=consent.consent_version,
         privacy_policy_version=consent.privacy_policy_version,
         terms_version=consent.terms_version,
@@ -183,12 +154,13 @@ async def require_consent(
     the candidate is who they say they are and is allowed to be here; what is
     missing is a step of the flow, and the detail names it.
 
-    Nothing NEW begins, the paper or its recording, under a consent that does
-    not cover sharing (W-96). One already started goes on under the consent it
-    was started with (W-91).
+    Nothing NEW begins under a consent that is not the CURRENT one
+    (`is_current`): an assessment restarted in the AI interview format has no
+    start, so the tick given for the old format is asked again. One already
+    started goes on under the consent it was started with.
     """
     consent = await find_consent(session, conversation.id)
-    if consent is None or (conversation.started_at is None and not covers_sharing(consent)):
+    if consent is None or (conversation.started_at is None and not is_current(consent)):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=CONSENT_REQUIRED_DETAIL
         )
@@ -197,11 +169,21 @@ async def require_consent(
 
 def covers_sharing(consent: AssessmentConsent | None) -> bool:
     """Whether the row is an agreement, still standing, to share the report and
-    the video with the hiring team."""
+    the transcript with the hiring team."""
     return (
         consent is not None
         and consent.report_download == report_access.CONSENTED
         and (consent.report_download_version or 0) >= SHARING_VERSION
+    )
+
+
+def is_current(consent: AssessmentConsent | None) -> bool:
+    """Whether the row is the tick on the terms configured NOW, still standing.
+    What an assessment that has not started needs."""
+    return (
+        covers_sharing(consent)
+        and consent is not None
+        and consent.consent_version == get_settings().assessment_consent_version
     )
 
 
@@ -217,17 +199,18 @@ async def record_consent(
     ONE TICK SINCE 2026-12-21 (owner, walkthrough line 1246). The single
     agreement to the Terms of Service and Privacy Policy is the whole consent:
     the per-item Stage B list and the separate download tick are gone. The
-    screen states beside the tick that the hiring team may view and download
-    the report and the session video (`STATEMENTS`), so the agreement records
-    that consent on the same row; after that it changes only through
-    `services/report_access` (the candidate's withdrawal, or the employer's
-    request).
+    terms state that the hiring team may view and download the report and the
+    transcript (`SHARING_TEXT`), so the agreement records that consent on the
+    same row; after that it changes only through `services/report_access` (the
+    employer's request) or through Vivekium support.
 
     Idempotent per conversation: accepting twice returns the original row,
     because the audit question is "did they consent, to which version, when",
     and the first acceptance is the answer. One exception, before the start
-    only: a row that does not cover sharing (an earlier wording, or withdrawn
-    since) takes the terms the candidate is agreeing to now.
+    only: a row that is not the current consent (`is_current`: an earlier
+    version, such as the tick of an assessment restarted in the AI interview
+    format, or one withdrawn since) is updated in place to the terms the
+    candidate is agreeing to now. One row per conversation.
 
     Only acceptance is recorded. A decline collects nothing and stores
     nothing; the caller simply does not start the assessment.
@@ -242,7 +225,7 @@ async def record_consent(
         )
     existing = await find_consent(session, conversation.id)
     if existing is not None and (
-        conversation.started_at is not None or covers_sharing(existing)
+        conversation.started_at is not None or is_current(existing)
     ):
         return existing
     terms = terms_for()
@@ -260,7 +243,7 @@ async def record_consent(
     consent.terms_version = terms.terms_version
     consent.report_download = report_access.CONSENTED
     consent.report_download_version = SHARING_VERSION
-    consent.report_download_digest = hashlib.sha256(SHARING_TEXT.encode("utf-8")).hexdigest()
+    consent.report_download_digest = hashlib.sha256(terms.text.encode("utf-8")).hexdigest()
     consent.report_download_withdrawn_at = None
     session.add(consent)
     await session.flush()

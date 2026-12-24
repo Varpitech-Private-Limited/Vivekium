@@ -1,5 +1,7 @@
-"""Consent, view and download of the V-HINT Analysis and the session video
-(W-95, W-96, V-21; spec section 11).
+"""Consent, view and download of the V-HINT Analysis, its transcript and any
+session video stored before the AI interview (W-95, W-96, W-106, V-21; spec
+section 11). An AI interview takes no video; its consent (`SHARING_VERSION`
+3) names the report and the transcript.
 
 The candidate's choice is part of the ONE consent on the assessment consent
 screen (W-60, W-96). It is recorded on the application's
@@ -20,8 +22,9 @@ downloading it, and the words in the candidates table:
   the video stays closed.
 * Nothing waits for a day or a proctoring finding (W-95). Everything closes
   when the 30 days after closure end (V-21), when everything goes.
-* Withdrawal takes effect at once: the next download is refused, and a copy
-  already downloaded is flagged "Consent withdrawn" on the access panel.
+* Withdrawal, recorded through Vivekium support (the candidate has no withdraw
+  control since W-106), takes effect at once: the next download is refused,
+  and a copy already downloaded is flagged "Consent withdrawn" on the panel.
 * A candidate who did not consent, or withdrew, may receive ONE request from
   the employer, with the undertaking ticked. Silence is a decline: download
   stays closed while the request is pending.
@@ -47,8 +50,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.dual_mode import AssessmentConsent
 
-#: The first consent text (`assessment_consent.SHARING_VERSION`) that names the
-#: session video beside the report. Version 1 named the report's download only.
+#: The first consent text that covers viewing as well as downloading: version 2
+#: named the report and the session video, and version 3
+#: (`assessment_consent.SHARING_VERSION`, the AI interview) the report and the
+#: transcript. Version 1 named the report's download only.
 VIDEO_VERSION = 2
 #: The employer's undertaking, ticked before a request is sent (spec 11).
 UNDERTAKING_TEXT = (
@@ -318,27 +323,6 @@ async def _candidate_row(
     row = await consent_row(session, link_id)
     if row is None or row.candidate_id != candidate_id or row.report_download is None:
         raise HTTPException(status_code=404, detail="No download choice is recorded for this job.")
-    return row
-
-
-async def withdraw(
-    session: AsyncSession, *, link_id: uuid.UUID, candidate_id: uuid.UUID
-) -> AssessmentConsent:
-    """Withdrawal takes effect at once: download closes in this transaction.
-    An accepted employer request is withdrawn with it, so the employer may
-    ask again."""
-    row = await _candidate_row(session, link_id, candidate_id)
-    if row.report_download != CONSENTED and row.access_request_status != REQUEST_ACCEPTED:
-        raise HTTPException(status_code=409, detail="There is no download consent to withdraw.")
-    row.report_download = WITHDRAWN
-    row.report_download_withdrawn_at = datetime.now(timezone.utc)
-    if row.access_request_status == REQUEST_ACCEPTED:
-        row.access_request_status = None
-        row.access_requested_at = None
-        row.access_requested_by = None
-        row.access_undertaking_at = None
-        row.access_answered_at = None
-    await session.flush()
     return row
 
 

@@ -713,16 +713,30 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-24.1"
-    assessment_privacy_policy_version: str = "2026-12-24"
-    assessment_terms_version: str = "2026-12-24"
-    #: ONE agreement since 2026-12-21 (owner, walkthrough line 1246): a single
-    #: tick on this sentence. The Terms and the Privacy Policy it names are
-    #: `frontend/lib/legal/documents.ts`; a change to that text moves the
-    #: version above. What the tick records and the Terms do not say is shown
-    #: beside it (`assessment_consent.STATEMENTS`); a change to the sentence or
-    #: to those statements moves `assessment_consent_version`.
-    assessment_consent_text: str = "I agree to Vivekium's Terms of Service and Privacy Policy."
+    assessment_consent_version: str = "2026-12-25.1"
+    assessment_privacy_policy_version: str = "2026-12-25"
+    assessment_terms_version: str = "2026-12-25"
+    #: The full assessment terms of the AI interview (W-106), one statement on
+    #: each line, shown in the scrolling box above the one tick
+    #: (`assessment_consent.CHECKBOX_LABEL`). The Terms and the Privacy Policy
+    #: it names are `frontend/lib/legal/documents.ts`; a change to that text
+    #: moves the versions above, and a change here moves
+    #: `assessment_consent_version`. Draft terms, flagged for legal review.
+    assessment_consent_text: str = (
+        "Vivekium AI will interview you in text. You may type or use the microphone.\n"
+        "Your speech is converted to text as you speak. Your voice is not stored. No video is taken.\n"
+        "We collect your answers, Join and Stay details, timings and browser activity such as "
+        "leaving fullscreen, switching tabs and attempts to copy or paste.\n"
+        "AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for "
+        "this job. It can contain errors and supports a human decision.\n"
+        "The hiring team for this job may view and download your report and transcript.\n"
+        "Abuse or attempts to manipulate the AI are recorded and lower your result.\n"
+        "Do not copy, paste, leave fullscreen or open other tabs.\n"
+        "Once given, consent cannot be withdrawn from this screen or your account. To withdraw "
+        "it, contact Vivekium support at contact@vivekium.com, the address in the Privacy "
+        "Policy. Withdrawal does not undo processing already done.\n"
+        "Data is kept and deleted as the Privacy Policy describes."
+    )
     # ── The session recording: ceilings and processing knobs ────────────────
     # Every ceiling is a setting, never a literal in the pipeline (same rule
     # as proctoring and projects).

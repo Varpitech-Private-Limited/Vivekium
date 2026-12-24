@@ -1,6 +1,9 @@
 """The access panel and the BGV section of a V-HINT Analysis, and the
 candidate's side of the download consent (V-12, V-13; Phase 4 steps 5 and 6).
 
+The candidate has no withdraw route (W-106): consent is withdrawn through
+Vivekium support, as the assessment terms say.
+
 Employer routes read with `view_candidate_reports`, ask for a download with
 `download_reports`, and answer 404 for a job the caller does not reach. The
 panel shows no report content, only the choice, the dates and the words, so
@@ -41,7 +44,6 @@ from app.services import capabilities as caps
 router = APIRouter()
 
 ACTION_REQUESTED = "report_access.requested"
-ACTION_WITHDRAWN = "report_access.withdrawn"
 ACTION_ANSWERED = "report_access.request_answered"
 
 
@@ -173,12 +175,7 @@ async def my_access(
         "report_download": report_access.CONSENT_WORDS.get(
             (row.report_download if row else None) or ""
         ),
-        "tick_text": assessment_consent.STATEMENTS[-1],
-        "can_withdraw": row is not None
-        and (
-            row.report_download == report_access.CONSENTED
-            or row.access_request_status == report_access.REQUEST_ACCEPTED
-        ),
+        "tick_text": assessment_consent.SHARING_TEXT,
         "employer_request": report_access.REQUEST_WORDS.get(
             (row.access_request_status if row else None) or ""
         ),
@@ -188,30 +185,6 @@ async def my_access(
             "employers": follow_ups,
         },
     }
-
-
-@router.post("/me/links/{link_id}/withdraw")
-async def withdraw(
-    link_id: uuid.UUID,
-    user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> dict:
-    """Withdraw download consent. Takes effect at once."""
-    link, candidate_id = await _candidate_link(session, user, link_id)
-    await report_access.withdraw(session, link_id=link.id, candidate_id=candidate_id)
-    await audit.record_action(
-        session,
-        action=ACTION_WITHDRAWN,
-        actor_user_id=user.user_id,
-        actor_role="candidate",
-        tenant_id=link.tenant_id,
-        resource_type="job_candidate_link",
-        resource_id=link.id,
-        job_id=link.job_id,
-        application_id=link.id,
-        candidate_id=candidate_id,
-    )
-    return await my_access(link_id, user, session)
 
 
 @router.post("/me/links/{link_id}/request")
