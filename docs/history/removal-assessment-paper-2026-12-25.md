@@ -1,4 +1,4 @@
-# Replaced: the assessment paper, coding questions and the session recording (2026-12-25, W-106)
+# Replaced: the assessment paper with coding questions and the session recording (2026-12-25 under W-106)
 
 Provenance only, never instructions.
 

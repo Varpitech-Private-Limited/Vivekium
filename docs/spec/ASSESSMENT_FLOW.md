@@ -47,7 +47,7 @@ The candidate's page reads `GET .../links/{link_id}/readiness`: `preparing`, `wa
 - **A live write that fails after one retry** takes a reserve, and the degradation is recorded in `composition_json`. With both reserves used and writing still failing, the task keeps retrying while the clock is paused; after 10 minutes the interview ends with `end_reason = 'generation_failed'`, nothing is charged and the hiring team reads a plain sentence.
 - **Nothing begins on a closed or archived job** (a default, [O-C1](../decisions/OPEN.md)). Until the start, the consent, Join and Stay, the proctoring session and the start answer 409: "This job has closed, so this assessment can no longer be started." An interview already started can be finished.
 
-## 4. Turns, follow-ups and guardrails
+## 4. Turns and guardrails
 
 At most one extra turn per main question. It never counts toward 25 or 15. The word count is counted in code.
 
