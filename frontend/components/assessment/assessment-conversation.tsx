@@ -91,14 +91,18 @@ function withSource(previous: InputSource | null, next: "typed" | "voice", text:
   return { text, input };
 }
 
-/** A draft kept by this browser, or the server's copy. The server's copy does
- *  not say how it was written, so it is taken as `mixed`: never counted as
- *  typing it may not have been. */
+const INPUT_SOURCES: readonly InputSource[] = ["typed", "voice", "mixed"];
+
+/** A draft kept by this browser, or the server's copy. A source this browser
+ *  did not record (the server's copy, an older draft, anything unexpected) is
+ *  `typed`: the server accepts `voice` or `mixed` only for a turn it issued
+ *  a stream for, so a claim the screen cannot back is never made. */
 function restoredDraft(local: Partial<ChatDraft> | null, server: string | null): ChatDraft {
   if (typeof local?.text === "string" && local.text.trim() !== "") {
-    return { text: local.text, input: local.input ?? "mixed" };
+    const input = INPUT_SOURCES.find((source) => source === local.input) ?? "typed";
+    return { text: local.text, input };
   }
-  if (server && server.trim() !== "") return { text: server, input: "mixed" };
+  if (server && server.trim() !== "") return { text: server, input: "typed" };
   return EMPTY;
 }
 
@@ -254,6 +258,12 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
   const view = React.useRef({ interview, turnKey, answerable });
   view.current = { interview, turnKey, answerable };
 
+  // The mic listens only while the turn can be answered: a pause, a wait for
+  // the next question, the end of the interview or a new turn closes it.
+  React.useEffect(() => {
+    if (!answerable) micRef.current?.abort();
+  }, [answerable, turnKey]);
+
   /**
    * Send the box. The answer shows at once as the candidate's line and is
    * replaced by the server's messages when the response arrives. On a
@@ -342,8 +352,11 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
   const onTyped = (text: string) =>
     setDraft(withSource(draftRef.current?.input ?? null, "typed", text));
   const onSpoken = React.useCallback(
-    (text: string) =>
-      setDraft(withSource(draftRef.current?.input ?? null, "voice", text.slice(0, MAX_ANSWER))),
+    (text: string) => {
+      // Words that arrive after the turn stopped being answerable are dropped.
+      if (!view.current.answerable) return;
+      setDraft(withSource(draftRef.current?.input ?? null, "voice", text.slice(0, MAX_ANSWER)));
+    },
     [setDraft]
   );
   const getText = React.useCallback(() => draftRef.current?.text ?? "", []);

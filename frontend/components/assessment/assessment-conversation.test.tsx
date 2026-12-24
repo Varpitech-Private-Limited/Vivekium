@@ -397,13 +397,26 @@ describe("reload", () => {
     expect(calls(RESPOND)[0][1]).toMatchObject({ answer: "Half an answer", input: "voice" });
   });
 
-  it("falls back to the server's draft, never counting it as typing", async () => {
+  it("falls back to the server's draft, claimed as typed", async () => {
     server([interview({ draft: "From the server" })], [interview({ turn_seq: 5 })]);
     mount();
     await waitFor(() => expect(box().value).toBe("From the server"));
     fireEvent.click(sendButton());
     await waitFor(() => expect(calls(RESPOND)).toHaveLength(1));
-    expect(calls(RESPOND)[0][1]).toMatchObject({ answer: "From the server", input: "mixed" });
+    expect(calls(RESPOND)[0][1]).toMatchObject({ answer: "From the server", input: "typed" });
+  });
+
+  it("treats a stored source it does not know as typed, never mixed", async () => {
+    window.localStorage.setItem(
+      draftKey(LINK, TURN_KEY),
+      JSON.stringify({ text: "Tampered", input: "dictated" })
+    );
+    server([interview()], [interview({ turn_seq: 5 })]);
+    mount();
+    await waitFor(() => expect(box().value).toBe("Tampered"));
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(calls(RESPOND)).toHaveLength(1));
+    expect(calls(RESPOND)[0][1]).toMatchObject({ input: "typed" });
   });
 
   it("sends the draft to the server as the candidate types", async () => {
@@ -499,6 +512,55 @@ describe("the mic", () => {
     expect(streams.sessions[0].session.abort).toHaveBeenCalled();
     await waitFor(() => expect(calls(RESPOND)).toHaveLength(1));
     expect(calls(RESPOND)[0][1]).toMatchObject({ answer: "Spoken answer", input: "voice" });
+  });
+
+  it("closes the stream and drops late words when the interview pauses", async () => {
+    const streams = fakeStreams();
+    server([interview({ voice_input_available: true })]);
+    const view = mount();
+    const mic = await screen.findByTestId("mic-button");
+    fireEvent.click(mic);
+    await waitFor(() => expect(mic.getAttribute("data-phase")).toBe("live"));
+    streams.say("Before the pause", false);
+    view.rerender(
+      <ProctoringProvider value={fakeBridge({ paused: true })}>
+        <AssessmentConversation linkId={LINK} />
+      </ProctoringProvider>
+    );
+    expect(streams.sessions[0].session.abort).toHaveBeenCalled();
+    streams.say("Late words", false);
+    expect(box().value).toBe("Before the pause");
+    expect(box().readOnly).toBe(false);
+  });
+
+  it("closes the stream when the next question is being prepared", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const streams = fakeStreams();
+    const waiting = interview({
+      voice_input_available: true,
+      waiting: true,
+      clock: clock(1800, { paused: true, pause_reason: "generation" }),
+    });
+    server([interview({ voice_input_available: true }), waiting]);
+    const bridge = fakeBridge();
+    const view = mount(bridge);
+    const mic = await screen.findByTestId("mic-button");
+    fireEvent.click(mic);
+    await waitFor(() => expect(mic.getAttribute("data-phase")).toBe("live"));
+    // A proctoring pause lifts and the screen re-reads the server, which is
+    // now waiting for the next question.
+    view.rerender(
+      <ProctoringProvider value={{ ...bridge, paused: true }}>
+        <AssessmentConversation linkId={LINK} />
+      </ProctoringProvider>
+    );
+    view.rerender(
+      <ProctoringProvider value={{ ...bridge, paused: false }}>
+        <AssessmentConversation linkId={LINK} />
+      </ProctoringProvider>
+    );
+    await screen.findByTestId("waiting");
+    expect(streams.sessions[0].session.abort).toHaveBeenCalled();
   });
 
   it("records keystrokes only while the candidate is typing", async () => {
