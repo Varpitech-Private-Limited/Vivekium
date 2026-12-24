@@ -497,7 +497,15 @@ def _interview(client: Client, state: JourneyState, view: dict[str, Any], *, fin
     url = f"{ASSESS}/conversations/{view['conversation_id']}/respond"
     last = QUESTIONS if finish else QUESTIONS // 2
     for number in range(1, last + 1):
-        if view["question_number"] != number or view["turn_kind"] != "main":
+        if view["waiting"]:
+            # The question was not written yet: the worker writes it, and the
+            # browser's poll of the start shows it.
+            _run_dispatched(state, "pickready.write_interview_question")
+            status, view = client.call(
+                "poll", "POST", f"{ASSESS}/conversations/links/{state.link}/start"
+            )
+            _expect("poll", status, view, 200)
+        if view["question_number"] != number or view["turn_kind"] != "main" or view["waiting"]:
             raise JourneyError(f"question {number} is not on screen: {view['progress_label']}")
         if number in FOLLOWED_UP:
             status, view = client.call(
