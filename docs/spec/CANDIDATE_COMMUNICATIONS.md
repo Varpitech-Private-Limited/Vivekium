@@ -262,6 +262,12 @@ candidate's "agentic AI" experience and a rejection said that experience was
   wishes them well, and gives no reason. Subjects are specific and under 70
   characters. The sign-off is the recruiter's name and the company when the
   recruiter is known, else "<Company> Hiring Team".
+- **Assessment wording (W-106).** No candidate email describes how the
+  assessment is sat: it never mentions a camera, a video, a recording, a
+  paper, a number of questions or a time per question. The invitation links
+  to the assessment page, where the terms and the consent screen say what the
+  AI interview is. Read against `email_render.DEFAULT_TEMPLATES` and
+  `lifecycle_email.TEMPLATES` on 2026-12-25: none of these words appears.
 - **The composer.** "Standard email" prepares the template per candidate
   (`POST /emails/draft`); the recruiter may edit it. "Write it myself" sends the
   recruiter's own text as written. There is no AI draft.
