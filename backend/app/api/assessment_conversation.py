@@ -324,13 +324,17 @@ async def _interview_by_id(
     session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID
 ) -> turns.Interview:
     """The conversation, row-locked, when it is the caller's own; else 404.
-    Two requests naming one turn (a double click, a retry) run one after the
-    other and the second finds the turn moved on."""
-    conversation = (
+    Ownership is part of the locking query, so nobody can hold a lock on a
+    conversation that is not theirs. Two requests naming one turn (a double
+    click, a retry) run one after the other and the second finds the turn
+    moved on."""
+    candidate_id = await candidate_identity.resolve_candidate_id(session, user.user_id)
+    conversation = None if candidate_id is None else (
         await session.execute(
             select(AssessmentConversation)
-            .where(AssessmentConversation.id == conversation_id)
-            .with_for_update()
+            .join(JobCandidateLink, JobCandidateLink.id == AssessmentConversation.job_candidate_link_id)
+            .where(AssessmentConversation.id == conversation_id, JobCandidateLink.candidate_id == candidate_id)
+            .with_for_update(of=AssessmentConversation)
         )
     ).scalars().first()
     if conversation is None:
