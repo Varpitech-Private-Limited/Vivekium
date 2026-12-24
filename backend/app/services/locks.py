@@ -136,6 +136,11 @@ DEMO_BOOKINGS = "demo_bookings.events"
 #: both supersede the same entry. WAITS. The subject is the tenant id.
 HR_CONFIGURATION = "intelligence.hr_configuration"
 
+#: One new project per CANDIDATE at a time, so two adds at once cannot both be
+#: counted under the limit. WAITS, held until the caller's commit; the reading
+#: is dispatched after it. The subject is the `candidates.id`.
+PROJECT_INTAKE = "projects.intake"
+
 #: One deletion of a stored object several rows may name (`erasure`). WAITS,
 #: held until the caller's commit, so of two people leaving at once the second
 #: sees the first one's rows gone. The subject is the object key.
