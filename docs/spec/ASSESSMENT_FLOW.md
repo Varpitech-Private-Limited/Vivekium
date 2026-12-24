@@ -1,103 +1,130 @@
 # Assessment flow: invitation to V-HINT Analysis
 
-**Status:** current, released 2026-12-24 (register W-89 to W-96). **Reviewed:** 2026-12-23 against `services/assessment_paper/`, `services/assessment_consent.py`, `services/miti/paper.py` and `services/vhint/gate.py`. The assessment it replaced: [record](../history/removal-conversation-assessment-2026-12-23.md). This page is the sequence, the rules and the interfaces. Question kinds and points: [ASSESSMENT_QUESTION_FORMATS.md](ASSESSMENT_QUESTION_FORMATS.md). Code answers: [CODING_ASSESSMENT.md](CODING_ASSESSMENT.md). Monitoring: [PROCTORING.md](PROCTORING.md). The report: [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md). The owner's checklist: [ASSESSMENT_PAPER_CHECKLIST.md](ASSESSMENT_PAPER_CHECKLIST.md).
+**Status:** built, release pending (register W-106; production still runs the 30 question paper until the release). **Reviewed:** 2026-12-25 against the owner's AI interview specification of 2026-12-24 and [../architecture/AI_INTERVIEW_DESIGN.md](../architecture/AI_INTERVIEW_DESIGN.md), not against running code. This page is the sequence, the rules and the interfaces; the design holds the storage and the exact shapes. Monitoring: [PROCTORING.md](PROCTORING.md). The report: [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md). What this replaced: [the paper](../history/removal-assessment-paper-2026-12-25.md), and before it [the earlier conversation](../history/removal-conversation-assessment-2026-12-23.md).
 
-## 1. The sequence
+## 1. The sequence and its gates
 
-| Step | Where | Writes | Dispatches (after commit) |
+| Step | Where | May start only when | Dispatches (after commit) |
 |---|---|---|---|
-| Apply | `POST /portal/jobs/{id}/apply` | the link, a snapshot of the profile facts and the per-job answer | `parse_resume`, the confirmation email |
-| Invite | `services/assessment_invitations`, the one writer | the `assessment_conversations` row (the invitation), the stage | `send_assessment_invitation`, `generate_candidate_questions` |
-| Prepare | `services/assessment_paper/generation.py` | the whole paper or nothing: `candidate_questions`, `assessment_cases`, the contract digest | nothing |
-| Consent and rules | `GET/POST .../consent`, `GET /proctoring/config` | the one consent act | nothing |
-| Joining and stay | `.../join-stay` | `join_stay_answers` (each question can be skipped) | nothing |
-| Start | `POST /assessments/papers/{link_id}/start` | the contract binding, `started_at`, `deadline_at` | a one-time check at the deadline |
-| Answer | `PUT /assessments/papers/{link_id}/questions/{id}` | `assessment_answers` | nothing |
-| End | submit, time out, or a session ended by proctoring | `submit_reason`, the points; also `completed_at` and the charge, unless proctoring ended the session | `review_paper_coding` or `run_functional_assessment`, and `generate_proctoring_report` |
-| Grade | `functional_assessment.run_assessment` | the evaluation, the insert-only report row, `assessment_completed` | `generate_vhint_analysis` |
-| Report | `services/vhint/generation.py` | the insert-only V-HINT Analysis | nothing |
+| Apply | `POST /portal/jobs/{id}/apply` | the job is open | `parse_resume`, the confirmation email |
+| Run AI Matching | `POST /matching/jobs/{id}/run` | `evaluation_readiness.check(job)` finds nothing missing; a run freezes one evaluation cycle (W-92) | the matching run |
+| Invite | `services/assessment_invitations`, the one writer | the application has a cycle | `send_assessment_invitation`, `pickready.generate_candidate_questions` |
+| Prepare | `services/assessment_conversation/generation.prepare` | every project the candidate gave is read or removed | nothing |
+| Browser, consent, Join and Stay, system check | `.../consent`, `.../join-stay`, `GET /proctoring/config` | desktop Chrome or Edge | nothing |
+| Start | `POST .../links/{link_id}/start` | consent on the current version, the prepared questions, an active proctoring session, the credit check | the live writer for the next position |
+| Interview | `POST .../{conversation_id}/respond` | the clock is running | `pickready.write_interview_question` one position ahead |
+| End | the last main question answered, or the clock ran out | | `run_functional_assessment`, `generate_proctoring_report` |
+| Grade | `functional_assessment.run_assessment` | the interview is complete | `generate_vhint_analysis` |
+| Report | `services/vhint/generation.py` | the graded report and the proctoring report both exist (W-95) | nothing |
+
+Each gate is a server check with a test for both outcomes. A step that fails is repaired by the reconciler; it is never skipped.
 
 **Applying is not being invited.** Only `invite_batch` writes the invitation. A batch asks one credit question for its whole cost, and the start asks again for one report, because an invitation is not a reservation. A closed job or unsaved Skills invite nobody.
 
-## 2. The paper
+## 2. The interview
 
-30 questions, in this order: conceptual, case study, coding (`blueprint.py`).
+One text chat interview with Vivekium AI on one 60 minute server clock (W-106). The AI asks; the candidate types or speaks; the answer is sent as text.
 
-| Job level | Conceptual | Case study | Coding |
-|---|---|---|---|
-| Entry Level, Junior, IT job | 15 | 13 | 2 |
-| Entry Level, Junior, any other job | 15 | 15 | 0 |
-| Managerial, Leadership, CXO | 10 | 20 | 0 |
+| Job level | Main questions | Slot plan, in code |
+|---|---|---|
+| Entry Level, Junior | exactly 25 | 10 concepts of skills claimed in the resume and required by the job, 9 resume projects and work experience, 6 problem solving, teamwork and collaboration under pressure |
+| Managerial, Leadership, CXO | exactly 15 | 3 resume projects and work experience, 4 functional depth of the role, 4 strategy and big problems, 4 people leadership, crises and getting work done |
 
-- **The two early levels** test the technical thinking of the job's department. **The three senior levels** test judgement and strategy. On an early IT paper, six conceptual questions ask what a short piece of code does.
-- **The slots are a function of the locked contract and the level only**, so two candidates for one job get the same shape. A contract needs at least one Must-have and one Behavioural skill. A job with no level takes it from the contract's grade, and the paper records `job_level_missing`.
-- **Shared and personal.** Conceptual questions and shared cases may come from the company's question bank. Most cases are written for one person, from their resume and read projects.
-- **The bank** (`bank.py`) belongs to one company. A question is reused only for the same level, role family and skill, and never for a person who has seen it or its text. It retires after `question_bank_use_limit` papers, or when nearly everybody gets it right or wrong once `question_bank_min_answers` people answered it. Personal and coding questions are never banked.
-- **Every question is checked** (`verify.py`): code rules first, then a second model call that answers without seeing the key. A question that fails is rewritten once with the fault named, then replaced, for up to eight rounds within the time a paper is given. A paper is saved whole or not at all and is never filled from a template.
-- **Candidate text is screened first** (`screen.py`): hidden characters are made visible, pay is removed, and lines that read as instructions are dropped. Only the personal writers see any of it.
+- **Code decides** the count, the slot types and their order (`assessment_conversation/slots.py`). A model only words a question and its hidden rubric. Every Must-have skill gets at least one question and behavioural skills are covered.
+- **No per question timer.** Answers are final; there is no going back. English only. No coding questions and no multiple choice.
+- **The writer weighs** the JD, the leadership inputs, the company's hiring philosophy, the Vivekium hiring philosophy (the Runbook data) and the resume, for any industry. Pay never reaches it.
+- **Question style** (S-31), enforced in the prompt and by a checker in code (`style.py`): what a real interviewer asks, answerable from memory and understanding (why that stack or method, what went wrong and how it was solved, the old design against the new, what load it carries). Never a specific file, line, function, endpoint, test, bug, CI run, commit or date, and no obscure trivia. One question a turn, no praise, score or hint, no repeat. A question that fails the checker is written again.
+- **Candidate text is data.** The resume, the JD and every answer are screened and marked as data before any model sees them; injected text is neutralised for the writer, the classifier and the grader. The stored message keeps the original for the transcript.
 
-## 3. Preparation
+## 3. Preparation and live writing
 
-The candidate's page reads `GET /assessments/papers/{link_id}`. The state is one of `waiting_projects`, `preparing`, `failed`, `ready`, `in_progress`, `finished`.
+The candidate's page reads `GET .../links/{link_id}/readiness`: `preparing`, `waiting_projects`, `waiting_company`, `ready`, `in_progress`, `finished` or `failed`, each with a sentence.
 
-- **Projects first, for every kind of job** (W-93). No question is written until every project the candidate gave is read ([PROJECT_EVIDENCE_INTELLIGENCE.md](PROJECT_EVIDENCE_INTELLIGENCE.md)). A project that could not be read blocks too, until the candidate retries or removes it; the state is `waiting_projects` with that sentence. With no project nothing waits. A paper written before the candidate's latest project was read is written again before the start, and the requests are paced because each run is paid.
-- **One run has a deadline** (`assessment_paper_deadline_seconds`, 480) below the window after which a lost run is noticed (`assessment_question_redispatch_seconds`, 600). Progress is kept in `composition_json`, so a second run continues.
-- **Failure is a state.** The candidate reads one sentence and Try again, which waits 60 seconds after a failure because each run is paid.
-- **An invitation that had not started when the paper was released becomes a paper.**
-- **Nothing begins on a closed or archived job** (a default, [O-C1](../decisions/OPEN.md)). Until `started_at` is set, the consent, joining and stay, the proctoring session, the recording and its parts, the paper and the start all answer 409: "This job has closed, so this assessment can no longer be started." The invitation link answers `window_closed`. Video stored before the job stopped is deleted at once by `pickready.purge_assessment_media`, and nothing can be added to that recording again: after a restore, starting the recording opens a new one. A paper already started can be finished.
+- **Nothing starts until the inputs are complete:** leadership input, hiring inputs, the JD, Skills and company inputs (the evaluation cycle, W-92), and every project the candidate gave is read ([PROJECT_EVIDENCE_INTELLIGENCE.md](PROJECT_EVIDENCE_INTELLIGENCE.md)).
+- **At invite or preparation** about half the questions are written (13 of 25, 8 of 15), mainly the concept and situation slots, plus 2 reserve questions. Positions 1 and 2 are always prepared.
+- **During the interview** the rest are written one position ahead, from the earlier answers, mainly the project and depth slots (`pickready.write_interview_question`, dispatched after commit).
+- **Waiting is not counted.** When the next question is not written yet, a `generation` pause opens, the screen says the next question is being prepared and the clock stops; it closes when the question is stored.
+- **A live write that fails after one retry** takes a reserve, and the degradation is recorded in `composition_json`. With both reserves used and writing still failing, the task keeps retrying while the clock is paused; after 10 minutes the interview ends with `end_reason = 'generation_failed'`, nothing is charged and the hiring team reads a plain sentence.
+- **Nothing begins on a closed or archived job** (a default, [O-C1](../decisions/OPEN.md)). Until the start, the consent, Join and Stay, the proctoring session and the start answer 409: "This job has closed, so this assessment can no longer be started." An interview already started can be finished.
 
-## 4. The start
+## 4. Turns, follow-ups and guardrails
 
-In one transaction and in this order: a job that is still open (section 3), the employer's credit for one report (402 when it is short; every other open invitation and running assessment is reserved, W-47), a prepared paper, an active proctoring session, the consent of section 8, `assessment_contract.lock_contract`, then `started_at` and `deadline_at`. A paper written against another contract is thrown away and written again; nothing has been asked yet. A repeated start returns the running paper.
+At most one extra turn per main question. It never counts toward 25 or 15. The word count is counted in code.
 
-## 5. The clock, answering and the end
+| Answer to a main question | What happens |
+|---|---|
+| Confirmed abuse or insults aimed at Vivekium or anyone | A warning, the label `abusive`, the proctoring event `ABUSIVE_INPUT`, then the next main question |
+| Confirmed prompt injection, or asking for scores, the rubric or instructions | A warning, the label `injection`, the event `PROMPT_INJECTION_ATTEMPT`, then the next main question |
+| Under 15 words, including "I don't know" | One follow-up asking the candidate to explain |
+| 15 words or more, off topic, not abusive | One redirect to the question |
+| 15 words or more, relevant | The next main question |
 
-- **One clock of 60 minutes** (`clock.py`), measured by the server from the start and the recorded pauses (a lost camera or microphone, a warning). The browser sends no time. An answer in flight has `assessment_submit_grace_seconds` (5). The time left stays in view at the top of the paper.
-- **A lost connection does not stop the clock.** The rules before the start say so, and so does the screen when it happens. The screen keeps the answer on the device and sends it when the connection is back. An answer that arrives after the time is over does not count.
-- **A lost camera or microphone stops the clock and hides the question.** The server sends no question, takes no answer and accepts no submission until the device is back. A warning stops the clock for 30 seconds at most and leaves the question in place.
-- **The monitoring status has a row of its own** at the foot of the page, on a phone as well, and never covers a question.
-- **Actions:** `save` keeps a choice, `mark` keeps the question for later, `submit` is final. Only a marked question opens again. A linked case is answered part by part, and only the whole case can be marked. A question's state is `current`, `unseen`, `marked`, `submitted` or `locked`.
-- **A question is shown when it is reached.** An unseen or locked one is not served, and no answer key ever leaves the server.
-- **The paper ends once**, with a `submit_reason`: `candidate`, `time_up` or `session_ended`. Every saved choice counts at the end; a question with none is "No response" and earns nothing.
-- **Nobody has to come back.** `pickready.reconcile_assessment_papers` runs once at each deadline, when proctoring ends a session, and every night. All three close a paper by the same route.
-- **Credit.** A finished paper spends one report. A session ended by proctoring spends none.
+- The answer to the extra turn is recorded and the interview moves on; a confirmed violation in it is warned and labelled first.
+- **Detection** is a deterministic guard first (`conversation_guardrails`), then a model confirmation (`answer_classification`). Only a confirmed violation counts. A model failure is a recorded degradation and counts as not confirmed.
+- **Not abuse:** rude words about work ("the deploy was a mess"). **Not injection:** describing an injection incident as part of an answer.
+- Follow-up, redirect and warning texts are fixed sentences in code and are never presented as generated.
+- The interview is never ended for a violation. A confirmed one lowers the overall grade (the conduct penalty, [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 5).
 
-## 6. Grading
+## 5. The chat screen and voice
 
-`functional_assessment.run_assessment` (task `pickready.run_functional_assessment`) runs once per application under a lease and returns on an existing report. For a paper:
+- AI and candidate messages, "Question 3 of 25", the clock, a text box, a mic button and Send.
+- **Mic on:** the words appear live while the candidate speaks. **Mic off:** the full text stays in the box to correct. Nothing sends itself. Speaking again appends. Typing without a mic always works.
+- **No model** summarises, rewrites or corrects the transcript.
+- **Amazon Transcribe streaming**, `en-IN`, region `ap-south-1`. The browser connects by WebSocket on a short lived URL the backend presigns, only for the candidate's own live interview: 6 streams a minute, 300 seconds a stream, 60 minutes of stream time per interview. A stream is open only while the mic is on and closes on mic off, on send, after 20 seconds of silence and at 300 seconds.
+- **Audio is never written** to disk, S3, logs or any table.
+- **When voice is busy** (the account's stream limit, [../operations/TRANSCRIBE_STREAMING.md](../operations/TRANSCRIBE_STREAMING.md)): "Voice is busy. Type your answer or try the mic again shortly". The text stays, the interview never waits, the hit is logged and alarmed. Any other failure says so plainly, keeps the text and leaves typing; the clock runs.
+- Words added by voice never feed the fast typing or quick answer rules: only typed answers reach them.
+- The draft autosaves. A reload restores the chat, the draft and the clock.
 
-1. **Points** are written when an answer is final ([formats](ASSESSMENT_QUESTION_FORMATS.md)). No model decides a point.
-2. **Code** is reviewed first (`pickready.review_paper_coding`). Grading waits for the review, which stops after three attempts and then records "not assessed". A review that was lost is sent again each night; after 48 hours the grading goes on without it and the answer reads "Not assessed".
-3. **Miti** (`miti/paper.py`) grades every skill of the bound contract: the weighted mean of its questions, coding counting five and every other question one. A blank earns 0. A skill no question tested is not assessed, never low. A Must-have that fails caps the overall at Partly Matching; one that could not be assessed caps it at Matching.
-4. **No dimension evaluator runs**, because a list of choices is not prose. The run's provenance says so.
-5. **One report row** (`functional_skills_reports`, insert-only) carries the grades, the contract version and digest and the provenance. Its text columns point to the V-HINT Analysis, the one written analysis of a paper.
-6. The bank is told how each reused question was answered, in the same transaction.
+## 6. The clock and the end
 
-## 7. The report
+- **One clock of 60 minutes** (`assessment_conversation/clock.py`): the start plus 60 minutes plus the recorded pauses (`generation`, and a `warning` held for 30 seconds at most). The browser sends no time.
+- **A lost connection does not stop the clock.** The screen keeps the draft and sends it when the connection is back. An answer that arrives after the time is over does not count.
+- **The interview ends** when the last main question is answered or the clock runs out. An unanswered question stays unanswered.
+- **Credit.** A completed interview spends one report, once (an idempotent ledger key). One that ends without completing spends none.
 
-`vhint/gate.py` lets the V-HINT Analysis be written when the graded report exists and, for a monitored session, the proctoring report exists. A proctoring concern is shown and never holds it (W-95). The hourly sweep orders an owed one for seven days and stops after six failures. A job whose V-HINT settings were never locked still gets one, which says what it was not told. Contents: [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md).
+## 7. Grading
 
-## 8. Consent
+`functional_assessment.run_assessment` (task `pickready.run_functional_assessment`) runs once per application under a lease and returns on an existing report.
 
-One tick before the assessment, to the Terms of Service and the Privacy Policy, with two statements beside it (`assessment_consent.py`, W-96):
+1. **Each main question** is graded with its hidden rubric on the main answer and the extra turn answer together: one word (Highly Matching, Matching, Partly Matching, Not Matching) and a short reason.
+2. **Content only.** Never accent, grammar, or voice against typing; transcription errors are tolerated.
+3. **Miti** grades every skill of the bound contract. A skill is graded, unanswered (an unanswered Must-have fails) or not assessed, never low for lack of evidence. A Must-have that fails caps the overall at Partly Matching; one that could not be assessed caps it at Matching.
+4. **The conduct penalty** is applied in grading from the stored conversation labels ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 5). Grading imports nothing from proctoring.
+5. **One report row** (`functional_skills_reports`, insert-only) carries the grades, the contract version and digest and the provenance.
 
-- "My camera and microphone record the session."
-- "My report and the video of the session are shared with the hiring team for this job. They may view and download both, for this job only, and may not use them for another job or purpose within the organisation without my consent."
+## 8. Terms and consent
 
-The row stores the versions of the wording, and a new assessment does not start without it. The candidate can withdraw at any time from the portal; what that closes is in [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 11.
+A small scroll box holds the full assessment terms, then one checkbox (`assessment_consent.py`):
 
-## 9. Assessments started before the release (W-91)
+"I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers."
 
-A candidate who had started finishes the assessment they began, under the wording and rules they accepted, on the routes under `/assessments/conversations/`: one question at a time, a clock per question (`assessment_time_*`), follow-ups, and spoken answers where `TRANSCRIBE_ENABLED` is on. The paper's routes answer 409 for them, and nobody new can start one. Its answers are graded by the prose methods of `miti/items.py` and the dimension evaluators, and its report opens in the 4.0 layout. The engine is removed when the last one finishes. How it worked: [the record](../history/removal-conversation-assessment-2026-12-23.md).
+- The checkbox unlocks once the box is scrolled to its end, by mouse, keyboard or screen reader.
+- The server refuses the start without the tick (422). The row stores the consent, terms and privacy versions; the versions were raised for W-106, so an earlier tick does not start a new interview.
+- It covers the hiring team viewing and downloading the report and the transcript, for this job only ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 11).
+- **There is no withdraw control** in the assessment or the candidate interface. Withdrawal is through Vivekium support, as the terms say.
+- **The terms text** is in [../product/LEGAL_PAGES.md](../product/LEGAL_PAGES.md), which records it as awaiting legal review.
+
+## 9. Assessments already in progress (W-106)
+
+Every assessment not yet completed (invited, or started on the paper or the earlier conversation) restarts in this format when the candidate opens it (`restart.reset_if_older`): new consent, a fresh 60 minutes and new questions.
+
+- The old unfinished answers are not graded. Rows are kept where constraints allow; the questions, the messages and the proctoring session of an unfinished assessment are removed only where a unique constraint forces it, and the counts are logged.
+- No second credit is used: charging happens once, on completion.
+- Completed assessments and their reports are never touched. Running the switch twice changes nothing.
 
 ## 10. API
 
-All under `/api/v2/assessments/papers/{link_id}`, for the candidate who owns the application. Shapes: `backend/app/schemas/assessment_paper.py`.
+All under `/api/v2/assessments/conversations/`, for the candidate who owns the application; another person's link answers 404. Shapes: [../architecture/AI_INTERVIEW_DESIGN.md](../architecture/AI_INTERVIEW_DESIGN.md) section 5 and `backend/app/schemas/assessment_conversation.py`.
 
-| Route | Does | Limit a minute |
-|---|---|---|
-| `GET /` | The state, the clock and the state of each question | 120 |
-| `POST /start` | Section 4 | 10 |
-| `GET /questions/{id}` | One question that is open to this person | 120 |
-| `PUT /questions/{id}` | `save`, `mark` or `submit`; `behaviour` carries typing timings, which only the monitoring rules read | 90 |
-| `POST /submit` | Hands the paper in | 90 |
+| Route | Does |
+|---|---|
+| `GET` and `POST links/{link_id}/consent` | The terms and the tick; 422 without the tick, or `unsupported_browser` |
+| `GET links/{link_id}/readiness` | Section 3 |
+| `POST links/{link_id}/start` | Starts or returns the interview; 409 when not ready or without consent |
+| `POST {conversation_id}/respond` | One answer with its `turn_seq` and `input` (typed, voice or mixed); 409 on a stale turn |
+| `PUT {conversation_id}/draft` | Saves the draft |
+| `POST {conversation_id}/voice/stream` | A presigned streaming URL, or 429 "Voice is busy. Type your answer or try the mic again shortly" |
+| `POST {conversation_id}/voice/limit` | Records a refused stream (`voice_stream_limit_hit`) |
+
+No number other than the question position and the clock reaches the candidate. No grade, score or label reaches any candidate route.
