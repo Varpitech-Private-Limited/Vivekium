@@ -56,6 +56,15 @@ variable "webhooks_function_name" {
   type = string
 }
 
+variable "voice_relay_function_url_domain" {
+  description = "The Sarvam relay's streaming function URL host (AI_INTERVIEW_DESIGN 7.1)."
+  type        = string
+}
+
+variable "voice_relay_function_name" {
+  type = string
+}
+
 variable "web_assets_bucket" {
   type = object({
     name                 = string

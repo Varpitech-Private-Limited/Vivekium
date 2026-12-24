@@ -17,6 +17,10 @@ output "web_function_url_domain" {
   value = local.url_domain["web"]
 }
 
+output "voice_relay_function_url_domain" {
+  value = local.url_domain["voice-relay"]
+}
+
 output "security_group_id" {
   value = aws_security_group.functions.id
 }

@@ -60,7 +60,8 @@ function contentSecurityPolicy() {
       // Uploads PUT straight to storage on signed links (task 3.7).
       // shortcut: any bucket in the region; name ours when the build knows them.
       "https://*.s3.ap-south-1.amazonaws.com",
-      // Spoken answers stream straight to Amazon Transcribe on a URL the API presigns.
+      // Spoken answers: Sarvam AI goes through the same-origin relay (self); the
+      // Amazon Transcribe fallback streams straight to AWS on a presigned URL.
       "wss://transcribestreaming.ap-south-1.amazonaws.com:8443",
     ],
     // The Google sign-in popup, the Razorpay checkout iframe and the Cal.com

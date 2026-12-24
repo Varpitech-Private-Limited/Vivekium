@@ -187,13 +187,47 @@ def test_each_function_runs_the_image_of_its_runtime():
     assert "local.python_image.uri" in _module_call(composition, "media_task")
 
 
-def test_only_the_api_starts_the_web_adapter_in_the_python_image():
+def test_only_the_http_functions_start_the_web_adapter_in_the_python_image():
     """backend/lambda-adapter-gate.sh starts the adapter where AWS_LWA_PORT is
-    set; on the worker it would take the runtime away from awslambdaric."""
+    set; on the worker it would take the runtime away from awslambdaric. The
+    api and the Sarvam relay (the api app, streaming) serve HTTP."""
     source = _module_source("functions")
-    assert len(re.findall(r"AWS_LWA_PORT\s*=", source)) == 1
+    assert len(re.findall(r"AWS_LWA_PORT\s*=", source)) == 2
     api = re.search(r"\n\s*api\s*=\s*\{(.*?)\n\s*\}", source, re.S)
     assert api and "AWS_LWA_PORT" in api.group(1)
+    relay = re.search(r"\n\s*voice-relay\s*=\s*\{(.*?)\n    \}", source, re.S)
+    assert relay and "AWS_LWA_PORT" in relay.group(1)
+
+
+def test_the_sarvam_relay_streams_from_the_api_image_behind_cloudfront():
+    """AI_INTERVIEW_DESIGN 7.1: the relay runs the api image and app, streams its
+    NDJSON through a RESPONSE_STREAM URL behind origin access control, holds
+    the api's data access and no Transcribe grant, and CloudFront sends only
+    GET /api/voice-relay/* to it, before the /api/* behaviour."""
+    functions = _module_source("functions")
+    relay = re.search(r"\n\s*voice-relay\s*=\s*\{(.*?)\n    \}", functions, re.S).group(1)
+    assert 'command = ["api"], timeout = 330, memory = 512, reserved = 30, image = "api"' in relay
+    assert 'AWS_LWA_INVOKE_MODE          = "response_stream"' in relay
+    assert "var.images[try(each.value.image, each.key)].uri" in functions
+    assert 'voice-relay = "RESPONSE_STREAM"' in functions
+    assert 'authorization_type = "AWS_IAM"' in functions
+    iam = _source(MODULES / "functions" / "iam.tf")
+    assert 'contains(["api", "voice-relay", "worker", "worker-long"], each.key) ? data.aws_iam_policy_document.data.json' in iam
+    assert 'each.key == "api" ? data.aws_iam_policy_document.voice_stream.json' in iam
+
+    edge = _source(MODULES / "edge" / "distribution.tf")
+    assert '"voice-relay" = var.voice_relay_function_url_domain' in edge
+    assert '"voice-relay" = var.voice_relay_function_name' in edge
+    relay_at = edge.index('path_pattern               = "/api/voice-relay/*"')
+    assert relay_at < edge.index('path_pattern               = "/api/*"')
+    behaviour = edge[relay_at: edge.index("ordered_cache_behavior", relay_at)]
+    assert 'target_origin_id           = "voice-relay"' in behaviour
+    assert 'allowed_methods            = ["GET", "HEAD"]' in behaviour
+    assert "cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id" in behaviour
+    assert "all_except_host.id" in behaviour
+    assert "body_hash" not in behaviour
+    call = _module_call(_source(PRODUCTION / "main.tf"), "edge")
+    assert "voice_relay_function_url_domain = module.functions.voice_relay_function_url_domain" in call
 
 
 def test_only_the_migration_function_reads_the_master_secret():
@@ -393,6 +427,15 @@ def test_a_voice_stream_cap_pages_and_transcribe_spend_has_its_own_budget():
         "VoiceStreamLimitHit" in b or "voice_stream_limit_hit" in b
         for b in _blocks(observability, "resource", "aws_cloudwatch_metric_alarm")
     )
+    # A fallback from Sarvam to Transcribe, from the relay or the browser, alarms.
+    (fallback,) = [
+        b for b in _blocks(observability, "resource", "aws_cloudwatch_log_metric_filter")
+        if "voice_provider_fallback" in b
+    ]
+    assert 'toset(["api", "voice-relay"])' in fallback and "VoiceProviderFallback" in fallback
+    assert any(
+        "VoiceProviderFallback" in b for b in _blocks(observability, "resource", "aws_cloudwatch_metric_alarm")
+    )
     budget = _source(PRODUCTION / "budget.tf")
     (transcribe,) = [b for b in _blocks(budget, "resource", "aws_budgets_budget") if "Amazon Transcribe" in b]
     assert "var.transcribe_monthly_budget_usd" in transcribe
@@ -492,8 +535,11 @@ def test_public_and_worker_functions_hold_reserved_concurrency():
     """W-34: no WAF, so a flood is bounded by reservation (the account pool is 400,
     AWS keeps 100 unreserved) and the budget warns at 50 and 80 percent."""
     main = _source(MODULES / "functions" / "main.tf")
-    values = dict(re.findall(r'\b(api|web|worker|worker-long|migrate)\s*=\s*\{[^{}]*?reserved = (\d+|null)', main))
-    assert values == {"api": "100", "web": "100", "worker": "20", "worker-long": "15", "migrate": "null"}, values
+    values = dict(re.findall(r'\b(api|web|worker|worker-long|migrate|voice-relay)\s*=\s*\{[^{}]*?reserved = (\d+|null)', main))
+    assert values == {
+        "api": "100", "web": "100", "worker": "20", "worker-long": "15", "migrate": "null",
+        "voice-relay": "30",
+    }, values
     assert sum(int(v) for v in values.values() if v != "null") <= 300
     assert "reserved_concurrent_executions = each.value.reserved" in main
     budget = _source(PRODUCTION / "budget.tf")

@@ -20,6 +20,19 @@ locals {
       command = ["api"], timeout = 120, memory = 1024, reserved = 100
       env     = { AWS_LWA_PORT = "8000", AWS_LWA_READINESS_CHECK_PATH = "/api/health", REQUIRE_JWT_SECRET = "true" }
     }
+    # The Sarvam relay (AI_INTERVIEW_DESIGN 7.1): the api image and app, whose
+    # NDJSON events route streams through a RESPONSE_STREAM function URL.
+    # 330 s covers a 300 s stream, the drain and the connect. `image` names
+    # the image it runs; every other function runs its own key's image.
+    voice-relay = {
+      command = ["api"], timeout = 330, memory = 512, reserved = 30, image = "api"
+      env = {
+        AWS_LWA_PORT                 = "8000"
+        AWS_LWA_READINESS_CHECK_PATH = "/api/health"
+        AWS_LWA_INVOKE_MODE          = "response_stream"
+        REQUIRE_JWT_SECRET           = "true"
+      }
+    }
     web = { command = null, timeout = 30, memory = 1024, reserved = 100, env = {} }
     worker = {
       command = ["lambda", "app.workers.entrypoints.lambda_worker.lambda_handler"], timeout = 120, memory = 1024, reserved = 20
@@ -114,7 +127,7 @@ resource "aws_lambda_function" "this" {
   function_name = "${var.name_prefix}-${each.key}"
   role          = aws_iam_role.this[each.key].arn
   package_type  = "Image"
-  image_uri     = var.images[each.key].uri
+  image_uri     = var.images[try(each.value.image, each.key)].uri
   architectures = ["arm64"]
   memory_size   = each.value.memory
   timeout       = each.value.timeout
@@ -130,7 +143,7 @@ resource "aws_lambda_function" "this" {
   }
 
   environment {
-    variables = merge(local.env, each.value.env, { IMAGE_DIGEST = var.images[each.key].digest })
+    variables = merge(local.env, each.value.env, { IMAGE_DIGEST = var.images[try(each.value.image, each.key)].digest })
   }
 
   vpc_config {
@@ -158,11 +171,14 @@ resource "aws_lambda_alias" "live" {
   }
 }
 
+# Behind CloudFront only (AWS_IAM with origin access control). The relay's URL
+# streams its response, so a 300 s NDJSON stream is not buffered to the end.
 resource "aws_lambda_function_url" "this" {
-  for_each           = toset(["api", "web"])
+  for_each           = { api = "BUFFERED", web = "BUFFERED", voice-relay = "RESPONSE_STREAM" }
   function_name      = aws_lambda_function.this[each.key].function_name
   qualifier          = aws_lambda_alias.live[each.key].name
   authorization_type = "AWS_IAM"
+  invoke_mode        = each.value
 }
 
 # One message per invocation, so a task has the whole function timeout; the
