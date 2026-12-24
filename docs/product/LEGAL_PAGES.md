@@ -5,13 +5,13 @@
 
 ## 1. Where the text lives
 
-- One source, `frontend/lib/legal/documents.ts`: the Privacy Policy (15 sections, with the Cancellation and Refund Policy as section 14) and the Terms & Conditions (23 sections). The owner's text of 21 December 2026 is kept word for word, checked by `website-copy.test.tsx`; section 5 lists what the 2026-12-22 text adds and section 6 what the 2026-12-23 text changes.
+- One source, `frontend/lib/legal/documents.ts`: the Privacy Policy (15 sections, with the Cancellation and Refund Policy as section 14) and the Terms & Conditions (23 sections). The owner's text of 21 December 2026 is kept word for word, checked by `website-copy.test.tsx`; section 5 lists what the 2026-12-22 text adds and section 6 what the 2026-12-24 text changes.
 - `/privacy` and `/terms` render it, and so does the card the portals open (`components/legal/`). `legal.test.tsx` checks that both read the same, that sections are numbered in order and that each page's contents list links to them.
 - The assessment consent sentence names "Terms of Service" and "Privacy Policy". Those names open the card; the Terms page itself is headed "Terms & Conditions".
 
 ## 2. Versions
 
-A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-22`, terms `2026-12-24` (built, release pending; `2026-12-22` live). `consent_version` (`assessment_consent_version`) names the sentence and the statements shown beside it: `2026-12-24.1` (built, release pending with W-96; `2026-12-21.2` live); `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
+A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-22`, terms `2026-12-24`. `consent_version` (`assessment_consent_version`) names the sentence and the statements shown beside it: `2026-12-24.1`; `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
 
 ## 3. What the new text changes, for the owner and the lawyer
 
@@ -48,9 +48,9 @@ A candidate agrees once per assessment, and the row stores `privacy_policy_versi
 | Privacy 1 and 7 | The recording, the data lifecycle, what a deletion keeps, backups | `services/job_assessment_retention.py`, `services/erasure.py`, `infra/modules/database`, `infra/modules/storage`, `scripts/release/prune-snapshots.sh` |
 | Privacy 11 | What a candidate can do in the portal, and where to write | `api/portal.py` |
 
-## 6. The text of 2026-12-24 (built, release pending, W-89 and W-96)
+## 6. The text of 2026-12-24 (W-89 and W-96)
 
-Terms sections 6 and 10 change, and the Plans & Pricing page with section 10. The lawyer has not reviewed it (O-L1). The effective date (24 December 2026) and `assessment_terms_version` (`2026-12-24`) moved with it: the release went out on 24 December.
+Terms sections 6 and 10 change, and the Plans & Pricing page with section 10. The lawyer has not reviewed it (O-L1). The effective date (24 December 2026) and `assessment_terms_version` (`2026-12-24`) moved with it.
 
 | Before | After |
 |---|---|

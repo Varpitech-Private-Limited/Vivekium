@@ -1,6 +1,6 @@
 # V-HINT Analysis
 
-**Status:** report 4.0 is built, release pending (register W-94 to W-96). **Reviewed:** 2026-12-23 against `services/vhint/`, `services/report_access.py` and `schemas/vhint_report.py`. Until the release, production writes and shows report 3.0 ([record](../history/removal-vhint-report-3-2026-12-23.md)). The job settings, the lock, background verification and Join and Stay's rules are released.
+**Status:** current. Report 4.0 released 2026-12-24 (register W-94 to W-96). **Reviewed:** 2026-12-23 against `services/vhint/`, `services/report_access.py` and `schemas/vhint_report.py`. Report 3.0, which it replaced: [record](../history/removal-vhint-report-3-2026-12-23.md).
 **Source:** the owner's Report Model specification and sample, version 12 (W-94), over the owner's V-HINT developer specification of 7 December 2026 and Join and Stay document of 11 December 2026. The decisions are V-01 to V-58 and W-94 to W-96 in [../decisions/REGISTER.md](../decisions/REGISTER.md); the later one wins. Code cites the section numbers of this page.
 
 ## 1. What it is
@@ -206,11 +206,11 @@ An analysis of version 3.0, and an assessment graded before the V-HINT Analysis 
 ## 17. Open
 
 - The ESI pay threshold (V-26) and the cost of one report (O-J4) are not set.
-- The previous-employer form asks about an identity proof since 2026-12-23 (built, release pending). A form sent back before that reads "Not reported" in that column.
+- The previous-employer form asks about an identity proof since 2026-12-24. A form sent back before that reads "Not reported" in that column.
 
 ## 18. Join and Stay
 
-**Status:** the inputs, the candidate's questions and the rules are released since 2026-12-14 ([record](../history/verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). How the report shows them changed with report 4.0: built, release pending. The rules and the one-credit price are approved (W-48, W-49); O-J4 and O-J5 stay open ([../decisions/OPEN.md](../decisions/OPEN.md)). No signed-in use on production is recorded yet. **Source:** the owner's specification section 19 and Join and Stay document of 11 December 2026, and W-94.
+**Status:** the inputs, the candidate's questions and the rules are released since 2026-12-14 ([record](../history/verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). How the report shows them changed with report 4.0 (2026-12-24). The rules and the one-credit price are approved (W-48, W-49); O-J4 and O-J5 stay open ([../decisions/OPEN.md](../decisions/OPEN.md)). No signed-in use on production is recorded yet. **Source:** the owner's specification section 19 and Join and Stay document of 11 December 2026, and W-94.
 
 ### 18.1 Purpose
 

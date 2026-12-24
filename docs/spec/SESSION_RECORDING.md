@@ -1,6 +1,6 @@
 # Session recording
 
-**Status:** current, released 2026-12-14; the sharing rule is built, release pending (W-96). **Reviewed:** 2026-12-23. Register: V-30, V-31, V-49, W-96, W-98, P-32, P-33.
+**Status:** current, released 2026-12-14; the sharing rule 2026-12-24 (W-96). **Reviewed:** 2026-12-23. Register: V-30, V-31, V-49, W-96, W-98, P-32, P-33.
 
 ## Required (owner, 2026-11-30)
 
@@ -25,9 +25,9 @@ The browser's own video decoder is the decompression step: the recruiter's brows
 | Capture | Browser records WebM segments, at most 640x360, 400 kbit/s video and 48 kbit/s audio; the browser uploads parts straight to S3 on signed links |
 | Processing | `pickready.process_assessment_video` joins the segments and encodes H.264 (CRF 28) with AAC audio into `assessment-compressed/.../assessment.mp4` |
 | Storage | The compressed MP4 is kept; raw segments are deleted. Removed when the job closes (V-30); the viewing copy is never stored by the browser (V-49) |
-| View | Preview video mints a presigned link that lives 300 seconds (built, release pending; 3 hours live) and is served `Cache-Control: no-store`, the browser fetches the whole MP4 into memory with the HTTP cache skipped while a loading line shows, then plays it from a blob URL that is revoked when the player closes or the page section unmounts (`frontend/components/assessment-video-section.tsx`). No server-side unpacked copy exists |
+| View | Preview video mints a presigned link that lives 300 seconds and is served `Cache-Control: no-store`, the browser fetches the whole MP4 into memory with the HTTP cache skipped while a loading line shows, then plays it from a blob URL that is revoked when the player closes or the page section unmounts (`frontend/components/assessment-video-section.tsx`). No server-side unpacked copy exists |
 | Who may watch and download | `services/report_access.sharing`, the decision the report uses: the consent that starts the assessment opens both, a refusal or withdrawal closes both ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 11) |
-| Download | A presigned attachment link that lives 300 seconds (built, release pending; 15 minutes live), audited |
+| Download | A presigned attachment link that lives 300 seconds, audited |
 
 This shape meets the requirements.
 
