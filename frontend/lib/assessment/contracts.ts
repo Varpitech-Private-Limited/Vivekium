@@ -291,8 +291,7 @@ export interface ProctoringBridge {
   endedMessage: string | null;
   /**
    * True while the proctoring layer holds the assessment still: a blocking
-   * warning on screen, or a camera or microphone loss the server has paused
-   * the session for. The player freezes its countdown and refuses input while
+   * warning on screen (there is no device pause since W-106). The player freezes its countdown and refuses input while
    * it is true, and re-reads the server's clock the moment it turns false.
    *
    * Optional because the clock does not depend on it: the countdown reaching

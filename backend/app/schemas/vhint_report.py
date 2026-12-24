@@ -1,5 +1,5 @@
 """V-HINT Analysis report 4.0: the one payload the screen and the PDF are built from
-(docs/architecture/ASSESSMENT_PAPER_DESIGN.md section 4).
+(docs/spec/V_HINT_ANALYSIS.md section 13).
 
 Every value is a word. The only number is a transcript item's position, which
 is what the reader calls the question by. `extra="forbid"` is the number ban

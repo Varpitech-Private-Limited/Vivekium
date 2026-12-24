@@ -46,7 +46,6 @@ flowchart TD
     API -->|"dispatch_after_commit"| Q["SQS queues<br/>waiting-person, mail, bulk,<br/>scoring, data-duties"]
     Q --> W["worker Lambda 120 s"]
     Q --> WL["worker-long Lambda 900 s"]
-    Q --> F["Fargate task<br/>video only"]
     WL --> PARSE["parse_resume<br/>gpt-6-luna + voyage-4"]
     PARSE --> IDX["index_document<br/>context_chunks"]
     PARSE --> YUK["Yukti AI Match<br/>gpt-6.1-terra"]
@@ -66,7 +65,7 @@ flowchart TD
 
 1. A candidate uploads a resume. A recruiter saves Skills and publishes the job. Both reach the API Lambda (`docs/ARCHITECTURE.md`).
 2. The API never does slow work inline. It writes a row and sends a message after the commit (`workers/dispatch.py`, `dispatch_after_commit`).
-3. SQS carries the message to one of three runners. `worker` has 120 s. `worker-long` has 900 s. One Fargate task handles video only (`infra/modules/functions/main.tf`; `process_assessment_video` is `container=True`).
+3. SQS carries the message to one of two runners. `worker` has 120 s. `worker-long` has 900 s (`infra/modules/functions/main.tf`). Nothing runs in a container.
 4. `pickready.parse_resume` extracts fields with `gpt-6-luna` and embeds the resume with `voyage-4` (`services/resume_parsing.py`, `extract_structured_fields`).
 5. Parsing dispatches two more tasks: `pickready.index_document` (chunks for evidence search) and `pickready.yukti_score_profile` (AI Match).
 6. When the candidate is invited, `pickready.generate_candidate_questions` writes a personal paper (`services/assessment_paper/generation.py`).

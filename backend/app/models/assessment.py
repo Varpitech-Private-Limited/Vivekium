@@ -466,8 +466,8 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     questions_contract_version: Mapped[int | None] = mapped_column(Integer)
     # The planned and served question mix and every recorded degradation.
     composition_json: Mapped[dict | None] = mapped_column(JSONB)
-    # When a START last dispatched generation. Generation runs on its own
-    # Fargate task; this bounds a polling start to one dispatch per window.
+    # When a START last dispatched generation. Generation runs in its own
+    # worker invocation; this bounds a polling start to one dispatch per window.
     questions_requested_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )

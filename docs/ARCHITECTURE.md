@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** current. **Reviewed:** 2026-12-23. One page; the detail is in [architecture/ESD.md](architecture/ESD.md) and what runs where is in [operations/INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md).
+**Status:** current. **Reviewed:** 2026-12-23. **Updated:** 2026-12-25 (the voice relay; the media task removed). One page; the detail is in [architecture/ESD.md](architecture/ESD.md) and what runs where is in [operations/INFRA_TOPOLOGY.md](operations/INFRA_TOPOLOGY.md).
 
 ## Parts
 
@@ -11,7 +11,8 @@
 | Provider portal (`/admin`) and BD portal (`/bd`) on `admin.vivekium.com` only | `frontend/app/(super-admin)`, `(bd)` | the same `web` function |
 | Demo (`demo.vivekium.com`): the company and candidate workspaces on sample data, answered in the browser | `frontend/lib/demo-backend/`, `frontend/lib/demo-sim/` | the same `web` function; no API |
 | API | `backend/app/api/`, rules in `backend/app/services/` | `api` Lambda, reached through `/api/*` |
-| Background work | `backend/app/workers/` | SQS to the `worker` and `worker-long` Lambdas; recordings on one on-demand Fargate task |
+| Voice relay (spoken answers, Sarvam) | `backend/app/api/voice_relay.py`, `backend/app/services/voice_relay.py` | `voice-relay` Lambda, the api image serving only `/api/voice-relay/*` (`VOICE_RELAY_ONLY`) |
+| Background work | `backend/app/workers/` | SQS to the `worker` and `worker-long` Lambdas; nothing runs in a container |
 | Data | `backend/app/models/`, `backend/alembic/` | Aurora PostgreSQL 17 with pgvector; DynamoDB for short-lived state; private S3 for files |
 | Infrastructure | `infra/production/`, `infra/modules/` | AWS `ap-south-1` |
 
