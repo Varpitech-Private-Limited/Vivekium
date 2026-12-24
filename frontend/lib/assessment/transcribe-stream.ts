@@ -251,7 +251,14 @@ export function createTranscriptMerge(base: string) {
 // ---------------------------------------------------------------------------
 // The live session
 
-export type TranscribeFailure = { kind: "busy" | "failed"; code: string };
+export type TranscribeFailure = {
+  kind: "busy" | "failed";
+  code: string;
+  /** The Sarvam relay failed in a way Amazon Transcribe can take over from. */
+  fallback?: boolean;
+  /** The relay itself reported (and logged) this failure. */
+  fromRelay?: boolean;
+};
 export type StopReason = "stopped" | "silence" | "max_length" | "mic_lost";
 export type TranscribeEnd = { reason: StopReason } | { failure: TranscribeFailure };
 
@@ -320,29 +327,39 @@ export function micProblem(error: unknown): string {
   return "The microphone could not be opened";
 }
 
+export interface CaptureHandlers {
+  /** One 100 ms chunk of 16 kHz PCM16 mono. */
+  onPcm(pcm: Uint8Array): void;
+  /** The capture stopped itself; called once, never after `release`. */
+  onStop(reason: Exclude<StopReason, "stopped">): void;
+}
+
+export interface Capture {
+  /** Stop the microphone and the audio graph. Safe to call more than once. */
+  release(): void;
+}
+
 /**
- * Stream `stream` to Transcribe at `target.url`. Resolves once the audio
- * graph is running; the socket may still be connecting, and audio spoken
- * meanwhile is held and sent when it opens.
+ * The microphone as PCM chunks, for either provider: the worklet, the stop
+ * after a long silence, the length cap and a lost microphone. Resolves once
+ * the audio graph is running.
  */
-export async function startTranscription(
+export async function startCapture(
   stream: MediaStream,
-  target: StreamTarget,
-  handlers: TranscribeHandlers,
+  target: Pick<StreamTarget, "max_seconds" | "sample_rate">,
+  handlers: CaptureHandlers,
   env: TranscribeEnv = BROWSER_ENV
-): Promise<TranscribeSession> {
+): Promise<Capture> {
   const context = env.createAudioContext();
-  let socket: WebSocket | null = null;
   let source: MediaStreamAudioSourceNode | null = null;
   let node: AudioWorkletNode | null = null;
   let maxTimer: ReturnType<typeof setTimeout> | null = null;
-  let closeTimer: ReturnType<typeof setTimeout> | null = null;
-  let state: "running" | "closing" | "done" = "running";
-  let stopReason: StopReason = "stopped";
-  const held: Uint8Array[] = [];
+  let released = false;
   let lastSoundAt = env.now();
 
-  const releaseAudio = () => {
+  const release = () => {
+    if (released) return;
+    released = true;
     if (maxTimer !== null) clearTimeout(maxTimer);
     maxTimer = null;
     for (const track of stream.getTracks()) {
@@ -357,11 +374,62 @@ export async function startTranscription(
     if (context.state !== "closed") void context.close();
   };
 
+  const stop = (reason: Exclude<StopReason, "stopped">) => {
+    if (released) return;
+    release();
+    handlers.onStop(reason);
+  };
+
+  try {
+    await context.audioWorklet.addModule(PCM_WORKLET_URL);
+    source = context.createMediaStreamSource(stream);
+    node = env.createWorkletNode(context, target.sample_rate);
+    source.connect(node);
+  } catch (error) {
+    release();
+    throw error;
+  }
+
+  node.port.onmessage = (event: MessageEvent<{ pcm: ArrayBuffer; rms: number }>) => {
+    if (released) return;
+    const at = env.now();
+    if (event.data.rms >= SILENCE_RMS) lastSoundAt = at;
+    if (at - lastSoundAt >= SILENCE_STOP_MS) {
+      stop("silence");
+      return;
+    }
+    handlers.onPcm(new Uint8Array(event.data.pcm));
+  };
+  for (const track of stream.getAudioTracks()) {
+    track.onended = () => stop("mic_lost");
+  }
+  maxTimer = setTimeout(() => stop("max_length"), target.max_seconds * 1000);
+  return { release };
+}
+
+/**
+ * Stream `stream` to Transcribe at `target.url`. Resolves once the audio
+ * graph is running; the socket may still be connecting, and audio spoken
+ * meanwhile is held and sent when it opens.
+ */
+export async function startTranscription(
+  stream: MediaStream,
+  target: StreamTarget,
+  handlers: TranscribeHandlers,
+  env: TranscribeEnv = BROWSER_ENV
+): Promise<TranscribeSession> {
+  let socket: WebSocket | null = null;
+  let capture: Capture | null = null;
+  let closeTimer: ReturnType<typeof setTimeout> | null = null;
+  let state: "running" | "closing" | "done" = "running";
+  let stopReason: StopReason = "stopped";
+  const held: Uint8Array[] = [];
+
   const end = (outcome: TranscribeEnd) => {
     if (state === "done") return;
     state = "done";
     if (closeTimer !== null) clearTimeout(closeTimer);
-    releaseAudio();
+    capture?.release();
     if (socket) {
       socket.onmessage = null;
       socket.onerror = null;
@@ -376,7 +444,7 @@ export async function startTranscription(
   const finish = (reason: StopReason) => {
     if (state !== "running") return;
     stopReason = reason;
-    releaseAudio();
+    capture?.release();
     if (socket && socket.readyState === SOCKET_OPEN) {
       state = "closing";
       // The empty frame tells Transcribe the audio is over; it sends the last
@@ -393,30 +461,17 @@ export async function startTranscription(
     else held.push(frame);
   };
 
-  try {
-    await context.audioWorklet.addModule(PCM_WORKLET_URL);
-    source = context.createMediaStreamSource(stream);
-    node = env.createWorkletNode(context, target.sample_rate);
-    source.connect(node);
-  } catch (error) {
-    releaseAudio();
-    throw error;
-  }
-
-  node.port.onmessage = (event: MessageEvent<{ pcm: ArrayBuffer; rms: number }>) => {
-    if (state !== "running") return;
-    const at = env.now();
-    if (event.data.rms >= SILENCE_RMS) lastSoundAt = at;
-    if (at - lastSoundAt >= SILENCE_STOP_MS) {
-      finish("silence");
-      return;
-    }
-    send(audioEventFrame(new Uint8Array(event.data.pcm)));
-  };
-  for (const track of stream.getAudioTracks()) {
-    track.onended = () => finish("mic_lost");
-  }
-  maxTimer = setTimeout(() => finish("max_length"), target.max_seconds * 1000);
+  capture = await startCapture(
+    stream,
+    target,
+    {
+      onPcm: (pcm) => {
+        if (state === "running") send(audioEventFrame(pcm));
+      },
+      onStop: finish,
+    },
+    env
+  );
 
   socket = env.createSocket(target.url);
   socket.binaryType = "arraybuffer";
@@ -458,7 +513,7 @@ export async function startTranscription(
       if (state === "done") return;
       state = "done";
       if (closeTimer !== null) clearTimeout(closeTimer);
-      releaseAudio();
+      capture?.release();
       if (socket) {
         socket.onmessage = null;
         socket.onerror = null;

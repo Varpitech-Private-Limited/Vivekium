@@ -29,12 +29,13 @@ import type {
   TranscribeSession,
 } from "@/lib/assessment/transcribe-stream";
 
-const { apiPost, apiPut, toast, openMicrophone, startTranscription } = vi.hoisted(() => ({
+const { apiPost, apiPut, toast, openMicrophone, startTranscription, startRelay } = vi.hoisted(() => ({
   apiPost: vi.fn(),
   apiPut: vi.fn(),
   toast: vi.fn(),
   openMicrophone: vi.fn(),
   startTranscription: vi.fn(),
+  startRelay: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -45,6 +46,7 @@ vi.mock("@/lib/assessment/transcribe-stream", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/assessment/transcribe-stream")>();
   return { ...actual, openMicrophone, startTranscription };
 });
+vi.mock("@/lib/assessment/sarvam-relay", () => ({ startRelay }));
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ toast }),
 }));
@@ -194,13 +196,13 @@ const sendButton = () => screen.getByRole("button", { name: /^Send$/ });
 function fakeStreams() {
   const sessions: Array<{ handlers: TranscribeHandlers; session: TranscribeSession }> = [];
   openMicrophone.mockImplementation(async () => ({ getTracks: () => [{ stop: vi.fn() }] }));
-  startTranscription.mockImplementation(
-    async (_stream: MediaStream, _target: unknown, handlers: TranscribeHandlers) => {
-      const session = { stop: vi.fn(), abort: vi.fn() };
-      sessions.push({ handlers, session });
-      return session;
-    }
-  );
+  const open = async (_stream: MediaStream, _target: unknown, handlers: TranscribeHandlers) => {
+    const session = { stop: vi.fn(), abort: vi.fn() };
+    sessions.push({ handlers, session });
+    return session;
+  };
+  startTranscription.mockImplementation(open);
+  startRelay.mockImplementation(open);
   const latest = () => sessions[sessions.length - 1];
   return {
     sessions,
@@ -218,6 +220,7 @@ beforeEach(() => {
   toast.mockReset();
   openMicrophone.mockReset();
   startTranscription.mockReset();
+  startRelay.mockReset();
   Object.defineProperty(navigator, "mediaDevices", {
     configurable: true,
     value: {
@@ -576,6 +579,83 @@ describe("the mic", () => {
     streams.say("many spoken words", true);
     fireEvent.keyDown(box(), { key: "b" });
     expect(bridge.hooks.onKeyDown).toHaveBeenCalledTimes(1);
+  });
+
+  const SARVAM = {
+    provider: "sarvam",
+    session_id: "s1",
+    events_url: "/api/voice-relay/sessions/s1/events?token=t",
+    audio_url: "/api/v2/assessments/conversations/conv-1/voice/sessions/s1/audio",
+    max_seconds: 300,
+    sample_rate: 16000,
+  };
+
+  it("streams through Sarvam when granted and carries on on Transcribe after a relay failure", async () => {
+    const streams = fakeStreams();
+    server([interview({ voice_input_available: true })], [interview({ turn_seq: 5 })], [SARVAM]);
+    mount();
+    const mic = await screen.findByTestId("mic-button");
+    fireEvent.click(mic);
+    await waitFor(() => expect(startRelay).toHaveBeenCalledTimes(1));
+    expect(startTranscription).not.toHaveBeenCalled();
+    await waitFor(() => expect(mic.getAttribute("data-phase")).toBe("live"));
+    streams.say("నేను Python", true);
+    streams.say("నేను Python నేర్చుకున్నాను.", false);
+    expect(box().value).toBe("నేను Python నేర్చుకున్నాను.");
+
+    streams.end({ failure: { kind: "failed", code: "quota", fallback: true, fromRelay: true } });
+    await waitFor(() => expect(startTranscription).toHaveBeenCalledTimes(1));
+    expect(calls(STREAM)).toHaveLength(2);
+    expect(calls(STREAM)[0][1]).toBeUndefined();
+    expect(calls(STREAM)[1][1]).toEqual({ provider: "transcribe" });
+    await waitFor(() => expect(mic.getAttribute("data-phase")).toBe("live"));
+    // The relay logged its own failure; nothing is reported twice.
+    expect(calls(LIMIT)).toHaveLength(0);
+    expect(screen.queryByTestId("mic-notice")).toBeNull();
+
+    streams.say("Then I built", true);
+    expect(box().value).toBe("నేను Python నేర్చుకున్నాను. Then I built");
+    streams.say("Then I built the API.", false);
+    fireEvent.click(mic);
+    streams.end({ reason: "stopped" });
+    expect(box().value).toBe("నేను Python నేర్చుకున్నాను. Then I built the API.");
+    expect(calls(RESPOND)).toHaveLength(0);
+
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(calls(RESPOND)).toHaveLength(1));
+    expect(calls(RESPOND)[0][1]).toMatchObject({
+      answer: "నేను Python నేర్చుకున్నాను. Then I built the API.",
+      input: "voice",
+    });
+  });
+
+  it("reports a failure only the browser saw, then falls back", async () => {
+    const streams = fakeStreams();
+    server([interview({ voice_input_available: true })], [], [SARVAM]);
+    mount();
+    const mic = await screen.findByTestId("mic-button");
+    fireEvent.click(mic);
+    await waitFor(() => expect(mic.getAttribute("data-phase")).toBe("live"));
+    streams.end({ failure: { kind: "failed", code: "events_timeout", fallback: true, fromRelay: false } });
+    await waitFor(() => expect(startTranscription).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(calls(LIMIT)[0][1]).toEqual({ reason: "sarvam_error", code: "events_timeout" })
+    );
+  });
+
+  it("does not fall back from a relay failure that says not to, and keeps the text", async () => {
+    const streams = fakeStreams();
+    server([interview({ voice_input_available: true })], [], [SARVAM]);
+    mount();
+    const mic = await screen.findByTestId("mic-button");
+    fireEvent.click(mic);
+    await waitFor(() => expect(mic.getAttribute("data-phase")).toBe("live"));
+    streams.say("Kept words", false);
+    streams.end({ failure: { kind: "failed", code: "audio_404", fallback: false } });
+    expect(startTranscription).not.toHaveBeenCalled();
+    expect(calls(STREAM)).toHaveLength(1);
+    expect(box().value).toBe("Kept words");
+    expect(mic.getAttribute("data-phase")).toBe("idle");
   });
 
   it("says exactly that voice is busy when the stream is refused, and keeps the text", async () => {
