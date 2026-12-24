@@ -1,11 +1,10 @@
 """Client-portal access to recorded assessment videos.
 
 Provenance: the 2026-09-05 Client Candidate Dashboard, Executive Profile &
-Proctored Video Specification, sections 15-19 and 30-36. The recording
-pipeline (segmented upload, compression, storage) lives behind
-`api/assessment_recording.py` and `services/video/`; these routes are the CLIENT side:
-what a recruiter's dashboard and the Executive Profile ask about a finished
-recording, and the two delivery URLs.
+Proctored Video Specification, sections 15-19 and 30-36. No session is
+recorded since W-106; these routes serve recordings stored before it: what a
+recruiter's dashboard and the Executive Profile ask about a recording, and the
+two delivery URLs. An AI interview reports no video.
 
 EVERY route here follows the same contract:
 
@@ -105,7 +104,7 @@ async def video_metadata(
     rather than 404ing a reasonable question about a real application."""
     link = await _link_or_404(session, user, link_id)
     recording = await video_access.latest_recording(session, link.id)
-    mode, conversation_status = await video_access.latest_conversation_facts(
+    mode, _status = await video_access.latest_conversation_facts(
         session, link.id
     )
     shared = await report_access.load_sharing(session, link.id)
@@ -113,7 +112,6 @@ async def video_metadata(
     status_word, status_detail = video_access.video_words(
         recording.status if recording is not None else None,
         media_deleted=video_access.media_deleted(recording),
-        conversation_status=conversation_status,
         withheld=shared.watch[1] if shared.watch else None,
     )
     preview_available = video_access.is_servable(recording) and not withheld
@@ -145,7 +143,8 @@ async def video_metadata(
         download_blocked_reason=(
             shared.keep_video[1] if preview_available and shared.keep_video else None
         ),
-        can_retry=video_access.can_retry(recording) and not withheld,
+        # The retry route went with the recording pipeline (W-106).
+        can_retry=False,
     )
 
 

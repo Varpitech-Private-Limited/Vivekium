@@ -177,33 +177,15 @@ class AssessmentConsent(Base, UUIDPKMixin, CreatedAtMixin):
 
 
 class VideoRecording(Base, UUIDPKMixin, CreatedAtMixin):
-    """The proctored session's recording and its processing lifecycle.
+    """A proctored session's recording, stored before W-106.
 
-    ONE KIND IS WRITTEN: `proctored_session`, the monitoring record of a
-    proctored assessment. It goes `uploaded -> compressing` and never through
-    a transcription step, because there is none: the video-interview mode that
-    had one is deleted, and a monitoring record reaching a scorer's input path
-    is exactly what principle P3 forbids.
-
-    STATUS is one of `services/video/lifecycle.STATUSES`, moved only through
-    `lifecycle.advance` so an illegal jump raises instead of persisting. Each
-    failure state names the STEP that failed.
-
-    THE BYTES ARRIVE IN SEGMENTS (`VideoRecordingSegment`, migration 0126):
-    one S3 multipart upload per segment, a new segment after every device
-    recovery. `s3_raw_key` is set only on rows written before 0126, when the
-    whole recording was one object; the pipeline and every deletion path read
-    both.
-
-    THE S3 KEYS CARRY IDS ONLY: a conversation id and this row's id, never a
-    candidate name or email. Built by `services/video/keys.py` and nowhere
-    else.
-
-    RAW LIFECYCLE: the segment objects are a processing artifact. They are
-    deleted only after the compressed object is uploaded AND verified (HEAD,
-    size, duration within tolerance), each deletion is HEAD-confirmed, and a
-    failed deletion increments `raw_delete_failures` and never blocks
-    `ready`; `pickready.reconcile_assessment_recordings` retries it hourly.
+    No session is recorded since W-106, so no row is written any more; the
+    rows that exist are played back, downloaded and deleted at job closure.
+    STATUS is one of `services/video/lifecycle.STATUSES`; a failure state
+    names the step that failed. The bytes were stored in segments
+    (`VideoRecordingSegment`, migration 0126); `s3_raw_key` is set only on
+    rows written before 0126. Object keys carry ids only, never a candidate
+    name or email.
 
     RETENTION (V-30): the stored media goes when the job closes.
     `media_purge_due_at` is set only on rows written before V-30, which keep

@@ -78,7 +78,6 @@ from app.models.assessment import (
 )
 from app.models.candidate import JobCandidateLink, Profile
 from app.models.job import Job
-from app.models.assessment_pause import PAUSE_TRANSCRIPTION
 from app.models.voice import (
     VOICE_CONSUMED,
     VOICE_FAILED,
@@ -354,81 +353,6 @@ async def voice_for_turn(
             .limit(1)
         )
     ).scalars().first()
-
-
-def transcription_budget_seconds() -> int:
-    """How long a spoken answer may take to come back from Transcribe before
-    it is treated as failed: the Transcribe budget plus a margin for the
-    task's own start and the upload's commit. It is also the CAP on the
-    transcription pause (`pauses.open_pause(max_seconds=...)`), so a lost task
-    can never stop a candidate's clock for longer than this, whether or not
-    anybody reads the row again."""
-    return int(get_settings().assessment_voice_transcribe_timeout_seconds) + 60
-
-
-async def open_transcription_pause(
-    session: AsyncSession, row: VoiceAnswer, *, now: datetime
-) -> None:
-    """Stop the clock while `row` is transcribed. Capped, never open-ended."""
-    await pauses.open_pause(
-        session,
-        row.conversation_id,
-        PAUSE_TRANSCRIPTION,
-        at=now,
-        ref_id=row.id,
-        max_seconds=transcription_budget_seconds(),
-    )
-
-
-async def hold_after_failure(
-    session: AsyncSession, row: VoiceAnswer, *, now: datetime
-) -> None:
-    """A transcription FAILED at `now`: keep the clock stopped for a short,
-    capped window so the candidate can read what happened and switch to
-    typing (`assessment_voice_failure_pause_seconds`).
-
-    The transcription pause ends at `now` and a failure pause of the same
-    reason, opened by the same row, runs for the window. Acknowledging closes
-    it sooner (`close_pause` with this row's `ref_id`); nothing needs a sweep
-    to end it, because the cap is on the row.
-    """
-    await pauses.close_pause(
-        session, row.conversation_id, PAUSE_TRANSCRIPTION, at=now, ref_id=row.id
-    )
-    await pauses.open_pause(
-        session,
-        row.conversation_id,
-        PAUSE_TRANSCRIPTION,
-        at=now,
-        ref_id=row.id,
-        max_seconds=get_settings().assessment_voice_failure_pause_seconds,
-    )
-
-
-async def fail_stale_voice(
-    session: AsyncSession, row: VoiceAnswer, *, now: datetime
-) -> bool:
-    """A transcription that never reported back becomes a FAILED one.
-
-    The task can be lost (an invoke that failed after the commit, a worker
-    killed mid-job). Its pause stops counting at its cap whatever happens;
-    this marks the ROW failed on read past the same budget, so the candidate
-    is told to type rather than waiting on a transcript that is not coming.
-    Returns whether the row changed.
-    """
-    if row.status not in VOICE_IN_FLIGHT or row.uploaded_at is None:
-        return False
-    if (now - row.uploaded_at).total_seconds() <= transcription_budget_seconds():
-        return False
-    row.status = VOICE_FAILED
-    row.failure_reason = "The transcription did not report back within its time budget."
-    row.failed_at = now
-    await hold_after_failure(session, row, now=now)
-    logger.warning(
-        "assessment_turns.voice_timed_out voice_id=%s conversation_id=%s",
-        row.id, row.conversation_id,
-    )
-    return True
 
 
 # ── Reads the writer and the log line need ───────────────────────────────────

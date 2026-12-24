@@ -5,7 +5,6 @@ same day (PLAN-p3 WP3) around the conversation ENGINE in
 `services/assessment_conversation/`: the routes resolve who is asking and which
 turn they name, and the engine takes the answer. The staff side is
 `api/assessment_reports.py` (PLAN-p5 WP5-F; `api/assessments.py` is gone);
-`api/assessment_recording.py` holds the session recording routes.
 
 WHAT CHANGED, IN ONE PLACE
 --------------------------
@@ -18,7 +17,8 @@ WHAT CHANGED, IN ONE PLACE
   read-only on every response.
 - ONLY WHAT IS ALREADY STARTED (W-89). A conversation is resumed and finished
   here; preparing and starting a new assessment is `api/assessment_paper.py`.
-- SPOKEN ANSWERS, transcribed server-side with the clock paused, and final.
+- SPOKEN ANSWERS are streamed to Amazon Transcribe from the browser
+  (`api/assessment_voice.py`); the answer arrives here as text.
 - Work about a committed row is dispatched AFTER the commit.
 """
 import logging
@@ -27,10 +27,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import (
     CurrentUser,
@@ -39,7 +37,6 @@ from app.api.deps import (
     get_optional_candidate,
     get_public_db,
 )
-from app.core.config import get_settings
 from app.models.assessment import AssessmentConversation, CandidateQuestion
 from app.models.candidate import JobCandidateLink
 from app.models.dual_mode import MODE_CONVERSATIONAL, MODE_PAPER, AssessmentConsent
@@ -47,16 +44,6 @@ from app.models.job import Job
 from app.models.tenant import Tenant
 from app.models.vhint import JoinStayAnswers
 from app.models.user import User
-from app.models.assessment_pause import PAUSE_TRANSCRIPTION
-from app.models.voice import (
-    VOICE_CONSUMED,
-    VOICE_FAILED,
-    VOICE_RECORDING,
-    VOICE_TRANSCRIBED,
-    VOICE_TRANSCRIBING,
-    VOICE_UPLOADED,
-    VoiceAnswer,
-)
 from app.schemas.assessment_conversation import (
     AssessmentConsentIn,
     ConsentStateOut,
@@ -68,22 +55,17 @@ from app.schemas.assessment_conversation import (
     InvitationResolveOut,
     JoinStayAnswerIn,
     TurnOut,
-    VoiceAnswerOut,
-    VoiceUploadLinkIn,
-    VoiceUploadLinkOut,
-    VoiceBeginIn,
 )
 from app.schemas.assessments import QuestionOut
-from app.schemas.proctoring import TerminationOut
 from app.services import (
     assessment_consent,
     assessment_invite,
     candidate_identity,
     cost_telemetry,
     job_posting,
-    object_storage,
+    voice_stream,
 )
-from app.services.assessment_conversation import pauses, timers, turns
+from app.services.assessment_conversation import turns
 from app.services.assessment_formats import types as question_types
 from app.services.assessment_paper.delivery import require_open_job
 # PROCTORING IS MANDATORY (proctoring-spec-doc.md, principle P4). The gate is
@@ -91,12 +73,8 @@ from app.services.assessment_paper.delivery import require_open_job
 # scoring isolation the package promises stays visible in the import graph.
 from app.services.proctoring import gate as proctoring_gate
 from app.services.rate_limit import rate_limit
-# The sanctioned media package: a spoken answer is stored and transcribed
-# there, and nothing here reads media back.
 from app.services.vhint import join_stay
-from app.services.video import transcribe, voice
 from app.services.skills import READY_FOR_CANDIDATES
-from app.workers.dispatch import dispatch_after_commit
 
 logger = logging.getLogger(__name__)
 
@@ -113,11 +91,6 @@ RETIRED_MODE_DETAIL = (
     "This assessment was begun as a video interview, which is no longer "
     "offered, so it cannot continue here. Please contact the hiring team."
 )
-VOICE_UNAVAILABLE_DETAIL = (
-    "Speaking an answer is not available for this assessment. Please type it."
-)
-VOICE_NOT_PROSE_DETAIL = "This question is not answered by speaking."
-VOICE_NOT_FAILED_DETAIL = "That recording has not failed, so there is nothing to acknowledge."
 
 
 # ── The assessment invitation link (2026-08-11) ──────────────────────────────
@@ -449,7 +422,7 @@ async def _view(
             else None
         ),
         voice_input_available=bool(
-            open_turn and transcribe.is_available() and turns.is_prose_turn(conversation, prompts)
+            open_turn and voice_stream.is_available() and turns.is_prose_turn(conversation, prompts)
         ),
         history=[
             HistoryEntryOut(question=question, answer=answer)
@@ -475,46 +448,6 @@ async def _flush_cost(ctx: turns.TurnContext, tally: Any) -> None:
 # Every turn invokes a model, so these are the most expensive candidate
 # surfaces in the product; the ceilings sit well above a real assessment and
 # well below a flood, per candidate.
-# ── A device pause past its grace ends the session FIRST ────────────────────
-#
-# p3-w4 hunk 2, applied at the stage 2 integration. Every route that could
-# take an answer asks proctoring whether an open device pause has run past its
-# grace BEFORE anything else, and an ending is RETURNED, never raised: a raise
-# would roll the ending back with the request, and the next request would find
-# the same expired pause again. The start and the answer route show the
-# terminated state; the draft and the voice routes answer 409 with the
-# candidate's message, returned as a response so the ending still commits.
-
-
-async def _ended_by_device_grace(
-    session: AsyncSession, conversation: AssessmentConversation, *, now: datetime
-) -> TerminationOut | None:
-    return await proctoring_gate.enforce(session, conversation, now=now)
-
-
-async def _terminated_view(
-    session: AsyncSession,
-    job: Job,
-    link: JobCandidateLink,
-    conversation: AssessmentConversation,
-    termination: TerminationOut,
-) -> ConversationOut:
-    prompts = turns.as_prompts(await turns.conversation_prompts(session, job, link))
-    return ConversationOut(
-        conversation_id=conversation.id,
-        status="terminated",
-        prompt=None,
-        progress_label="Conversation ended",
-        answered_questions=conversation.next_question_index,
-        total_questions=len(prompts),
-        termination_message=termination.message,
-    )
-
-
-def _ended_response(termination: TerminationOut) -> JSONResponse:
-    return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": termination.message})
-
-
 @router.post(
     "/conversations/links/{link_id}/start",
     response_model=ConversationOut,
@@ -538,9 +471,6 @@ async def start_conversation(
     if conversation.started_at is None or conversation.mode == MODE_PAPER:
         raise HTTPException(status_code=409, detail=PAPER_DETAIL)
     now = datetime.now(timezone.utc)
-    ended = await _ended_by_device_grace(session, conversation, now=now)
-    if ended is not None:
-        return await _terminated_view(session, job, link, conversation, ended)
     proctoring_session = await proctoring_gate.require_active(session, conversation)
     _refuse_retired_mode(conversation)
     await assessment_consent.require_consent(session, conversation)
@@ -588,13 +518,8 @@ async def respond(
     link, job = await _candidate_link(session, user, conversation.job_candidate_link_id)
     if conversation.status == "terminated":
         raise HTTPException(status_code=409, detail=proctoring_gate.SESSION_ENDED_DETAIL)
-    ended = await _ended_by_device_grace(session, conversation, now=datetime.now(timezone.utc))
-    if ended is not None:
-        return await _terminated_view(session, job, link, conversation, ended)
     _refuse_retired_mode(conversation)
-    # Proctoring's one answer to "may this be answered now": an active session
-    # and no open device pause (p3-w4 hunk 2, applied at the stage 2
-    # integration; it replaces the engine's own copy of the pause check).
+    # Proctoring's one answer to "may this be answered now".
     proctoring_session = await proctoring_gate.require_answerable(session, conversation)
     prompts = turns.as_prompts(await turns.conversation_prompts(session, job, link))
     if turns.is_finished(conversation, prompts):
@@ -611,11 +536,6 @@ async def respond(
     if clock.expired:
         submission = await turns.expiry_submission(ctx, clock)
     else:
-        in_flight = await turns.voice_for_turn(
-            session, conversation, statuses=(VOICE_UPLOADED, VOICE_TRANSCRIBING)
-        )
-        if in_flight is not None and not await turns.fail_stale_voice(session, in_flight, now=now):
-            raise HTTPException(status_code=409, detail=turns.VOICE_NOT_READY_DETAIL)
         submission = turns.Submission(
             turn_seq=body.turn_seq,
             answer=body.answer,
@@ -655,9 +575,6 @@ async def save_draft(
     link, job = await _candidate_link(session, user, conversation.job_candidate_link_id)
     if conversation.status != "active":
         raise HTTPException(status_code=409, detail=turns.COMPLETE_DETAIL)
-    ended = await _ended_by_device_grace(session, conversation, now=datetime.now(timezone.utc))
-    if ended is not None:
-        return _ended_response(ended)
     await proctoring_gate.require_answerable(session, conversation)
     prompts = turns.as_prompts(await turns.conversation_prompts(session, job, link))
     if turns.is_finished(conversation, prompts):
@@ -677,279 +594,6 @@ async def save_draft(
     conversation.draft_saved_at = now
     await session.flush()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-# ── Spoken answers ───────────────────────────────────────────────────────────
-
-
-def _voice_out(row: VoiceAnswer) -> VoiceAnswerOut:
-    return VoiceAnswerOut(
-        id=row.id,
-        status=row.status,
-        transcript=row.transcript_text if row.status in (VOICE_TRANSCRIBED, VOICE_CONSUMED) else None,
-        message=turns.VOICE_FAILED_DETAIL if row.status == VOICE_FAILED else None,
-        max_seconds=get_settings().assessment_voice_max_seconds,
-    )
-
-
-async def _open_voice_turn(
-    session: AsyncSession,
-    user: CurrentUser,
-    conversation_id: uuid.UUID,
-    turn_seq: int | None,
-) -> tuple[turns.TurnContext, timers.TurnClock] | JSONResponse:
-    """The conversation, its open turn and its clock, for a voice route. The
-    same gates as an answer: invitation, proctoring, the turn, the device. A
-    device pause past its grace ends the session and comes back as the 409
-    response the route returns as it is, so the ending commits."""
-    conversation = await _locked_conversation(session, conversation_id)
-    link, job = await _candidate_link(session, user, conversation.job_candidate_link_id)
-    if conversation.status != "active":
-        raise HTTPException(status_code=409, detail=turns.COMPLETE_DETAIL)
-    ended = await _ended_by_device_grace(session, conversation, now=datetime.now(timezone.utc))
-    if ended is not None:
-        return _ended_response(ended)
-    proctoring_session = await proctoring_gate.require_answerable(session, conversation)
-    prompts = turns.as_prompts(await turns.conversation_prompts(session, job, link))
-    if turns.is_finished(conversation, prompts):
-        raise HTTPException(status_code=409, detail=turns.COMPLETE_DETAIL)
-    if turn_seq is not None:
-        turns.require_turn(conversation, turn_seq)
-    clock = await turns.turn_clock(session, conversation, now=datetime.now(timezone.utc))
-    if clock is None:
-        raise HTTPException(status_code=409, detail=turns.NO_OPEN_TURN_DETAIL)
-    ctx = turns.TurnContext(
-        session=session, job=job, link=link, conversation=conversation,
-        prompts=prompts, proctoring_session=proctoring_session,
-    )
-    return ctx, clock
-
-
-async def _voice_row(
-    session: AsyncSession, conversation: AssessmentConversation, voice_id: uuid.UUID
-) -> VoiceAnswer:
-    row = await session.get(VoiceAnswer, voice_id)
-    if row is None or row.conversation_id != conversation.id:
-        raise HTTPException(status_code=404, detail="Recording not found")
-    return row
-
-
-@router.post(
-    "/conversations/{conversation_id}/voice/begin",
-    response_model=VoiceAnswerOut,
-    dependencies=[Depends(rate_limit("assessment_voice", limit=10, window=60))],
-)
-async def begin_voice_answer(
-    conversation_id: uuid.UUID,
-    body: VoiceBeginIn,
-    user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> VoiceAnswerOut | JSONResponse:
-    """Start speaking the answer to the prose turn on screen.
-
-    One spoken answer per turn: a second begin returns the one in flight, a
-    transcript already made is final, and after a FAILED transcription the
-    answer is typed.
-    """
-    opened = await _open_voice_turn(session, user, conversation_id, body.turn_seq)
-    if isinstance(opened, JSONResponse):
-        return opened
-    ctx, clock = opened
-    conversation = ctx.conversation
-    if clock.expired:
-        raise HTTPException(status_code=409, detail=turns.TURN_EXPIRED_DETAIL)
-    if not transcribe.is_available():
-        raise HTTPException(status_code=409, detail=VOICE_UNAVAILABLE_DETAIL)
-    if not turns.is_prose_turn(conversation, ctx.prompts):
-        raise HTTPException(status_code=409, detail=VOICE_NOT_PROSE_DETAIL)
-    now = datetime.now(timezone.utc)
-    existing = await turns.voice_for_turn(
-        session, conversation,
-        statuses=(VOICE_RECORDING, VOICE_UPLOADED, VOICE_TRANSCRIBING, VOICE_TRANSCRIBED,
-                  VOICE_CONSUMED, VOICE_FAILED),
-    )
-    if existing is not None:
-        await turns.fail_stale_voice(session, existing, now=now)
-        if existing.status == VOICE_FAILED:
-            raise HTTPException(status_code=409, detail=turns.VOICE_FAILED_DETAIL)
-        return _voice_out(existing)
-    row_for_turn = turns.current_row(conversation, ctx.prompts)
-    if row_for_turn is None:
-        raise HTTPException(status_code=409, detail=turns.NO_OPEN_TURN_DETAIL)
-    row = VoiceAnswer(
-        tenant_id=conversation.tenant_id,
-        conversation_id=conversation.id,
-        question_id=row_for_turn.id,
-        turn_seq=conversation.turn_seq,
-        status=VOICE_RECORDING,
-        capture_started_at=now,
-    )
-    session.add(row)
-    await session.flush()
-    return _voice_out(row)
-
-
-async def _recording_voice_row(
-    session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID, voice_id: uuid.UUID
-) -> tuple[AssessmentConversation, VoiceAnswer] | VoiceAnswerOut | JSONResponse:
-    """The spoken answer still waiting for its audio, or the answer to give
-    instead (the turn's own response, or the row's status)."""
-    opened = await _open_voice_turn(session, user, conversation_id, None)
-    if isinstance(opened, JSONResponse):
-        return opened
-    ctx, clock = opened
-    conversation = ctx.conversation
-    row = await _voice_row(session, conversation, voice_id)
-    if row.turn_seq != conversation.turn_seq:
-        raise HTTPException(status_code=409, detail=turns.VOICE_NOT_FOR_TURN_DETAIL)
-    if row.status != VOICE_RECORDING:
-        return _voice_out(row)
-    if clock.expired:
-        raise HTTPException(status_code=409, detail=turns.TURN_EXPIRED_DETAIL)
-    return conversation, row
-
-
-@router.post(
-    "/conversations/{conversation_id}/voice/{voice_id}/upload-link",
-    response_model=VoiceUploadLinkOut,
-    dependencies=[Depends(rate_limit("assessment_voice", limit=10, window=60))],
-)
-async def voice_upload_link(
-    conversation_id: uuid.UUID,
-    voice_id: uuid.UUID,
-    body: VoiceUploadLinkIn,
-    user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> VoiceUploadLinkOut | JSONResponse:
-    """A link for the recording of one spoken answer (rebuild phase 3, task
-    3.7): signed for exactly its size and type, at most
-    `assessment_voice_max_bytes`. The browser PUTs the audio to storage and
-    then posts `/audio`."""
-    found = await _recording_voice_row(session, user, conversation_id, voice_id)
-    if isinstance(found, JSONResponse):
-        return found
-    if not isinstance(found, tuple):
-        raise HTTPException(status_code=409, detail="This recording has already been sent.")
-    conversation, row = found
-    try:
-        extension = voice.validate_declared(body.content_type, body.size_bytes)
-    except voice.VoiceUploadRefused as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    row.s3_key = voice.audio_key(conversation.id, row.id, extension)
-    row.content_type = voice.media_type(body.content_type)
-    try:
-        url, headers = await run_in_threadpool(
-            voice.upload_link,
-            key=row.s3_key, content_type=row.content_type, size_bytes=body.size_bytes,
-        )
-    except object_storage.ObjectStorageError as exc:
-        raise HTTPException(
-            status_code=503, detail="The recording cannot be sent right now. Please type your answer."
-        ) from exc
-    await session.flush()
-    return VoiceUploadLinkOut(url=url, headers=headers)
-
-
-@router.post(
-    "/conversations/{conversation_id}/voice/{voice_id}/audio",
-    response_model=VoiceAnswerOut,
-    dependencies=[Depends(rate_limit("assessment_voice", limit=10, window=60))],
-)
-async def upload_voice_audio(
-    conversation_id: uuid.UUID,
-    voice_id: uuid.UUID,
-    user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> VoiceAnswerOut | JSONResponse:
-    """The recording of one spoken answer has been sent to storage.
-
-    The object's size is read from the store (it was signed for an exact size
-    at most `assessment_voice_max_bytes`). The clock is PAUSED while
-    Transcribe runs, and the transcription is dispatched after the commit.
-    """
-    found = await _recording_voice_row(session, user, conversation_id, voice_id)
-    if not isinstance(found, tuple):
-        return found
-    _conversation, row = found
-    if not row.s3_key:
-        raise HTTPException(status_code=409, detail="Request an upload link for the recording first.")
-    now = datetime.now(timezone.utc)
-    try:
-        size = await run_in_threadpool(voice.stored_size, row.s3_key)
-    except object_storage.ObjectStorageError as exc:
-        # Nothing to transcribe, so this answer is typed. A FAILED row is the
-        # honest record; there is no pause to hold, because nothing is running.
-        logger.warning(
-            "assessment_voice.store_failed voice_id=%s error=%s", row.id, type(exc).__name__
-        )
-        row.status = VOICE_FAILED
-        row.failure_reason = f"The recording could not be read from storage: {type(exc).__name__}"
-        row.failed_at = now
-        await session.flush()
-        return _voice_out(row)
-    if not size:
-        raise HTTPException(
-            status_code=409, detail="The recording has not arrived yet. Please try again."
-        )
-    row.status = VOICE_UPLOADED
-    row.size_bytes = size
-    row.uploaded_at = now
-    await turns.open_transcription_pause(session, row, now=now)
-    await session.flush()
-    # AFTER THE COMMIT: the task reads this row. The pause is CAPPED at the
-    # Transcribe budget, so a lost invoke can never leave a candidate paused
-    # for ever, and the row is failed on read past the same budget
-    # (`turns.fail_stale_voice`) so they are told to type.
-    dispatch_after_commit(session, "pickready.transcribe_voice_answer", args=[str(row.id)])
-    return _voice_out(row)
-
-
-@router.get(
-    "/conversations/{conversation_id}/voice/{voice_id}",
-    response_model=VoiceAnswerOut,
-    dependencies=[Depends(rate_limit("assessment_voice_status", limit=60, window=60))],
-)
-async def voice_answer_status(
-    conversation_id: uuid.UUID,
-    voice_id: uuid.UUID,
-    user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> VoiceAnswerOut:
-    """Where a spoken answer stands; the FINAL transcript once it exists."""
-    conversation = await _locked_conversation(session, conversation_id)
-    await _candidate_link(session, user, conversation.job_candidate_link_id)
-    row = await _voice_row(session, conversation, voice_id)
-    await turns.fail_stale_voice(session, row, now=datetime.now(timezone.utc))
-    await session.flush()
-    return _voice_out(row)
-
-
-@router.post(
-    "/conversations/{conversation_id}/voice/{voice_id}/acknowledge",
-    response_model=VoiceAnswerOut,
-    dependencies=[Depends(rate_limit("assessment_voice", limit=10, window=60))],
-)
-async def acknowledge_voice_failure(
-    conversation_id: uuid.UUID,
-    voice_id: uuid.UUID,
-    user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> VoiceAnswerOut:
-    """The candidate has read that the transcription failed: the clock resumes
-    now rather than at the end of the failure window, and they type."""
-    conversation = await _locked_conversation(session, conversation_id)
-    await _candidate_link(session, user, conversation.job_candidate_link_id)
-    row = await _voice_row(session, conversation, voice_id)
-    if row.status != VOICE_FAILED:
-        raise HTTPException(status_code=409, detail=VOICE_NOT_FAILED_DETAIL)
-    now = datetime.now(timezone.utc)
-    if row.acknowledged_at is None:
-        row.acknowledged_at = now
-        await pauses.close_pause(
-            session, conversation.id, PAUSE_TRANSCRIPTION, at=now, ref_id=row.id
-        )
-    await session.flush()
-    return _voice_out(row)
 
 
 # ── Consent: one text, one mode ──────────────────────────────────────────────

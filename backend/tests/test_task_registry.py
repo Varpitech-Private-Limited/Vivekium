@@ -67,8 +67,6 @@ def test_every_task_name_is_namespaced() -> None:
         "app.workers.tasks_media",
         "app.workers.tasks_proctoring",
         "app.workers.tasks_questions",
-        # PLAN-p3 WP3: the spoken-answer transcription task.
-        "app.workers.tasks_voice",
         # The platform security email (auth hardening, 2026-09-29).
         "app.workers.tasks_security_email",
         # The webhook receiver (task 3.10) and the two tasks it queues.
@@ -217,7 +215,6 @@ EXPECTED_QUEUE = {
     "pickready.start_waiting_matching": Queue.WAITING_PERSON,
     "pickready.draft_leadership": Queue.WAITING_PERSON,
     "pickready.research_company_profile": Queue.WAITING_PERSON,
-    "pickready.transcribe_voice_answer": Queue.WAITING_PERSON,
     "pickready.verify_direct_upload": Queue.WAITING_PERSON,
     "pickready.run_functional_assessment": Queue.SCORING,
     "pickready.review_paper_coding": Queue.SCORING,
@@ -230,7 +227,6 @@ EXPECTED_QUEUE = {
     "pickready.parse_resume": Queue.BULK,
     "pickready.index_document": Queue.BULK,
     "pickready.parse_bgv_reply": Queue.BULK,
-    "pickready.process_assessment_video": Queue.BULK,
     "pickready.send_email": Queue.MAIL,
     "pickready.send_lifecycle_email": Queue.MAIL,
     "pickready.send_application_confirmation": Queue.MAIL,
@@ -278,11 +274,11 @@ def test_every_scheduled_sweep_waits_in_data_duties() -> None:
     assert not wrong, wrong
 
 
-def test_only_video_processing_starts_a_container() -> None:
-    assert [spec.name for spec in all_specs() if spec.container] == [
-        "pickready.process_assessment_video"
-    ]
-    assert {spec.placement for spec in all_specs()} == {"ecs", "lambda"}
+def test_no_task_starts_a_container() -> None:
+    """The one container task, video processing, went with session recording
+    (W-106)."""
+    assert [spec.name for spec in all_specs() if spec.container] == []
+    assert {spec.placement for spec in all_specs()} == {"lambda"}
 
 
 def test_the_queues_are_the_queues_terraform_creates() -> None:

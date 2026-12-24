@@ -201,7 +201,7 @@ def test_a_moment_already_past_is_scheduled_for_now(monkeypatch) -> None:
 def test_missing_configuration_refuses_rather_than_dropping_the_schedule(monkeypatch) -> None:
     fake = _aws(monkeypatch, scheduler_role_arn="")
     with pytest.raises(schedule.ScheduleError, match="scheduler_role_arn"):
-        schedule.schedule_once("pickready.reconcile_assessment_recordings", datetime.now(timezone.utc))
+        schedule.schedule_once("pickready.reconcile_proctoring_sessions", datetime.now(timezone.utc))
     assert not fake.calls
 
 

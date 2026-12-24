@@ -6,7 +6,7 @@ at a time, one clock per question, typed or spoken prose, AI follow-ups.
 
 WHAT STAYS FOR IT. This package, `interviewer`, `ppi_interview`,
 `answer_classification`, `vaada_context`, `interview_telemetry`,
-`assessment_formats/evaluation`, `workers/tasks_voice`, the voice and
+`assessment_formats/evaluation`, the voice and
 per-question clock settings, the start, respond, draft and voice routes in
 `api/assessment_conversation`, and `assessment-conversation.tsx` with its
 answer components. Nothing of it asks a coding question.
