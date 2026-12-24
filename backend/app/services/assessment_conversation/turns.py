@@ -606,24 +606,6 @@ async def _screen(
     return verdict
 
 
-async def _without_spans(
-    iv: Interview, question: CandidateQuestion, text: str,
-    spans: tuple[tuple[int, int], ...], violation: str | None,
-) -> Judged:
-    """The attempts the model located, replaced by the marker, and what is left
-    read again. Held whole when the rest cannot be read or still reads as one."""
-    for start, end in reversed(spans):
-        text = text[:start] + conversation_guardrails.NEUTRALISED + text[end:]
-    rest = answer_classification.screened(question.prompt, text)
-    again = None if rest is None else await _screen(iv, question, rest, None)
-    if rest is None or again is None or again.label == followup.LABEL_INJECTION:
-        return _held(violation)
-    return Judged(
-        violation=violation, review=miti_interview.REVIEW_SPAN_REMOVED,
-        model_text="" if again.label in _SETTLED else rest,
-    )
-
-
 async def _judge(
     iv: Interview, question: CandidateQuestion, guard: conversation_guardrails.GuardResult,
     *, extra: bool, words: int,
@@ -633,11 +615,16 @@ async def _judge(
     is exactly what is stored and graded. Off topic counts only for a long main
     answer.
 
-    The screen fails CLOSED: an answer it could not read whole (too long, a
-    failed or malformed verdict) is held (`_held`), as is an `injection` the
-    guard did not confirm and the model could not locate. Text settled as empty
-    or gibberish in code is stored as nothing. A held answer is not a confirmed
-    violation: no warning and no conduct penalty."""
+    The screen fails CLOSED. An attempt to direct the AI is acted on whatever
+    the label (an abusive reply can carry one): the model's offsets are
+    removed, and after any removal, the guard's or the model's, what is left is
+    read once more with no flag and graded only when that read is clean. An
+    answer the screen could not read whole (too long, a failed or unusable
+    verdict), an attempt with no offsets, or a rest that still reads as one is
+    held (`_held`). Text settled as empty or gibberish in code is stored as
+    nothing. A held answer is not a confirmed violation: no warning and no
+    conduct penalty beyond a violation the guard flagged and the model
+    confirmed."""
     flag = guard.flag
     text = answer_classification.screened(question.prompt, guard.model_text)
     if text is None:
@@ -649,14 +636,25 @@ async def _judge(
     if verdict.label in _SETTLED:
         return Judged()
     violation = flag if flag is not None and verdict.label == flag else None
-    if verdict.label == followup.LABEL_INJECTION:
-        if verdict.spans:
-            return await _without_spans(iv, question, text, verdict.spans, violation)
-        # A confirmed injection the guard already removed is graded on the rest.
-        return Judged(violation=violation, model_text=text) if violation else _held()
+    removed = conversation_guardrails.NEUTRALISED in text
+    # An injection label that confirms no flag is an attempt too.
+    attempt = verdict.injection or (verdict.label == followup.LABEL_INJECTION and violation is None)
+    if attempt:
+        if not verdict.spans:
+            return _held(violation)
+        for start, end in reversed(verdict.spans):
+            text = text[:start] + conversation_guardrails.NEUTRALISED + text[end:]
+        removed = True
+    if removed:
+        rest = answer_classification.screened(question.prompt, text)
+        again = None if rest is None else await _screen(iv, question, rest, None)
+        if rest is None or again is None or again.injection or again.label == followup.LABEL_INJECTION:
+            return _held(violation)
+        text = "" if again.label in _SETTLED else rest
     relevance = not extra and words >= followup.FOLLOW_UP_WORDS
     return Judged(
-        violation=violation, off_topic=relevance and verdict.label == "off_topic", model_text=text,
+        violation=violation, off_topic=relevance and verdict.label == "off_topic",
+        review=miti_interview.REVIEW_SPAN_REMOVED if attempt else None, model_text=text,
     )
 
 
@@ -670,7 +668,7 @@ async def _screen_unit(iv: Interview, question: CandidateQuestion, judged: Judge
         return judged
     unit = answer_classification.screened(question.prompt, f"{main}\n\n{judged.model_text}")
     verdict = None if unit is None else await _screen(iv, question, unit, None)
-    if unit is None or verdict is None or verdict.label == followup.LABEL_INJECTION:
+    if unit is None or verdict is None or verdict.injection or verdict.label == followup.LABEL_INJECTION:
         return _held(judged.violation)
     return judged
 

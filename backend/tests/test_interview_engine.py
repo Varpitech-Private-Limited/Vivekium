@@ -44,7 +44,7 @@ def verdicts(monkeypatch):
         label, spans = label if isinstance(label, tuple) else (label, ())
         return answer_classification.Classification(
             label=label, confidence="high", reason="scripted", needs_rechallenge=False,
-            scorable=True, spans=tuple(spans),
+            scorable=True, spans=tuple(spans), injection=label == "injection" and flag is None,
         )
 
     monkeypatch.setattr(answer_classification, "classify", _classify)

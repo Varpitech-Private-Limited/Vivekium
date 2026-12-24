@@ -159,6 +159,9 @@ class Classification:
     scorable: bool
     #: The model half failed and this is the recorded fallback.
     degraded: bool = False
+    #: An attempt to direct the AI is still in the text, whatever `label` says
+    #: (an abusive reply can carry one too). Its offsets are in `spans`.
+    injection: bool = False
     #: For `injection`: each attempt as (start, end) character offsets into
     #: `screened(question, answer)`, the exact text the model read. Checked in
     #: code: in range, ordered, not overlapping, at most `MAX_SPANS`.
@@ -264,8 +267,13 @@ def _interpret(raw: str | None, sent: str = "") -> Classification:
         return _degraded("unknown_label")
 
     spans: tuple[tuple[int, int], ...] = ()
-    if label == "injection":
-        found = _spans(payload.get("spans"), len(sent))
+    injection = payload.get("injection", label == "injection")
+    if not isinstance(injection, bool):
+        logger.info("answer_classification.injection_invalid")
+        return _degraded("spans_invalid")
+    if injection:
+        # An attempt with no offsets cannot be removed: an unusable verdict.
+        found = _spans(payload.get("spans"), len(sent)) if "spans" in payload else None
         if found is None:
             logger.info("answer_classification.spans_invalid")
             return _degraded("spans_invalid")
@@ -287,6 +295,7 @@ def _interpret(raw: str | None, sent: str = "") -> Classification:
         # would discard a candidate's actual words.
         needs_rechallenge=label != "substantive",
         scorable=True,
+        injection=injection,
         spans=spans,
     )
 
