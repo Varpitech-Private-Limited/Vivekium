@@ -284,7 +284,7 @@ async def test_a_live_question_is_written_from_the_earlier_answers(world, monkey
     assert row.ordinal == position and row.payload_json == {"slot": row.section, "written": "live"}
     [request], [rubric] = model.asked, model.graded
     assert ANSWERED in json.dumps(request["earlier_answers"])
-    assert ANSWERED not in json.dumps(rubric) and rubric["question"] == row.prompt
+    assert ANSWERED not in json.dumps(rubric) and rubric["question"] == f"<question>{row.prompt}</question>"
     assert len(request["do_not_repeat"]) == 15, "every question already written is avoided"
     # Idempotent: a redelivered task writes nothing.
     await world.write_live(link, position)
