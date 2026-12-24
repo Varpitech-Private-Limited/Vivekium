@@ -277,8 +277,10 @@ def test_every_scheduled_sweep_waits_in_data_duties() -> None:
 def test_no_task_starts_a_container() -> None:
     """The one container task, video processing, went with session recording
     (W-106)."""
-    assert [spec.name for spec in all_specs() if spec.container] == []
-    assert {spec.placement for spec in all_specs()} == {"lambda"}
+    # Only the application's own tasks: test_queue_dispatch registers a probe.
+    product = [spec for spec in all_specs() if spec.fn.__module__.startswith("app.workers.")]
+    assert [spec.name for spec in product if spec.container] == []
+    assert {spec.placement for spec in product} == {"lambda"}
 
 
 def test_the_queues_are_the_queues_terraform_creates() -> None:

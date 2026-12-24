@@ -1,7 +1,8 @@
 """Five queues (rebuild 3.5): a dispatch is one SQS message to the queue its
 task declares, the worker takes SQS batches and reports partial failures, and
-the one container task is started from its message. No database, no AWS: the
-boto3 clients are replaced by recorders.
+a container task is started from its message. No product task runs in a
+container since W-106 removed video processing, so a probe task stands in for
+one. No database, no AWS: the boto3 clients are replaced by recorders.
 """
 from __future__ import annotations
 
@@ -13,7 +14,15 @@ import pytest
 
 import app.workers.tasks  # noqa: F401  (registers every task)
 from app.workers import container, dispatch, jobs
-from app.workers.registry import Queue, resolve
+from app.workers.registry import Queue, resolve, task
+
+#: A container task for the mechanism to start; registered by this module only.
+PROBE = "pickready.test_container_probe"
+
+
+@task(name=PROBE, queue=Queue.BULK, container=True, rls="tenant")
+def _container_probe(*args) -> None:  # pragma: no cover - started, never run here
+    return None
 
 URLS = {queue.value: f"https://sqs.example/{queue.value}" for queue in Queue}
 
@@ -50,7 +59,7 @@ def aws(monkeypatch):
         ("pickready.run_functional_assessment", Queue.SCORING),
         ("pickready.review_paper_coding", Queue.SCORING),
         ("pickready.run_matching", Queue.BULK),
-        ("pickready.process_assessment_video", Queue.BULK),
+        (PROBE, Queue.BULK),
         ("pickready.sweep_background_jobs", Queue.DATA_DUTIES),
     ],
 )
@@ -131,7 +140,7 @@ def test_the_worker_reports_only_the_failed_messages(worker) -> None:
                 _record("bad", _body("pickready.send_email", "boom")),
                 _record("garbled", "not json"),
                 _record("nameless", {"args": []}),
-                _record("video", _body("pickready.process_assessment_video", "r")),
+                _record("video", _body(PROBE, "r")),
             ]
         },
         None,
@@ -146,7 +155,7 @@ def test_the_worker_reports_only_the_failed_messages(worker) -> None:
     assert [body["args"] for body in worker.ran] == [["a"]]
     # The container task is started, with the message id as the start token.
     assert [(b["task"], token) for b, token in worker.started] == [
-        ("pickready.process_assessment_video", "video")
+        (PROBE, "video")
     ]
 
 
@@ -189,7 +198,7 @@ def ecs(monkeypatch):
 
 def test_a_start_carries_the_payload_and_is_idempotent_per_message(ecs) -> None:
     run_id = str(uuid.uuid4())
-    body = {"run_id": run_id, "task": "pickready.process_assessment_video", "args": ["r"], "kwargs": {}}
+    body = {"run_id": run_id, "task": PROBE, "args": ["r"], "kwargs": {}}
     assert container.start(body, "message-1") == "arn:task/1"
     [call] = ecs.client.calls
     assert call["clientToken"] == "message-1" and call["startedBy"] == run_id
@@ -205,7 +214,7 @@ def test_a_quota_refusal_is_capacity_and_written_to_the_ledger(ecs) -> None:
     ecs.client.response = {"failures": [{"reason": QUOTA}], "tasks": []}
     run_id = str(uuid.uuid4())
     with pytest.raises(container.ContainerRefused) as raised:
-        container.start({"run_id": run_id, "task": "pickready.process_assessment_video"}, "m")
+        container.start({"run_id": run_id, "task": PROBE}, "m")
     assert raised.value.failure_class == "capacity"
     assert ecs.ledger == [("block_for_capacity", run_id, "run_task_capacity")]
 
@@ -214,7 +223,7 @@ def test_any_other_refusal_or_an_empty_answer_is_raised_as_refused(ecs) -> None:
     for response in ({"failures": [{"reason": "MISSING"}], "tasks": []}, {"failures": [], "tasks": []}):
         ecs.client.response = response
         with pytest.raises(container.ContainerRefused) as raised:
-            container.start({"run_id": "", "task": "pickready.process_assessment_video"}, "m")
+            container.start({"run_id": "", "task": PROBE}, "m")
         assert raised.value.failure_class == "refused"
     assert ecs.ledger == []
 
@@ -222,10 +231,10 @@ def test_any_other_refusal_or_an_empty_answer_is_raised_as_refused(ecs) -> None:
 def test_a_missing_media_task_setting_refuses_the_start(ecs) -> None:
     ecs.settings.media_task = {}
     with pytest.raises(container.ContainerRefused, match="MEDIA_TASK"):
-        container.start({"run_id": "", "task": "pickready.process_assessment_video"}, "m")
+        container.start({"run_id": "", "task": PROBE}, "m")
     assert ecs.client.calls == []
 
 
 def test_the_ledger_records_where_the_body_runs() -> None:
-    assert resolve("pickready.process_assessment_video").placement == "ecs"
+    assert resolve(PROBE).placement == "ecs"
     assert resolve("pickready.run_matching").placement == "lambda"
