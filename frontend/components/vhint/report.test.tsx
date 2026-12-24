@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildReport } from "@/lib/demo-sim/hiring-report";
 import { createSeed } from "@/lib/demo-sim/seed";
-import { MATCH_WORDS, type VHintReport } from "@/lib/vhint-report";
+import { MATCH_WORDS, paperItems, type TranscriptItem, type VHintReport } from "@/lib/vhint-report";
 import { RadarChart } from "./grade";
 import { VHintReportView } from "./report";
 
@@ -98,11 +98,11 @@ describe("VHintReportView", () => {
     const report = sample("app-nitin-backend");
     render(<VHintReportView report={report} />);
     const section = screen.getByRole("region", { name: "Questions and Answers" });
-    const items = report.transcript.sections.flatMap((part) => part.items);
+    const items = paperItems(report.transcript);
     expect(within(section).getAllByText("Candidate's answer")).toHaveLength(items.length);
     for (const item of items) expect(within(section).getByRole("heading", { level: 4, name: `${item.number}. ${item.question}` })).toBeTruthy();
     for (const word of ["Right", "Wrong", "Strongest choice", "Weak choice"]) expect(within(section).getAllByText(word).length).toBeGreaterThan(0);
-    const [{ situation }] = report.transcript.sections[1].items;
+    const [{ situation }] = report.transcript.sections[1].items as TranscriptItem[];
     expect(within(section).getAllByText(situation!)).toHaveLength(1);
   });
 
@@ -122,6 +122,41 @@ describe("VHintReportView", () => {
   it("opens an older report in the same layout and says so", () => {
     render(<VHintReportView report={sample("app-suraj-ops")} />);
     expect(screen.getByText(/took an earlier form of the assessment/)).toBeTruthy();
+  });
+
+  it("shows an AI interview question by question: one word, a short reason, the extra turn, and why the grade was lowered", () => {
+    const report = sample("app-meena-data");
+    const items = MATCH_WORDS.map((word, index) => ({
+      position: index + 1,
+      question: `Interview question ${index + 1}`,
+      answer: `Answer ${index + 1}`,
+      ...(index === 2 ? { extra_question: "Could you explain that in more detail?", extra_answer: "More detail here." } : {}),
+      grade_word: word,
+      reason: `Reason ${index + 1}`,
+    }));
+    const conduct = "The overall grade is one step lower because the candidate wrote abuse into an answer.";
+    render(
+      <VHintReportView
+        report={{
+          ...report,
+          report_version: "4.1",
+          transcript: { note: "Every main question in the order it was asked.", conduct_note: conduct, sections: [{ key: "interview", label: "Interview", items }] },
+        }}
+      />,
+    );
+    const transcript = screen.getByRole("region", { name: "Questions and Answers" });
+    const questions = within(transcript).getAllByRole("heading", { level: 4 });
+    expect(questions.map((item) => item.textContent)).toEqual(items.map((item) => `${item.position}. ${item.question}`));
+    expect(questions.map((item) => item.nextElementSibling!.textContent)).toEqual([...MATCH_WORDS]);
+    for (const item of items) expect(within(transcript).getByText(item.reason)).toBeTruthy();
+    expect(within(transcript).getAllByText("Further question")).toHaveLength(1);
+    expect(within(transcript).getByText("More detail here.")).toBeTruthy();
+    expect(within(transcript).getByRole("note").textContent).toBe(conduct);
+    // No paper parts: no correct answer, no result chip.
+    expect(within(transcript).queryByText(/Correct answer|No response recorded/)).toBeNull();
+    // The only numbers the product writes here are the positions.
+    const written = (transcript.textContent ?? "").replace(/Interview question \d+|Answer \d+|Reason \d+/g, "");
+    expect(written.replace(/\d+\. /g, "")).not.toMatch(/\d/);
   });
 
   it("stays readable when the detail was withheld", () => {

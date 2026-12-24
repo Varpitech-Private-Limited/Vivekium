@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { EARLIER } from "@/lib/demo-backend/content/reports";
 import { buildReport } from "./hiring-report";
 import { createSeed } from "./seed";
+import { paperItems } from "@/lib/vhint-report";
 
 const state = createSeed();
 const application = state.applications.find((item) => item.id === "app-suraj-ops")!;
@@ -40,7 +41,7 @@ describe("the older report of the demo", () => {
   });
 
   it("keeps the recorded answers in order, and calls only an objective answer right or wrong", () => {
-    const items = report.transcript.sections.flatMap((section) => section.items);
+    const items = paperItems(report.transcript);
     expect(items.map((item) => item.number)).toEqual(items.map((_, index) => index + 1));
     expect(items.some((item) => item.kind === "Case study" || item.case_title)).toBe(false);
     for (const item of items) expect(item.result === null, item.question).toBe(/^(Written|Follow-up)/.test(item.kind));

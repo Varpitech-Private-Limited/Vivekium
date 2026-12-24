@@ -36,7 +36,6 @@ import * as React from "react";
 import { Loader2, MessageSquare, User } from "lucide-react";
 
 import { ErrorState, LoadingRows } from "@/components/page-primitives";
-import { CodeEditor } from "@/components/assessment/code-editor";
 import { apiGet } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,8 +47,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { BLANK_MARKER, languageLabel } from "@/lib/assessment/answers";
-import type { QuestionType } from "@/lib/assessment/contracts";
 import { numberInWords } from "@/lib/assessment/words";
+
+/** The formats of assessments taken before the AI interview. An interview
+ *  question has none of them, and its exchange shows only question and answer. */
+export type QuestionType = "evidence_based" | "short_answer" | "mcq_single" | "mcq_multi" | "fill_blank" | "coding";
 
 /** Mirrors `schemas/assessments.TranscriptAnswerDetailOut`. */
 export interface TranscriptAnswerDetail {
@@ -292,13 +294,14 @@ function CodingDetail({ detail }: { detail: TranscriptAnswerDetail }) {
   return (
     <div className="mt-3 space-y-3" data-testid="coding-detail">
       <p className="text-xs font-medium">{languageLabel(language)}</p>
-      <CodeEditor
-        value={code}
-        language={language}
-        readOnly
-        ariaLabel="The code as submitted"
-        height={readOnlyEditorHeight(code)}
-      />
+      <pre
+        tabIndex={0}
+        aria-label="The code as submitted"
+        data-testid="submitted-code"
+        className="max-h-[32rem] overflow-auto rounded-lg border border-border bg-secondary p-3 font-mono text-sm"
+      >
+        <code>{code}</code>
+      </pre>
       {detail.not_executed_note ? (
         <p className="border border-border bg-muted p-3 text-sm" data-testid="not-executed-note">
           <span className="font-semibold">Not executed. </span>
@@ -308,24 +311,6 @@ function CodingDetail({ detail }: { detail: TranscriptAnswerDetail }) {
       <Reasoning detail={detail} />
     </div>
   );
-}
-
-/** Lines of submitted code shown before the viewer scrolls. */
-const READ_ONLY_MIN_LINES = 4;
-const READ_ONLY_MAX_LINES = 24;
-/** Monaco's line height and vertical padding, from `monaco-setup.editorOptions`. */
-const EDITOR_LINE_PX = 22;
-const EDITOR_PADDING_PX = 24;
-
-/** The read-only viewer sized to the code it shows, within bounds, so a short
- *  answer is not a tall empty box and a long one does not push the rest of
- *  the transcript off the screen. */
-export function readOnlyEditorHeight(code: string): string {
-  const lines = Math.min(
-    READ_ONLY_MAX_LINES,
-    Math.max(READ_ONLY_MIN_LINES, code.split("\n").length)
-  );
-  return `${lines * EDITOR_LINE_PX + EDITOR_PADDING_PX}px`;
 }
 
 function ProbeAnchor({ anchor }: { anchor: string }) {
