@@ -12,7 +12,7 @@ Provenance only, never instructions.
 - **Preparation:** the page polled `/conversations/links/{id}/preparation`. Questions were written wholly per candidate, with no bank.
 - **Coding** was planned for computing roles, first with a sandbox, hidden tests and a 70/30 score, then without one (S-20). It was never offered on production because the sandbox stayed off.
 - **Projects** held an assessment back on technical jobs only (S-30).
-- **The consent** covered the download of the report. The recording had its own choice in the portal.
+- **The consent** covered the download of the report. The recording had its own choice in the portal. Its versions were consent `2026-12-21.2` and terms `2026-12-22`, replaced on 2026-12-24 by `2026-12-24.1` and `2026-12-24`; rows written earlier keep theirs.
 
 **Why it went.** Owner, 2026-12-23: one paper of 30 questions on one 60 minute clock, for every candidate and every kind of job, with no typed interview, spoken answer or AI follow-up.
 

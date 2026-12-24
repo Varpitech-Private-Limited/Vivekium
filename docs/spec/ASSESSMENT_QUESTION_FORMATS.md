@@ -1,6 +1,6 @@
 # Assessment question formats
 
-**Status:** built, release pending (register W-89, W-90). **Reviewed:** 2026-12-23 against `services/assessment_paper/` and `services/assessment_formats/types.py`. How many of each kind a paper has, and how it is written and sat: [ASSESSMENT_FLOW.md](ASSESSMENT_FLOW.md). The formats this replaces: [record](../history/removal-conversation-assessment-2026-12-23.md).
+**Status:** current, released 2026-12-24 (register W-89, W-90). **Reviewed:** 2026-12-23 against `services/assessment_paper/` and `services/assessment_formats/types.py`. How many of each kind a paper has, and how it is written and sat: [ASSESSMENT_FLOW.md](ASSESSMENT_FLOW.md). The formats this replaces: [record](../history/removal-conversation-assessment-2026-12-23.md).
 
 ## The kinds
 

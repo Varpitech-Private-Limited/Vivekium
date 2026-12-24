@@ -1,6 +1,6 @@
 # Assessment paper, V-HINT report and platform changes: the owner's checklist
 
-**Status:** decided 2026-12-23; built, release pending, except where a line says Open. Proofs checked against the code on 2026-12-23. **Source:** the owner's messages and answers of 2026-12-23, the V-HINT Report Model specification with its sample report, and the Evaluation Readiness and Project Intelligence brief. Where they disagree, the owner's own answers win, then the two V-HINT files, then the brief.
+**Status:** decided 2026-12-23, released 2026-12-24 ([record](../verification/ASSESSMENT_RELEASE_2026-12-24.md)), except where a line says Open. Proofs checked against the code on 2026-12-23. **Source:** the owner's messages and answers of 2026-12-23, the V-HINT Report Model specification with its sample report, and the Evaluation Readiness and Project Intelligence brief. Where they disagree, the owner's own answers win, then the two V-HINT files, then the brief.
 
 **Rule for this page:** a line is ticked only with evidence beside it: a test name, a release run or a live check. A line that cannot be finished stays open and says why.
 

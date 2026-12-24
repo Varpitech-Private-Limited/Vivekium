@@ -34,7 +34,7 @@ Evaluation judges are a separate panel at an outside service (Groq), used only f
 | 8 | No prompt caching designed for these models | Stable text first, candidate text last, caching on |
 | 9 | Speech becomes text only after recording | Closed 2026-12-23: no new assessment has a spoken answer (W-89) |
 | 10 | Questions ask for details "only a participant would know" | Ask why, trade-offs, failure and scaling, and tool fundamentals (S-31) |
-| 11 | Nothing checks question quality | Built, release pending: code rules and a second model call that answers without the key (W-90) |
+| 11 | Nothing checks question quality | Released 2026-12-24: code rules and a second model call that answers without the key (W-90) |
 | 12 | Project reading is shallow | Map code structure, rank the important parts, build a summary of stack, data, design and deployment (S-32) |
 | 13 | Grading rewards remembered detail | Grade understanding, one criterion at a time |
 | 14 | No human-checked examples | A person grades 100 to 200 sample answers; a model or prompt change must agree with them before release |
