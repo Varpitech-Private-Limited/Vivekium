@@ -243,7 +243,6 @@ async def open_paper(
     )
     if conversation.started_at is None or conversation.submit_reason is not None:
         return paper
-    await proctoring_gate.enforce(session, conversation, now=now)
     paper.clock = await paper_clock.for_conversation(session, conversation, now=now)
     if conversation.status == "terminated":
         await finish(paper, REASON_SESSION_ENDED)
