@@ -33,7 +33,7 @@
 - **The slots are a function of the locked contract and the level only**, so two candidates for one job get the same shape. A contract needs at least one Must-have and one Behavioural skill. A job with no level takes it from the contract's grade, and the paper records `job_level_missing`.
 - **Shared and personal.** Conceptual questions and shared cases may come from the company's question bank. Most cases are written for one person, from their resume and read projects.
 - **The bank** (`bank.py`) belongs to one company. A question is reused only for the same level, role family and skill, and never for a person who has seen it or its text. It retires after `question_bank_use_limit` papers, or when nearly everybody gets it right or wrong once `question_bank_min_answers` people answered it. Personal and coding questions are never banked.
-- **Every question is checked** (`verify.py`): code rules first, then a second model call that answers without seeing the key. A question that fails is rewritten once with the fault named, then replaced, for up to five rounds. A paper is saved whole or not at all and is never filled from a template.
+- **Every question is checked** (`verify.py`): code rules first, then a second model call that answers without seeing the key. A question that fails is rewritten once with the fault named, then replaced, for up to eight rounds within the time a paper is given. A paper is saved whole or not at all and is never filled from a template.
 - **Candidate text is screened first** (`screen.py`): hidden characters are made visible, pay is removed, and lines that read as instructions are dropped. Only the personal writers see any of it.
 
 ## 3. Preparation
