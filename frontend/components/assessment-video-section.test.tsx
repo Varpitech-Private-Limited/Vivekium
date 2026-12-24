@@ -110,18 +110,13 @@ describe("AssessmentVideoSection", () => {
     expect(screen.queryByRole("button", { name: /Preview video/i })).toBeNull();
   });
 
-  it("offers retry for a failed recording and explains a withheld download", async () => {
+  it("never offers a retry, even for a stored recording that failed, and explains a withheld download", async () => {
     apiGet.mockResolvedValue(
-      access({
-        video_status: "Failed",
-        video_stage: "failed",
-        video_stage_detail: "Processing this recording did not complete. Use Retry processing.",
-        preview_available: false,
-        can_retry: true,
-      })
+      access({ video_status: "Failed", video_stage: "failed", video_stage_detail: "This recording could not be prepared.", preview_available: false, can_retry: true })
     );
     render(<AssessmentVideoSection canDownload linkId="link-1" />);
-    expect(await screen.findByRole("button", { name: /Retry processing/i })).toBeTruthy();
+    expect(await screen.findByText("This recording could not be prepared.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Retry/i })).toBeNull();
     cleanup();
     apiGet.mockResolvedValue(
       access({ download_available: false, download_blocked_reason: "view-only retention" })
@@ -171,46 +166,6 @@ describe("AssessmentVideoSection", () => {
       ),
     );
     expect(container.querySelector("video")).toBeNull();
-  });
-});
-
-describe("the processing poll", () => {
-  const VIDEO_POLL_MS = 15_000;
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
-
-  const working = () => access({ video_stage: "compressing", video_stage_detail: "Working on it." });
-
-  it.each([
-    [503, true],
-    [404, false],
-  ])("after a %i keeps asking: %s", async (status, again) => {
-    apiGet.mockResolvedValueOnce(working()).mockRejectedValue(new ApiError(status, null));
-    render(<AssessmentVideoSection canDownload linkId="link-1" />);
-    await act(() => vi.advanceTimersByTimeAsync(0));
-    await act(() => vi.advanceTimersByTimeAsync(VIDEO_POLL_MS));
-    expect(apiGet).toHaveBeenCalledTimes(2);
-    // A failed read waits longer than one period, a refused one for ever.
-    await act(() => vi.advanceTimersByTimeAsync(VIDEO_POLL_MS));
-    expect(apiGet).toHaveBeenCalledTimes(2);
-    await act(() => vi.advanceTimersByTimeAsync(120_000));
-    expect(apiGet.mock.calls.length > 2).toBe(again);
-  });
-
-  it("drops a poll answer for the recording that was left", async () => {
-    let late: (value: VideoAccess) => void = () => undefined;
-    apiGet
-      .mockResolvedValueOnce(working())
-      .mockImplementationOnce(() => new Promise((resolve) => (late = resolve)))
-      .mockResolvedValue(access({ video_stage_detail: "Recording of B." }));
-    const { rerender } = render(<AssessmentVideoSection canDownload linkId="a" />);
-    await act(() => vi.advanceTimersByTimeAsync(0));
-    await act(() => vi.advanceTimersByTimeAsync(VIDEO_POLL_MS));
-    rerender(<AssessmentVideoSection canDownload linkId="b" />);
-    await act(() => vi.advanceTimersByTimeAsync(0));
-
-    await act(async () => late(access({ video_stage_detail: "Recording of A." })));
-    expect(screen.getByText("Recording of B.")).toBeTruthy();
   });
 });
 

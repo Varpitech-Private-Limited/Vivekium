@@ -30,16 +30,14 @@
 //   * The Download button exists only when the server says the candidate
 //     consented (`download_available`); otherwise the reason is shown instead
 //     of a dead control.
-//   * "Retry processing" appears only when the server says the recording is in
-//     a retryable state; the retry route is gated on the same capability that
-//     opened this profile, so a visible button is an honest one.
+//   * No new video is ever recorded (the AI interview takes none). This section
+//     plays and downloads videos stored by earlier assessments only.
 
 import * as React from "react";
-import { pollFailure, useVisibleInterval } from "@/lib/visible-poll";
-import { Download, Loader2, Lock, Play, RotateCcw, Video } from "lucide-react";
+import { Download, Loader2, Lock, Play, Video } from "lucide-react";
 
 import { apiGet, apiPost } from "@/lib/api";
-import type { VideoAccess, VideoDelivery, VideoRecordingStatus } from "@/lib/types";
+import type { VideoAccess, VideoDelivery } from "@/lib/types";
 import { InlineError, LoadingText } from "@/components/page-primitives";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -51,10 +49,6 @@ export const LEGACY_VIDEO_INTERVIEW_MODE = "video_interview";
 export const LEGACY_FORMAT_NOTE =
   "This assessment was taken as a video interview, an earlier format that is no " +
   "longer offered. The recording is shown as it was made.";
-
-/** Stages in which the recording is still on its way to being playable. */
-const IN_PROGRESS_STAGES = ["recording", "uploaded", "compressing", "storing"];
-const VIDEO_POLL_MS = 15_000;
 
 /** 1840 seconds reads "30:40"; anything over an hour reads "1:02:05". */
 export function formatDuration(totalSeconds: number): string {
@@ -103,9 +97,7 @@ export function AssessmentVideoSection({
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [playerUrl, setPlayerUrl] = React.useState<string | null>(null);
-  const [working, setWorking] = React.useState<"preview" | "download" | "retry" | null>(
-    null
-  );
+  const [working, setWorking] = React.useState<"preview" | "download" | null>(null);
   // How much of the video has arrived; null while that is not known.
   const [share, setShare] = React.useState<number | null>(null);
   // Aborts an in-flight video load when the section unmounts, so no blob URL
@@ -149,20 +141,6 @@ export function AssessmentVideoSection({
     return load();
   }, [load]);
 
-  // While the pipeline is still working the answer changes by itself: look
-  // again, quietly, only while the tab is visible, and stop at any other stage.
-  const inProgress = access !== null && IN_PROGRESS_STAGES.includes(access.video_stage);
-  useVisibleInterval(
-    (signal) =>
-      apiGet<VideoAccess>(`/videos/links/${linkId}`)
-        .then((next) => {
-          if (!signal.aborted) setAccess(next);
-        })
-        .catch(pollFailure),
-    VIDEO_POLL_MS,
-    inProgress,
-  );
-
   const openPreview = async () => {
     setWorking("preview");
     setShare(null);
@@ -197,8 +175,7 @@ export function AssessmentVideoSection({
     }
   };
 
-  // The player window opens the video once by itself, also when a recording
-  // that was still being prepared becomes ready. After that it is a button.
+  // The player window opens the video once by itself. After that it is a button.
   const opened = React.useRef<string | null>(null);
   const ready = access?.preview_available ? linkId : null;
   React.useEffect(() => {
@@ -227,35 +204,6 @@ export function AssessmentVideoSection({
         title: "Download unavailable",
         description:
           e instanceof Error ? e.message : "The video could not be downloaded.",
-        variant: "destructive",
-      });
-    } finally {
-      setWorking(null);
-    }
-  };
-
-  const retry = async () => {
-    if (!access?.recording_id) return;
-    setWorking("retry");
-    try {
-      // The assessments router is mounted under /api/v2 only, so the path
-      // carries its own prefix (the same convention assessment-conversation.tsx
-      // uses); a v1-relative "/assessments/..." would 404 in production, which
-      // is exactly what lib/api-mount-parity.test.ts exists to catch.
-      await apiPost<VideoRecordingStatus>(
-        `/api/v2/assessments/videos/recordings/${access.recording_id}/retry`
-      );
-      toast({
-        title: "Processing restarted",
-        description:
-          "The recording is being processed again. This can take a few minutes.",
-      });
-      load();
-    } catch (e) {
-      toast({
-        title: "Retry failed",
-        description:
-          e instanceof Error ? e.message : "The recording could not be retried.",
         variant: "destructive",
       });
     } finally {
@@ -360,23 +308,6 @@ export function AssessmentVideoSection({
                 </p>
               ) : null}
             </div>
-          ) : null}
-
-          {access.can_retry ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1.5"
-              disabled={working !== null}
-              onClick={retry}
-            >
-              {working === "retry" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-              ) : (
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-              )}
-              Retry processing
-            </Button>
           ) : null}
 
           {playerUrl !== null ? (

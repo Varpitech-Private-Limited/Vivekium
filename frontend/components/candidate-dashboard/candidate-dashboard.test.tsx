@@ -286,7 +286,8 @@ describe("the table", () => {
     ]);
     const asha = screen.getByText("Asha Applied").closest("tr") as HTMLElement;
     expect(within(asha).getByRole("button", { name: /^V-HINT/ })).toBeTruthy();
-    expect(within(asha).getByRole("button", { name: /^Video/ })).toBeTruthy();
+    // No stored video for this row, so no Video action.
+    expect(within(asha).queryByRole("button", { name: /video/i })).toBeNull();
     expect(menuOf("Asha Applied")).toContain("Questions and answers");
   });
 
