@@ -2,11 +2,15 @@
 
 Only the candidate's own interview: another candidate's or another tenant's
 conversation is 404 (the candidate session is RLS-scoped, and the link must
-be theirs). A URL is issued only while the interview is active. The URL is a
-bearer token and is never logged (`services/voice_stream.py`).
+be theirs). A URL is issued only when the interview could take an answer right
+now, the same gates `respond` applies: an AI interview, started, not finished
+or ended, its proctoring session running, its clock not out and not paused (a
+pause while the next question is prepared included). Anything else is 409. The
+URL is a bearer token and is never logged (`services/voice_stream.py`).
 """
 import logging
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,8 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import CurrentUser, get_candidate_db, get_current_candidate
 from app.models.assessment import AssessmentConversation
 from app.models.candidate import JobCandidateLink
+from app.models.dual_mode import FORMAT_AI_INTERVIEW
 from app.schemas.assessment_voice import VoiceLimitIn, VoiceStreamOut
 from app.services import candidate_identity, voice_stream
+# The session clock. shortcut: read from where it lives today; the interview
+# engine moves it to `assessment_conversation/clock.py` (design section 2).
+from app.services.assessment_paper import clock as session_clock
+from app.services.proctoring import gate as proctoring_gate
 from app.services.rate_limit import rate_limit
 
 logger = logging.getLogger(__name__)
@@ -24,9 +33,8 @@ router = APIRouter()
 
 NOT_FOUND_DETAIL = "Conversation not found"
 VOICE_OFF_DETAIL = "Speaking an answer is not available. Please type it."
-NOT_ACTIVE_DETAIL = "This interview is not in progress, so the microphone is off."
+NOT_ANSWERABLE_DETAIL = "The microphone is off because no question is waiting for an answer."
 BUSY_DETAIL = "Voice is busy. Type your answer or try the mic again shortly"
-UNAVAILABLE_DETAIL = "Voice is not available right now. Please type your answer."
 
 
 async def _own_conversation(
@@ -43,6 +51,24 @@ async def _own_conversation(
     return conversation
 
 
+async def _require_answerable(session: AsyncSession, conversation: AssessmentConversation) -> None:
+    """409 unless this interview could take an answer right now."""
+    refused = HTTPException(status_code=409, detail=NOT_ANSWERABLE_DETAIL)
+    if (
+        conversation.status != "active"
+        or conversation.started_at is None
+        or conversation.completed_at is not None
+        or (conversation.composition_json or {}).get("format") != FORMAT_AI_INTERVIEW
+    ):
+        raise refused
+    await proctoring_gate.require_active(session, conversation)
+    clock = await session_clock.for_conversation(
+        session, conversation, now=datetime.now(timezone.utc)
+    )
+    if clock.paused or clock.time_is_up:
+        raise refused
+
+
 @router.post(
     "/conversations/{conversation_id}/voice/stream",
     response_model=VoiceStreamOut,
@@ -57,17 +83,16 @@ async def issue_voice_stream(
     if not voice_stream.is_available():
         raise HTTPException(status_code=404, detail=VOICE_OFF_DETAIL)
     conversation = await _own_conversation(session, user, conversation_id)
-    if conversation.status != "active" or conversation.started_at is None:
-        raise HTTPException(status_code=409, detail=NOT_ACTIVE_DETAIL)
+    await _require_answerable(session, conversation)
     try:
-        grant = await voice_stream.issue(conversation.id, conversation.turn_seq)
+        grant = await voice_stream.issue_transcribe(conversation.id, conversation.turn_seq)
     except voice_stream.VoiceStreamBusy as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=BUSY_DETAIL
         ) from exc
     except voice_stream.VoiceStreamUnavailable as exc:
-        logger.error("voice_stream.unsigned conversation_id=%s err=%s", conversation.id, exc)
-        raise HTTPException(status_code=503, detail=UNAVAILABLE_DETAIL) from exc
+        logger.error("voice_stream.unavailable conversation_id=%s err=%s", conversation.id, exc)
+        raise HTTPException(status_code=503, detail=BUSY_DETAIL) from exc
     return VoiceStreamOut(
         url=grant.url,
         expires_at=grant.expires_at,

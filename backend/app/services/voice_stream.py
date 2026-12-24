@@ -2,29 +2,34 @@
 
 The browser streams PCM audio straight to Amazon Transcribe over a WebSocket
 and shows the words as they arrive; the candidate edits them and sends the
-answer as text. This module only signs the URL that opens that socket. Audio
-never touches the backend, disk, S3, a log or a table.
+answer as text. This module only signs the URL that opens that socket
+(`issue_transcribe`). Audio never touches the backend, disk, S3, a log or a
+table.
 
 THE URL IS A BEARER TOKEN. It carries a SigV4 signature (and, on Lambda, the
 runtime role's session token), so it is never logged. It lives
-`voice_stream_url_ttl_seconds`; Transcribe only checks it when the socket
-opens, so an open stream runs on until the browser closes it.
+`voice_stream_url_ttl_seconds`, which only has to cover the WebSocket
+handshake; Transcribe checks it when the socket opens, and an open stream runs
+until the browser closes it.
 
-CAPS, PER INTERVIEW (design section 7). `voice_stream_per_minute` URLs a
-minute, and `voice_stream_minutes_per_interview` minutes of issued stream
-time, each URL counting `voice_stream_max_seconds`. Both counters live in the
-short-lived store (`core/kv.py`); when it cannot answer the URL is issued and
-the degradation is logged, the same rule as `services/rate_limit.py`.
+AN ISSUED URL IS COUNTED AS USAGE, whether or not the browser opens it. Per
+interview: at most one URL outstanding inside its lifetime, at most
+`voice_stream_grants_per_turn` for one turn, `voice_stream_per_minute` a
+minute, and `voice_stream_minutes_per_interview` minutes of issued stream time
+(each URL counts `voice_stream_max_seconds`). The counters live in the
+short-lived store (`core/kv.py`, DynamoDB). THEY FAIL CLOSED: when the store
+cannot answer, no URL is issued (`VoiceStreamUnavailable`).
 
 THE SERVER DECIDES WHETHER AN ANSWER WAS SPOKEN. Each issue is recorded
 against the conversation's turn (`was_issued_for_turn`), so `respond` treats an
-answer as voice only when a stream was opened for that very turn, never because
+answer as voice only when a stream was issued for that very turn, never because
 the client says so. Voice text never feeds the fast typing rules.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -35,17 +40,15 @@ from botocore.awsrequest import AWSRequest
 
 from app.core import kv
 from app.core.config import get_settings
-from app.services import rate_limit
 
 logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
 MEDIA_ENCODING = "pcm"
-#: How long the issued-minutes counter outlives the last issue. An interview
-#: runs 60 minutes plus paused time; a day covers any reload or pause.
-_MINUTES_TTL_SECONDS = 24 * 3600
-#: How long the record that a turn was issued a stream is kept.
-_TURN_TTL_SECONDS = 2 * 3600
+#: How long the per-interview counters and the turn record outlive the last
+#: issue. An interview runs 60 minutes plus paused time.
+_COUNTER_TTL_SECONDS = 2 * 3600
+_MINUTE = 60
 
 
 class VoiceStreamBusy(Exception):
@@ -53,7 +56,7 @@ class VoiceStreamBusy(Exception):
 
 
 class VoiceStreamUnavailable(Exception):
-    """The URL cannot be signed (no runtime credentials)."""
+    """No URL can be issued: the store cannot count it, or nothing can sign it."""
 
 
 @dataclass(frozen=True)
@@ -92,33 +95,70 @@ def presign(region: str, language_code: str, expires: int) -> str:
     return request.url
 
 
-async def _issued_seconds(conversation_id: uuid.UUID, seconds: int) -> int | None:
-    """Add one stream's seconds to the interview's total; None when the store
-    cannot answer."""
+def _turn_key(conversation_id: uuid.UUID) -> str:
+    return f"voice:issued:{conversation_id}"
+
+
+async def _count(conversation_id: uuid.UUID, turn_seq: int) -> str | None:
+    """Take one grant against every cap. The cap that refused it, or None.
+    Raises `kv.KvUnavailable` when the store cannot answer."""
+    settings = get_settings()
+    cid = str(conversation_id)
+    if not await kv.set_if_absent(
+        f"voice:outstanding:{cid}", "1", settings.voice_stream_url_ttl_seconds
+    ):
+        return "outstanding"
+    now = int(time.time())
+    in_minute = await kv.add(
+        f"voice:minute:{cid}", 1, _MINUTE - now % _MINUTE, sk=str(now // _MINUTE)
+    )
+    if in_minute > settings.voice_stream_per_minute:
+        return "per_minute"
+    for_turn = await kv.add(
+        f"voice:turn_grants:{cid}", 1, _COUNTER_TTL_SECONDS, sk=str(turn_seq)
+    )
+    if for_turn > settings.voice_stream_grants_per_turn:
+        return "per_turn"
+    seconds = await kv.add(
+        f"voice:seconds:{cid}", settings.voice_stream_max_seconds, _COUNTER_TTL_SECONDS
+    )
+    if seconds > settings.voice_stream_minutes_per_interview * 60:
+        return "minutes"
+    await kv.set(_turn_key(conversation_id), "1", _COUNTER_TTL_SECONDS, sk=str(turn_seq))
+    return None
+
+
+async def issue_transcribe(conversation_id: uuid.UUID, turn_seq: int) -> StreamGrant:
+    """One Amazon Transcribe stream URL for this interview's open turn.
+
+    Raises `VoiceStreamBusy` past a cap and `VoiceStreamUnavailable` when the
+    grant cannot be counted or signed. The caller has already checked that the
+    interview is the candidate's own and answerable, and that streaming is on.
+    """
+    settings = get_settings()
     try:
-        return await kv.add(
-            f"voice_stream_seconds:{conversation_id}", seconds, _MINUTES_TTL_SECONDS
-        )
+        refused = await _count(conversation_id, turn_seq)
     except kv.KvUnavailable as exc:
         logger.warning(
             "voice_stream.store_unavailable conversation_id=%s err=%s",
             conversation_id, type(exc).__name__,
         )
-        return None
-
-
-def _turn_key(conversation_id: uuid.UUID) -> str:
-    return f"voice:issued:{conversation_id}"
-
-
-async def _mark_turn(conversation_id: uuid.UUID, turn_seq: int) -> None:
-    try:
-        await kv.set(_turn_key(conversation_id), "1", _TURN_TTL_SECONDS, sk=str(turn_seq))
-    except kv.KvUnavailable as exc:
-        logger.warning(
-            "voice_stream.turn_unrecorded conversation_id=%s turn_seq=%d err=%s",
-            conversation_id, turn_seq, type(exc).__name__,
-        )
+        raise VoiceStreamUnavailable("the voice counters cannot be read") from exc
+    if refused is not None:
+        logger.warning("voice_stream.refused conversation_id=%s cap=%s", conversation_id, refused)
+        raise VoiceStreamBusy(refused)
+    ttl = settings.voice_stream_url_ttl_seconds
+    url = await asyncio.to_thread(
+        presign, settings.transcribe_region, settings.transcribe_language_code, ttl
+    )
+    logger.info("voice_stream.issued conversation_id=%s turn_seq=%d", conversation_id, turn_seq)
+    return StreamGrant(
+        url=url,
+        expires_at=datetime.now(timezone.utc) + timedelta(seconds=ttl),
+        max_seconds=settings.voice_stream_max_seconds,
+        language_code=settings.transcribe_language_code,
+        sample_rate=SAMPLE_RATE,
+    )
 
 
 async def was_issued_for_turn(conversation_id: uuid.UUID, turn_seq: int) -> bool:
@@ -135,40 +175,6 @@ async def was_issued_for_turn(conversation_id: uuid.UUID, turn_seq: int) -> bool
             conversation_id, turn_seq, type(exc).__name__,
         )
         return False
-
-
-async def issue(conversation_id: uuid.UUID, turn_seq: int) -> StreamGrant:
-    """One stream URL for this interview's open turn, inside its caps.
-
-    Raises `VoiceStreamBusy` past a cap and `VoiceStreamUnavailable` when the
-    URL cannot be signed. The caller has already checked that the interview is
-    the candidate's own and active, and that streaming is enabled.
-    """
-    settings = get_settings()
-    decision = await rate_limit.check(
-        "voice_stream", str(conversation_id),
-        limit=settings.voice_stream_per_minute, window=60,
-    )
-    if not decision.allowed:
-        logger.warning("voice_stream.refused conversation_id=%s cap=per_minute", conversation_id)
-        raise VoiceStreamBusy()
-    total = await _issued_seconds(conversation_id, settings.voice_stream_max_seconds)
-    if total is not None and total > settings.voice_stream_minutes_per_interview * 60:
-        logger.warning("voice_stream.refused conversation_id=%s cap=minutes", conversation_id)
-        raise VoiceStreamBusy()
-    ttl = settings.voice_stream_url_ttl_seconds
-    url = await asyncio.to_thread(
-        presign, settings.transcribe_region, settings.transcribe_language_code, ttl
-    )
-    await _mark_turn(conversation_id, turn_seq)
-    logger.info("voice_stream.issued conversation_id=%s turn_seq=%d", conversation_id, turn_seq)
-    return StreamGrant(
-        url=url,
-        expires_at=datetime.now(timezone.utc) + timedelta(seconds=ttl),
-        max_seconds=settings.voice_stream_max_seconds,
-        language_code=settings.transcribe_language_code,
-        sample_rate=SAMPLE_RATE,
-    )
 
 
 def record_limit_hit(

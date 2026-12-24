@@ -63,6 +63,8 @@ MODE_VIDEO_INTERVIEW = "video_interview"
 #: Thirty questions on one clock (W-89, migration 0165). Every assessment
 #: started since; `conversational` belongs to the ones started before it.
 MODE_PAPER = "paper"
+#: `assessment_conversations.composition_json["format"]` of an AI interview (W-106).
+FORMAT_AI_INTERVIEW = "ai_interview_v1"
 ASSESSMENT_MODES = (MODE_CONVERSATIONAL, MODE_VIDEO_INTERVIEW, MODE_PAPER)
 
 # ── Recording kinds (owner ruling, 2026-09-22) ───────────────────────────────
@@ -274,11 +276,8 @@ class VideoRecording(Base, UUIDPKMixin, CreatedAtMixin):
 class VideoRecordingSegment(Base, UUIDPKMixin, CreatedAtMixin):
     """One S3 multipart upload of the session recording (migration 0126).
 
-    A segment is ONE continuous MediaRecorder run: the browser starts a new
-    one after every camera or microphone recovery, because a recorder that
-    lost its device does not resume the same stream. Its parts are uploaded
-    through the API, at most `video_part_max_bytes` each, straight into the
-    multipart upload; the API never holds more than one part.
+    A segment was ONE continuous MediaRecorder run of a recording stored
+    before W-106, uploaded as one S3 multipart upload.
 
     `parts_json` is `{"<part number>": {"etag": ..., "bytes": ...}}`, exactly
     what `CompleteMultipartUpload` needs, so a segment abandoned by a closed

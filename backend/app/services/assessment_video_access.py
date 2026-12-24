@@ -39,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models.dual_mode import (
+    FORMAT_AI_INTERVIEW,
     MODE_CONVERSATIONAL,
     MODE_PAPER,
     MODE_VIDEO_INTERVIEW,
@@ -56,15 +57,14 @@ VIDEO_PREVIEW_REQUESTED = "video_preview_requested"
 VIDEO_DOWNLOAD_REQUESTED = "video_download_requested"
 
 # ── No video for an AI interview (W-106) ─────────────────────────────────────
-#: The composition marker of an AI interview. It records no video, and a
-#: recording an assessment left on its conversation before a restart
-#: (`assessment_conversation.restart`) is not this interview's video.
-INTERVIEW_FORMAT = "ai_interview_v1"
-#: The same rule for the raw-SQL readers, on a `video_recordings vr` alias.
+#: An AI interview records no video, and a recording an assessment left on
+#: its conversation before a restart (`assessment_conversation.restart`) is not
+#: this interview's video. The raw-SQL readers' form, on a `video_recordings vr`
+#: alias; `latest_recording` is the ORM form.
 RECORDING_BEFORE_INTERVIEW_SQL = (
     "NOT EXISTS (SELECT 1 FROM assessment_conversations vc "
     "WHERE vc.id = vr.conversation_id "
-    f"AND vc.composition_json->>'format' = '{INTERVIEW_FORMAT}')"
+    f"AND vc.composition_json->>'format' = '{FORMAT_AI_INTERVIEW}')"
 )
 
 
@@ -249,7 +249,7 @@ async def latest_recording(
             .where(
                 VideoRecording.job_candidate_link_id == link_id,
                 AssessmentConversation.composition_json["format"].astext.is_distinct_from(
-                    INTERVIEW_FORMAT
+                    FORMAT_AI_INTERVIEW
                 ),
             )
             .order_by(VideoRecording.created_at.desc())

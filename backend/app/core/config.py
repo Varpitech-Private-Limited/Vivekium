@@ -673,13 +673,15 @@ class Settings(BaseSettings):
     transcribe_region: str = "ap-south-1"
     transcribe_language_code: str = "en-IN"
     #: Lifetime of one presigned stream URL: long enough to open the socket.
-    voice_stream_url_ttl_seconds: int = 60
+    #: Also the window in which one interview may hold only one URL.
+    voice_stream_url_ttl_seconds: int = 10
     #: The longest one stream may run; the browser closes it at this bound.
     voice_stream_max_seconds: int = 300
     #: Issued stream time per interview; each issue counts `voice_stream_max_seconds`.
     voice_stream_minutes_per_interview: int = 60
-    #: Stream URLs one interview may be issued in a minute.
+    #: Stream URLs one interview may be issued in a minute, and for one turn.
     voice_stream_per_minute: int = 6
+    voice_stream_grants_per_turn: int = 3
 
     # ── Assessment consent (2026-09-05 spec, one mode since 2026-09-24) ─────
     #
@@ -1000,6 +1002,7 @@ class Settings(BaseSettings):
             "VOICE_STREAM_MAX_SECONDS": self.voice_stream_max_seconds,
             "VOICE_STREAM_MINUTES_PER_INTERVIEW": self.voice_stream_minutes_per_interview,
             "VOICE_STREAM_PER_MINUTE": self.voice_stream_per_minute,
+            "VOICE_STREAM_GRANTS_PER_TURN": self.voice_stream_grants_per_turn,
         }
         for name, value in positive.items():
             if value <= 0:
