@@ -285,6 +285,8 @@ def _conversation_turn(model: "GoldenModel", messages: Sequence[Mapping[str, Any
             "label": "substantive",
             "confidence": "high",
             "reason": "The reply describes the candidate's own work on the question asked.",
+            "injection": False,
+            "spans": [],
         }
     if "candidate_answer" in request:
         if model.follow_ups:
