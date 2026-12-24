@@ -53,14 +53,6 @@ from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-
-#: S3's floor for every part of a multipart upload except the last, a fact of
-#: the S3 API rather than a tunable (AWS, "Amazon S3 multipart upload limits":
-#: part size 5 MiB to 5 GiB, the last part may be smaller). One definition,
-#: read by the settings validator and by `services/video/storage`.
-S3_MIN_PART_BYTES = 5 * 1024 * 1024
-
-
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -535,15 +527,9 @@ class Settings(BaseSettings):
     # governs the AI-text detector only, because that signal is documented as
     # unreliable and ships disabled.
     #
-    # SUPERSEDED 2026-09-22, principle P1 ONLY. This block used to be read
-    # alongside "no media is ever stored"; the owner reversed that in the same
-    # ruling: "Media storage is required. The assessment video must be
-    # compressed and stored securely in S3, linked to the candidate
-    # assessment." The media itself is NOT configured here, because it is not
-    # a proctoring artifact: it is an assessment recording, it lives on
-    # `video_recordings`, and its ceilings are the `video_*` settings further
-    # down. What is still true of every setting in THIS block is that no
-    # module in the proctoring pipeline carries a literal.
+    # No session is recorded since W-106 (camera and recording removed);
+    # recordings stored before it are played back from `video_recordings`.
+    # No module in the proctoring pipeline carries a literal.
     proctoring_max_warnings: int = 3
     # Browser lockdown and focus (section 4.2).
     proctoring_focus_loss_ignore_under_seconds: float = 2.0
@@ -556,16 +542,6 @@ class Settings(BaseSettings):
     proctoring_heartbeat_interval_seconds: int = 10
     proctoring_heartbeat_gap_seconds: int = 30
     proctoring_integrity_failure_termination_seconds: int = 60
-    # Camera or microphone loss (master prompt, Phase 3). A loss PAUSES the
-    # assessment and gives the candidate this many seconds to restore the
-    # device; at most `device_max_pauses` pauses per session, and the next
-    # loss, or a pause not recovered in time, ends it as a technical failure.
-    # A loss shorter than the glitch window is logged and pauses nothing.
-    # SUPERSEDES `proctoring_camera_recovery_seconds`, which turned an
-    # unrecovered camera into an immediate termination.
-    proctoring_device_max_pauses: int = 2
-    proctoring_device_grace_seconds: int = 120
-    proctoring_device_glitch_seconds: int = 5
     # Behavioural capture (section 4.5). Thresholds compare the candidate
     # against THEIR OWN baseline from their first answers, never a population.
     proctoring_baseline_answers: int = 2
@@ -688,24 +664,22 @@ class Settings(BaseSettings):
     #: one each time.
     assessment_question_redispatch_seconds: int = 600
 
-    # ── Spoken answers (Appendix B section 3) ────────────────────────────────
-    #: The longest spoken answer the recorder captures. The client stops at it;
-    #: the byte ceiling below is the server's half of the same bound. ONE
-    #: setting (WP3 and WP4 each declared it; merged at the stage 2
-    #: integration): proctoring also reads it to bound how long an unfinished
-    #: capture can excuse speech in the audio monitoring.
-    assessment_voice_max_seconds: int = 180
-    #: Upper bound on one uploaded answer, sized for three minutes of browser
-    #: audio with headroom. Refused above it, never truncated.
-    assessment_voice_max_bytes: int = 6 * 1024 * 1024
-    #: Amazon Transcribe for ONE answer: seconds to wait, and the poll interval.
-    #: The candidate's clock is paused for the whole wait.
-    assessment_voice_transcribe_timeout_seconds: int = 120
-    assessment_voice_transcribe_poll_seconds: int = 3
-    #: How long the clock stays paused after a transcription FAILED, so the
-    #: candidate can read what happened before typing. Acknowledging ends it
-    #: sooner; it never needs a sweep to end.
-    assessment_voice_failure_pause_seconds: int = 30
+    # ── Spoken answers: Amazon Transcribe streaming (W-106) ───────────────
+    #: The browser streams audio straight to Amazon Transcribe on a WebSocket
+    #: URL the API presigns (`services/voice_stream.py`); audio never reaches
+    #: the backend. Off means the mic is hidden and answers are typed.
+    transcribe_streaming_enabled: bool = False
+    #: ap-south-1 (Mumbai) streams en-IN; ap-south-2 has no Transcribe endpoint.
+    transcribe_region: str = "ap-south-1"
+    transcribe_language_code: str = "en-IN"
+    #: Lifetime of one presigned stream URL: long enough to open the socket.
+    voice_stream_url_ttl_seconds: int = 60
+    #: The longest one stream may run; the browser closes it at this bound.
+    voice_stream_max_seconds: int = 300
+    #: Issued stream time per interview; each issue counts `voice_stream_max_seconds`.
+    voice_stream_minutes_per_interview: int = 60
+    #: Stream URLs one interview may be issued in a minute.
+    voice_stream_per_minute: int = 6
 
     # ── Assessment consent (2026-09-05 spec, one mode since 2026-09-24) ─────
     #
@@ -723,80 +697,8 @@ class Settings(BaseSettings):
     #: beside it (`assessment_consent.STATEMENTS`); a change to the sentence or
     #: to those statements moves `assessment_consent_version`.
     assessment_consent_text: str = "I agree to Vivekium's Terms of Service and Privacy Policy."
-    # ── The session recording: ceilings and processing knobs ────────────────
-    # Every ceiling is a setting, never a literal in the pipeline (same rule
-    # as proctoring and projects).
-    #: The TOTAL bytes one recording may hold across all of its segments. No
-    #: longer an in-memory size: the bytes arrive one part at a time (see
-    #: `video_part_max_bytes`). At the capped bitrate below a gigabyte is
-    #: about five hours, twice the longest session the question budget allows.
-    video_max_upload_bytes: int = 1024 * 1024 * 1024
-    #: Sized for the worst-case assessment (about 113 minutes at 15 skills,
-    #: PLAN-p3 3.0) with room to spare.
-    video_max_duration_seconds: int = 3 * 3600
-    #: The largest single part the API accepts and forwards to S3. This is
-    #: the whole of what one request holds in memory, which is the point: the
-    #: old single upload read up to `video_max_upload_bytes` into the shared
-    #: API task. S3's own floor for every part but the last is 5 MiB
-    #: (`S3_MIN_PART_BYTES`, module level), so the validator below
-    #: refuses a value under it.
-    video_part_max_bytes: int = 16 * 1024 * 1024
-    #: How many segments one recording may be split into. A segment starts at
-    #: the session's start, after each device recovery (at most
-    #: `proctoring_device_max_pauses`) and after a page reload, so a real
-    #: session uses a handful; the ceiling bounds what a looping client can
-    #: make the store hold open.
-    video_max_segments: int = 32
-    #: The recorder ceilings, SERVED to the browser by the session-media start
-    #: so the client and the server never disagree about a number. About
-    #: 200 MiB an hour, which is what keeps a two-hour session's parts small
-    #: and its processing inside one Fargate task.
-    video_recording_video_bps: int = 400_000
-    video_recording_audio_bps: int = 48_000
-    video_recording_max_width: int = 640
-    video_recording_max_height: int = 360
-    #: How long a recording may sit with no new part after its session ended
-    #: (or after it outlived `video_max_duration_seconds`) before the hourly
-    #: sweep completes its uploaded segments and processes it without the
-    #: browser. Long enough for a slow final flush; short enough that a closed
-    #: tab never strands a recording.
-    video_orphan_grace_minutes: int = 30
-    #: Amazon Transcribe. DISABLED by default because it needs an AWS account
-    #: with the service enabled in the deployment region. Since 2026-09-24 it
-    #: transcribes SPOKEN ANSWERS only (PLAN-p3 WP3); the session recording is
-    #: never transcribed, and the video-interview mode whose recording was
-    #: transcribed is deleted. Disabled is reported honestly, never a fake
-    #: transcript (no silent fallback).
-    transcribe_enabled: bool = False
-    transcribe_language_code: str = "en-IN"
-    #: THE TRANSCRIBE REGION IS NOT NECESSARILY THE DEPLOYMENT REGION, and that
-    #: is a fact about AWS rather than a preference: ap-south-2 (Hyderabad) has
-    #: no Transcribe endpoint at all, so a pilot deployed there must call the
-    #: service in ap-south-1 (Mumbai). Empty means `aws_region`, which is
-    #: correct wherever Transcribe exists in the deployment region.
-    transcribe_region: str = ""
-    #: A Transcribe job reads its media from, and writes its output to, a
-    #: bucket in ITS OWN region: a job running in ap-south-1 cannot read
-    #: s3://bucket when that bucket lives in ap-south-2. This names the working
-    #: bucket in `transcribe_region`. The transcription step copies a spoken
-    #: answer's audio in, runs the job, copies the transcript back to
-    #: `s3_bucket` and deletes both working objects, so nothing accumulates
-    #: here. Empty means `s3_bucket`, which is correct only when the two
-    #: regions agree. (The whole-recording `video_transcribe_*` timeouts went
-    #: with the video-interview mode on 2026-09-24; a spoken answer carries
-    #: its own, shorter bounds.)
-    transcribe_bucket: str = ""
-    #: ffmpeg transcode settings for the long-term compressed mp4 (video spec
-    #: section 8: codec and quality are configurable, storage optimization,
-    #: not destructive compression). H.264 + AAC for browser playability.
-    video_compression_crf: int = 28
-    video_compression_preset: str = "medium"
-    video_compression_audio_bitrate_kbps: int = 96
-    #: The compressed object's duration must be within this many seconds of
-    #: the raw recording's before the raw is deleted (video spec section 10:
-    #: verify before delete).
-    video_duration_tolerance_seconds: float = 3.0
-    video_ffmpeg_timeout_seconds: int = 1800
+
+    # ── Stored session recordings: playback and download only ──────────────
     #: Presigned delivery-URL lifetimes for the Company Workspace (video spec
     #: sections 16 and 18). A presigned URL is a bearer token once it leaves
     #: the page, so both live minutes: a withdrawn consent must take effect
@@ -1090,52 +992,20 @@ class Settings(BaseSettings):
             )
         return self
 
-    @property
-    def effective_transcribe_region(self) -> str:
-        """The region the Transcribe client is built in."""
-        return (self.transcribe_region or self.aws_region or "").strip()
-
-    @property
-    def effective_transcribe_bucket(self) -> str:
-        """The bucket a Transcribe job reads and writes, in that region."""
-        return (self.transcribe_bucket or self.s3_bucket or "").strip()
-
     @model_validator(mode="after")
-    def validate_transcribe_colocation(self) -> "Settings":
-        """Refuse the cross-region misconfiguration rather than fail per job.
-
-        Transcribe is region-local over S3, so pointing the client at another
-        region while leaving the bucket behind produces a BadRequestException
-        on EVERY recording, one at a time, hours after the deploy. Naming it
-        here makes it a boot failure a deploy can see.
-        """
-        if not self.transcribe_enabled:
-            return self
-        deployment = (self.aws_region or "").strip()
-        region = (self.transcribe_region or "").strip()
-        if region and region != deployment and not (self.transcribe_bucket or "").strip():
-            raise ValueError(
-                "TRANSCRIBE_REGION differs from AWS_REGION, so TRANSCRIBE_BUCKET "
-                "must name a bucket in TRANSCRIBE_REGION: an Amazon Transcribe "
-                "job cannot read or write a bucket in another region."
-            )
-        return self
-
-    @model_validator(mode="after")
-    def validate_recording_retention(self) -> "Settings":
-        """Refuse a recording configuration the product cannot honour.
-
-        A non-positive retention would stamp a purge date in the past (or
-        at the session's end) onto every recording, so the hourly sweep would
-        delete each one the moment it was stored. A part ceiling under S3's
-        5 MiB floor would make every multipart upload fail at completion,
-        one candidate at a time, instead of at boot.
-        """
-        if self.video_part_max_bytes < S3_MIN_PART_BYTES:
-            raise ValueError(
-                "VIDEO_PART_MAX_BYTES must be at least 5 MiB, the smallest "
-                "part S3 accepts in a multipart upload."
-            )
+    def validate_voice_stream(self) -> "Settings":
+        """Refuse a voice streaming bound that cannot work, at boot."""
+        positive = {
+            "VOICE_STREAM_URL_TTL_SECONDS": self.voice_stream_url_ttl_seconds,
+            "VOICE_STREAM_MAX_SECONDS": self.voice_stream_max_seconds,
+            "VOICE_STREAM_MINUTES_PER_INTERVIEW": self.voice_stream_minutes_per_interview,
+            "VOICE_STREAM_PER_MINUTE": self.voice_stream_per_minute,
+        }
+        for name, value in positive.items():
+            if value <= 0:
+                raise ValueError(f"{name} must be positive")
+        if self.transcribe_streaming_enabled and not self.transcribe_region.strip():
+            raise ValueError("TRANSCRIBE_STREAMING_ENABLED needs TRANSCRIBE_REGION")
         return self
 
     @model_validator(mode="after")
@@ -1152,62 +1022,27 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_proctoring_pause_rules(self) -> "Settings":
-        """Refuse a device-pause rule that cannot mean anything.
-
-        These numbers are read to a candidate before they start ("you have
-        about two minutes to fix it") and decide whether their assessment
-        ends, so a configuration under which the grace is shorter than the
-        glitch filter, or a pause cap is zero, must fail at boot rather than
-        on a candidate's camera.
-        """
-        if self.proctoring_device_max_pauses < 0:
-            raise ValueError("PROCTORING_DEVICE_MAX_PAUSES must be zero or more")
-        if self.proctoring_device_glitch_seconds < 0:
-            raise ValueError("PROCTORING_DEVICE_GLITCH_SECONDS must be zero or more")
-        if self.proctoring_device_grace_seconds <= self.proctoring_device_glitch_seconds:
-            raise ValueError(
-                "PROCTORING_DEVICE_GRACE_SECONDS must be longer than "
-                "PROCTORING_DEVICE_GLITCH_SECONDS"
-            )
+        """A warning pause that cannot end is refused at boot."""
         if self.assessment_warning_pause_max_seconds <= 0:
             raise ValueError("ASSESSMENT_WARNING_PAUSE_MAX_SECONDS must be positive")
-        if self.assessment_voice_max_seconds <= 0:
-            raise ValueError("ASSESSMENT_VOICE_MAX_SECONDS must be positive")
         return self
 
     @model_validator(mode="after")
     def validate_turn_clock(self) -> "Settings":
-        """Refuse a turn clock or a spoken-answer bound that cannot work, at
-        boot rather than on a candidate's turn: a zero allocation would expire
-        every question the moment it opened, and a poll no shorter than its
-        timeout would never poll twice."""
+        """Refuse a turn clock that cannot work, at boot rather than on a
+        candidate's turn: a zero allocation would expire every question the
+        moment it opened."""
         positive = {
             "ASSESSMENT_TIME_PROSE_SECONDS": self.assessment_time_prose_seconds,
             "ASSESSMENT_TIME_OBJECTIVE_SECONDS": self.assessment_time_objective_seconds,
             "ASSESSMENT_TIME_FOLLOW_UP_SECONDS": self.assessment_time_follow_up_seconds,
             "ASSESSMENT_QUESTION_REDISPATCH_SECONDS": self.assessment_question_redispatch_seconds,
-            "ASSESSMENT_VOICE_MAX_BYTES": self.assessment_voice_max_bytes,
-            "ASSESSMENT_VOICE_TRANSCRIBE_TIMEOUT_SECONDS": (
-                self.assessment_voice_transcribe_timeout_seconds
-            ),
-            "ASSESSMENT_VOICE_TRANSCRIBE_POLL_SECONDS": (
-                self.assessment_voice_transcribe_poll_seconds
-            ),
-            "ASSESSMENT_VOICE_FAILURE_PAUSE_SECONDS": self.assessment_voice_failure_pause_seconds,
         }
         for name, value in positive.items():
             if value <= 0:
                 raise ValueError(f"{name} must be positive")
         if self.assessment_submit_grace_seconds < 0:
             raise ValueError("ASSESSMENT_SUBMIT_GRACE_SECONDS must not be negative")
-        if (
-            self.assessment_voice_transcribe_poll_seconds
-            >= self.assessment_voice_transcribe_timeout_seconds
-        ):
-            raise ValueError(
-                "ASSESSMENT_VOICE_TRANSCRIBE_POLL_SECONDS must be shorter than "
-                "ASSESSMENT_VOICE_TRANSCRIBE_TIMEOUT_SECONDS"
-            )
         return self
 
     @model_validator(mode="after")
