@@ -29,6 +29,7 @@ from statistics import fmean
 
 from app.services import rating
 from app.services.miti import aggregation
+from app.services.miti.interview import Conduct
 from app.services.vhint import spec
 from app.services.vhint.evidence import STANDINGS, Unit
 
@@ -128,6 +129,8 @@ class Overall:
     recommendation: str
     confidence: str
     must_have_note: str | None
+    #: Why the overall was lowered for conduct in an AI interview, or None.
+    conduct_note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -256,8 +259,12 @@ def _names(names: Sequence[str]) -> str:
 
 
 def overall(
-    level: str, parameters: Sequence[Parameter], skills: Sequence[Skill], *, must_have_failed: bool
+    level: str, parameters: Sequence[Parameter], skills: Sequence[Skill], *, must_have_failed: bool,
+    conduct: Conduct | None = None,
 ) -> Overall:
+    """The overall word. `conduct` lowers it after the Must-have rules, by the
+    same steps Miti lowered the stored overall (`miti.interview`), so the
+    report and the ranking agree."""
     emphasis = spec.EMPHASIS[level]
     weighted = [
         (p.score, _EMPHASIS_WEIGHT[emphasis[spec.EMPHASIS_KEY[p.key]]])
@@ -284,12 +291,16 @@ def overall(
             f"{_names(unseen)} is needed for this job and was not assessed. Until it is, the "
             f"overall grade cannot be above {rating.GRADE_MATCHING}."
         )
+    conduct_note = None
+    if conduct is not None and conduct.steps:
+        word = rating.lower_word(word, conduct.steps)
+        conduct_note = conduct.note()
     words = [p.confidence for p in parameters]
     if set(words) == {STRONG}:
         confidence = STRONG
     else:
         confidence = LIMITED if words.count(LIMITED) >= 3 else MODERATE
-    return Overall(word, _RECOMMENDATION[word], confidence, note)
+    return Overall(word, _RECOMMENDATION[word], confidence, note, conduct_note)
 
 
 def coverage(parameter: Parameter) -> str:

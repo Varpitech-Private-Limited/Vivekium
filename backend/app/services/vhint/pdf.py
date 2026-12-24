@@ -583,9 +583,10 @@ def _overall(report: VHintReport) -> list[Any]:
         [third, radar_w, spread_w], edges=True,
     )
     rest: list[Any] = [Spacer(1, 3 * mm)]
-    if overall.must_have_note:
-        rest += [_panel([_p(overall.must_have_note, "h3")], fill=VIOLET_LIGHT, edge=None, bar=VIOLET_DEEP),
-                 Spacer(1, 3 * mm)]
+    for note in (overall.must_have_note, overall.conduct_note):
+        if note:
+            rest += [_panel([_p(note, "h3")], fill=VIOLET_LIGHT, edge=None, bar=VIOLET_DEEP),
+                     Spacer(1, 3 * mm)]
     rest += [_panel(_paras(overall.narrative), fill=VIOLET_PALE, edge=None, bar=VIOLET), Spacer(1, 3 * mm)]
     lists = [
         block for block in (
@@ -841,7 +842,8 @@ def _item(item: TranscriptItem, *, situation: bool) -> list[Any]:
     out: list[Any] = [
         _columns(
             [[_p(f"Question {item.number} · {item.kind}", "label")],
-             [_Chip(item.result, align="right")] if item.result else [Spacer(1, 1)]],
+             [_Chip(item.grade_word or item.result, align="right")]
+             if item.grade_word or item.result else [Spacer(1, 1)]],
             [INNER - 45 * mm, 45 * mm],
         ),
         Spacer(1, 1 * mm),
@@ -854,6 +856,11 @@ def _item(item: TranscriptItem, *, situation: bool) -> list[Any]:
     out += [_p("CANDIDATE'S ANSWER", "label"), *_options(item, item.answer, "body")]
     if item.answer_code:
         out += _code(item.answer_code)
+    if item.extra_question:
+        out += [_p("FOLLOW-UP", "label"), *_paras(item.extra_question, "value"),
+                _p("ANSWER TO THE FOLLOW-UP", "label"), *_paras(item.extra_answer or "", "body")]
+    if item.reason:
+        out += [_p("WHY THIS GRADE", "label"), *_paras(item.reason, "small")]
     if item.correct_answer:
         several = item.kind == SEVERAL and "\n" in item.correct_answer
         label = (

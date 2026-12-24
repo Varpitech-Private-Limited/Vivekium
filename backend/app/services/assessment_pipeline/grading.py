@@ -67,6 +67,7 @@ async def grade(
         structured=inputs.structured,
         subject_names=inputs.subject_names,
         allow_incomplete=allow_incomplete,
+        conduct_steps=inputs.conduct_steps,
         passages=evidence_retrieval.transcript_passages_for_skill,
     )
     registered = set(registry.names())

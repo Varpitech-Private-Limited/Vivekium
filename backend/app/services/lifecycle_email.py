@@ -61,24 +61,27 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "Assessment invitation: {job_title} at {company_name}",
         "Hi {candidate_name},\n\n"
         "As the next step for the {job_title} role at {company_name}, we "
-        "invite you to complete an online assessment.\n\n"
-        "Start the assessment here:\n{assessment_link}\n\n"
+        "invite you to an AI interview with Vivekium AI. It is a text chat "
+        "of about one hour on a desktop computer in Chrome or Edge. You may "
+        "type your answers or speak them; no video is taken and your voice "
+        "is not stored.\n\n"
+        "Start the AI interview here:\n{assessment_link}\n\n"
         "You can also open it from your candidate portal:\n{portal_link}\n\n"
         "{signoff}",
     ),
     EMAIL_TYPE_ASSESSMENT_REMINDER: (
         "Assessment reminder: {job_title} at {company_name}",
         "Hi {candidate_name},\n\n"
-        "This is a reminder that your assessment for the {job_title} role at "
+        "This is a reminder that your AI interview for the {job_title} role at "
         "{company_name} is not yet complete. You can continue it here:\n"
         "{assessment_link}\n\n"
-        "If you have a problem with the assessment, please reply to this "
+        "If you have a problem with the AI interview, please reply to this "
         "email.\n\n{signoff}",
     ),
     EMAIL_TYPE_ASSESSMENT_COMPLETE: (
         "Assessment received: {job_title} at {company_name}",
         "Hi {candidate_name},\n\n"
-        "Thank you for completing the assessment for the {job_title} role at "
+        "Thank you for completing the AI interview for the {job_title} role at "
         "{company_name}. We have received it and will contact you about the "
         "next step.\n\n" + _PORTAL + "\n\n{signoff}",
     ),

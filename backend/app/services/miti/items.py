@@ -23,6 +23,10 @@ THE FORMAT DECIDES WHERE A SCORE COMES FROM
                              recorded as such; failed = not assessed.
     Behavioural              one judgement across every substantive answer
                              about the skill, against `BEHAVIOURAL_STANDARD`.
+    AI interview question    the main answer and its extra turn answer
+                             together, against the question's own hidden
+                             rubric, whatever the bucket; the word and a short
+                             reason are stored on the answer row for the report.
     non-substantive answer   `answer_quality.assess`: unanswered, never a
                              model call.
 
@@ -65,7 +69,13 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
-from app.services import agent_loop, answer_quality, compensation_guard, rating
+from app.services import (
+    agent_loop,
+    answer_quality,
+    compensation_guard,
+    conversation_guardrails,
+    rating,
+)
 from app.services.assessment_contract import (
     BUCKET_BEHAVIOURAL,
     BUCKET_MUST_HAVE,
@@ -73,12 +83,12 @@ from app.services.assessment_contract import (
     ContractSkill,
 )
 from app.services.assessment_formats import types as question_types
+from app.services.miti import interview
 from app.services.miti.grades import (
     ANSWER_GRADED,
     ANSWER_NOT_ASSESSED,
     ANSWER_UNANSWERED,
     METHOD_BEHAVIOURAL_STANDARD,
-    METHOD_CODING,
     METHOD_EVIDENCE,
     METHOD_GENERAL_STANDARD,
     METHOD_OBJECTIVE,
@@ -107,6 +117,7 @@ __all__ = [
     "UNANSWERED_SCORE",
     "evaluate_skill",
     "evaluate_skills",
+    "parse_reason",
     "parse_score",
 ]
 
@@ -126,6 +137,16 @@ SCORING_PROMPT = "assessment_answer_scoring"
 #: The user-payload key the related passages ride under. Named once: the
 #: scoring prompt tells the judge what this key holds, so the two must agree.
 RELATED_KEY = "other_answers_bearing_on_this_skill"
+#: The user payload key the stored rubric rides under, as DATA: a model wrote
+#: it, so it is never part of the system prompt.
+RUBRIC_KEY = "rubric"
+#: The user payload key for an AI interview question's extra turn answer (a
+#: follow-up or a redirect), graded together with the main answer.
+EXTRA_KEY = "extra_turn_answer"
+#: The longest reason the report shows beside one question's word.
+REASON_WORDS = 40
+UNANSWERED_REASON = interview.UNANSWERED_REASON
+NOT_ASSESSED_REASON = interview.NOT_ASSESSED_REASON
 #: The user payload key for what the company's leaders need (owner 2026-12-20,
 #: W-54). It places a score inside the band the answer earned, never the band.
 LEADERSHIP_KEY = "what_this_company_needs"
@@ -166,9 +187,6 @@ MODEL_PROMPT_FOR_METHOD: dict[str, str] = {
     METHOD_GENERAL_STANDARD: SCORING_PROMPT,
     METHOD_BEHAVIOURAL_STANDARD: SCORING_PROMPT,
     METHOD_EVIDENCE: "assessment_answer_evaluation_evidence",
-    # A coding item's model call is the review the paper ordered when it ended;
-    # Miti reads its result and makes no call of its own for the item.
-    METHOD_CODING: "coding_paper_review",
 }
 
 #: The task type each model-backed method ran under, beside its prompt, so
@@ -178,7 +196,6 @@ MODEL_TASK_FOR_METHOD: dict[str, str] = {
     METHOD_GENERAL_STANDARD: EVALUATION_TASK,
     METHOD_BEHAVIOURAL_STANDARD: EVALUATION_TASK,
     METHOD_EVIDENCE: EVALUATION_TASK,
-    METHOD_CODING: "coding_quality_review",
 }
 
 Invoke = Callable[..., Awaitable[str]]
@@ -232,12 +249,6 @@ class ItemContext:
 # ── The model-backed judgement ───────────────────────────────────────────────
 
 
-def _rubric_text(rubric: Mapping[str, Any]) -> str:
-    return "; ".join(
-        f"{str(band).replace('_', '-')}: {text}" for band, text in rubric.items()
-    )
-
-
 def parse_score(raw: str) -> int | None:
     """The judge's score, or None when the response is not usable.
 
@@ -260,13 +271,49 @@ def parse_score(raw: str) -> int | None:
     return score
 
 
-def _critic(value: int | None) -> agent_loop.Critique:
-    if value is None:
-        return agent_loop.reject(
-            'return one JSON object {"score": <integer 0-100>, "band": "<band key>"} '
-            "with the score inside the band you chose"
-        )
-    return agent_loop.ok()
+def parse_reason(raw: str) -> str | None:
+    """The judge's short reason, or None when it may not reach a reader: empty,
+    longer than `REASON_WORDS`, or carrying a figure or an em dash. A reason
+    is shown in the report, and no number reaches a client."""
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    reason = payload.get("reason") if isinstance(payload, Mapping) else None
+    if not isinstance(reason, str) or not reason.strip():
+        return None
+    reason = " ".join(reason.split())
+    if len(reason.split()) > REASON_WORDS or chr(8212) in reason:
+        return None
+    if any(char.isdigit() for char in reason):
+        return None
+    return reason
+
+
+@dataclass(frozen=True)
+class Judgement:
+    """One rubric judgement. `reason` is set only when it was asked for."""
+
+    score: int | None
+    reason: str | None
+    failure: str | None
+
+
+def _critic(want_reason: bool) -> Callable[[Any], agent_loop.Critique]:
+    shape = (
+        '{"score": <integer 0-100>, "band": "<band key>", "reason": "<one or two plain '
+        f'sentences, at most {REASON_WORDS} words, no figures>"}}'
+        if want_reason else '{"score": <integer 0-100>, "band": "<band key>"}'
+    )
+
+    def critique(value: Any) -> agent_loop.Critique:
+        if value is None or (want_reason and value[1] is None):
+            return agent_loop.reject(
+                f"return one JSON object {shape} with the score inside the band you chose"
+            )
+        return agent_loop.ok()
+
+    return critique
 
 
 async def _rubric_score(
@@ -279,7 +326,27 @@ async def _rubric_score(
     related: str = "",
     leadership_needs: Sequence[str] = (),
 ) -> tuple[int | None, str | None]:
-    """One judgement against `rubric`. Returns (score, failure).
+    """One judgement against `rubric`. Returns (score, failure)."""
+    judged = await _rubric_judgement(
+        session, framing=framing, rubric=rubric, answer=answer, invoke=invoke,
+        related=related, leadership_needs=leadership_needs,
+    )
+    return judged.score, judged.failure
+
+
+async def _rubric_judgement(
+    session: Any,
+    *,
+    framing: str,
+    rubric: Mapping[str, Any],
+    answer: str,
+    invoke: Invoke,
+    related: str = "",
+    leadership_needs: Sequence[str] = (),
+    extra: str = "",
+    want_reason: bool = False,
+) -> Judgement:
+    """One judgement against `rubric`, and its reason when `want_reason`.
 
     Runs inside `agent_loop.run_loop` with a deterministic critic and
     `fallback=None`, so a response that is not a usable score is fed back as
@@ -289,18 +356,25 @@ async def _rubric_score(
     `related` is the retrieved block of the candidate's OTHER answers bearing
     on the skill. It rides in the user payload under its own key, never merged
     into the answer, so the judge can tell the answer being graded from the
-    context it was shown; when nothing was retrieved the key is absent.
+    context it was shown; when nothing was retrieved the key is absent. It is
+    neutralised like an answer: it is the candidate's own words.
+
+    `extra` is an AI interview question's extra turn answer, graded together
+    with the main answer under its own key.
     """
     from app.prompts import fragments, registry
 
     system = registry.render(
-        SCORING_PROMPT,
-        rubric_bands=_rubric_text(rubric),
-        candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
+        SCORING_PROMPT, candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
     )
     payload: dict[str, Any] = {
-        "question": framing, "answer": compensation_guard.redact_answer(framing, answer),
+        "question": framing,
+        RUBRIC_KEY: {str(band): str(text) for band, text in rubric.items()},
+        "answer": compensation_guard.redact_answer(framing, answer),
     }
+    if extra.strip():
+        payload[EXTRA_KEY] = compensation_guard.redact_answer(framing, extra)
+    related = conversation_guardrails.inspect_answer(related).sanitized if related else ""
     if (related := compensation_guard.redact_answer("", related)).strip():
         payload[RELATED_KEY] = related
     if leadership_needs:
@@ -310,27 +384,84 @@ async def _rubric_score(
         {"role": "user", "content": json.dumps(payload)},
     ]
 
-    async def execute(reflection: str) -> int | None:
+    async def execute(reflection: str) -> tuple[int, str | None] | None:
         messages = list(base)
         if reflection:
             messages.append({"role": "user", "content": reflection})
         raw = await invoke(
             EVALUATION_TASK, messages, response_format_json=True, session=session
         )
-        return parse_score(raw)
+        score = parse_score(raw)
+        return None if score is None else (score, parse_reason(raw) if want_reason else None)
 
     result = await agent_loop.run_loop(
         name="miti_item_evaluation",
         execute=execute,
-        evaluate=_critic,
+        evaluate=_critic(want_reason),
         fallback=None,
         max_attempts=agent_loop.BACKGROUND_ATTEMPTS,
         deadline_seconds=agent_loop.BACKGROUND_DEADLINE,
         max_generated_tokens=agent_loop.BACKGROUND_TOKEN_BUDGET,
     )
     if result.degraded or result.value is None:
-        return None, result.error or FAILURE_EVALUATION_DEGRADED
-    return int(result.value), None
+        return Judgement(None, None, result.error or FAILURE_EVALUATION_DEGRADED)
+    score, reason = result.value
+    return Judgement(int(score), reason, None)
+
+
+async def _interview_item(
+    session: Any,
+    *,
+    context: ItemContext,
+    skill: ContractSkill,
+    question: Any,
+    record: Any,
+    answers: Sequence[str],
+    invoke: Invoke,
+    related: Callable[[], Awaitable[str]],
+    record_evidence: Callable[[], Awaitable[None]],
+) -> tuple[ItemEvaluation, str | None]:
+    """One AI interview question: its main answer and its extra turn answer
+    together, against its own hidden rubric. Returns (item, the answer text the
+    grade read, or None when nothing gradeable was given).
+
+    The word and the reason are written to the answer row
+    (`ai_evaluation_json`) for the report; the score stays internal. Content
+    only: the prompt says accent, grammar and voice versus typing are never
+    graded. Unanswered and not assessed follow the rules every item follows.
+    """
+    weight = _question_weight(question)
+    main, extra = (list(answers) + ["", ""])[:2]
+    said = " ".join(text for text in (main, extra) if text)
+    if not answer_quality.assess(said).substantive:
+        _store_word(record, rating.GRADE_NOT, UNANSWERED_REASON)
+        return ItemEvaluation(question.id, ANSWER_UNANSWERED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED), None
+    # Evidence is filed before the grade is asked for, as for every item.
+    await record_evidence()
+    rubric, method = question.rubric_json, METHOD_RUBRIC
+    if not rubric:
+        from app.services.ppi_interview import DEFAULT_RUBRIC
+
+        rubric, method = DEFAULT_RUBRIC, METHOD_GENERAL_STANDARD
+    judged = await _rubric_judgement(
+        session, framing=question.prompt, rubric=rubric, answer=main, extra=extra,
+        invoke=invoke, related=await related(), leadership_needs=context.leadership_needs,
+        want_reason=True,
+    )
+    if judged.score is None:
+        failure = judged.failure or FAILURE_EVALUATION_DEGRADED
+        _log_not_assessed(context, skill, question.id, failure)
+        _store_word(record, None, NOT_ASSESSED_REASON)
+        return ItemEvaluation(question.id, ANSWER_NOT_ASSESSED, None, weight, method, failure), said
+    _store_word(record, rating.grade_for_percent(judged.score), judged.reason)
+    return ItemEvaluation(question.id, ANSWER_GRADED, judged.score, weight, method), said
+
+
+def _store_word(record: Any, word: str | None, reason: str | None) -> None:
+    """The report's word and reason for one interview question. Words only:
+    None is "Not assessed"."""
+    if record is not None:
+        record.ai_evaluation_json = {"grade_word": word, "reason": reason}
 
 
 async def _format_evaluation(
@@ -631,6 +762,31 @@ async def _rubric_scored(
             # Only a paper asks one, and its answer is reviewed, not read here.
             raise ValueError(f"question {key} is a coding question, which this stage does not grade")
 
+        if question_type == interview.QUESTION_TYPE:
+
+            async def related() -> str:
+                nonlocal retrieval
+                if retrieval is None:
+                    retrieval = await _read_passages(
+                        session, context=context, skill=skill, questions=questions,
+                        locators=locators,
+                        passages=passages,
+                    )
+                return retrieval.text
+
+            def record_evidence(question: Any = question, key: str = key) -> Awaitable[None]:
+                return _record_evidence(session, context, skill, question, locators.get(key, ()))
+
+            item, said = await _interview_item(
+                session, question=question, record=record, answers=answers.get(key, []),
+                context=context, skill=skill, invoke=invoke, related=related,
+                record_evidence=record_evidence,
+            )
+            if said is not None:
+                used.append(compensation_guard.redact_answer(question.prompt, said))
+            items.append(item)
+            continue
+
         # Prose. A non-answer never reaches a scoring prompt: empty, gibberish
         # and single-token answers are settled deterministically, which is the
         # only reason a model outage cannot turn keyboard mash into a grade.
@@ -779,7 +935,8 @@ async def evaluate_skill(
             [ItemEvaluation(None, ANSWER_NOT_ASSESSED, None, 1.0, METHOD_UNANSWERED, FAILURE_NO_QUESTION)],
             (),
         )
-    if skill.bucket == BUCKET_BEHAVIOURAL:
+    interviewed = all(_question_type(q) == interview.QUESTION_TYPE for q in questions)
+    if skill.bucket == BUCKET_BEHAVIOURAL and not interviewed:
         return await _behavioural(
             session,
             context=context,
@@ -790,7 +947,7 @@ async def evaluate_skill(
             invoke=invoke,
             passages=passages,
         )
-    if skill.bucket not in _RUBRIC_SCORED_BUCKETS:
+    if skill.bucket not in _RUBRIC_SCORED_BUCKETS and not interviewed:
         raise ValueError(f"unknown skill bucket {skill.bucket!r}")
     return await _rubric_scored(
         session,
