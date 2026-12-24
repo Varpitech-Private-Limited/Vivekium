@@ -870,7 +870,8 @@ jobs:
       - name: Install the browser
         if: env.RUN == 'true'
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        # Real Chrome: the interview refuses a browser that is not Chrome or Edge.
+        run: npx playwright install --with-deps chrome
 
       - name: Build
         if: env.RUN == 'true'
@@ -890,6 +891,7 @@ jobs:
         working-directory: frontend
         env:
           SHARD: ${{ matrix.part }}/16
+          PW_CHANNEL: chrome
         # The policy sends every address to https, and this server has none.
         run: |
           sed -i 's/; upgrade-insecure-requests//g' .next/routes-manifest.json

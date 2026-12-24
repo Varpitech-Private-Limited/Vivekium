@@ -309,7 +309,7 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     faults.get(key).times += 1;
   };
 
-  const context = await browser.newContext({ viewport: { width: WIDTH, height: 900 }, reducedMotion: "reduce", acceptDownloads: true, permissions: [] });
+  const context = await browser.newContext({ viewport: { width: WIDTH, height: 900 }, reducedMotion: "reduce", acceptDownloads: true, permissions: [], userAgent: DESKTOP_CHROME });
   await context.addInitScript(record);
   await context.addInitScript(() => {
     const hide = () => document.head?.insertAdjacentHTML("beforeend", "<style>nextjs-portal{display:none!important}</style>");
@@ -611,7 +611,13 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
     where = `${id}: applying and matching`;
     last = OPENING;
     await open("/portal");
-    // The job's level decides the count: set it as the hiring team would, before the job is matched.
+    const ask = (method, path, form) => page.evaluate(async ([method, path, form]) => {
+      const body = form ? Object.entries(form).reduce((all, [key, value]) => (all.append(key, value), all), new FormData()) : undefined;
+      const answer = await fetch(`/api/v1${path}`, { method, body });
+      return { ok: answer.ok, body: await answer.json().catch(() => null) };
+    }, [method, path, form]);
+    const applied = await ask("POST", `/portal/jobs/${job}/apply`, { reuse_previous: "true", validation: JSON.stringify({ role_interest: "The work of this team is the work I want to do next, and I have done it before." }) });
+    // The job's level decides the count: set it as the hiring team would, before the job is matched. The demo writes its state on the first change, so after applying.
     await page.evaluate(([job, level]) => {
       const key = Object.keys(localStorage).find((name) => /^vivekium-demo-v\d/.test(name));
       const state = JSON.parse(localStorage.getItem(key));
@@ -620,12 +626,6 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
       localStorage.setItem(key, JSON.stringify(state));
     }, [job, level]);
     await load("/portal");
-    const ask = (method, path, form) => page.evaluate(async ([method, path, form]) => {
-      const body = form ? Object.entries(form).reduce((all, [key, value]) => (all.append(key, value), all), new FormData()) : undefined;
-      const answer = await fetch(`/api/v1${path}`, { method, body });
-      return { ok: answer.ok, body: await answer.json().catch(() => null) };
-    }, [method, path, form]);
-    const applied = await ask("POST", `/portal/jobs/${job}/apply`, { reuse_previous: "true", validation: JSON.stringify({ role_interest: "The work of this team is the work I want to do next, and I have done it before." }) });
     await become(team);
     const matched = await ask("POST", `/matching/jobs/${job}/run`);
     if (!applied.ok || !matched.ok) fault("interview not started", JSON.stringify([applied.body, matched.body]));
@@ -898,6 +898,10 @@ async function walk(browser, { person, part = 0, parts = 1, interview, team, pro
 }
 
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+// The interview takes desktop Chrome or Edge only (W-106). CI runs real Chrome
+// (PW_CHANNEL=chrome), whose headless user agent says HeadlessChrome; the walk
+// is the candidate's desktop Chrome.
+const DESKTOP_CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const launch = () => chromium.launch({ channel: process.env.PW_CHANNEL || undefined, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
 
 // Everyone the hub offers, read from the demo's own data, and where they land.
