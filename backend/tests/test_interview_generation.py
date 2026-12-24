@@ -359,3 +359,24 @@ async def test_an_answer_that_carried_an_instruction_is_recorded_and_never_sent(
     assert ANSWERED in json.dumps(model.asked) and "Ignore all previous" not in json.dumps(model.requests)
     record = (await world.conversation(link)).composition_json
     assert f"position {position}: answer:quarantined" in record["degradations"]
+
+
+async def test_answers_that_make_a_live_write_fail_are_left_out_of_one_more_write(world, monkeypatch) -> None:
+    _install(monkeypatch)
+    link = await world.application()
+    await world.prepare(link)
+    position = min(_live((await world.conversation(link)).composition_json))
+    await world.answer(link, 1, f"I reconciled the ledgers nightly for the {ANSWERED} desk and fixed the breaks.")
+    # Every write that reads the earlier answers fails its checks.
+    model = _install(
+        monkeypatch, lambda n, request, answer: _dashed(n, request, answer) if "earlier_answers" in request else answer,
+    )
+    row = await world.write_live(link, position)
+    assert row.payload_json["written"] == "live" and row.ordinal == position
+    assert len(model.asked) == 3 and "earlier_answers" not in model.asked[-1]
+    assert ANSWERED not in json.dumps(model.asked[-1])
+    record = (await world.conversation(link)).composition_json
+    assert [(d["position"], d["used"]) for d in record["degradations"] if isinstance(d, dict)] == [
+        (position, generation.WITHOUT_ANSWERS)
+    ]
+    assert record.get("reserves_used", 0) == 0

@@ -14,6 +14,7 @@ waits on it with the clock paused (`generation` pause).
 """
 from __future__ import annotations
 
+import dataclasses
 import logging
 import time
 import uuid
@@ -43,6 +44,8 @@ logger = logging.getLogger(__name__)
 FORMAT = FORMAT_AI_INTERVIEW
 QUESTION_TYPE = "interview"
 WRITTEN_PREPARED, WRITTEN_LIVE, WRITTEN_RESERVE = "prepared", "live", "reserve"
+#: `degradations[].used` of a live question written without the earlier answers.
+WITHOUT_ANSWERS = "without_earlier_answers"
 
 #: Attempts for a question written before the interview: nobody is waiting yet.
 PREPARE_ATTEMPTS = 3
@@ -206,7 +209,9 @@ async def write_live(
     session: AsyncSession, conversation: AssessmentConversation, position: int
 ) -> CandidateQuestion:
     """Write this live position from the candidate's earlier answers. One retry;
-    then a reserve takes the position and the degradation is recorded. Raises
+    then, when earlier answers were sent, one more write from the resume and
+    the job alone (recorded), so no answer can make the live write fail; then a
+    reserve takes the position and the degradation is recorded. Raises
     `GenerationExhausted` when no reserve is left. Idempotent per position.
 
     Runs inside `commit_before_model_calls`, under the caller's lease."""
@@ -223,10 +228,22 @@ async def write_live(
     )
     asked = await _questions(session, link.id)
     avoid = [*await interview_inputs.seen_by(session, job, link), *(row.prompt for row in asked)]
+    began = time.monotonic()
     result = await writer.write(
         session, slot, inputs, personal, avoid=avoid,
         attempts=LIVE_ATTEMPTS, deadline=LIVE_DEADLINE,
     )
+    without_answers = None
+    if result.degraded and personal.earlier:
+        without_answers = {
+            "position": position, "used": WITHOUT_ANSWERS, "reason": "; ".join(result.reasons)[:300],
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+        result = await writer.write(
+            session, slot, inputs, dataclasses.replace(personal, earlier=()), avoid=avoid,
+            # Inside the same live deadline: the worker's limit holds both.
+            attempts=1, deadline=max(0.0, LIVE_DEADLINE - (time.monotonic() - began)),
+        )
     # The model call committed; decide under the conversation's row lock.
     conversation = await _locked(session, conversation.id)
     if (row := await question_at(session, conversation, position)) is not None:
@@ -235,6 +252,7 @@ async def write_live(
     # A quarantined answer or resume text, and a read that failed, are recorded.
     record["degradations"] = [
         *record.get("degradations", []), *(f"position {position}: {d}" for d in personal.degraded),
+        *([without_answers] if without_answers else []),
     ]
     if not result.degraded:
         row = _store(session, job, link, slot, result.value, WRITTEN_LIVE)
