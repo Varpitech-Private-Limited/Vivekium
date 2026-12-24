@@ -1,7 +1,7 @@
 # Database rules
 
 **Status:** current. **Reviewed:** 2026-12-22. Loaded on demand by `.claude/rules/database.md`.
-**Scope:** `backend/app/models/`, `backend/alembic/versions/` (head `0168_vhint_report_4`; linear chain, `alembic heads` is one; `0127` was never used), RLS, grants.
+**Scope:** `backend/app/models/`, `backend/alembic/versions/` (head `0169_ai_interview`; linear chain, `alembic heads` is one; `0127` was never used), RLS, grants.
 
 ## Tenant isolation
 

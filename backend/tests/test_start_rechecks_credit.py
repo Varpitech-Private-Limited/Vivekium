@@ -15,7 +15,7 @@ import pytest
 
 from app.services.entitlements import START_ASSESSMENT_DETAIL as START_CREDIT_DETAIL
 from tests import conversation_world as cw
-from tests import paper_world as pw
+from tests import interview_world as iw
 from tests.candidate_session import close_candidate_session, create_candidate_session
 
 
@@ -34,12 +34,11 @@ async def candidate():
 async def test_an_unpayable_first_start_is_refused_and_writes_nothing(
     candidate, monkeypatch
 ) -> None:
-    cw.quiet_models(monkeypatch)
     factory = cw.sessions()
-    world = await pw.seed(factory, candidate_id=candidate.candidate_id, demo=False)
+    world = await iw.seed(factory, candidate_id=candidate.candidate_id, demo=False)
     try:
-        with cw.client(candidate) as http:
-            refused = http.post(f"{pw.BASE}/{world.link}/start")
+        with iw.client(candidate) as http:
+            refused = http.post(f"{iw.BASE}/conversations/links/{world.link}/start")
         assert refused.status_code == 402, refused.text
         assert refused.json()["detail"] == START_CREDIT_DETAIL
         for word in ("credit", "balance", "billing", "subscription"):
@@ -48,21 +47,16 @@ async def test_an_unpayable_first_start_is_refused_and_writes_nothing(
         row = await cw.conversation_row(factory, world)
         assert row.started_at is None
         assert row.skill_snapshot_id is None, "the contract was locked for a start that was refused"
-        snapshots = await cw.committed(
-            factory, "SELECT id FROM job_skill_snapshots WHERE job_id = :j", j=str(world.job)
-        )
-        assert snapshots == []
     finally:
         await cw.cleanup(factory, world)
 
 
 async def test_a_demonstration_tenant_is_never_refused(candidate, monkeypatch) -> None:
-    cw.quiet_models(monkeypatch)
     factory = cw.sessions()
-    world = await pw.seed(factory, candidate_id=candidate.candidate_id, demo=True)
+    world = await iw.seed(factory, candidate_id=candidate.candidate_id, demo=True)
     try:
-        with cw.client(candidate) as http:
-            started = http.post(f"{pw.BASE}/{world.link}/start")
+        with iw.client(candidate) as http:
+            started = http.post(f"{iw.BASE}/conversations/links/{world.link}/start")
         assert started.status_code == 200, started.text
         assert (await cw.conversation_row(factory, world)).started_at is not None
     finally:
@@ -72,18 +66,17 @@ async def test_a_demonstration_tenant_is_never_refused(candidate, monkeypatch) -
 async def test_a_running_assessment_is_never_stopped_over_credit(candidate, monkeypatch) -> None:
     """The work is under way and will be charged; refusing the reload would
     strand a candidate half way through."""
-    cw.quiet_models(monkeypatch)
     factory = cw.sessions()
-    world = await pw.seed(factory, candidate_id=candidate.candidate_id, demo=True)
+    world = await iw.seed(factory, candidate_id=candidate.candidate_id, demo=True)
     try:
-        with cw.client(candidate) as http:
-            pw.ok(http.post(f"{pw.BASE}/{world.link}/start"))
-            await pw.run(
+        with iw.client(candidate) as http:
+            iw.ok(http.post(f"{iw.BASE}/conversations/links/{world.link}/start"))
+            await iw.run(
                 factory, "UPDATE tenants SET is_demo = false WHERE id = :t", t=str(world.tenant)
             )
-            resumed = http.post(f"{pw.BASE}/{world.link}/start")
+            resumed = http.post(f"{iw.BASE}/conversations/links/{world.link}/start")
         assert resumed.status_code == 200, resumed.text
-        assert resumed.json()["state"] == "in_progress"
+        assert resumed.json()["status"] == "active"
     finally:
         await cw.cleanup(factory, world)
 
@@ -95,9 +88,8 @@ async def test_the_start_does_not_count_its_own_invitation_twice(candidate, monk
     from app.models.billing import SUBUNITS_PER_CREDIT
     from app.services import credits
 
-    cw.quiet_models(monkeypatch)
     factory = cw.sessions()
-    world = await pw.seed(factory, candidate_id=candidate.candidate_id, demo=False)
+    world = await iw.seed(factory, candidate_id=candidate.candidate_id, demo=False)
     try:
         async with factory() as s:
             async with s.begin():
@@ -106,8 +98,8 @@ async def test_the_start_does_not_count_its_own_invitation_twice(candidate, monk
                         s, tenant_id=world.tenant, subunits=SUBUNITS_PER_CREDIT,
                         idempotency_key=f"start-own-{world.tenant}",
                     )
-        with cw.client(candidate) as http:
-            started = http.post(f"{pw.BASE}/{world.link}/start")
+        with iw.client(candidate) as http:
+            started = http.post(f"{iw.BASE}/conversations/links/{world.link}/start")
         assert started.status_code == 200, started.text
     finally:
         await cw.cleanup(factory, world)

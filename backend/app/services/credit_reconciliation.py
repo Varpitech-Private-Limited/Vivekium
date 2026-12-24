@@ -196,7 +196,7 @@ _DUE_REMINDER_SQL = text(
      WHERE c.completed_at IS NULL
        AND c.credit_reconciled_at IS NULL
        AND c.invitation_sent_at IS NOT NULL
-       AND NOT (c.mode = 'paper' AND c.started_at IS NOT NULL)
+       AND c.started_at IS NULL
        AND c.reminders_sent < :max_reminders
        AND c.invitation_sent_at < :due_before
      ORDER BY c.invitation_sent_at

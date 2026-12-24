@@ -1,25 +1,24 @@
-"""The candidate's side of the assessment: invitation, consent, turns, voice.
+"""The candidate's side of the interview: invitation, consent, readiness, turns.
 
-Moved out of `schemas/assessments.py` with the routes that speak them
-(`api/assessment_conversation.py`). `AnswerBehaviourIn` and `QuestionOut` stay
-there because proctoring and the recording routes read them too.
+The contract of `docs/architecture/AI_INTERVIEW_DESIGN.md` section 5. The
+streaming voice routes are `api/assessment_voice.py` with their own schemas.
+`AnswerBehaviourIn` stays in `schemas/assessments.py` because proctoring reads
+it too.
 
-NO NUMBER ABOUT THE CANDIDATE CROSSES HERE. What does cross is the clock: an
-allocation in seconds, a deadline and the server's own time, so the countdown
-the candidate reads is the server's and not the browser's. A clock is not a
-score (Appendix B section 3; the 2026-09-24 supersession of `time-guidance`'s
-"no digit reads as a clock"). The progress count (question N of M) is the same
-operational count it has always been.
+NO NUMBER ABOUT THE CANDIDATE CROSSES HERE. What does cross is the position
+(question N of M) and the clock: a deadline, the server's own time and what is
+left, so the countdown the candidate reads is the server's. A clock is not a
+score. No label, grade or rubric crosses.
 """
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.assessments import AnswerBehaviourIn, QuestionOut
+from app.schemas.assessments import AnswerBehaviourIn
 from app.services.assessment_formats import types as question_types
 
 
@@ -110,144 +109,80 @@ class ConsentStateOut(BaseModel):
 
     consented: bool
     consent: ConsentTermsOut
-    #: The download choice in words once recorded: Consented, Did not consent
-    #: or Withdrawn. None before consent.
-    report_download: str | None = None
 
 
-# ── The turn ─────────────────────────────────────────────────────────────────
+# ── Readiness and the interview ──────────────────────────────────────────────
 
 
-class ConversationMessageIn(BaseModel):
+class ReadinessOut(BaseModel):
+    """How far the interview has got, and what to say about it."""
+
+    state: Literal[
+        "preparing", "waiting_projects", "waiting_company", "ready", "in_progress",
+        "finished", "failed",
+    ]
+    message: str | None = None
+
+
+class InterviewMessageOut(BaseModel):
+    speaker: Literal["ai", "candidate"]
+    kind: Literal["question", "follow_up", "redirect", "warning", "answer", "notice"]
+    text: str
+
+
+class InterviewClockOut(BaseModel):
+    """The one 60 minute clock as the server keeps it. `server_now` lets the
+    countdown correct for a browser whose clock is wrong."""
+
+    deadline_at: datetime | None
+    server_now: datetime
+    remaining_seconds: int
+    paused: bool
+    pause_reason: Literal["generation", "warning"] | None = None
+
+
+class InterviewOut(BaseModel):
+    conversation_id: uuid.UUID
+    status: Literal["active", "completed", "terminated"]
+    #: The main question being answered, 1 to `total_questions`.
+    question_number: int
+    total_questions: int
+    progress_label: str
+    turn_seq: int
+    turn_kind: Literal["main", "follow_up", "redirect"]
+    #: The next question is being prepared; poll `start` every 3 seconds.
+    waiting: bool
+    messages: list[InterviewMessageOut]
+    #: The unsent answer saved for the prompt on screen.
+    draft: str | None = None
+    clock: InterviewClockOut
+    voice_input_available: bool
+    #: Plain language, when `status` is terminated. Never a reason code.
+    termination_message: str | None = None
+
+
+class InterviewAnswerIn(BaseModel):
     """One answer, naming the turn it answers.
 
-    `turn_seq` is the turn the candidate was shown. Any other number is a
-    stale or replayed request (a double click, a retry after a lost response)
-    and is refused with nothing written, so a retry can never be filed as the
-    answer to the NEXT question.
-
-    `answer` is the prose for a text turn. A structured format sends
-    `answer_payload` in the shape `assessment_formats.types.ANSWER_MODELS`
-    names and the server renders the transcript line from it. A spoken answer
-    sends `voice_answer_id` and the server uses the FINAL transcript it holds,
-    ignoring `answer`.
-
-    `timed_out` says the countdown reached zero and the client submitted what
-    it had; the SERVER still decides whether the answer arrived in time.
-    There is no client-reported pause: every paused second is a row the server
-    wrote, and `extra="forbid"` makes an old client that still sends one a 422
-    rather than a number quietly ignored.
+    `turn_seq` is the prompt the candidate was shown. Any other number is a
+    stale or replayed request and is refused with nothing written. `input`
+    says how the text was made; only `typed` answers reach the typing rules.
+    `extra="forbid"` makes an old client's field a 422, not a value ignored.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     turn_seq: int = Field(ge=1)
-    answer: str = Field(default="", max_length=question_types.MAX_TEXT_ANSWER_CHARS)
-    answer_payload: dict[str, Any] | None = None
-    voice_answer_id: uuid.UUID | None = None
-    timed_out: bool = False
+    answer: str = Field(max_length=question_types.MAX_TEXT_ANSWER_CHARS)
+    input: Literal["typed", "voice", "mixed"] = "typed"
     behaviour: AnswerBehaviourIn | None = None
 
 
 class DraftIn(BaseModel):
-    """The candidate's unsent answer, saved every few seconds.
-
-    Kept for exactly one turn and submitted by the server only if time runs
-    out. Never a second answer and never an edit of a past one.
-    """
+    """The candidate's unsent answer, saved every few seconds so a reload
+    restores it. Never submitted for them."""
 
     model_config = ConfigDict(extra="forbid")
 
     turn_seq: int = Field(ge=1)
     answer: str = Field(default="", max_length=question_types.MAX_TEXT_ANSWER_CHARS)
-    answer_payload: dict[str, Any] | None = None
-
-
-class TurnOut(BaseModel):
-    """The clock of the question on screen, as the server keeps it."""
-
-    #: base | probe | reask
-    kind: str
-    allocation_seconds: int
-    #: When the answer is due, in server time; moves later while paused.
-    deadline_at: datetime
-    #: The server's clock at the moment of the response, so the countdown can
-    #: correct for a browser whose clock is wrong.
-    server_now: datetime
-    paused: bool
-    #: device_loss | transcription | warning, when paused.
-    pause_reason: str | None = None
-
-
-class HistoryEntryOut(BaseModel):
-    """One past exchange, READ-ONLY. There is no route that edits an answer."""
-
-    question: str
-    answer: str
-
-
-class ConversationOut(BaseModel):
-    conversation_id: uuid.UUID
-    #: active | paused | completed | terminated
-    status: str
-    prompt: str | None
-    progress_label: str
-    answered_questions: int
-    total_questions: int
-    is_reask: bool = False
-    answer_message_id: uuid.UUID | None = None
-    #: The format of the prompt on screen. None once the conversation is over
-    #: and on a follow-up or re-ask, which is always answered in prose.
-    question: QuestionOut | None = None
-    #: The turn on screen; 0 and no `turn` once finished.
-    turn_seq: int = 0
-    turn: TurnOut | None = None
-    #: Whether this turn may be SPOKEN: a prose turn in a deployment where
-    #: speech to text is configured. False means the microphone is not offered.
-    voice_input_available: bool = False
-    #: Every exchange already answered, oldest first, read-only.
-    history: list[HistoryEntryOut] = []
-    #: The proctoring termination notice, in plain language, when `status` is
-    #: terminated. Never a reason code.
-    termination_message: str | None = None
-
-
-# ── Spoken answers ───────────────────────────────────────────────────────────
-
-
-class VoiceBeginIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    turn_seq: int = Field(ge=1)
-
-
-class VoiceUploadLinkIn(BaseModel):
-    """The recording the browser has ready: its type and exact size."""
-
-    content_type: str = Field(max_length=200)
-    size_bytes: int = Field(ge=0)
-
-
-class VoiceUploadLinkOut(BaseModel):
-    """A short-lived link for one PUT of the recording, and the headers that
-    are part of its signature (rebuild phase 3, task 3.7)."""
-
-    url: str
-    headers: dict[str, str]
-
-
-class VoiceAnswerOut(BaseModel):
-    """One spoken answer, as the candidate may see it.
-
-    No object key and no bucket (the media delivery rule). `transcript` is the
-    FINAL text once transcribed, read-only; `message` is the plain-language
-    account of a failure, after which the answer is typed.
-    """
-
-    id: uuid.UUID
-    #: recording | uploaded | transcribing | transcribed | failed | consumed
-    status: str
-    transcript: str | None = None
-    message: str | None = None
-    #: The recorder's ceiling, served so client and server agree on it.
-    max_seconds: int

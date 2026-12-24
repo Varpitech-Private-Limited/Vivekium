@@ -1,7 +1,8 @@
-"""Assessment papers on the real tables, for sitting one and for grading one.
+"""Assessment papers already submitted, on the real tables, for grading one.
 
 Built on `conversation_world`, so the application, the invitation, the consent
-and the proctoring session are the rows the product writes. `seed` opens one of
+and the proctoring session are the rows the product writes. A paper is no longer
+delivered (W-106); old papers are still graded and reported. `seed` writes one of
 two papers:
 
 - `questions=True`: seven questions nobody has opened, a linked case of three
@@ -17,7 +18,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import text
@@ -25,7 +26,6 @@ from sqlalchemy import text
 from app.core.db import superadmin_scope
 from tests import conversation_world as cw
 
-BASE = f"{cw.BASE}/papers"
 SECRET = "SECRET-CANARY"
 SINGLE, MULTI, SECOND, CASE_1, CASE_2, CASE_3, CODING = range(7)
 
@@ -314,52 +314,12 @@ async def drop_projects(factory: Any, candidate_id: uuid.UUID) -> None:
                 )
 
 
-async def age(factory, world: cw.World, *, minutes: float) -> None:
-    """Move the start back, as if `minutes` had passed since."""
-    started = datetime.now(timezone.utc) - timedelta(minutes=minutes)
-    await cw.set_conversation(
-        factory, world, started_at=started, deadline_at=started + timedelta(minutes=60)
-    )
-
-
 async def answers(factory, world: cw.World) -> dict[int, Any]:
     rows = await cw.committed(
         factory, "SELECT * FROM assessment_answers WHERE conversation_id = :c",
         c=str(world.conversation),
     )
     return {world.questions.index(row.question_id): row for row in rows}
-
-
-class Sitting:
-    """One browser tab on one paper."""
-
-    def __init__(self, http, world: cw.World) -> None:
-        self.http, self.world = http, world
-        self.url = f"{BASE}/{world.link}"
-
-    def read(self):
-        return self.http.get(self.url)
-
-    def start(self):
-        return self.http.post(f"{self.url}/start")
-
-    def open(self, index: int):
-        return self.http.get(f"{self.url}/questions/{self.world.questions[index]}")
-
-    def put(self, index: int, answer, action: str = "submit"):
-        return self.http.put(
-            f"{self.url}/questions/{self.world.questions[index]}",
-            json={"answer": answer, "action": action},
-        )
-
-    def submit(self):
-        return self.http.post(f"{self.url}/submit", json={"confirm": True})
-
-    def states(self, body: dict) -> list[str]:
-        return [item["status"] for item in body["items"]]
-
-    def shown(self, body: dict) -> int | None:
-        return None if body["question"] is None else body["question"]["number"] - 1
 
 
 def ok(response) -> dict:

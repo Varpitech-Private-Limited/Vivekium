@@ -55,9 +55,14 @@ def _values_for(name: str) -> dict[str, object]:
     from app.services import ppi
     from app.services.rating import GRADE_HIGHLY, GRADE_MATCHING, GRADE_PARTLY
 
-    if name == "interview_challenge":
-        return {"situation": "$situation"}
     return {}
+
+
+#: A prompt with a placeholder and a JSON shape, as the loader builds one.
+_PROBE = registry.Prompt(
+    "probe", 'Push back. $situation Return JSON: {"challenge": <string>}.', 1,
+    registry.text_digest("probe"),
+)
 
 
 @pytest.mark.parametrize("name", sorted(SNAPSHOTS))
@@ -96,7 +101,9 @@ def test_the_snapshot_covers_every_agent_prompt() -> None:
     #   `generation_sufficiency.GATED_PROMPTS` instead.
     # - the outreach system prompt was deleted with the outreach composer
     #   (2026-12-21, generated candidate email removed).
-    assert len(SNAPSHOTS) == 4, f"the snapshot holds {len(SNAPSHOTS)} prompts"
+    # TWO since the AI interview (W-106): the follow-up decision and the
+    # re-ask prompts went with the model-decided follow-ups.
+    assert len(SNAPSHOTS) == 2, f"the snapshot holds {len(SNAPSHOTS)} prompts"
     for name in SNAPSHOTS:
         assert name in registry.names(), f"{name} has no prompt file"
 
@@ -110,14 +117,14 @@ def test_a_missing_prompt_fails_loudly_and_says_what_exists() -> None:
         registry.load("no_such_prompt_at_all")
     assert "no_such_prompt_at_all" in str(caught.value)
     # The message has to be actionable, so it lists what IS there.
-    assert "interview_challenge" in str(caught.value)
+    assert "answer_classification_system" in str(caught.value)
 
 
 def test_a_missing_placeholder_value_raises_rather_than_being_sent() -> None:
     """`safe_substitute` would send `$situation` to the model verbatim and get
     back plausible-looking nonsense. Failing at the call is the whole point."""
     with pytest.raises(registry.PromptError) as caught:
-        registry.render("interview_challenge")
+        _PROBE.render()
     assert "situation" in str(caught.value)
 
 
@@ -130,7 +137,7 @@ def test_json_braces_survive_substitution() -> None:
     was canned and none referred to anything they had said. Nothing failed;
     it was found by reading a live transcript.
     """
-    rendered = registry.render("interview_challenge", situation="You were told X.")
+    rendered = _PROBE.render(situation="You were told X.")
     assert '{"challenge": <string>}' in rendered
     assert "You were told X." in rendered
     assert "$situation" not in rendered

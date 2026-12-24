@@ -90,9 +90,8 @@ INTERNAL_ONLY: dict[str, frozenset[str]] = {
     # What a candidate is asked, for how long and at what weight. A value that
     # differed between deployments would make two candidates for one job sit
     # different assessments depending on where they were served.
-    # The turn clock itself (ASSESSMENT_TIME_PROSE_SECONDS and its siblings) is
-    # documented in `.env.example` by the Phase 3 conversation engine, which
-    # snapshots each allocation onto the turn it opens.
+    # The interview clock (ASSESSMENT_SUBMIT_GRACE_SECONDS and the generation
+    # wait) is documented in `.env.example` by the interview engine.
     "the assessment's shape": frozenset({"ASSESSMENT_EVALUATION_MIN_REASONING_WORDS"}),
     # The sentence a candidate consents to and the version recorded beside it.
     # An environment override would detach the wording served from the version

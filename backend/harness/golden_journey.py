@@ -18,7 +18,7 @@ WHAT IS FAKE, AND ONLY THAT
 -----------------------------
 The model, at the router (`harness.doubles.golden_model`). Object storage is the
 harness's in-memory S3, because it is infrastructure the CI job does not run,
-like the database it does. A paper's code is read by the model and never run.
+like the database it does.
 Everything else is the product: the routes, `require_capability`, RLS, the
 proctoring gate, the dispatcher (on its `record` backend), the task bodies
 (run through `runtime.run_task`, the one path to a task body), Miti, Siddhi,
@@ -31,7 +31,7 @@ restored.
 
 TWO ENDINGS
 -----------
-The candidate hands the paper in, or leaves it open and the clock ends it
+The candidate answers the last question, or leaves it and the clock ends the interview
 (`expire`): the browser is gone, so the sweep the start scheduled closes it.
 Everything after that is one path.
 
@@ -159,7 +159,6 @@ GATES = (
     "started",
     "answered",
     "completed",
-    "coding_reviewed",
     "graded",
     "reported",
     "proctoring_reported",
@@ -198,15 +197,14 @@ RIVAL_RESUME_LINES = (
 )
 RIVAL_RESUME_FILENAME = "arjun-rao-resume.docx"
 
-#: Questions the candidate sets aside with a wrong answer. Reopened and put
-#: right when they hand the paper in; left as they are when the clock ends it.
-#: None opens a linked case, which is set aside whole.
-MARKED = (5, 10, 12, 15, 20)
-#: Marked with no answer chosen, and reopened like the others.
-MARKED_EMPTY = 8
-#: Answered wrong and final at once.
-WRONG = (3, 18)
-QUESTIONS = 30
+#: The interview takes desktop Chrome or Edge only; this is the browser the
+#: journey's client says it is.
+DESKTOP_CHROME = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+#: The main questions of an Entry Level interview.
+QUESTIONS = 25
 
 #: The per-job answer an application posts (owner 2026-12-21).
 VALIDATION = {
@@ -363,10 +361,10 @@ class JourneyState:
     conversation: uuid.UUID | None = None
     proctoring_session: uuid.UUID | None = None
     responses: dict[str, Any] = field(default_factory=dict)
-    #: Every question's recorded answer, by its number on the paper: the words
+    #: Every main question's recorded answer, by its position: the words
     #: chosen (None for a blank, the program for code) and the result the
     #: report must state for it.
-    answered: dict[int, tuple[str | None, str]] = field(default_factory=dict)
+    answered: dict[int, tuple[str | None, str | None]] = field(default_factory=dict)
     ran: set[str] = field(default_factory=set)
     tasks_run: list[str] = field(default_factory=list)
 
@@ -478,78 +476,52 @@ def _apply(
     return uuid.UUID(str(body["link_id"]))
 
 
-# ── The assessment paper ────────────────────────────────────────────────────
+# ── The interview ───────────────────────────────────────────────────────────
 
-_RESULT = {
-    "mcq_single": ("Right", "Wrong"),
-    "mcq_multi": ("Right", "Wrong"),
-    "case_single": ("Strongest choice", "Harmful choice"),
-}
-
-
-def _choose(question: dict[str, Any], *, right: bool) -> tuple[dict[str, Any], str, str]:
-    """(the answer to send, its words, the result the report must state). The
-    scripted writer opens every option with a verb that says how good it is."""
-    from harness.doubles import golden_model, paper_model  # noqa: PLC0415
-
-    kind = question["type"]
-    if kind == "coding":
-        code = golden_model.PAPER_CODE
-        return {"language": question["payload"]["language"], "code": code}, code, "Strong solution"
-    verb = paper_model.RIGHT if right else paper_model.VERBS["harmful"]
-    options = question["payload"]["options"]
-    chosen = [o for o in options if o["text"].startswith(verb)]
-    if not chosen:  # a question with two right answers has fewer wrong verbs
-        chosen = [o for o in options if not o["text"].startswith(paper_model.RIGHT)][:1]
-    words = "; ".join(o["text"] for o in chosen)
-    result = _RESULT[kind][0 if right else 1]
-    if kind == "mcq_multi":
-        return {"selected_option_ids": [o["id"] for o in chosen]}, words, result
-    return {"selected_option_id": chosen[0]["id"]}, words, result
+#: Every main answer is long enough to move on; the questions here get one
+#: short answer first, so each is followed up once.
+FOLLOWED_UP = (3, 11)
+SHORT_ANSWER = "I am not sure."
 
 
-def _put(client: Client, state: JourneyState, question: dict[str, Any], action: str, *, right: bool) -> dict[str, Any]:
-    answer, words, result = _choose(question, right=right)
-    number = question["number"]
-    if action == "mark" and number == MARKED_EMPTY:
-        answer, words, result = None, None, "No response recorded"
-    body: dict[str, Any] = {"answer": answer, "action": action}
-    if question["type"] == "coding":
-        body["behaviour"] = {
-            "keydown_offsets_ms": [n * 180 for n in range(len(words or ""))], "focus_ms": 60_000,
-        }
-    status, view = client.call(
-        "answer", "PUT", f"{ASSESS}/papers/{state.link}/questions/{question['id']}", json=body
+def _answer_for(number: int) -> str:
+    return (
+        f"For question {number} I reconciled the settlement files against the ledger, "
+        "found the breaks, fixed the matching rule and added an alert for the next run."
     )
-    state.answered[number] = (words, result)
-    return _expect("answer", status, view, 200)
 
 
-def _sit(client: Client, state: JourneyState, view: dict[str, Any], *, reopen: bool) -> None:
-    """Answer the paper in order, setting some questions aside, then put those
-    right (`reopen`) or leave them as they are."""
-    for number in range(1, QUESTIONS + 1):
-        question = view["question"]
-        if question is None or question["number"] != number:
-            raise JourneyError(f"question {number} is not on screen: {question}")
-        aside = number in MARKED or number == MARKED_EMPTY
-        view = _put(
-            client, state, question, "mark" if aside else "submit",
-            right=number not in (*MARKED, *WRONG),
-        )
-    if view["marked_count"] != len(MARKED) + 1:
-        raise JourneyError(f"the paper lost a marked question: {view['marked_count']}")
-    ids = {item["number"]: item["id"] for item in view["items"]}
-    status, body = client.call(
-        "reopen_final", "GET", f"{ASSESS}/papers/{state.link}/questions/{ids[WRONG[0]]}"
-    )
-    _expect("reopen_final", status, body, 409)
-    for number in sorted((*MARKED, MARKED_EMPTY)) if reopen else ():
+def _interview(client: Client, state: JourneyState, view: dict[str, Any], *, finish: bool) -> None:
+    """Answer the interview in order. `finish=False` leaves the last question
+    unanswered, so the clock ends it."""
+    url = f"{ASSESS}/conversations/{view['conversation_id']}/respond"
+    last = QUESTIONS if finish else QUESTIONS - 1
+    for number in range(1, last + 1):
+        if view["waiting"]:
+            # The question was not written yet: the worker writes it, and the
+            # browser's poll of the start shows it.
+            _run_dispatched(state, "pickready.write_interview_question")
+            status, view = client.call(
+                "poll", "POST", f"{ASSESS}/conversations/links/{state.link}/start"
+            )
+            _expect("poll", status, view, 200)
+        if view["question_number"] != number or view["turn_kind"] != "main" or view["waiting"]:
+            raise JourneyError(f"question {number} is not on screen: {view['progress_label']}")
+        if number in FOLLOWED_UP:
+            status, view = client.call(
+                "answer", "POST", url, json={"turn_seq": view["turn_seq"], "answer": SHORT_ANSWER},
+            )
+            _expect("answer", status, view, 200)
+            if view["turn_kind"] != "follow_up":
+                raise JourneyError(f"a short answer to question {number} was not followed up")
+        answer = _answer_for(number)
         status, view = client.call(
-            "reopen", "GET", f"{ASSESS}/papers/{state.link}/questions/{ids[number]}"
+            "answer", "POST", url, json={"turn_seq": view["turn_seq"], "answer": answer},
         )
-        _expect("reopen", status, view, 200)
-        _put(client, state, view["question"], "submit", right=True)
+        _expect("answer", status, view, 200)
+        state.answered[number] = (answer, None)
+    if finish and view["status"] != "completed":
+        raise JourneyError(f"the interview did not end after the last question: {view['status']}")
 
 
 def drive(
@@ -558,8 +530,8 @@ def drive(
 ) -> JourneyState:
     """The journey, from an empty funded tenant to the recruiter reading words.
 
-    `expire` moves the paper past its deadline: given, the candidate never
-    hands the paper in and the clock ends it."""
+    `expire` moves the interview past its deadline: given, the candidate
+    leaves the last question unanswered and the clock ends it."""
     # ── Leadership Intelligence: the CEO and the department's head save ───
     client.as_leader("ceo")
     status, body = client.call(
@@ -706,10 +678,12 @@ def drive(
     _expect("accept_consent", status, body, 200)
     gate("proctoring_opened", state)
 
-    status, opened = client.call("start", "POST", f"{ASSESS}/papers/{state.link}/start")
+    status, opened = client.call(
+        "start", "POST", f"{ASSESS}/conversations/links/{state.link}/start"
+    )
     _expect("start", status, opened, 200)
-    if opened["state"] != "in_progress" or len(opened["items"]) != QUESTIONS:
-        raise JourneyError(f"the start did not open the paper: {opened}")
+    if opened["status"] != "active" or opened["total_questions"] != QUESTIONS:
+        raise JourneyError(f"the start did not open the interview: {opened['progress_label']}")
     gate("started", state)
 
     status, body = client.call(
@@ -736,25 +710,16 @@ def drive(
     )
     _expect("proctoring_warning_ack", status, body, 200)
 
-    _sit(client, state, opened, reopen=expire is None)
+    _interview(client, state, opened, finish=expire is None)
     gate("answered", state)
-    if expire is None:
-        status, body = client.call(
-            "submit", "POST", f"{ASSESS}/papers/{state.link}/submit", json={"confirm": True}
-        )
-        _expect("submit", status, body, 200)
-    else:
-        from app.services.assessment_paper import clock  # noqa: PLC0415
+    if expire is not None:
+        from app.services.assessment_conversation import clock  # noqa: PLC0415
         from app.workers import runtime  # noqa: PLC0415
 
         expire(state)
         runtime.run_task({"task": clock.SWEEP_TASK, "kwargs": {}})
     gate("completed", state)
 
-    # The code is reviewed first: its own completion asks for the grading.
-    _run_dispatched(state, "pickready.review_paper_coding")
-    gate("coding_reviewed", state)
-    _run_dispatched(state, "pickready.index_document")
     _run_dispatched(state, "pickready.run_functional_assessment")
     gate("graded", state)
     gate("reported", state)

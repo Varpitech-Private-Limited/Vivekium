@@ -20,9 +20,8 @@ from app.api import (
     bgv,
     cal_events,
     assessment_conversation,
-    assessment_paper,
-    assessment_recording,
     assessment_reports,
+    assessment_voice,
     admin,
     auth,
     bd,
@@ -305,18 +304,12 @@ app.include_router(vhint.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
 # export in the owner console.
 app.include_router(ai_feedback.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
 app.include_router(ai_feedback.admin_router, prefix=f"{API_PREFIX}/admin", tags=["admin"])
-# The candidate side and the recording routes were carved out of the same
-# module on 2026-09-24 (PLAN-p3 WP0). Same prefix and tag, included in the
-# order the routes used to be declared, so every URL is unchanged.
+# The candidate's interview (W-106) and its streaming voice routes.
 app.include_router(
     assessment_conversation.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
 )
-# The assessment paper (W-89): every assessment not started before it existed.
 app.include_router(
-    assessment_paper.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
-)
-app.include_router(
-    assessment_recording.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
+    assessment_voice.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
 )
 # Proctoring (proctoring-spec-doc.md). Mounted beside the assessment it
 # monitors, under v2 only: it is new in this release and has no v1 client.

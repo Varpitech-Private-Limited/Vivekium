@@ -51,16 +51,12 @@ PERMITTED_IMPORTERS: dict[str, str] = {
     # recording start, and nothing else.
     "api/assessment_conversation.py": "the gate on the conversation",
     "api/assessment_recording.py": "the gate on the recording start",
-    # The conversation engine that replaced the body of `respond` (PLAN-p3
-    # WP3, 2026-09-24). It HANDS the answer field's timings to proctoring's
-    # behaviour log, exactly as `respond` did, and reads nothing back.
+    # The interview engine (W-106): the gate, the typed answer's timings to
+    # the behaviour log, and a confirmed violation's server event. It writes
+    # and reads nothing back.
     "services/assessment_conversation/turns.py": (
-        "writes an answer field's timings to the behaviour log, reads nothing"
+        "the gate, typing timings and violation events written, nothing read"
     ),
-    # The assessment paper: the same gate the conversation asks, and the sweep
-    # that closes a paper proctoring ended. It hands typing timings over and
-    # reads no warning or event back.
-    "services/assessment_paper/delivery.py": "the gate on the paper, and the typing timings",
     # V-HINT 4.0 (D9): the Analysis carries the finished Proctoring Report as
     # its own section. `vhint/grading.py`, which computes every grade, takes no
     # proctoring argument and does not import this module.
@@ -209,7 +205,6 @@ def test_the_assessment_api_uses_proctoring_only_as_a_gate_and_a_report() -> Non
             "api/assessment_conversation.py",
             "api/assessment_recording.py",
             "services/assessment_conversation/turns.py",
-            "services/assessment_paper/delivery.py",
         )
     )
     for banned in (

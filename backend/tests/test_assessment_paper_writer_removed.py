@@ -25,11 +25,6 @@ EXEMPT = (
     # Grading-report's change removes `_record_bank_outcomes`: no new question
     # carries a bank item, and the call reaches the bank only for one that does.
     BACKEND / "app" / "services" / "functional_assessment.py",
-    # The interview engine's change rewrites the assessment's harness
-    # scenarios, which still sit and write a paper.
-    BACKEND / "harness" / "workload.py",
-    BACKEND / "harness" / "doubles" / "paper_model.py",
-    BACKEND / "harness" / "scenarios" / "adversarial_an_unconfirmed_key_is_never_served.yaml",
     # The paper's demo content, which the demo's own change removes with the
     # paper screens; its comments name the modules it was modelled on.
     REPO / "frontend" / "lib" / "demo-backend" / "content" / "papers",

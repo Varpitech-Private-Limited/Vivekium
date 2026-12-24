@@ -52,7 +52,6 @@ from app.models import (
     Candidate,
     Tenant,
 )
-from app.models.dual_mode import MODE_PAPER
 from app.workers.dispatch import dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
 from app.workers.schedule import schedule_once_after_commit
@@ -1157,6 +1156,8 @@ def run_functional_assessment(link_id: str):
     from app.services import entitlements, locks
     from app.services.assessment_pipeline import persistence
     from app.services.functional_assessment import run_assessment
+    from app.services.assessment_conversation import clock as interview_clock
+    from app.services.assessment_conversation import turns as interview_turns
     from app.services.miti import paper as miti_paper
 
     async def _task():
@@ -1194,15 +1195,16 @@ def run_functional_assessment(link_id: str):
                 ).scalars().first()
                 if (
                     conversation is not None
-                    and conversation.mode == MODE_PAPER
+                    and (conversation.composition_json or {}).get("format") == interview_turns.FORMAT
                     and conversation.submit_reason is None
                 ):
-                    # The report is written once and for good, so a paper that
-                    # was never closed is refused, not graded on what it holds.
-                    # The sweep closes it if it is over and orders its grading.
-                    dispatch_after_commit(session, "pickready.reconcile_assessment_papers")
+                    # The report is written once and for good, so an interview
+                    # that was never closed is refused, not graded on what it
+                    # holds. The sweep closes it if it is over and orders its
+                    # grading.
+                    dispatch_after_commit(session, interview_clock.SWEEP_TASK)
                     await session.commit()
-                    raise RuntimeError(f"the paper of application {link_id} is not closed")
+                    raise RuntimeError(f"the interview of application {link_id} is not closed")
                 # A paper is scored once its code has been reviewed.
                 if conversation is not None:
                     if miti_paper.is_paper(conversation):
@@ -1620,9 +1622,13 @@ def release_held_assessments(tenant_id: str | None = None):
                 .where(
                     or_(
                         AssessmentConversation.status == "completed",
+                        # Ended by proctoring: graded on what it holds. An
+                        # interview no question could be written for is not.
                         and_(
-                            AssessmentConversation.mode == MODE_PAPER,
                             AssessmentConversation.submit_reason.is_not(None),
+                            AssessmentConversation.end_reason.is_distinct_from(
+                                "generation_failed"
+                            ),
                         ),
                     ),
                     FunctionalSkillsReport.id.is_(None),
@@ -3515,7 +3521,7 @@ async def _support_staff_recipients(session, rbac, User, capability) -> list[str
 # no dispatch could reach.
 from app.workers import tasks_media, tasks_proctoring, tasks_questions, tasks_voice  # noqa: E402,F401
 from app.workers import tasks_invitations  # noqa: E402,F401
-from app.workers import tasks_paper  # noqa: E402,F401
+from app.workers import tasks_interview  # noqa: E402,F401
 # The semantic index repair sweep (PLAN-p5 WP5-E), registered the same way.
 from app.workers import tasks_retrieval  # noqa: E402,F401
 # The platform security email (auth hardening, 2026-09-29), registered the

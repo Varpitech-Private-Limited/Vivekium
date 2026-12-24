@@ -54,7 +54,7 @@ from app.schemas.proctoring import (
 )
 from app.services import candidate_identity, job_assessment_retention, report_access
 from app.services import capabilities as caps
-from app.services.assessment_paper.delivery import require_open_job
+from app.services.assessment_conversation.turns import require_open_job
 from app.services.proctoring import gate as proctoring_gate
 from app.services.proctoring import ingestion, phrasing
 from app.services.proctoring import report as proctoring_report

@@ -48,7 +48,6 @@ from app.prompts import registry
 from app.services import (
     agent_loop,
     assessment_contract,
-    interviewer,
     llm_router,
     ppi_interview,
 )
@@ -479,8 +478,8 @@ def _capture(monkeypatch, question: str) -> list[list[dict]]:
 async def test_the_written_question_is_briefed_from_the_department_graph(
     monkeypatch,
 ) -> None:
-    """THE LIVE ENTRY POINT. `assessment_conversation.turns.write_next_question`
-    calls `write_question` for every base question a candidate reads."""
+    """`ppi_interview.write_question`, the writer of one base question,
+    is briefed from the department graph."""
     seen = _capture(
         monkeypatch,
         "On the system design you described, what did that architecture make "
@@ -686,201 +685,6 @@ def test_the_prompt_blocks_carry_no_number_a_candidate_could_read() -> None:
         level = evidence_graph.probe_level(ordinal=ordinal)
         rendered = "%s %s" % (level.question, level.answerable_by)
         assert not re.search(r"\b(level|rung)\s*\d", rendered.lower())
-    payload = interviewer._probe_specificity(0)
-    assert payload is not None
-    assert "level" not in payload
-
-
-# -- 7. Ending the conversation, and the three invariants --------------------
-
-
-def _state(**kwargs) -> interviewer.ConversationState:
-    defaults = dict(asked=20, total_written=20, floor=20, probe_outstanding=False)
-    defaults.update(kwargs)
-    return interviewer.conversation_state(**defaults)
-
-
-def _item(name: str, **kwargs) -> interviewer.DimensionEvidence:
-    return interviewer.DimensionEvidence(dimension=name, **kwargs)
-
-
-def test_sufficiency_is_a_stop_condition_of_its_own() -> None:
-    """spec-doc6 4.4: "Ends when Sutra's question-count range AND evidence
-    sufficiency are both satisfied"."""
-    covered = [
-        _item("A", answers=1, substantive=1, must_have=True),
-        _item("B", answers=1, substantive=1, must_have=True),
-    ]
-    assert interviewer.STOP_EVIDENCE_SUFFICIENT in _state(
-        dimensions=covered
-    ).stop_conditions
-
-
-def test_an_unevidenced_must_have_withholds_sufficiency() -> None:
-    dimensions = [
-        _item("A", answers=1, substantive=1, must_have=True),
-        _item("B", answers=0, must_have=True),
-        _item("C", answers=1, substantive=1),
-    ]
-    state = _state(dimensions=dimensions)
-    assert interviewer.STOP_EVIDENCE_SUFFICIENT not in state.stop_conditions
-    assert [item.dimension for item in state.unevidenced] == ["B"]
-
-
-def test_an_evasive_answer_does_not_establish_a_must_have() -> None:
-    """Treating a non-answer as coverage would let a candidate shorten their own
-    assessment by not answering."""
-    state = _state(
-        dimensions=[_item("A", answers=3, substantive=0, must_have=True)]
-    )
-    assert interviewer.STOP_EVIDENCE_SUFFICIENT not in state.stop_conditions
-
-
-def test_with_no_must_have_marked_every_dimension_is_critical() -> None:
-    """"Restrict more when unsure" applies exactly here: the alternative reading
-    would let an unwired caller declare every conversation sufficient."""
-    state = _state(dimensions=[_item("A", answers=0), _item("B", answers=1, substantive=1)])
-    assert not state.evidence_sufficient
-    assert {item.dimension for item in state.critical} == {"A", "B"}
-
-
-def test_the_floor_is_never_lowered_by_sufficiency() -> None:
-    """The per-grade minimum is what keeps two candidates on one job
-    comparable. Sufficiency can only ever be an ADDITIONAL condition."""
-    covered = [_item("A", answers=1, substantive=1, must_have=True)]
-    early = _state(dimensions=covered, asked=3, floor=20, total_written=20)
-    assert interviewer.STOP_EVIDENCE_SUFFICIENT in early.stop_conditions
-    assert interviewer.STOP_FLOOR_REACHED not in early.stop_conditions
-
-
-# THE INVARIANTS, BY NAME. `tests/test_conversation_flow.py` drives them
-# through `respond`; these pin them at Vaada's own layer.
-#
-# REMOVED 2026-09-24 with the early close: the bounded EXTENSION (Vaada adding
-# probes past the plan, bounded by a ceiling read from the gradient) and its
-# three tests. Every item is asked, so nothing lengthens or shortens a
-# conversation but the plan itself; `tests/test_dead_interviewer_modes_removed`
-# keeps the names gone.
-
-
-def test_invariant_nothing_vaada_writes_advances_the_question_index() -> None:
-    """`charge_completed` fires on `next_question_index >= len(prompts)`, so a
-    write to that counter from here would move billing."""
-    for module in (interviewer, ppi_interview, evidence_graph):
-        source = inspect.getsource(module)
-        # An ASSIGNMENT, not a mention. `interviewer`'s own docstring explains
-        # why the counter must not move, and banning the words would ban the
-        # explanation.
-        assert not re.search(r"next_question_index\s*\+?=[^=]", source), module.__name__
-        assert not re.search(r"charge_completed\s*\(", source), module.__name__
-
-
-def test_invariant_an_outstanding_probe_holds_completion_open() -> None:
-    """A probe outstanding on the LAST base question holds completion open, or
-    the customer is charged and scoring dispatched while the candidate is still
-    typing."""
-    covered = [_item("A", answers=1, substantive=1, must_have=True)]
-    quiet = _state(dimensions=covered, probe_outstanding=False)
-    busy = _state(dimensions=covered, probe_outstanding=True)
-    assert interviewer.STOP_NO_PROBE_OUTSTANDING in quiet.stop_conditions
-    assert interviewer.STOP_NO_PROBE_OUTSTANDING not in busy.stop_conditions
-
-
-def test_the_candidate_never_sees_a_remaining_count() -> None:
-    """spec-doc6 4.4, and the standing no-numbers rule. The state is operator
-    data: it is a dict of counts and it must not be reachable from a prompt."""
-    state = _state(dimensions=[_item("A", answers=1, substantive=1)])
-    log = state.as_log()
-    assert set(log) >= {"unevidenced", "stop_conditions"}
-    for prompt in ("ppi_write_question", "interview_follow_up_decision"):
-        text = registry.load(prompt).text.lower()
-        assert "how many" not in text
-        assert "remaining" not in text
-        assert "questions left" not in text
-
-
-# -- 8. The probe carries the triangulation posture --------------------------
-
-
-@pytest.mark.asyncio
-async def test_the_probe_is_told_which_rung_to_aim_at(monkeypatch) -> None:
-    """A follow-up is where the discrimination happens: 38.3's levels 4 and 5
-    are the rungs a generative model answers generically and a participant
-    answers specifically."""
-    seen: list[dict] = []
-
-    async def _invoke(task_type, messages, **kwargs):
-        seen.append(json.loads(messages[-1]["content"]))
-        return json.dumps({"follow_up": "What did that outage cost you?"})
-
-    monkeypatch.setattr(llm_router, "invoke_llm", _invoke)
-    out = await interviewer.next_follow_up(
-        session=None,
-        question="Tell me about the migration.",
-        answer="We moved the monolith to services over two quarters and it went well.",
-        transcript=[],
-        follow_ups_used=0,
-        already_followed_up=False,
-        budget=3,
-    )
-    assert out
-    aim = seen[0]["probe_at_specificity"]
-    discriminating = [
-        level for level in evidence_graph.specificity_levels() if level.discriminating
-    ]
-    assert aim["question"] == discriminating[0].question
-
-
-@pytest.mark.asyncio
-async def test_an_unreadable_gradient_costs_the_posture_and_not_the_turn(
-    monkeypatch,
-) -> None:
-    """Every failure path returns the product's previous behaviour. A candidate
-    is mid-assessment; a data package problem must not end their assessment."""
-    def _raise() -> tuple:
-        raise RuntimeError("data package unreadable")
-
-    monkeypatch.setattr(evidence_graph, "discriminator_levels", _raise)
-    seen: list[dict] = []
-
-    async def _invoke(task_type, messages, **kwargs):
-        seen.append(json.loads(messages[-1]["content"]))
-        return json.dumps({"follow_up": "What did you change first?"})
-
-    monkeypatch.setattr(llm_router, "invoke_llm", _invoke)
-    out = await interviewer.next_follow_up(
-        session=None,
-        question="Tell me about the migration.",
-        answer="We moved the monolith to services over two quarters.",
-        transcript=[],
-        follow_ups_used=0,
-        already_followed_up=False,
-        budget=3,
-    )
-    assert out
-    assert "probe_at_specificity" not in seen[0]
-
-
-@pytest.mark.asyncio
-async def test_a_provider_failure_still_means_ask_the_next_scripted_question(
-    monkeypatch,
-) -> None:
-    async def _down(*args, **kwargs):
-        raise RuntimeError("every provider is down")
-
-    monkeypatch.setattr(llm_router, "invoke_llm", _down)
-    assert (
-        await interviewer.next_follow_up(
-            session=None,
-            question="q",
-            answer="a real and complete answer about a migration I ran",
-            transcript=[],
-            follow_ups_used=0,
-            already_followed_up=False,
-            budget=3,
-        )
-        is None
-    )
 
 
 @pytest.mark.asyncio

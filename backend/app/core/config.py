@@ -657,25 +657,20 @@ class Settings(BaseSettings):
     #: with a sentence attached is not a reasoning a recruiter can act on.
     assessment_evaluation_min_reasoning_words: int = 40
 
-    # ── The server's turn clock (Appendix B section 3, PLAN-p3 WP3) ─────────
+    # ── The interview clock (W-106) ──────────────────────────────────────────
     #
-    # ENFORCED, not suggested: a turn that runs past its allocation plus the
-    # grace is submitted by the server with whatever draft it holds, and an
-    # empty one is an evidence gap. Each turn SNAPSHOTS its allocation when it
-    # opens (`assessment_conversations.turn_allocation_seconds`), so changing
-    # one of these never moves the deadline of a question somebody is
-    # answering. Paused time (device loss, transcription, a warning on screen)
-    # is excluded by the server from rows it wrote; nothing the client reports
-    # enters the clock.
-    #: Prose (evidence-based and short-answer), typed or spoken.
-    assessment_time_prose_seconds: int = 180
-    #: Multiple choice and fill-in-the-blank.
-    assessment_time_objective_seconds: int = 60
-    #: A follow-up or a re-ask on a prose answer.
-    assessment_time_follow_up_seconds: int = 100
+    # ONE 60 minute server clock per interview (`assessment_conversation.clock`),
+    # stopped only by pause rows the server wrote. No clock per question.
     #: How late an answer may arrive and still be the candidate's own. Covers
     #: the request in flight at the moment the countdown reaches zero.
     assessment_submit_grace_seconds: int = 5
+    #: The longest the clock waits on the next question being written. The
+    #: `generation` pause is capped here; past it the interview ends as
+    #: generation failed, with no charge.
+    assessment_generation_wait_seconds: int = 600
+    #: Whether the interview offers the microphone (Amazon Transcribe
+    #: streaming, `api/assessment_voice`). Off means every answer is typed.
+    transcribe_streaming_enabled: bool = False
     #: How long a START waits before dispatching question generation again for
     #: a conversation whose questions are still missing. Generation runs on its
     #: own Fargate task, and a start polled every few seconds must not start
@@ -1185,14 +1180,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_turn_clock(self) -> "Settings":
-        """Refuse a turn clock or a spoken-answer bound that cannot work, at
-        boot rather than on a candidate's turn: a zero allocation would expire
-        every question the moment it opened, and a poll no shorter than its
+        """Refuse a clock or a spoken-answer bound that cannot work, at boot
+        rather than on a candidate's turn: a zero generation wait would end
+        every interview at its first wait, and a poll no shorter than its
         timeout would never poll twice."""
         positive = {
-            "ASSESSMENT_TIME_PROSE_SECONDS": self.assessment_time_prose_seconds,
-            "ASSESSMENT_TIME_OBJECTIVE_SECONDS": self.assessment_time_objective_seconds,
-            "ASSESSMENT_TIME_FOLLOW_UP_SECONDS": self.assessment_time_follow_up_seconds,
+            "ASSESSMENT_GENERATION_WAIT_SECONDS": self.assessment_generation_wait_seconds,
             "ASSESSMENT_QUESTION_REDISPATCH_SECONDS": self.assessment_question_redispatch_seconds,
             "ASSESSMENT_VOICE_MAX_BYTES": self.assessment_voice_max_bytes,
             "ASSESSMENT_VOICE_TRANSCRIBE_TIMEOUT_SECONDS": (

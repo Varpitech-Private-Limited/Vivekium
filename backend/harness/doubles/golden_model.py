@@ -314,7 +314,11 @@ def _answer_evaluation(model: "GoldenModel", messages: Sequence[Mapping[str, Any
     if not isinstance(request, Mapping) or not str(request.get("answer") or "").strip():
         raise UnscriptedTask("answer_evaluation was asked about no answer")
     if "question" in request:
-        return {"score": JUDGED_SCORE, "band": "90_100"}
+        # An interview question's grade carries its short reason (W-106).
+        return {
+            "score": JUDGED_SCORE, "band": "90_100",
+            "reason": "Names the decision, the reason for it and what changed afterwards.",
+        }
     words = str(request["answer"]).split()
     return {
         "score": JUDGED_SCORE,

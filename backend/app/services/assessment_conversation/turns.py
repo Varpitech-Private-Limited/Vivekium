@@ -1,71 +1,45 @@
-"""The conversation engine: open a turn, take one answer, move on.
+"""The interview engine: readiness, start, the turn loop and the finish (W-106).
 
-WHAT THIS REPLACED
-------------------
-Until 2026-09-24 the whole engine lived inside one route handler,
-`api/assessments.respond`, some six hundred lines long, and the answer it took
-was whatever arrived next: a client retry after a lost response was filed as
-the answer to the NEXT question, the time a recruiter read was a pause duration
-the client chose, a reload re-stamped the question clock, and an empty screen at the
-deadline was simply a question nobody finished. Appendix B section 3 made all
-of that a rule, and the rule needs one engine the route AND the expiry path can
-share, so it lives here.
+ONE ENGINE. A candidate sits one text interview with Vivekium AI on one 60
+minute server clock (`clock`). Code decides how many main questions there are
+(25 or 15, `composition_json["total"]`, written by `generation.prepare`) and
+what follows each answer (`followup`). A model only words questions
+(`generation`) and confirms a guard's flag (`answer_classification`).
 
-THE TURN
---------
-Every prompt the candidate is shown is a TURN: a base question, a follow-up or
-a re-ask. Opening one stamps `turn_seq`, `prompt_shown_at` (once, never on a
-reload) and the allocation for its kind and format (Appendix B: prose three
-minutes, multiple choice and fill-in-the-blank sixty seconds, a follow-up a
-hundred seconds). The deadline is the server's
-(`timers.turn_clock`), paused only by rows the server wrote (`pauses`).
+WHERE THE CANDIDATE IS, in columns of the conversation row:
 
-An answer names the turn it answers. The wrong number is a 409 with nothing
-written, so a double click, a replay and a retry after a lost response can never
-be filed under the wrong question. An answer that arrives after the deadline
-plus the grace is not the candidate's: the SERVER submits what it holds (a
-transcribed spoken answer, else the last saved draft, else nothing), and nothing
-is an EVIDENCE GAP, recorded as such and never re-asked. The same submission
-runs lazily when the candidate comes back to a turn that expired while they
-were away.
+`next_question_index`   the main question being answered, 0 based. Its
+                        position is this plus one.
+`pending_question_key`  the id of the question on screen, or NULL while the
+                        question at the position is not on screen yet (it is
+                        still being written, so a `generation` pause runs).
+`pending_kind`          NULL for the main question, `follow_up` or `redirect`
+                        for its one extra turn, whose fixed text is in
+                        `pending_prompt`.
+`turn_seq`              counts every prompt shown. An answer names it; any
+                        other number is a 409 with nothing written.
 
-WHAT MUST NOT MOVE
-------------------
-The invariants `tests/test_conversation_flow.py` has always pinned:
+Every prompt is written to `assessment_messages` WHEN IT IS SHOWN, so a reload
+restores the chat. The message `domain` says what it is: `question`,
+`follow_up`, `redirect` or `warning` for Vivekium AI, `answer` for the
+candidate. The candidate's message keeps the original words for the transcript;
+`assessment_answers.answer_json` holds the neutralised text every model reads.
 
-  * a follow-up or re-ask is answered under its parent's `question_key`, so the
-    scorer files it with that question's other answers;
-  * a follow-up does NOT advance `next_question_index`, and the index reaching
-    the end is what charges the customer;
-  * a follow-up outstanding on the last base question holds completion open.
-
-And the new ones:
-
-  * FIXED ORDER, NO SKIPPING, NO EDITING. Only the current turn is answerable;
-    past answers are returned read-only and no route writes one.
-  * EVERY ITEM IS ASKED. The early close is gone: a conversation ends when its
-    written questions are exhausted, and `end_reason` is always
-    `prompts_exhausted` for a new row.
-  * EVIDENCE PER ANSWER. Every substantive answer is filed in Miti's ledger as
-    it arrives (`assessment_pipeline.evidence.record_answer_evidence`, the one
-    writer), so the next question's contradiction probing reads a real ledger.
-  * The question the candidate reads, the stored prompt and the stored rubric
-    belong to ONE question (`ppi_interview.write_question` persists nothing
-    it did not accept).
-  * Work about a committed row is dispatched AFTER the commit.
+Callers hold the row lock on the conversation, so a double click, a retry and
+the sweep run one after the other. An interview ends once: every main question
+answered, the clock, a session proctoring ended, or no question could be
+written. `submit_reason` says which.
 """
 from __future__ import annotations
 
 import logging
-import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select, text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -74,540 +48,382 @@ from app.models.assessment import (
     AssessmentConversation,
     AssessmentMessage,
     CandidateQuestion,
-    JobCompetency,
 )
-from app.models.candidate import JobCandidateLink, Profile
+from app.models.candidate import JobCandidateLink
+from app.models.dual_mode import MODE_CONVERSATIONAL
 from app.models.job import Job
-from app.models.assessment_pause import PAUSE_TRANSCRIPTION
-from app.models.voice import (
-    VOICE_CONSUMED,
-    VOICE_FAILED,
-    VOICE_IN_FLIGHT,
-    VOICE_TRANSCRIBED,
-    VoiceAnswer,
-)
+from app.models.proctoring import ProctoringSession
 from app.services import (
     answer_classification,
+    assessment_consent,
     assessment_contract,
     conversation_guardrails,
     credit_reconciliation,
-    interview_telemetry,
-    interviewer,
-    ppi_interview,
+    entitlements,
+    hiring_pipeline,
+    locks,
     telemetry_events,
-    vaada_context,
 )
-from app.services.assessment_conversation import pauses, timers
-from app.services.assessment_formats import rendering as format_rendering
-from app.services.assessment_formats import scoring as format_scoring
-from app.services.assessment_formats import types as question_types
-from app.services.assessment_pipeline.evidence import record_answer_evidence
+from app.services.assessment_conversation import clock as interview_clock
+from app.services.assessment_conversation import followup, generation, pauses, restart
+from app.services.leadership import context as leadership_context
+from app.services.proctoring import gate as proctoring_gate
+from app.services.projects import gate as project_gate
 from app.workers.dispatch import dispatch_after_commit
 
 logger = logging.getLogger(__name__)
 
-#: A re-ask after a non-answer, per base question, before the answer is filed
-#: as an evidence gap and the interview moves on.
-MAX_REASKS_PER_QUESTION = 2
+FORMAT = restart.FORMAT
+#: `candidate_questions.question_type` of a main question.
+INTERVIEW_TYPE = "interview"
 
-#: The transcript line for a turn that ran out with nothing submitted. Written
-#: by the product, so it can never be mistaken for the candidate's words.
-TIMED_OUT_TEXT = "(No answer was given before time ran out.)"
-#: `assessment_messages.answer_label` for a timed-out answer.
-LABEL_TIMED_OUT = "timed_out"
+# States of an interview, for the readiness route.
+PREPARING = "preparing"
+WAITING_PROJECTS = "waiting_projects"
+WAITING_COMPANY = "waiting_company"
+READY = "ready"
+IN_PROGRESS = "in_progress"
+FINISHED = "finished"
+FAILED = "failed"
 
+# `submit_reason`: why it ended.
+REASON_CANDIDATE = "candidate"
+REASON_TIME_UP = "time_up"
+REASON_SESSION_ENDED = "session_ended"
+
+# `end_reason`, one of `END_REASON_VALUES`.
+END_PROMPTS_EXHAUSTED = "prompts_exhausted"
+END_GENERATION_FAILED = "generation_failed"
+
+# `assessment_messages.domain` of an interview message.
+KIND_QUESTION = "question"
+KIND_FOLLOW_UP = followup.ASK_FOLLOW_UP
+KIND_REDIRECT = followup.ASK_REDIRECT
+KIND_WARNING = "warning"
+KIND_ANSWER = "answer"
+KIND_NOTICE = "notice"
+AGENT_KINDS = (KIND_QUESTION, KIND_FOLLOW_UP, KIND_REDIRECT, KIND_WARNING)
+
+# `assessment_messages.answer_label` of a candidate's answer.
+LABEL_SUBSTANTIVE = "substantive"
+LABEL_SHORT = "short"
+LABEL_OFF_TOPIC = "off_topic"
+
+INPUTS = ("typed", "voice", "mixed")
+#: Proctoring events of a confirmed violation, server only. Recorded, never
+#: the end of the interview.
+VIOLATION_EVENTS: dict[str, str] = {
+    followup.LABEL_ABUSIVE: "ABUSIVE_INPUT",
+    followup.LABEL_INJECTION: "PROMPT_INJECTION_ATTEMPT",
+}
+
+GENERATE_TASK = "pickready.generate_candidate_questions"
+WRITE_TASK = "pickready.write_interview_question"
+SCORE_TASK = "pickready.run_functional_assessment"
+PROCTORING_REPORT_TASK = "pickready.generate_proctoring_report"
+#: The least time between a failed preparation and the next request.
+RETRY_GAP_SECONDS = 60
+
+PREPARING_DETAIL = "Preparing your interview"
+PREPARATION_FAILED_DETAIL = (
+    "We could not prepare your interview. Please try again in a few minutes."
+)
+#: No matching run has taken the application in, so nothing fixed exists to
+#: write the questions from. Only the company can change that.
+WAITING_FOR_COMPANY_DETAIL = (
+    "The company has one more step to complete before your questions can be written. "
+    "There is nothing you need to do. Your invitation stays open and the clock has not started."
+)
+NOT_STARTED_DETAIL = "This interview has not started yet."
+JOB_CLOSED_DETAIL = "This job has closed, so this interview can no longer be started."
+COMPLETE_DETAIL = "This interview has ended. There is nothing more to answer."
 STALE_TURN_DETAIL = (
-    "This question was already answered. The assessment has moved on; please "
+    "This question was already answered. The interview has moved on; please "
     "reload to see the question in front of you now."
 )
-NO_OPEN_TURN_DETAIL = "Please open the assessment first; no question is on screen yet."
-COMPLETE_DETAIL = "Conversation is already complete"
-TURN_EXPIRED_DETAIL = (
-    "The time for this question has run out, so it can no longer be changed."
+WAITING_DETAIL = "The next question is being prepared. Please wait a moment."
+ANSWER_NEEDED_DETAIL = "Type or speak an answer before you send it."
+GENERATION_FAILED_DETAIL = (
+    "We could not prepare your next question, so this interview has ended. The "
+    "hiring team has been told and will contact you about what happens next."
 )
-STRUCTURED_NEEDS_PAYLOAD_DETAIL = (
-    "This question is answered by choosing or typing into the form shown, not "
-    "with a written reply."
-)
-VOICE_NOT_READY_DETAIL = (
-    "Your spoken answer is still being turned into text. It will be submitted "
-    "as soon as it is ready."
-)
-VOICE_FAILED_DETAIL = (
-    "Your recording could not be turned into text, so please type this answer "
-    "instead."
-)
-VOICE_NOT_FOR_TURN_DETAIL = "That recording does not belong to the question on screen."
-
-
-@dataclass(frozen=True)
-class Prompt:
-    """One question in the candidate's plan, in ask order."""
-
-    aspect: str
-    key: str
-    row: CandidateQuestion
-
-    @property
-    def text(self) -> str:
-        """What the candidate reads for this base question: the stored prompt,
-        which `ppi_interview.write_question` rewrites only together with its
-        rubric."""
-        return self.row.prompt
+FINISHED_DETAILS: dict[str, str] = {
+    REASON_CANDIDATE: "Your interview is complete. There is nothing more to answer.",
+    REASON_TIME_UP: followup.NOTICE_TIME_UP,
+    REASON_SESSION_ENDED: proctoring_gate.SESSION_ENDED_DETAIL,
+}
 
 
 @dataclass
-class Submission:
-    """One answer to the current turn, from the route or from the expiry path."""
-
-    turn_seq: int
-    answer: str = ""
-    answer_payload: dict[str, Any] | None = None
-    voice_answer_id: uuid.UUID | None = None
-    #: The client said its countdown reached zero.
-    timed_out: bool = False
-    behaviour: Any = None
-
-
-@dataclass
-class TurnContext:
+class Interview:
     session: AsyncSession
     job: Job
     link: JobCandidateLink
     conversation: AssessmentConversation
-    prompts: list[Prompt]
-    proctoring_session: Any = None
-    #: How many answers this request took (0 or 1), for the cost record.
-    submissions: int = field(default=0)
+    now: datetime
+    clock: interview_clock.Clock | None = None
+
+    @property
+    def finished(self) -> bool:
+        return self.conversation.submit_reason is not None or self.conversation.status != "active"
+
+    @property
+    def total(self) -> int:
+        """How many main questions, from the plan; 0 before it exists."""
+        composition = self.conversation.composition_json or {}
+        return int(composition.get("total") or 0) if composition.get("format") == FORMAT else 0
+
+    @property
+    def position(self) -> int:
+        return self.conversation.next_question_index + 1
+
+    @property
+    def waiting(self) -> bool:
+        """Started, running, and the question at the position is not shown yet."""
+        return (
+            not self.finished
+            and self.conversation.started_at is not None
+            and self.conversation.pending_question_key is None
+        )
 
 
-# ── The plan ─────────────────────────────────────────────────────────────────
+def require_open_job(job: Job, conversation: AssessmentConversation) -> None:
+    """Nothing begins on a closed or archived job. An interview already
+    started may still be finished (OPEN.md, O-C1)."""
+    if conversation.started_at is None and (job.closed_at or job.archived_at):
+        raise HTTPException(status_code=409, detail=JOB_CLOSED_DETAIL)
 
 
-async def conversation_prompts(
-    session: AsyncSession, job: Job, link: JobCandidateLink
-) -> list[tuple[str, str, str, CandidateQuestion]]:
-    """This candidate's questions, in ask order, as (aspect, key, text, row).
+# ── Opening ──────────────────────────────────────────────────────────────────
 
-    ONE list from ONE table, ordered by `ordinal`, which is the plan's own
-    deterministic order: two candidates on one job are asked about the same
-    skills in the same order. `question_key` is the question row's id, which
-    is what the scorer files an answer under.
+
+async def open_interview(
+    session: AsyncSession,
+    *,
+    job: Job,
+    link: JobCandidateLink,
+    conversation: AssessmentConversation,
+    now: datetime | None = None,
+) -> Interview:
+    """The interview as it stands NOW. `conversation` is row-locked by the caller.
+
+    An unfinished assessment of an older format is reset first (`restart`).
+    One whose time is over, whose session proctoring ended, or whose next
+    question could not be written in time is closed here, so no caller can
+    act on one that should already be shut.
     """
-    rows = (
+    now = now or datetime.now(timezone.utc)
+    await restart.reset_if_older(session, conversation, link, now=now)
+    iv = Interview(session=session, job=job, link=link, conversation=conversation, now=now)
+    if conversation.started_at is None or conversation.submit_reason is not None:
+        return iv
+    iv.clock = await interview_clock.for_conversation(session, conversation, now=now)
+    if conversation.status == "terminated":
+        await finish(iv, REASON_SESSION_ENDED)
+    elif await _generation_gave_up(iv):
+        await end_for_generation_failure(session, conversation, now=now)
+    elif iv.clock.expired:
+        await finish(iv, REASON_TIME_UP)
+    else:
+        interview_clock.store_deadline(session, conversation, iv.clock)
+        await session.flush()
+    return iv
+
+
+async def _generation_gave_up(iv: Interview) -> bool:
+    """A generation pause nobody closed ran to its cap: the question never came."""
+    row = await pauses.unclosed_pause(iv.session, iv.conversation.id, pauses.PAUSE_GENERATION)
+    return row is not None and row.expires_at is not None and row.expires_at <= iv.now
+
+
+# ── Preparing ────────────────────────────────────────────────────────────────
+
+
+async def discard_questions(
+    session: AsyncSession, conversation: AssessmentConversation, link: JobCandidateLink
+) -> int:
+    """Throw away questions nobody has started answering. Returns how many."""
+    if conversation.started_at is not None:
+        raise RuntimeError(f"interview {conversation.id} has started; its questions are its record")
+    removed = (
         await session.execute(
-            select(CandidateQuestion, JobCompetency)
-            .join(JobCompetency, JobCompetency.id == CandidateQuestion.competency_id)
+            delete(CandidateQuestion)
             .where(CandidateQuestion.job_candidate_link_id == link.id)
-            .order_by(CandidateQuestion.ordinal)
+            .returning(CandidateQuestion.id)
         )
-    ).all()
-    return [
-        (competency.category, str(question.id), question.prompt, question)
-        for question, competency in rows
-    ]
+    ).scalars().all()
+    conversation.next_question_index = 0
+    conversation.pending_question_key = None
+    conversation.questions_contract_digest = None
+    conversation.questions_contract_version = None
+    conversation.composition_json = None
+    return len(removed)
 
 
-def as_prompts(rows: list[tuple[str, str, str, CandidateQuestion]]) -> list[Prompt]:
-    return [Prompt(aspect=aspect, key=key, row=row) for aspect, key, _text, row in rows]
+def _asked_recently(iv: Interview) -> bool:
+    """Whether a paid run was asked for inside the redispatch window."""
+    asked = iv.conversation.questions_requested_at
+    window = get_settings().assessment_question_redispatch_seconds
+    return asked is not None and (iv.now - asked).total_seconds() < window
 
 
-# ── The turn ─────────────────────────────────────────────────────────────────
-
-
-def turn_kind(conversation: AssessmentConversation) -> str:
-    """base | probe | reask. Rows from before migration 0045 carry a NULL kind
-    on a pending prompt; every one of those was a probe."""
-    if conversation.pending_prompt is None:
-        return timers.TURN_BASE
-    return (
-        timers.TURN_REASK if conversation.pending_kind == "reask" else timers.TURN_PROBE
-    )
-
-
-def is_finished(conversation: AssessmentConversation, prompts: list[Prompt]) -> bool:
-    return conversation.completed_at is not None or (
-        conversation.pending_prompt is None
-        and conversation.next_question_index >= len(prompts)
-    )
-
-
-def current_row(
-    conversation: AssessmentConversation, prompts: list[Prompt]
-) -> CandidateQuestion | None:
-    """The question row the current turn is about: the pending prompt's parent
-    for a follow-up or re-ask, else the next base question."""
-    if conversation.pending_prompt is not None:
-        key = conversation.pending_question_key or ""
-        return next((prompt.row for prompt in prompts if prompt.key == key), None)
-    index = conversation.next_question_index
-    return prompts[index].row if index < len(prompts) else None
-
-
-def current_prompt_text(
-    conversation: AssessmentConversation, prompts: list[Prompt]
-) -> str | None:
-    """What is on screen for the current turn, or None once finished."""
-    if conversation.pending_prompt is not None:
-        return conversation.pending_prompt
-    index = conversation.next_question_index
-    if index >= len(prompts):
-        return None
-    return prompts[index].text
-
-
-def is_prose_turn(conversation: AssessmentConversation, prompts: list[Prompt]) -> bool:
-    """A follow-up and a re-ask are always prose; a base question is prose when
-    its format is one of the text formats."""
-    if conversation.pending_prompt is not None:
+def _preparation_failed(iv: Interview) -> bool:
+    """The run recorded a failure, or nothing came back inside the window: a
+    lost dispatch or a killed worker writes no failure."""
+    conversation = iv.conversation
+    if conversation.questions_failed_at is not None:
         return True
-    row = current_row(conversation, prompts)
-    return row is not None and row.question_type in question_types.TEXT_TYPES
+    return conversation.questions_requested_at is not None and not _asked_recently(iv)
 
 
-def allocation_for(conversation: AssessmentConversation, prompts: list[Prompt]) -> int:
-    settings = get_settings()
-    row = current_row(conversation, prompts)
-    return timers.allocation_seconds(
-        kind=turn_kind(conversation),
-        question_type=row.question_type if row is not None else None,
-        prose_seconds=settings.assessment_time_prose_seconds,
-        objective_seconds=settings.assessment_time_objective_seconds,
-        follow_up_seconds=settings.assessment_time_follow_up_seconds,
-        objective_types=question_types.OBJECTIVE_TYPES,
-    )
+def _request_questions(iv: Interview) -> None:
+    iv.conversation.questions_requested_at = iv.now
+    iv.conversation.questions_failed_at = None
+    dispatch_after_commit(iv.session, GENERATE_TASK, args=[str(iv.link.id)])
 
 
-def has_open_turn(conversation: AssessmentConversation, prompts: list[Prompt]) -> bool:
-    return (
-        conversation.turn_seq > 0
-        and conversation.prompt_shown_at is not None
-        and conversation.turn_allocation_seconds is not None
-        and not is_finished(conversation, prompts)
-    )
+async def _prepared(iv: Interview) -> bool:
+    """The plan exists and its first question is written."""
+    return iv.total > 0 and await generation.question_at(iv.session, iv.conversation, 1) is not None
 
 
-async def open_turn(
-    session: AsyncSession, conversation: AssessmentConversation, prompts: list[Prompt]
-) -> None:
-    """Put the next prompt on screen: a new turn, its clock stamped NOW.
+async def readiness(iv: Interview, *, retry: bool = False) -> tuple[str, str | None]:
+    """How far an interview has got, and what to say.
 
-    Called only after the question text is written, so the time a model took
-    to write it is never counted against the candidate. The draft belongs to
-    one turn and is cleared.
+    Nothing starts until the inputs the questions are written from are
+    complete: the projects are read (S-30), and a matching run has taken the
+    application into its evaluation cycle, which freezes the leadership and
+    hiring inputs, the JD, the Skills and the company inputs (W-92). Reading
+    asks for the questions once. A failed run stays failed until the
+    candidate tries again (`retry`), held for `RETRY_GAP_SECONDS` after the
+    failure, because every request is a paid run.
     """
-    conversation.turn_seq = int(conversation.turn_seq or 0) + 1
-    conversation.prompt_shown_at = datetime.now(timezone.utc)
-    conversation.turn_allocation_seconds = allocation_for(conversation, prompts)
-    conversation.draft_answer_json = None
-    conversation.draft_turn_seq = None
-    conversation.draft_saved_at = None
-    await session.flush()
-
-
-async def turn_clock(
-    session: AsyncSession, conversation: AssessmentConversation, *, now: datetime
-) -> timers.TurnClock | None:
-    """The open turn's clock, or None when no turn is open."""
-    if (
-        conversation.turn_seq <= 0
-        or conversation.prompt_shown_at is None
-        or conversation.turn_allocation_seconds is None
-    ):
-        return None
-    shown = conversation.prompt_shown_at
-    pause_rows = await pauses.pauses_for_turn(
-        session, conversation.id, since=shown, until=now
+    conversation = iv.conversation
+    if iv.finished:
+        return FINISHED, FINISHED_DETAILS.get(conversation.submit_reason or "", COMPLETE_DETAIL)
+    if conversation.started_at is not None:
+        return IN_PROGRESS, None
+    require_open_job(iv.job, conversation)
+    prepared = await _prepared(iv)
+    read_at = (conversation.composition_json or {}).get("projects_read_at") if prepared else None
+    projects = await project_gate.paper_readiness(
+        iv.session, iv.job, iv.link.candidate_id,
+        projects_read_at=datetime.fromisoformat(read_at) if read_at else None,
     )
-    return timers.turn_clock(
-        shown_at=shown,
-        allocation_seconds=int(conversation.turn_allocation_seconds),
-        pauses=pause_rows,
-        now=now,
-        grace_seconds=get_settings().assessment_submit_grace_seconds,
+    if not projects.may_write:
+        if not prepared:
+            # The writer writes nothing while projects are being read, so an
+            # earlier request is spent. The next look after that asks again.
+            conversation.questions_requested_at = None
+            conversation.questions_failed_at = None
+        return WAITING_PROJECTS, projects.detail
+    if iv.link.evaluation_cycle_id is None:
+        return WAITING_COMPANY, WAITING_FOR_COMPANY_DETAIL
+    if prepared:
+        if projects.knows_latest:
+            return READY, None
+        # Paced: a candidate can cause a parse at will, so it never skips the
+        # window between two paid runs.
+        if not _asked_recently(iv):
+            await discard_questions(iv.session, conversation, iv.link)
+            _request_questions(iv)
+        return PREPARING, PREPARING_DETAIL
+    if _preparation_failed(iv):
+        failed_at = conversation.questions_failed_at
+        held = failed_at is not None and (iv.now - failed_at).total_seconds() < RETRY_GAP_SECONDS
+        if not retry or held:
+            return FAILED, PREPARATION_FAILED_DETAIL
+        _request_questions(iv)
+    elif conversation.questions_requested_at is None:
+        _request_questions(iv)
+    return PREPARING, PREPARING_DETAIL
+
+
+# ── Starting ─────────────────────────────────────────────────────────────────
+
+
+async def start(iv: Interview) -> tuple[str, str | None]:
+    """Start the clock, once, and put the first question on screen. Returns
+    the state the interview is in afterwards. A started one is resumed.
+
+    In order: the job is open, the employer can pay, the questions are ready
+    and written for the job as it is, proctoring runs, the consent is
+    recorded, the contract is locked. Nothing is stamped until all of them
+    hold.
+    """
+    conversation = iv.conversation
+    if iv.finished:
+        return FINISHED, None
+    if conversation.started_at is not None:
+        await show(iv)
+        return IN_PROGRESS, None
+    require_open_job(iv.job, conversation)
+    refused = await entitlements.restriction_reason(
+        iv.session,
+        iv.job.tenant_id,
+        entitlements.ACTION_START_ASSESSMENT,
+        role_classification=iv.job.role_classification,
+        starting_conversation_id=conversation.id,
     )
-
-
-def require_turn(conversation: AssessmentConversation, turn_seq: int) -> None:
-    """The request must name the turn on screen, or nothing is written."""
-    if conversation.turn_seq <= 0:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NO_OPEN_TURN_DETAIL)
-    if int(turn_seq) != int(conversation.turn_seq):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=STALE_TURN_DETAIL)
-
-
-# ── Voice answers on the current turn ────────────────────────────────────────
-
-
-async def voice_for_turn(
-    session: AsyncSession, conversation: AssessmentConversation, *, statuses: tuple[str, ...]
-) -> VoiceAnswer | None:
-    return (
-        await session.execute(
-            select(VoiceAnswer)
-            .where(
-                VoiceAnswer.conversation_id == conversation.id,
-                VoiceAnswer.turn_seq == conversation.turn_seq,
-                VoiceAnswer.status.in_(statuses),
-            )
-            .order_by(VoiceAnswer.created_at.desc())
-            .limit(1)
+    if refused is not None:
+        logger.warning(
+            "interview_start.refused_credit tenant_id=%s job_id=%s link_id=%s",
+            iv.job.tenant_id, iv.job.id, iv.link.id,
         )
-    ).scalars().first()
+        raise HTTPException(status_code=402, detail=refused)
+    state, message = await readiness(iv, retry=True)
+    if state != READY:
+        return state, message
+    await proctoring_gate.require_active(iv.session, conversation)
+    await assessment_consent.require_consent(iv.session, conversation)
+    if not await _lock_contract(iv):
+        return PREPARING, PREPARING_DETAIL
+    conversation.mode = MODE_CONVERSATIONAL
+    conversation.started_at = iv.now
+    conversation.next_question_index = 0
+    conversation.pending_question_key = None
+    await iv.session.flush()
+    iv.clock = await interview_clock.for_conversation(iv.session, conversation, now=iv.now)
+    interview_clock.store_deadline(iv.session, conversation, iv.clock)
+    if hiring_pipeline.can_transition(iv.link.status, hiring_pipeline.ASSESSMENT_IN_PROGRESS):
+        await hiring_pipeline.apply_transition(
+            iv.session,
+            link_id=iv.link.id,
+            tenant_id=iv.link.tenant_id,
+            target=hiring_pipeline.ASSESSMENT_IN_PROGRESS,
+        )
+    await show(iv)
+    return IN_PROGRESS, None
 
 
-def transcription_budget_seconds() -> int:
-    """How long a spoken answer may take to come back from Transcribe before
-    it is treated as failed: the Transcribe budget plus a margin for the
-    task's own start and the upload's commit. It is also the CAP on the
-    transcription pause (`pauses.open_pause(max_seconds=...)`), so a lost task
-    can never stop a candidate's clock for longer than this, whether or not
-    anybody reads the row again."""
-    return int(get_settings().assessment_voice_transcribe_timeout_seconds) + 60
-
-
-async def open_transcription_pause(
-    session: AsyncSession, row: VoiceAnswer, *, now: datetime
-) -> None:
-    """Stop the clock while `row` is transcribed. Capped, never open-ended."""
-    await pauses.open_pause(
-        session,
-        row.conversation_id,
-        PAUSE_TRANSCRIPTION,
-        at=now,
-        ref_id=row.id,
-        max_seconds=transcription_budget_seconds(),
-    )
-
-
-async def hold_after_failure(
-    session: AsyncSession, row: VoiceAnswer, *, now: datetime
-) -> None:
-    """A transcription FAILED at `now`: keep the clock stopped for a short,
-    capped window so the candidate can read what happened and switch to
-    typing (`assessment_voice_failure_pause_seconds`).
-
-    The transcription pause ends at `now` and a failure pause of the same
-    reason, opened by the same row, runs for the window. Acknowledging closes
-    it sooner (`close_pause` with this row's `ref_id`); nothing needs a sweep
-    to end it, because the cap is on the row.
-    """
-    await pauses.close_pause(
-        session, row.conversation_id, PAUSE_TRANSCRIPTION, at=now, ref_id=row.id
-    )
-    await pauses.open_pause(
-        session,
-        row.conversation_id,
-        PAUSE_TRANSCRIPTION,
-        at=now,
-        ref_id=row.id,
-        max_seconds=get_settings().assessment_voice_failure_pause_seconds,
-    )
-
-
-async def fail_stale_voice(
-    session: AsyncSession, row: VoiceAnswer, *, now: datetime
-) -> bool:
-    """A transcription that never reported back becomes a FAILED one.
-
-    The task can be lost (an invoke that failed after the commit, a worker
-    killed mid-job). Its pause stops counting at its cap whatever happens;
-    this marks the ROW failed on read past the same budget, so the candidate
-    is told to type rather than waiting on a transcript that is not coming.
-    Returns whether the row changed.
-    """
-    if row.status not in VOICE_IN_FLIGHT or row.uploaded_at is None:
+async def _lock_contract(iv: Interview) -> bool:
+    """Bind the interview to its application's contract, or ask for new
+    questions when these were written for another contract. Under the lock a
+    skills edit takes, so an edit cannot come between the comparison and the
+    binding."""
+    session, conversation = iv.session, iv.conversation
+    await locks.advisory_xact_lock(session, locks.SKILLS, iv.job.id)
+    await leadership_context.refresh(session, iv.job)
+    current = await assessment_contract.load_contract_for_conversation(session, conversation.id)
+    if conversation.questions_contract_digest != current.digest:
+        logger.info("interview_start.rewritten conversation_id=%s", conversation.id)
+        # A writer that stopped stamping its digest would mismatch every time,
+        # so an unstamped set waits out the window; a stamped one is a real edit.
+        held = conversation.questions_contract_digest is None and _asked_recently(iv)
+        await discard_questions(session, conversation, iv.link)
+        if not held:
+            _request_questions(iv)
+        await session.flush()
         return False
-    if (now - row.uploaded_at).total_seconds() <= transcription_budget_seconds():
-        return False
-    row.status = VOICE_FAILED
-    row.failure_reason = "The transcription did not report back within its time budget."
-    row.failed_at = now
-    await hold_after_failure(session, row, now=now)
-    logger.warning(
-        "assessment_turns.voice_timed_out voice_id=%s conversation_id=%s",
-        row.id, row.conversation_id,
-    )
+    try:
+        contract = await assessment_contract.lock_contract(session, iv.job.id, conversation.id)
+    except assessment_contract.ContractNotReady as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    assessment_contract.log_digest(assessment_contract.STAGE_VAADA, conversation.id, contract)
     return True
 
 
-# ── Reads the writer and the log line need ───────────────────────────────────
-
-
-async def transcript_rows(
-    session: AsyncSession, conversation_id: uuid.UUID
-) -> list[dict[str, Any]]:
-    """The conversation so far, oldest first: the agent's MEMORY, read back from
-    `assessment_messages` because every turn is one stateless request."""
-    rows = (
-        await session.execute(
-            select(AssessmentMessage.speaker, AssessmentMessage.content)
-            .where(AssessmentMessage.conversation_id == conversation_id)
-            .order_by(AssessmentMessage.ordinal)
-        )
-    ).all()
-    return [{"speaker": speaker, "content": content} for speaker, content in rows]
-
-
-async def history(
-    session: AsyncSession, conversation_id: uuid.UUID
-) -> list[tuple[str, str]]:
-    """Every answered exchange as (question, answer), oldest first. The agent
-    line is written together with the answer, so an unanswered turn is never
-    in here."""
-    rows = (
-        await session.execute(
-            select(AssessmentMessage.speaker, AssessmentMessage.content)
-            .where(AssessmentMessage.conversation_id == conversation_id)
-            .order_by(AssessmentMessage.ordinal)
-        )
-    ).all()
-    pairs: list[tuple[str, str]] = []
-    question: str | None = None
-    for speaker, content in rows:
-        if speaker == "agent":
-            question = content
-        elif speaker == "candidate" and question is not None:
-            pairs.append((question, content))
-            question = None
-    return pairs
-
-
-async def resume_excerpt(session: AsyncSession, link: JobCandidateLink) -> str:
-    """This application's resume text, or empty, read per turn so a question is
-    grounded in what the application carries now."""
-    if link.profile_id is None:
-        return ""
-    return (
-        await session.execute(select(Profile.resume_text).where(Profile.id == link.profile_id))
-    ).scalar_one_or_none() or ""
-
-
-async def ledger_dimension_flags(
-    session: AsyncSession, job: Job, link: JobCandidateLink
-) -> tuple[set[str], set[str]]:
-    """(skills the ledger contradicts, skills it only inferred), by name.
-
-    THE MITI SIDE OF THE LOOP, and since 2026-09-24 it reads a ledger that is
-    written per answer while the conversation runs. A database failure here is
-    logged and read as "no flags", inside a SAVEPOINT so the turn's own writes
-    survive it: the flags shape the NEXT question, and a ledger outage must
-    cost that question its contradiction probe and nothing else.
-    """
-    from app.services.evidence import ledger  # noqa: PLC0415 -- import cycle
-
-    try:
-        async with session.begin_nested():
-            claims = await ledger.load_claims(
-                session, tenant_id=job.tenant_id, job_id=job.id, link_id=link.id
-            )
-    except SQLAlchemyError:
-        logger.warning("assessment_turns.ledger_unavailable link_id=%s", link.id)
-        return set(), set()
-    conflicting = {c.dimension for c in claims if c.status == ledger.CLAIM_CONTRADICTED}
-    inferred = {c.dimension for c in claims if c.status == ledger.CLAIM_INFERRED_ONLY}
-    return conflicting, inferred
-
-
-async def coverage_rows(session: AsyncSession, link: JobCandidateLink) -> list[dict[str, Any]]:
-    """Per-skill answer counts for the operator's state line. Grouped by
-    SKILL, never by question: several questions can probe one skill and a
-    follow-up is filed under its parent's key."""
-    rows = (
-        await session.execute(
-            text(
-                """
-                SELECT c.name AS dimension,
-                       COUNT(m.id) AS answers,
-                       COUNT(m.id) FILTER (
-                           WHERE COALESCE(m.answer_label, 'substantive') = 'substantive'
-                       ) AS substantive,
-                       COUNT(m.id) FILTER (WHERE m.evidence_gap) AS gaps
-                  FROM candidate_questions q
-                  JOIN job_competencies c ON c.id = q.competency_id
-                  LEFT JOIN assessment_messages m
-                         ON m.question_key = CAST(q.id AS text)
-                        AND m.speaker = 'candidate'
-                 WHERE q.job_candidate_link_id = :link_id
-                 GROUP BY c.id, c.name, c.category, c.ordinal
-                 ORDER BY c.category, c.ordinal
-                """
-            ),
-            {"link_id": str(link.id)},
-        )
-    ).all()
-    return [
-        {
-            "dimension": str(row[0]),
-            "answers": int(row[1] or 0),
-            "substantive": int(row[2] or 0),
-            "gaps": int(row[3] or 0),
-        }
-        for row in rows
-    ]
-
-
-# ── Writing the next question ────────────────────────────────────────────────
-
-
-async def write_next_question(ctx: TurnContext) -> None:
-    """Write the base question about to be shown, for THIS candidate at THIS
-    point, from the conversation's contract (`vaada_context`).
-
-    TEXT QUESTIONS ONLY: a structured question is delivered verbatim, because
-    its answer key was written with it. A degraded write leaves the row as it
-    was and the stored prompt is what the candidate reads; `delivered_prompt`
-    is either that same text or NULL, never a different question.
-
-    Only contract and database failures are absorbed, and each is logged: they
-    cost the candidate this question's adaptivity, never their turn. A
-    programming error propagates.
-    """
-    conversation = ctx.conversation
-    conversation.delivered_prompt = None
-    index = conversation.next_question_index
-    if conversation.pending_prompt is not None or index >= len(ctx.prompts):
-        return
-    prompt = ctx.prompts[index]
-    row = prompt.row
-    if question_types.is_structured(row.question_type):
-        return
-    session = ctx.session
-    try:
-        competency = await session.get(JobCompetency, row.competency_id)
-        if competency is None:
-            raise LookupError(f"skill {row.competency_id} of question {row.id} is gone")
-        context = await vaada_context.build(session, conversation=conversation, question=row)
-        memory = await transcript_rows(session, conversation.id)
-        conflicting, _inferred = await ledger_dimension_flags(session, ctx.job, ctx.link)
-        result = await ppi_interview.write_question(
-            session=session,
-            job=ctx.job,
-            row=row,
-            competency=competency,
-            context=context,
-            resume_excerpt=await resume_excerpt(session, ctx.link),
-            transcript=memory,
-            asked_before=[m["content"] for m in memory if m.get("speaker") == "agent"],
-            conflicting=competency.name in conflicting,
-        )
-    except (
-        assessment_contract.ContractNotBound,
-        assessment_contract.ContractIntegrityError,
-        LookupError,
-        SQLAlchemyError,
-    ) as exc:
-        logger.warning(
-            "assessment_turns.next_question_unavailable conversation_id=%s error=%s",
-            conversation.id, type(exc).__name__,
-        )
-        return
-    if not result.degraded:
-        conversation.delivered_prompt = row.prompt
-    await session.flush()
-
-
-# ── Taking one answer ────────────────────────────────────────────────────────
+# ── Showing a question ───────────────────────────────────────────────────────
 
 
 async def _next_ordinal(session: AsyncSession, conversation_id: uuid.UUID) -> int:
@@ -617,524 +433,516 @@ async def _next_ordinal(session: AsyncSession, conversation_id: uuid.UUID) -> in
                 AssessmentMessage.conversation_id == conversation_id
             )
         )
-    ).scalar_one()
+    ).scalar_one() + 1
 
 
-async def _write_answer_record(
-    ctx: TurnContext,
-    question_id: uuid.UUID,
-    message: AssessmentMessage,
-    *,
-    answer_json: dict[str, Any],
-    auto_score: float | None,
-    evaluation: dict[str, Any] | None,
-    now: datetime,
-    spent_seconds: int | None,
-    question_type: str,
+async def _say(iv: Interview, kind: str, text: str, key: str | None, *, label: str | None = None) -> AssessmentMessage:
+    message = AssessmentMessage(
+        tenant_id=iv.conversation.tenant_id,
+        conversation_id=iv.conversation.id,
+        ordinal=await _next_ordinal(iv.session, iv.conversation.id),
+        speaker="candidate" if kind == KIND_ANSWER else "agent",
+        domain=kind,
+        question_key=key,
+        content=text,
+        answer_label=label,
+    )
+    iv.session.add(message)
+    await iv.session.flush()
+    return message
+
+
+def _open_turn(conversation: AssessmentConversation, now: datetime) -> None:
+    """A new prompt is on screen: its turn number, its moment, no draft."""
+    conversation.turn_seq = int(conversation.turn_seq or 0) + 1
+    conversation.prompt_shown_at = now
+    conversation.turn_allocation_seconds = None
+    conversation.draft_answer_json = None
+    conversation.draft_turn_seq = None
+    conversation.draft_saved_at = None
+
+
+async def show(iv: Interview) -> None:
+    """Put the question at the position on screen, or wait for it.
+
+    Not written yet: a `generation` pause stops the clock (capped at
+    `assessment_generation_wait_seconds`; past the cap the interview ends,
+    `_generation_gave_up`) and the write is asked for once. Written: the pause
+    closes, the question is said, and the next question to write live is
+    asked for after the commit.
+    """
+    conversation = iv.conversation
+    if iv.finished or conversation.started_at is None or conversation.pending_question_key is not None:
+        return
+    position = iv.position
+    question = await generation.question_at(iv.session, conversation, position)
+    if question is None:
+        waiting = await pauses.current_pause(
+            iv.session, conversation.id, pauses.PAUSE_GENERATION, at=iv.now
+        )
+        if waiting is None:
+            await pauses.open_pause(
+                iv.session, conversation.id, pauses.PAUSE_GENERATION, at=iv.now,
+                max_seconds=get_settings().assessment_generation_wait_seconds,
+            )
+            if generation.needs_live_write(conversation, position):
+                dispatch_after_commit(iv.session, WRITE_TASK, args=[str(conversation.id), position])
+            logger.info(
+                "interview.waiting_for_question conversation_id=%s position=%d",
+                conversation.id, position,
+            )
+        await _refresh_clock(iv)
+        return
+    await pauses.close_pause(iv.session, conversation.id, pauses.PAUSE_GENERATION, at=iv.now)
+    await _say(iv, KIND_QUESTION, question.prompt, str(question.id))
+    conversation.pending_question_key = str(question.id)
+    conversation.pending_kind = None
+    conversation.pending_prompt = None
+    _open_turn(conversation, iv.now)
+    ahead = generation.next_live_position(conversation, position)
+    if ahead is not None:
+        dispatch_after_commit(iv.session, WRITE_TASK, args=[str(conversation.id), ahead])
+    await _refresh_clock(iv)
+
+
+async def _refresh_clock(iv: Interview) -> None:
+    await iv.session.flush()
+    iv.clock = await interview_clock.for_conversation(iv.session, iv.conversation, now=iv.now)
+    interview_clock.store_deadline(iv.session, iv.conversation, iv.clock)
+    await iv.session.flush()
+
+
+# ── Taking one answer ────────────────────────────────────────────────────────
+
+
+def require_turn(conversation: AssessmentConversation, turn_seq: int) -> None:
+    """The request must name the turn on screen, or nothing is written."""
+    if int(turn_seq) != int(conversation.turn_seq):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=STALE_TURN_DETAIL)
+
+
+def _require_open_prompt(iv: Interview, turn_seq: int) -> None:
+    if iv.finished:
+        raise HTTPException(status_code=409, detail=COMPLETE_DETAIL)
+    if iv.conversation.started_at is None:
+        raise HTTPException(status_code=409, detail=NOT_STARTED_DETAIL)
+    require_turn(iv.conversation, turn_seq)
+    if iv.waiting:
+        raise HTTPException(status_code=409, detail=WAITING_DETAIL)
+
+
+async def _on_screen(iv: Interview) -> CandidateQuestion:
+    question = await iv.session.get(
+        CandidateQuestion, uuid.UUID(iv.conversation.pending_question_key or "")
+    )
+    if question is None:
+        raise LookupError(f"interview {iv.conversation.id} shows a question that is not there")
+    return question
+
+
+async def _spent_on_screen(iv: Interview) -> int:
+    shown = iv.conversation.prompt_shown_at
+    if shown is None:
+        return 0
+    stopped = pauses.paused_seconds(
+        await pauses.pauses_for_turn(iv.session, iv.conversation.id, since=shown),
+        start=shown, end=iv.now,
+    )
+    return round(max(0.0, (iv.now - shown).total_seconds() - stopped))
+
+
+def _record_degradation(iv: Interview, reason: str) -> None:
+    composition = dict(iv.conversation.composition_json or {})
+    composition["degradations"] = [
+        *composition.get("degradations", []),
+        {"kind": "classification", "position": iv.position, "reason": reason},
+    ]
+    iv.conversation.composition_json = composition
+    logger.warning(
+        "interview.classification_degraded conversation_id=%s position=%d reason=%s",
+        iv.conversation.id, iv.position, reason,
+    )
+
+
+async def _judge(
+    iv: Interview, question: CandidateQuestion, guard: conversation_guardrails.GuardResult,
+    *, extra: bool, words: int,
+) -> tuple[str | None, bool]:
+    """(confirmed violation or None, off topic). The model is asked only when a
+    guard flag needs confirming, or a long main answer may be off topic. It
+    reads the neutralised text and no transcript (the transcript keeps the
+    original words). A model failure confirms nothing and counts as relevant."""
+    flag = guard.flag
+    if flag is None and (extra or words < followup.FOLLOW_UP_WORDS):
+        return None, False
+    verdict = await answer_classification.classify(
+        session=iv.session, question=question.prompt, answer=guard.model_text,
+        transcript=None, flag=flag,
+    )
+    if verdict.degraded:
+        _record_degradation(iv, verdict.reason)
+        return None, False
+    if flag is not None and verdict.label == flag:
+        return flag, False
+    return None, verdict.label in ("off_topic", "gibberish", "empty")
+
+
+def answer_label(violation: str | None, *, words: int, off_topic: bool) -> str:
+    """`assessment_messages.answer_label` of a candidate's answer."""
+    if violation is not None:
+        return violation
+    if words < followup.FOLLOW_UP_WORDS:
+        return LABEL_SHORT
+    return LABEL_OFF_TOPIC if off_topic else LABEL_SUBSTANTIVE
+
+
+async def _record_violation(
+    iv: Interview, proctoring: ProctoringSession, question: CandidateQuestion, violation: str
 ) -> None:
-    """One `assessment_answers` row per (conversation, question); a follow-up
-    or a re-ask revises it rather than writing a second."""
-    session = ctx.session
-    conversation = ctx.conversation
-    record = (
-        await session.execute(
-            select(AssessmentAnswer).where(
-                AssessmentAnswer.conversation_id == conversation.id,
-                AssessmentAnswer.question_id == question_id,
-            )
-        )
-    ).scalars().first()
-    if record is None:
-        session.add(
-            AssessmentAnswer(
-                tenant_id=ctx.job.tenant_id,
-                conversation_id=conversation.id,
-                question_id=question_id,
-                message_id=message.id,
-                question_type=question_type,
-                answer_json=answer_json,
-                started_at=conversation.prompt_shown_at,
-                submitted_at=now,
-                time_spent_seconds=spent_seconds,
-                auto_score=auto_score,
-                ai_evaluation_json=evaluation,
-            )
-        )
-    else:
-        record.revision_count += 1
-        record.submitted_at = now
-        if spent_seconds is not None:
-            record.time_spent_seconds = (record.time_spent_seconds or 0) + spent_seconds
-        if auto_score is not None:
-            record.answer_json = answer_json
-            record.auto_score = auto_score
-            record.ai_evaluation_json = evaluation
-            record.message_id = message.id
-    await session.flush()
+    """Warn, and record the confirmed violation for the proctoring report. The
+    interview goes on: a violation never ends it."""
+    from app.services.proctoring import ingestion  # noqa: PLC0415 -- a write, nothing read back
+
+    await _say(iv, KIND_WARNING, followup.WARNINGS[violation], str(question.id))
+    await ingestion.apply_server_event(
+        iv.session, proctoring, VIOLATION_EVENTS[violation], now=iv.now,
+        question_id=question.id, metadata={"position": iv.position},
+    )
+    logger.info(
+        "interview.violation conversation_id=%s position=%d label=%s",
+        iv.conversation.id, iv.position, violation,
+    )
 
 
 async def _record_behaviour(
-    ctx: TurnContext, question_id: uuid.UUID | None, behaviour: Any, *, final_length: int
+    iv: Interview, proctoring: ProctoringSession, question: CandidateQuestion,
+    behaviour: Any, *, final_length: int,
 ) -> None:
-    """Hand the answer field's timings to proctoring. Read by nothing that
+    """Hand a typed answer's timings to proctoring. Read by nothing that
     scores; a refusal is logged and the turn continues."""
-    if behaviour is None or question_id is None or ctx.proctoring_session is None:
+    if behaviour is None:
         return
     from app.services.proctoring import behaviour as proctoring_behaviour  # noqa: PLC0415
 
     try:
         await proctoring_behaviour.record_answer_behaviour(
-            ctx.session,
-            ctx.proctoring_session,
-            ctx.conversation,
-            question_id,
-            behaviour,
+            iv.session, proctoring, iv.conversation, question.id, behaviour,
             final_length=final_length,
         )
     except (HTTPException, ValueError) as exc:
         logger.warning(
-            "assessment_turns.behaviour_not_recorded conversation_id=%s question_id=%s error=%s",
-            ctx.conversation.id, question_id, type(exc).__name__,
+            "interview.behaviour_not_recorded conversation_id=%s question_id=%s error=%s",
+            iv.conversation.id, question.id, type(exc).__name__,
         )
 
 
-async def _record_evidence(
-    ctx: TurnContext, row: CandidateQuestion | None, message: AssessmentMessage, *, now: datetime
+async def _store_answer(
+    iv: Interview, question: CandidateQuestion, message: AssessmentMessage,
+    model_text: str, *, extra_kind: str | None, input_kind: str,
 ) -> None:
-    """File one answer in Miti's ledger AS IT ARRIVES, through the one writer.
-
-    The writer decides substance itself and never fails the caller (a database
-    failure is logged inside its own savepoint).
-    """
+    """One `assessment_answers` row per main question; the extra turn revises it."""
+    spent = await _spent_on_screen(iv)
+    row = (
+        await iv.session.execute(
+            select(AssessmentAnswer).where(
+                AssessmentAnswer.conversation_id == iv.conversation.id,
+                AssessmentAnswer.question_id == question.id,
+            )
+        )
+    ).scalars().first()
     if row is None:
-        return
-    competency = await ctx.session.get(JobCompetency, row.competency_id)
-    if competency is None:
-        return
-    await record_answer_evidence(
-        ctx.session,
-        tenant_id=ctx.job.tenant_id,
-        job_id=ctx.job.id,
-        link_id=ctx.link.id,
-        candidate_id=ctx.link.candidate_id,
-        skill_id=competency.id,
-        skill_name=competency.name,
-        skill_bucket=competency.category,
-        question_id=row.id,
-        message_id=message.id,
-        turn=int(message.ordinal or 0),
-        text=message.content,
-        answered_at=now,
-    )
-
-
-async def _consume_voice(
-    ctx: TurnContext, submission: Submission
-) -> tuple[str | None, VoiceAnswer | None]:
-    """The spoken answer for this turn, if there is one: (transcript, row).
-
-    A TRANSCRIBED, unconsumed recording for the turn IS the answer, whatever
-    else the request carries, because the transcript is final (Appendix B): a
-    typed body sent beside it would be an edit by another route. A request
-    naming a recording that is still being transcribed, failed, or belongs to
-    another turn is refused.
-    """
-    session = ctx.session
-    conversation = ctx.conversation
-    transcribed = await voice_for_turn(session, conversation, statuses=(VOICE_TRANSCRIBED,))
-    if submission.voice_answer_id is not None:
-        named = await session.get(VoiceAnswer, submission.voice_answer_id)
-        if (
-            named is None
-            or named.conversation_id != conversation.id
-            or named.turn_seq != conversation.turn_seq
-        ):
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=VOICE_NOT_FOR_TURN_DETAIL)
-        if named.status in VOICE_IN_FLIGHT:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=VOICE_NOT_READY_DETAIL)
-        if named.status == VOICE_FAILED:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=VOICE_FAILED_DETAIL)
-        if named.status == VOICE_CONSUMED:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=STALE_TURN_DETAIL)
-        transcribed = named
-    if transcribed is None:
-        return None, None
-    return transcribed.transcript_text or "", transcribed
-
-
-async def expiry_submission(
-    ctx: TurnContext, clock: timers.TurnClock
-) -> Submission:
-    """What the SERVER submits for a turn whose time ran out: a transcribed
-    spoken answer, else the draft saved in time, else nothing."""
-    conversation = ctx.conversation
-    submission = Submission(turn_seq=conversation.turn_seq, timed_out=True)
-    transcribed = await voice_for_turn(ctx.session, conversation, statuses=(VOICE_TRANSCRIBED,))
-    if transcribed is not None:
-        submission.voice_answer_id = transcribed.id
-        return submission
-    draft = conversation.draft_answer_json
-    if (
-        isinstance(draft, dict)
-        and conversation.draft_turn_seq == conversation.turn_seq
-        and conversation.draft_saved_at is not None
-        and conversation.draft_saved_at <= clock.grace_deadline_at
-    ):
-        submission.answer = str(draft.get("answer") or "")
-        payload = draft.get("answer_payload")
-        submission.answer_payload = payload if isinstance(payload, dict) else None
-    return submission
-
-
-async def submit_turn(
-    ctx: TurnContext,
-    submission: Submission,
-    *,
-    clock: timers.TurnClock,
-    server_timeout: bool,
-) -> AssessmentMessage:
-    """Take one answer to the current turn and move the conversation on.
-
-    The caller has already checked the turn number and the device pause.
-    `server_timeout` means the deadline passed and `submission` is what the
-    server holds (`expiry_submission`), not what a request carried. Returns
-    the candidate's message.
-    """
-    started = time.monotonic()
-    session = ctx.session
-    conversation = ctx.conversation
-    job = ctx.job
-    prompts = ctx.prompts
-    now = datetime.now(timezone.utc)
-    index = conversation.next_question_index
-    pending = conversation.pending_prompt
-    kind = turn_kind(conversation)
-    if index >= len(prompts) and not pending:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=COMPLETE_DETAIL)
-    timed_out = server_timeout or submission.timed_out
-    spent = timers.time_spent_seconds(clock, now=now)
-
-    row = current_row(conversation, prompts)
-    if pending:
-        domain = conversation.pending_domain or "ppi"
-        key = conversation.pending_question_key or ""
-        shown = pending
+        iv.session.add(AssessmentAnswer(
+            tenant_id=iv.conversation.tenant_id,
+            conversation_id=iv.conversation.id,
+            question_id=question.id,
+            message_id=message.id,
+            question_type=question.question_type,
+            answer_json={"main": model_text, "input": input_kind},
+            started_at=iv.conversation.prompt_shown_at,
+            submitted_at=iv.now,
+            time_spent_seconds=spent,
+            revision_count=0,
+        ))
     else:
-        domain, key = prompts[index].aspect, prompts[index].key
-        shown = prompts[index].text
-    ordinal = await _next_ordinal(session, conversation.id)
-    agent_message = AssessmentMessage(
-        tenant_id=job.tenant_id, conversation_id=conversation.id, ordinal=ordinal + 1,
-        speaker="agent", domain=domain, question_key=key, content=shown,
-    )
-
-    # ── A STRUCTURED base question: delivered verbatim, answered as a structure
-    if not pending and row is not None and question_types.is_structured(row.question_type):
-        parsed_json: dict[str, Any] | None = None
-        if submission.answer_payload is not None:
-            try:
-                parsed_json = question_types.parse_answer(
-                    row.question_type, row.payload_json, submission.answer_payload
-                ).model_dump()
-            except ValueError as exc:
-                if not server_timeout:
-                    raise HTTPException(status_code=422, detail=str(exc)) from exc
-                # A draft that never became a valid answer is no answer.
-                parsed_json = None
-        elif not timed_out:
-            raise HTTPException(status_code=422, detail=STRUCTURED_NEEDS_PAYLOAD_DETAIL)
-
-        if parsed_json is None:
-            message = await _write_timed_out(ctx, agent_message, row, key, domain, now, spent)
-        else:
-            auto_score: float | None = None
-            evaluation: dict[str, Any] | None = None
-            if row.question_type in question_types.OBJECTIVE_TYPES:
-                objective = await format_scoring.score(
-                    session, row.question_type, row.payload_json, parsed_json
-                )
-                auto_score = objective.auto_score
-                if objective.blank_results:
-                    evaluation = {"blank_results": list(objective.blank_results)}
-            line = format_rendering.transcript_line(row.question_type, row.payload_json, parsed_json)
-            if timed_out:
-                parsed_json = {**parsed_json, "timed_out": True}
-            message = AssessmentMessage(
-                tenant_id=job.tenant_id, conversation_id=conversation.id, ordinal=ordinal + 2,
-                speaker="candidate", domain=domain, question_key=key, content=line,
-                answer_label="substantive",
-            )
-            session.add_all([agent_message, message])
-            await session.flush()
-            await _write_answer_record(
-                ctx, row.id, message, answer_json=parsed_json, auto_score=auto_score,
-                evaluation=evaluation, now=now, spent_seconds=spent,
-                question_type=row.question_type,
-            )
-            await _record_evidence(ctx, row, message, now=now)
-        await _record_behaviour(ctx, row.id, submission.behaviour, final_length=len(message.content))
-        conversation.next_question_index += 1
-        conversation.reasks_used = 0
-        _telemetry(conversation, index, key, domain, message.answer_label or "substantive",
-                   "timed_out" if parsed_json is None else "advanced", False, started)
-        await _finish_turn(ctx)
-        return message
-
-    # ── A PROSE turn: a base question, a follow-up or a re-ask ──────────────
-    conversation.pending_prompt = None
-    conversation.pending_question_key = None
-    conversation.pending_domain = None
-    conversation.pending_kind = None
-    was_written_live = conversation.delivered_prompt is not None
-    conversation.delivered_prompt = None
-
-    transcript_text, voice_row = await _consume_voice(ctx, submission)
-    raw_text = transcript_text if voice_row is not None else submission.answer
-    guard = conversation_guardrails.inspect_answer(raw_text)
-    answer_text = guard.sanitized.strip()
-
-    if timed_out and not answer_text:
-        message = await _write_timed_out(ctx, agent_message, row, key, domain, now, spent)
-        if voice_row is not None:
-            voice_row.status = VOICE_CONSUMED
-            voice_row.consumed_message_id = message.id
-        if kind != timers.TURN_PROBE:
-            conversation.next_question_index += 1
-            conversation.reasks_used = 0
-        _telemetry(conversation, index, key, domain, LABEL_TIMED_OUT, "timed_out",
-                   was_written_live, started)
-        await _finish_turn(ctx)
-        return message
-
-    message = AssessmentMessage(
-        tenant_id=job.tenant_id, conversation_id=conversation.id, ordinal=ordinal + 2,
-        speaker="candidate", domain=domain, question_key=key, content=answer_text,
-    )
-    session.add_all([agent_message, message])
-    await session.flush()
-    answer_json: dict[str, Any] = {"text": answer_text}
-    if voice_row is not None:
-        answer_json.update({"input": "voice", "voice_answer_id": str(voice_row.id)})
-        voice_row.status = VOICE_CONSUMED
-        voice_row.consumed_message_id = message.id
-    if timed_out:
-        answer_json["timed_out"] = True
-    if row is not None:
-        await _write_answer_record(
-            ctx, row.id, message, answer_json=answer_json, auto_score=None, evaluation=None,
-            now=now, spent_seconds=spent, question_type=row.question_type,
-        )
-    if voice_row is None:
-        # A dictated answer is never judged as typing (P-33).
-        await _record_behaviour(
-            ctx, row.id if row is not None else None, submission.behaviour,
-            final_length=len(answer_text),
-        )
-
-    if kind == timers.TURN_PROBE:
-        # A probe is supplemental evidence for an accepted base answer: never
-        # classified, never re-asked, never advances the base counter.
-        await _record_evidence(ctx, row, message, now=now)
-        _telemetry(conversation, index, key, domain, "probe_answer", "advanced",
-                   was_written_live, started)
-        await _finish_turn(ctx)
-        return message
-
-    transcript = await transcript_rows(session, conversation.id)
-    reaction: str | None = None
-    action = "advanced"
-    degraded = False
-    if not guard.allowed:
-        answer_label = f"guarded_{guard.violation}"
-        needs_rechallenge = True
-    else:
-        verdict = await answer_classification.classify(
-            session=session, question=shown, answer=answer_text, transcript=transcript
-        )
-        answer_label = verdict.label
-        degraded = verdict.confidence == "low"
-        needs_rechallenge = verdict.needs_rechallenge
-    message.answer_label = answer_label
-    if answer_label == "substantive":
-        await _record_evidence(ctx, row, message, now=now)
-
-    # A timed-out answer is never re-asked: the time for this question is over.
-    if needs_rechallenge and not timed_out and conversation.reasks_used < MAX_REASKS_PER_QUESTION:
-        if not guard.allowed:
-            reaction = guard.candidate_message
-        else:
-            reaction = await interviewer.challenge_non_answer(
-                session=session, question=shown, answer=answer_text,
-                transcript=transcript, label=answer_label,
-            )
-        if reaction:
-            conversation.reasks_used += 1
-            action = "rechallenged"
-
-    if reaction is None:
-        conversation.next_question_index += 1
-        conversation.reasks_used = 0
-        if needs_rechallenge:
-            message.evidence_gap = True
-            action = "advanced_with_gap"
-        elif kind == timers.TURN_BASE and not server_timeout:
-            # Nobody is on the other end of a server-submitted turn, so it is
-            # not probed; a candidate whose own countdown ran out is.
-            reaction = await interviewer.next_follow_up(
-                session=session, question=shown, answer=answer_text,
-                transcript=transcript, follow_ups_used=conversation.follow_ups_used,
-                already_followed_up=False,
-                budget=interviewer.follow_up_budget(len(prompts)),
-                asked_before=[r["content"] for r in transcript if r.get("speaker") == "agent"],
-            )
-            if reaction:
-                conversation.follow_ups_used += 1
-                action = "followed_up"
-
-    if reaction:
-        conversation.pending_prompt = conversation_guardrails.inspect_agent_output(reaction)
-        conversation.pending_question_key = key
-        conversation.pending_domain = domain
-        conversation.pending_kind = "reask" if action == "rechallenged" else "probe"
-
-    _telemetry(conversation, index, key, domain, answer_label, action, was_written_live,
-               started, degraded=degraded)
-    await _finish_turn(ctx)
-    return message
+        held = dict(row.answer_json or {})
+        merged = held.get("input") if held.get("input") == input_kind else "mixed"
+        row.answer_json = {**held, "extra": model_text, "extra_kind": extra_kind, "input": merged}
+        row.revision_count += 1
+        row.submitted_at = iv.now
+        row.time_spent_seconds = (row.time_spent_seconds or 0) + spent
+    await iv.session.flush()
 
 
-async def _write_timed_out(
-    ctx: TurnContext,
-    agent_message: AssessmentMessage,
-    row: CandidateQuestion | None,
-    key: str,
-    domain: str,
-    now: datetime,
-    spent: int,
-) -> AssessmentMessage:
-    """Record a turn that ran out with nothing submitted: an EVIDENCE GAP,
-    written by the product in its own words, never re-asked."""
-    message = AssessmentMessage(
-        tenant_id=ctx.job.tenant_id, conversation_id=ctx.conversation.id,
-        ordinal=agent_message.ordinal + 1, speaker="candidate", domain=domain,
-        question_key=key, content=TIMED_OUT_TEXT, answer_label=LABEL_TIMED_OUT,
-        evidence_gap=True,
-    )
-    ctx.session.add_all([agent_message, message])
-    await ctx.session.flush()
-    if row is not None:
-        await _write_answer_record(
-            ctx, row.id, message, answer_json={"timed_out": True}, auto_score=None,
-            evaluation=None, now=now, spent_seconds=spent, question_type=row.question_type,
-        )
-    return message
+def effective_input(conversation: AssessmentConversation, turn_seq: int, claimed: str) -> str:
+    """How the answer was made, as far as the server can tell. The client's
+    `voice` or `mixed` is believed only when a voice stream was issued for this
+    very turn (`voice_stream`); otherwise the answer is `typed`."""
+    from app.services import voice_stream  # noqa: PLC0415 -- the voice module reads the engine
+
+    if claimed not in INPUTS:
+        raise ValueError(f"{claimed!r} is not an answer input")
+    if claimed == "typed":
+        return claimed
+    issued = voice_stream.was_issued_for_turn(conversation.id, turn_seq)
+    return claimed if issued is True else "typed"
 
 
-def _telemetry(
-    conversation: AssessmentConversation,
-    index: int,
-    key: str,
-    domain: str,
-    label: str,
-    action: str,
-    generated: bool,
-    started: float,
-    *,
-    degraded: bool = False,
+async def respond(
+    iv: Interview, *, turn_seq: int, answer: str, input_kind: str, behaviour: Any = None,
 ) -> None:
-    interview_telemetry.record_turn(
-        interview_telemetry.TurnEvent(
-            conversation_id=str(conversation.id),
-            turn_index=index,
-            question_key=key,
-            domain=domain,
-            answer_label=label,
-            action=action,
-            generated=generated,
-            degraded=degraded,
-            latency_ms=int((time.monotonic() - started) * 1000),
-        )
-    )
+    """Take one answer to the prompt on screen and move on (`followup`).
 
-
-async def _log_state(ctx: TurnContext) -> None:
-    """The operator's one line about coverage. Reporting only: nothing reads
-    it to decide whether the assessment ends."""
-    rows = await coverage_rows(ctx.session, ctx.link)
-    conflicting, inferred = await ledger_dimension_flags(ctx.session, ctx.job, ctx.link)
-    state = interviewer.conversation_state(
-        dimensions=[
-            interviewer.DimensionEvidence(
-                dimension=r["dimension"], answers=r["answers"], substantive=r["substantive"],
-                gaps=r["gaps"], conflicting=r["dimension"] in conflicting,
-                weak=r["dimension"] in inferred,
-            )
-            for r in rows
-        ],
-        asked=ctx.conversation.next_question_index,
-        total_written=len(ctx.prompts),
-        # Every item is asked, so the floor IS the whole plan.
-        floor=len(ctx.prompts),
-        probe_outstanding=ctx.conversation.pending_prompt is not None,
+    An answer that arrives after the deadline plus the grace is not recorded:
+    `open_interview` has already closed the interview, so this is a 409.
+    """
+    _require_open_prompt(iv, turn_seq)
+    input_kind = effective_input(iv.conversation, turn_seq, input_kind)
+    text = answer.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail=ANSWER_NEEDED_DETAIL)
+    proctoring = await proctoring_gate.require_active(iv.session, iv.conversation)
+    conversation = iv.conversation
+    question = await _on_screen(iv)
+    extra_kind = conversation.pending_kind
+    words = followup.word_count(text)
+    guard = conversation_guardrails.inspect_answer(text)
+    violation, off_topic = await _judge(iv, question, guard, extra=extra_kind is not None, words=words)
+    label = answer_label(violation, words=words, off_topic=off_topic)
+    # The transcript keeps the words, abuse and injection included, with any
+    # credential redacted; every model reads `guard.model_text` instead.
+    message = await _say(iv, KIND_ANSWER, guard.transcript_text, str(question.id), label=label)
+    await _store_answer(
+        iv, question, message, guard.model_text, extra_kind=extra_kind, input_kind=input_kind
     )
+    if input_kind != "voice":
+        # Spoken words never feed the fast typing or quick answer rules. A
+        # mixed answer's behaviour covers only its typed characters, so those
+        # are still checked.
+        await _record_behaviour(iv, proctoring, question, behaviour, final_length=len(text))
+    action = followup.decide(
+        extra_turn=extra_kind is not None, violation=violation, words=words, off_topic=off_topic,
+    )
+    if violation is not None:
+        await _record_violation(iv, proctoring, question, violation)
     logger.info(
-        "assessments.conversation_state conversation_id=%s state=%s",
-        ctx.conversation.id, state.as_log(),
+        "interview.turn conversation_id=%s position=%d extra=%s label=%s action=%s",
+        conversation.id, iv.position, extra_kind, label, action,
     )
+    if iv.clock is not None and iv.clock.time_is_up:
+        # Sent in time, arrived in the grace: recorded, and the time is over.
+        await finish(iv, REASON_TIME_UP)
+        return
+    if action in followup.EXTRA_TEXT:
+        await _say(iv, action, followup.EXTRA_TEXT[action], str(question.id))
+        conversation.pending_kind = action
+        conversation.pending_prompt = followup.EXTRA_TEXT[action]
+        _open_turn(conversation, iv.now)
+        await iv.session.flush()
+        return
+    conversation.next_question_index += 1
+    conversation.pending_question_key = None
+    conversation.pending_kind = None
+    conversation.pending_prompt = None
+    if conversation.next_question_index >= iv.total:
+        await finish(iv, REASON_CANDIDATE)
+        return
+    await show(iv)
 
 
-async def _finish_turn(ctx: TurnContext) -> None:
-    """After an answer: complete the conversation, or put the next prompt on
-    screen as a new turn."""
-    session = ctx.session
-    conversation = ctx.conversation
-    job = ctx.job
-    link = ctx.link
-    ctx.submissions += 1
-    await session.flush()
-    if conversation.pending_prompt is None:
-        await _log_state(ctx)
-    if is_finished(conversation, ctx.prompts):
+async def save_draft(iv: Interview, *, turn_seq: int, answer: str) -> None:
+    """Keep the unsent answer for the prompt on screen, so a reload restores
+    it. A draft is never submitted for the candidate."""
+    _require_open_prompt(iv, turn_seq)
+    iv.conversation.draft_answer_json = {"answer": answer}
+    iv.conversation.draft_turn_seq = turn_seq
+    iv.conversation.draft_saved_at = iv.now
+    await iv.session.flush()
+
+
+# ── Finishing ────────────────────────────────────────────────────────────────
+
+
+async def finish(iv: Interview, reason: str) -> None:
+    """End a started interview, once: the grading and the proctoring report
+    are asked for after the commit. Unanswered positions stay unanswered.
+
+    One that proctoring ended keeps the `terminated` status proctoring wrote
+    and no `completed_at`, which is what the credit rules read. Every other
+    end completes it and charges the one credit (idempotent on its key).
+    """
+    session, conversation = iv.session, iv.conversation
+    if conversation.submit_reason is not None:
+        return
+    ended_at = iv.now
+    if reason == REASON_TIME_UP and iv.clock is not None:
+        ended_at = min(iv.now, iv.clock.deadline_at)
+    conversation.submit_reason = reason
+    conversation.pending_question_key = None
+    conversation.pending_kind = None
+    conversation.pending_prompt = None
+    await pauses.close_all_open(session, conversation.id, at=iv.now)
+    if reason != REASON_SESSION_ENDED:
         conversation.status = "completed"
-        conversation.completed_at = datetime.now(timezone.utc)
-        # EVERY ITEM IS ASKED, so there is one way to finish.
-        conversation.end_reason = interviewer.STOP_PROMPTS_EXHAUSTED
-        conversation.turn_allocation_seconds = None
-        interview_telemetry.record_end(
-            interview_telemetry.EndEvent(
-                conversation_id=str(conversation.id),
-                end_reason=conversation.end_reason,
-                questions_asked=conversation.next_question_index,
-                questions_written=len(ctx.prompts),
-                floor=len(ctx.prompts),
-            )
-        )
+        conversation.completed_at = ended_at
+        conversation.end_reason = END_PROMPTS_EXHAUSTED if reason == REASON_CANDIDATE else None
+    await session.flush()
+    if reason != REASON_SESSION_ENDED:
         await telemetry_events.emit(
             session,
-            tenant_id=job.tenant_id,
+            tenant_id=conversation.tenant_id,
             event_code=telemetry_events.EV_INT_COMPLETED,
-            job_id=job.id,
-            candidate_id=link.candidate_id,
-            job_candidate_link_id=link.id,
-            correlation_id=job.correlation_id,
+            job_id=conversation.job_id,
+            candidate_id=iv.link.candidate_id,
+            job_candidate_link_id=iv.link.id,
+            correlation_id=iv.job.correlation_id,
             payload={"conversation_id": str(conversation.id)},
         )
-        # One full credit, charged the moment `completed_at` is set; idempotent.
         await credit_reconciliation.charge_completed(
             session,
             conversation_id=conversation.id,
-            tenant_id=job.tenant_id,
-            job_candidate_link_id=link.id,
+            tenant_id=conversation.tenant_id,
+            job_candidate_link_id=iv.link.id,
         )
-        # AFTER THE COMMIT. A scoring run started before this transaction
-        # commits reads a conversation that is not yet complete; one sent
-        # before a rollback scores a completion that never happened. A lost
-        # invoke is repaired by `release_held_assessments` (nightly) and
-        # `reconcile_context_index` (nightly).
-        dispatch_after_commit(session, "pickready.run_functional_assessment", args=[str(link.id)])
-        dispatch_after_commit(session, "pickready.index_document", args=["assessment", str(link.id)])
-        await session.flush()
+    dispatch_after_commit(session, SCORE_TASK, args=[str(iv.link.id)])
+    dispatch_after_commit(session, PROCTORING_REPORT_TASK, args=[str(iv.link.id)])
+    logger.info("interview.finished conversation_id=%s reason=%s", conversation.id, reason)
+
+
+async def end_for_generation_failure(
+    session: AsyncSession, conversation: AssessmentConversation, *, now: datetime | None = None
+) -> None:
+    """End an interview whose next question could not be written. No charge:
+    it never completes. The hiring team reads `end_reason`. Safe to repeat;
+    the caller holds the row lock."""
+    if conversation.submit_reason is not None:
         return
-    if conversation.pending_prompt is None:
-        await write_next_question(ctx)
-    await open_turn(session, conversation, ctx.prompts)
+    now = now or datetime.now(timezone.utc)
+    conversation.status = "terminated"
+    conversation.submit_reason = REASON_SESSION_ENDED
+    conversation.end_reason = END_GENERATION_FAILED
+    conversation.pending_question_key = None
+    conversation.pending_kind = None
+    conversation.pending_prompt = None
+    await pauses.close_all_open(session, conversation.id, at=now)
+    await session.flush()
+    logger.error(
+        "interview.generation_failed conversation_id=%s position=%d",
+        conversation.id, conversation.next_question_index + 1,
+    )
+
+
+# ── The sweep ────────────────────────────────────────────────────────────────
+
+
+async def overdue(session: AsyncSession, *, now: datetime, limit: int) -> list[uuid.UUID]:
+    """Interviews the sweep must look at: the time (or a generation wait) is
+    over, or proctoring ended the session, and nothing has closed them."""
+    return list(
+        (
+            await session.execute(
+                select(AssessmentConversation.id)
+                .where(
+                    AssessmentConversation.mode == MODE_CONVERSATIONAL,
+                    AssessmentConversation.started_at.is_not(None),
+                    AssessmentConversation.submit_reason.is_(None),
+                    or_(
+                        AssessmentConversation.deadline_at <= now,
+                        AssessmentConversation.status == "terminated",
+                    ),
+                )
+                .order_by(AssessmentConversation.deadline_at)
+                .limit(limit)
+            )
+        ).scalars()
+    )
+
+
+async def settle(session: AsyncSession, conversation_id: uuid.UUID, *, now: datetime) -> bool:
+    """Close one overdue interview, or move its deadline when a pause moved
+    it. True when it is closed."""
+    conversation = (
+        await session.execute(
+            select(AssessmentConversation)
+            .where(AssessmentConversation.id == conversation_id)
+            .with_for_update()
+        )
+    ).scalars().one_or_none()
+    if conversation is None or conversation.submit_reason is not None:
+        return False
+    link = await session.get(JobCandidateLink, conversation.job_candidate_link_id)
+    job = await session.get(Job, conversation.job_id)
+    if link is None or job is None:
+        raise LookupError(f"interview {conversation_id} has no application or no job")
+    return (await open_interview(session, job=job, link=link, conversation=conversation, now=now)).finished
+
+
+# ── The view ─────────────────────────────────────────────────────────────────
+
+
+async def view(iv: Interview) -> dict[str, Any]:
+    """`InterviewOut` of the design, section 5. An allowlist: the chat, the
+    position, the clock. No label, rubric or grade."""
+    conversation = iv.conversation
+    rows = (
+        await iv.session.execute(
+            select(AssessmentMessage.speaker, AssessmentMessage.domain, AssessmentMessage.content)
+            .where(AssessmentMessage.conversation_id == conversation.id)
+            .order_by(AssessmentMessage.ordinal)
+        )
+    ).all()
+    messages = [
+        {
+            "speaker": "candidate" if speaker == "candidate" else "ai",
+            "kind": KIND_ANSWER if speaker == "candidate" else (
+                domain if domain in AGENT_KINDS else KIND_QUESTION
+            ),
+            "text": content,
+        }
+        for speaker, domain, content in rows
+    ]
+    if conversation.status == "completed":
+        notice = (
+            followup.NOTICE_TIME_UP if conversation.submit_reason == REASON_TIME_UP
+            else followup.NOTICE_FINISHED
+        )
+        messages.append({"speaker": "ai", "kind": KIND_NOTICE, "text": notice})
+    total = iv.total
+    number = min(conversation.next_question_index + 1, total) if total else 0
+    running = not iv.finished and iv.clock is not None
+    clock = iv.clock
+    pause_reason = clock.pause_reason if running and clock is not None else None
+    draft = conversation.draft_answer_json or {}
+    termination = None
+    if conversation.status == "terminated":
+        termination = (
+            GENERATION_FAILED_DETAIL if conversation.end_reason == END_GENERATION_FAILED
+            else proctoring_gate.SESSION_ENDED_DETAIL
+        )
+    return {
+        "conversation_id": conversation.id,
+        "status": conversation.status if conversation.status in ("completed", "terminated") else "active",
+        "question_number": number,
+        "total_questions": total,
+        "progress_label": f"Question {number} of {total}" if running else "Interview ended",
+        "turn_seq": conversation.turn_seq,
+        "turn_kind": conversation.pending_kind or "main",
+        "waiting": running and iv.waiting,
+        "messages": messages,
+        "draft": (
+            draft.get("answer") if running and conversation.draft_turn_seq == conversation.turn_seq
+            else None
+        ),
+        "clock": {
+            "deadline_at": clock.deadline_at if clock is not None else conversation.deadline_at,
+            "server_now": iv.now,
+            "remaining_seconds": clock.remaining_seconds if running and clock is not None else 0,
+            "paused": bool(running and clock is not None and clock.paused),
+            "pause_reason": pause_reason if pause_reason in (
+                pauses.PAUSE_GENERATION, pauses.PAUSE_WARNING
+            ) else None,
+        },
+        "voice_input_available": bool(
+            running and not iv.waiting and get_settings().transcribe_streaming_enabled
+        ),
+        "termination_message": termination,
+    }

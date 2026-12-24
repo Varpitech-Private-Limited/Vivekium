@@ -8,10 +8,9 @@ locals {
   # Task to the function that consumes its queue (functions module, queue_consumers).
   assessment_tasks = {
     paper-generation = { task = "pickready.generate_candidate_questions", function = "worker-long" }
-    coding-review    = { task = "pickready.review_paper_coding", function = "worker-long" }
     grading          = { task = "pickready.run_functional_assessment", function = "worker-long" }
     vhint-analysis   = { task = "pickready.generate_vhint_analysis", function = "worker-long" }
-    papers-sweep     = { task = "pickready.reconcile_assessment_papers", function = "worker-long" }
+    papers-sweep     = { task = "pickready.reconcile_interviews", function = "worker-long" }
     project-reading  = { task = "pickready.process_candidate_project", function = "worker" }
   }
 }
@@ -45,13 +44,13 @@ resource "aws_cloudwatch_metric_alarm" "assessment_task_failed" {
   depends_on          = [aws_cloudwatch_log_metric_filter.assessment_task_failed]
 }
 
-# The paper sweep logs `papers.swept` on every run that reached the end. It runs
+# The interview sweep logs `interviews.swept` on every run that reached the end. It runs
 # at each deadline and nightly at 02:00 India time, so 26 hours without one
 # means the nightly schedule, the queue or the worker is not running it.
 resource "aws_cloudwatch_log_metric_filter" "papers_swept" {
   name           = "${var.name_prefix}-papers-swept"
   log_group_name = "/aws/lambda/${var.function_names["worker-long"]}"
-  pattern        = "\"papers.swept\""
+  pattern        = "\"interviews.swept\""
 
   metric_transformation {
     name          = "PapersSwept"
@@ -63,7 +62,7 @@ resource "aws_cloudwatch_log_metric_filter" "papers_swept" {
 
 resource "aws_cloudwatch_metric_alarm" "papers_not_swept" {
   alarm_name          = "${var.name_prefix}-papers-not-swept"
-  alarm_description   = "pickready.reconcile_assessment_papers has not finished a run for 26 hours. Runbook: docs/operations/ASSESSMENT_RUNBOOK.md#papers-not-swept"
+  alarm_description   = "pickready.reconcile_interviews has not finished a run for 26 hours. Runbook: docs/operations/ASSESSMENT_RUNBOOK.md#papers-not-swept"
   namespace           = "Vivekium/${var.name_prefix}"
   metric_name         = aws_cloudwatch_log_metric_filter.papers_swept.metric_transformation[0].name
   statistic           = "Sum"
