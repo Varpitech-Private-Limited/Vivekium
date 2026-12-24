@@ -1,6 +1,6 @@
 # Assessment runbook
 
-**Status:** current. **Reviewed:** 2026-12-24 against `backend/app/workers/` (`runtime.py`, `tasks_questions.py`, `tasks_interview.py`, `tasks.py`, `tasks_health.py`), `backend/app/api/vhint.py`, migrations 0165 to 0168, `infra/modules/observability/` and `.github/workflows/ai-check.yml`. The assessment itself: [ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md). The job ledger and queues: [BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md). Other alarms: [ALARM_RUNBOOK.md](ALARM_RUNBOOK.md). Account, region and profile: [DEPLOY_AWS.md](DEPLOY_AWS.md).
+**Status:** current. **Updated:** 2026-12-25 (the interview task names and the live question task). **Reviewed:** 2026-12-24 against `backend/app/workers/` (`runtime.py`, `tasks_questions.py`, `tasks_interview.py`, `tasks.py`, `tasks_health.py`), `backend/app/api/vhint.py`, migrations 0165 to 0168, `infra/modules/observability/` and `.github/workflows/ai-check.yml`. The assessment itself: [ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md). The job ledger and queues: [BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md). Other alarms: [ALARM_RUNBOOK.md](ALARM_RUNBOOK.md). Account, region and profile: [DEPLOY_AWS.md](DEPLOY_AWS.md).
 
 Every command below is run by the owner with the `vivekium-admin` profile in `ap-south-1`. Log lines carry ids only (application `link_id`, `conversation_id`, `project_id`, `run_id`), never a name, an answer or a grade; to learn who an id is, read the row in the product, not the log.
 
@@ -8,7 +8,8 @@ Every command below is run by the owner with the `vivekium-admin` profile in `ap
 
 | Part | Task | Queue (dead-letter queue) | Log group | Done line | Failure lines |
 |---|---|---|---|---|---|
-| Paper generation | `pickready.generate_candidate_questions`, one attempt | `scoring` (`vivekium-scoring-dlq`) | `/aws/lambda/vivekium-worker-long` | `assessment_paper.task_done`, `assessment_paper.written` | `assessment_paper.failed link_id=`, `assessment_paper.call_failed prompt= error=`, `taskrun.failed task=pickready.generate_candidate_questions` |
+| Interview preparation (at invite) | `pickready.generate_candidate_questions`, one attempt | `scoring` (`vivekium-scoring-dlq`) | `/aws/lambda/vivekium-worker-long` | `interview.prepare_done link_id=` | `interview.prepare_failed link_id=`, `interview_writer.failed slot= position=`, `interview.waiting_for_projects link_id=` (waiting, not failed), `taskrun.failed task=pickready.generate_candidate_questions` |
+| Live question (one ahead, during the interview) | `pickready.write_interview_question`, one attempt | `waiting-person` (`vivekium-waiting-person-dlq`) | `/aws/lambda/vivekium-worker` | none of its own | `interview.reserve_used conversation_id= position=` (a reserve served, recorded), `interview.generation_exhausted conversation_id= position=`, `interview.live_write_skipped` (already written, not a failure), `taskrun.failed task=pickready.write_interview_question` |
 | Project reading | `pickready.process_candidate_project`, two attempts | `waiting-person` (`vivekium-waiting-person-dlq`) | `/aws/lambda/vivekium-worker` | `project_evidence.processed` | `project_evidence.source_unavailable`, `project_evidence.nothing_read`, `project_evidence.ai_unavailable`, `document_reader.refused`, `document_reader.unreadable`, `taskrun.failed task=pickready.process_candidate_project` |
 | Grading | `pickready.run_functional_assessment` | `scoring` | `/aws/lambda/vivekium-worker-long` | `taskrun.succeeded task=pickready.run_functional_assessment` | `miti.paper_skill_not_assessed`, `miti.not_assessed_final_report` (alarmed), `taskrun.failed task=pickready.run_functional_assessment` |
 | V-HINT Analysis | `pickready.generate_vhint_analysis`, two attempts | `scoring` | `/aws/lambda/vivekium-worker-long` | `vhint.analysis_written link_id= version=` | `vhint.not_due ... reason=` (waiting, not failed), `taskrun.failed task=pickready.generate_vhint_analysis`, `prism.statement_withheld_for_review` (alarmed) |
@@ -21,7 +22,7 @@ Logs Insights, last 24 hours, on the log group of the row above:
 
 ```
 fields @timestamp, @message
-| filter @message like /taskrun.failed task=pickready.(generate_candidate_questions|run_functional_assessment|generate_vhint_analysis|reconcile_interviews|process_candidate_project)/
+| filter @message like /taskrun.failed task=pickready.(generate_candidate_questions|write_interview_question|run_functional_assessment|generate_vhint_analysis|reconcile_interviews|process_candidate_project)/
 | sort @timestamp desc
 ```
 
@@ -29,9 +30,9 @@ Then follow one id: `filter @message like /<link_id or run_id>/`.
 
 ## assessment-task-failed
 
-`vivekium-assessment-task-failed`: one of the five tasks above logged `taskrun.failed` in 5 minutes (any one is a page). Run the query above to see which task and which id.
+`vivekium-assessment-task-failed`: one of the six tasks above logged `taskrun.failed` in 5 minutes (any one is a page). Run the query above to see which task and which id.
 
-- **Paper generation.** The candidate sees a terminal "could not prepare" state (`assessment_conversations.questions_failed_at`), not a spinner. Look for `assessment_paper.call_failed` (the model did not answer) and `llm_router.breaker_open` (the `model-vendor-trouble` alarm fires too). The candidate's "Try again" dispatches a new run, which continues from the rounds the failed one confirmed. Nothing to re-drive by hand.
+- **Interview preparation or a live question.** The candidate sees a terminal "could not prepare" state (`assessment_conversations.questions_failed_at`), not a spinner; a live question that cannot be written is replaced by a reserve first (`interview.reserve_used`). Look for `interview_writer.failed` (every attempt broke the style rules or the model did not answer) and `llm_router.breaker_open` (the `model-vendor-trouble` alarm fires too). The candidate's "Try again" dispatches a new run, which keeps the questions the failed one wrote. Nothing to re-drive by hand.
 - **Grading or V-HINT Analysis.** The first failed V-HINT run sets one run of `pickready.release_held_assessments` 30 minutes later; the nightly run of that sweep orders every later one, up to six recorded failures. Past that the application reads "could not be written after several attempts", and locking the job's V-HINT settings, or changing them with a reason, orders it again.
 - **Project reading.** A fetch or reading failure is counted on the project row; at the bound the project ends `failed_extraction` with a sentence the candidate can act on, and the assessment does not start until the projects given are read. `pickready.reconcile_project_intake` runs nightly.
 - **Interview sweep.** See papers-not-swept below.

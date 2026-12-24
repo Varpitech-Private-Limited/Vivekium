@@ -23,6 +23,7 @@ from app.workers import dispatch, tasks
 from app.workers.runtime import TaskContext
 from harness.doubles.vhint_model import OUTCOMES, Model
 from tests import conversation_world as cw
+from tests import interview_world as iw
 from tests import job_setup_api_fixtures as http
 from tests import skills_fixtures as fx
 from tests.candidate_session import close_candidate_session, create_candidate_session
@@ -300,7 +301,9 @@ async def test_the_candidate_answers_join_and_stay_without_seeing_the_employer_i
     candidate,
 ) -> None:
     factory = cw.sessions()
-    world = await cw.seed(factory, candidate_id=candidate.candidate_id)
+    # An interview of the current format: an older one is restarted when it is
+    # opened, which would clear the start this test sets.
+    world = await iw.seed(factory, candidate_id=candidate.candidate_id)
     url = f"{cw.BASE}/conversations/links/{world.link}/join-stay"
     try:
         async with factory() as s:

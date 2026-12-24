@@ -230,8 +230,7 @@ const nextConfig = {
   // in-browser inference that was removed (P-32), and nothing in the tree uses
   // eval, `new Function` or WebAssembly. `unsafe-inline` stays because Next
   // emits inline bootstrap scripts and a nonce would force every route dynamic
-  // (the trade above). shortcut: the Monaco coding editor has not been run in a
-  // real browser under this policy; do that once before the next release.
+  // (the trade above).
   //
   // Every origin below is one this app genuinely contacts. Fonts are absent on
   // purpose: they are self-hosted through next/font, so `font-src 'self'` is

@@ -115,8 +115,8 @@ class BackgroundJob(Base):
     resource_type: Mapped[str | None] = mapped_column(String(64))
     resource_id: Mapped[str | None] = mapped_column(String(64))
     kind: Mapped[str] = mapped_column(String(120), nullable=False)
-    #: Where the body runs: `ecs` for the one container task, `lambda` for the
-    #: rest (`TaskSpec.placement`).
+    #: Where the body runs: always `lambda` now; `ecs` rows predate the removal
+    #: of the container task.
     route: Mapped[str] = mapped_column(String(8), nullable=False)
     state: Mapped[str] = mapped_column(
         String(24), nullable=False, server_default=STATE_QUEUED

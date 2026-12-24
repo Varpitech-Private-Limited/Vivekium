@@ -2,7 +2,7 @@
 
 Multi-tenant recruitment and hiring-intelligence platform for Varpitech Private Limited. Candidates apply, are ranked against the role, sit one proctored, server-timed AI assessment, and come out the other side as a **V-HINT Analysis** a recruiter can act on, graded in words and never in numbers.
 
-Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvector under row-level security, AWS Lambda and on-demand Fargate for every slow path, fully containerised, deployed to AWS.
+Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvector under row-level security, AWS Lambda for every slow path, fully containerised, deployed to AWS.
 
 | | |
 |---|---|
@@ -45,9 +45,9 @@ Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvecto
 | Payments | Razorpay Orders for the plans; the price list comes from the billing API |
 | Email | Google Workspace SMTP relay with Amazon SES as failover, company mailboxes by OAuth (`noreply@vivekium.com` for security codes, `contact@vivekium.com` for other platform mail and as the recorded fallback) |
 | Object storage | Private S3 buckets, content-addressed, served through authenticated routes |
-| Deployment | AWS in Mumbai: CloudFront, Lambda, one on-demand Fargate task, Aurora PostgreSQL, DynamoDB, SQS, S3, ECR; Terraform in [infra/production/](infra/production/) |
+| Deployment | AWS in Mumbai: CloudFront, Lambda, Aurora PostgreSQL, DynamoDB, SQS, S3, ECR; Terraform in [infra/production/](infra/production/) |
 
-One Python image runs the api, worker, worker-long, migrate and webhooks functions and the on-demand media task; one Node image runs the web function. Background work is dispatched to SQS, never Celery. The frontend proxies `/api/*` to the backend through a same-origin route handler, which keeps auth cookies `SameSite=Strict`.
+One Python image runs the api, voice-relay, worker, worker-long, migrate and webhooks functions; one Node image runs the web function. Background work is dispatched to SQS, never Celery. The frontend proxies `/api/*` to the backend through a same-origin route handler, which keeps auth cookies `SameSite=Strict`.
 
 Two rules shape most of the code. **Every tenant-scoped query goes through the RLS-aware session**, because the Postgres policy is the boundary. **Permissions are data, never a role branch**: `require_capability(...)`.
 

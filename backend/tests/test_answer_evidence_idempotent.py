@@ -382,19 +382,51 @@ _ALLOWED = {
 
 def test_record_answer_evidence_is_the_only_ledger_writer() -> None:
     """No module outside the ledger itself and the one writer calls a ledger
-    write. A second writer is how two rows for one answer come back."""
+    write. A second writer is how two rows for one answer come back.
+
+    An attribute call (`ledger.record_evidence(...)`) always counts. A bare
+    name counts only where the module imports it from somewhere, so a local
+    callback that happens to share the name (Miti's per-question closure,
+    which files through `backfill_answer_evidence`) is not mistaken for one."""
     offenders: list[str] = []
     for path in APP.rglob("*.py"):
         if path in _ALLOWED or "__pycache__" in path.parts:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                func = node.func
-                name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
-                if name in _WRITES:
-                    offenders.append(f"{path.relative_to(APP)}:{node.lineno} {name}")
+        offenders += [f"{path.relative_to(APP)}:{line} {name}" for line, name in _writer_calls(tree)]
     assert offenders == [], offenders
+
+
+def _writer_calls(tree: ast.AST) -> list[tuple[int, str]]:
+    imported = {
+        alias.asname or alias.name
+        for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    }
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Attribute):
+            name = func.attr
+        elif isinstance(func, ast.Name) and func.id in imported:
+            name = func.id
+        else:
+            continue
+        if name in _WRITES:
+            found.append((node.lineno, name))
+    return found
+
+
+def test_the_writer_sweep_still_sees_an_imported_bare_call() -> None:
+    """Positive control for the import rule above."""
+    planted = ast.parse(
+        "from app.services.evidence.ledger import record_claim\n"
+        "async def f(s, record_evidence):\n"
+        "    await record_claim(s)\n    await ledger.attach_evidence(s)\n    await record_evidence()\n"
+    )
+    assert [name for _, name in _writer_calls(planted)] == ["record_claim", "attach_evidence"]
 
 
 def test_the_writer_runs_its_writes_inside_a_savepoint_and_catches_only_the_database() -> None:

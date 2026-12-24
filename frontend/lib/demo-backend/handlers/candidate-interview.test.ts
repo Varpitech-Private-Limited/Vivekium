@@ -341,7 +341,7 @@ describe("the end", () => {
     const report = (await call<VHintReport>("GET", `/api/v2/vhint/links/${LINK}`)).body;
     expect(report.transcript.conduct_note).toMatch(/^The overall grade is one step lower .* because one answer tried to manipulate the AI/);
     expect(report.overall.narrative).toContain(report.transcript.conduct_note!);
-    expect(report.proctoring.checks.find((check) => check.label === "Conduct")!.status).toMatch(/tried to instruct the AI/);
+    expect(report.proctoring.checks.find((check) => check.label === "Conduct")!.status).toMatch(/an attempt to change the interviewer.s instructions/);
   });
 
   it("answers no paper, recording or withdraw route any more", async () => {

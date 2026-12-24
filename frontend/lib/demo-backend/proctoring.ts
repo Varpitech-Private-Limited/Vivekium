@@ -48,12 +48,12 @@ export const EVENTS: Record<EventType, Kind> = {
   MIC_STREAM_FAILED: { group: "system", finding: "The microphone stopped working {times} during the assessment.", activity: "The microphone stopped working" },
   MIC_STREAM_INTERRUPTED: { group: "system", finding: "The microphone stream was interrupted {times}, for {duration}, and recovered.", activity: "The microphone stream was interrupted and recovered" },
   DEVICE_RECOVERED: { group: "system", finding: "The camera and microphone were restored {times} after the assessment had paused.", activity: "The camera and microphone were restored" },
-  KEYBOARD_SHORTCUT_BLOCKED: { group: "screen", finding: "Keyboard shortcuts are blocked during the assessment. The candidate pressed one {times}.", activity: "A keyboard shortcut was blocked" },
-  ABUSIVE_INPUT: { group: "conduct", finding: "An answer contained abuse aimed at a person or at Vivekium {times}. The candidate was warned each time.", activity: "Abuse was written into an answer" },
+  KEYBOARD_SHORTCUT_BLOCKED: { group: "screen", finding: "A keyboard shortcut the page blocks was pressed {times}.", activity: "A blocked keyboard shortcut was pressed" },
+  ABUSIVE_INPUT: { group: "conduct", finding: "{answers} abusive. The interviewer warned the candidate and moved to the next question.", activity: "An answer was abusive" },
   PROMPT_INJECTION_ATTEMPT: {
     group: "conduct",
-    finding: "An answer tried to instruct the AI, or asked for scores, the rubric or instructions, {times}. The candidate was warned each time.",
-    activity: "An answer tried to instruct the AI",
+    finding: "{answers} an attempt to change the interviewer's instructions or to get the scoring guide. The interviewer warned the candidate and moved to the next question.",
+    activity: "An answer tried to change the interviewer's instructions",
   },
   FAST_TEXT_ENTRY: {
     group: "answers",
@@ -141,8 +141,8 @@ const IGNORE_AWAY_UNDER_MS = 2_000;
 const COUNTED_ACTIONS = ["copy", "cut", "paste", "drop"];
 
 export const WARNINGS: Record<string, [what: string, please: string]> = {
-  FULLSCREEN_EXITED: ["The assessment left fullscreen", "return to fullscreen and stay there"],
-  WINDOW_FOCUS_LOST: ["You left the assessment window", "keep this window in front until you finish"],
+  FULLSCREEN_EXITED: ["The interview left fullscreen. Other tabs or windows are not allowed", "return to fullscreen to continue"],
+  WINDOW_FOCUS_LOST: ["Other tabs or windows are not allowed", "return to this window and to fullscreen to continue"],
   BLOCKED_ACTION_ATTEMPTED: ["Copying and pasting are blocked in this assessment", "type your answers yourself"],
   FAST_TEXT_ENTRY: ["Your last answer was entered much faster than typing usually is", "type your answers yourself as you think them through"],
   QUICK_ANSWER_AFTER_GAP: ["Your last answer was entered very quickly after a long pause", "type your answers yourself as you think them through"],

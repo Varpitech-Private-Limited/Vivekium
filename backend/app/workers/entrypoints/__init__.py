@@ -1,7 +1,7 @@
 """Process entry points for background work.
 
-Three doors, one room: the generic worker Lambda, the on-demand Fargate task,
-and the two request/response agent handlers. All of them execute through
+Two doors, one room: the generic worker Lambda and the request/response
+handlers. All of them execute through
 `app.workers.runtime`, so none of them owns any behaviour of its own beyond
 reading its platform's event shape and reporting its platform's result.
 

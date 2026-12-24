@@ -103,13 +103,12 @@ misconfigurations:
       states only, and a customer-managed key would bill while idle.
 
   # AWS-0104 "Security group rule allows unrestricted egress to any IP address"
-  # Functions and the media task reach Firebase, Bedrock and vendor APIs, none
-  # with a stable range; the NAT instance forwards that same traffic. Ingress is
-  # closed on all three, and S3 and DynamoDB go through gateway endpoints.
+  # Functions reach Firebase, Bedrock and vendor APIs, none with a stable
+  # range; the NAT instance forwards that same traffic. Ingress is closed on
+  # both, and S3 and DynamoDB go through gateway endpoints.
   - id: AWS-0104
     paths:
       - "infra/modules/functions/main.tf"
-      - "infra/modules/media_task/main.tf"
       - "infra/modules/nat/main.tf"
     statement: >-
       Outbound must reach Firebase, Bedrock and vendor APIs without stable
@@ -136,7 +135,6 @@ misconfigurations:
     paths:
       - "infra/modules/database/main.tf"
       - "infra/modules/functions/main.tf"
-      - "infra/modules/media_task/main.tf"
       - "infra/modules/webhooks/main.tf"
     statement: >-
       CloudWatch Logs encrypts at rest by default. A customer-managed key bills
@@ -194,15 +192,6 @@ misconfigurations:
     statement: >-
       Slow queries arrive through the postgresql log export. Paid Performance
       Insights retention would bill while the cluster sleeps.
-
-  # AWS-0034 "Container insights". One on-demand media task; insights bill per
-  # metric while it is idle, and the task logs to CloudWatch.
-  - id: AWS-0034
-    paths:
-      - "infra/modules/media_task/main.tf"
-    statement: >-
-      One short on-demand task. Container insights bill per metric; the task
-      logs to CloudWatch.
 
   # AWS-0066 "X-Ray tracing". PassThrough, an owner cost decision:
   # structured logs carry request identifiers. Lambda@Edge cannot use X-Ray.

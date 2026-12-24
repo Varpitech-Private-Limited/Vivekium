@@ -26,6 +26,8 @@ Provenance only, never instructions.
 | `ASSESSMENT_PAPER_CHECKLIST.md` sections B to G | Register rows W-92 to W-99 and the documents they name |
 | `SESSION_RECORDING.md`, playback of a video already stored | [../spec/PROCTORING.md](../spec/PROCTORING.md), stored recordings |
 
+**The container task.** Video processing was the one task started as an on-demand Fargate task (`workers/container.py`, `entrypoints/ecs_task.py`, the `MEDIA_TASK` setting, the `container=True` registry flag, `infra/modules/media_task`, the `worker-long` `ecs:RunTask` grant and the runbook for a refused start in `docs/spec/BACKGROUND_WORK.md` section 10.8). It was removed with the recording; every task now runs in a worker function. Before the removal: `git show d4681bd7:backend/app/workers/container.py`.
+
 **What was kept.** Playback, download and removal at job closure of videos stored before W-106; reports already written open unchanged; no table or column is dropped in this release (`question_bank_items`, `assessment_cases`, `voice_answers` and `video_recordings` stay, register Pending change 2).
 
 **How to retrieve.** `git show 68409fc3:docs/architecture/ASSESSMENT_PAPER_DESIGN.md`, `git show 68409fc3:docs/spec/ASSESSMENT_PAPER_CHECKLIST.md`, `git show 68409fc3:docs/spec/ASSESSMENT_QUESTION_FORMATS.md`, `git show 68409fc3:docs/spec/CODING_ASSESSMENT.md`, `git show 68409fc3:docs/spec/SESSION_RECORDING.md`.
