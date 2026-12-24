@@ -1,9 +1,9 @@
 # Vivekium Product Requirements
 
-**Status:** current. **Reviewed:** 2026-10-14 against the decision register, the specifications in [../spec/](../spec/) and the code names they cite. **Updated:** 2026-12-23 (the assessment paper, projects, readiness and report 4.0, W-89 to W-96: sections 4 and 7 to 10). Sections marked **decided, pending** state an owner ruling that is not built yet.
+**Status:** current. **Reviewed:** 2026-10-14 against the decision register, the specifications in [../spec/](../spec/) and the code names they cite. **Updated:** 2026-12-25 (the Vivekium AI interview, W-106: sections 4, 7, 9, 10 and 12); 2026-12-23 (projects, readiness and report 4.0, W-92 to W-96: sections 4 and 7 to 10). Sections marked **decided, pending** state an owner ruling that is not built yet.
 **Authority:** the latest dated owner statement ([../decisions/REGISTER.md](../decisions/REGISTER.md)), then the RBAC specification and the Runbook, then [../spec/](../spec/). Where the running product differs from a specification the code shows what exists and the register's Pending changes say what is owed. Removed behaviour is recorded in [../history/](../history/).
 
-**Released 2026-12-24 (W-89 to W-96):** the 30 question paper, projects for every kind of job, the readiness check before AI Matching, and V-HINT report 4.0 with its consent. The assessment and report they replaced: [../history/removal-conversation-assessment-2026-12-23.md](../history/removal-conversation-assessment-2026-12-23.md) and [../history/removal-vhint-report-3-2026-12-23.md](../history/removal-vhint-report-3-2026-12-23.md).
+**Released 2026-12-24 (W-92 to W-96):** projects for every kind of job, the readiness check before AI Matching, and V-HINT report 4.0 with its consent. **Built, release pending (W-106):** the Vivekium AI interview, which replaces the 30 question paper released the same day ([record](../history/removal-assessment-paper-2026-12-25.md)); production runs the paper until the release. The report it replaced: [../history/removal-vhint-report-3-2026-12-23.md](../history/removal-vhint-report-3-2026-12-23.md).
 
 ## 1. What the product is
 
@@ -55,7 +55,7 @@ flowchart LR
     D --> E["Applications, sourced, databank"]
     E --> F["Yukti reads resumes, one rank"]
     F --> G["Recruiter invites"]
-    G --> H["Proctored assessment, graded by Miti"]
+    G --> H["AI interview, proctored, graded by Miti"]
     H --> I["V-HINT Analysis"]
     I --> J["Pipeline: interview, offer, join"]
 ```
@@ -95,7 +95,7 @@ Detail and the state tables: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.
 - **Project Evidence Intelligence (W-93).** Optional projects (name, up to 100 words, a ZIP file or a public GitHub link), for every kind of job. The files are read into a durable record, the originals are deleted after the record is read back, and the candidate sees each project's state and can retry or remove it. The evidence is used in AI Matching, in the questions and in the report. A project explains a skill and never moves its grade; having none never blocks or lowers anything. See [../spec/PROJECT_EVIDENCE_INTELLIGENCE.md](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md).
 - **One identity.** One person has one candidate record, linked at sign-in on a verified address. Delete My Profile erases the record and the Firebase identity.
 - **Deleting a company archives it** (register W-43). The company is hidden, its users are disabled and their sessions end, its open jobs close, its invoices and payment ledger are kept, and its candidates stay linked to it, invisible to every other company. Its stored files are erased after `TENANT_ARCHIVE_OBJECT_RETENTION_DAYS` (30) by a nightly sweep. A candidate's own files stay until the candidate deletes the profile: verification documents (V-47), photo, project files and the resume of anyone with an account. Nothing restores it, and there is no hard delete.
-- **Consent.** Registration consents are a versioned per-item catalogue. Before the assessment the candidate ticks one agreement to the Terms of Service and Privacy Policy; the statements beside it say that the session is recorded and that the report and the video are shared with this job's hiring team (W-96). It can be withdrawn at any time in the portal.
+- **Consent.** Registration consents are a versioned per-item catalogue. Before the assessment the candidate ticks one agreement to the Terms of Service and Privacy Policy; since W-106 (built, release pending) it is one checkbox under the full terms in a scroll box, covering the collection and AI analysis of the answers and the sharing of the report and transcript with this job's hiring team. There is no recording. Withdrawal is through Vivekium support; there is no withdraw control in the portal.
 - **Messages and updates.** A candidate is told in the Updates feed (a fixed catalogue, no model, no number) and can chat with the company; recruiters write through one outbound email path.
 
 ## 8. Resume reading and ranking (Yukti)
@@ -108,17 +108,17 @@ Part weights are internal. Yukti scores five parts (Must-have 45, Nice-to-have 1
 
 ## 9. Assessment
 
-Register W-89 to W-93. Detail: [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), [../spec/ASSESSMENT_QUESTION_FORMATS.md](../spec/ASSESSMENT_QUESTION_FORMATS.md), [../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md), [../spec/PROCTORING.md](../spec/PROCTORING.md).
+Register W-106 (built, release pending) and W-92, W-93. Detail: [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), [../spec/PROCTORING.md](../spec/PROCTORING.md).
 
 - **Invitation.** Applying never starts one. A recruiter selects up to 200 applicants per batch; the batch is checked for credit once, refuses a closed job or unsaved Skills, and reports skipped candidates with reasons. The invitation is the assessment row and has one writer.
-- **One paper of 30 questions on one 60 minute clock**, kept by the server. Entry Level and Junior: 15 conceptual and 15 case study, or 13 case study and 2 coding for an IT job. Managerial, Leadership and CXO: 10 conceptual and 20 case study.
-- **Preparation.** The candidate's projects are read first. The paper is then written from the bound snapshot, partly from the company's question bank, and every answer key is checked by a second model call.
-- **Answering.** A submitted answer is final; only a question marked for later opens again. At 60 minutes the server hands the paper in with every saved choice. No minus marks.
-- **Coding.** The candidate picks a language and types the code. Its syntax is checked, AI reviews it, and it is never run. A coding question counts as five.
-- **Proctoring is mandatory** and recorded. It watches the browser only. A lost camera or microphone pauses the clock within limits, and every blocked paste is on its own line of the proctoring report. It touches no score and never holds the report. The recording is removed with the job's records.
-- **Grading.** Points are fixed by code; Miti is the sole grader of a skill. A skill is graded, unanswered (an unanswered Must-have fails) or not assessed. A failed Must-have caps the overall.
+- **One text chat interview with Vivekium AI on one 60 minute clock**, kept by the server, with no per question timer. Entry Level and Junior: exactly 25 main questions; Managerial, Leadership and CXO: exactly 15. Code decides the count and the slot types (skill concepts, resume projects and work, problem solving and teamwork; or functional depth, strategy, people leadership); a model only words each question. No coding and no multiple choice. English only.
+- **Preparation.** Nothing starts until the company, leadership, hiring, JD and Skills inputs are complete and the candidate's projects are read. About half the questions are written at invite, the rest one ahead during the interview from the earlier answers; time spent waiting for one does not count.
+- **Turns.** At most one extra turn per main question, decided in code: a follow-up for an answer under 15 words, a redirect for an off topic one. Abuse and prompt injection are warned, recorded and lower the overall grade. Answers are final.
+- **Typing or voice.** The candidate types, or speaks and sees the words appear in the box to correct before sending (Amazon Transcribe streaming, `en-IN`). No audio is stored and no model rewrites the words.
+- **Proctoring is mandatory.** Desktop Chrome or Edge, fullscreen, keyboard lock and blocked shortcuts. No camera and no recording. Tab, fullscreen and clipboard events are warned and recorded, never end the interview and never move a grade. The report waits for the proctoring report and is never held by it.
+- **Grading.** Each main question is graded with its hidden rubric on the answer and its follow-up, on content only. Miti is the sole grader of a skill. A skill is graded, unanswered (an unanswered Must-have fails) or not assessed. A failed Must-have caps the overall.
 - **Credit.** One credit is spent per completed assessment.
-- **An assessment started before the release** finishes the old way: a conversation with a clock per question (W-91).
+- **Assessments already in progress** restart in this format with new consent and fresh time, and use no second credit. Completed ones are never touched.
 
 ## 10. The V-HINT Analysis
 
@@ -126,11 +126,12 @@ The **Tatva Assessment** is the process; the **V-HINT Analysis** is the document
 
 - **Immutable**, with no retake. Every completed assessment gets one.
 - **Words only:** Highly Matching, Matching, Partly Matching, Not Matching, or Not assessed, on every section, sub-section and skill (cut points in `services/rating.py`).
-- **Fixed order:** header, candidate, job brief, Overall Analysis, Job-based Requirements, Functional Alignment, Business Match, Performance Outcomes, Joining Prediction, Stay Prediction, Proctoring, Background Verification, and a transcript of every question, the answer and whether it was right.
+- **Fixed order:** header, candidate, job brief, Overall Analysis, Job-based Requirements, Functional Alignment, Business Match, Performance Outcomes, Joining Prediction, Stay Prediction, Proctoring, Background Verification, and a transcript of every question, its follow-up, the answers, a grade word and a short reason.
+- **Conduct penalty (W-106, built, release pending).** Each confirmed abuse or prompt injection lowers the overall grade one step, at most two, and the report says why.
 - **Recommendation:** Proceed, Proceed with focus areas, Hold or Do not proceed. It helps the hiring manager, whose decision is logged beside the report.
 - **The hiring manager's settings.** The job level, five performance outcomes and the joining and stay answers are confirmed and locked one way; a later change needs a reason and writes a new version.
 - **Joining and stay** read the candidate's own answers against the role. Each has a likelihood word, reasons, what is unknown and the line "Based on what the candidate told us. Not a promise." They never change a grade.
-- **Sharing.** The consent that starts the assessment covers the report and the video. Both can be viewed and downloaded as soon as they are ready, for this job only. A refusal or withdrawal closes them at once.
+- **Sharing.** The consent that starts the assessment covers the report and its transcript. Both can be viewed and downloaded as soon as they are ready, for this job only. A refusal, or a withdrawal made through Vivekium support, closes them at once. A video stored for an earlier assessment still plays and downloads under the same rule; new results have none.
 - **Earlier reports** open in the new layout with their recorded findings. Nothing is graded again.
 
 ## 11. Pipeline, communications and verification
@@ -146,7 +147,7 @@ The **Tatva Assessment** is the process; the **V-HINT Analysis** is the document
 
 **Subscribers on the retired monthly plans (C-10):** no new subscription is sold and a plan cannot be switched. An existing subscription renews on its old terms and can be cancelled. Moving it to the plans at renewal is not built: the terms are unresolved (OPEN T-04).
 
-**Credit rules.** One completed assessment spends one credit, including STEM; incomplete assessments, no-shows and old-profile reviews spend none; credits pool across all open jobs. Derived per-assessment prices are never shown.
+**Credit rules.** One completed assessment spends one credit, including STEM, charged once on completion; incomplete assessments, no-shows, old-profile reviews and an unfinished assessment restarted in the interview format (W-106) spend none; credits pool across all open jobs. Derived per-assessment prices are never shown.
 
 The balance is the sum of an append-only ledger in integer sub-units (60 per credit); every write is idempotent. A completed assessment is charged even into the negative; a negative balance blocks the next invitation batch. Every open invitation and every running assessment holds one credit until it completes or is settled: an invitation batch or a first start is refused when the balance does not cover that held work plus the new work (W-47). The recruiter is told there are not enough credits for another invitation; the candidate is told only that the assessment cannot start yet. A warning fires at or below 30 percent; at zero, new job creation and new assessment starts are blocked while an active conversation may finish and report finalization waits. Zero credits never block login or reads. Demonstration companies are exempt from refusals, never from records. Payment runs through Razorpay; webhooks are deduplicated. A new company becomes active only after its first plan payment.
 

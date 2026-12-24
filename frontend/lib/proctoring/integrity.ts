@@ -1,9 +1,8 @@
 /**
  * The integrity self-check (proctoring spec section 9).
  *
- * Periodically asks four questions of the client's own machinery: is the
- * camera stream live, is the microphone stream live, is the inference worker
- * still answering, are the lockdown handlers still on the page. The answers
+ * Periodically asks the client's own machinery whether the lockdown and
+ * focus handlers are still on the page. The answers
  * travel on every heartbeat. A failure opens an episode; if it lasts
  * `integrity_failure_termination_seconds` the client reports
  * INTEGRITY_CHECK_FAILED with the duration and the server terminates; if it

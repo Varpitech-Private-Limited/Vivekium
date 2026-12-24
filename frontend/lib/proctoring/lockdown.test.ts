@@ -107,6 +107,53 @@ describe("lockdown", () => {
     expect(reported).toEqual([]);
   });
 
+  it("lets every editing key through, Shift+letters included", () => {
+    const shortcuts: number[] = [];
+    handle = installLockdown({ onBlocked: () => undefined, onShortcutBlocked: (n) => shortcuts.push(n) });
+    for (const name of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Backspace", "Delete", "Shift", "Enter", "Tab", "Home", "End", "x"]) {
+      expect(key({ key: name }).defaultPrevented, name).toBe(false);
+    }
+    expect(key({ key: "A", shiftKey: true }).defaultPrevented).toBe(false);
+    expect(key({ key: "ArrowLeft", shiftKey: true }).defaultPrevented).toBe(false);
+    expect(shortcuts).toEqual([]);
+  });
+
+  it("refuses every other Ctrl, Alt and Meta shortcut and reports them, rate limited", () => {
+    let clock = 0;
+    const shortcuts: number[] = [];
+    const reported: string[] = [];
+    handle = installLockdown({
+      onBlocked: (action) => reported.push(action),
+      onShortcutBlocked: (repeats) => shortcuts.push(repeats),
+      shortcutReportMs: 5000,
+      now: () => clock,
+    });
+    for (const init of [
+      { key: "a", ctrlKey: true },
+      { key: "r", ctrlKey: true },
+      { key: "t", metaKey: true },
+      { key: "ArrowLeft", altKey: true },
+      { key: "z", ctrlKey: true },
+    ]) {
+      expect(key(init).defaultPrevented, JSON.stringify(init)).toBe(true);
+    }
+    expect(shortcuts).toEqual([1]);
+    clock = 6000;
+    key({ key: "w", ctrlKey: true });
+    expect(shortcuts).toEqual([1, 5]);
+    // Named actions keep their own report.
+    expect(reported).toEqual([]);
+  });
+
+  it("passes Ctrl+C, Ctrl+X and Ctrl+V so the clipboard event is refused by name", () => {
+    const shortcuts: number[] = [];
+    handle = installLockdown({ onBlocked: () => undefined, onShortcutBlocked: (n) => shortcuts.push(n) });
+    for (const letter of ["c", "x", "v"]) {
+      expect(key({ key: letter, ctrlKey: true }).defaultPrevented, letter).toBe(false);
+    }
+    expect(shortcuts).toEqual([]);
+  });
+
   it("stops selection outside a field and allows it inside one", () => {
     install();
     const style = document.getElementById("proctoring-lockdown");

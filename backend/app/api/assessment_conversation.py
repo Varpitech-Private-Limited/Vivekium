@@ -464,9 +464,9 @@ def _consent_state(
 ) -> ConsentStateOut:
     terms = assessment_consent.shown_terms(conversation, consent)
     return ConsentStateOut(
-        # Before the start an earlier wording is asked again (W-96).
+        # Before the start an earlier version is asked again (W-96, W-106).
         consented=consent is not None and (
-            conversation.started_at is not None or assessment_consent.covers_sharing(consent)
+            conversation.started_at is not None or assessment_consent.is_current(consent)
         ),
         consent=ConsentTermsOut(
             text=terms.text,

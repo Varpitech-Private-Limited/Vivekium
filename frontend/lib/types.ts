@@ -1268,9 +1268,12 @@ export interface ConsentItemStatus extends ConsentCatalogueItem {
  *  One text for the one mode; the versions travel with it so the screen shows
  *  what the server will record. */
 export interface AssessmentConsentTerms {
+  /** The full terms, shown in the scrollable box. */
   text: string;
-  /** What the one tick also covers, shown beside it. */
+  /** What the one tick also covers. */
   statements: string[];
+  /** The sentence beside the checkbox, verbatim. */
+  checkbox_label: string;
   consent_version: string;
   privacy_policy_version: string;
   terms_version: string;
@@ -1283,11 +1286,11 @@ export interface AssessmentConsentState {
   consent: AssessmentConsentTerms;
 }
 
-export interface VideoRecordingStatus {
-  recording_id: string;
-  status: string;
-  message: string;
-  can_retry_upload: boolean;
+/** GET /assessments/conversations/links/{id}/readiness: whether the
+ *  interview can open, with the server's plain sentence. */
+export interface InterviewReadiness {
+  state: "preparing" | "waiting_projects" | "waiting_company" | "ready" | "in_progress" | "finished" | "failed";
+  message: string | null;
 }
 
 // ── Client-portal video access (2026-09-05 dashboard/video spec 15-18) ──────

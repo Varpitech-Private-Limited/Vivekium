@@ -1,54 +1,34 @@
 // @vitest-environment jsdom
 //
-// The running session's wiring (Phase 3, 2026-09-24).
+// The running session's wiring.
 //
 // Every detector here is a double; what is exercised is what the runtime does
-// with their answers, because that is where the device pause lives:
+// with their answers:
 //
-//   - a device the pause owns must not ALSO be an integrity failure, or the
-//     self-check ends the session a minute into a two-minute grace;
-//   - the grace deadline must be the server's, moved onto this device's clock;
-//   - a candidate who reloads during a pause must be able to lift it;
-//   - a recovery must start a new recording segment on the NEW tracks;
-//   - one blocked paste must be one event and one count, whichever layer saw it.
+//   - one blocked paste is one event and one count, whichever layer saw it;
+//   - a refused shortcut is a KEYBOARD_SHORTCUT_BLOCKED note;
+//   - leaving fullscreen and coming back from another window reach the shell;
+//   - the self-check asks only about the page's own handlers.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api";
 
-import type { EventIn, HeartbeatOut, IngestOut, SessionOut } from "./api";
+import type { EventIn, IngestOut, SessionOut } from "./api";
 import type { ProctoringClientConfig } from "./config";
-import type { LossKind } from "./device-watch";
-
-type Handler<T> = ((value: T) => void) | null;
 
 const hoisted = vi.hoisted(() => ({
   postEvents: vi.fn(),
   acknowledgeWarning: vi.fn(),
-  camera: {
-    options: null as null | { onLost: (kind: LossKind) => void; onRecovered: (stream: MediaStream) => void },
-    live: true,
-    stream: null as MediaStream | null,
-    reacquire: vi.fn(),
+  lockdown: {
+    onBlocked: null as null | ((action: string, via?: string) => void),
+    onShortcutBlocked: null as null | ((repeats: number) => void),
   },
-  audio: {
-    options: null as null | {
-      onLost: (kind: LossKind) => void;
-      onRecovered: (stream: MediaStream) => void;
-      upload: (...args: unknown[]) => unknown;
-    },
-    live: true,
-    stream: null as MediaStream | null,
-    reacquire: vi.fn(),
+  focus: {
+    onFullscreenChange: null as null | ((fullscreen: boolean) => void),
+    onReturned: null as null | (() => void),
   },
-  recorder: { start: vi.fn(), restart: vi.fn(), stop: vi.fn() },
-  lockdown: { onBlocked: null as Handler<string> | ((action: string, via?: string) => void) },
-  heartbeat: {
-    onResult: null as null | ((result: HeartbeatOut, sentAt: number, receivedAt: number) => void),
-    monitoring: null as null | (() => unknown),
-    beat: vi.fn(),
-  },
-  integrity: { probe: null as null | (() => { camera: boolean; microphone: boolean }), check: vi.fn() },
+  heartbeat: { monitoring: null as null | (() => unknown) },
 }));
 
 vi.mock("./api", async () => {
@@ -61,64 +41,45 @@ vi.mock("./api", async () => {
   };
 });
 
-vi.mock("./devices", () => ({
-  DeviceMonitor: class {
-    private readonly held: typeof hoisted.camera;
-    constructor(options: { device: "camera" | "microphone" } & NonNullable<typeof hoisted.camera.options>) {
-      this.held = options.device === "camera" ? hoisted.camera : hoisted.audio;
-      this.held.options = options;
-    }
-    start = () => undefined;
-    stop = () => undefined;
-    live = () => this.held.live;
-    currentStream = () => this.held.stream;
-    reacquire = () => this.held.reacquire();
-  },
-}));
-vi.mock("./recorder", () => ({
-  SessionRecorder: class {
-    start = hoisted.recorder.start;
-    restart = hoisted.recorder.restart;
-    stop = hoisted.recorder.stop;
-  },
-}));
-
 vi.mock("./lockdown", () => ({
-  installLockdown: (options: { onBlocked: (action: string, via?: string) => void }) => {
+  installLockdown: (options: typeof hoisted.lockdown) => {
     hoisted.lockdown.onBlocked = options.onBlocked;
+    hoisted.lockdown.onShortcutBlocked = options.onShortcutBlocked;
     return { release: () => undefined, installed: () => true };
   },
 }));
 
 vi.mock("./focus", () => ({
-  watchFocus: () => ({
-    release: () => undefined,
-    installed: () => true,
-    requestFullscreen: () => Promise.resolve(true),
-  }),
+  watchFocus: (options: typeof hoisted.focus) => {
+    hoisted.focus.onFullscreenChange = options.onFullscreenChange;
+    hoisted.focus.onReturned = options.onReturned;
+    return {
+      release: () => undefined,
+      installed: () => true,
+      isFullscreen: () => true,
+      requestFullscreen: () => Promise.resolve(true),
+    };
+  },
 }));
 
 vi.mock("./displays", () => ({ watchDisplays: () => ({ release: () => undefined }) }));
 
 vi.mock("./heartbeat", () => ({
-  startHeartbeat: (options: {
-    onResult: typeof hoisted.heartbeat.onResult;
-    monitoring: () => unknown;
-  }) => {
-    hoisted.heartbeat.onResult = options.onResult;
+  startHeartbeat: (options: { monitoring: () => unknown }) => {
     hoisted.heartbeat.monitoring = options.monitoring;
-    return { stop: () => undefined, beat: hoisted.heartbeat.beat };
+    return { stop: () => undefined, beat: vi.fn() };
   },
 }));
 
 vi.mock("./integrity", () => ({
-  startIntegrityCheck: (options: { probe: () => { camera: boolean; microphone: boolean } }) => {
-    hoisted.integrity.probe = options.probe;
-    return { stop: () => undefined, check: hoisted.integrity.check, current: options.probe };
-  },
+  startIntegrityCheck: (options: { probe: () => unknown }) => ({
+    stop: () => undefined,
+    check: vi.fn(),
+    current: options.probe,
+  }),
 }));
 
-import { pauseScreenOpen, SessionRuntime, type PauseView } from "./session";
+import { SessionRuntime } from "./session";
 
 const CONFIG = {
   max_warnings: 3,
@@ -142,18 +103,6 @@ const SESSION: SessionOut = {
   config: CONFIG,
 };
 
-const RECORDING = {
-  conversation_id: "conversation-1",
-  recording_id: "recording-1",
-  status: "recording",
-  part_min_bytes: 5_242_880,
-  part_max_bytes: 16_777_216,
-  video_bits_per_second: 400_000,
-  audio_bits_per_second: 48_000,
-  max_width: 640,
-  max_height: 360,
-};
-
 function ingest(overrides: Partial<IngestOut> = {}): IngestOut {
   return {
     accepted: 1,
@@ -166,53 +115,31 @@ function ingest(overrides: Partial<IngestOut> = {}): IngestOut {
   };
 }
 
-function heartbeat(overrides: Partial<HeartbeatOut> = {}): HeartbeatOut {
-  return {
-    status: "active",
-    warnings_used: 0,
-    server_time: new Date(Date.now()).toISOString(),
-    interval_seconds: 10,
-    termination: null,
-    ...overrides,
-  };
-}
-
 /** Every event posted so far, in order. */
 function posted(): EventIn[] {
   return hoisted.postEvents.mock.calls.flatMap((call) => call[1] as EventIn[]);
 }
 
-function build(session: SessionOut = SESSION) {
-  const views: PauseView[] = [];
+function build() {
   const ended: string[] = [];
-  const runtime = new SessionRuntime(
-    session,
-    {
-      camera: { id: "camera-0" } as unknown as MediaStream,
-      microphone: { id: "microphone-0" } as unknown as MediaStream,
+  const fullscreen: boolean[] = [];
+  let left = 0;
+  const runtime = new SessionRuntime(SESSION, {
+    onWarning: () => undefined,
+    onTermination: () => undefined,
+    onSessionEnded: (message) => ended.push(message),
+    onFullscreenChange: (value) => fullscreen.push(value),
+    onLeft: () => {
+      left += 1;
     },
-    {
-      onWarning: () => undefined,
-      onTermination: () => undefined,
-      onSessionEnded: (message) => ended.push(message),
-      onPauseChange: (view) => views.push(view),
-    },
-    RECORDING
-  );
+  });
   runtime.start();
-  return { runtime, views, ended };
+  return { runtime, ended, fullscreen, left: () => left };
 }
-
-const NOW = Date.UTC(2026, 8, 24, 10, 0, 0);
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.setSystemTime(NOW);
   hoisted.postEvents.mockResolvedValue(ingest());
-  hoisted.camera.live = true;
-  hoisted.audio.live = true;
-  hoisted.camera.stream = { id: "camera-0" } as unknown as MediaStream;
-  hoisted.audio.stream = { id: "microphone-0" } as unknown as MediaStream;
 });
 
 afterEach(() => {
@@ -220,165 +147,28 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("the integrity check and the device pause", () => {
-  it("does not count a device the pause owns, while the heartbeat still reports it down", () => {
+describe("the session's own machinery", () => {
+  it("reports only whether its handlers are installed", () => {
     const { runtime } = build();
-    hoisted.camera.live = false;
-    // Lost but not yet known to the watch: an integrity failure like any other.
-    expect(hoisted.integrity.probe?.().camera).toBe(false);
-    hoisted.camera.options?.onLost("stream");
-    expect(hoisted.integrity.probe?.().camera).toBe(true);
-    expect(runtime.probe().camera).toBe(false);
-    // The heartbeat body is the honest probe, and asking for it runs the check.
-    expect((hoisted.heartbeat.monitoring?.() as { camera: boolean }).camera).toBe(false);
-    expect(hoisted.integrity.check).toHaveBeenCalled();
-    runtime.stop();
-  });
-});
-
-describe("the pause picture", () => {
-  it("places the server's grace deadline on this device's clock", () => {
-    const { runtime, views } = build();
-    // The server's clock runs five seconds ahead of this device's.
-    const skew = 5000;
-    hoisted.heartbeat.onResult?.(
-      heartbeat({
-        server_time: new Date(NOW + skew).toISOString(),
-        pause: {
-          paused: true,
-          grace_deadline_at: new Date(NOW + skew + 120_000).toISOString(),
-          pauses_used: 1,
-          max_pauses: 2,
-        },
-      }),
-      NOW,
-      NOW
-    );
-    const view = views.at(-1)!;
-    expect(view.serverPaused).toBe(true);
-    expect(view.graceDeadlineMs).toBe(NOW + 120_000);
-    expect([view.pausesUsed, view.maxPauses]).toEqual([1, 2]);
-    expect(pauseScreenOpen(view)).toBe(true);
+    expect(hoisted.heartbeat.monitoring?.()).toEqual({ handlers: true });
+    expect(runtime.probe()).toEqual({ handlers: true });
     runtime.stop();
   });
 
-  it("opens the screen once a loss is reported, before the server has answered", async () => {
-    const { runtime, views } = build();
-    hoisted.camera.live = false;
-    hoisted.camera.options?.onLost("stream");
-    // Inside the glitch allowance: nothing on screen.
-    expect(pauseScreenOpen(views.at(-1)!)).toBe(false);
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(posted().map((event) => event.event_type)).toContain("CAMERA_STREAM_FAILED");
-    const view = views.at(-1)!;
-    expect(view.lostDevices).toEqual(["camera"]);
-    expect(pauseScreenOpen(view)).toBe(true);
-    runtime.stop();
-  });
-
-  it("tells the server the devices are back after a reload into an open pause, once", async () => {
+  it("records a refused shortcut as KEYBOARD_SHORTCUT_BLOCKED", async () => {
     const { runtime } = build();
-    const pause = { paused: true, grace_deadline_at: new Date(NOW + 90_000).toISOString(), pauses_used: 1, max_pauses: 2 };
-    hoisted.heartbeat.onResult?.(heartbeat({ pause }), NOW, NOW);
-    hoisted.heartbeat.onResult?.(heartbeat({ pause }), NOW, NOW);
-    await vi.advanceTimersByTimeAsync(0);
-    const recoveries = posted().filter((event) => event.event_type === "DEVICE_RECOVERED");
-    expect(recoveries).toHaveLength(1);
-    expect(recoveries[0].metadata).toEqual({ devices: [], resumed: true });
+    hoisted.lockdown.onShortcutBlocked?.(3);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(posted()).toEqual([expect.objectContaining({ event_type: "KEYBOARD_SHORTCUT_BLOCKED", metadata: { repeats: 3 } })]);
     runtime.stop();
   });
 
-  it("reads the pause the session was opened with, and lifts it at once after a reload", async () => {
-    const pause = {
-      paused: true,
-      message: "Your camera has stopped, so the assessment is paused.",
-      grace_deadline_at: new Date(NOW + 90_000).toISOString(),
-      pauses_used: 1,
-      max_pauses: 2,
-    };
-    const { runtime, views } = build({ ...SESSION, pause });
-    // Shown before any heartbeat has answered: the page does not sit on a
-    // question the server will refuse.
-    expect(views.at(-1)!.serverPaused).toBe(true);
-    expect(views.at(-1)!.message).toBe(pause.message);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(posted().filter((event) => event.event_type === "DEVICE_RECOVERED")).toHaveLength(1);
-    // The first heartbeat is no longer the first statement, so it sends nothing more.
-    hoisted.heartbeat.onResult?.(heartbeat({ pause }), NOW, NOW);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(posted().filter((event) => event.event_type === "DEVICE_RECOVERED")).toHaveLength(1);
-    runtime.stop();
-  });
-
-  it("carries the server's sentence only while the pause is open", () => {
-    const { runtime, views } = build();
-    hoisted.heartbeat.onResult?.(
-      heartbeat({
-        pause: {
-          paused: true,
-          message: "The server's words.",
-          grace_deadline_at: new Date(NOW + 60_000).toISOString(),
-          pauses_used: 1,
-          max_pauses: 2,
-        },
-      }),
-      NOW,
-      NOW
-    );
-    expect(views.at(-1)!.message).toBe("The server's words.");
-    hoisted.heartbeat.onResult?.(
-      heartbeat({
-        pause: { paused: false, message: "stale", grace_deadline_at: null, pauses_used: 1, max_pauses: 2 },
-      }),
-      NOW,
-      NOW
-    );
-    expect(views.at(-1)!.message).toBeNull();
-    runtime.stop();
-  });
-
-  it("sends no such recovery when the first word from the server is not a pause", async () => {
-    const { runtime } = build();
-    hoisted.heartbeat.onResult?.(
-      heartbeat({ pause: { paused: false, grace_deadline_at: null, pauses_used: 0, max_pauses: 2 } }),
-      NOW,
-      NOW
-    );
-    await vi.advanceTimersByTimeAsync(0);
-    expect(posted()).toEqual([]);
-    runtime.stop();
-  });
-});
-
-describe("a recovery", () => {
-  it("starts a new recording segment on the new tracks once every device is back", () => {
-    const { runtime } = build();
-    expect(hoisted.recorder.start).toHaveBeenCalledWith(
-      { id: "camera-0" },
-      { id: "microphone-0" }
-    );
-    hoisted.camera.options?.onLost("stream");
-    hoisted.audio.options?.onLost("permission");
-    hoisted.camera.stream = { id: "camera-1" } as unknown as MediaStream;
-    hoisted.camera.options?.onRecovered(hoisted.camera.stream);
-    // The microphone is still down: no segment on half a session.
-    expect(hoisted.recorder.restart).not.toHaveBeenCalled();
-    hoisted.audio.stream = { id: "microphone-1" } as unknown as MediaStream;
-    hoisted.audio.options?.onRecovered(hoisted.audio.stream);
-    expect(hoisted.recorder.restart).toHaveBeenCalledWith({ id: "camera-1" }, { id: "microphone-1" });
-    runtime.stop();
-  });
-
-  it("is attempted for the lost devices only when the candidate presses Try again", async () => {
-    const { runtime } = build();
-    hoisted.audio.options?.onLost("permission");
-    hoisted.audio.reacquire.mockImplementation(async () => {
-      hoisted.audio.options?.onRecovered({ id: "microphone-1" } as unknown as MediaStream);
-      return true;
-    });
-    await expect(runtime.retryDevices()).resolves.toBe(true);
-    expect(hoisted.audio.reacquire).toHaveBeenCalledTimes(1);
-    expect(hoisted.camera.reacquire).not.toHaveBeenCalled();
+  it("tells the shell when fullscreen changes and when the candidate comes back", () => {
+    const { runtime, fullscreen, left } = build();
+    hoisted.focus.onFullscreenChange?.(false);
+    hoisted.focus.onReturned?.();
+    expect(fullscreen).toEqual([false]);
+    expect(left()).toBe(1);
     runtime.stop();
   });
 });

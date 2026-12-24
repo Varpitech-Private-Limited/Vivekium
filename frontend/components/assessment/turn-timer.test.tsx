@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 //
-// The turn's countdown renders the SERVER's clock (Appendix B section 3,
-// PLAN-p3 section 3.4). What is pinned here is the one property that makes it
-// safe to show: the time left comes from the server's two instants, the
-// browser's clock contributes only the time since the response arrived, a
-// paused turn is frozen, and zero is reported exactly once per deadline.
+// The interview's session clock renders the SERVER's clock
+// (AI_INTERVIEW_DESIGN section 1). What is pinned here is the one property
+// that makes it safe to show: the time left comes from the server's two
+// instants, the browser's clock contributes only the time since the response
+// arrived, a paused clock is frozen and says why, and zero is reported exactly
+// once per deadline.
 
 import * as React from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { TurnTimer, formatClock, readingInstant, remainingMs } from "./turn-timer";
+import { SessionClock, formatClock, readingInstant, remainingMs } from "./turn-timer";
 
 const SERVER_NOW = "2026-09-24T10:00:00.000Z";
 const DEADLINE = "2026-09-24T10:03:00.000Z"; // three minutes after server_now
@@ -59,10 +60,11 @@ describe("formatClock", () => {
     expect(formatClock(1)).toBe("0:01");
     expect(formatClock(0)).toBe("0:00");
     expect(formatClock(1_200_000)).toBe("20:00");
+    expect(formatClock(3_600_000)).toBe("60:00");
   });
 });
 
-describe("TurnTimer", () => {
+describe("SessionClock", () => {
   let nowMs = 0;
   const now = () => nowMs;
 
@@ -74,10 +76,10 @@ describe("TurnTimer", () => {
     vi.useRealTimers();
   });
 
-  function mount(props: Partial<React.ComponentProps<typeof TurnTimer>> = {}) {
+  function mount(props: Partial<React.ComponentProps<typeof SessionClock>> = {}) {
     const onExpire = vi.fn();
     const utils = render(
-      <TurnTimer
+      <SessionClock
         deadlineAt={DEADLINE}
         serverNow={SERVER_NOW}
         receivedAtMs={5_000}
@@ -91,7 +93,7 @@ describe("TurnTimer", () => {
     return { onExpire, ...utils };
   }
 
-  const reading = () => screen.getByTestId("turn-timer-value").textContent;
+  const reading = () => screen.getByTestId("session-clock-value").textContent;
 
   it("counts down from the server's allocation and reports zero exactly once", () => {
     const { onExpire } = mount();
@@ -116,14 +118,15 @@ describe("TurnTimer", () => {
   });
 
   it("freezes while paused, says why, and never expires", () => {
-    const { onExpire } = mount({ paused: true, pauseLabel: "Paused while you read the warning" });
+    const { onExpire } = mount({ paused: true, pauseLabel: "Preparing your next question" });
     act(() => {
       nowMs += 600_000;
       vi.advanceTimersByTime(5_000);
     });
     expect(reading()).toBe("3:00");
-    expect(screen.getByText("Paused while you read the warning")).toBeTruthy();
-    expect(screen.getByTestId("turn-timer").getAttribute("data-paused")).toBe("true");
+    expect(screen.getByText("Preparing your next question")).toBeTruthy();
+    expect(screen.queryByText("Time is nearly up")).toBeNull();
+    expect(screen.getByTestId("session-clock").getAttribute("data-paused")).toBe("true");
     expect(onExpire).not.toHaveBeenCalled();
   });
 
@@ -138,7 +141,7 @@ describe("TurnTimer", () => {
     // time left when the response arrived would hand the candidate a minute
     // the server never gave them.
     rerender(
-      <TurnTimer
+      <SessionClock
         deadlineAt={DEADLINE}
         serverNow={SERVER_NOW}
         receivedAtMs={5_000}
@@ -165,7 +168,7 @@ describe("TurnTimer", () => {
     expect(onExpire).toHaveBeenCalledTimes(1);
     // The server extended the deadline by a pause this browser did not see.
     rerender(
-      <TurnTimer
+      <SessionClock
         deadlineAt="2026-09-24T10:03:30.000Z"
         serverNow="2026-09-24T10:03:00.000Z"
         receivedAtMs={nowMs}

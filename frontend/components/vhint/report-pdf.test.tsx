@@ -6,13 +6,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { DEMO_PAPERS } from "@/lib/demo-backend/content/papers";
-import { paperReport, readPaper } from "@/lib/demo-backend/content/papers/reading";
 import { runtimeOf } from "@/lib/demo-backend/handlers/candidate-assessment";
 import "@/lib/demo-backend/handlers/vhint-pdf";
 import { DemoReply, match } from "@/lib/demo-backend/router";
 import { signIn } from "@/lib/demo-backend/session";
 import { finishAssessment } from "@/lib/demo-sim/actions";
+import { interviewRecord, readInterview, writeInterview, type AnswerRecord } from "@/lib/demo-sim/interview";
 import { resetDemo, update } from "@/lib/demo-sim/store";
 import { MATCH_WORDS, type VHintReport } from "@/lib/vhint-report";
 import { VHintReportView } from "./report";
@@ -61,22 +60,20 @@ beforeEach(() => {
   resetDemo();
   update((draft) => {
     draft.session.company = "p-owner";
-    const paper = DEMO_PAPERS["managerial-engineering"];
-    // Every level of answer, and two left open.
-    const answers = Object.fromEntries(
-      paper.questions.map((question, index) => {
-        if (question.type === "coding" || index % 13 === 12) return [question.id, null];
-        const { id } = question.options[index % 4];
-        return [question.id, question.type === "mcq_multi" ? { selected_option_ids: [id] } : { selected_option_id: id }];
-      }),
+    const application = draft.applications.find((item) => item.id === SAT)!;
+    const setup = draft.hiring.setups[application.jobId];
+    const interview = writeInterview(setup, "Managerial", draft.candidates.find((item) => item.id === application.candidateId)!.profile);
+    // Every level of answer, one follow-up and one left open.
+    const said = ["Fine.", "I built and tested the service with the team.", "I built the release plan with the team, tested it with customers and fixed every issue we found before the deadline, because quality mattered most.", "When I led the project we decided to rebuild the data system so that customers got results faster. I set up testing, planned the release with the team and measured the results each week for the business."];
+    const answers: Record<number, AnswerRecord> = Object.fromEntries(
+      interview.questions.slice(0, -1).map(({ position }) => [position, { main: said[position % 4], input: "typed", labels: [position % 4 ? "substantive" : "short"], ...(position % 4 ? {} : { extra: said[3], extraKind: "follow_up" }) }]),
     );
     const at = new Date().toISOString();
-    const application = draft.applications.find((item) => item.id === SAT)!;
     Object.assign(application.assessment, { consentedAt: at, reportDownload: true });
     const runtime = runtimeOf(application);
     runtime.sessionId = "sess";
-    runtime.paper = { paper, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, submitReason: "candidate", answers, submitted: [], reached: 0, pending: null };
-    finishAssessment(draft, SAT, paperReport(readPaper(paper, answers, draft.hiring.setups[application.jobId])));
+    runtime.interview = { interview, readyAt: at, startedAt: at, deadlineAt: at, finishedAt: at, endReason: "completed", turnSeq: 0, position: 16, turnKind: "main", messages: [], answers, draft: null, waiting: null, waited: true };
+    finishAssessment(draft, SAT, interviewRecord(readInterview(interview, answers, setup.skills.must)));
   });
   signIn({ portal: "company", personaId: "p-owner" });
 });
@@ -123,9 +120,18 @@ it("the product's own PDF gives each section the heading it has on the screen", 
   for (const title of sections) expect(source, `on the screen as "${title}"`).toContain(`"${title}"`);
 });
 
-it("several correct answers are a list on the screen, a line each in the PDF", async () => {
-  render(<VHintReportView report={(await get(`/api/v2/vhint/links/${SAT}`)) as VHintReport} />);
-  const drawn = await drawnIn(`/api/v2/vhint/links/${SAT}/pdf`);
+it("an interview question is printed with its word, its follow-up and its reason, as on the screen", async () => {
+  const report = (await get(`/api/v2/vhint/links/${SAT}`)) as VHintReport;
+  expect(report.report_version).toBe("4.1");
+  const drawn = (await drawnIn(`/api/v2/vhint/links/${SAT}/pdf`)).join(" ");
+  for (const label of ["Question 1", "Candidate's answer", "Further question", "Answer to the further question", "Why"]) expect(drawn).toContain(label);
+  expect(drawn).not.toContain("Correct answer");
+});
+
+it("several correct answers in an earlier report are a list on the screen, a line each in the PDF", async () => {
+  const OLD = "app-meena-data";
+  render(<VHintReportView report={(await get(`/api/v2/vhint/links/${OLD}`)) as VHintReport} />);
+  const drawn = await drawnIn(`/api/v2/vhint/links/${OLD}/pdf`);
   const [label] = page.getAllByText("Correct answers");
   const options = [...label.parentElement!.querySelectorAll("li")].map((node) => node.textContent!);
   expect(options.length).toBeGreaterThan(1);

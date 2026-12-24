@@ -39,21 +39,16 @@ GONE = re.compile(
     r"|gate\.require_answerable|gate\.enforce\(|proctoring_gate\.PAUSED_DETAIL",
 )
 
+#: Files that name a removed route only to prove it is gone.
+ASSERTS_ABSENCE = (
+    REPO / "frontend" / "lib" / "demo-backend" / "handlers" / "candidate-interview.test.ts",
+)
+
 #: Files another lane still has to clean, and who. MUST SHRINK TO EMPTY.
 PENDING: dict[str, str] = {
     "backend/app/api/assessment_recording.py": "voice-backend (removes the recording routes)",
     "backend/tests/test_device_pause.py": "voice-backend (removes the device pause)",
     "backend/tests/test_recordings_are_erased.py": "voice-backend (recording removal)",
-    "frontend/app/(candidate)/portal/(app)/assessments/[link_id]/page.test.tsx": "candidate-flow",
-    "frontend/components/assessment/assessment-conversation.test.tsx": "chat-ui",
-    "frontend/components/assessment/paper-player.test.tsx": "candidate-flow (paper UI removal)",
-    "frontend/components/assessment/voice-answer.test.tsx": "chat-ui (mic-button replaces it)",
-    "frontend/components/assessment/voice-answer.tsx": "chat-ui (mic-button replaces it)",
-    "frontend/lib/assessment/contracts.ts": "chat-ui",
-    "frontend/lib/assessment/paper.ts": "candidate-flow (paper removal)",
-    "frontend/lib/demo-backend/handlers/candidate-assessment.ts": "recruiter-demo",
-    "frontend/lib/demo-backend/handlers/candidate-paper.test.ts": "recruiter-demo",
-    "frontend/lib/demo-backend/handlers/candidate-paper.ts": "recruiter-demo",
 }
 
 GONE_MODULES = (
@@ -90,7 +85,7 @@ def test_no_paper_or_voice_upload_route_is_served() -> None:
 
 
 def test_nothing_names_what_was_removed() -> None:
-    hits = sweep(GONE, exempt=(THIS_FILE, *(REPO / path for path in PENDING)))
+    hits = sweep(GONE, exempt=(THIS_FILE, *ASSERTS_ABSENCE, *(REPO / path for path in PENDING)))
     assert not hits, "\n".join(hits)
 
 

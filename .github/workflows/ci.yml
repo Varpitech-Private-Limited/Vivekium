@@ -813,7 +813,7 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # The demo, as every sample person, in a real browser: every page opened, every
-  # control pressed, and three whole assessments taken from the invitation to the
+  # control pressed, and two whole AI interviews (Entry Level and CXO) taken from the invitation to the
   # PDF (frontend/scripts/demo-walk.mjs says what fails it). The parts together
   # are the whole walk.
   demo-walk:

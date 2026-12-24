@@ -16,7 +16,7 @@ from app.models.assessment import AssessmentConversation
 from app.models.candidate import Candidate, JobCandidateLink, Profile
 from app.models.job import Job
 from app.services import assessment_contract, evaluation_cycles
-from app.services.assessment_paper import inputs as paper_inputs
+from app.services.assessment_conversation import inputs as interview_inputs
 from app.services.vhint import gate, job_settings
 from harness.doubles.vhint_model import OUTCOMES
 from tests import conversation_world as cw
@@ -95,10 +95,10 @@ async def _sit(factory, own: cw.World) -> None:
 
 
 async def _asked(factory, own: cw.World) -> dict[str, Any]:
-    """The job as the paper's writer is told it."""
+    """The job as the interview's writer is told it."""
     async def read(s):
         conversation = await s.get(AssessmentConversation, own.conversation)
-        given = await paper_inputs.read_inputs(s, await s.get(Job, own.job), conversation)
+        given = await interview_inputs.read_inputs(s, await s.get(Job, own.job), conversation)
         return given.for_writer() | {"skills": sorted(k.name for k in given.contract.skills)}
 
     return await _in_scope(factory, read)

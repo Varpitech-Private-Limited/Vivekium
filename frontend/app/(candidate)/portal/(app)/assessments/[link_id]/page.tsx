@@ -1,18 +1,20 @@
 "use client";
 
-// The assessment page: one consent screen, then what stands before the paper
-// (Appendix B section 1: one mode).
+// The interview page: what stands before the interview, in order (design
+// section 1): the browser check, the terms and consent, the projects question
+// when the profile has none, the optional Join and Stay questions (V-56), then
+// the interview gate (`InterviewGate`): the server's readiness, then the
+// proctoring shell with its rules, system check and fullscreen, then the chat.
+// A session already consented to goes straight on, so a reload never re-asks
+// a settled question.
 //
-// There is no mode choice. Every candidate ticks the one agreement to the
-// Terms of Service and Privacy Policy, is asked once about projects when the
-// profile has none, is offered the optional Join and Stay questions (V-56),
-// and only then does the paper open (`PaperGate`): prepared first, then the
-// proctoring shell with its rules and system check, then the questions. A
-// session already consented to goes straight back into the paper, so a reload
-// never re-asks a settled question.
+// THE BROWSER FIRST. Only desktop Chrome and Microsoft Edge may sit the
+// interview, and a phone is told so before it is shown any terms. The server
+// refuses the same browsers at the consent route, and its sentence is shown
+// when it does.
 //
 // The server enforces every gate this page renders: a hand-crafted request
-// that skips a step meets the same 409 the screens prevent.
+// that skips a step meets the same refusal the screens prevent.
 
 import * as React from "react";
 import Link from "next/link";
@@ -20,7 +22,7 @@ import { useParams } from "next/navigation";
 
 import { AssessmentConsentScreen } from "@/components/assessment/assessment-consent-screen";
 import { JoinStayStep, type JoinStay } from "@/components/assessment/join-stay-step";
-import { PaperGate } from "@/components/assessment/paper-gate";
+import { InterviewGate } from "@/components/assessment/interview-gate";
 import {
   closeProjectPrompt,
   openProjectPrompt,
@@ -31,10 +33,12 @@ import { BrandLoader } from "@/components/brand";
 import { ErrorState } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/api";
+import { BROWSER_REFUSED, isSupportedBrowser, isUnsupportedBrowserError } from "@/lib/proctoring/browser";
 import type { AssessmentConsentState } from "@/lib/types";
 
 type Step =
   | "loading"
+  | "unsupported_browser"
   | "load_failed"
   | "consent"
   | "project_check"
@@ -52,6 +56,11 @@ export default function AssessmentPage() {
   const [joinStay, setJoinStay] = React.useState<JoinStay | null>(null);
 
   React.useEffect(() => {
+    if (!isSupportedBrowser()) {
+      setError(BROWSER_REFUSED);
+      setStep("unsupported_browser");
+      return;
+    }
     let cancelled = false;
     apiGet<AssessmentConsentState>(`/api/v2/assessments/conversations/links/${linkId}/consent`)
       .then((loaded) => {
@@ -86,6 +95,11 @@ export default function AssessmentPage() {
           setStep("project_check");
         } else setError("Your agreement was not recorded. Please try again.");
       } catch (acceptError: unknown) {
+        if (isUnsupportedBrowserError(acceptError)) {
+          setError(acceptError instanceof Error ? acceptError.message : BROWSER_REFUSED);
+          setStep("unsupported_browser");
+          return;
+        }
         setError(
           acceptError instanceof Error
             ? acceptError.message
@@ -135,6 +149,22 @@ export default function AssessmentPage() {
     return <BrandLoader label="Loading your assessment" />;
   }
 
+  if (step === "unsupported_browser") {
+    return (
+      <div className="mx-auto max-w-2xl" data-testid="unsupported-browser">
+        <ErrorState
+          title="Open this interview in Chrome or Microsoft Edge"
+          description={error ?? BROWSER_REFUSED}
+          action={
+            <Button asChild variant="outline">
+              <Link href="/portal/applications">Back to Applied Jobs</Link>
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
   if (step === "load_failed") {
     return (
       <div className="mx-auto max-w-2xl">
@@ -179,5 +209,5 @@ export default function AssessmentPage() {
     return <JoinStayStep linkId={linkId} data={joinStay} onDone={() => setStep("assessment")} />;
   }
 
-  return <PaperGate linkId={linkId} />;
+  return <InterviewGate linkId={linkId} />;
 }

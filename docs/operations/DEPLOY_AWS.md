@@ -37,7 +37,7 @@ Migrations are additive and forward only, because the version still live runs on
 | `plan.yml` | Pull request touching `infra/` | Posts the production plan; read-only role, no credentials for forks |
 | `scheduled.yml` | Monday 03:30 UTC | Drift plan that never applies; rescan of the newest released python and node images by digest (fails if one is missing); fails on a pending SNS subscription or more than 70 manual snapshots |
 | `rollback.yml` | Manual, owner approval | Moves `live` back (below) |
-| `ai-check.yml` | `release.yml`, after `live` moved and only when the code that writes papers, reports or project summaries changed, or manual | The live models write invented samples and the checks are shown ([HARNESS.md](../spec/HARNESS.md) section 9); undoes nothing |
+| `ai-check.yml` | `release.yml`, after `live` moved and only when the code that writes interview questions, reports or project summaries changed, or manual | The live models write invented samples and the checks are shown ([HARNESS.md](../spec/HARNESS.md) section 9); undoes nothing |
 | `aws-connection-check.yml` | Pull request touching the trust or that file, or manual | Checks the GitHub to AWS trust and its guardrails |
 
 No other workflow reaches production. The pilot pipeline and its Terraform (`infra/legacy/`) are being retired (register pending item 17).
@@ -88,7 +88,7 @@ aws lambda invoke --function-name vivekium-migrate --payload fileb://grant.json 
 
 ## Rolling back past the assessment paper
 
-Rolling back the functions to a version from before 2026-12-24 is not enough once a paper has started: the earlier version cannot serve it. Fix forward. What that release carried: [record](../verification/ASSESSMENT_RELEASE_2026-12-24.md).
+Rolling back the functions to a version from before 2026-12-24 is not enough once a paper has started: the earlier version cannot serve it. Fix forward. What that release carried: [record](../verification/ASSESSMENT_RELEASE_2026-12-24.md). The AI interview (W-106, built, release pending) moves the same line: once an interview has started, a release from before it cannot serve it, so fix forward there too.
 
 ## Not yet proven
 

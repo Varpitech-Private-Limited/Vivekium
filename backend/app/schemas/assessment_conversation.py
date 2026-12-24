@@ -76,9 +76,9 @@ class ConsentTermsOut(BaseModel):
     """
 
     text: str
-    #: What the one tick also covers, shown beside it.
+    #: The terms one statement each, in the order of `text`.
     statements: list[str]
-    #: The words beside the one tick.
+    #: The words of the one tick under the terms.
     checkbox_label: str
     consent_version: str
     privacy_policy_version: str

@@ -18,7 +18,16 @@
  *
  * Fullscreen can only be REQUESTED from a user gesture, so this module never
  * requests it on its own; the shell calls `requestFullscreen` from the Start
- * button and again from the warning's acknowledge button.
+ * button and from the "Return to fullscreen" button. Each time fullscreen is
+ * entered the keyboard lock is asked for where the browser has it
+ * (`navigator.keyboard.lock`, Chrome and Edge in fullscreen): it lets the page
+ * see shortcuts such as Ctrl+W that the browser would otherwise take. It is
+ * not available everywhere and the interview does not depend on it.
+ *
+ * The shell is told when fullscreen is left or entered (`onFullscreenChange`)
+ * and when the candidate came back from another tab or window
+ * (`onReturned`), so it can say "Other tabs or windows are not allowed." each
+ * time. Telling is all: the interview is never ended here.
  */
 import type { EventDraft } from "./events";
 
@@ -33,6 +42,9 @@ export interface FocusHandle {
 export interface FocusOptions {
   ignoreUnderMs: number;
   onEvent: (draft: EventDraft) => void;
+  onFullscreenChange?: (fullscreen: boolean) => void;
+  /** The candidate is back after being away at least `ignoreUnderMs`. */
+  onReturned?: () => void;
   document?: Document;
   window?: Window;
   now?: () => number;
@@ -40,6 +52,21 @@ export interface FocusOptions {
 
 export function isFullscreenSupported(doc: Document = document): boolean {
   return typeof doc.documentElement.requestFullscreen === "function";
+}
+
+type KeyboardLock = { keyboard?: { lock?: () => Promise<void> } };
+
+/** Ask for the keyboard lock where the browser offers it. Unsupported is
+ *  ordinary; a refusal is logged, because fullscreen and the lockdown still
+ *  stand without it. */
+export async function lockKeyboard(nav: Navigator): Promise<void> {
+  const lock = (nav as Navigator & KeyboardLock).keyboard?.lock;
+  if (typeof lock !== "function") return;
+  try {
+    await lock.call((nav as Navigator & KeyboardLock).keyboard);
+  } catch (error) {
+    console.warn("keyboard lock refused: " + (error instanceof Error ? error.message : "unknown"));
+  }
 }
 
 export function watchFocus(options: FocusOptions): FocusHandle {
@@ -66,14 +93,15 @@ export function watchFocus(options: FocusOptions): FocusHandle {
           duration_ms: Math.round(duration),
           metadata: {},
         });
+        options.onReturned?.();
       }
     }
   };
 
   const onFullscreenChange = () => {
-    if (doc.fullscreenElement === null) {
-      options.onEvent({ event_type: "FULLSCREEN_EXITED", metadata: {} });
-    }
+    const fullscreen = Boolean(doc.fullscreenElement);
+    if (!fullscreen) options.onEvent({ event_type: "FULLSCREEN_EXITED", metadata: {} });
+    options.onFullscreenChange?.(fullscreen);
   };
 
   doc.addEventListener("visibilitychange", reconcile);
@@ -82,19 +110,20 @@ export function watchFocus(options: FocusOptions): FocusHandle {
   doc.addEventListener("fullscreenchange", onFullscreenChange);
 
   return {
-    isFullscreen: () => doc.fullscreenElement !== null,
+    isFullscreen: () => Boolean(doc.fullscreenElement),
     installed: () => !released,
     requestFullscreen: async () => {
-      if (doc.fullscreenElement !== null) return true;
+      if (doc.fullscreenElement) return true;
       if (!isFullscreenSupported(doc)) return false;
       try {
         await doc.documentElement.requestFullscreen({ navigationUI: "hide" });
-        return true;
       } catch {
         // Refused without a user gesture, or by a browser policy. The caller
         // is told, and the next gesture is the next chance.
         return false;
       }
+      await lockKeyboard(win.navigator);
+      return true;
     },
     release: () => {
       released = true;

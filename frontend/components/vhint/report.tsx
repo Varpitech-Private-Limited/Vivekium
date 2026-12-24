@@ -13,12 +13,14 @@ import { cn } from "@/lib/utils";
 import {
   evidenceLead,
   correctLabel,
+  isInterviewItem,
   optionsIn,
   paragraphs,
   type Code,
   type EmployerCheck,
   type Evidence,
   type Group,
+  type InterviewItem,
   type Line,
   type Match,
   type Prediction,
@@ -591,6 +593,42 @@ function Answer({ item }: { item: TranscriptItem }) {
   );
 }
 
+/** One main question of an AI interview: its one extra turn when there was one, one grade word and a short reason. */
+function InterviewAnswer({ item }: { item: InterviewItem }) {
+  return (
+    <li className="py-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <h4 className="min-w-0 flex-1 basis-64 text-body font-semibold">
+          {item.position}. {item.question}
+        </h4>
+        <GradeChip grade={item.grade_word} />
+      </div>
+      <dl className="mt-3 space-y-3 text-body">
+        <div className="border-l-4 border-violet-600 pl-4">
+          <dt className="text-body-sm font-semibold">Candidate&apos;s answer</dt>
+          <dd className="whitespace-pre-line break-words">{item.answer}</dd>
+        </div>
+        {item.extra_question ? (
+          <>
+            <div className="pl-5">
+              <dt className="text-body-sm font-semibold">Further question</dt>
+              <dd className="whitespace-pre-line break-words">{item.extra_question}</dd>
+            </div>
+            <div className="border-l-4 border-violet-600 pl-4">
+              <dt className="text-body-sm font-semibold">Answer to the further question</dt>
+              <dd className="whitespace-pre-line break-words">{item.extra_answer || "No response recorded"}</dd>
+            </div>
+          </>
+        ) : null}
+        <div className="pl-5">
+          <dt className="text-body-sm font-semibold">Why</dt>
+          <dd>{item.reason}</dd>
+        </div>
+      </dl>
+    </li>
+  );
+}
+
 /** Questions of one case sit under its situation, told once. */
 function byCase(items: TranscriptItem[]): TranscriptItem[][] {
   const out: TranscriptItem[][] = [];
@@ -605,29 +643,50 @@ function byCase(items: TranscriptItem[]): TranscriptItem[][] {
 function Transcript({ value }: { value: VHintReport["transcript"] }) {
   return (
     <Section id="vhint-transcript" title="Questions and Answers" purpose={value.note}>
-      {value.sections.map((section) => (
-        <div key={section.key} className={CARD}>
-          <h3 className="text-heading">{section.label}</h3>
-          {byCase(section.items).map((items) => {
-            const [first] = items;
-            return (
-              <div key={first.number} className="border-t border-border first-of-type:mt-3">
-                {first.case_title ? (
-                  <div className="mt-5 rounded-lg bg-secondary p-4">
-                    <p className="text-subheading">{first.case_title}</p>
-                    {first.situation ? <Prose text={first.situation} className="mt-1" /> : null}
-                  </div>
-                ) : null}
-                <ul className="divide-y divide-border">
-                  {items.map((item) => (
-                    <Answer key={item.number} item={item} />
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
-        </div>
-      ))}
+      {value.conduct_note ? (
+        <p role="note" className="rounded-lg border border-border bg-secondary p-4 text-body">
+          {value.conduct_note}
+        </p>
+      ) : null}
+      {value.sections.map((section) => {
+        const interview = section.items.filter(isInterviewItem);
+        if (interview.length) {
+          return (
+            <div key={section.key} className={CARD}>
+              <h3 className="text-heading">{section.label}</h3>
+              <ul className="mt-3 divide-y divide-border border-t border-border">
+                {interview.map((item) => (
+                  <InterviewAnswer key={item.position} item={item} />
+                ))}
+              </ul>
+            </div>
+          );
+        }
+        const paper = section.items.filter((item): item is TranscriptItem => !isInterviewItem(item));
+        return (
+          <div key={section.key} className={CARD}>
+            <h3 className="text-heading">{section.label}</h3>
+            {byCase(paper).map((items) => {
+              const [first] = items;
+              return (
+                <div key={first.number} className="border-t border-border first-of-type:mt-3">
+                  {first.case_title ? (
+                    <div className="mt-5 rounded-lg bg-secondary p-4">
+                      <p className="text-subheading">{first.case_title}</p>
+                      {first.situation ? <Prose text={first.situation} className="mt-1" /> : null}
+                    </div>
+                  ) : null}
+                  <ul className="divide-y divide-border">
+                    {items.map((item) => (
+                      <Answer key={item.number} item={item} />
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
     </Section>
   );
 }

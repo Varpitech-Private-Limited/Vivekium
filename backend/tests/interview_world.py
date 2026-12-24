@@ -112,10 +112,15 @@ async def seed(
         columns["questions_contract_digest"] = found.contract_digest
     await cw.set_conversation(factory, world, **columns)
     if consented:
+        # The tick on the terms configured now (`assessment_consent.is_current`).
+        from app.core.config import get_settings
+        from app.services.assessment_consent import SHARING_VERSION
+
         await run(
             factory,
             "UPDATE assessment_consents SET report_download = 'consented', "
-            "report_download_version = 2 WHERE conversation_id = :c",
+            "report_download_version = :v, consent_version = :cv WHERE conversation_id = :c",
+            v=SHARING_VERSION, cv=get_settings().assessment_consent_version,
             c=str(world.conversation),
         )
     await add_questions(factory, world, range(1, (total if written is None else written) + 1), total)

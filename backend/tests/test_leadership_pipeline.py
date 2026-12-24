@@ -262,7 +262,7 @@ async def _question_request(w: fx.World) -> list[dict]:
     """What a question writer is told the leaders need."""
     from app.models.assessment import AssessmentConversation
     from app.models.candidate import Candidate, JobCandidateLink
-    from app.services.assessment_paper import inputs
+    from app.services.assessment_conversation import inputs
 
     async def _read(session, job):
         candidate = Candidate(tenant_id=job.tenant_id, full_name="Reader", email=f"{uuid.uuid4()}@reader.test")

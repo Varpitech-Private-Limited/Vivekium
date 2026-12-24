@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The candidate routes answer every path the candidate pages call. Answered
 // through the router, not `backend.ts`, so they are checked on their own. The
-// assessment itself is in `candidate-paper.test.ts`.
+// interview itself is in `candidate-interview.test.ts`.
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetDemo } from "@/lib/demo-sim/store";
 import { listEndpoints } from "../endpoints.mjs";
@@ -31,7 +31,7 @@ beforeEach(() => {
 
 describe("candidate demo routes", () => {
   it("answer every candidate path the product calls", () => {
-    const area = /^\/(portal|conversations|bgv\/(me|form)|uploads|videos|auth\/(password|demo)|api\/v2\/(assessments\/(conversations|papers|invitations|videos)|proctoring|report-access\/me))/;
+    const area = /^\/(portal|conversations|bgv\/(me|form)|uploads|videos|auth\/(password|demo)|api\/v2\/(assessments\/(conversations|invitations|videos)|proctoring|report-access\/me))/;
     // "/portal/jobs:p" is `/portal/jobs${query}`: the query string, read by the
     // endpoint scanner as part of the path.
     const missing = (listEndpoints() as { path: string }[])

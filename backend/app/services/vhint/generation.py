@@ -52,7 +52,7 @@ from app.models.vhint import JoinStayAnswers, VHintAnalysis
 from app.prompts import registry
 from app.services import assessment_contract, compensation_guard, evaluation_cycles, rating
 from app.services.agent_loop import Defect
-from app.services.miti import paper
+from app.services.miti import interview, paper
 from app.services.projects.skills import project_evidence_for_skills
 from app.services.vhint import (
     evidence,
@@ -165,6 +165,9 @@ class _Source:
     contract: assessment_contract.AssessmentContract
     dimensions: tuple[ReportDimension, ...]
     is_paper: bool
+    is_interview: bool
+    #: Confirmed abuse and injection of an AI interview; nothing for any other.
+    conduct: interview.Conduct
     units: tuple[evidence.Unit, ...]
     transcript: dict[str, Any]
     projects: evidence.Projects
@@ -190,6 +193,29 @@ class _Source:
         return spec.LEVEL_FOR_ASSESSMENT_GRADE[self.contract.grade]
 
 
+async def _answers(session: AsyncSession, conversation_id: uuid.UUID) -> dict[str, Any]:
+    return {
+        str(answer.question_id): answer
+        for answer in (
+            await session.execute(
+                select(AssessmentAnswer).where(AssessmentAnswer.conversation_id == conversation_id)
+            )
+        ).scalars()
+    }
+
+
+async def _questions(session: AsyncSession, link_id: uuid.UUID) -> list[Any]:
+    return list(
+        (
+            await session.execute(
+                select(CandidateQuestion)
+                .where(CandidateQuestion.job_candidate_link_id == link_id)
+                .order_by(CandidateQuestion.ordinal)
+            )
+        ).scalars()
+    )
+
+
 async def _load(
     session: AsyncSession, link: JobCandidateLink, report: FunctionalSkillsReport,
     given: evaluation_cycles.ApplicationInputs,
@@ -211,7 +237,27 @@ async def _load(
             )
         ).scalars()
     )
-    if paper.is_paper(conversation):
+    conduct = interview.Conduct()
+    if interview.is_interview(conversation):
+        questions = interview.issued(
+            conversation, await _questions(session, link.id)
+        )
+        answers = await _answers(session, conversation.id)
+        messages = (
+            await session.execute(
+                select(AssessmentMessage)
+                .where(AssessmentMessage.conversation_id == conversation.id)
+                .order_by(AssessmentMessage.ordinal)
+            )
+        ).scalars().all()
+        asked: dict[str, list[str]] = {}
+        names = {s.id: s.name for s in contract.skills}
+        for question in questions:
+            asked.setdefault(names.get(question.competency_id, ""), []).append(question.prompt)
+        units = evidence.earlier_units(dimensions, asked)
+        transcript = sections.interview_transcript(questions, answers, messages)
+        conduct = await interview.conduct(session, conversation.id)
+    elif paper.is_paper(conversation):
         questions = list(
             (
                 await session.execute(
@@ -221,16 +267,7 @@ async def _load(
                 )
             ).scalars()
         )
-        answers = {
-            str(answer.question_id): answer
-            for answer in (
-                await session.execute(
-                    select(AssessmentAnswer).where(
-                        AssessmentAnswer.conversation_id == conversation.id
-                    )
-                )
-            ).scalars()
-        }
+        answers = await _answers(session, conversation.id)
         cases = await evidence.cases(session, link.id)
         units = evidence.paper_units(
             questions, answers, {s.id: (s.name, s.bucket) for s in contract.skills}, cases
@@ -252,6 +289,8 @@ async def _load(
         contract=contract,
         dimensions=dimensions,
         is_paper=paper.is_paper(conversation),
+        is_interview=interview.is_interview(conversation),
+        conduct=conduct,
         units=tuple(units),
         transcript=transcript,
         projects=evidence.group_projects(await project_evidence_for_skills(session, link.id)),
@@ -404,7 +443,7 @@ def _assumptions(source: _Source) -> list[str]:
             "the outcomes and the joining and stay inputs are the ones the job had on the day "
             "this analysis was written."
         )
-    if not source.is_paper:
+    if not source.is_paper and not source.is_interview:
         said.append(
             "This assessment was a conversation, so each skill is read from its recorded "
             "grading and not from single questions."
@@ -502,7 +541,9 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
         )
         for index, block in enumerate(blocks)
     ]
-    result = grading.overall(level, blocks, skills, must_have_failed=must_have_failed)
+    result = grading.overall(
+        level, blocks, skills, must_have_failed=must_have_failed, conduct=source.conduct
+    )
     opening = await prose.overall(
         session, context=context, result=result, blocks=parameters, said=said
     ) if assessed else {
@@ -514,7 +555,7 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
     used += [prose.JOIN_STAY_PROMPT] if predicted else []
     return {
         "report_version": spec.REPORT_VERSION,
-        "from_earlier_assessment": not source.is_paper,
+        "from_earlier_assessment": not source.is_paper and not source.is_interview,
         "header": sections.header(source.link, today=today),
         "candidate": sections.candidate_brief(source.candidate, source.link),
         "job": sections.job_brief(source.job, source.given.employer, settings, level),
@@ -530,6 +571,7 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
             **{key: [t["text"].strip() for t in opening[key]] for key in ("strengths", "gaps")},
             "focus": [t.strip() for t in opening["focus"]],
             "must_have_note": result.must_have_note,
+            "conduct_note": result.conduct_note,
         },
         "parameters": parameters,
         **{r.key: predictions.block(r, predicted.get(r.key)) for r in readings},

@@ -20,6 +20,7 @@ On a laptop, open `http://demo.localhost:3000` (any browser resolves `*.localhos
 | `project-reading.ts` | A candidate's projects: the states, the retry, the hiring team's view, the prepared projects of the sample people. `project-files.ts` holds the readers, `project-archive.ts` the ZIP rules, `github.ts` the repository, `project-record.ts` the record, `project-summary.ts` what is written from it and `project-skills.ts` what a project shows for a skill |
 | `pdf/` | The V-HINT Analysis and the GST invoice, drawn in the browser |
 | `handlers/*.ts` | Routes by product area |
+| `handlers/candidate-interview.ts` | The AI interview (`docs/architecture/AI_INTERVIEW_DESIGN.md` section 5): readiness, start, respond, draft and the monitoring. The demo offers no microphone (`voice_input_available` is false), so the page hides the mic and the voice stream route refuses; speaking an answer is checked only in the product |
 | `content/` | The written V-HINT Analyses of the sample candidates |
 | `endpoints.mjs` | Lists every API call (method and path) the company, candidate and public pages make, read from the syntax tree. `node lib/demo-backend/endpoints.mjs` prints it |
 

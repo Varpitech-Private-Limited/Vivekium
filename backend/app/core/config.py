@@ -640,19 +640,13 @@ class Settings(BaseSettings):
             )
         return self
 
-    # ── The assessment paper and the question bank (W-89, `assessment_paper`) ─
+    # ── Preparing the interview's questions (W-106) ─────────────────────────
     #
-    # How many questions a paper holds is fixed in code (`blueprint`).
-    #: The whole run: bank, writing, checking, refilling. Below the redispatch
-    #: window, so a run that fails says so before the candidate may ask again.
+    # How many questions an interview holds is fixed in code (`slots`).
+    #: One preparation run: the plan, the prepared questions and the reserves.
+    #: Below the redispatch window, so a run that fails says so before the
+    #: candidate may ask again. A run that runs out keeps what it wrote.
     assessment_paper_deadline_seconds: float = 480.0
-    #: A bank question is retired after this many papers.
-    question_bank_use_limit: int = 20
-    #: Answers needed (per question) before a bank item can be judged too easy
-    #: or too hard, and the average points, 0 to 1, that retire it. INTERNAL.
-    question_bank_min_answers: int = 15
-    question_bank_too_easy: float = 0.95
-    question_bank_too_hard: float = 0.10
 
     #: The longest a blocking proctoring warning can stop the candidate's
     #: clock for. The pause opens when the warning is issued and closes on the
@@ -708,16 +702,30 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-24.1"
-    assessment_privacy_policy_version: str = "2026-12-24"
-    assessment_terms_version: str = "2026-12-24"
-    #: ONE agreement since 2026-12-21 (owner, walkthrough line 1246): a single
-    #: tick on this sentence. The Terms and the Privacy Policy it names are
-    #: `frontend/lib/legal/documents.ts`; a change to that text moves the
-    #: version above. What the tick records and the Terms do not say is shown
-    #: beside it (`assessment_consent.STATEMENTS`); a change to the sentence or
-    #: to those statements moves `assessment_consent_version`.
-    assessment_consent_text: str = "I agree to Vivekium's Terms of Service and Privacy Policy."
+    assessment_consent_version: str = "2026-12-25.1"
+    assessment_privacy_policy_version: str = "2026-12-25"
+    assessment_terms_version: str = "2026-12-25"
+    #: The full assessment terms of the AI interview (W-106), one statement on
+    #: each line, shown in the scrolling box above the one tick
+    #: (`assessment_consent.CHECKBOX_LABEL`). The Terms and the Privacy Policy
+    #: it names are `frontend/lib/legal/documents.ts`; a change to that text
+    #: moves the versions above, and a change here moves
+    #: `assessment_consent_version`. Draft terms, flagged for legal review.
+    assessment_consent_text: str = (
+        "Vivekium AI will interview you in text. You may type or use the microphone.\n"
+        "Your speech is converted to text as you speak. Your voice is not stored. No video is taken.\n"
+        "We collect your answers, Join and Stay details, timings and browser activity such as "
+        "leaving fullscreen, switching tabs and attempts to copy or paste.\n"
+        "AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for "
+        "this job. It can contain errors and supports a human decision.\n"
+        "The hiring team for this job may view and download your report and transcript.\n"
+        "Abuse or attempts to manipulate the AI are recorded and lower your result.\n"
+        "Do not copy, paste, leave fullscreen or open other tabs.\n"
+        "Once given, consent cannot be withdrawn from this screen or your account. To withdraw "
+        "it, contact Vivekium support at contact@vivekium.com, the address in the Privacy "
+        "Policy. Withdrawal does not undo processing already done.\n"
+        "Data is kept and deleted as the Privacy Policy describes."
+    )
     # ── The session recording: ceilings and processing knobs ────────────────
     # Every ceiling is a setting, never a literal in the pipeline (same rule
     # as proctoring and projects).
@@ -1205,16 +1213,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_assessment_paper(self) -> "Settings":
-        """Refuse a bank or a clock that cannot work, at boot."""
+        """Refuse a preparation deadline that cannot work, at boot."""
         if not 60 < self.assessment_paper_deadline_seconds <= self.assessment_question_lease_seconds - 60:
             raise ValueError(
                 "ASSESSMENT_PAPER_DEADLINE_SECONDS must be above 60 and at least two "
                 "minutes below ASSESSMENT_QUESTION_REDISPATCH_SECONDS"
             )
-        if self.question_bank_use_limit < 1 or self.question_bank_min_answers < 1:
-            raise ValueError("QUESTION_BANK_USE_LIMIT and QUESTION_BANK_MIN_ANSWERS must be at least 1")
-        if not 0 <= self.question_bank_too_hard < self.question_bank_too_easy <= 1:
-            raise ValueError("QUESTION_BANK_TOO_HARD must be below QUESTION_BANK_TOO_EASY, both from 0 to 1")
         return self
 
     @property

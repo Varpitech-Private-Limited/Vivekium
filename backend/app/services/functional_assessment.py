@@ -45,7 +45,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,7 +64,6 @@ from app.services.assessment_pipeline.types import (
     ProvenanceRecorder,
 )
 from app.services.miti import paper as miti_paper
-from app.services.miti.grades import ANSWER_GRADED, SkillGrade
 from app.services.miti.items import UNANSWERED_SCORE
 from app.services.rating import GRADES, grade_for_percent
 from app.services.siddhi import remarks as siddhi_remarks
@@ -126,30 +125,6 @@ def _note(gap_analysis_json: dict[str, Any]) -> str | None:
     return str(value) if value else None
 
 
-async def _record_bank_outcomes(
-    session: AsyncSession, questions: Sequence[Any], skills: Sequence[SkillGrade]
-) -> None:
-    """Tell the question bank how each reused question was answered (A19).
-
-    In the transaction that inserts the one immutable report, so a second run
-    can never count an answer twice. A blank is not recorded: a question nobody
-    answered says nothing about how hard it is.
-    """
-    bank_ids = {q.id: q.bank_item_id for q in questions if q.bank_item_id is not None}
-    graded = [
-        (bank_ids[item.question_id], item.score / 100)
-        for skill in skills
-        for item in skill.items
-        if item.question_id in bank_ids and item.status == ANSWER_GRADED
-    ]
-    if not graded:
-        return
-    from app.services.assessment_paper import bank  # noqa: PLC0415
-
-    for bank_item_id, points in graded:
-        await bank.record_outcome(session, bank_item_id=bank_item_id, points=points)
-
-
 async def run_assessment(
     session: AsyncSession, job: Job, link: JobCandidateLink
 ) -> RunResult:
@@ -195,8 +170,8 @@ async def run_assessment(
     final_attempt = attempt >= get_settings().miti_not_assessed_attempts
 
     # A PAPER NEVER TAKES THE RETRY. Its grades are points already on its rows,
-    # and the scoring task held it until every coding review finished or gave
-    # up, so another attempt would read exactly the same thing.
+    # so another attempt would read exactly the same thing. Papers are no longer
+    # issued (W-106); one submitted before the release is still graded here.
     is_paper = miti_paper.is_paper(conversation)
     final_attempt = final_attempt or is_paper
 
@@ -275,8 +250,6 @@ async def run_assessment(
             note=_note(composed.fields["gap_analysis_json"]),
         )
         await persistence.mark_assessment_completed(session, inputs)
-        if is_paper:
-            await _record_bank_outcomes(session, inputs.questions, miti.skills)
     logger.info(
         "functional_assessment.report_written link_id=%s report_id=%s mode=%s attempts=%d",
         link.id, report_id, composed.fields["scoring_mode"], attempt,

@@ -14,6 +14,7 @@ to the review, or states the person's pay, no model is asked. Then, and when a
 comment spoke to it or the comments could not all be found, the record says
 `needs_human_review`. The stored answer is never changed: people read all of it.
 """
+# shortcut: kept only to drain reviews owed by completed papers; remove once none is owed (REVIEW_MAX_WAIT 48h after release)
 from __future__ import annotations
 
 import asyncio

@@ -117,7 +117,7 @@ LIVE: dict[str, str] = {
         "-> assessment_pipeline.grading hands transcript_passages_for_skill to "
         "Miti's item stage and assessment_pipeline.composition hands "
         "support_passages_for_statement to Siddhi's support check; the "
-        "dispatched question generation (assessment_paper.inputs) reads "
+        "dispatched question generation (assessment_conversation.inputs) reads "
         "resume_passages_for_skill per skill and project_evidence_for_candidate."
     ),
     "app.services.tools": (
@@ -249,14 +249,6 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
     # the S3 lifecycle rule on `voice-answers/` is the only backstop.
     ("app/services/assessment_conversation/voice_audio.py", "repair_pending_audio"): (
         "app/workers/tasks_media.py, pickready.reconcile_assessment_recordings."
-    ),
-    # W-89: a bank nobody fills or reads is a table of nothing.
-    ("app/services/assessment_paper/bank.py", "claim"): (
-        "app/services/assessment_paper/generation.py, before anything is written."
-    ),
-    ("app/services/assessment_paper/bank.py", "add"): (
-        "app/services/assessment_paper/generation.py, in the transaction that "
-        "saves the paper."
     ),
     ("app/services/assessment_contract.py", "freeze_at_application"): (
         "app/api/portal.py, the ONE apply path (CONTRACT v10). The writer of "

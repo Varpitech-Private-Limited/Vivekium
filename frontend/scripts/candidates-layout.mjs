@@ -11,7 +11,8 @@
  *   - a table row is tall, or the candidate leaves the view when the table is
  *     scrolled sideways;
  *   - text is cut short with no way to read all of it;
- *   - Resume, V-HINT, PDF or Video needs a sideways scroll, with the sidebar
+ *   - Resume, V-HINT, PDF or Video (only where a video from an earlier
+ *     assessment is stored) needs a sideways scroll, with the sidebar
  *     open or closed;
  *   - from 1280 px, the status or a decision button needs one;
  *   - the demo's bar covers a control or text.
@@ -147,7 +148,9 @@ function actionsInView(decisions) {
   const rows = [...box.querySelectorAll("tr[data-row]")].slice(0, 5);
   for (const row of rows) {
     for (const word of ["Resume", "V-HINT", "PDF", "Video"]) {
-      const el = [...row.querySelectorAll("[data-row-actions] > *")].find((item) => item.ariaLabel?.startsWith(word));
+      const el = [...row.querySelectorAll("[data-row-actions] > *")].find((item) => item.ariaLabel?.startsWith(word) || (word === "Video" && item.ariaLabel?.startsWith("Stored video")));
+      // An AI interview records no video, so most rows have no Video action.
+      if (!el && word === "Video") continue;
       if (!el) { faults.add(`${word} is missing`); continue; }
       const r = el.getBoundingClientRect();
       room = Math.min(room, Math.round(right - r.right));
@@ -286,12 +289,15 @@ for (const theme of THEMES) {
       await details.first().click();
       await check("details");
       await page.getByRole("button", { name: /^Hide details/ }).first().click();
-      await page.getByRole("button", { name: /^Video/ }).first().click();
-      const dialog = page.getByRole("dialog");
-      await dialog.locator("video").or(dialog.getByText(/no recording|not taken/i)).first().waitFor({ timeout: 30_000 });
-      await page.waitForTimeout(600);
-      await check("video", "[role=dialog]");
-      await page.keyboard.press("Escape");
+      const stored = page.getByRole("button", { name: /^Stored video of/ });
+      if (await stored.count()) {
+        await stored.first().click();
+        const dialog = page.getByRole("dialog");
+        await dialog.locator("video").or(dialog.getByText(/no recording|not taken/i)).first().waitFor({ timeout: 30_000 });
+        await page.waitForTimeout(600);
+        await check("video", "[role=dialog]");
+        await page.keyboard.press("Escape");
+      }
       await page.getByRole("button", { name: /^More actions/ }).first().click();
       await page.getByRole("menu").waitFor();
       await page.waitForTimeout(300);

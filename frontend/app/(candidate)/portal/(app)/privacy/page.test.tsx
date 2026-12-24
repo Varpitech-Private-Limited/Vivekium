@@ -42,11 +42,13 @@ const RETENTION = {
   retain_video_updated_at: "2026-12-02T00:00:00+00:00",
 };
 
-function load() {
+function load(retention: Record<string, unknown> = RETENTION) {
   http.apiGet.mockImplementation((path: string) =>
-    Promise.resolve(path === "/portal/me/consents" ? { items: [ITEM], history: [] } : RETENTION)
+    Promise.resolve(path === "/portal/me/consents" ? { items: [ITEM], history: [] } : retention)
   );
 }
+
+const VIDEO_ROW = "Keep my stored assessment video on file";
 
 describe("Privacy Consent", () => {
   it("has exactly the two sections and none of the removed ones", async () => {
@@ -98,6 +100,31 @@ describe("Privacy Consent", () => {
         retain_assessment: true,
       })
     );
+  });
+
+  it("lets a candidate who kept a stored video turn that off", async () => {
+    load();
+    http.apiPut.mockResolvedValue({ ...RETENTION, retain_video: false, retain_video_updated_at: "2026-12-25T00:00:00+00:00" });
+    render(<PrivacyConsentPage />);
+    expect(await screen.findByText(VIDEO_ROW)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Reject", { selector: "#retain_video-rejected" }));
+    await waitFor(() =>
+      expect(http.apiPut).toHaveBeenCalledWith("/portal/me/retention-consents", { retain_video: false })
+    );
+    // The saved answer stays in view for the visit.
+    expect(await screen.findByText(/^Rejected on/)).toBeTruthy();
+    expect(screen.getByText(VIDEO_ROW)).toBeTruthy();
+  });
+
+  it.each([
+    ["false", { ...RETENTION, retain_video: false }],
+    ["absent", { retain_assessment: null, retain_assessment_updated_at: null }],
+  ])("offers no stored video choice when it is %s", async (_, retention) => {
+    load(retention);
+    render(<PrivacyConsentPage />);
+    await screen.findByText(ITEM.text);
+    await screen.findByText("Keep my completed assessments on file for jobs I apply to later.");
+    expect(screen.queryByText(VIDEO_ROW)).toBeNull();
   });
 
   it("downloads the data as a PDF from the server", async () => {

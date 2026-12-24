@@ -13,6 +13,12 @@ Five plans, read from `billing_plans` through the billing API. A plan is a fixed
 
 `billing_plans.validity_days` (30 for the Trial, NULL for the rest) overrides the three-month rule. The term is copied onto the purchase (`credit_validity_days`, or `credit_validity_months`) so an invoice downloaded later states the term sold. A purchase made before 2026-12-21 keeps its three months.
 
+## When a report is charged
+
+- One completed assessment spends one credit, once, on completion. The ledger write carries an idempotent key, so a retried completion charges nothing more (V-39, PRD section 12).
+- An assessment that ends without completing spends none, including an interview ended because its questions could not be written (`end_reason = 'generation_failed'`).
+- **Restart (W-106, built, release pending).** An assessment not yet completed when the AI interview ships restarts in the new format with fresh time and new questions. The credit fields are untouched and no second credit is used; the one charge still happens on completion. A test of each in-progress state proves there is no double charge.
+
 ## The Trial is bought once per company, ever
 
 - Checkout (`credit_packs.create_purchase`, the free grant and the demo grant) takes an advisory lock per company, then refuses with 422 and "The Trial can be bought once per company, and this company has used it. Choose another plan." when a paid Trial exists. Two requests at once: the second waits and is refused.

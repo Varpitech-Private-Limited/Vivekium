@@ -13,11 +13,8 @@
  * gap that opens because the network was down is exactly what the server is
  * supposed to record.
  *
- * Each answer also carries the server's clock and the device pause (Phase 3,
- * 2026-09-24). Both are handed to `onResult` with the moments the request left
- * and the answer arrived, so the session can place the server's grace deadline
- * on this device's clock: the countdown a candidate watches is the server's
- * deadline, not one this client started.
+ * Each answer also carries the server's clock, handed to `onResult` with the
+ * moments the request left and the answer arrived.
  */
 import type { HeartbeatIn, HeartbeatOut, MonitoringStatus, TerminationOut } from "./api";
 import { isSessionEnded } from "./api";
