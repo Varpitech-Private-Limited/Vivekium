@@ -29,7 +29,7 @@ Evaluation judges are a separate panel at an outside service (Groq), used only f
 | 3 | Time and cost limits fit older models | Measure and reset |
 | 4 | Search depends on a single embedding model | Voyage embeddings (A-32); the reranker is checked by testing |
 | 5 | Skills are graded one after another (`miti/items.evaluate_skills`) | Read evidence first, grade several skills at once under a limit, save one at a time |
-| 6 | One answer can cause two or more model calls in a row | Closed 2026-12-23: a paper's answer causes no model call (W-89) |
+| 6 | One answer can cause two or more model calls in a row | Closed 2026-12-23 for the paper (W-89). With the AI interview (W-106, built, release pending) an answer the guard flags is confirmed by one model call, and the next question is written ahead by a dispatched task, not in the answer's request |
 | 7 | The candidate waits for the whole reply | Stream it, after the output safety check |
 | 8 | No prompt caching designed for these models | Stable text first, candidate text last, caching on |
 | 9 | Speech becomes text only after recording | Closed 2026-12-23: no new assessment has a spoken answer (W-89) |
