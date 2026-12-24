@@ -312,14 +312,24 @@ function backendSetup(job: Job): JobSetup {
   };
 }
 
-/** The other companies' jobs that ask for a lead or a head. */
-const SENIOR_JOBS = ["job-sales", "job-support", "job-people"];
+/** The other companies' jobs above Junior, by level. Every other live job is Junior. */
+const LEVELS: Record<string, string> = {
+  "job-sales": "Managerial", "job-support": "Managerial", "job-people": "Managerial",
+  "job-production-manager": "Managerial", "job-supply-chain": "Managerial",
+  "job-kaveri-cfo": "CXO", "job-plant-head": "Leadership", "job-ehs": "Managerial",
+  "job-branch-manager": "Managerial", "job-compliance": "Managerial",
+  "job-regulatory": "Managerial",
+  "job-store-manager": "Managerial", "job-category": "Managerial",
+  "job-highways-pm": "Managerial",
+  "job-front-office": "Managerial",
+  "job-principal": "Leadership",
+};
 
 /** A job that was already live. */
 function liveSetup(job: Job): JobSetup {
   return {
     ...newSetup(),
-    grade: SENIOR_JOBS.includes(job.id) ? "Managerial" : "Junior",
+    grade: LEVELS[job.id] ?? "Junior",
     publishedAt: job.postedAt,
     linkAt: job.postedAt,
     skills: { must: [...job.jd.skills], nice: [], behavioural: ["Clear writing"] },
@@ -374,13 +384,13 @@ export function hiringSeed(jobs: Job[], ago: Ago): HiringState {
         answers: { ...all, title: false, rehire: false }, decision: decided(false, 1, "The employer records the title as Associate Engineer."),
       },
       { id: "check-harsh-1", token: "check-harsh-1", candidateId: "cand-harsh", employer: "Willow Example Apps", title: "Backend Developer", from: "Aug 2020", to: "Present", hrEmail: "hr@willow-example-apps.example", sentAt: ago(4), answeredAt: ago(1), answers: { ...all } },
-      { id: "check-farid-1", token: "check-farid-1", candidateId: "cand-farid", employer: "Oak Sample Software", title: "Senior Software Engineer", from: "Jan 2020", to: "Present", hrEmail: "hr@oak-sample-software.example", sentAt: "", answeredAt: null, answers: {} },
+      { id: "check-nitin-1", token: "check-nitin-1", candidateId: "cand-nitin", employer: "Oak Sample Software", title: "Senior Software Engineer", from: "Jan 2020", to: "Present", hrEmail: "hr@oak-sample-software.example", sentAt: "", answeredAt: null, answers: {} },
       { id: "check-rekha-1", token: "check-rekha-1", candidateId: "cand-rekha", employer: "Elm Example Traders", title: "Accounts Assistant", from: "Jun 2021", to: "Present", hrEmail: "hr@elm-example-traders.example", sentAt: ago(12), answeredAt: ago(10), answers: { ...all }, decision: decided(true, 9) },
       { id: "check-rekha-2", token: "check-rekha-2", candidateId: "cand-rekha", employer: "Fig Sample Distributors", title: "Accounts Trainee", from: "Jul 2019", to: "May 2021", hrEmail: "hr@fig-sample-distributors.example", sentAt: ago(12), answeredAt: ago(9), answers: { ...all }, decision: decided(true, 9) },
     ],
     statuses: {
       "app-anita-backend": "shortlisted",
-      "app-farid-backend": "interview_scheduled",
+      "app-nitin-backend": "interview_scheduled",
       "app-grace-backend": "interview_completed",
       "app-harsh-backend": "offer_extended",
       "app-manav-backend": "hold",
@@ -394,7 +404,7 @@ export function hiringSeed(jobs: Job[], ago: Ago): HiringState {
     },
     moves: {
       "app-anita-backend": [{ status: "shortlisted", at: ago(2), remarks: null, by: "Arjun Sample" }],
-      "app-farid-backend": [
+      "app-nitin-backend": [
         { status: "shortlisted", at: ago(4), remarks: null, by: "Arjun Sample" },
         { status: "interview_scheduled", at: ago(2), remarks: "First round with Divya on Thursday.", by: "Arjun Sample" },
       ],
@@ -553,7 +563,7 @@ const NORTHWIND_PEOPLE: Candidate[] = [
     ["Maple Example Tech", "Backend Engineer", "Mar 2021", "Present", "Runs the PostgreSQL-backed billing service and its Python workers."],
     ["Pine Sample Systems", "Software Engineer", "Jul 2018", "Feb 2021", "Built order APIs and their system design reviews."],
   ], "Maximum of 30 Days", "B.Tech, Computer Science"),
-  sample("cand-farid", "Farid Example", "Senior Software Engineer", "Hyderabad", ["Python", "PostgreSQL", "System design"], [
+  sample("cand-nitin", "Nitin Example", "Senior Software Engineer", "Hyderabad", ["Python", "PostgreSQL", "System design"], [
     ["Oak Sample Software", "Senior Software Engineer", "Jan 2020", "Present", "Leads the Python services for shipment tracking."],
     ["Ash Example Labs", "Software Engineer", "Jun 2016", "Dec 2019", "Wrote reporting jobs on PostgreSQL."],
   ], "Maximum of 60 Days", "B.E., Information Technology"),
@@ -649,7 +659,7 @@ function northwindApplications(ago: Ago): Application[] {
   };
   return [
     app("app-anita-backend", "job-backend", "cand-anita", "Decision", 9),
-    app("app-farid-backend", "job-backend", "cand-farid", "Decision", 10),
+    app("app-nitin-backend", "job-backend", "cand-nitin", "Decision", 10),
     app("app-grace-backend", "job-backend", "cand-grace", "Decision", 12),
     withdrew(app("app-harsh-backend", "job-backend", "cand-harsh", "Decision", 14)),
     app("app-manav-backend", "job-backend", "cand-manav", "Decision", 8),

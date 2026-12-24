@@ -101,7 +101,7 @@ async function fillPosition() {
   for (const [label, name] of [
     ["Recruiter", "Arjun Mehta"],
     ["Hiring Manager", "Leela Nair"],
-    ["HR Head", "Farah Khan"],
+    ["HR Head", "Kavita Rao"],
     ["Functional Head", "Kavya Rao"],
   ]) {
     fireEvent.change(screen.getByLabelText(`${label} name`), { target: { value: name } });

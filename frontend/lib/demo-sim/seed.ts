@@ -146,15 +146,15 @@ const KIRAN: CandidateProfile = {
   resume: { fileName: "kiran-example-resume.pdf", updatedAt: "" },
 };
 
-/** Omar's work history as his written analysis tells it (content/omar-frontend.ts). */
-const OMAR_EXPERIENCE = [
+/** Arun's work history as his written analysis tells it (content/arun-frontend.ts). */
+const ARUN_EXPERIENCE = [
   { company: "Backwater Example Technologies (example)", title: "Frontend Engineer", location: "Kochi", from: "Jan 2023", to: "Present", work: "Builds the dispatch console a cold-chain freight client uses all day, in React and TypeScript. Built the shared component library with the designer and made the console usable with a screen reader." },
   { company: "Coir Sample Systems (example)", title: "Junior Frontend Engineer", location: "Kochi", from: "Jul 2020", to: "Dec 2022", work: "Built a full module of a smaller React product and its tests." },
 ];
 
 // The three analyses at the levels the others do not cover: Entry Level,
 // Leadership and CXO. Their facts agree with content/anaya-trainee.ts,
-// farhan-head-engineering.ts and radhika-cfo.ts.
+// sanjay-head-engineering.ts and radhika-cfo.ts.
 
 const ANAYA: CandidateProfile = {
   name: "Anaya Example",
@@ -175,10 +175,10 @@ const ANAYA: CandidateProfile = {
   resume: { fileName: "anaya-example-resume.pdf", updatedAt: "" },
 };
 
-const FARHAN: CandidateProfile = {
-  name: "Farhan Example",
+const SANJAY: CandidateProfile = {
+  name: "Sanjay Example",
   headline: "Director of Engineering, logistics technology",
-  email: "farhan.example@example.com",
+  email: "sanjay.example@example.com",
   phone: "+91 90000 00000",
   city: "Bengaluru",
   summary: "Engineering leader with sixteen years in payments and logistics technology. Leads engineering managers, makes delivery predictable, and hires and grows teams. Lives in Bengaluru and works hybrid.",
@@ -191,7 +191,7 @@ const FARHAN: CandidateProfile = {
   skills: ["Leading engineering managers", "Delivery planning", "Hiring and growing teams", "Distributed systems", "Cloud cost management", "Logistics technology"],
   projects: [],
   preferences: { currentSalary: "92 LPA", expectedSalary: "1.1 Cr", noticePeriod: "90 days", workMode: "Hybrid", shift: "Day shift", searchStatus: "Open to the right role", verification: "Yes" },
-  resume: { fileName: "farhan-example-resume.pdf", updatedAt: "" },
+  resume: { fileName: "sanjay-example-resume.pdf", updatedAt: "" },
 };
 
 const RADHIKA: CandidateProfile = {
@@ -214,7 +214,7 @@ const RADHIKA: CandidateProfile = {
 };
 
 const LATER: Record<string, { joinStay: Record<string, string>; notes: Partial<Record<Stage, string>> }> = {
-  "app-omar-frontend": {
+  "app-arun-frontend": {
     joinStay: {
       "How soon could you join?": "My contract has a 30-day notice period. I have not resigned and would resign once I have a written offer.",
       "Would you move to the job's city?": "The role is remote within India, so I would work from Kochi. I have a quiet room and a reliable connection.",
@@ -250,7 +250,7 @@ const LATER: Record<string, { joinStay: Record<string, string>; notes: Partial<R
     },
     notes: { "In process": "Shortlisted after AI Match.", Decision: "The V-HINT Analysis is ready." },
   },
-  "app-farhan-head-eng": {
+  "app-sanjay-head-eng": {
     joinStay: {
       "How soon could you join?": "My notice period is 90 days. Corbel allows a buy-out, but I would want to serve at least 60 days to hand over my teams properly.",
       "Would you move to the job's city?": "I already live in Bengaluru and work hybrid today, so the role's office days suit me.",
@@ -286,7 +286,7 @@ function withLaterAnalyses(applications: Application[]): Application[] {
 const OFFER = (level: string, example: string | null) => ({ level, example });
 /** Every Northwind job's V-HINT settings, as its hiring manager left them. */
 const NORTHWIND_SETTINGS: Record<string, AnalysisSettings> = {
-  // Locked before Join and Stay existed, as Omar's analysis reads: no pay range,
+  // Locked before Join and Stay existed, as Arun's analysis reads: no pay range,
   // joining window or Join and Stay answers were set.
   "job-frontend": {
     grade: "Junior", payMin: "", payMax: "", joiningDays: "", workMode: "Work from home", location: "India", joinStay: { stay_horizon_years: 3 }, locked: true,
@@ -471,7 +471,7 @@ function withNorthwindSettings(hiring: HiringState, ago: (days: number, hours?: 
   if (hiring.setups["job-backend"]) hiring.setups["job-backend"].grade = "Managerial";
   hiring.matchRuns = { ...hiring.matchRuns, "job-trainee": ago(3), "job-head-eng": ago(5), "job-cfo": ago(4) };
   hiring.decisions["app-kiran-backend"] = { choice: "Do not proceed", reason: "", by: "Divya Sample", at: ago(4) };
-  hiring.decisions["app-omar-frontend"] = { choice: "Proceed to next round", reason: "The interview showed the accessibility work in depth.", by: "Divya Sample", at: ago(7) };
+  hiring.decisions["app-arun-frontend"] = { choice: "Proceed to next round", reason: "The interview showed the accessibility work in depth.", by: "Divya Sample", at: ago(7) };
   const all = { period: true, title: true, pay: true, third_party: true, education: true, address: true, identity: true, rehire: true };
   hiring.checks.push(
     { id: "check-meena-1", token: "check-meena-1", candidateId: "cand-meena", employer: "Lakeview Retail Analytics (example)", title: "Senior Analyst", from: "Jul 2022", to: "Present", hrEmail: "hr@lakeview-retail-analytics.example", sentAt: ago(3), answeredAt: ago(2), answers: { ...all }, decision: { verified: true, note: "Experience and pay match her account.", by: "Meera Sample", at: ago(1) } },
@@ -482,6 +482,100 @@ function withNorthwindSettings(hiring: HiringState, ago: (days: number, hours?: 
 }
 
 type JobSeed = Omit<Job, "status" | "postedAt" | "jd"> & { age: number } & Job["jd"];
+
+type Posting = [id: string, companyId: string, title: string, department: string, location: string, mode: Job["mode"], family: Job["family"], age: number, experience: string, education: string, description: string, responsibilities: string[], skills: string[]];
+
+/** Jobs across manufacturing, banking, pharmaceuticals, retail, construction, hospitality and education. */
+const POSTINGS: Posting[] = [
+  ["job-production-manager", "co-saffron", "Manager, Production", "Production", "Hyderabad", "Office", "data", 5, "10+ years", "B.Tech in Food Technology, Chemical or Mechanical Engineering",
+    "Run production at the Hyderabad plant across three shifts: output, yield, safety and the people on the lines.",
+    ["Plan daily and weekly production against the dispatch plan", "Lead the shift supervisors and line operators", "Improve yield and cut changeover time", "Keep the plant audit ready for food safety and FSSAI inspections"],
+    ["Production planning", "Lean manufacturing", "Food safety (HACCP)", "Leading shift teams"]],
+  ["job-food-qa", "co-saffron", "Quality Assurance Executive", "Quality", "Hyderabad", "Office", "data", 10, "1 to 3 years", "B.Sc. or M.Sc. in Food Science or Microbiology",
+    "Check raw material, in-process and finished goods so that every batch that leaves the plant is safe.",
+    ["Sample and test incoming raw material", "Keep the batch quality records", "Raise and follow up deviations"],
+    ["Food testing", "HACCP records", "Attention to detail"]],
+  ["job-supply-chain", "co-saffron", "Supply Chain Manager", "Supply Chain", "Hyderabad", "Hybrid", "data", 17, "8+ years", "Degree with a diploma or MBA in Supply Chain",
+    "Keep three plants supplied and distributors stocked without tying up cash in inventory.",
+    ["Own demand and supply planning for the three plants", "Manage transporters and warehouses", "Bring inventory days down without stock-outs"],
+    ["Demand planning", "Inventory management", "Vendor management"]],
+  ["job-kaveri-cfo", "co-kaveri", "Chief Financial Officer", "Finance", "Chennai", "Office", "finance", 12, "20+ years", "Chartered Accountant",
+    "Lead finance for a manufacturer of auto components with four plants, as it adds capacity and exports to Europe.",
+    ["Own planning, costing and the monthly close", "Fund the new plant through debt and internal accruals", "Report to the board and the audit committee", "Manage currency risk on exports"],
+    ["Manufacturing cost control", "Treasury and banking relationships", "Board reporting", "Indian GST and export compliance"]],
+  ["job-plant-head", "co-kaveri", "Plant Head", "Operations", "Hosur", "Office", "data", 20, "18+ years", "B.E. in Mechanical or Production Engineering",
+    "Lead the Hosur plant of about 900 people that makes brake and suspension parts for car makers.",
+    ["Deliver output, quality and cost targets", "Lead production, maintenance, quality and stores", "Keep IATF 16949 certification and customer audits clear"],
+    ["Plant operations", "IATF 16949", "Lean and TPM", "Leading large teams"]],
+  ["job-maintenance", "co-kaveri", "Mechanical Maintenance Engineer", "Maintenance", "Hosur", "Office", "data", 6, "2 to 5 years", "B.E. or Diploma in Mechanical Engineering",
+    "Keep the presses and CNC machines running, and prevent the breakdowns that stop a line.",
+    ["Carry out planned and breakdown maintenance", "Keep spare parts and maintenance records", "Find the cause of repeat breakdowns"],
+    ["Preventive maintenance", "Hydraulics and pneumatics", "CNC machines"]],
+  ["job-ehs", "co-kaveri", "EHS Manager", "Safety", "Hosur", "Office", "data", 23, "8+ years", "Degree in Engineering with a diploma in Industrial Safety",
+    "Make the plant a place where nobody is hurt, and keep it within the law on air, water and waste.",
+    ["Run safety training, audits and incident investigations", "Keep pollution control approvals current", "Lead the safety committee"],
+    ["Industrial safety", "Incident investigation", "Environmental compliance"]],
+  ["job-branch-manager", "co-indus", "Branch Manager", "Retail Banking", "Pune", "Office", "sales", 8, "8+ years", "Any graduate, MBA preferred",
+    "Lead a branch of twelve people: deposits, loans, service and the audit that checks it.",
+    ["Grow deposits and loans in the branch area", "Lead and coach the branch team", "Keep the branch clear of audit findings"],
+    ["Branch banking", "Team leadership", "KYC and audit"]],
+  ["job-credit-analyst", "co-indus", "Credit Analyst", "Credit", "Mumbai", "Office", "finance", 4, "2 to 4 years", "CA, CFA or MBA in Finance",
+    "Read the accounts of small and mid-sized businesses and say, in writing, whether the bank should lend.",
+    ["Analyse financial statements and bank records", "Write credit notes for the committee", "Monitor loans after they are given"],
+    ["Financial statement analysis", "Credit appraisal", "Clear writing"]],
+  ["job-compliance", "co-indus", "Compliance Officer", "Compliance", "Mumbai", "Office", "finance", 16, "6+ years", "Degree in Law, Commerce or Finance",
+    "Keep the bank within RBI rules and make sure every new product is checked before it reaches a customer.",
+    ["Track RBI circulars and apply them", "Review new products and processes", "Report breaches to senior management"],
+    ["RBI regulations", "Anti-money laundering", "Policy writing"]],
+  ["job-regulatory", "co-ganga", "Regulatory Affairs Manager", "Regulatory", "Ahmedabad", "Hybrid", "data", 9, "7+ years", "M.Pharm or M.Sc. in a life science",
+    "Prepare and defend the dossiers that let our medicines be sold in India and abroad.",
+    ["Prepare dossiers for CDSCO and export markets", "Answer queries from regulators", "Keep product licences current"],
+    ["Regulatory dossiers (CTD)", "CDSCO submissions", "Technical writing"]],
+  ["job-med-rep", "co-ganga", "Medical Representative", "Sales", "Jaipur", "Office", "sales", 3, "0 to 2 years", "B.Pharm or B.Sc.",
+    "Meet doctors and chemists in Jaipur and explain our medicines honestly and well.",
+    ["Visit doctors and chemists on a planned route", "Explain products with approved material", "Report sales and stock each week"],
+    ["Product knowledge", "Doctor calls", "Field reporting"]],
+  ["job-qc-chemist", "co-ganga", "Quality Control Chemist", "Quality", "Vadodara", "Office", "data", 13, "1 to 3 years", "M.Sc. in Chemistry",
+    "Test raw materials and finished tablets in the plant laboratory, to GMP.",
+    ["Run HPLC and wet chemistry tests", "Record results to GMP standards", "Report results that fall outside limits"],
+    ["HPLC", "GMP documentation", "Laboratory safety"]],
+  ["job-store-manager", "co-coral", "Store Manager", "Stores", "New Delhi", "Office", "sales", 7, "6+ years", "Any graduate",
+    "Run a large fashion store: the team, the floor, the stock and the sales.",
+    ["Lead a team of about thirty", "Meet sales and margin targets", "Keep stock accurate and the store well presented"],
+    ["Store operations", "Team leadership", "Inventory control"]],
+  ["job-category", "co-coral", "Category Manager, Apparel", "Merchandising", "Gurugram", "Hybrid", "sales", 19, "7+ years", "Degree in Fashion Management or an MBA",
+    "Decide what menswear we buy, from whom, and at what price, season after season.",
+    ["Plan the range and the buying budget", "Negotiate with suppliers", "Track sell-through and markdowns"],
+    ["Range planning", "Supplier negotiation", "Margin analysis"]],
+  ["job-site-engineer", "co-deccan", "Site Engineer, Civil", "Projects", "Visakhapatnam", "Office", "data", 5, "2 to 4 years", "B.E. in Civil Engineering",
+    "Build the work on site to drawing, on time and safely, with the contractors and the client's engineer.",
+    ["Supervise daily work on site", "Check quality and measure work done", "Keep the site safe"],
+    ["Site supervision", "Quantity measurement", "AutoCAD"]],
+  ["job-highways-pm", "co-deccan", "Project Manager, Highways", "Projects", "Nagpur", "Office", "data", 22, "12+ years", "B.E. in Civil Engineering",
+    "Deliver a 48 km highway package for the national highway authority, on time and within budget.",
+    ["Lead the project team and subcontractors", "Plan and track progress and cost", "Handle the client and the land authorities"],
+    ["Highway construction", "Project planning", "Contract management"]],
+  ["job-front-office", "co-lotus", "Front Office Manager", "Front Office", "Goa", "Office", "support", 11, "6+ years", "Degree or diploma in Hotel Management",
+    "Lead the front desk of a 180-room resort so that every guest feels expected.",
+    ["Lead reception, reservations and concierge", "Handle guest complaints", "Manage room rates with revenue"],
+    ["Guest service", "Hotel systems", "Team scheduling"]],
+  ["job-sous-chef", "co-lotus", "Sous Chef", "Kitchen", "Goa", "Office", "support", 14, "5+ years", "Diploma in Culinary Arts",
+    "Run the kitchen when the executive chef is away, and keep food safe and consistent.",
+    ["Lead the kitchen brigade on shift", "Control food cost and wastage", "Keep kitchen hygiene to standard"],
+    ["Indian and continental cuisine", "Food cost control", "Kitchen hygiene"]],
+  ["job-academic", "co-banyan", "Academic Coordinator", "Academics", "Bengaluru", "Office", "people", 6, "5+ years", "B.Ed. with a postgraduate degree",
+    "Plan teaching across grades 6 to 10 and help the teachers do it well.",
+    ["Plan the curriculum and the assessment calendar", "Observe classes and coach teachers", "Talk to parents about progress"],
+    ["Curriculum planning", "Teacher coaching", "CBSE norms"]],
+  ["job-principal", "co-banyan", "School Principal", "School Leadership", "Mysuru", "Office", "people", 27, "15+ years", "Postgraduate degree with B.Ed.",
+    "Lead a CBSE school of 1,400 students and 90 staff.",
+    ["Lead teaching and learning", "Manage staff, budget and admissions", "Keep the school within CBSE and state rules"],
+    ["School leadership", "Staff development", "Parent communication"]],
+];
+
+const MORE_JOBS: JobSeed[] = POSTINGS.map(([id, companyId, title, department, location, mode, family, age, experience_years, education, description, responsibilities, skills]) => ({
+  id, companyId, title, department, location, mode, family, age, experience_years, education, description, responsibilities, skills,
+}));
 
 const JOBS: JobSeed[] = [
   {
@@ -554,6 +648,7 @@ const JOBS: JobSeed[] = [
     responsibilities: ["Run the deployment platform", "Automate recovery steps", "Document what you build"],
     skills: ["AWS", "Infrastructure as code", "Observability"],
   },
+  ...MORE_JOBS,
 ];
 
 export const STAGE_NOTES: Record<Stage, string> = {
@@ -624,9 +719,9 @@ export function createSeed(now: Date = new Date()): DemoState {
   }));
 
   const hiring = withNorthwindSettings(hiringSeed(jobs, daysAgo), daysAgo);
-  const omar = person("cand-omar", "Omar Example", "Frontend Engineer", "Kochi", ["React", "TypeScript"], daysAgo(13));
-  omar.profile.experience = structuredClone(OMAR_EXPERIENCE);
-  omar.profile.education = [{ degree: "Bachelor of Computer Applications", school: "Sample College of Computer Applications, Kochi", from: "2017", to: "2020" }];
+  const arun = person("cand-arun", "Arun Example", "Frontend Engineer", "Kochi", ["React", "TypeScript"], daysAgo(13));
+  arun.profile.experience = structuredClone(ARUN_EXPERIENCE);
+  arun.profile.education = [{ degree: "Bachelor of Computer Applications", school: "Sample College of Computer Applications, Kochi", from: "2017", to: "2020" }];
   const jane = person("cand-jane", "Jane Roe", "Backend Engineer", "Pune", ["Python", "Databases", "Testing"], daysAgo(14));
   jane.profile.education = [{ degree: "B.Tech in Information Technology", school: "Sample Institute of Technology, Pune", from: "2016", to: "2020" }];
   const riya = person("cand-riya", "Riya Example", "Data Analyst", "Chennai", ["SQL", "Dashboards"], daysAgo(11));
@@ -647,11 +742,11 @@ export function createSeed(now: Date = new Date()): DemoState {
     riya,
     devika,
     neha,
-    omar,
+    arun,
     { id: "cand-meena", profile: { ...structuredClone(MEENA), resume: { fileName: "meena-example-resume.pdf", updatedAt: daysAgo(9) } } },
     { id: "cand-kiran", profile: { ...structuredClone(KIRAN), resume: { fileName: "kiran-example-resume.pdf", updatedAt: daysAgo(12) } } },
     { id: "cand-anaya", profile: { ...structuredClone(ANAYA), resume: { fileName: "anaya-example-resume.pdf", updatedAt: daysAgo(13) } } },
-    { id: "cand-farhan", profile: { ...structuredClone(FARHAN), resume: { fileName: "farhan-example-resume.pdf", updatedAt: daysAgo(20) } } },
+    { id: "cand-sanjay", profile: { ...structuredClone(SANJAY), resume: { fileName: "sanjay-example-resume.pdf", updatedAt: daysAgo(20) } } },
     { id: "cand-radhika", profile: { ...structuredClone(RADHIKA), resume: { fileName: "radhika-example-resume.pdf", updatedAt: daysAgo(24) } } },
     ...hiringCandidates(daysAgo),
   ];
@@ -679,6 +774,13 @@ export function createSeed(now: Date = new Date()): DemoState {
       { id: "co-northwind", name: northwind, industry: "Logistics software", location: "Bengaluru", about: "A fictional company that makes software for warehouses and delivery teams.", culture: "Small teams, written decisions and time to finish things properly.", benefits: "Health cover for the family, a learning budget and flexible hours." },
       { id: "co-bluefinch", name: bluefinch, industry: "Healthcare technology", location: "Pune", about: "A fictional company that supplies record systems to hospitals.", culture: "Careful, patient and direct with each other.", benefits: "Health cover, parental leave and a wellness day each quarter." },
       { id: "co-saffron", name: saffron, industry: "Food manufacturing", location: "Hyderabad", about: "A fictional food manufacturer with three plants.", culture: "Plant first. Managers spend time on the floor every week.", benefits: "Transport, meals and family health cover." },
+      { id: "co-kaveri", name: "Kaveri Example Motors Ltd", industry: "Automotive components manufacturing", location: "Chennai", about: "A fictional maker of brake and suspension parts with four plants.", culture: "Safety first, then quality, then output.", benefits: "Canteen, transport, family health cover and a yearly bonus." },
+      { id: "co-indus", name: "Indus Sample Bank Ltd", industry: "Banking and financial services", location: "Mumbai", about: "A fictional bank with 300 branches in western India.", culture: "Careful with money, quick with customers.", benefits: "Staff loans, health cover and a pension plan." },
+      { id: "co-ganga", name: "Ganga Example Pharma Ltd", industry: "Pharmaceuticals", location: "Ahmedabad", about: "A fictional maker of generic medicines for India and export markets.", culture: "Quality is never traded for speed.", benefits: "Health cover, a learning budget and transport to the plant." },
+      { id: "co-coral", name: "Coral Sample Retail Ltd", industry: "Retail", location: "New Delhi", about: "A fictional fashion retailer with 120 stores.", culture: "The customer on the floor comes first.", benefits: "Staff discount, health cover and sales incentives." },
+      { id: "co-deccan", name: "Deccan Example Infra Ltd", industry: "Construction and infrastructure", location: "Hyderabad", about: "A fictional builder of roads, bridges and industrial buildings.", culture: "On site, on time, and nobody hurt.", benefits: "Site allowance, accommodation and family health cover." },
+      { id: "co-lotus", name: "Lotus Sample Hotels Ltd", industry: "Hospitality", location: "Goa", about: "A fictional group of four resorts on the west coast.", culture: "Warm, unhurried and attentive to detail.", benefits: "Meals on duty, accommodation and a stay at any of our resorts each year." },
+      { id: "co-banyan", name: "Banyan Example Schools", industry: "Education", location: "Bengaluru", about: "A fictional group of six CBSE schools in Karnataka.", culture: "Every child known by name.", benefits: "Fee waiver for staff children, health cover and paid training." },
     ],
     jobs: [...jobs, ...hiringJobs(daysAgo)],
     hiring,
@@ -692,7 +794,7 @@ export function createSeed(now: Date = new Date()): DemoState {
       application("app-john-support", "job-support", JOHN, "Closed", 14, "Not proceeding"),
       application("app-jane-backend", "job-backend", "cand-jane", "Decision", 4),
       application("app-sam-backend", "job-backend", "cand-sam", "In process", 3),
-      application("app-omar-frontend", "job-frontend", "cand-omar", "Closed", 9, "Selected"),
+      application("app-arun-frontend", "job-frontend", "cand-arun", "Closed", 9, "Selected"),
       application("app-riya-data", "job-data", "cand-riya", "Action needed", 10),
       application("app-riya-trainee", "job-trainee", "cand-riya", "Action needed", 6),
       application("app-devika-cfo", "job-cfo", "cand-devika", "Action needed", 5),
@@ -704,7 +806,7 @@ export function createSeed(now: Date = new Date()): DemoState {
       application("app-meena-data", "job-data", "cand-meena", "Decision", 8),
       application("app-kiran-backend", "job-backend", "cand-kiran", "Closed", 11, "Not proceeding"),
       application("app-anaya-trainee", "job-trainee", "cand-anaya", "Decision", 7),
-      application("app-farhan-head-eng", "job-head-eng", "cand-farhan", "Decision", 13),
+      application("app-sanjay-head-eng", "job-head-eng", "cand-sanjay", "Decision", 13),
       application("app-radhika-cfo", "job-cfo", "cand-radhika", "Decision", 15),
     ])),
     threads: [
@@ -717,9 +819,9 @@ export function createSeed(now: Date = new Date()): DemoState {
       {
         id: "thread-platform", candidateId: JOHN, companyId: "co-saffron", subject: "Platform Engineer", unreadByCandidate: false, unreadByCompany: false,
         messages: [
-          { from: "company", name: "Farah Sample", at: daysAgo(6), body: "Hi John, could you tell us your notice period?" },
-          { from: "candidate", name: "John Doe", at: daysAgo(5, 20), body: "Hello Farah, it is 30 days from the date I resign." },
-          { from: "company", name: "Farah Sample", at: daysAgo(5, 18), body: "Thank you, that works for us. We will write again once the team has decided." },
+          { from: "company", name: "Kavita Sample", at: daysAgo(6), body: "Hi John, could you tell us your notice period?" },
+          { from: "candidate", name: "John Doe", at: daysAgo(5, 20), body: "Hello Kavita, it is 30 days from the date I resign." },
+          { from: "company", name: "Kavita Sample", at: daysAgo(5, 18), body: "Thank you, that works for us. We will write again once the team has decided." },
         ],
       },
     ],

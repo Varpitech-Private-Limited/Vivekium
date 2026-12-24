@@ -580,7 +580,7 @@ async def fill_jobs(session: AsyncSession, dry_run: bool) -> dict[str, int]:
 STAFF_TARGET: dict[str, int] = {"hr_manager": 1, "recruiter": 2, "hiring_manager": 3}
 
 STAFF_NAMES: dict[str, list[str]] = {
-    "hr_manager": ["Meera Krishnan", "Sunita Rao", "Farida Sheikh"],
+    "hr_manager": ["Meera Krishnan", "Sunita Rao", "Falguni Shah"],
     "recruiter": [
         "Rahul Iyer", "Nikhil Menon", "Sneha Kulkarni",
         "Tarun Bhatia", "Anjali Desai", "Vivek Nair",
@@ -588,7 +588,7 @@ STAFF_NAMES: dict[str, list[str]] = {
     "hiring_manager": [
         "Priyanka Ghosh", "Sandeep Reddy", "Kavita Malhotra",
         "Arun Prasad", "Rohit Saxena", "Neha Chandra",
-        "Imran Qureshi", "Lakshmi Venkat", "Karthik Subramanian",
+        "Rajesh Bhatt", "Lakshmi Venkat", "Karthik Subramanian",
     ],
 }
 

@@ -136,7 +136,7 @@ const JOB = {
   work_mode: "Hybrid",
   work_location: "Pune",
   hiring_team: [
-    { role: "hr_head", name: "Farah Khan", email: "farah@example.com" },
+    { role: "hr_head", name: "Kavita Rao", email: "kavita@example.com" },
     { role: "recruiter", name: "Arjun Mehta", email: "arjun@example.com" },
   ],
   status: "published",
@@ -331,7 +331,7 @@ describe("the job's sections", () => {
     expect(rows).toEqual([
       "RecruiterArjun Mehtaarjun@example.com",
       "Hiring ManagerNot namedNot named",
-      "HR HeadFarah Khanfarah@example.com",
+      "HR HeadKavita Raokavita@example.com",
       "Functional HeadNot namedNot named",
     ]);
   });

@@ -136,8 +136,8 @@ const ROWS: RankedCandidate[] = [
     provenance: ["No readable resume text."],
   }),
   row({
-    link_id: "link-omar",
-    full_name: "Omar Legacy",
+    link_id: "link-arun",
+    full_name: "Arun Legacy",
     ai_match_status: "legacy",
     ai_match_label: "Partly Matching",
     ai_match_stale: true,
@@ -214,7 +214,7 @@ describe("CandidateRankingTable", () => {
       "Zed Pending",
       "Asha Scored",
       "Mira Unassessed",
-      "Omar Legacy",
+      "Arun Legacy",
     ]);
   });
 
@@ -266,9 +266,9 @@ describe("CandidateRankingTable", () => {
     expect(within(within(zed).getByTestId("ai-match-cell")).getByText("Not checked yet")).toBeTruthy();
     const mira = screen.getByText("Mira Unassessed").closest("tr") as HTMLElement;
     expect(within(within(mira).getByTestId("ai-match-cell")).getByText("Not assessed")).toBeTruthy();
-    const omar = screen.getByText("Omar Legacy").closest("tr") as HTMLElement;
-    expect(within(omar).getByText("Partly Matching")).toBeTruthy();
-    expect(within(omar).getByText("Out of date")).toBeTruthy();
+    const arun = screen.getByText("Arun Legacy").closest("tr") as HTMLElement;
+    expect(within(arun).getByText("Partly Matching")).toBeTruthy();
+    expect(within(arun).getByText("Out of date")).toBeTruthy();
   });
 
   it("renders the applicant label under the procurement badge", async () => {

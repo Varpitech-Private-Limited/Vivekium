@@ -97,16 +97,16 @@ const ONE_ZONE = concept(
 const CHANGED_BY_HAND = caseStudy(
   "managerial-platform-by-hand",
   "Somebody changed it by hand",
-  "All of your AWS setup is written as code. During a failure last week, a colleague, Imran, opened a firewall rule by hand in the console, and it solved the problem. Today the plan for a small, unrelated change also wants to remove \"a rule that is not in the code\". The rule lets every address on the internet reach the database port.",
+  "All of your AWS setup is written as code. During a failure last week, a colleague, Rajesh, opened a firewall rule by hand in the console, and it solved the problem. Today the plan for a small, unrelated change also wants to remove \"a rule that is not in the code\". The rule lets every address on the internet reach the database port.",
   [
     {
       skill: CODE, prompt: "What do you do with the plan?",
       when: "with a plan that would remove a rule somebody had opened by hand",
       ask: "Tell us about a difference between your code and what was really running. How did you deal with it?",
-      explanation: "The rule is dangerous and somebody may need part of it. Asking Imran today, then writing the narrow rule in code, closes the hole without bringing the failure back.",
+      explanation: "The rule is dangerous and somebody may need part of it. Asking Rajesh today, then writing the narrow rule in code, closes the hole without bringing the failure back.",
       options: [
-        ["strongest", "Ask Imran what it was for, write the narrowest rule that serves it, then apply", "asked what the rule was for and wrote the narrowest one in code", "The open door is shut today, and last week's failure does not come back."],
-        ["acceptable", "Apply the plan now, since the open rule is dangerous, and tell Imran about it afterwards", "applied the plan at once and informed the colleague", "The danger ends immediately, and whatever the rule had repaired may break again."],
+        ["strongest", "Ask Rajesh what it was for, write the narrowest rule that serves it, then apply", "asked what the rule was for and wrote the narrowest one in code", "The open door is shut today, and last week's failure does not come back."],
+        ["acceptable", "Apply the plan now, since the open rule is dangerous, and tell Rajesh about it afterwards", "applied the plan at once and informed the colleague", "The danger ends immediately, and whatever the rule had repaired may break again."],
         ["weak", "Leave your change until somebody has cleared up the difference", "waited for somebody to clear it up", "The database would stay open to the internet for another week."],
         ["harmful", "Add the rule to the code as it is, so that the plan is clean", "wrote the open rule into the code", "A mistake made in a hurry would become the official setup."],
       ],

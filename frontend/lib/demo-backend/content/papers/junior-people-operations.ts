@@ -62,15 +62,15 @@ const COUNT_JOINERS = concept(
 const TWELVE_JOINERS = caseStudy(
   "junior-people-twelve-joiners",
   "Twelve people on one Monday",
-  "On Monday twelve people start in three places. It is Thursday noon. IT says that only eight laptops will be ready. In Pune the manager is on leave until Wednesday, and nobody has been named in his place. One joiner, Zoya, writes that she uses a wheelchair and asks whether the training room on the second floor can be reached.",
+  "On Monday twelve people start in three places. It is Thursday noon. IT says that only eight laptops will be ready. In Pune the manager is on leave until Wednesday, and nobody has been named in his place. One joiner, Swati, writes that she uses a wheelchair and asks whether the training room on the second floor can be reached.",
   [
     {
       skill: ONBOARDING, prompt: "Which of these do you take up first?",
       when: "with three gaps to close before twelve people start",
       ask: "Tell us about a first day that nearly went wrong. What did you settle first?",
-      explanation: "Zoya could not take part at all, and changing a room may need two days. The laptops and the manager can be settled by a call this afternoon.",
+      explanation: "Swati could not take part at all, and changing a room may need two days. The laptops and the manager can be settled by a call this afternoon.",
       options: [
-        ["strongest", "Zoya's room, since it may need a change of place, then the manager, then the laptops", "settled the room for the joiner in a wheelchair first", "Nobody is shut out on the first day, and the quick matters still fit into the afternoon."],
+        ["strongest", "Swati's room, since it may need a change of place, then the manager, then the laptops", "settled the room for the joiner in a wheelchair first", "Nobody is shut out on the first day, and the quick matters still fit into the afternoon."],
         ["acceptable", "The laptops, since they concern four people", "began with the missing laptops", "Four people are helped, and a room is hard to change on a Friday evening."],
         ["weak", "A list of everything that is still open for all twelve", "began with a list of everything open", "The list would be complete when the offices close."],
         ["harmful", "None of them: move all twelve starts by a week", "moved all the starts by a week", "Twelve people would lose a week's pay over matters that can be solved today."],

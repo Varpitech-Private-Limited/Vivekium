@@ -237,7 +237,7 @@ export const STUCK = caseStudy(
 export const UNTIL_FRIDAY = caseStudy(
   "junior-recruiting-two-offers",
   "Until Friday",
-  "It is Tuesday. Sana is your best candidate for an analyst role. She has one interview left, planned for next Monday. She calls: another company has made her an offer and wants an answer by Friday. \"I would rather come to you,\" she says.",
+  "It is Tuesday. Shreya is your best candidate for an analyst role. She has one interview left, planned for next Monday. She calls: another company has made her an offer and wants an answer by Friday. \"I would rather come to you,\" she says.",
   [
     {
       skill: OWNERSHIP, prompt: "What do you do first?",
@@ -246,13 +246,13 @@ export const UNTIL_FRIDAY = caseStudy(
       explanation: "The last interview can move, and three days are enough for it. The manager can only help if he hears about it today.",
       options: [
         ["strongest", "Tell the manager today, and ask to hold the last interview by Thursday", "told the manager at once and asked for an earlier interview", "The candidate gets a fair decision before the other offer runs out."],
-        ["acceptable", "Ask Sana whether the other company would give her until next Tuesday to decide", "asked whether the other company would wait longer", "It might bring a few days, but the candidate has to ask for them."],
+        ["acceptable", "Ask Shreya whether the other company would give her until next Tuesday to decide", "asked whether the other company would wait longer", "It might bring a few days, but the candidate has to ask for them."],
         ["weak", "Tell her that the process is the same for everybody", "insisted on the usual process and its dates", "The process would run on perfectly without its best candidate."],
         ["harmful", "Tell her that the job is hers, and settle the rest later", "promised the job before the decision", "If the team chose differently, somebody would have given up a real offer."],
       ],
     },
     {
-      skill: UPDATES, prompt: "On Wednesday Sana asks what salary she can expect. The range is approved and has not been published. What do you tell her?",
+      skill: UPDATES, prompt: "On Wednesday Shreya asks what salary she can expect. The range is approved and has not been published. What do you tell her?",
       when: "with a candidate asking about pay before the range is public",
       ask: "How do you handle a question about salary that you may not answer yet?",
       explanation: "She has to compare two offers by Friday. An approved range that you may share helps her decide, and a made-up number would hurt both sides.",
@@ -264,7 +264,7 @@ export const UNTIL_FRIDAY = caseStudy(
       ],
     },
     {
-      skill: WRITING, prompt: "On Thursday evening the team decides for another candidate. What do you do about Sana?",
+      skill: WRITING, prompt: "On Thursday evening the team decides for another candidate. What do you do about Shreya?",
       when: "with the team choosing somebody else on the eve of another deadline",
       ask: "How soon do you tell people that they were not chosen, and in what way?",
       explanation: "She has to answer the other company tomorrow. Hearing it tonight, from a person, lets her take the other offer in time.",
@@ -281,7 +281,7 @@ export const UNTIL_FRIDAY = caseStudy(
 export const WRONG_QUESTION = caseStudy(
   "junior-recruiting-question",
   "A question that should not be asked",
-  "After an interview a candidate, Farah, writes to you. One of the interviewers, a senior manager, asked her whether she planned to have children, \"because the role involves travel\". She still wants the job. The other two interviewers have not mentioned it.",
+  "After an interview a candidate, Kavita, writes to you. One of the interviewers, a senior manager, asked her whether she planned to have children, \"because the role involves travel\". She still wants the job. The other two interviewers have not mentioned it.",
   [
     {
       skill: INTERVIEWING, prompt: "What do you do first?",
@@ -296,7 +296,7 @@ export const WRONG_QUESTION = caseStudy(
       ],
     },
     {
-      skill: INTERVIEWING, prompt: "The decision about Farah is due tomorrow. How should her interview with this manager be used?",
+      skill: INTERVIEWING, prompt: "The decision about Kavita is due tomorrow. How should her interview with this manager be used?",
       when: "with one interviewer's rating spoiled by an unlawful question",
       ask: "How do you repair a selection process when one step has gone wrong?",
       explanation: "An answer to a question that should not have been asked must not play a part. What the others saw, and a fresh talk about the skills, can.",

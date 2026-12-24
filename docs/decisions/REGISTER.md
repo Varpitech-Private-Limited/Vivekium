@@ -17,6 +17,12 @@ Precedence when two entries disagree: the later dated entry wins; an owner state
 
 ---
 
+## Owner statement of 2026-12-24: the demo's sample data
+
+| ID | Decision | Replaces | Where |
+|---|---|---|---|
+| W-100 | **Built, release pending.** The demo's sample people carry Hindu Indian names or global names, and no Muslim names (the founder's instruction, relayed by the owner, 2026-12-24). The sample jobs cover many industries, among them a Chief Financial Officer and a Manager, Production in manufacturing: food and automotive manufacturing, banking, pharmaceuticals, retail, construction, hospitality and education beside the software and healthcare companies. | none | `frontend/lib/demo-sim/seed.ts`, `seed-workspace.ts`, `frontend/lib/demo-backend/content/`, `frontend/lib/demo-sim/demo-names.test.ts` |
+
 ## Owner statement of 2026-12-23: the assessment paper, the report and the platform
 
 **W-89 to W-99 were released on 2026-12-24 ([record](../verification/ASSESSMENT_RELEASE_2026-12-24.md)).** W-97, W-98 and the two-workspace scope of W-99 went out first, on 2026-12-23 ([record](../verification/STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md)). The checklist holds each line's detail and proof; the shared contracts are in [../architecture/ASSESSMENT_PAPER_DESIGN.md](../architecture/ASSESSMENT_PAPER_DESIGN.md).

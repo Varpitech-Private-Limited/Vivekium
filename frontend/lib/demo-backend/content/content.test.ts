@@ -26,7 +26,7 @@ describe("the demo's reports", () => {
     expect(state.applications.filter((item) => item.assessment.report).map((item) => item.id).sort()).toEqual(Object.keys({ ...DOSSIERS, ...EARLIER }).sort());
     expect(new Set(cases.map(({ report }) => report.job.grade_level))).toEqual(new Set(["Entry Level", "Junior", "Managerial", "Leadership", "CXO"]));
     expect(new Set(cases.map(({ report }) => report.overall.grade))).toEqual(new Set(["Highly Matching", "Matching", "Partly Matching", "Not Matching"]));
-    expect(cases.filter(({ report }) => report.proctoring.status === "Flagged for review").map(({ id }) => id)).toEqual(["app-farid-backend"]);
+    expect(cases.filter(({ report }) => report.proctoring.status === "Flagged for review").map(({ id }) => id)).toEqual(["app-nitin-backend"]);
     expect(new Set(cases.map(({ report }) => report.background.status))).toEqual(new Set(["No previous employer", "Not started", "In progress", "Complete"]));
   });
 

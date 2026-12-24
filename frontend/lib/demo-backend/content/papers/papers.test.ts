@@ -49,6 +49,27 @@ describe("the demo papers", () => {
       "Finance Controller": ["Managerial", "managerial-finance"],
       "HR Business Partner": ["Managerial", "managerial-people"],
       "Chief Financial Officer": ["CXO", "leadership-finance"],
+      // The other industries. A field with no paper of its own is asked about its own words.
+      "Manager, Production": ["Managerial", undefined],
+      "Quality Assurance Executive": ["Junior", undefined],
+      "Supply Chain Manager": ["Managerial", undefined],
+      "Plant Head": ["Leadership", "senior-business"],
+      "Mechanical Maintenance Engineer": ["Junior", undefined],
+      "EHS Manager": ["Managerial", undefined],
+      "Branch Manager": ["Managerial", undefined],
+      "Credit Analyst": ["Junior", "junior-data"],
+      "Compliance Officer": ["Managerial", undefined],
+      "Regulatory Affairs Manager": ["Managerial", undefined],
+      "Medical Representative": ["Junior", "junior-sales"],
+      "Quality Control Chemist": ["Junior", undefined],
+      "Store Manager": ["Managerial", undefined],
+      "Category Manager, Apparel": ["Managerial", undefined],
+      "Site Engineer, Civil": ["Junior", undefined],
+      "Project Manager, Highways": ["Managerial", undefined],
+      "Front Office Manager": ["Managerial", "senior-business"],
+      "Sous Chef": ["Junior", undefined],
+      "Academic Coordinator": ["Junior", undefined],
+      "School Principal": ["Leadership", undefined],
     });
   });
 

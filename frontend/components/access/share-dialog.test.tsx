@@ -31,7 +31,7 @@ beforeEach(() => {
   onClose.mockReset();
   for (const call of Object.values(api)) call.mockReset();
   api.apiGet.mockResolvedValue({
-    members: [member("u1", "Farah Khan", ["view_review_screen", "view_candidate_reports"]), member("u2", "Kiran Das", ["view_review_screen"])],
+    members: [member("u1", "Kavita Rao", ["view_review_screen", "view_candidate_reports"]), member("u2", "Kiran Das", ["view_review_screen"])],
   });
 });
 afterEach(cleanup);

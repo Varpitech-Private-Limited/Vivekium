@@ -2,19 +2,19 @@
 import { PARAMETERS, type Grade, type Report } from "@/lib/demo-sim/types";
 import type { Dossier, EarlierDossier, Letter } from "../types";
 import { GRACE, HARSH, KIRAN, MANAV } from "./backend-mixed";
-import { ANITA, FARID, JANE } from "./backend-strong";
+import { ANITA, NITIN, JANE } from "./backend-strong";
 import { NISHA, REKHA, TANYA_TALENT } from "./business";
 import { LATA, MEENA } from "./data";
-import { OMAR } from "./frontend";
-import { FARHAN, RADHIKA } from "./leadership";
+import { ARUN } from "./frontend";
+import { SANJAY, RADHIKA } from "./leadership";
 import { ANAYA, SURAJ, TANYA_OPS } from "./operations";
 import { JOHN, PRANAV } from "./platform";
 
 export const DOSSIERS: Record<string, Dossier> = {
   "app-anaya-trainee": ANAYA,
   "app-anita-backend": ANITA,
-  "app-farhan-head-eng": FARHAN,
-  "app-farid-backend": FARID,
+  "app-sanjay-head-eng": SANJAY,
+  "app-nitin-backend": NITIN,
   "app-grace-backend": GRACE,
   "app-harsh-backend": HARSH,
   "app-jane-backend": JANE,
@@ -24,7 +24,7 @@ export const DOSSIERS: Record<string, Dossier> = {
   "app-manav-backend": MANAV,
   "app-meena-data": MEENA,
   "app-nisha-qa": NISHA,
-  "app-omar-frontend": OMAR,
+  "app-arun-frontend": ARUN,
   "app-pranav-devops": PRANAV,
   "app-radhika-cfo": RADHIKA,
   "app-rekha-accounts": REKHA,

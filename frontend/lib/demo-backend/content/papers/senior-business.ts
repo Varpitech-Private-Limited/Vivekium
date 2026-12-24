@@ -221,7 +221,7 @@ export const BOARD_FIGURE = caseStudy(
     },
     {
       skill: PEOPLE,
-      prompt: "The month was left out by Farah, who joined in March and found the mistake herself. What do you say to her?",
+      prompt: "The month was left out by Kavita, who joined in March and found the mistake herself. What do you say to her?",
       when: "with a new colleague owning up to the mistake behind the wrong figure",
       ask: "Who in your team last brought you bad news about their own work? What did you say to them?",
       explanation: "She raised it at some risk to herself. How you treat that decides whether the next mistake reaches you in a day or in a year.",
@@ -439,7 +439,7 @@ export const SIX_REQUESTS = caseStudy(
 export const TENDER = caseStudy(
   "senior-business-tender",
   "An offer from someone you know",
-  "Your department is choosing a supplier for a contract of 3 crore rupees a year. Three offers arrived in time. The second cheapest is from a company owned by the brother of your deputy, Sameer, who is on the team that decides. Sameer has not mentioned it. You recognised the name by chance.",
+  "Your department is choosing a supplier for a contract of 3 crore rupees a year. Three offers arrived in time. The second cheapest is from a company owned by the brother of your deputy, Sunil, who is on the team that decides. Sunil has not mentioned it. You recognised the name by chance.",
   [
     {
       skill: CONTROL,
@@ -448,7 +448,7 @@ export const TENDER = caseStudy(
       ask: "Tell us about a conflict of interest you came across. Whom did you speak to first?",
       explanation: "He may have forgotten or may not know. Asking him directly, and taking him out of the decision, protects the company, the other suppliers and him.",
       options: [
-        ["strongest", "Speak to Sameer today, take him off this decision and record why", "spoke to the colleague that day, took him off the decision and recorded why", "The choice stays clean, and the colleague gets a fair chance to explain."],
+        ["strongest", "Speak to Sunil today, take him off this decision and record why", "spoke to the colleague that day, took him off the decision and recorded why", "The choice stays clean, and the colleague gets a fair chance to explain."],
         ["acceptable", "Report it to the compliance officer and let them speak to him", "reported it to the compliance officer", "The right channel is used, although the leader's own word to a close colleague is missing."],
         ["weak", "Watch how he votes, and step in only if he favours his brother's company", "watched how the colleague would vote before stepping in", "The conflict would run until it had done its harm."],
         ["harmful", "Remove the brother's offer without giving anybody a reason", "removed the brother's offer without giving a reason", "One supplier would be treated unfairly, and the reason would stay hidden from everyone."],
@@ -456,7 +456,7 @@ export const TENDER = caseStudy(
     },
     {
       skill: CONTROL,
-      prompt: "Without Sameer, the team finds that his brother's offer is the best by a clear distance. What now?",
+      prompt: "Without Sunil, the team finds that his brother's offer is the best by a clear distance. What now?",
       when: "with the best offer coming from a colleague's family member",
       ask: "How would you show an outsider that your last large purchase was a fair choice?",
       explanation: "An offer is not worse because of a name. If someone independent confirms the choice and the link is on record, the company gets the best supplier and can show why.",

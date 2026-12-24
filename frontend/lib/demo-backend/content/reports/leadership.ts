@@ -1,10 +1,10 @@
 import type { Dossier } from "../types";
 
-export const FARHAN: Dossier = {
+export const SANJAY: Dossier = {
   marks: { conceptual: "RRRRRPRWRR", cases: "SSSSSASSAAASSSKASSSA" },
   grades: { overall: "H", job: "M", functional: "H", business: "H", outcomes: "M" },
   narrative:
-    "Farhan leads through other leaders. Before he spoke to the board about missed promises he sorted a year of missed work by what had stopped it, and brought the two largest causes. His managers commit only to work that is understood and staffed, and tell him in the first month what is at risk. He lets a new manager hold the hard conversation and goes through it with her afterwards.\n\nHe treats strategy in the same manner. A platform plan begins with what every possible future needs, and names the signs that would start the rest. He told a chief executive that joining two systems takes a year, gave three reasons and said what could run side by side from the first month.\n\nThe open points are smaller. He would test a claim about scale by comparing with other companies, and cost programmes were left to a central group. The final round can deal with ambition, pay and his ties to Corbel.",
+    "Sanjay leads through other leaders. Before he spoke to the board about missed promises he sorted a year of missed work by what had stopped it, and brought the two largest causes. His managers commit only to work that is understood and staffed, and tell him in the first month what is at risk. He lets a new manager hold the hard conversation and goes through it with her afterwards.\n\nHe treats strategy in the same manner. A platform plan begins with what every possible future needs, and names the signs that would start the rest. He told a chief executive that joining two systems takes a year, gave three reasons and said what could run side by side from the first month.\n\nThe open points are smaller. He would test a claim about scale by comparing with other companies, and cost programmes were left to a central group. The final round can deal with ambition, pay and his ties to Corbel.",
   focus: ["The present employer's likely counter-offer", "How he would share the first year between people, plan and incidents"],
   skills: {
     "Leading engineering managers": ["H", "Coaches a manager before and after a hard talk and leaves the authority with her.", "Leads the engineering managers behind route planning, pricing and dispatch at Corbel Freight Tech."],
@@ -18,7 +18,7 @@ export const FARHAN: Dossier = {
   },
   job: {
     remarks:
-      "Farhan meets all four must-have requirements, and in leading managers and in delivery he exceeds them. His view of delivery is that a smaller promise which is kept gives the rest of the company something to plan on. In architecture his judgement is commercial: he separated dispatch first because it stops the trucks, and gave the other five teams an order. He linked the splitting of systems to their size, which is a common belief and a costly one. For this role it matters that he asks good questions and has strong engineers around him, and both seem likely. His experience in freight shortens the start.",
+      "Sanjay meets all four must-have requirements, and in leading managers and in delivery he exceeds them. His view of delivery is that a smaller promise which is kept gives the rest of the company something to plan on. In architecture his judgement is commercial: he separated dispatch first because it stops the trucks, and gave the other five teams an order. He linked the splitting of systems to their size, which is a common belief and a costly one. For this role it matters that he asks good questions and has strong engineers around him, and both seem likely. His experience in freight shortens the start.",
     aligned: ["Developing managers through their own work", "Delivery that others can plan on", "Knowledge of freight"],
     partial: ["When to split a system", "Speed and fairness in hiring"],
     gaps: [],
@@ -35,7 +35,7 @@ export const FARHAN: Dossier = {
   },
   functional: {
     remarks:
-      "Farhan's leadership has a steady logic. He finds out what stopped the work, sets a standard his managers can own and accepts that he will hear bad news early. When sales had promised a feature outside the plan he showed what would move, and left the choice to the people who run the business. In a quiet week he gave the first unhurried hour to a manager who wanted to talk about her future. After a reorganisation he would raise pay where people had left, before asking those who stayed. That was his only quick answer in this area, and it touched the subject he usually handles best.",
+      "Sanjay's leadership has a steady logic. He finds out what stopped the work, sets a standard his managers can own and accepts that he will hear bad news early. When sales had promised a feature outside the plan he showed what would move, and left the choice to the people who run the business. In a quiet week he gave the first unhurried hour to a manager who wanted to talk about her future. After a reorganisation he would raise pay where people had left, before asking those who stayed. That was his only quick answer in this area, and it touched the subject he usually handles best.",
     aligned: ["Clear standards for commitments", "Coaching before, during and after a hard moment", "Leaves business choices with the business"],
     partial: ["Finding out why people leave"],
     gaps: [],
@@ -53,7 +53,7 @@ export const FARHAN: Dossier = {
   },
   business: {
     remarks:
-      "Farhan thinks as a member of the company's leadership and not as its engineer. He refused a saving that would slow the matching of loads, and showed how many loads each second costs. He knew that cold chain first needs a temperature record that a customer and an inspector can trust. With a rival that may be bought he asked to see the whole code, more than anybody can read in a week, where the way money and customers are stored would tell more. His message to the chief executive afterwards was exact, usable and free of drama. The board can work with a person who speaks like this.",
+      "Sanjay thinks as a member of the company's leadership and not as its engineer. He refused a saving that would slow the matching of loads, and showed how many loads each second costs. He knew that cold chain first needs a temperature record that a customer and an inspector can trust. With a rival that may be bought he asked to see the whole code, more than anybody can read in a week, where the way money and customers are stored would tell more. His message to the chief executive afterwards was exact, usable and free of drama. The board can work with a person who speaks like this.",
     aligned: ["Weighs a saving against lost business", "Plans in stages when the future is open", "Speaks to leaders in decisions"],
     partial: ["Choosing what to examine in a purchase"],
     gaps: [],
@@ -71,7 +71,7 @@ export const FARHAN: Dossier = {
   },
   outcomes: {
     remarks:
-      "Farhan reports that he made commitments predictable, cut incidents that reach customers and slowed the growth of cloud cost, three of the five results this job is judged on. The assessment supports the first most clearly. On incidents he wins the time for repair by showing the board its cost, and then told customers only that the systems were working again, where a date for lasting change would have rebuilt trust. On cost he relied on a central group and on praise. His figures have not been confirmed by anybody outside his resume, and references from Corbel would add a great deal.",
+      "Sanjay reports that he made commitments predictable, cut incidents that reach customers and slowed the growth of cloud cost, three of the five results this job is judged on. The assessment supports the first most clearly. On incidents he wins the time for repair by showing the board its cost, and then told customers only that the systems were working again, where a date for lasting change would have rebuilt trust. On cost he relied on a central group and on praise. His figures have not been confirmed by anybody outside his resume, and references from Corbel would add a great deal.",
     aligned: ["Predictable commitments", "Funding repair with the board's agreement"],
     partial: ["Making teams responsible for their own cost", "Telling customers what will be different"],
     gaps: ["Testing capacity before it is needed"],
@@ -97,14 +97,14 @@ export const FARHAN: Dossier = {
   },
   joining: {
     likelihood: "Medium",
-    statement: "Farhan may join, and his present employer is likely to try to keep him.",
+    statement: "Sanjay may join, and his present employer is likely to try to keep him.",
     rationale: "He lives in Bengaluru, and his notice of ninety days fits the joining window exactly. A buy-out is possible, though he wants at least sixty days to hand over his teams. His expected pay is inside the range. Corbel may offer him a wider role, and he says openly that he would weigh it.",
     unknowns: ["What Corbel will offer", "How he sees equity"],
     probes: ["What could Corbel offer that would make you stay?", "What do you need from the chief executive before you sign?"],
   },
   stay: {
     likelihood: "High",
-    statement: "Farhan is likely to stay for several years if the scope is real.",
+    statement: "Sanjay is likely to stay for several years if the scope is real.",
     rationale: "He has stayed about five years with each of his employers. He wants to build the engineering organisation with the chief executive and learn to work with a board. The role offers both. It would lose him if the decisions were taken elsewhere.",
     unknowns: ["How much of the platform plan he would decide himself"],
     probes: ["Which decisions must be yours in this role?", "What would make you leave after one year?"],

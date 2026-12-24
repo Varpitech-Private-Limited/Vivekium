@@ -52,7 +52,7 @@ beforeEach(() => {
   items = [approval()];
   policy = { ...NONE, requisition_approval_required: true };
   approvers = [
-    { user_id: "u2", name: "Farah Khan", title: "HR Head" },
+    { user_id: "u2", name: "Kavita Rao", title: "HR Head" },
     { user_id: "u3", name: "Meera Iyer", title: "CEO" },
   ];
   for (const call of Object.values(api)) call.mockReset();
@@ -112,10 +112,10 @@ describe("the inbox", () => {
   });
 
   it("keeps what they asked for apart from what waits for them", async () => {
-    items = [approval({ mine: false, can_decide: false, approver_name: "Farah Khan" })];
+    items = [approval({ mine: false, can_decide: false, approver_name: "Kavita Rao" })];
     show();
     expect(await screen.findByText("Nothing is waiting for you")).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Asked for by you" }).textContent).toContain("Approver: Farah Khan");
+    expect(screen.getByRole("region", { name: "Asked for by you" }).textContent).toContain("Approver: Kavita Rao");
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -158,8 +158,8 @@ describe("approvals on a job", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Ask for approval" }));
     expect(screen.queryByRole("region", { name: "Skills and outcomes" })).toBeNull();
     fireEvent.click(await screen.findByRole("checkbox", { name: /Meera Iyer/ }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /Farah Khan/ }));
-    expect(screen.getByRole("checkbox", { name: /Farah Khan, HR Head \(step 2\)/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Kavita Rao/ }));
+    expect(screen.getByRole("checkbox", { name: /Kavita Rao, HR Head \(step 2\)/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Send request" }));
     await waitFor(() =>
       expect(api.apiPost).toHaveBeenCalledWith("/jobs/job-1/approvals", {
@@ -171,13 +171,13 @@ describe("approvals on a job", () => {
 
   it("keeps the choice on screen beside the server's refusal", async () => {
     items = [];
-    api.apiPost.mockRejectedValue(new Error("Farah Khan cannot approve this."));
+    api.apiPost.mockRejectedValue(new Error("Kavita Rao cannot approve this."));
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Ask for approval" }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: /Farah Khan/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Kavita Rao/ }));
     fireEvent.click(screen.getByRole("button", { name: "Send request" }));
-    expect(await screen.findByText("Farah Khan cannot approve this.")).toBeTruthy();
-    expect(screen.getByRole("checkbox", { name: /Farah Khan/ }).getAttribute("aria-checked")).toBe("true");
+    expect(await screen.findByText("Kavita Rao cannot approve this.")).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: /Kavita Rao/ }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("says what to do when nobody else can approve it", async () => {
@@ -201,10 +201,10 @@ describe("approvals on a job", () => {
   });
 
   it("shows where a request stands, and asks again only after a return", async () => {
-    items = [approval({ approver_name: "Farah Khan" })];
+    items = [approval({ approver_name: "Kavita Rao" })];
     show();
     const region = await screen.findByRole("region", { name: "Requisition" });
-    expect(region.textContent).toContain("Farah Khan: Waiting");
+    expect(region.textContent).toContain("Kavita Rao: Waiting");
     expect(screen.queryByRole("button", { name: "Ask for approval" })).toBeNull();
     cleanup();
     items = [approval({ status: "returned", reason: "Add the budget" })];

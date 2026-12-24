@@ -226,13 +226,13 @@ describe("company hiring routes", () => {
 
   it("verifies an employer from start to decision", async () => {
     as("p-owner");
-    const before = await call("GET", "/bgv/candidates/cand-farid");
+    const before = await call("GET", "/bgv/candidates/cand-nitin");
     const waiting = before.body.verifications.find((item: { status: string }) => item.status === "pending");
     const draft = await call("POST", `/bgv/verifications/${waiting.id}/draft`, {});
     expect((await call("POST", `/bgv/verifications/${waiting.id}/decision`, { verified: true })).status).toBe(409);
     await call("POST", `/bgv/verifications/${waiting.id}/send`, { subject: draft.body.subject, body: draft.body.body });
     await call("POST", `/bgv/verifications/${waiting.id}/decision`, { verified: true, note: null });
-    const after = await call("GET", "/bgv/candidates/cand-farid");
+    const after = await call("GET", "/bgv/candidates/cand-nitin");
     expect(after.body.verifications.find((item: { id: string }) => item.id === waiting.id).status).toBe("verified");
   });
 });

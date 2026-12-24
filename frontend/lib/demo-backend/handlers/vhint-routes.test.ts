@@ -208,7 +208,7 @@ describe("V-HINT demo routes", () => {
   it("compares pay in crore and notice in months", async () => {
     const reading = async (id: string, label: string) =>
       (await call("GET", `/api/v2/vhint/links/${id}`)).body.joining.signals.find((signal: { label: string }) => signal.label === label).reading;
-    expect(await reading("app-farhan-head-eng", "Compensation expectation and offer")).toBe("Expects 1.1 Cr a year. That is within the range for this job.");
+    expect(await reading("app-sanjay-head-eng", "Compensation expectation and offer")).toBe("Expects 1.1 Cr a year. That is within the range for this job.");
     expect(await reading("app-radhika-cfo", "Notice period and availability")).toMatch(/^Stated as: 3 months\. That fits the time this job allows\./);
     expect((await call("GET", "/api/v2/report-access/links/app-anaya-trainee")).body.bgv.state).toBe("No previous employer");
   });

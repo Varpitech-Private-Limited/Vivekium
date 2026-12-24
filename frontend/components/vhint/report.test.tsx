@@ -59,7 +59,7 @@ describe("VHintReportView", () => {
   });
 
   it("puts no number, percentage or index beside a grade", () => {
-    render(<VHintReportView report={sample("app-farhan-head-eng")} />);
+    render(<VHintReportView report={sample("app-sanjay-head-eng")} />);
     const words = [...document.querySelectorAll("section span")].map((item) => item.textContent ?? "").filter((text) => GRADES.some((grade) => text.includes(grade)));
     expect(words.length).toBeGreaterThan(20);
     for (const text of words) expect(text).not.toMatch(/\d/);
@@ -95,7 +95,7 @@ describe("VHintReportView", () => {
   });
 
   it("lists every question with the answer given and how it went, a case told once", () => {
-    const report = sample("app-farid-backend");
+    const report = sample("app-nitin-backend");
     render(<VHintReportView report={report} />);
     const section = screen.getByRole("region", { name: "Questions and Answers" });
     const items = report.transcript.sections.flatMap((part) => part.items);
@@ -107,7 +107,7 @@ describe("VHintReportView", () => {
   });
 
   it("shows a flagged session clearly, and one background row for each employer", () => {
-    const report = sample("app-farid-backend");
+    const report = sample("app-nitin-backend");
     render(<VHintReportView report={report} />);
     const proctoring = screen.getByRole("region", { name: "Proctoring and Session Integrity" });
     expect(within(proctoring).getByText("Flagged for review")).toBeTruthy();

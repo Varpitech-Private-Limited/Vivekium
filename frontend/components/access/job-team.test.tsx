@@ -57,7 +57,7 @@ const TEAM: JobTeam = {
         item.code === "publish_job" ? { ...item, allowed: false, source: "job" as const } : item
       ),
       assigned_at: "2026-12-20T09:00:00Z",
-      assigned_by_name: "Farah Khan",
+      assigned_by_name: "Kavita Rao",
       can_edit: true,
     },
   ],
