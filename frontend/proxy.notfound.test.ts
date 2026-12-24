@@ -96,7 +96,8 @@ describe("no real route is answered with the 404", () => {
 
   it("finds the routes and the files", () => {
     expect(topLevelRoutes()).toEqual(expect.arrayContaining(["org", "portal", "why", "pricing", "assessments"]));
-    expect(proxiedPublicFiles().length).toBeGreaterThan(10);
+    // A clean checkout has only the tracked files; `public/monaco` is copied in by predev and prebuild.
+    expect(proxiedPublicFiles().length).toBeGreaterThanOrEqual(4);
   });
 
   it.each(topLevelRoutes().filter((name) => !ELSEWHERE.includes(name)))("/%s", (name) => {
