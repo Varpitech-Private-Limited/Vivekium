@@ -38,6 +38,21 @@ class _Session:
 def signed(monkeypatch):
     monkeypatch.setattr(voice_stream.boto3, "Session", _Session)
     monkeypatch.setattr(get_settings(), "transcribe_streaming_enabled", True)
+    # Transcribe alone, whatever the machine's environment holds; the
+    # Sarvam tests below turn it on themselves.
+    monkeypatch.setattr(get_settings(), "sarvam_api_key", "")
+
+
+@pytest.fixture
+async def sarvam(signed, state_table, monkeypatch):
+    """Sarvam on (a fake key; nothing connects here), cool-down clear."""
+    from app.services import voice_relay
+
+    monkeypatch.setattr(get_settings(), "sarvam_api_key", "sk_test_grant_only_never_used")
+    monkeypatch.setattr(get_settings(), "voice_primary_provider", "sarvam")
+    await kv.delete(voice_relay._COOLDOWN_KEY)  # noqa: SLF001
+    yield
+    await kv.delete(voice_relay._COOLDOWN_KEY)  # noqa: SLF001
 
 
 @pytest.fixture(autouse=True)
@@ -335,6 +350,7 @@ async def test_an_interview_that_takes_no_answer_now_is_refused(candidate, signe
 
 async def test_voice_off_is_not_found(candidate, monkeypatch) -> None:
     monkeypatch.setattr(get_settings(), "transcribe_streaming_enabled", False)
+    monkeypatch.setattr(get_settings(), "sarvam_api_key", "")
     factory = cw.sessions()
     world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
     try:
@@ -362,5 +378,111 @@ async def test_a_limit_report_is_one_log_line_and_nothing_else(candidate, caplog
             assert refused.status_code == 422
         [line] = [r.getMessage() for r in caplog.records if "voice_stream_limit_hit" in r.getMessage()]
         assert "reason=aws_limit" in line and "code=LimitExceededException" in line
+    finally:
+        await cw.cleanup(factory, world)
+
+
+# ── Sarvam first, Transcribe as the fallback (W-107) ─────────────────────────
+
+
+async def test_a_sarvam_grant_counts_for_the_turn_and_spends_no_transcribe_window(
+    sarvam, monkeypatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "voice_stream_account_grants_per_10_minutes", 0)
+    conversation, user = uuid.uuid4(), uuid.uuid4()
+    grant = await voice_stream.issue_sarvam(conversation, user, 1)
+    assert grant.events_token and grant.session_id and grant.sample_rate == 16000
+    assert await voice_stream.was_issued_for_turn(conversation, 1)
+    assert not await voice_stream.was_issued_for_turn(conversation, 2)
+    # The account window is Transcribe's: with it at zero, Sarvam still grants.
+    with pytest.raises(voice_stream.VoiceStreamBusy, match="account"):
+        await voice_stream.issue_transcribe(uuid.uuid4(), TENANT, 1)
+    # The interview caps are shared: one outstanding grant at a time.
+    with pytest.raises(voice_stream.VoiceStreamBusy, match="outstanding"):
+        await voice_stream.issue_sarvam(conversation, user, 1)
+
+
+async def test_a_fallback_right_after_a_sarvam_grant_counts_the_mic_session_once(sarvam) -> None:
+    conversation = uuid.uuid4()
+    await voice_stream.issue_sarvam(conversation, uuid.uuid4(), 1)
+    seconds = get_settings().voice_stream_max_seconds
+    assert await kv.count(f"voice:seconds:{conversation}") == seconds
+    await voice_stream.issue_transcribe(conversation, TENANT, 1, after_sarvam=True)
+    assert await kv.count(f"voice:seconds:{conversation}") == seconds
+    assert await kv.count(f"voice:grants:{conversation}") == 1
+    # The grace is taken once: another request counts in full (and meets the
+    # outstanding grant).
+    with pytest.raises(voice_stream.VoiceStreamBusy, match="outstanding"):
+        await voice_stream.issue_transcribe(conversation, TENANT, 1, after_sarvam=True)
+
+
+async def test_a_transcribe_request_not_after_sarvam_or_for_another_turn_counts_in_full(
+    sarvam,
+) -> None:
+    conversation = uuid.uuid4()
+    await voice_stream.issue_sarvam(conversation, uuid.uuid4(), 1)
+    with pytest.raises(voice_stream.VoiceStreamBusy, match="outstanding"):
+        await voice_stream.issue_transcribe(conversation, TENANT, 1)
+    other = uuid.uuid4()
+    await voice_stream.issue_sarvam(other, uuid.uuid4(), 1)
+    with pytest.raises(voice_stream.VoiceStreamBusy, match="outstanding"):
+        await voice_stream.issue_transcribe(other, TENANT, 2, after_sarvam=True)
+
+
+async def test_the_route_grants_sarvam_then_transcribe_on_fallback(candidate, sarvam, caplog) -> None:
+    factory = cw.sessions()
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
+    await _interview(factory, world)
+    try:
+        caplog.set_level(logging.DEBUG)
+        caplog.set_level(logging.INFO, logger="botocore.auth")
+        with cw.client(candidate) as http:
+            first = _stream(http, world)
+            assert first.status_code == 200, first.text
+            body = first.json()
+            assert body["provider"] == "sarvam"
+            sid = body["session_id"]
+            assert body["events_url"] == f"/api/voice-relay/sessions/{sid}/events"
+            assert body["audio_url"] == (
+                f"{cw.BASE}/conversations/{world.conversation}/voice/sessions/{sid}/audio"
+            )
+            assert "token" not in body["events_url"] and len(body["events_token"]) >= 16
+            assert "sk_test_grant_only_never_used" not in first.text
+
+            fallback = http.post(
+                f"{cw.BASE}/conversations/{world.conversation}/voice/stream",
+                json={"provider": "transcribe"},
+            )
+            assert fallback.status_code == 200, fallback.text
+            assert fallback.json()["provider"] == "transcribe"
+            assert fallback.json()["url"].startswith("wss://transcribestreaming.")
+
+            report = http.post(
+                f"{cw.BASE}/conversations/{world.conversation}/voice/limit",
+                json={"reason": "sarvam_error", "code": "events_timeout"},
+            )
+            assert report.status_code == 204
+        logged = [record.getMessage() for record in caplog.records]
+        assert "voice_provider_fallback reason=client code=events_timeout" in logged
+        assert not any("voice_stream_limit_hit" in line for line in logged)
+        text_logged = "\n".join(logged)
+        assert body["events_token"] not in text_logged
+        assert "sk_test_grant_only_never_used" not in text_logged
+    finally:
+        await cw.cleanup(factory, world)
+
+
+async def test_the_route_picks_transcribe_while_sarvam_cools_down(candidate, sarvam) -> None:
+    from app.services import voice_relay
+
+    await kv.set(voice_relay._COOLDOWN_KEY, "1", 60)  # noqa: SLF001
+    factory = cw.sessions()
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
+    await _interview(factory, world)
+    try:
+        with cw.client(candidate) as http:
+            out = _stream(http, world)
+            assert out.status_code == 200, out.text
+            assert out.json()["provider"] == "transcribe"
     finally:
         await cw.cleanup(factory, world)

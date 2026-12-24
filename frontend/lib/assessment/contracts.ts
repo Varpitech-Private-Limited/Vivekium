@@ -179,9 +179,12 @@ export interface DraftBody {
   answer: string;
 }
 
-/** POST /conversations/{id}/voice/stream: a short lived presigned WebSocket
- *  URL for Amazon Transcribe streaming. */
-export interface VoiceStreamOut {
+/** POST /conversations/{id}/voice/stream (AI_INTERVIEW_DESIGN section 7):
+ *  a Sarvam relay session (primary) or a short lived presigned WebSocket URL
+ *  for Amazon Transcribe streaming (fallback). A response without `provider`
+ *  is Transcribe. */
+export interface TranscribeStreamOut {
+  provider?: "transcribe";
   url: string;
   expires_at: string;
   max_seconds: number;
@@ -189,9 +192,28 @@ export interface VoiceStreamOut {
   sample_rate: number;
 }
 
+export interface SarvamStreamOut {
+  provider: "sarvam";
+  session_id: string;
+  events_url: string;
+  /** Single-use; sent as the `X-Voice-Token` header, never in a URL. */
+  events_token: string;
+  audio_url: string;
+  max_seconds: number;
+  sample_rate: number;
+}
+
+export type VoiceStreamOut = TranscribeStreamOut | SarvamStreamOut;
+
+/** The body of POST voice/stream: empty, or a request for Transcribe after
+ *  the relay failed. */
+export interface VoiceStreamBody {
+  provider?: "transcribe";
+}
+
 /** POST /conversations/{id}/voice/limit. */
 export interface VoiceLimitBody {
-  reason: "aws_limit" | "stream_error";
+  reason: "aws_limit" | "stream_error" | "sarvam_error";
   code?: string;
 }
 

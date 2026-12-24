@@ -258,6 +258,29 @@ def _delete_prefix_sync(pk: str, prefix: str) -> int:
             return deleted
 
 
+async def items_after(pk: str, after_sk: str, limit: int) -> list[tuple[str, str]]:
+    """Up to `limit` live `(sk, value)` pairs of partition `pk` whose sort key
+    sorts after `after_sk` (every item when it is empty), in sort key order.
+    Expired items and counters are skipped, so fewer than `limit` may come back
+    while more remain."""
+    values: dict[str, Any] = {":pk": {"S": pk}}
+    if after_sk:  # DynamoDB refuses an empty key value
+        values[":after"] = {"S": after_sk}
+    out = await _call(
+        "query",
+        KeyConditionExpression="pk = :pk AND sk > :after" if after_sk else "pk = :pk",
+        ExpressionAttributeValues=values,
+        ConsistentRead=True,
+        Limit=limit,
+    )
+    pairs = []
+    for item in out.get("Items", []):
+        value = _live_value(item)
+        if value is not None:
+            pairs.append((str(item["sk"]["S"]), value))
+    return pairs
+
+
 def ensure_local_table() -> str:
     """Create the table on DynamoDB Local, shaped as Terraform shapes
     `vivekium-state` (infra/modules/tables), when it is absent. Returns its name.

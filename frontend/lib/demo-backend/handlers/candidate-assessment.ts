@@ -95,7 +95,7 @@ export const TERMS = {
   text: "Before you begin, read these terms for the Vivekium AI interview.",
   statements: [
     "Vivekium AI will interview you in text. You may type or use the microphone.",
-    "Your speech is converted to text as you speak. Your voice is not stored. No video is taken.",
+    "Your speech is sent to Vivekium's speech recognition providers (Sarvam AI in India, and Amazon Web Services as a backup) to be turned into text as you speak. Vivekium does not store your voice. No video is taken.",
     "We collect your answers, Join and Stay details, timings and browser activity such as leaving fullscreen, switching tabs and attempts to copy or paste.",
     "AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for this job. It can contain errors and supports a human decision.",
     "The hiring team for this job may view and download your report and transcript.",
@@ -105,7 +105,7 @@ export const TERMS = {
     "Data is kept and deleted as the Privacy Policy describes.",
   ],
   checkbox_label: "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers.",
-  consent_version: "2026-12-25.1",
+  consent_version: "2026-12-25.2",
   privacy_policy_version: "2026-12-25",
   terms_version: "2026-12-25",
 };
@@ -278,7 +278,7 @@ export const CONFIG = {
 
 /** The rules shown before the interview (`phrasing.candidate_rules`): no camera, no recording. */
 export const RULES = [
-  "Vivekium AI interviews you in text. Type your answers, or use the microphone where it is offered: your speech becomes text in the box as you speak, and you can correct it before you send. Your voice is not stored, and no video is taken.",
+  "Vivekium AI interviews you in text. Type your answers, or use the microphone where it is offered: your speech is sent to Vivekium's speech recognition providers (Sarvam AI in India, and Amazon Web Services as a backup) and becomes text in the box as you speak, and you can correct it before you send. Vivekium does not store your voice, and no video is taken.",
   "Stay in fullscreen and keep this window in front until you finish. Each of these counts as one attempt to break the rules: leaving fullscreen, switching tab or leaving the window, trying to copy or paste, typing far faster than you did earlier, and entering an answer very quickly after a long pause. You are warned for the first three. The interview is never stopped for them: you can always finish, and every attempt is recorded for the hiring team.",
   "Copying, cutting, pasting, dragging text and keyboard shortcuts are blocked, and every attempt is noted in the report.",
   "Abuse, and attempts to make the AI do anything other than interview you, are recorded and lower your result.",

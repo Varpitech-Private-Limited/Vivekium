@@ -1,0 +1,482 @@
+"""The Sarvam AI streaming relay for spoken answers (AI_INTERVIEW_DESIGN 7.1).
+
+Sarvam's realtime speech to text has no short-lived browser token and a Lambda
+function URL cannot hold a WebSocket, so the backend relays:
+
+* `POST voice/stream` writes a single-use relay session here (`create_session`).
+* The browser posts 250 ms PCM16 chunks to the audio route (`append_chunk`);
+  each lands in the short-lived store (`core/kv.py`) for at most 120 s.
+* The voice-relay function serves the events route: it claims the session once
+  (`claim`), opens Sarvam with the key in a header, forwards the chunks in
+  order and streams NDJSON lines back (`stream_events`).
+
+The key, the provider URL, audio and transcripts are never logged. A relay
+failure the client should recover from on Amazon Transcribe ends the stream
+with `{"type": "error", "fallback": true}` and logs one `voice_provider_fallback`
+line with a reason code; three such failures in five minutes put Sarvam in a
+five-minute cool-down, during which `pick_provider` answers Transcribe.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import hashlib
+import hmac
+import json
+import logging
+import secrets
+import time
+import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any, Literal
+from urllib.parse import urlencode
+
+from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
+
+from app.core import kv
+from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
+
+# The websockets library logs handshake headers (the key) at DEBUG. Its
+# connection gets this logger instead: outside the logging tree, so no config
+# can turn it on, and above every level, so nothing is ever formatted.
+_SOCKET_LOGGER = logging.Logger("voice_relay.socket", level=logging.CRITICAL + 1)
+
+Provider = Literal["sarvam", "transcribe"]
+
+SAMPLE_RATE = 16000
+#: Sarvam's own ceiling for one audio message, and the audio route's.
+MAX_CHUNK_BYTES = 16000
+CHUNKS_PER_SECOND = 4
+CHUNK_TTL_SECONDS = 120
+TOKEN_TTL_SECONDS = 60
+POLL_SECONDS = 0.1
+PING_SECONDS = 5.0
+NO_AUDIO_SECONDS = 20.0
+DRAIN_SECONDS = 2.0
+CONNECT_TIMEOUT_SECONDS = 5.0
+FAILURE_WINDOW_SECONDS = 300
+FAILURE_LIMIT = 3
+COOLDOWN_SECONDS = 300
+
+#: 10 ms of PCM16: the smallest audio chunk taken.
+MIN_CHUNK_BYTES = 320
+#: How often the relay checks that its session is still the open one.
+SESSION_CHECK_SECONDS = 1.0
+
+#: The stored value of the end marker. Three characters is never base64 output.
+END_MARKER = "end"
+
+#: Failures no candidate can cause with what they send: only these count
+#: towards the cool-down. Every other fallback is logged and not counted.
+COOLDOWN_REASONS = frozenset({"connect_failed", "auth", "quota", "provider_internal"})
+
+_PREFIX = "voice-relay"
+_META = "meta"
+_TOKEN = "token"
+_COOLDOWN_KEY = f"{_PREFIX}:cooldown"
+
+
+class SessionNotFound(Exception):
+    """No open relay session for this conversation and candidate."""
+
+
+class ChunkRefused(Exception):
+    """A chunk outside the session's caps."""
+
+
+@dataclass(frozen=True)
+class RelaySession:
+    session_id: str
+    conversation_id: str
+    user_id: str
+    turn_seq: int
+    max_seconds: int
+
+
+@dataclass(frozen=True)
+class _Failure:
+    reason: str
+    fallback: bool
+
+
+def _session_pk(session_id: str) -> str:
+    return f"{_PREFIX}:{session_id}"
+
+
+def _audio_pk(session_id: str) -> str:
+    return f"{_PREFIX}:{session_id}:audio"
+
+
+def _open_pk(conversation_id: str, user_id: str) -> str:
+    """Which relay session is the open one for this candidate and conversation."""
+    return f"{_PREFIX}:open:{conversation_id}:{user_id}"
+
+
+def _digest(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def max_chunks(max_seconds: int) -> int:
+    return max_seconds * CHUNKS_PER_SECOND
+
+
+# ---------------------------------------------------------------------------
+# Provider choice and cool-down
+
+async def sarvam_cooling_down() -> bool:
+    return await kv.get(_COOLDOWN_KEY) is not None
+
+
+async def pick_provider(requested: Provider | None) -> Provider:
+    """Sarvam unless the client asks for Transcribe, Sarvam is off, or Sarvam is
+    in its cool-down. A store that cannot answer means the relay cannot carry
+    audio either, so that is Transcribe too, logged."""
+    if requested == "transcribe" or not get_settings().sarvam_enabled:
+        return "transcribe"
+    try:
+        cooling = await sarvam_cooling_down()
+    except kv.KvUnavailable:
+        logger.warning("voice_provider_fallback reason=store_unavailable")
+        return "transcribe"
+    if cooling:
+        logger.info("voice_relay.cooldown provider=transcribe")
+        return "transcribe"
+    return "sarvam"
+
+
+def _window() -> int:
+    # shortcut: fixed five-minute buckets, so three failures that straddle a
+    # bucket edge do not trip; use a sliding window if that ever matters.
+    return int(time.time()) // FAILURE_WINDOW_SECONDS
+
+
+async def record_failure(reason: str, user_id: str) -> None:
+    """One relay failure the client falls back from, always logged.
+
+    Only a failure in COOLDOWN_REASONS counts towards the cool-down, and each
+    candidate counts once per window, so Sarvam cools down only when three
+    different candidates hit a provider-side failure within the window."""
+    logger.warning("voice_provider_fallback reason=%s", reason)
+    if reason not in COOLDOWN_REASONS:
+        return
+    window = _window()
+    try:
+        first = await kv.set_if_absent(
+            f"{_PREFIX}:failed:{window}", "1", 2 * FAILURE_WINDOW_SECONDS, sk=user_id
+        )
+        if not first:
+            return
+        failures = await kv.add(f"{_PREFIX}:failures:{window}", 1, 2 * FAILURE_WINDOW_SECONDS)
+        if failures >= FAILURE_LIMIT:
+            await kv.set(_COOLDOWN_KEY, "1", COOLDOWN_SECONDS)
+            logger.warning("voice_relay.cooldown_started failures=%d", failures)
+    except kv.KvUnavailable:
+        logger.warning("voice_relay.cooldown_unrecorded reason=store_unavailable")
+
+
+def record_client_fallback(code: str | None) -> None:
+    """The browser fell back on a failure only it saw (the events stream did
+    not open, an audio post failed). Logged with the alarmed line; never
+    counted towards the cool-down, since a candidate can report anything."""
+    logger.warning("voice_provider_fallback reason=client code=%s", code or "-")
+
+
+# ---------------------------------------------------------------------------
+# Sessions and chunks
+
+async def create_session(
+    conversation_id: uuid.UUID, user_id: uuid.UUID, turn_seq: int, max_seconds: int
+) -> tuple[RelaySession, str]:
+    """A new relay session and its single-use events token. It replaces the
+    candidate's previous session on this conversation, which is closed."""
+    relay = RelaySession(
+        session_id=uuid.uuid4().hex,
+        conversation_id=str(conversation_id),
+        user_id=str(user_id),
+        turn_seq=turn_seq,
+        max_seconds=max_seconds,
+    )
+    token = secrets.token_urlsafe(32)
+    pk = _session_pk(relay.session_id)
+    meta = json.dumps({
+        "conversation_id": relay.conversation_id,
+        "user_id": relay.user_id,
+        "turn_seq": relay.turn_seq,
+        "max_seconds": relay.max_seconds,
+    })
+    # Open for the whole stream plus the token's window to be claimed in.
+    lifetime = max_seconds + TOKEN_TTL_SECONDS
+    await kv.set(pk, meta, lifetime, sk=_META)
+    await kv.set(pk, _digest(token), TOKEN_TTL_SECONDS, sk=_TOKEN)
+    pointer = _open_pk(relay.conversation_id, relay.user_id)
+    previous = await kv.get(pointer)
+    await kv.set(pointer, relay.session_id, lifetime)
+    # Closing the previous one only frees its storage early: the pointer alone
+    # already refuses it everywhere (`_open_session`).
+    if previous is not None and previous != relay.session_id:
+        await close_session(previous)
+    return relay, token
+
+
+async def _open_session(session_id: str) -> RelaySession | None:
+    """The session, only while it is the candidate's current one on its
+    conversation. The pointer is authoritative: two grants that raced each
+    other both wrote a record, and only the one the pointer names is open."""
+    raw = await kv.get(_session_pk(session_id), sk=_META)
+    if raw is None:
+        return None
+    relay = RelaySession(session_id=session_id, **json.loads(raw))
+    if await kv.get(_open_pk(relay.conversation_id, relay.user_id)) != session_id:
+        return None
+    return relay
+
+
+async def claim(session_id: str, token: str) -> RelaySession | None:
+    """The open session, once: the token is gone after the first claim, right
+    or wrong (only the holder of the events URL knows the session id)."""
+    stored = await kv.get_and_delete(_session_pk(session_id), sk=_TOKEN)
+    if stored is None or not hmac.compare_digest(stored, _digest(token)):
+        return None
+    return await _open_session(session_id)
+
+
+async def append_chunk(
+    session_id: str,
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    seq: int,
+    body: bytes,
+    end: bool,
+) -> None:
+    """Store one chunk (or the end marker) for the relay to forward.
+
+    SessionNotFound for anyone but the session's own candidate and
+    conversation, or a session that has closed. A repeated sequence number is
+    a retry and changes nothing."""
+    relay = await _open_session(session_id)
+    if (
+        relay is None
+        or relay.conversation_id != str(conversation_id)
+        or relay.user_id != str(user_id)
+    ):
+        raise SessionNotFound
+    if seq < 0 or seq > max_chunks(relay.max_seconds):
+        raise ChunkRefused("sequence outside the session")
+    if len(body) > MAX_CHUNK_BYTES:
+        raise ChunkRefused("chunk too large")
+    if end:
+        if body:
+            raise ChunkRefused("the end marker carries no audio")
+    elif len(body) < MIN_CHUNK_BYTES or len(body) % 2:
+        raise ChunkRefused("a chunk is whole PCM16 samples, at least 10 ms")
+    value = END_MARKER if end else base64.b64encode(body).decode()
+    await kv.set_if_absent(_audio_pk(session_id), value, CHUNK_TTL_SECONDS, sk=f"{seq:06d}")
+
+
+async def close_session(session_id: str) -> None:
+    """Close the session and drop any audio still held."""
+    try:
+        await kv.delete_prefix(_session_pk(session_id), "")
+        await kv.delete_prefix(_audio_pk(session_id), "")
+    except kv.KvUnavailable:
+        # The items expire within CHUNK_TTL_SECONDS on their own.
+        logger.warning("voice_relay.close_incomplete reason=store_unavailable")
+
+
+# ---------------------------------------------------------------------------
+# The relay
+
+def _provider_url() -> str:
+    settings = get_settings()
+    query = urlencode({
+        "language_code": settings.sarvam_language_code,
+        "model": settings.sarvam_model,
+        "mode": settings.sarvam_mode,
+        "sample_rate": SAMPLE_RATE,
+        "encoding": "linear16",
+    })
+    return f"{settings.sarvam_stream_url}?{query}"
+
+
+def _close_failure(code: int | None) -> _Failure | None:
+    """What a provider close means. None is a normal end."""
+    if code in (1000, 1001):
+        return None
+    if code == 1003:
+        return _Failure("quota", True)
+    if code == 1008:
+        return _Failure("no_audio", False)
+    if code == 1011:
+        return _Failure("provider_internal", True)
+    return _Failure("connection_lost", True)
+
+
+async def _listen(ws: ClientConnection, out: asyncio.Queue[dict[str, Any]]) -> _Failure | None:
+    """Map provider events to lines until the provider ends. None is a normal end."""
+    try:
+        async for raw in ws:
+            if not isinstance(raw, str):
+                continue
+            try:
+                message = json.loads(raw)
+            except json.JSONDecodeError:
+                return _Failure("bad_message", True)
+            event = message.get("event")
+            if event in ("transcript.partial", "transcript.final"):
+                text = str(message.get("text") or "")
+                if text.strip():
+                    kind = "partial" if event == "transcript.partial" else "final"
+                    out.put_nowait({"type": kind, "text": text})
+            elif event == "error":
+                code = str(message.get("code") or "unknown")
+                if code == "invalid_subscription_key":
+                    return _Failure("auth", True)
+                if message.get("is_fatal"):
+                    return _Failure(f"provider_{code}", True)
+                logger.info("voice_relay.provider_notice code=%s", code)
+            elif event == "session.end":
+                return None
+    except ConnectionClosed as exc:
+        return _close_failure(exc.rcvd.code if exc.rcvd else None)
+    return None
+
+
+async def _pump(ws: ClientConnection, relay: RelaySession) -> str:
+    """Forward the stored chunks in sequence order. Returns why it stopped:
+    `end` (the client's marker), `max_length`, `no_audio` or `superseded` (a
+    newer grant closed this session)."""
+    loop = asyncio.get_running_loop()
+    started = last_audio = checked = loop.time()
+    after, expected = "", 0
+    pk = _audio_pk(relay.session_id)
+    while True:
+        now = loop.time()
+        if now - started >= relay.max_seconds:
+            return "max_length"
+        if now - last_audio >= NO_AUDIO_SECONDS:
+            return "no_audio"
+        if now - checked >= SESSION_CHECK_SECONDS:
+            checked = now
+            if await _open_session(relay.session_id) is None:
+                return "superseded"
+        for sk, value in await kv.items_after(pk, after, 20):
+            if int(sk) != expected:
+                break  # a gap: wait for the missing chunk
+            after, expected = sk, expected + 1
+            if value == END_MARKER:
+                return "end"
+            await ws.send(json.dumps({"event": "audio_input", "audio": value}))
+            last_audio = loop.time()
+        await asyncio.sleep(POLL_SECONDS)
+
+
+async def _connect() -> ClientConnection:
+    return await connect(
+        _provider_url(),
+        additional_headers={"api-subscription-key": get_settings().sarvam_api_key.strip()},
+        open_timeout=CONNECT_TIMEOUT_SECONDS,
+        logger=_SOCKET_LOGGER,
+    )
+
+
+async def _drive(relay: RelaySession, out: asyncio.Queue[dict[str, Any]]) -> None:
+    """Run one relay session, ending `out` with exactly one `end` or `error`."""
+    try:
+        ws = await _connect()
+    except InvalidStatus as exc:
+        status = exc.response.status_code
+        reason = "auth" if status in (401, 403) else "quota" if status == 429 else "connect_failed"
+        await _fail(out, relay, _Failure(reason, True))
+        return
+    except (OSError, TimeoutError, WebSocketException):
+        await _fail(out, relay, _Failure("connect_failed", True))
+        return
+    async with ws:
+        listen = asyncio.create_task(_listen(ws, out))
+        pump = asyncio.create_task(_pump(ws, relay))
+        try:
+            await asyncio.wait({listen, pump}, return_when=asyncio.FIRST_COMPLETED)
+            if pump.done():
+                failure = _pump_failure(pump)
+                if failure is not None:
+                    listen.cancel()
+                    await _fail(out, relay, failure)
+                    return
+                with contextlib.suppress(ConnectionClosed):
+                    await ws.send(json.dumps({"event": "end"}))
+                # The candidate stopped: finals still on their way are kept, and
+                # a provider error now changes nothing for them.
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(listen, DRAIN_SECONDS)
+                reason = pump.result()
+                out.put_nowait({"type": "end", "reason": reason})
+                return
+            pump.cancel()
+            # Sarvam ends a session only after our end, so any end before it is a fault.
+            failure = listen.result() or _Failure("provider_closed", True)
+            if failure.fallback:
+                await _fail(out, relay, failure)
+            else:
+                out.put_nowait({"type": "error", "fallback": False, "reason": failure.reason})
+        finally:
+            for task in (listen, pump):
+                task.cancel()
+
+
+def _pump_failure(pump: asyncio.Task[str]) -> _Failure | None:
+    exc = pump.exception()
+    if exc is None:
+        return None
+    if isinstance(exc, kv.KvUnavailable):
+        return _Failure("store_unavailable", True)
+    if isinstance(exc, ConnectionClosed):
+        return _close_failure(exc.rcvd.code if exc.rcvd else None) or _Failure("connection_lost", True)
+    raise exc
+
+
+async def _fail(
+    out: asyncio.Queue[dict[str, Any]], relay: RelaySession, failure: _Failure
+) -> None:
+    await record_failure(failure.reason, relay.user_id)
+    out.put_nowait({"type": "error", "fallback": True, "reason": failure.reason})
+
+
+def _line(payload: dict[str, Any]) -> bytes:
+    return (json.dumps(payload, ensure_ascii=False) + "\n").encode()
+
+
+async def stream_events(relay: RelaySession) -> AsyncIterator[bytes]:
+    """The NDJSON lines of one claimed session: partials, finals, a ping every
+    5 s, then one `end` or `error`. The session is closed however it ends,
+    including when the browser goes away."""
+    out: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    driver = asyncio.create_task(_drive(relay, out))
+    try:
+        while True:
+            try:
+                payload = await asyncio.wait_for(out.get(), PING_SECONDS)
+            except TimeoutError:
+                if driver.done() and out.empty():
+                    # The driver ended without its last line: an unexpected error.
+                    exc = driver.exception()
+                    logger.error(
+                        "voice_relay.crashed err=%s", type(exc).__name__ if exc else "no_line"
+                    )
+                    await record_failure("relay_error", relay.user_id)
+                    yield _line({"type": "error", "fallback": True, "reason": "relay_error"})
+                    return
+                yield _line({"type": "ping"})
+                continue
+            yield _line(payload)
+            if payload["type"] in ("end", "error"):
+                return
+    finally:
+        driver.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await driver
+        await close_session(relay.session_id)

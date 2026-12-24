@@ -121,6 +121,38 @@ resource "aws_cloudwatch_log_metric_filter" "voice_stream_limit_hit" {
   }
 }
 
+# `voice_provider_fallback` (AI_INTERVIEW_DESIGN 7.2): a mic session left Sarvam
+# for Amazon Transcribe. The relay logs the failures it sees, the api the ones
+# only the browser saw; both feed one metric. Any one alarms: Sarvam is primary.
+resource "aws_cloudwatch_log_metric_filter" "voice_provider_fallback" {
+  for_each       = toset(["api", "voice-relay"])
+  name           = "${var.name_prefix}-voice-provider-fallback-${each.key}"
+  log_group_name = "/aws/lambda/${var.function_names[each.key]}"
+  pattern        = "\"voice_provider_fallback\""
+
+  metric_transformation {
+    name          = "VoiceProviderFallback"
+    namespace     = "Vivekium/${var.name_prefix}"
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "voice_provider_fallback" {
+  alarm_name          = "${var.name_prefix}-voice-provider-fallback"
+  alarm_description   = "A mic session fell back from Sarvam AI to Amazon Transcribe. Runbook: docs/operations/ASSESSMENT_RUNBOOK.md#voice-provider-fallback"
+  namespace           = "Vivekium/${var.name_prefix}"
+  metric_name         = "VoiceProviderFallback"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  depends_on          = [aws_cloudwatch_log_metric_filter.voice_provider_fallback]
+}
+
 resource "aws_cloudwatch_metric_alarm" "voice_stream_limit_hit" {
   alarm_name          = "${var.name_prefix}-voice-stream-limit-hit"
   alarm_description   = "Amazon Transcribe refused a candidate's voice stream. Runbook: docs/operations/ASSESSMENT_RUNBOOK.md#voice-stream-limit-hit"

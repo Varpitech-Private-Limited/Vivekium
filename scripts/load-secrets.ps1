@@ -56,7 +56,7 @@ $web = Read-DotEnv (Join-Path $root 'frontend\.env.local')
 foreach ($name in 'OPENAI_GPT_TERRA', 'OPENAI_GPT_LUNA', 'VOYAGE_CONTEXT_4', 'VOYAGE_RERANK_2_5',
     'FIREBASE_SERVICE_ACCOUNT_JSON', 'TAVILY_API_KEY', 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET',
     'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'MICROSOFT_OAUTH_CLIENT_ID',
-    'MICROSOFT_OAUTH_CLIENT_SECRET', 'GMAIL_PUBSUB_TOPIC') {
+    'MICROSOFT_OAUTH_CLIENT_SECRET', 'GMAIL_PUBSUB_TOPIC', 'SARVAM_API_KEY') {
     if (-not $envMap[$name]) { "MISSING      $name (not in .env)"; continue }
     if ($envMap[$name].StartsWith('{')) { $null = $envMap[$name] | ConvertFrom-Json }
     Set-Secret $name $envMap[$name]

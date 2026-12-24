@@ -69,6 +69,17 @@ aws sqs send-message --queue-url https://sqs.ap-south-1.amazonaws.com/6461455792
 - **The API's own caps** refuse a URL before AWS is asked and log `voice_stream.refused conversation_id= cap=` (`account`, `tenant`, `outstanding`, `per_minute`, `per_turn`, `per_interview`, `minutes`), not this line. Each URL issued logs `voice_transcribe_grant conversation_hash= turn_seq=`; count them for the spend trail. `voice_stream.store_unavailable` means the short-lived store could not count a grant, so none was issued (the counters fail closed).
 - Neither line carries audio, a transcript or the signed URL.
 
+## voice-provider-fallback
+
+`vivekium-voice-provider-fallback`: a mic session left Sarvam AI (primary, through the relay) for Amazon Transcribe (AI_INTERVIEW_DESIGN 7.2). One metric from two log groups: `/aws/lambda/vivekium-voice-relay` logs `voice_provider_fallback reason=` for failures the relay saw, and `/aws/lambda/vivekium-api` logs `voice_provider_fallback reason=client code=` for failures only the browser saw (posted as `voice/limit` with `reason=sarvam_error`). Any one alarms. The candidate kept their text and went on speaking on Transcribe.
+
+- **`reason=auth`:** Sarvam refused the key. Check the SecureString `/vivekium/production/SARVAM_API_KEY` (never print it).
+- **`reason=quota`:** close code 1003 or HTTP 429: rate limit or quota on the Sarvam account.
+- **`reason=connect_failed` or `provider_internal`:** Sarvam could not be reached or failed on its side (close 1011).
+- **`reason=client code=events_timeout`, `events_5xx`, `audio_5xx`, `audio_network`:** the relay function or its CloudFront path did not answer the browser. Check `/aws/lambda/vivekium-voice-relay` for errors and throttles (reserved concurrency 30).
+- **Cool-down:** after three different candidates hit `connect_failed`, `auth`, `quota` or `provider_internal` within five minutes, `voice_relay.cooldown_started` is logged and every new mic session goes to Transcribe for five minutes. Failures a candidate can cause (`provider_invalid_request`, `provider_chunk_too_large`, `no_audio`, client reports) never count.
+- Grants log `voice_sarvam_grant conversation_hash= turn_seq=` (relay) and `voice_transcribe_grant conversation_hash= turn_seq= fallback=` (Transcribe). No line carries audio, a transcript, the key, the provider URL or the events token.
+
 ## Dead-letter queues and re-driving
 
 The assessment adds no queue. Its work rides `scoring`, `waiting-person` and `data-duties`, each with a dead-letter queue after five receives and the alarms `vivekium-<queue>-dead-letters` and `vivekium-<queue>-oldest-message` (over 900 s).

@@ -10,6 +10,10 @@
 // again appends to whatever the box holds then. Typing never needs the mic,
 // and losing the mic only turns this button off.
 //
+// Speech goes to Sarvam AI through Vivekium's relay when the server grants a
+// Sarvam session, else to Amazon Transcribe. A Sarvam failure while the mic is
+// on switches the same mic session to Transcribe, keeping the box's text.
+//
 // The microphone is opened BEFORE a stream is asked for, so a refused mic
 // never costs a presigned URL. A refused stream (the server's rate limit or
 // the account's stream limit) says exactly VOICE_BUSY and is reported to the
@@ -20,7 +24,8 @@ import { Loader2, Mic, MicOff, Square } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ApiError, apiPost } from "@/lib/api";
-import type { VoiceLimitBody, VoiceStreamOut } from "@/lib/assessment/contracts";
+import type { VoiceLimitBody, VoiceStreamBody, VoiceStreamOut } from "@/lib/assessment/contracts";
+import { startRelay } from "@/lib/assessment/sarvam-relay";
 import {
   VOICE_BUSY,
   VOICE_FAILED,
@@ -30,6 +35,7 @@ import {
   startTranscription,
   type TranscribeEnd,
   type TranscribeSession,
+  type TranscriptResult,
 } from "@/lib/assessment/transcribe-stream";
 
 export const SILENCE_NOTICE = "The mic turned off after a long silence. Press it to speak again.";
@@ -121,38 +127,45 @@ export const MicButton = React.forwardRef<MicButtonHandle, Props>(function MicBu
     [conversationId]
   );
 
-  const ended = React.useCallback(
-    (end: TranscribeEnd) => {
-      session.current = null;
-      latest.current.onActiveChange(false);
-      if ("failure" in end) {
-        setPhase("idle");
-        if (end.failure.kind === "busy") {
-          latest.current.onNotice(VOICE_BUSY);
-          reportLimit({ reason: "aws_limit", code: end.failure.code });
-        } else {
-          latest.current.onNotice(VOICE_FAILED);
-          reportLimit({ reason: "stream_error", code: end.failure.code });
-        }
-        return;
+  // Not memoised: a session's handlers keep the closure of the render that
+  // opened it, and everything below reads refs or stable setters.
+  const ended = (end: TranscribeEnd) => {
+    session.current = null;
+    if ("failure" in end && end.failure.fallback) {
+      // Sarvam failed while the mic was on: the same mic session carries on
+      // on Amazon Transcribe, from the box as it reads now (section 7.2).
+      // The relay already reported its own failures; the rest are reported here.
+      if (!end.failure.fromRelay) {
+        reportLimit({ reason: "sarvam_error", code: end.failure.code });
       }
-      if (end.reason === "mic_lost") {
-        disable(MIC_LOST);
-        return;
-      }
+      setPhase("starting");
+      void begin(++generation.current, "transcribe");
+      return;
+    }
+    latest.current.onActiveChange(false);
+    if ("failure" in end) {
       setPhase("idle");
-      if (end.reason === "silence") latest.current.onNotice(SILENCE_NOTICE);
-      if (end.reason === "max_length") latest.current.onNotice(MAX_LENGTH_NOTICE);
-    },
-    [disable, reportLimit]
-  );
+      if (end.failure.kind === "busy") {
+        latest.current.onNotice(VOICE_BUSY);
+        reportLimit({ reason: "aws_limit", code: end.failure.code });
+      } else {
+        latest.current.onNotice(VOICE_FAILED);
+        reportLimit({ reason: "stream_error", code: end.failure.code });
+      }
+      return;
+    }
+    if (end.reason === "mic_lost") {
+      disable(MIC_LOST);
+      return;
+    }
+    setPhase("idle");
+    if (end.reason === "silence") latest.current.onNotice(SILENCE_NOTICE);
+    if (end.reason === "max_length") latest.current.onNotice(MAX_LENGTH_NOTICE);
+  };
 
-  const start = async () => {
-    const mine = ++generation.current;
+  /** Open the mic, ask for a stream and go live, for mic session `mine`. */
+  const begin = async (mine: number, provider?: "transcribe") => {
     const current = () => generation.current === mine;
-    setPhase("starting");
-    latest.current.onNotice(null);
-    latest.current.onActiveChange(true);
     let stream: MediaStream;
     try {
       stream = await openMicrophone();
@@ -167,8 +180,10 @@ export const MicButton = React.forwardRef<MicButtonHandle, Props>(function MicBu
 
     let target: VoiceStreamOut;
     try {
+      const body: VoiceStreamBody | undefined = provider ? { provider } : undefined;
       target = await apiPost<VoiceStreamOut>(
-        `/api/v2/assessments/conversations/${conversationId}/voice/stream`
+        `/api/v2/assessments/conversations/${conversationId}/voice/stream`,
+        body
       );
     } catch (error) {
       release();
@@ -186,11 +201,15 @@ export const MicButton = React.forwardRef<MicButtonHandle, Props>(function MicBu
     if (!current()) return release();
 
     const merge = createTranscriptMerge(latest.current.getText());
+    const handlers = {
+      onResult: (result: TranscriptResult) => latest.current.onText(merge.apply(result)),
+      onEnd: ended,
+    };
     try {
-      const opened = await startTranscription(stream, target, {
-        onResult: (result) => latest.current.onText(merge.apply(result)),
-        onEnd: ended,
-      });
+      const opened =
+        target.provider === "sarvam"
+          ? await startRelay(stream, target, handlers)
+          : await startTranscription(stream, target, handlers);
       if (!current()) return opened.abort();
       session.current = opened;
       setPhase("live");
@@ -205,6 +224,14 @@ export const MicButton = React.forwardRef<MicButtonHandle, Props>(function MicBu
       latest.current.onNotice(VOICE_FAILED);
       reportLimit({ reason: "stream_error", code: "start_failed" });
     }
+  };
+
+  const start = () => {
+    const mine = ++generation.current;
+    setPhase("starting");
+    latest.current.onNotice(null);
+    latest.current.onActiveChange(true);
+    void begin(mine);
   };
 
   const abort = React.useCallback(() => {
@@ -230,7 +257,7 @@ export const MicButton = React.forwardRef<MicButtonHandle, Props>(function MicBu
   );
 
   const onClick = () => {
-    if (phase === "idle") void start();
+    if (phase === "idle") start();
     else if (phase === "live" && session.current) {
       setPhase("stopping");
       session.current.stop();

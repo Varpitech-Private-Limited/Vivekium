@@ -174,23 +174,25 @@ module "edge" {
     aws           = aws
     aws.us_east_1 = aws.us_east_1
   }
-  name_prefix                  = local.name_prefix
-  domain_names                 = local.domain_names
-  unlisted_domain_names        = [local.admin_host]
-  zone_id                      = aws_route53_zone.this.zone_id
-  create_alias_records         = true
-  attach_domain_names          = var.attach_domain_names
-  api_function_url_domain      = module.functions.api_function_url_domain
-  web_function_url_domain      = module.functions.web_function_url_domain
-  api_function_name            = module.functions.functions["api"].name
-  web_function_name            = module.functions.functions["web"].name
-  webhooks_function_url_domain = module.webhooks.function_url_domain
-  webhooks_function_name       = module.webhooks.function.name
-  web_assets_bucket            = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
-  web_assets_base_policy_json  = module.storage.web_assets_tls_policy_json
-  firebase_auth_host           = var.firebase_auth_host
-  permissions_boundary_arn     = local.workload_boundary_arn
-  alert_email                  = var.alert_email
+  name_prefix                     = local.name_prefix
+  domain_names                    = local.domain_names
+  unlisted_domain_names           = [local.admin_host]
+  zone_id                         = aws_route53_zone.this.zone_id
+  create_alias_records            = true
+  attach_domain_names             = var.attach_domain_names
+  api_function_url_domain         = module.functions.api_function_url_domain
+  web_function_url_domain         = module.functions.web_function_url_domain
+  api_function_name               = module.functions.functions["api"].name
+  web_function_name               = module.functions.functions["web"].name
+  webhooks_function_url_domain    = module.webhooks.function_url_domain
+  webhooks_function_name          = module.webhooks.function.name
+  voice_relay_function_url_domain = module.functions.voice_relay_function_url_domain
+  voice_relay_function_name       = module.functions.functions["voice-relay"].name
+  web_assets_bucket               = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
+  web_assets_base_policy_json     = module.storage.web_assets_tls_policy_json
+  firebase_auth_host              = var.firebase_auth_host
+  permissions_boundary_arn        = local.workload_boundary_arn
+  alert_email                     = var.alert_email
 }
 
 module "mail" {

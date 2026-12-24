@@ -211,7 +211,8 @@ data "aws_iam_policy_document" "combined" {
   for_each = local.functions
   source_policy_documents = compact([
     data.aws_iam_policy_document.base[each.key].json,
-    contains(["api", "worker", "worker-long"], each.key) ? data.aws_iam_policy_document.data.json : "",
+    # voice-relay: the api's data access (its parameters, the short-lived store); no Transcribe grant.
+    contains(["api", "voice-relay", "worker", "worker-long"], each.key) ? data.aws_iam_policy_document.data.json : "",
     contains(["worker", "worker-long"], each.key) ? data.aws_iam_policy_document.worker.json : "",
     each.key == "worker-long" ? data.aws_iam_policy_document.start_media.json : "",
     each.key == "api" ? data.aws_iam_policy_document.voice_stream.json : "",

@@ -52,6 +52,7 @@ from app.api import (
     uploads,
     vhint,
     videos,
+    voice_relay,
 )
 from app.core.config import get_settings
 from app.core.logging import RequestIdMiddleware, configure_logging
@@ -307,6 +308,13 @@ app.include_router(ai_feedback.admin_router, prefix=f"{API_PREFIX}/admin", tags=
 # The candidate's interview (W-106) and its streaming voice routes.
 app.include_router(
     assessment_conversation.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
+)
+# Spoken answers through the Sarvam relay (AI_INTERVIEW_DESIGN 7.1): the audio
+# chunks with the assessment routes, the events stream at its own path, which
+# CloudFront sends to the voice-relay function.
+app.include_router(voice_relay.router, prefix="/api/v2/assessments", tags=["assessments-v2"])
+app.include_router(
+    voice_relay.relay_router, prefix=get_settings().voice_relay_path, tags=["voice-relay"]
 )
 app.include_router(
     assessment_voice.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
