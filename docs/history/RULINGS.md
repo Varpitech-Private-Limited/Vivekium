@@ -62,7 +62,7 @@ Code comments cite sections by date ("the 2026-09-16 section of CLAUDE.md"). Use
 | Development storage and workspace hygiene (2026-10-07) | [../development-storage-policy.md](../engineering/development-storage-policy.md) |
 | Monthly plans (2026-09-30); onboarding, auth, credits, Leadership (2026-09-29) | Register C-*, A-*, P-11, P-12. A-02 (CAPTCHA everywhere) was reversed 2026-10-30; see the 2026-10-30 row and register A-24 |
 | Vivekium simplification release and CONTRACT v10 (2026-09-25 and 2026-09-28) | [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.md), [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), [../spec/PROCTORING.md](../spec/PROCTORING.md), [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md), [../spec/CANDIDATE_COMMUNICATIONS.md](../spec/CANDIDATE_COMMUNICATIONS.md), [../engineering/](../engineering/) |
-| Candidate code in one sandbox (2026-09-25) | Superseded; [../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md) (decided) and [SUPERSEDED.md](SUPERSEDED.md) |
+| Candidate code in one sandbox (2026-09-25) | Superseded; no coding questions since W-106 ([removal-assessment-paper-2026-12-25.md](removal-assessment-paper-2026-12-25.md)) and [SUPERSEDED.md](SUPERSEDED.md) |
 | Tatva human authority (2026-09-23) | [SUPERSEDED.md](SUPERSEDED.md) |
 | Change requests and the harness (2026-09-22) | [../spec/HARNESS.md](../spec/HARNESS.md), [../engineering/testing.md](../engineering/testing.md) |
 | Thirty-day soft deletion (2026-09-22) | Register R-01 |
@@ -75,7 +75,7 @@ Code comments cite sections by date ("the 2026-09-16 section of CLAUDE.md"). Use
 | Add-features release (2026-09-06) | [SUPERSEDED.md](SUPERSEDED.md); corporate senders in [../spec/CANDIDATE_COMMUNICATIONS.md](../spec/CANDIDATE_COMMUNICATIONS.md) |
 | Background work without Celery (2026-09-05) | [../spec/BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md) |
 | End-to-end hiring workflow (2026-09-04) | [../spec/HIRING_WORKFLOW.md](../spec/HIRING_WORKFLOW.md) |
-| Proctoring and question formats (2026-09-02) | [../spec/PROCTORING.md](../spec/PROCTORING.md), [../spec/ASSESSMENT_QUESTION_FORMATS.md](../spec/ASSESSMENT_QUESTION_FORMATS.md) |
+| Proctoring and question formats (2026-09-02) | [../spec/PROCTORING.md](../spec/PROCTORING.md), [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md) |
 | Project Evidence Intelligence (2026-09-01); documentation layout (2026-09-01) | [../spec/PROJECT_EVIDENCE_INTELLIGENCE.md](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md); [../engineering/documentation-policy.md](../engineering/documentation-policy.md) |
 | spec-doc6 (2026-08-29): RBAC, Runbook data, precedence | [../reference/RBAC.md](../reference/RBAC.md), [../engineering/documentation-policy.md](../engineering/documentation-policy.md), [../product/Readypick%20Hiring%20Philosophy.md](../product/Readypick%20Hiring%20Philosophy.md) |
 | spec-doc5 (2026-08-28): framework, vendor, UI, AWS | [../engineering/ai-runtime.md](../engineering/ai-runtime.md), [../engineering/frontend.md](../engineering/frontend.md), [../engineering/infrastructure.md](../engineering/infrastructure.md) |

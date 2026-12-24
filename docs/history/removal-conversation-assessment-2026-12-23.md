@@ -16,7 +16,7 @@ Provenance only, never instructions.
 
 **Why it went.** Owner, 2026-12-23: one paper of 30 questions on one 60 minute clock, for every candidate and every kind of job, with no typed interview, spoken answer or AI follow-up.
 
-**What replaced it.** [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), [../spec/ASSESSMENT_QUESTION_FORMATS.md](../spec/ASSESSMENT_QUESTION_FORMATS.md) and [../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md).
+**What replaced it.** The 30 question paper, itself replaced on 2026-12-25 by the AI interview (W-106): [removal-assessment-paper-2026-12-25.md](removal-assessment-paper-2026-12-25.md).
 
 **What was kept.** The engine that finishes an assessment already started (`services/assessment_conversation/`, `services/coding_assessment/`, the prose methods of `miti/items.py`), its tables and its settings, until the last one finishes (W-91). The question writers were deleted: `services/assessment_questions/`, and `generation.py`, `composition.py` and `coding_generation.py` of `services/assessment_formats/`, with their prompts. `backend/tests/test_old_question_writer_removed.py` keeps them gone.
 

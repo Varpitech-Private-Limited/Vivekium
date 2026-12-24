@@ -1,6 +1,6 @@
 # Assessment paper, readiness, projects and V-HINT report 4.0: release of 2026-12-24
 
-**Status:** measurement. Rows W-89 to W-99 of [the register](../decisions/REGISTER.md). The sections follow the groups of [the owner's checklist](../spec/ASSESSMENT_PAPER_CHECKLIST.md). An empty evidence line means nothing is recorded for that group.
+**Status:** measurement. Rows W-89 to W-99 of [the register](../decisions/REGISTER.md). The sections follow the groups of [the owner's checklist](../history/removal-assessment-paper-2026-12-25.md). An empty evidence line means nothing is recorded for that group.
 
 **Merge, release run and CI run:** PR 193 (merge `7516a5e1`) and PR 194 (merge `f193695a`, the 24 December dates), released by run 51414320651 ("Apply and promote" passed on its rerun, 2026-12-24 about 01:55 IST). Full CI on the same tree: run 51377958643, 38 of 38 jobs, and PR 193's own run, 40 of 40. Later the same night: PR 195 (a test that failed by chance), PR 196 (the AI check names the code's reasons), PR 197 (`MAX_ROUNDS` 5 to 8) and PR 198 (alarms and runbook), each with its full CI green and released (PR 198: run 51480131437).
 
