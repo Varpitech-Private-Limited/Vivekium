@@ -7,7 +7,7 @@ import { seedCycles } from "./evaluation-inputs";
 import { createSeed } from "./seed";
 import type { DemoState } from "./types";
 
-export const STORAGE_KEY = "vivekium-demo-v6";
+export const STORAGE_KEY = "vivekium-demo-v7";
 
 let state: DemoState | null = null;
 /** False when the browser refuses storage; the demo then lasts until reload. */
