@@ -2,53 +2,42 @@
 //
 // The shell's four screens and the two gates between them.
 //
-// The gates are the point: consent is an explicit action and nothing opens a
-// device before it, and the assessment cannot begin until every system-check
-// row has passed. The system check and the session runtime are mocked,
-// because both need a real camera; what is exercised here is what the shell
-// does with their answers, including the three the SERVER decides, a
-// warning, a pause and a termination, which are driven through the callbacks
-// the shell hands the runtime.
-//
-// Phase 3 (2026-09-24): the consent screen renders the server's rules and
-// refuses to offer the agreement without them; a warning's hold is the
-// server's to measure, so acknowledging it is a call and not a stopwatch; and
-// a lost device puts up the pause screen, which the player also sees as
-// `paused` on the bridge.
+// The rules screen is an explicit action and nothing is checked before it;
+// the interview cannot begin until every required system-check row has
+// passed (the microphone is optional). The system check and the session
+// runtime are mocked; what is exercised is what the shell does with their
+// answers, including what the SERVER decides (a warning and a termination)
+// and the leaving screen: "Other tabs or windows are not allowed." until the
+// page is back in fullscreen.
 
 import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { PauseView, SessionCallbacks } from "@/lib/proctoring/session";
+import { ApiError } from "@/lib/api";
+import type { SessionCallbacks } from "@/lib/proctoring/session";
 
 const {
   fetchClientConfig,
   createSession,
-  startSessionMedia,
   runSystemCheck,
-  releaseOutcome,
   sessionStart,
   sessionStop,
   acknowledgeWarning,
-  retryDevices,
-  checkNow,
+  requestFullscreen,
   captured,
 } = vi.hoisted(() => ({
   fetchClientConfig: vi.fn(),
   createSession: vi.fn(),
-  startSessionMedia: vi.fn(),
   runSystemCheck: vi.fn(),
-  releaseOutcome: vi.fn(),
   sessionStart: vi.fn(),
   sessionStop: vi.fn(),
   acknowledgeWarning: vi.fn(),
-  retryDevices: vi.fn(),
-  checkNow: vi.fn(),
+  requestFullscreen: vi.fn(),
   captured: { callbacks: null as SessionCallbacks | null },
 }));
 
-vi.mock("@/lib/proctoring/api", () => ({ createSession, fetchClientConfig, startSessionMedia }));
+vi.mock("@/lib/proctoring/api", () => ({ createSession, fetchClientConfig }));
 vi.mock("@/lib/proctoring/session", async () => {
   const actual = await vi.importActual<typeof import("@/lib/proctoring/session")>(
     "@/lib/proctoring/session"
@@ -56,18 +45,16 @@ vi.mock("@/lib/proctoring/session", async () => {
   return {
     ...actual,
     SessionRuntime: class {
-      constructor(_session: unknown, _media: unknown, callbacks: SessionCallbacks) {
+      constructor(_session: unknown, callbacks: SessionCallbacks) {
         captured.callbacks = callbacks;
       }
       start = sessionStart;
       stop = sessionStop;
       flush = () => Promise.resolve();
-      requestFullscreen = () => Promise.resolve(true);
+      requestFullscreen = requestFullscreen;
       fieldHooksFor = () => null;
       collectAnswerBehaviour = () => null;
       acknowledgeWarning = acknowledgeWarning;
-      retryDevices = retryDevices;
-      checkNow = checkNow;
     },
   };
 });
@@ -75,16 +62,15 @@ vi.mock("@/lib/proctoring/system-check", async () => {
   const actual = await vi.importActual<typeof import("@/lib/proctoring/system-check")>(
     "@/lib/proctoring/system-check"
   );
-  return { ...actual, runSystemCheck, releaseOutcome };
+  return { ...actual, runSystemCheck };
 });
 
 import { CONSENT_ACTION, CONSENT_LOADING, CONSENT_RETRY } from "./consent-screen";
-import { MONITORING_PAUSED } from "./monitoring-indicator";
-import { PAUSE_RETRY, PAUSE_TITLE } from "./pause-overlay";
+import { LEFT_MESSAGE, LEFT_RETURN } from "./left-interview-screen";
 import { useProctoring } from "./proctoring-context";
 import { ANSWERS_SAVED, ProctoringShell } from "./proctoring-shell";
 import { WARNING_ACKNOWLEDGE } from "./warning-modal";
-import { CHECK_LABELS, buildRows, type SystemCheckOutcome } from "@/lib/proctoring/system-check";
+import { CHECK_LABELS, FIX_INSTRUCTIONS, buildRows, requiredPassed, type SystemCheckOutcome } from "@/lib/proctoring/system-check";
 
 const CONFIG = {
   max_warnings: 3,
@@ -98,35 +84,26 @@ const CONFIG = {
   event_batch_max: 200,
 };
 
-function outcome(passed: boolean): SystemCheckOutcome {
-  const payload = {
-    camera: passed,
-    microphone: true,
-    browser_supported: true,
-    fullscreen_supported: true,
-  };
+function outcome(passed: boolean, microphone = true): SystemCheckOutcome {
+  const rows = buildRows({ browser_supported: true, fullscreen_supported: true, network: passed, microphone });
   return {
-    rows: buildRows(payload, passed ? {} : { camera: "Allow camera access for this site." }),
-    payload,
-    allPassed: passed,
-    camera: {} as MediaStream,
-    microphone: {} as MediaStream,
+    rows,
+    payload: { microphone, browser_supported: true, fullscreen_supported: true },
+    allPassed: requiredPassed(rows),
     deviceContext: {
       user_agent: "test",
       platform: "test",
       screen_count: 1,
       screen_width: 1280,
       screen_height: 800,
-      camera_width: 640,
-      camera_height: 480,
       hardware_concurrency: 8,
     },
   };
 }
 
 const RULES = [
-  "Each question has its own timer, shown on screen.",
-  "If your camera or microphone stops, the assessment pauses for two minutes while you fix it.",
+  "The interview runs on one clock, shown on screen.",
+  "Stay in fullscreen and do not open other tabs or windows.",
 ];
 
 beforeEach(() => {
@@ -135,9 +112,8 @@ beforeEach(() => {
     max_warnings: 3,
     candidate_rules: RULES,
   });
-  startSessionMedia.mockRejectedValue(new Error("no recording in this test"));
   acknowledgeWarning.mockResolvedValue(undefined);
-  retryDevices.mockResolvedValue(true);
+  requestFullscreen.mockResolvedValue(true);
   createSession.mockResolvedValue({
     session_id: "session-1",
     conversation_id: "conversation-1",
@@ -188,21 +164,8 @@ async function startSession() {
   runSystemCheck.mockResolvedValue(outcome(true));
   renderShell();
   await agree();
-  fireEvent.click(await screen.findByRole("button", { name: /Start the assessment/i }));
+  fireEvent.click(await screen.findByRole("button", { name: /Start the interview/i }));
   await screen.findByText("The first question");
-}
-
-function pauseView(overrides: Partial<PauseView> = {}): PauseView {
-  return {
-    serverPaused: true,
-    message: "Your camera has stopped, so the assessment is paused.",
-    graceDeadlineMs: Date.now() + 120_000,
-    pausesUsed: 1,
-    maxPauses: 2,
-    lostDevices: ["camera"],
-    lossReported: true,
-    ...overrides,
-  };
 }
 
 describe("consent", () => {
@@ -221,7 +184,7 @@ describe("consent", () => {
     renderShell();
     expect(screen.getByText(CONSENT_LOADING)).toBeTruthy();
     expect(screen.queryByRole("button", { name: CONSENT_ACTION })).toBeNull();
-    resolve({ config: CONFIG, max_warnings: 3, audio_analysis_available: true, candidate_rules: RULES });
+    resolve({ config: CONFIG, max_warnings: 3, candidate_rules: RULES });
     expect(await screen.findByRole("button", { name: CONSENT_ACTION })).toBeTruthy();
   });
 
@@ -245,7 +208,7 @@ describe("consent", () => {
     expect(fetchClientConfig).toHaveBeenLastCalledWith("link-1");
   });
 
-  it("does not reach the assessment or the devices until the explicit action", async () => {
+  it("does not reach the interview or the checks until the explicit action", async () => {
     runSystemCheck.mockResolvedValue(outcome(true));
     renderShell();
     await screen.findByText(RULES[0]);
@@ -262,9 +225,9 @@ describe("system check", () => {
     runSystemCheck.mockResolvedValue(outcome(false));
     renderShell();
     await agree();
-    expect(await screen.findByText(CHECK_LABELS.camera)).toBeTruthy();
-    expect(screen.getByText("Allow camera access for this site.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Start the assessment/i })).toBeNull();
+    expect(await screen.findByText(CHECK_LABELS.network)).toBeTruthy();
+    expect(screen.getByText(FIX_INSTRUCTIONS.network)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Start the interview/i })).toBeNull();
     expect(screen.getByRole("button", { name: /Check again/i })).toBeTruthy();
     expect(createSession).not.toHaveBeenCalled();
   });
@@ -274,22 +237,31 @@ describe("system check", () => {
     renderShell();
     await agree();
     fireEvent.click(await screen.findByRole("button", { name: /Check again/i }));
-    expect(await screen.findByRole("button", { name: /Start the assessment/i })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Start the interview/i })).toBeTruthy();
     expect(runSystemCheck).toHaveBeenCalledTimes(2);
   });
 
-  it("mounts the assessment only once a session exists", async () => {
+  it("lets the interview start without a microphone, and says typing works", async () => {
+    runSystemCheck.mockResolvedValue(outcome(true, false));
+    renderShell();
+    await agree();
+    expect(await screen.findByText(FIX_INSTRUCTIONS.microphone)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Start the interview/i })).toBeTruthy();
+    expect(screen.queryByText(/camera/i)).toBeNull();
+  });
+
+  it("mounts the interview only once a session exists, and asks for fullscreen", async () => {
     await startSession();
     expect(createSession).toHaveBeenCalledWith("link-1", expect.objectContaining({ consent: true }));
     expect(sessionStart).toHaveBeenCalled();
+    expect(requestFullscreen).toHaveBeenCalled();
   });
 
-  it("sends consent, the device context and the checks, and nothing about the face", async () => {
+  it("sends consent, the device context and the checks, with no video device among them", async () => {
     await startSession();
-    const body = createSession.mock.calls[0][1] as Record<string, unknown>;
-    expect(Object.keys(body).sort()).toEqual(
-      ["consent", "device_context", "system_check"].sort()
-    );
+    const body = createSession.mock.calls[0][1] as { system_check: Record<string, unknown> };
+    expect(Object.keys(body).sort()).toEqual(["consent", "device_context", "system_check"].sort());
+    expect(Object.keys(body.system_check).sort()).toEqual(["browser_supported", "fullscreen_supported", "microphone"]);
   });
 
   it("stays on the check screen and explains when the session cannot be created", async () => {
@@ -297,8 +269,21 @@ describe("system check", () => {
     await runSystemCheck.mockResolvedValue(outcome(true));
     renderShell();
     await agree();
-    fireEvent.click(await screen.findByRole("button", { name: /Start the assessment/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Start the interview/i }));
     expect(await screen.findByText("The invitation could not be found.")).toBeTruthy();
+    expect(screen.queryByText("The first question")).toBeNull();
+  });
+
+  it("shows the server's sentence when the server refuses the browser at the session", async () => {
+    createSession.mockRejectedValue(
+      new ApiError(422, { detail: { code: "unsupported_browser" } }, "Use Chrome or Edge on a computer.")
+    );
+    runSystemCheck.mockResolvedValue(outcome(true));
+    renderShell();
+    await agree();
+    fireEvent.click(await screen.findByRole("button", { name: /Start the interview/i }));
+    expect(await screen.findByTestId("unsupported-browser")).toBeTruthy();
+    expect(screen.getByText("Use Chrome or Edge on a computer.")).toBeTruthy();
     expect(screen.queryByText("The first question")).toBeNull();
   });
 });
@@ -310,7 +295,7 @@ describe("the running session", () => {
     expect(screen.getByText("No warnings so far")).toBeTruthy();
   });
 
-  it("stops saying it monitors once the assessment is over and the camera is released", async () => {
+  it("stops saying it monitors once the interview is over", async () => {
     await startSession();
     fireEvent.click(screen.getByRole("button", { name: "Hand in" }));
     await vi.waitFor(() => expect(screen.queryByText("Monitoring active")).toBeNull());
@@ -324,20 +309,20 @@ describe("the running session", () => {
         {
           number: 1,
           max_warnings: 3,
-          event_type: "DEVICE_DETECTED_PHONE",
-          message: "A phone was detected on camera. Please move it out of view.",
+          event_type: "BLOCKED_ACTION_ATTEMPTED",
+          message: "Copying and pasting are not allowed during the interview.",
           final: false,
         },
         1
       );
     });
     expect(
-      await screen.findByText("A phone was detected on camera. Please move it out of view.")
+      await screen.findByText("Copying and pasting are not allowed during the interview.")
     ).toBeTruthy();
     expect(screen.getByText("One warning used")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: WARNING_ACKNOWLEDGE }));
     await waitFor(() =>
-      expect(screen.queryByText("A phone was detected on camera. Please move it out of view.")).toBeNull()
+      expect(screen.queryByText("Copying and pasting are not allowed during the interview.")).toBeNull()
     );
   });
 
@@ -349,7 +334,7 @@ describe("the running session", () => {
         {
           number: 1,
           max_warnings: 3,
-          event_type: "FULLSCREEN_EXITED",
+          event_type: "BLOCKED_ACTION_ATTEMPTED",
           message: "Please return to fullscreen.",
           final: false,
         },
@@ -382,7 +367,7 @@ describe("the running session", () => {
     await startSession();
     act(() => {
       captured.callbacks?.onTermination({
-        reason_code: "IDENTITY_MISMATCH",
+        reason_code: "INTEGRITY_CHECK_FAILED",
         message: "Your assessment has ended. " + ANSWERS_SAVED,
       });
     });
@@ -393,59 +378,47 @@ describe("the running session", () => {
   });
 });
 
-describe("the device pause", () => {
-  it("puts up the pause screen, holds the player and says so in the indicator", async () => {
+describe("leaving the interview", () => {
+  it("says other tabs or windows are not allowed when fullscreen is left, and holds the player", async () => {
     await startSession();
-    act(() => {
-      captured.callbacks?.onPauseChange(pauseView());
-    });
-    expect(await screen.findByText(PAUSE_TITLE)).toBeTruthy();
-    // The server's sentence, verbatim.
-    expect(screen.getByText("Your camera has stopped, so the assessment is paused.")).toBeTruthy();
+    act(() => captured.callbacks?.onFullscreenChange?.(false));
+    expect(await screen.findByText(LEFT_MESSAGE)).toBeTruthy();
     expect(screen.getByTestId("bridge-paused").textContent).toBe("held");
-    expect(screen.getByText(MONITORING_PAUSED)).toBeTruthy();
-    // The panel stands alone: the paper is out of sight, and still there for the return.
-    const paper = screen.getByTestId("bridge-paused").closest(".invisible");
-    expect(paper).not.toBeNull();
-    expect(paper!.contains(screen.getByText(PAUSE_TITLE))).toBe(false);
-  });
-
-  it("stays down for a glitch still inside its allowance", async () => {
-    await startSession();
-    act(() => {
-      captured.callbacks?.onPauseChange(
-        pauseView({ serverPaused: false, graceDeadlineMs: null, lossReported: false })
-      );
-    });
-    expect(screen.queryByText(PAUSE_TITLE)).toBeNull();
+    expect(screen.queryByText(/Alt\+Tab|Windows key|Ctrl\+Alt\+Del/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: LEFT_RETURN }));
+    await waitFor(() => expect(screen.queryByText(LEFT_MESSAGE)).toBeNull());
+    expect(requestFullscreen).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId("bridge-paused").textContent).toBe("running");
   });
 
-  it("hands Try again to the runtime and asks the server when the grace runs out", async () => {
+  it("keeps the screen up while fullscreen is refused", async () => {
     await startSession();
-    act(() => {
-      captured.callbacks?.onPauseChange(pauseView({ graceDeadlineMs: Date.now() + 60_000 }));
-    });
-    fireEvent.click(await screen.findByRole("button", { name: PAUSE_RETRY }));
-    await waitFor(() => expect(retryDevices).toHaveBeenCalledTimes(1));
-    act(() => {
-      captured.callbacks?.onPauseChange(pauseView({ graceDeadlineMs: Date.now() - 1 }));
-    });
-    await waitFor(() => expect(checkNow).toHaveBeenCalledTimes(1));
+    act(() => captured.callbacks?.onLeft?.());
+    expect(await screen.findByText(LEFT_MESSAGE)).toBeTruthy();
+    requestFullscreen.mockResolvedValue(false);
+    fireEvent.click(screen.getByRole("button", { name: LEFT_RETURN }));
+    await waitFor(() => expect(requestFullscreen).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(LEFT_MESSAGE)).toBeTruthy();
   });
 
-  it("lifts when the server says the pause is over", async () => {
+  it("shows a server warning for leaving as the same screen, acknowledged on return", async () => {
     await startSession();
     act(() => {
-      captured.callbacks?.onPauseChange(pauseView());
-    });
-    await screen.findByText(PAUSE_TITLE);
-    act(() => {
-      captured.callbacks?.onPauseChange(
-        pauseView({ serverPaused: false, graceDeadlineMs: null, lostDevices: [], lossReported: false })
+      captured.callbacks?.onWarning(
+        { number: 1, max_warnings: 3, event_type: "WINDOW_FOCUS_LOST", message: "You left the window.", final: false },
+        1
       );
     });
-    await waitFor(() => expect(screen.queryByText(PAUSE_TITLE)).toBeNull());
-    expect(screen.getByTestId("bridge-paused").textContent).toBe("running");
+    expect(await screen.findByText(LEFT_MESSAGE)).toBeTruthy();
+    expect(screen.queryByText("You left the window.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: LEFT_RETURN }));
+    await waitFor(() => expect(acknowledgeWarning).toHaveBeenCalledTimes(1));
+  });
+
+  it("is never an ending", async () => {
+    await startSession();
+    act(() => captured.callbacks?.onFullscreenChange?.(false));
+    expect(sessionStop).not.toHaveBeenCalled();
+    expect(screen.getByText("Monitoring active")).toBeTruthy();
   });
 });

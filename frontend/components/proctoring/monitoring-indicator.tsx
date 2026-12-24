@@ -2,8 +2,8 @@
 
 // The persistent indicator (proctoring spec 8.4).
 //
-// Always visible, small, and it says two things: whether monitoring is active
-// or the assessment is paused, and how many warnings have been used. The
+// Always visible, small, and it says two things: that monitoring is active,
+// and how many warnings have been used. The
 // second half is the point of the requirement, which is that the candidate is
 // never surprised by warning three. The count is the server's number, taken
 // from the last response, never a tally this client keeps, and it is spelled
@@ -11,8 +11,7 @@
 //
 // The words are the ones a candidate can act on. Nothing here says strike,
 // tier, violation, flag, anomaly, signal, confidence, threshold or severity,
-// and there is no colour that grades how the session is going: the dot means
-// live, a ring means paused, and the sentence means what it says.
+// and there is no colour that grades how the session is going.
 
 import { countWord } from "@/lib/proctoring/words";
 
@@ -29,17 +28,13 @@ export function warningsSentence(used: number, max: number): string {
 }
 
 export const MONITORING_ACTIVE = "Monitoring active";
-export const MONITORING_PAUSED = "Assessment paused";
 
 export function MonitoringIndicator({
   warningsUsed,
   maxWarnings,
-  paused = false,
 }: {
   warningsUsed: number;
   maxWarnings: number;
-  /** The device pause is open. */
-  paused?: boolean;
 }) {
   return (
     <div
@@ -50,15 +45,8 @@ export function MonitoringIndicator({
       role="status"
       aria-live="polite"
     >
-      <span
-        aria-hidden
-        className={
-          paused
-            ? "h-2 w-2 rounded-full border border-ink"
-            : "h-2 w-2 rounded-full bg-violet-600"
-        }
-      />
-      <span className="font-medium">{paused ? MONITORING_PAUSED : MONITORING_ACTIVE}</span>
+      <span aria-hidden className="h-2 w-2 rounded-full bg-violet-600" />
+      <span className="font-medium">{MONITORING_ACTIVE}</span>
       <span aria-hidden className="h-3 w-px bg-border" />
       <span>{warningsSentence(warningsUsed, maxWarnings)}</span>
     </div>
