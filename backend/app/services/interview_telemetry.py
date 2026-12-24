@@ -18,7 +18,7 @@ turn is.
 
 WHY A LOG LINE AND NOT A METRICS CLIENT
 ---------------------------------------
-The backend runs on ECS Fargate, whose awslogs driver ships stdout straight to
+The backend runs on AWS Lambda, which ships stdout straight to
 CloudWatch Logs. A
 structured `key=value` line IS the metric: it is queryable, it is already
 retained, and it costs no new dependency, no client to initialise, no endpoint

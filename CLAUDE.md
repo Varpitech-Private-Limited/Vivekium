@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Vivekium (formerly ReadyPick; Varpitech Private Limited) is a multi-tenant recruitment platform: Next.js frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvector under row-level security, work dispatched to AWS Lambda and Fargate (no Celery). A candidate applies, is ranked against saved Skills, sits one proctored, server-timed assessment, and yields an immutable V-HINT Analysis graded in words, never numbers.
+Vivekium (formerly ReadyPick; Varpitech Private Limited) is a multi-tenant recruitment platform: Next.js frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvector under row-level security, work dispatched to AWS Lambda (no Celery). A candidate applies, is ranked against saved Skills, sits one proctored, server-timed assessment, and yields an immutable V-HINT Analysis graded in words, never numbers.
 
 This file is short on purpose. It holds only what you cannot infer from the code. Everything else is one link away: [docs/README.md](docs/README.md) is the index. `AGENTS.md` carries the same essentials for Codex.
 

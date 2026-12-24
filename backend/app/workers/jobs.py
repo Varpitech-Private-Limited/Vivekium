@@ -82,7 +82,8 @@ DEFERRED_COMPANY_BUSY = "company_busy"
 #: A `queued` row this old was probably never invoked. The fast path normally
 #: starts a worker within seconds; this is the margin before the sweep steps in.
 QUEUE_GRACE = 120
-#: An `accepted` row not claimed by now lost its start. Fargate needs longer.
+#: An `accepted` row not claimed by now lost its start. `ecs` rows predate the
+#: removal of the container task and are only ever read.
 START_GRACE = {"lambda": 300, "ecs": 900}
 #: A worker beats every `HEARTBEAT_INTERVAL`; this many seconds of silence and
 #: it is presumed lost. Five missed beats. Must stay below the queue visibility
@@ -303,40 +304,6 @@ async def fail(
     )
     await session.commit()
     return bool(result.rowcount)
-
-
-async def block_for_capacity(
-    session: AsyncSession, run_id: str, detail: str, *, now: datetime | None = None
-) -> None:
-    """The platform refused to start this job's container for lack of room.
-
-    Written by the worker (`container.start`), which then fails the message so
-    SQS offers it again after the queue's visibility timeout. A screen reads
-    `capacity_blocked` ("busy") meanwhile; the container's own `claim` moves
-    the row on once a start succeeds, and the sweep's bounds
-    (`CAPACITY_MAX_AGE`, `MAX_DISPATCH_ATTEMPTS`) end a job that never starts.
-    """
-    now = now or _now()
-    row_id = uuid.UUID(str(run_id))
-    sent = (
-        await session.execute(
-            select(BackgroundJob.dispatch_attempts).where(BackgroundJob.id == row_id)
-        )
-    ).scalar_one_or_none()
-    if sent is None:
-        return
-    await session.execute(
-        update(BackgroundJob)
-        .where(BackgroundJob.id == row_id, BackgroundJob.state.in_(WAITING_TO_START))
-        .values(
-            state=STATE_CAPACITY_BLOCKED,
-            failure_class=FAIL_CAPACITY,
-            failure_detail=detail[:200],
-            updated_at=now,
-            next_retry_at=now + timedelta(seconds=backoff_seconds(max(sent, 1))),
-        )
-    )
-    await session.commit()
 
 
 # -- Sweep side --------------------------------------------------------------

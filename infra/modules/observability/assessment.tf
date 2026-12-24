@@ -12,6 +12,7 @@ locals {
     vhint-analysis   = { task = "pickready.generate_vhint_analysis", function = "worker-long" }
     papers-sweep     = { task = "pickready.reconcile_interviews", function = "worker-long" }
     project-reading  = { task = "pickready.process_candidate_project", function = "worker" }
+    question-writing = { task = "pickready.write_interview_question", function = "worker" }
   }
 }
 
@@ -31,7 +32,7 @@ resource "aws_cloudwatch_log_metric_filter" "assessment_task_failed" {
 
 resource "aws_cloudwatch_metric_alarm" "assessment_task_failed" {
   alarm_name          = "${var.name_prefix}-assessment-task-failed"
-  alarm_description   = "A paper, coding review, grading, V-HINT Analysis, paper sweep or project reading task failed after its retries. Runbook: docs/operations/ASSESSMENT_RUNBOOK.md#assessment-task-failed"
+  alarm_description   = "An interview preparation, live question, grading, V-HINT Analysis, interview sweep or project reading task failed after its retries. Runbook: docs/operations/ASSESSMENT_RUNBOOK.md#assessment-task-failed"
   namespace           = "Vivekium/${var.name_prefix}"
   metric_name         = "AssessmentTaskFailed"
   statistic           = "Sum"

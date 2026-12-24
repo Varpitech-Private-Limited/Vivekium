@@ -144,8 +144,7 @@ services:
   #
   # Background work is dispatched through `app.workers.dispatch`, whose backend
   # is configuration. In a deployed environment that is `aws`: one SQS message
-  # per task, consumed by the worker functions (video processing becomes one
-  # on-demand Fargate task). On a laptop there is neither, so the backend is `local` and
+  # per task, consumed by the worker functions. On a laptop there is no queue, so the backend is `local` and
   # the API process runs the task in a daemon thread. It is the same task, the
   # same `runtime.run_task`, and the same retry policy; only the transport
   # differs, exactly as the LLM router's provider selection does.

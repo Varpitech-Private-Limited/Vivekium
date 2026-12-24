@@ -187,6 +187,27 @@ if get_settings().expose_request_diagnostics:
 # first in every environment, production included, where the timer is absent.
 app.add_middleware(RequestIdMiddleware)
 
+
+class RelayOnlyMiddleware:
+    """VOICE_RELAY_ONLY: the voice-relay function runs this app with no database,
+    bucket, model or queue grant, so it serves only the relay's own routes and
+    `/api/health` (its readiness and release check); every other path is 404."""
+
+    def __init__(self, app, prefix: str) -> None:
+        self.app = app
+        self.prefix = prefix.rstrip("/") + "/"
+
+    async def __call__(self, scope, receive, send) -> None:
+        path = scope.get("path", "")
+        if scope["type"] == "http" and path != "/api/health" and not path.startswith(self.prefix):
+            await JSONResponse({"detail": "Not Found"}, status_code=404)(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
+
+
+if get_settings().voice_relay_only:
+    app.add_middleware(RelayOnlyMiddleware, prefix=get_settings().voice_relay_path)
+
 API_PREFIX = "/api/v1"
 
 @app.exception_handler(BGVIncomplete)

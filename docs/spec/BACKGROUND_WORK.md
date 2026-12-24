@@ -2,11 +2,11 @@
 
 **Status:** current. **Reviewed:** 2026-12-14 (sections 1, 5, 7 to 9 against `infra/modules/` and `infra/production/`). How background work is dispatched, routed, retried and scheduled, and what a person needs to know before adding a task, adding a sweep, or debugging one that did not run. Rules in short form: [../engineering/backend.md](../engineering/backend.md).
 
-**Released (rebuild tasks 3.5 and 3.8):** five SQS queues replace direct function invocation and the trigger function; only video processing keeps a container; frequent sweeps became nightly and one-time schedules (section 7). [Groups 3 and 4](../architecture/CLOUD_WORKLOADS.md). The earlier invoke-and-trigger design: [history record](../history/2026-12-10-lambda-invoke-dispatch.md).
+**Released (rebuild tasks 3.5 and 3.8):** five SQS queues replace direct function invocation and the trigger function; no task runs in a container (the last, video processing, left with W-106); frequent sweeps became nightly and one-time schedules (section 7). [Groups 3 and 4](../architecture/CLOUD_WORKLOADS.md). The earlier invoke-and-trigger design: [history record](../history/2026-12-10-lambda-invoke-dispatch.md).
 
 ## 1. Shape
 
-A dispatch is one message in one of five SQS queues; two worker functions consume them and are billed per invocation. Video processing alone is one on-demand Fargate task per message. There is no standing worker pool and no scheduler process to lose. A task's name, implementation, queue and retry policy are one declaration. The product's own economics have this shape: an assessment either is running or it is not.
+A dispatch is one message in one of five SQS queues; two worker functions consume them and are billed per invocation, and run every task. There is no standing worker pool and no scheduler process to lose. A task's name, implementation, queue and retry policy are one declaration. The product's own economics have this shape: an assessment either is running or it is not.
 
 ## 2. The one way to start background work
 
@@ -51,7 +51,6 @@ An unreachable endpoint with no timeout does not fail, it hangs, which silently 
 
 ```python
 @task(name="pickready.send_email", queue=Queue.MAIL, rls=...)
-@task(name="pickready.process_assessment_video", queue=Queue.BULK, container=True, rls=...)
 ```
 
 | Queue | Holds | Consumed by |
@@ -64,8 +63,6 @@ An unreachable endpoint with no timeout does not fail, it hangs, which silently 
 
 Each queue has its own concurrency cap and dead-letter queue (`infra/modules/queues`, five receives), and an alarm on each dead-letter queue. `tests/test_task_registry.py` pins the queue of every task, requires every scheduled sweep on `data-duties`, and checks the names against Terraform. An SQS event source refuses a function whose timeout exceeds the queue's visibility timeout, so short queues go to `worker` and long ones to `worker-long`; `tests/test_foundation_terraform.py` checks the pairing.
 
-**`container=True`** marks the one task that is CPU work for many minutes, `process_assessment_video`. The `worker-long` instance that receives its message starts one on-demand Fargate task with it (`workers/container.py`, `ecs:RunTask` with the SQS message id as `clientToken`) instead of running it. Only `worker-long` holds `ecs:RunTask` on the media task definition and `iam:PassRole` on its two roles; the API only sends messages.
-
 **Ceilings.** A task in a worker runs at most the function timeout (900 s on `worker-long`). Matching over a large pool and scoring that nears it are to be split (CLOUD_WORKLOADS group 3), not moved to a container.
 
 Delivery cannot wait behind an LLM chain because the two kinds of work do not share a queue. `backend/tests/test_email_delivery.py` asserts it against the registry rather than a hand-kept list.
@@ -77,7 +74,7 @@ Delivery cannot wait behind an LLM chain because the two kinds of work do not sh
 `runtime.run_task` owns the loop. A message whose run failed is reported to SQS as a batch item failure and offered again after the visibility timeout, then dead-lettered after five receives (the dead-letter alarm pages). For a tracked run the redelivery is refused by the ledger claim (a terminal job is a duplicate, section 10.4), so three in-process attempts stay three sends of one email.
 
 - **The loop predicts.** Before attempt N+1 it asks whether that attempt could finish inside the remaining budget, using the longest attempt so far as the estimate and `context.get_remaining_time_in_millis()` as the budget. `elapsed >= deadline` sounds right and is not.
-- **The ceiling belongs to the platform** (the function timeout, the Fargate `stopTimeout`); the retry loop lives inside the invocation that gets killed, so a task that outran its budget is not retried.
+- **The ceiling belongs to the platform** (the function timeout); the retry loop lives inside the invocation that gets killed, so a task that outran its budget is not retried.
 - **A model loop ends inside the function.** `agent_loop.run_loop` caps its deadline, and each attempt, to the invocation's remaining time (`agent_loop.platform_remaining`, set by `run_task`, which keeps a 5-second margin), so a loop never outlives the 120-second worker.
 - **A final failure is re-raised**, so the worker reports that message as failed and SQS retries and then dead-letters it.
 - Delivery keeps its operator knob: `max_attempts_setting="delivery_max_retries"` is resolved at run time.
@@ -91,9 +88,8 @@ Delivery cannot wait behind an LLM chain because the two kinds of work do not sh
 | Entry point | Serves | Packaging |
 |---|---|---|
 | `app.workers.entrypoints.lambda_worker.lambda_handler` | `worker` and `worker-long`: SQS batches, `ReportBatchItemFailures` | Python image |
-| `app.workers.entrypoints.ecs_task` (`docker-entrypoint.sh agent`) | the on-demand Fargate media task | Python image |
 
-The worker handler reads each record body as the dispatch payload (`dispatch.payload_for`: `run_id`, `task`, `args`, `kwargs`), runs it with `runtime.run_task` (or starts the container for the `container=True` task), and returns the message ids that failed; SQS deletes the rest. Each event source mapping takes one message per invocation, so a task has the whole function timeout. All paths converge on `runtime.run_task`: one implementation of "resolve a name, open a session, run it, retry it, record what happened".
+The worker handler reads each record body as the dispatch payload (`dispatch.payload_for`: `run_id`, `task`, `args`, `kwargs`), runs it with `runtime.run_task`, and returns the message ids that failed; SQS deletes the rest. Each event source mapping takes one message per invocation, so a task has the whole function timeout. All paths converge on `runtime.run_task`: one implementation of "resolve a name, open a session, run it, retry it, record what happened".
 
 ## 6. The two drafts answered in the request
 
@@ -148,7 +144,7 @@ DynamoDB never evicts a live item; expiry is checked on every read because its T
 
 ## 10. The job ledger and the outbox
 
-**Status:** current for the ledger, the sweep, the status route and the component. **Decided, pending:** wiring each long task's own endpoint to it (project evidence, V-HINT, proctoring report, video, transcription), and recording ECS task STOPPED reasons (section 10.6). Neither is described as working below.
+**Status:** current for the ledger, the sweep, the status route and the component. **Decided, pending:** wiring each long task's own endpoint to it (project evidence, V-HINT, proctoring report). It is not described as working below.
 
 `background_jobs` (migration `0138_background_jobs`, `models/background_job.py`, every transition in `workers/jobs.py`) is one row per tracked dispatch. It is the outbox and the job status in one table. Domain tables keep their own durable state (`candidate_projects.status`, the recording row); the ledger records the EXECUTION of the task that moves them.
 
@@ -158,7 +154,7 @@ DynamoDB never evicts a live item; expiry is checked on every read because its T
 |---|---|---|
 | `queued` | Written in the dispatching transaction; no worker has claimed it. Also a paid AI job a company limit deferred (`failure_class` `daily_cap` or `company_busy`, `next_retry_at` the moment it may run; section 10.1a) | `dispatch_after_commit`, `run_task` (`services/ai_caps`) |
 | `accepted` | The sweep re-sent it and SQS accepted the message. Acceptance only | sweep |
-| `capacity_blocked` | The worker's `RunTask` for the media task was refused for vCPU quota or memory. SQS offers the message again; the sweep's bounds end it after 24 hours | worker (`container.start`) |
+| `capacity_blocked` | Written only by the container start removed with W-106; a row left in it is ended by the sweep's bounds after 24 hours | nothing now |
 | `running`, `waiting_external` | A worker claimed it and heartbeats every 30 s | `run_task` |
 | `retrying` | A worker went silent and an idempotent job was re-driven | sweep |
 | `succeeded`, `failed` | Terminal | worker, sweep |
@@ -175,11 +171,11 @@ DynamoDB never evicts a live item; expiry is checked on every read because its T
 
 ### 10.3 Bounds, all deterministic
 
-A `queued` row is due 120 seconds after it was written (the fast path normally starts it in seconds). An `accepted` or `retrying` row not claimed is due after 300 seconds (worker) or 900 seconds (the Fargate task). A refused or failed re-drive backs off 2, 4, 8 ... minutes, capped at one hour. At most 8 re-drives and 24 hours of capacity refusals; then `failed` with a stated class. A RUNNING job is re-driven only when dispatched `idempotent=True`; otherwise it is failed as `worker_lost` rather than risk running twice. Terminal rows are purged after 30 days; a successful row's arguments are cleared at once.
+A `queued` row is due 120 seconds after it was written (the fast path normally starts it in seconds). An `accepted` or `retrying` row not claimed is due after 300 seconds (900 for a row of the removed container route, `ecs`). A refused or failed re-drive backs off 2, 4, 8 ... minutes, capped at one hour. At most 8 re-drives and 24 hours of capacity refusals; then `failed` with a stated class. A RUNNING job is re-driven only when dispatched `idempotent=True`; otherwise it is failed as `worker_lost` rather than risk running twice. Terminal rows are purged after 30 days; a successful row's arguments are cleared at once.
 
 ### 10.4 Duplicate execution
 
-SQS delivery is at-least-once, the sweep may re-drive a slow start, and SQS redelivers a failed message. `jobs.claim` is one conditional `UPDATE`: of any number of deliveries of one run id, exactly one becomes the worker. The rest are logged `taskrun.duplicate_skipped` and do nothing, and a finished run delivered again does nothing. The worker passes the SQS message id as the `RunTask` `clientToken`, so a redelivery of one message cannot start two media tasks, while a re-driven job (a new message) can start one. A ledger outage at claim time lets the task run without the duplicate guard (logged `job.ledger_unavailable`); it still heartbeats and records how it ended, so the sweep does not run finished work again.
+SQS delivery is at-least-once, the sweep may re-drive a slow start, and SQS redelivers a failed message. `jobs.claim` is one conditional `UPDATE`: of any number of deliveries of one run id, exactly one becomes the worker. The rest are logged `taskrun.duplicate_skipped` and do nothing, and a finished run delivered again does nothing. A ledger outage at claim time lets the task run without the duplicate guard (logged `job.ledger_unavailable`); it still heartbeats and records how it ended, so the sweep does not run finished work again.
 
 ### 10.5 The sweep
 
@@ -194,16 +190,10 @@ The sweep checks the row again just before it re-sends, and every write it makes
 - `frontend/components/job-status.tsx` (`JobStatus`, `useJobStatus`) renders it: stage, "Last updated", backoff polling from 3 s to 30 s, paused while the tab is hidden, stopped at a terminal state, and a Try again button only when the server says the job can be retried.
 - A `bind=True` task reports its stage with `ctx.stage("Reading the repository", done=2, total=5)`. It does nothing for an untracked run.
 
-**Decided, pending:** the ECS `Task State Change` (STOPPED) event is not yet recorded on the row. Today a task that dies without reporting (out of memory, killed) is detected by its silent heartbeat and recorded as `worker_lost`; the stopped reason and exit code are only in the cluster. Recording them needs an EventBridge rule on the cluster's task-state events invoking a registered task, which is an infrastructure change not made here. The worker sets `startedBy` to the run id, so the event names the row it belongs to.
-
 ### 10.7 Debugging a job that did not finish
 
 1. `GET /job-status/{job_id}` (or the row in `background_jobs`): the state says where it stopped.
 2. `queued` long after the dispatch: the message was not sent or not consumed. Read the queue's age alarm and dead-letter queue, then the worker log for `dispatch.send_failed` or `worker.message_failed`.
-3. `capacity_blocked`: the Fargate vCPU quota. See the runbook in section 10.8.
-4. `accepted` or `retrying` that never becomes `running`: the worker or the media container exited before claiming. Read the worker's log group, or `/ecs/vivekium-media` for the run id; the task's `startedBy` is the run id.
-5. `failed` with `worker_error`: the log line `taskrun.failed task=... run_id=...` has the class and traceback.
+3. `accepted` or `retrying` that never becomes `running`: the worker exited before claiming. Read the worker's log group for the run id.
+4. `failed` with `worker_error`: the log line `taskrun.failed task=... run_id=...` has the class and traceback.
 
-### 10.8 Runbook: workers will not start
-
-Symptom: jobs sit `capacity_blocked`, the bulk dead-letter alarm is in ALARM, and `container.refused class=capacity` appears in the `worker-long` log. Cause: the Fargate On-Demand vCPU quota (L-3032A538) is lower than one media task (1 vCPU) plus whatever else runs. Read-only checks: `aws service-quotas get-service-quota --service-code fargate --quota-code L-3032A538`, `aws ecs list-tasks --desired-status STOPPED`. Options, cheapest first: request a quota increase (no charge until used); reduce the media task size. The pilot's 2026-11-01 quota numbers are in `docs/history/diagnostics/PRODUCTION_DEFECTS_2026-11-01.md`. Nothing here applies infrastructure; the owner approves any change.

@@ -18,16 +18,9 @@ PATTERN = re.compile(
     r"|\b_record_bank_outcomes\b"
 )
 
-#: Files of other lanes of the same release, which remove the same names there.
-#: The coordinator drops each entry when that lane is merged.
-OTHER_LANES = (
-    REPO / "frontend" / "components" / "candidate-report-access.tsx",
-    REPO / "frontend" / "lib" / "demo-backend" / "handlers" / "candidate-assessment.ts",
-)
-
 
 def test_nothing_names_the_removed_control() -> None:
-    hits = sweep(PATTERN, exempt=(*OTHER_LANES, REPO / "backend" / "tests" / "test_candidate_withdraw_removed.py"))
+    hits = sweep(PATTERN, exempt=(REPO / "backend" / "tests" / "test_candidate_withdraw_removed.py",))
     assert hits == []
 
 

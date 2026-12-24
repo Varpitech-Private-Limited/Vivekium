@@ -61,7 +61,6 @@ import logging
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Iterable
 
 log = logging.getLogger(__name__)
 
@@ -651,111 +650,6 @@ def classify_occupation(job_title: str) -> OccupationVerdict:
         )
 
     return OccupationVerdict(None, "")
-
-
-# ── IT jobs: who is asked to write code ─────────────────────────────────────
-#
-# A STEM verdict is not the question. A Civil, Mechanical or Chemical Engineer
-# is STEM and must not be asked to write a program, and a Data Analyst is often
-# NON_STEM and must be. The owner's rule is "IT jobs" (2026-12-23), which is
-# wider than "writes software for a living": a QA Engineer, an SDET, a Data
-# Analyst and a Support Engineer are IT jobs.
-#
-# A title that settles it decides alone. One that does not ("QA Engineer" is
-# also a job in a medicine plant) is read with the job's department and its
-# saved skills. The same three inputs always give the same answer, so every
-# candidate on a job sits the same paper.
-
-#: Head nouns whose occupation is writing software on its own.
-COMPUTING_HEAD_NOUNS: frozenset[str] = frozenset({
-    "developer", "developers", "programmer", "programmers", "coder",
-    "sysadmin", "devops",
-})
-
-#: Head nouns that build things, and so write software when a computing
-#: domain qualifies them ("Software Engineer", "Data Scientist").
-_BUILDER_HEAD_NOUNS: frozenset[str] = frozenset({
-    "engineer", "engineers", "engineering", "scientist", "scientists",
-    "architect", "architects", "technologist",
-})
-
-#: Domains (single tokens and extracted phrases) whose practice is software.
-#: Deliberately NOT here: "systems", "network", "security", "hardware",
-#: "electronics", "automation" and "quality_assurance". Each is IT in one
-#: company and not in another, so the rest of the job is read too.
-COMPUTING_DOMAINS: frozenset[str] = frozenset({
-    "software", "firmware", "embedded", "backend", "frontend", "fullstack",
-    "web", "mobile", "android", "ios", "api", "microservices", "blockchain",
-    "devops", "sre", "cloud", "platform", "infrastructure", "database",
-    "data", "ai", "ml", "nlp", "algorithms", "computational", "computing",
-    "computer", "cryptography", "bioinformatics",
-    "machine_learning", "deep_learning", "artificial_intelligence",
-    "computer_vision", "natural_language", "data_science",
-    "data_engineering", "data_platform", "site_reliability", "full_stack",
-    "front_end", "back_end", "test_automation", "computer_science",
-    "cloud_infrastructure", "web3",
-})
-
-
-#: Titles that are IT whatever else the job says. The field stands directly
-#: before the occupation, so "Software Sales Engineer" is not one.
-_IT_TITLE = re.compile(
-    r"\b(?:sdet|devops|programmer|(?:" + "|".join(sorted(d.replace("_", r"[\s-]+") for d in COMPUTING_DOMAINS)) + r"|it)"
-    r"[\s-]+(?:support[\s-]+)?(?:engineer|developer|analyst|scientist|administrator|admin|architect|tester|technician))\b",
-    re.IGNORECASE,
-)
-#: Titles that are IT unless the department or the skills say otherwise.
-_USUALLY_IT_TITLE = re.compile(
-    r"\b(?:(?:qa|quality[\s-]+assurance|test|testing|support|network|networking|systems?|security|cyber[\s-]?security)"
-    r"[\s-]+(?:\w+[\s-]+)?(?:engineer|analyst|administrator|admin)|tester|developer)\b",
-    re.IGNORECASE,
-)
-#: Work of another field, in a title, a department or a skill.
-_OTHER_FIELD = re.compile(
-    r"\b(?:mechanical|civil|electrical|electronics?|chemical|structural|metallurg\w+|mining|petroleum|automotive|"
-    r"aerospace|biomedical|textiles?|garments?|food|pharma\w*|clinical|laboratory|manufacturing|production(?![\s-]+support)|"
-    r"plant|construction|curriculum|hvac|cnc|gmp|hplc|welding|machining|six[\s-]+sigma|iso[\s-]+\d+|"
-    r"autocad|solidworks|catia|ansys|plc|scada|hmi)\b",
-    re.IGNORECASE,
-)
-#: IT work the signal dictionary above does not name. "IT" only in capitals:
-#: in a skill, "it" is a pronoun.
-_IT_FIELD = re.compile(
-    r"\b(?:(?-i:IT)|information[\s-]+technology|software|technology|programming|coding|cloud|databases?|networking|"
-    r"cyber[\s-]?security|html5?|css3?|git|selenium|cypress|playwright|postman|rest[\s-]+apis?|"
-    r"(?:manual|api|regression|functional|automation|software)[\s-]+testing|test[\s-]+automation|data[\s-]+(?:analysis|analytics))\b",
-    re.IGNORECASE,
-)
-_IT_SIGNALS = tuple(
-    pattern for label, _, pattern in _COMPILED
-    if label.split(":")[0] in ("lang", "framework", "concept", "platform", "ai", "data") and label != "lang:matlab"
-)
-
-
-def is_it_role(title: str, department: str | None, skills: Iterable[str]) -> bool:
-    """Whether this is an IT job, from its title, its department and its skills."""
-    title = title or ""
-    if _IT_TITLE.search(title) or any(
-        domain in COMPUTING_DOMAINS for domain in _software_domains(classify_occupation(title))
-    ):
-        return True
-    if _OTHER_FIELD.search(title):
-        return False
-    evidence = [text for text in (department, *skills) if text]
-    other = sum(bool(_OTHER_FIELD.search(text)) for text in evidence)
-    it = sum(bool(_IT_FIELD.search(text)) or any(p.search(text) for p in _IT_SIGNALS) for text in evidence)
-    not_technical = classify_occupation(title).verdict == _NON_STEM_OCCUPATION
-    if _USUALLY_IT_TITLE.search(title):
-        return it >= other + (2 if not_technical else 0)
-    # A title that says nothing ("Associate", "Engineer Trainee") needs the job
-    # to say it more than once.
-    return not not_technical and it >= 2 and it > other
-
-
-def _software_domains(occupation: OccupationVerdict) -> tuple[str, ...]:
-    """The fields of an occupation that builds things, none for any other."""
-    builds = occupation.head in _BUILDER_HEAD_NOUNS or occupation.head in COMPUTING_HEAD_NOUNS or not occupation.head
-    return occupation.domains if occupation.verdict == _STEM_OCCUPATION and builds else ()
 
 
 def classify(raw_jd_text: str, job_title: str = "") -> ClassificationResult:

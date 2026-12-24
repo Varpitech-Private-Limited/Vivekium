@@ -1,6 +1,7 @@
 """Evaluation cycles: the frozen inputs every result of one matching run rests on.
 
-Design: docs/architecture/ASSESSMENT_PAPER_DESIGN.md sections 1 and 3.
+Design: docs/spec/ASSESSMENT_FLOW.md section 1 and docs/architecture/ESD.md
+(readiness and cycles); the earlier design is docs/history/removal-assessment-paper-2026-12-25.md.
 
 WHAT A CYCLE IS
 ---------------

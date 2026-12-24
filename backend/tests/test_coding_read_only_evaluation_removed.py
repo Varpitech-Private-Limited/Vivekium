@@ -100,11 +100,7 @@ PROMPT_ONLY: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 #: Sites that keep naming a removed thing, for good. (path, name) -> reason.
 PERMANENT: dict[tuple[str, str], str] = {
-    ("backend/tests/test_assessment_formats_live.py", "read and judged, not executed"): (
-        "A LEGACY STORED ROW. The transcript view must keep rendering a coding "
-        "evaluation written before Phase 4, whose `not_executed_note` holds "
-        "exactly this sentence, and the fixture reproduces that row verbatim."
-    ),
+    # EMPTY since the legacy-format fixture left with the paper (W-106).
 }
 
 #: Sites still carrying a forbidden name because their deletion belongs to a

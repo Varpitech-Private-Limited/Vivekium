@@ -17,7 +17,7 @@ Evidence marks: **M** measured here, **D** vendor documentation, **C** read from
 | Slowest imports: `voyageai` about 0.96 s (leaves with A-26), FastAPI 0.54 s | M |
 | Longest model budgets inside a request: company research 80 s, Save Skills 50 s, job description 50 s | C |
 | 33 API route modules; 25 of 56 pages are client pages; one API proxy route; 9 dynamic page paths | C |
-| 50 background tasks; 6 run on on-demand containers today; 21 timed jobs, 3 every 5 minutes | C |
+| 50 background tasks, none on a container; 21 timed jobs, 3 every 5 minutes | C |
 
 ## 1. Group 1: the web front
 
@@ -59,7 +59,7 @@ All work is queued in SQS and keeps the `background_jobs` ledger as the status o
 | **Mail** | `send_email`, `send_lifecycle_email`, `send_application_confirmation`, `send_assessment_invitation`, `send_assessment_reminder`, `notify_candidate_of_message`, `notify_support_message`, `send_bgv_inquiry`, `send_credit_warning_email`, `send_credit_invoice_email` | Function | Short; capped at the mail send rate |
 | **Data duties** | `cascade_erasure`, `release_held_assessments`, `bgv_auto_maintenance` and the timed jobs of group 4 | Function | Short, retried |
 
-Today these six run on containers: matching, assessment scoring, project parsing, video processing, proctoring report, question writing. **Only video processing keeps a container**, and with W-106 (built, release pending) no workload needs one: no new video is recorded.
+No workload runs in a container. Video processing was the last one, and it went with the session recording (W-106, built, release pending): no new video is recorded, and the media task and its Terraform module are removed. Spoken answers stream through the `voice-relay` function (the api image, relay routes only), which records nothing.
 
 ## 4. Group 4: timed jobs
 
@@ -71,7 +71,7 @@ A 5 or 15 minute job keeps the database awake for ever. The replacement is: queu
 | Every 5 min | `refresh_dashboard_views` | Nightly. No screen reads `dashboard_job_metrics` (the dashboard reads the live tables), so a refresh queued after every change would serve nobody |
 | Every 5 min, 15 min | `probe_code_execution`, `reconcile_coding_submissions` | Deleted (no sandbox, S-20) |
 | Every 15 min | `reconcile_job_setup`, `reconcile_queued_emails` | Delayed check queued with the work (needs the queue dispatch of rebuild task 3.5, not built); nightly check |
-| Hourly, time-bound | `remind_unsaved_skills`, `reconcile_proctoring_sessions`, `reconcile_assessment_recordings`, `release_held_assessments` | One-time schedule at the due moment: draft landed plus the reminder hours, device pause plus its grace, recording start plus its maximum length and orphan grace; `release_held_assessments` keeps the credit purchase event. Nightly check for all four |
+| Hourly, time-bound | `remind_unsaved_skills`, `reconcile_proctoring_sessions`, `reconcile_interviews`, `release_held_assessments` | One-time schedule at the due moment: draft landed plus the reminder hours, the interview clock; `release_held_assessments` keeps the credit purchase event. Nightly check for all four |
 | Hourly, housekeeping | `reconcile_assessment_credits`, `reconcile_project_intake`, `purge_assessment_media`, `purge_closed_job_assessments`, `erase_archived_tenant_objects`, `reconcile_candidate_erasures`, `reconcile_context_index`, `repair_semantic_index`, `purge_proctoring_events` | Nightly |
 | Daily | `sweep_consent_lifecycle`, `sweep_bgv_reminders`, `sweep_bgv_runs` (also one-time on days 3, 6, 8 and after a reply), `expire_credit_lots` | Nightly |
 
@@ -88,7 +88,7 @@ Trade-off: a silently lost task is found within an hour in working hours and by 
 | Models and embeddings | OpenAI and Voyage API calls from the functions above (A-32) | Not a compute workload | Rate limits are the limit | New database starts empty, so nothing is re-embedded at launch |
 | Reranking (A-32) | Voyage rerank model over its API; nothing to host | Called only from scoring and question writing (C), never while a candidate waits for a reply | Network call; no cold start | Not chosen: own function with a small open-source model. Data leaves India in either case (V-44) |
 | Database migrations | Function run by the release pipeline | Short on a young database | Seconds | Container only if one ever nears 30 minutes |
-| Rare bulk jobs (full re-embed, repair) | The same container definition as video | Long and rare | Minutes | Pay only when run |
+| Rare bulk jobs (full re-embed, repair) | `worker-long`, split into messages that each fit 900 s | Long and rare | Minutes | Pay only when run; a container only if one message ever cannot fit |
 
 ### Video processing
 
@@ -124,7 +124,7 @@ Raise Lambda concurrency and the OpenAI and Voyage rate limits; leave the SES sa
 | D1 | Web front as in group 1, WebSocket replaced by polling | Approved |
 | D2 | One small always-on NAT instance, the single exception to "nothing always on" | Approved |
 | D3 | DynamoDB instead of Redis | Approved |
-| D4 | Five queues; only video keeps a container | Approved |
+| D4 | Five queues; no container since the video left (W-106) | Approved |
 | D5 | Nightly window and one-time schedules instead of frequent sweeps | Approved |
 | D6 | Video: measure first, then keep or drop the re-encode | Approved |
 | D7 | Reranker: own function, not the Tokyo service | Approved |

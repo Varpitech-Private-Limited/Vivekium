@@ -1,5 +1,5 @@
-// V-HINT Analysis 4.0, exactly as docs/architecture/ASSESSMENT_PAPER_DESIGN.md
-// section 4 fixes it. One payload feeds the screen, the server PDF and the demo
+// V-HINT Analysis 4.0, exactly as docs/spec/V_HINT_ANALYSIS.md section 13 and
+// backend/app/schemas/vhint_report.py fix it. One payload feeds the screen, the server PDF and the demo
 // PDF. Every grade is a word; nothing here holds a score.
 
 export type Match = "Highly Matching" | "Matching" | "Partly Matching" | "Not Matching" | "Not assessed";

@@ -1,15 +1,15 @@
 {
   "adversarial": {
-    "git_sha": "a2c9cfeee716598e7542de764a43405b3fbd5536",
+    "git_sha": "3614204aab9a5d226f044c45c8240d9ff6d66a12",
     "metrics": {
       "checks_failed": 0.0,
-      "duration_seconds": 9.0,
+      "duration_seconds": 10.0,
       "evaluators_failed": 0.0,
       "evaluators_unavailable": 0.0
     },
-    "promoted_at": "2026-12-23T09:16:32+00:00",
-    "run_id": "7db5493bd92c4f84b6503208bb7712ef",
-    "scenario_id": "adversarial.an_unconfirmed_answer_key_is_never_served",
+    "promoted_at": "2026-12-24T22:02:55+00:00",
+    "run_id": "820f942ab1a546169bd4850bf09f082c",
+    "scenario_id": "adversarial.an_unwritable_question_is_never_served",
     "scenario_version": 1,
     "status": "pass",
     "tier": "adversarial"

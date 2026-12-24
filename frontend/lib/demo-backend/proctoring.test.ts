@@ -11,14 +11,10 @@ const source = (file: string) => readFileSync(resolve(process.cwd(), "../backend
 const phrasing = source("services/proctoring/phrasing.py").replace(/"\s*\n\s*f?"/g, "");
 const at = (second: number) => new Date(Date.UTC(2026, 11, 22, 5, 2, second)).toISOString();
 
-/** New in the AI interview: their sentences are the demo's until `phrasing.py`
- *  has its own; then they must match it like every other (lane voice-backend). */
-const AWAITING_PHRASING = ["ABUSIVE_INPUT", "PROMPT_INJECTION_ATTEMPT", "KEYBOARD_SHORTCUT_BLOCKED"];
-
 describe("the product's words", () => {
   it("are used for every event, warning, blocked action and ending", () => {
     const said = [
-      ...Object.entries(EVENTS).flatMap(([type, { finding, activity }]) => (AWAITING_PHRASING.includes(type) && !phrasing.includes(type) ? [] : [finding, activity])),
+      ...Object.values(EVENTS).flatMap(({ finding, activity }) => [finding, activity]),
       ...Object.values(WARNINGS).flat(),
       ...BLOCKED.flatMap(([, sentence, activity]) => [sentence, activity]),
       ...Object.values(ENDINGS).map((message) => message.split(". ")[0]),
@@ -40,7 +36,7 @@ describe("the product's words", () => {
   });
 
   it("number the first two warnings and say the third is the last", () => {
-    expect(warningFor("WINDOW_FOCUS_LOST", 1)).toMatchObject({ final: false, message: "You left the assessment window. Please keep this window in front until you finish. This is your first of three warnings. Every attempt is recorded for the hiring team." });
+    expect(warningFor("WINDOW_FOCUS_LOST", 1)).toMatchObject({ final: false, message: "Other tabs or windows are not allowed. Please return to this window and to fullscreen to continue. This is your first of three warnings. Every attempt is recorded for the hiring team." });
     expect(warningFor("BLOCKED_ACTION_ATTEMPTED", 3)).toMatchObject({ final: true, message: "Copying and pasting are blocked in this assessment. Please type your answers yourself. This is your last warning. You can finish the assessment, and every further attempt is recorded for the hiring team." });
   });
 });
@@ -160,7 +156,7 @@ describe("the report section", () => {
     expect(section.checks.map((check) => check.label)).toEqual(["Screen and browser", "Conduct", "Answer patterns", "Monitoring"]);
     expect(section.checks.map((check) => check.status)).toEqual([
       "Left the assessment screen once, for about ten seconds. Copy-paste, right-click, and developer tools are blocked during the assessment. The candidate attempted these once. Tried to paste into an answer once.",
-      "An answer contained abuse aimed at a person or at Vivekium once. The candidate was warned each time. An answer tried to instruct the AI, or asked for scores, the rubric or instructions, once. The candidate was warned each time.",
+      "One answer was abusive. The interviewer warned the candidate and moved to the next question. One answer was an attempt to change the interviewer's instructions or to get the scoring guide. The interviewer warned the candidate and moved to the next question.",
       "Nothing was recorded.",
       "Complete for the whole session.",
     ]);
@@ -168,8 +164,8 @@ describe("the report section", () => {
       "10:32 Left fullscreen. Momentary. Issued the first warning",
       "10:32 Left the assessment window. about ten seconds. Noted it, no further warning",
       "10:32 Tried to paste into an answer. Momentary. Issued the second warning",
-      "10:32 Abuse was written into an answer. Momentary. Noted it",
-      "10:32 An answer tried to instruct the AI. Momentary. Noted it",
+      "10:32 An answer was abusive. Momentary. Noted it",
+      "10:32 An answer tried to change the interviewer's instructions. Momentary. Noted it",
     ]);
     expect(section.review_note).toBe(CLOSING);
     // No camera and no sound row for an interview.

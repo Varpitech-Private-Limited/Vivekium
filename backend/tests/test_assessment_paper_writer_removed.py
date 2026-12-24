@@ -20,15 +20,7 @@ GONE = re.compile(
     r"|question_bank_(?:use_limit|min_answers|too_easy|too_hard)|QUESTION_BANK_(?:USE_LIMIT|MIN_ANSWERS|TOO_)"
 )
 
-EXEMPT = (
-    BACKEND / "tests" / "test_assessment_paper_writer_removed.py",
-    # Grading-report's change removes `_record_bank_outcomes`: no new question
-    # carries a bank item, and the call reaches the bank only for one that does.
-    BACKEND / "app" / "services" / "functional_assessment.py",
-    # The paper's demo content, which the demo's own change removes with the
-    # paper screens; its comments name the modules it was modelled on.
-    REPO / "frontend" / "lib" / "demo-backend" / "content" / "papers",
-)
+EXEMPT = (BACKEND / "tests" / "test_assessment_paper_writer_removed.py",)
 
 
 def test_the_pattern_matches_a_sample() -> None:
