@@ -48,7 +48,7 @@ These are facts and debt, not owner decisions. Each has the default that applies
 | Q-20 | A designed logo mark (today a drawn V). | The drawn V. |
 | Q-21 | `LLM_KEY_ENCRYPTION_SECRET` is held and granted to no service. | Held. |
 | Q-23 | The `impeccable` design tool is unpinned by hash and gates CI. | Unpinned. |
-| Q-24 | Inbound reply email is inert on pilot (`INBOUND_EMAIL_DOMAIN` empty); `transcribe_enabled` off until the deploy stage. | Inert, off. |
+| Q-24 | Inbound reply email is inert on pilot (`INBOUND_EMAIL_DOMAIN` empty); batch transcription (`transcribe_enabled`) is removed by W-106 and voice is streamed (`transcribe_streaming_enabled`, [../operations/TRANSCRIBE_STREAMING.md](../operations/TRANSCRIBE_STREAMING.md)). | Inbound inert. |
 | Q-26 | Leftovers: `agent_execution_traces` has no writer; `RequestTrace.add_cost` has no caller; the older per-key JD path (`jd_generation`, `jd_generation_system.txt`) survives; column `hm_access_granted` has no model attribute; the request coalescer has four uncalled functions. | Kept. |
 | Q-27 | Documentation figures never re-measured: test counts and baselines recorded on 2026-08-29 ([../history/AUDITS.md](../history/AUDITS.md)). | Treat the remaining figures as stale. |
 | Q-29 | Never verified (2026-09-17 security pass): the CSP against the Razorpay checkout and the Google sign-in popup; whether any secret still holds `PLACEHOLDER_NOT_CONFIGURED`; rate limits under load. | Unverified. |
