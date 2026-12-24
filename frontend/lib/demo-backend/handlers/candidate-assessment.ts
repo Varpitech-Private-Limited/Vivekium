@@ -325,8 +325,6 @@ function myAccess(application: Application) {
   return {
     report_download: application.assessment.consentedAt ? (runtime.downloadWithdrawn ? "Withdrawn" : consented ? "Consented" : "Did not consent") : null,
     tick_text: TICK_TEXT,
-    // Withdrawal is through Vivekium support, never on the candidate's pages.
-    can_withdraw: false,
     employer_request: null,
     undertaking: UNDERTAKING,
     bgv_follow_up: { prompt: null, employers: [] },
