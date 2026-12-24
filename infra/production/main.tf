@@ -118,7 +118,7 @@ module "functions" {
     # Spoken answers: the api presigns an Amazon Transcribe streaming WebSocket
     # the browser opens itself; audio never reaches the backend or a bucket.
     TRANSCRIBE_STREAMING_ENABLED = "true"
-    TRANSCRIBE_REGION            = "ap-south-1"
+    TRANSCRIBE_REGION            = var.region
     TRANSCRIBE_LANGUAGE_CODE     = "en-IN"
   })
   mail_resource_arns     = [module.mail.identity_arn, module.mail.configuration_set_arn]

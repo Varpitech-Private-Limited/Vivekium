@@ -410,7 +410,7 @@ def test_only_the_api_may_open_a_transcribe_stream_and_nothing_runs_a_batch_job(
             assert "transcribe:GetTranscriptionJob" not in text, tf
     call = _module_call(_source(PRODUCTION / "main.tf"), "functions")
     assert 'TRANSCRIBE_STREAMING_ENABLED = "true"' in call
-    assert 'TRANSCRIBE_REGION            = "ap-south-1"' in call
+    assert 'TRANSCRIBE_REGION            = var.region' in call
     assert 'TRANSCRIBE_LANGUAGE_CODE     = "en-IN"' in call
     assert "TRANSCRIBE_BUCKET" not in call and "TRANSCRIBE_ENABLED " not in call
 
