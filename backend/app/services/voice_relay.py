@@ -179,6 +179,13 @@ async def record_failure(reason: str, user_id: str) -> None:
         logger.warning("voice_relay.cooldown_unrecorded reason=store_unavailable")
 
 
+def record_client_fallback(code: str | None) -> None:
+    """The browser fell back on a failure only it saw (the events stream did
+    not open, an audio post failed). Logged with the alarmed line; never
+    counted towards the cool-down, since a candidate can report anything."""
+    logger.warning("voice_provider_fallback reason=client code=%s", code or "-")
+
+
 # ---------------------------------------------------------------------------
 # Sessions and chunks
 

@@ -1,4 +1,7 @@
-"""Spoken answers: the Transcribe streaming URL and the limit report (W-106).
+"""Spoken answers: one live transcription stream and the limit report
+(W-106, W-107). Sarvam through the relay when it is on and not cooling down,
+else Amazon Transcribe; the client asks for Transcribe itself after a Sarvam
+failure (AI_INTERVIEW_DESIGN 7.2).
 
 Only the candidate's own interview: another candidate's or another tenant's
 conversation is 404 (the candidate session is RLS-scoped, and the link must
@@ -19,8 +22,15 @@ from app.api.deps import CurrentUser, get_candidate_db, get_current_candidate
 from app.models.assessment import AssessmentConversation
 from app.models.candidate import JobCandidateLink
 from app.models.dual_mode import FORMAT_AI_INTERVIEW
-from app.schemas.assessment_voice import VoiceLimitIn, VoiceStreamOut
-from app.services import candidate_identity, voice_stream
+from app.core.config import get_settings
+from app.schemas.assessment_voice import (
+    SarvamStreamOut,
+    TranscribeStreamOut,
+    VoiceLimitIn,
+    VoiceStreamIn,
+    VoiceStreamOut,
+)
+from app.services import candidate_identity, voice_relay, voice_stream
 from app.services.assessment_conversation import clock as session_clock
 from app.services.proctoring import gate as proctoring_gate
 from app.services.rate_limit import rate_limit
@@ -74,17 +84,41 @@ async def _require_answerable(session: AsyncSession, conversation: AssessmentCon
 )
 async def issue_voice_stream(
     conversation_id: uuid.UUID,
+    body: VoiceStreamIn | None = None,
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> VoiceStreamOut:
-    """A short-lived WebSocket URL for one Transcribe stream."""
+) -> TranscribeStreamOut | SarvamStreamOut:
+    """One stream: a Sarvam relay session, or a short-lived Transcribe URL."""
     if not voice_stream.is_available():
         raise HTTPException(status_code=404, detail=VOICE_OFF_DETAIL)
     conversation = await _own_conversation(session, user, conversation_id)
     await _require_answerable(session, conversation)
+    requested = body.provider if body else None
+    provider = await voice_relay.pick_provider(requested)
+    if provider == "transcribe" and not get_settings().transcribe_streaming_enabled:
+        raise HTTPException(status_code=404, detail=VOICE_OFF_DETAIL)
     try:
+        if provider == "sarvam":
+            relay = await voice_stream.issue_sarvam(
+                conversation.id, user.user_id, conversation.turn_seq
+            )
+            relay_path = get_settings().voice_relay_path
+            return SarvamStreamOut(
+                session_id=relay.session_id,
+                events_url=f"{relay_path}/sessions/{relay.session_id}/events",
+                events_token=relay.events_token,
+                audio_url=(
+                    f"/api/v2/assessments/conversations/{conversation.id}"
+                    f"/voice/sessions/{relay.session_id}/audio"
+                ),
+                max_seconds=relay.max_seconds,
+                sample_rate=relay.sample_rate,
+            )
         grant = await voice_stream.issue_transcribe(
-            conversation.id, conversation.tenant_id, conversation.turn_seq
+            conversation.id,
+            conversation.tenant_id,
+            conversation.turn_seq,
+            after_sarvam=requested == "transcribe",
         )
     except voice_stream.VoiceStreamBusy as exc:
         raise HTTPException(
@@ -93,7 +127,7 @@ async def issue_voice_stream(
     except voice_stream.VoiceStreamUnavailable as exc:
         logger.error("voice_stream.unavailable conversation_id=%s err=%s", conversation.id, exc)
         raise HTTPException(status_code=503, detail=BUSY_DETAIL) from exc
-    return VoiceStreamOut(
+    return TranscribeStreamOut(
         url=grant.url,
         expires_at=grant.expires_at,
         max_seconds=grant.max_seconds,
@@ -113,7 +147,15 @@ async def report_voice_limit(
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> Response:
-    """Transcribe refused the browser's stream: logged and alarmed, nothing stored."""
+    """Transcribe refused the browser's stream, or the browser saw the Sarvam
+    relay fail: logged and alarmed, nothing stored."""
     conversation = await _own_conversation(session, user, conversation_id)
-    voice_stream.record_limit_hit(conversation.id, conversation.tenant_id, body.reason, body.code)
+    if body.reason == "sarvam_error":
+        # Logged, never counted towards the Sarvam cool-down: a candidate can
+        # say anything here (`voice_relay.record_failure`).
+        voice_relay.record_client_fallback(body.code)
+    else:
+        voice_stream.record_limit_hit(
+            conversation.id, conversation.tenant_id, body.reason, body.code
+        )
     return Response(status_code=204)

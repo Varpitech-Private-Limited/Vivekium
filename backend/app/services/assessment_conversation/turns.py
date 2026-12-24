@@ -943,8 +943,11 @@ async def view(iv: Interview) -> dict[str, Any]:
                 pauses.PAUSE_GENERATION, pauses.PAUSE_WARNING
             ) else None,
         },
+        # Either speech provider on (voice_stream.is_available, not imported here).
         "voice_input_available": bool(
-            running and not iv.waiting and get_settings().transcribe_streaming_enabled
+            running
+            and not iv.waiting
+            and (get_settings().transcribe_streaming_enabled or get_settings().sarvam_enabled)
         ),
         "termination_message": termination,
     }
