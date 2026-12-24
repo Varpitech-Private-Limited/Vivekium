@@ -68,11 +68,16 @@ describe("Outfit is the single heading and brand face", () => {
     }
   });
 
-  it("applies to semantic headings and the wordmark", () => {
+  it("applies to semantic headings", () => {
     const css = read(join(ROOT, "app/globals.css"));
-    const logo = read(join(ROOT, "components/brand/logo.tsx"));
     expect(css).toMatch(/h1,[\s\S]*h6\s*\{[\s\S]*font-display/);
-    expect(logo).toMatch(/font-display/);
+  });
+
+  // W-102 (2026-12-24): the wordmark is drawn as vector paths, not set in a face.
+  it("draws the wordmark rather than setting it in a face", () => {
+    const logo = read(join(ROOT, "components/brand/logo.tsx"));
+    expect(logo).toMatch(/<path\b/);
+    expect(logo).not.toMatch(/<text\b|font-(display|editorial|serif)/);
   });
 });
 

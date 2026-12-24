@@ -5,7 +5,6 @@ import {
   Card,
   CardTitle,
   Container,
-  Eyebrow,
   Lead,
   PageHeadline,
   Prose,
@@ -48,6 +47,8 @@ function LinkedInLink({ href, name }: { href: string; name: string }) {
 }
 
 const LEADER_NAME = "font-display text-leader-name font-semibold leading-tight text-ink";
+/** A leader's role: the eyebrow's look, but a label, not a page eyebrow. */
+const ROLE = "text-lg font-bold text-violet-600";
 
 /** Varpitech (/company): owner brief 2026-12-24, text word for word. */
 export function CompanyPage() {

@@ -276,7 +276,7 @@ class Flow {
     }
   }
 
-  /** A table under a navy head that repeats on every page it reaches. A row is cut only when it is longer than a page. `title` stays on the page of the first row. */
+  /** A table under an ink head that repeats on every page it reaches. A row is cut only when it is longer than a page. `title` stays on the page of the first row. */
   table(head: string[], rows: Box[][][], widths: number[], title: Box = gap(0)): void {
     const h = 1.7 * MM;
     const heads = head.map((word, index) => text(word, S.th, widths[index] - 4 * MM));

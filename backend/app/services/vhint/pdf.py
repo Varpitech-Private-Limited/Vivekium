@@ -414,7 +414,7 @@ def _grid(
     head: Sequence[str], rows: Sequence[Sequence[Any]], widths: Sequence[float], *,
     head_style: str = "th",
 ) -> Table:
-    """A table under a navy head that repeats on every page it reaches. A row
+    """A table under an ink head that repeats on every page it reaches. A row
     is never cut. One whose last cell is taller than a page goes on in rows of
     its own, with the other cells empty."""
     body: list[list[Any]] = [[_p(cell, head_style) for cell in head]]

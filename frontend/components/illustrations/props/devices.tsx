@@ -108,7 +108,7 @@ export function LaptopAngled({ u, x, y, s = 1, children }: { u: string; x: numbe
       <path d="M-80,-8L70,-8L120,-32L-30,-32Z" style={f("ink", 0.28)} />
       <path d="M-120,0L80,0" style={st("glow", 1.2, 0.4)} />
       {/* Lid hinged at the back edge, leaning back. */}
-      <g transform="matrix(1 0 -0.35 1 0 0)">
+      <g transform="skewX(-19.29)">
         <g transform="translate(-20 -40)">
           <path d="M0,0L0,-170Q0,-176 6,-176L174,-176Q180,-176 180,-170L180,0Z" style={url(u, "devB")} />
           <g transform="translate(9 -167)">{children}</g>

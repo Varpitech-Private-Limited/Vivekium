@@ -84,7 +84,6 @@ export function RoleManager({ title, className }: SceneProps) {
       <Desk u={u} x={30} y={440} w={740} />
       <rect x={520} y={414} width={30} height={26} rx={5} style={url(u, "vioB")} />
       <path d="M550,421C561,421 561,434 550,434" style={st("vio", 4)} />
-      <path d="M300,432L380,424" style={st("dev", 4)} />
     </Scene>
   );
 }
