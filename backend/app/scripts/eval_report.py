@@ -4,7 +4,7 @@
 
 WHY A SECOND EVAL
 -----------------
-`eval_interview` measures the agent that TALKS to a candidate. This measures
+This measures
 the two paths whose bad output is most expensive and least visible:
 
   * **The ranked order**, which decides the order a recruiter reads applicants

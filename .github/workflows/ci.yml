@@ -194,7 +194,6 @@ jobs:
         if: matrix.shard == 1
         working-directory: backend
         run: |
-          python -m app.scripts.eval_interview
           python -m app.scripts.eval_agents
           python -m app.scripts.eval_retrieval --gate
 

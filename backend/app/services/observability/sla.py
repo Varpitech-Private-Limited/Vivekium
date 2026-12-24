@@ -4,8 +4,7 @@ WHY THE TARGETS ARE WHERE THEY ARE
 -----------------------------------
 They are what the product does today, measured, not what it aspires to. A
 threshold set aspirationally alarms constantly, gets muted, and then a real
-regression arrives inside the mute. The `eval_interview` thresholds were set the
-same way and the comment there says the same thing: a rate allowed to fall
+regression arrives inside the mute. A rate allowed to fall
 silently is a rate nobody is defending.
 
 WHY P95 AND NOT A MEAN

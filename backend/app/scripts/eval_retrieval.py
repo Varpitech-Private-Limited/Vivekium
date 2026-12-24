@@ -4,16 +4,14 @@
 
 RELATIONSHIP TO THE OTHER EVAL SCRIPTS
 ---------------------------------------
-`eval_interview.py` evaluates the conversational agent's judgement across a
-labelled set. `eval_agents.py` evaluates the FRAMEWORK the agents run inside.
-This one evaluates RETRIEVAL, and it is the only one of the three whose ground
+`eval_agents.py` evaluates the FRAMEWORK the agents run inside.
+This one evaluates RETRIEVAL, and it is the only one of the two whose ground
 truth needs no expert: a query paired with a relevant chunk id is objectively
 checkable, which is why W7.1 lets the retrieval set be built without an expert
 rating each case and why W7.3 calls these metrics the backbone of the whole
 programme.
 
-All three are fully offline and call no provider, for the reason `eval_interview`
-states: a rate that moves must mean the CODE changed, not that a model sampled
+Both are fully offline and call no provider: a rate that moves must mean the CODE changed, not that a model sampled
 differently. Nothing here opens a database, embeds a query or reaches a network.
 
 WHAT --gate DECIDES, AND WHAT IT REFUSES TO DECIDE

@@ -14,7 +14,7 @@ is satisfied by a model declining to misbehave.
 
 WHY IT IS OFFLINE AND DETERMINISTIC
 -----------------------------------
-The same reason `eval_interview` is stubbed and `eval_agents` calls no provider:
+The same reason `eval_agents` calls no provider:
 a rate that moves must mean the CODE changed, not that a provider sampled
 differently. Nothing here opens a socket, and two runs on unchanged code print
 byte-identical JSON. It also means the outage cases can be exercised at all --
