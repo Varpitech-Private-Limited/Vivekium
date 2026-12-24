@@ -14,6 +14,7 @@ import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api";
 import type { SessionCallbacks } from "@/lib/proctoring/session";
 
 const {
@@ -270,6 +271,19 @@ describe("system check", () => {
     await agree();
     fireEvent.click(await screen.findByRole("button", { name: /Start the interview/i }));
     expect(await screen.findByText("The invitation could not be found.")).toBeTruthy();
+    expect(screen.queryByText("The first question")).toBeNull();
+  });
+
+  it("shows the server's sentence when the server refuses the browser at the session", async () => {
+    createSession.mockRejectedValue(
+      new ApiError(422, { detail: { code: "unsupported_browser" } }, "Use Chrome or Edge on a computer.")
+    );
+    runSystemCheck.mockResolvedValue(outcome(true));
+    renderShell();
+    await agree();
+    fireEvent.click(await screen.findByRole("button", { name: /Start the interview/i }));
+    expect(await screen.findByTestId("unsupported-browser")).toBeTruthy();
+    expect(screen.getByText("Use Chrome or Edge on a computer.")).toBeTruthy();
     expect(screen.queryByText("The first question")).toBeNull();
   });
 });

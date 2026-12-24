@@ -114,8 +114,7 @@ export interface HeartbeatOut {
  * rules nobody was shown is not agreement, and a hard-coded copy here would be
  * a second author of sentences the server already owns.
  *
- * The application is named because an assessment begun before the paper keeps
- * its own rules.
+ * The application is named so the server answers with the rules for it.
  */
 export async function fetchClientConfig(linkId: string): Promise<ClientConfigOut> {
   const raw = await apiGet<Record<string, unknown>>(`${BASE}/config?link_id=${encodeURIComponent(linkId)}`);

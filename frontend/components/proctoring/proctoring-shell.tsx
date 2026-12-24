@@ -50,6 +50,7 @@ import {
   type TerminationOut,
   type WarningOut,
 } from "@/lib/proctoring/api";
+import { BROWSER_REFUSED, isUnsupportedBrowserError } from "@/lib/proctoring/browser";
 import { SessionRuntime } from "@/lib/proctoring/session";
 import { runSystemCheck, type CheckRow, type SystemCheckOutcome } from "@/lib/proctoring/system-check";
 
@@ -91,6 +92,8 @@ export function ProctoringShell({
   const [checking, setChecking] = React.useState(false);
   const [checkError, setCheckError] = React.useState<string | null>(null);
   const [startError, setStartError] = React.useState<string | null>(null);
+  /** The server refused this browser when the session was asked for. */
+  const [browserRefused, setBrowserRefused] = React.useState<string | null>(null);
   const [session, setSession] = React.useState<SessionOut | null>(null);
   const [warningsUsed, setWarningsUsed] = React.useState(0);
   const [warning, setWarning] = React.useState<WarningOut | null>(null);
@@ -229,6 +232,10 @@ export function ProctoringShell({
       setWarningsUsed(created.warnings_used);
       setPhase("active");
     } catch (error) {
+      if (isUnsupportedBrowserError(error)) {
+        setBrowserRefused(error instanceof Error ? error.message : BROWSER_REFUSED);
+        return;
+      }
       setStartError(
         error instanceof Error
           ? error.message
@@ -296,6 +303,24 @@ export function ProctoringShell({
     // checked against here still declares the member it replaces.
     return value;
   }, [closing, config, endedMessage, finish, leaving, phase, session, showWarning, warning, warningsUsed]);
+
+  if (browserRefused !== null) {
+    return (
+      <div className="mx-auto max-w-2xl" data-testid="unsupported-browser">
+        <Card>
+          <CardHeader>
+            <CardTitle>Open this interview in Chrome or Microsoft Edge</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm">{browserRefused}</p>
+            <Button variant="outline" asChild>
+              <Link href="/portal/applications">Back to Applied Jobs</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   if (phase === "consenting") {
     return (

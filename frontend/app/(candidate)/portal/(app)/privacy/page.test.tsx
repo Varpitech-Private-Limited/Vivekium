@@ -57,7 +57,7 @@ describe("Privacy Consent", () => {
     expect(screen.getByText("Your consents")).toBeTruthy();
     expect(screen.getByText("Copy of your data")).toBeTruthy();
     const text = container.textContent ?? "";
-    for (const removed of ["Nominate", "data request", "Privacy notice", "DPDP", "Data Protection Act"]) {
+    for (const removed of ["Nominate", "data request", "Privacy notice", "DPDP", "Data Protection Act", "video"]) {
       expect(text).not.toContain(removed);
     }
   });

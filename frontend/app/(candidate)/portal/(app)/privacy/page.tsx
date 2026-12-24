@@ -4,8 +4,9 @@
 //
 // * Your consents: every consent, each with Accept and Reject, saved the
 //   moment it is chosen. The catalogue items go to `PUT /portal/me/consents/
-//   {key}`, the two data-retention choices to `PUT /portal/me/retention-
-//   consents`; the server keeps the record of every decision as before.
+//   {key}`, the data-retention choice to `PUT /portal/me/retention-
+//   consents`; the server keeps the record of every decision as before. No
+//   video is taken, so there is no choice about keeping one.
 //   The Privacy Policy and the Terms open over the page, to read only.
 // * Copy of your data: one button, a PDF the server builds from the caller's
 //   own data.
@@ -27,8 +28,6 @@ import { useToast } from "@/components/ui/toast";
 interface RetentionConsents {
   retain_assessment: boolean | null;
   retain_assessment_updated_at: string | null;
-  retain_video: boolean | null;
-  retain_video_updated_at: string | null;
 }
 
 type Decision = "accepted" | "rejected";
@@ -41,14 +40,10 @@ interface Row {
   decidedAt: string | null;
 }
 
-const RETENTION: Array<{ key: "retain_assessment" | "retain_video"; text: string }> = [
+const RETENTION: Array<{ key: "retain_assessment"; text: string }> = [
   {
     key: "retain_assessment",
     text: "Keep my completed assessments on file for jobs I apply to later.",
-  },
-  {
-    key: "retain_video",
-    text: "Keep video recorded with my consent on file for jobs I apply to later.",
   },
 ];
 

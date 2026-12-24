@@ -148,8 +148,9 @@ describe("event queue", () => {
     vi.useRealTimers();
   });
 
-  it("drops and counts a batch the server called malformed, which no retry repairs", async () => {
+  it("drops, counts and logs an event the server called malformed, which no retry repairs", async () => {
     vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const post = vi.fn<Post>(async () => {
       throw new ApiError(422, null, "unprocessable");
     });
@@ -159,6 +160,53 @@ describe("event queue", () => {
     expect(post).toHaveBeenCalledTimes(1);
     expect(queue.rejected).toBe(1);
     expect(queue.pendingCount).toBe(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("WINDOW_FOCUS_LOST"));
+    warn.mockRestore();
+    vi.useRealTimers();
+  });
+
+  it("sends a refused batch again one event at a time, losing only the refused one", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const post = vi.fn<Post>(async (events) => {
+      if (events.length > 1 || events[0].event_type === "SESSION_QUALITY_DEGRADED") {
+        throw new ApiError(422, null, "unprocessable");
+      }
+      return ingest();
+    });
+    const { queue } = build(post);
+    queue.enqueue({ event_type: "WINDOW_FOCUS_LOST", duration_ms: 5000 });
+    queue.enqueue({ event_type: "SESSION_QUALITY_DEGRADED" });
+    queue.enqueue({ event_type: "BLOCKED_ACTION_ATTEMPTED", metadata: { action: "paste" } });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(post.mock.calls.map(([events]) => events.map((event) => event.event_type))).toEqual([
+      ["WINDOW_FOCUS_LOST", "SESSION_QUALITY_DEGRADED", "BLOCKED_ACTION_ATTEMPTED"],
+      ["WINDOW_FOCUS_LOST"],
+      ["SESSION_QUALITY_DEGRADED"],
+      ["BLOCKED_ACTION_ATTEMPTED"],
+    ]);
+    expect(queue.rejected).toBe(1);
+    expect(queue.pendingCount).toBe(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    vi.useRealTimers();
+  });
+
+  it("puts the rest back for the retry when the network fails part way through", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const post = vi.fn<Post>(async (events) => {
+      calls += 1;
+      if (events.length > 1) throw new ApiError(422, null, "unprocessable");
+      if (calls === 3) throw new ApiError(0, null, "offline");
+      return ingest();
+    });
+    const { queue } = build(post);
+    queue.enqueue({ event_type: "WINDOW_FOCUS_LOST", duration_ms: 5000 });
+    queue.enqueue({ event_type: "BLOCKED_ACTION_ATTEMPTED", metadata: { action: "paste" } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(queue.rejected).toBe(0);
+    expect(queue.pendingCount).toBe(1);
     vi.useRealTimers();
   });
 

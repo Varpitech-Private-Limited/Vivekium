@@ -1,11 +1,11 @@
 "use client";
 
-// The optional project prompt, between the consent and the paper, for a
+// The optional project prompt, between the consent and the interview, for a
 // candidate with no project on their profile. It is a real choice: both
-// buttons carry the same weight and neither holds the assessment back.
+// buttons carry the same weight and neither holds the interview back.
 //
-// It comes BEFORE the paper is asked for, because asking for the paper is
-// what starts writing its questions, and those draw on the projects.
+// It comes BEFORE the interview's readiness is asked for, because the
+// questions draw on the projects.
 
 import * as React from "react";
 import Link from "next/link";

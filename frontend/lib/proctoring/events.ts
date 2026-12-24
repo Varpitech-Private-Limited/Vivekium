@@ -15,8 +15,11 @@
  * a 5xx, a 503 from an unreachable Redis and a 429 all put the batch back and
  * retry with exponential backoff, because a dropped event is a monitoring gap
  * the report cannot see. The exception is a 4xx that says the request itself
- * is malformed, which no retry repairs; that batch is dropped and counted, and
- * a non-zero `rejected` is a defect in this client, not in the network.
+ * is malformed, which no retry repairs. ONE REFUSED EVENT NEVER TAKES THE
+ * OTHERS WITH IT: a refused batch of more than one is sent again one event at
+ * a time, and only the event the server refuses on its own is dropped,
+ * counted in `rejected` and logged. A non-zero `rejected` is a defect in this
+ * client, not in the network.
  */
 import type { ApiError } from "@/lib/api";
 
@@ -69,7 +72,7 @@ export class EventQueue {
   private backoffMs = 0;
   private readonly flushIntervalMs: number;
   private readonly now: () => number;
-  /** Batches refused as malformed. Exposed so the integrity self-check can
+  /** Events refused as malformed. Exposed so the integrity self-check can
    *  see that events are being lost, which is a defect and not a gap. */
   rejected = 0;
 
@@ -111,34 +114,15 @@ export class EventQueue {
     this.inFlight = true;
     const batch = this.pending.splice(0, this.options.batchMax);
     try {
-      const result = await this.options.post(batch);
-      this.backoffMs = 0;
-      if (result.warning) {
-        this.options.onWarning(result.warning, result.warnings_used);
-      }
-      if (result.termination) {
-        this.stop();
-        this.options.onTermination(result.termination);
-        return;
-      }
+      if (this.answered(await this.options.post(batch))) return;
     } catch (error) {
-      if (isSessionEnded(error)) {
-        this.stop();
-        this.options.onSessionEnded((error as ApiError).message);
+      if (this.endedBy(error)) return;
+      if (!isClientFault(error)) {
+        this.retryLater(batch);
         return;
       }
-      if (isClientFault(error)) {
-        this.rejected += 1;
-      } else {
-        this.pending.unshift(...batch);
-        this.backoffMs = Math.min(
-          this.options.maxBackoffMs,
-          this.backoffMs === 0 ? this.flushIntervalMs : this.backoffMs * 2
-        );
-        this.inFlight = false;
-        this.schedule(this.backoffMs);
-        return;
-      }
+      if (batch.length === 1) this.refused(batch[0], error);
+      else if (await this.oneByOne(batch)) return;
     } finally {
       this.inFlight = false;
     }
@@ -154,6 +138,67 @@ export class EventQueue {
   stop(): void {
     this.stopped = true;
     this.clearTimer();
+  }
+
+  /** Apply a response. True when it ended the session. */
+  private answered(result: IngestOut): boolean {
+    this.backoffMs = 0;
+    if (result.warning) this.options.onWarning(result.warning, result.warnings_used);
+    if (result.termination) {
+      this.stop();
+      this.options.onTermination(result.termination);
+      return true;
+    }
+    return false;
+  }
+
+  /** A 409: the session is over. True when that was the error. */
+  private endedBy(error: unknown): boolean {
+    if (!isSessionEnded(error)) return false;
+    this.stop();
+    this.options.onSessionEnded((error as ApiError).message);
+    return true;
+  }
+
+  private retryLater(events: EventIn[]): void {
+    this.pending.unshift(...events);
+    this.backoffMs = Math.min(
+      this.options.maxBackoffMs,
+      this.backoffMs === 0 ? this.flushIntervalMs : this.backoffMs * 2
+    );
+    this.inFlight = false;
+    this.schedule(this.backoffMs);
+  }
+
+  private refused(event: EventIn, error: unknown): void {
+    this.rejected += 1;
+    console.warn(
+      `proctoring event refused by the server: ${event.event_type} (${error instanceof Error ? error.message : "unknown"})`
+    );
+  }
+
+  /**
+   * A refused batch, sent again one event at a time so only the refused
+   * event is lost. A transport failure part way puts the rest back for the
+   * ordinary retry. True when this flush is over: the session ended or the
+   * rest waits for the retry.
+   */
+  private async oneByOne(batch: EventIn[]): Promise<boolean> {
+    for (let index = 0; index < batch.length; index += 1) {
+      const event = batch[index];
+      try {
+        if (this.answered(await this.options.post([event]))) return true;
+      } catch (error) {
+        if (this.endedBy(error)) return true;
+        if (isClientFault(error)) {
+          this.refused(event, error);
+          continue;
+        }
+        this.retryLater(batch.slice(index));
+        return true;
+      }
+    }
+    return false;
   }
 
   private schedule(delayMs: number): void {

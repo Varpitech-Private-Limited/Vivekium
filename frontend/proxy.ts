@@ -55,10 +55,10 @@ function notFound(request: NextRequest): NextResponse {
 }
 
 /**
- * The signed-in areas: a signed-out visitor is sent to sign in. The last two
- * are public/ folders that only the assessment loads.
+ * The signed-in areas: a signed-out visitor is sent to sign in. The last
+ * is a public/ folder that only the assessment transcript loads.
  */
-const SIGNED_IN = ["/org", "/portal", "/monaco", "/proctoring"];
+const SIGNED_IN = ["/org", "/portal", "/monaco"];
 /**
  * What only the product host serves: the signed-in areas and the pages a
  * person reaches from a link or a sign-up. The business site sends these on to
