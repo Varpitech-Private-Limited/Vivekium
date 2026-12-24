@@ -31,7 +31,7 @@ export function VideoDialog({
     <Dialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="pr-6">Assessment video, {row?.full_name}</DialogTitle>
+          <DialogTitle className="pr-6">Assessment video: {row?.full_name}</DialogTitle>
           <DialogDescription>
             The video is held only while this window is open. Open it again to load it again.
           </DialogDescription>

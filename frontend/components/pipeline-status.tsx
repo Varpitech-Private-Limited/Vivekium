@@ -42,19 +42,19 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-/** Monochrome except the two decided outcomes, which earn a colour. */
+/** Neutral except the decided outcomes, which take the violet ramp `StatusBadge` uses. */
 const STAGE_STYLES: Partial<Record<PipelineStage, string>> = {
   applied: "border-border bg-muted text-foreground",
   assessment_invited: "border-border bg-muted text-foreground",
   assessment_in_progress: "border-border bg-muted text-foreground",
   assessment_completed: "border-foreground bg-background text-foreground",
-  shortlisted: "border-emerald-700 bg-emerald-700 text-white",
+  shortlisted: "border-rating-2-bg bg-rating-2-bg text-rating-2",
   interview_scheduled: "border-foreground bg-foreground text-background",
   interview_completed: "border-foreground bg-foreground text-background",
-  offer_extended: "border-emerald-800 bg-emerald-800 text-white",
-  joined: "border-emerald-800 bg-emerald-800 text-white",
-  hold: "border-amber-600 bg-amber-100 text-amber-950",
-  rejected: "border-red-700 bg-red-100 text-red-950",
+  offer_extended: "border-rating-1-bg bg-rating-1-bg text-rating-1",
+  joined: "border-rating-1-bg bg-rating-1-bg text-rating-1",
+  hold: "border-rating-3-bg bg-rating-3-bg text-rating-3",
+  rejected: "border-rating-5-bg bg-rating-5-bg text-rating-5",
 };
 
 export function StageBadge({
@@ -73,7 +73,7 @@ export function StageBadge({
   return (
     <span
       className={cn(
-        "inline-block whitespace-nowrap rounded border px-1.5 py-0.5 text-chip font-semibold",
+        "inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-chip font-semibold",
         STAGE_STYLES[stage] ?? "border-border bg-muted text-foreground",
         className
       )}

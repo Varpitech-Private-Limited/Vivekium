@@ -79,9 +79,8 @@ export function ConsentScreen({
           <ul>
             {rules.map((rule) => (
               <li key={rule} className="flex gap-3">
-                {/* Teal, because this is the evidence of what was disclosed.
-                    A rule and not a word, so nothing here reads as a grade. */}
-                <span aria-hidden className="mt-2.5 h-1 w-4 shrink-0 bg-teal-600" />
+                {/* A rule and not a word, so nothing here reads as a grade. */}
+                <span aria-hidden className="mt-2.5 h-1 w-4 shrink-0 bg-violet-600" />
                 <span>{rule}</span>
               </li>
             ))}

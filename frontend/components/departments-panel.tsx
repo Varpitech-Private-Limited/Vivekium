@@ -195,7 +195,7 @@ export function DepartmentsPanel({
                 ) : (
                   <>
                     <div className="flex min-w-0 items-center gap-3">
-                      <Building2 className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
+                      <Building2 className="h-4 w-4 shrink-0 text-violet-700" aria-hidden="true" />
                       <div className="min-w-0">
                         <p className="font-medium">{department.name}</p>
                         <p className="text-xs">

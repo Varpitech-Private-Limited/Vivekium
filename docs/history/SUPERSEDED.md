@@ -60,7 +60,7 @@ Sections of `docs/product/PRD.md` and `docs/architecture/ESD.md` that described 
 ## I. Pre-reference visual systems (to 2026-10-17)
 
 - **What:** `DESIGN.md` accumulated several incompatible systems: the original R+P monogram sampled from `logo300.jpeg`, blue and teal ramps that did not match the later owner reference, a zero-radius rule, a "text is never grey" rule, and successive Hubot Sans, Mona Sans and DM Serif Display typography experiments.
-- **Why obsolete:** the owner supplied a definitive Vivekium HTML palette on 2026-10-17 and requested one current design contract. The product now uses the directional-chevron mark, warm paper palette and the already-approved Fraunces/Outfit typography.
+- **Why obsolete:** the owner supplied a definitive Vivekium HTML palette on 2026-10-17 and requested one current design contract. The product now uses the directional-chevron mark, warm paper palette and the already-approved Fraunces/Outfit typography. That palette and type were replaced in turn on 2026-12-24 ([record](2026-12-24-navy-theme-and-old-public-site.md)).
 - **Replaced by:** root [../../DESIGN.md](../../DESIGN.md), implemented by `frontend/app/globals.css`, `frontend/tailwind.config.ts` and `frontend/components/brand/logo.tsx`.
 - **Original:** `git show 7f6f214:DESIGN.md` retrieves the last pre-reference document.
 

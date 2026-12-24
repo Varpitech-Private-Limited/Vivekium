@@ -22,12 +22,9 @@
  *
  * COLOUR
  * ------
- * DESIGN.md: navy is structure, teal is evidence. The marker is navy while the
- * step is simply running, and teal only on a line that carries a FINDING the
- * workflow computed, which is the one thing on this row that is corroborated.
- * Spending teal on every line would spend the product's one meaningful colour
- * on a spinner. Teal here is a FILL and a BORDER, never text, because the brand
- * teal measures below AA for body text on white.
+ * Violet throughout; teal means only "Confirmed" and nothing here is. A line
+ * that carries a FINDING the workflow computed gets a solid violet marker and
+ * halo; a step merely running gets the faint one.
  *
  * ACCESSIBILITY
  * -------------
@@ -105,9 +102,8 @@ export function AiActivityIndicator({
       data-source={line?.source ?? "none"}
     >
       {state === "running" ? (
-        // A halo behind the turning mark when the step reports a finding:
-        // teal is the one colour here that means evidence.
-        <span className={cn("shrink-0 rounded-full", evidenced && "bg-teal-600/15")}>
+        // A halo behind the turning mark when the step reports a finding.
+        <span className={cn("shrink-0 rounded-full", evidenced && "bg-violet-600/15")}>
           <VivekiumAiMark size={16} thinking />
         </span>
       ) : (
@@ -118,7 +114,7 @@ export function AiActivityIndicator({
               failed
                 ? "border-destructive bg-destructive"
                 : evidenced
-                  ? "border-teal-600 bg-teal-600"
+                  ? "border-violet-600 bg-violet-600"
                   : "border-violet-600 bg-violet-600/20"
             )}
           />

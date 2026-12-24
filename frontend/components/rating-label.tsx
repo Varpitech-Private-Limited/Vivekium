@@ -9,19 +9,19 @@ import type { RatingWordLabel } from "@/lib/types";
  * Competencies and the Overall grade all resolve to the same four words, so
  * "Matching" reads as the same strength wherever it appears.
  *
- * These are the ONLY colours in the product (claude.md: monochrome elsewhere).
- * They are load-bearing, so colour is never the sole signal: the grade's word
- * is always rendered beside it, which is also what keeps the table usable for a
- * colour-blind reviewer.
+ * The ramp is violet, deepest for the strongest word, never green and never
+ * red. Colour is never the sole signal: the grade's word is always rendered
+ * beside it, which is also what keeps the table usable for a colour-blind
+ * reviewer.
  *
- * Contrast: every pairing below clears WCAG 2.1 AA (4.5:1) in both themes, the
- * dark fills carry white text, the light fills carry near-black text.
+ * Contrast: every pairing reads the rating tokens, which clear WCAG 2.1 AA
+ * (4.5:1) in both themes (`candidate-dashboard/contrast.test.ts`).
  */
 const BAND_STYLES: Record<RatingWordLabel, string> = {
-  "Highly Matching": "border-emerald-800 bg-emerald-800 text-white",
-  Matching: "border-emerald-700 bg-emerald-700 text-white",
-  "Partly Matching": "border-amber-600 bg-amber-100 text-amber-950",
-  "Not Matching": "border-red-700 bg-red-100 text-red-950",
+  "Highly Matching": "border-rating-1-bg bg-rating-1-bg text-rating-1",
+  Matching: "border-rating-2-bg bg-rating-2-bg text-rating-2",
+  "Partly Matching": "border-rating-3-bg bg-rating-3-bg text-rating-3",
+  "Not Matching": "border-ink bg-rating-4-bg text-rating-4",
 };
 
 /** Ordered best-to-worst, for legends. */
@@ -52,7 +52,7 @@ export function RatingLabel({
   return (
     <span
       className={cn(
-        "inline-block rounded px-1.5 py-0.5 text-chip font-bold leading-tight",
+        "inline-block rounded-full border px-2 py-0.5 text-chip font-bold leading-tight",
         bandClassName(label),
         className
       )}

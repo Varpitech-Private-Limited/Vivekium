@@ -149,7 +149,7 @@ const config: Config = {
         sm: "0.375rem",
         DEFAULT: "0.5rem",
         md: "0.5rem",
-        lg: "0.625rem",
+        lg: "0.75rem",
         xl: "0.75rem",
         "2xl": "1.25rem",
         "3xl": "1.5rem",
@@ -248,6 +248,27 @@ const config: Config = {
         "lead-sm": ["1.125rem", { lineHeight: "1.6" }],
         // Marketing prose: body text on a public page. Brief: 18px.
         "prose-lg": ["1.125rem", { lineHeight: "1.6" }],
+        // The public site's smaller fixed sizes, from the brief's preview.
+        // A call site's own `leading-*` still wins where it sets one.
+        // 15px: the sample report's header line, the phone header button.
+        "site-sm": ["0.9375rem", { lineHeight: "1.5" }],
+        // 16.5px: a header link, a sample report row.
+        "site-md": ["1.03rem", { lineHeight: "1.5" }],
+        // 17px: a button, a role tab, a /why table cell.
+        "site-lg": ["1.0625rem", { lineHeight: "1.5" }],
+        // 23px: a card heading.
+        "card-title": ["1.4375rem", { lineHeight: "1.25" }],
+        // 28px: a leader's name on /company.
+        "leader-name": ["1.75rem", { lineHeight: "1.25" }],
+        // 25px: the violet line under a headline, on a phone.
+        subline: ["1.5625rem", { lineHeight: "1.25" }],
+        // 32px: a plan's price.
+        price: ["2rem", { lineHeight: "1.25" }],
+        // 40px: a step's number.
+        "step-number": ["2.5rem", { lineHeight: "1" }],
+        // 62px and 84px: a headline figure, on a phone and from `md` up.
+        stat: ["3.875rem", { lineHeight: "1" }],
+        "stat-lg": ["5.25rem", { lineHeight: "1" }],
       },
       boxShadow: {
         // Elevation is for what floats; page surfaces stay flat. Tinted ink.

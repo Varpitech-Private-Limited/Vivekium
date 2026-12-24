@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import { Fragment, type ComponentPropsWithoutRef, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -45,7 +45,25 @@ export function Split({ className, ...props }: ComponentPropsWithoutRef<"div">) 
 }
 
 export function Eyebrow({ className, ...props }: ComponentPropsWithoutRef<"p">) {
-  return <p className={cn("text-lg font-bold text-violet-600", className)} {...props} />;
+  return <p data-eyebrow="" className={cn("text-lg font-bold text-violet-600", className)} {...props} />;
+}
+
+/**
+ * A heading in parts, one per line. Headings carry no full stop and no comma
+ * (owner, 2026-12-24): where a heading has two sentences or a clause break,
+ * each part takes its own line instead. `accent` sets the later lines violet.
+ */
+export function Lines({ parts, accent = false }: { parts: readonly string[]; accent?: boolean }) {
+  return (
+    <>
+      {parts.map((part, i) => (
+        <Fragment key={part}>
+          {i === 0 ? part : " "}
+          {i > 0 ? <span className={cn("block", accent && "text-violet-600")}>{part}</span> : null}
+        </Fragment>
+      ))}
+    </>
+  );
 }
 
 /** The page headline: 64px on a laptop, 42px on a phone. One per page. */
@@ -62,7 +80,7 @@ export function SectionHeading({ className, ...props }: ComponentPropsWithoutRef
 export function Subline({ className, ...props }: ComponentPropsWithoutRef<"p">) {
   return (
     <p
-      className={cn("font-display text-[1.5625rem] font-semibold leading-tight text-violet-600 md:text-3xl", className)}
+      className={cn("font-display text-subline font-semibold leading-tight text-violet-600 md:text-3xl", className)}
       {...props}
     />
   );
@@ -100,7 +118,7 @@ export function Card({
 }
 
 export function CardTitle({ className, ...props }: ComponentPropsWithoutRef<"h3">) {
-  return <h3 className={cn("font-display text-[1.4375rem] font-semibold leading-tight text-ink", className)} {...props} />;
+  return <h3 className={cn("font-display text-card-title font-semibold leading-tight text-ink", className)} {...props} />;
 }
 
 /** A 52px tile holding a 26px line icon. */
@@ -119,7 +137,7 @@ export function IconTile({ children, className }: { children: ReactNode; classNa
 }
 
 export function StepNumber({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn("font-display text-[2.5rem] font-bold leading-none text-violet-600", className)}>{children}</span>;
+  return <span className={cn("font-display text-step-number font-bold leading-none text-violet-600", className)}>{children}</span>;
 }
 
 type ButtonVariant = "primary" | "outline";
@@ -132,7 +150,7 @@ const BUTTON: Record<ButtonVariant, string> = {
 
 export const buttonClass = (variant: ButtonVariant = "primary", className?: string) =>
   cn(
-    "inline-flex min-h-[48px] items-center justify-center rounded-xl border-2 px-6 py-3 text-center text-[1.0625rem] font-semibold leading-snug transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-violet-200 focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
+    "inline-flex min-h-[48px] items-center justify-center rounded-xl border-2 px-6 py-3 text-center text-site-lg font-semibold leading-snug transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-violet-200 focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
     BUTTON[variant],
     className,
   );

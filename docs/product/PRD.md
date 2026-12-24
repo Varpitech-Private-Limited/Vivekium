@@ -16,7 +16,7 @@ Vivekium (Varpitech Private Limited, V-22; formerly ReadyPick) is a multi-tenant
 | Candidate | Applicants and sourced candidates | Reusable profile and resume, apply, take an invited assessment, track applications, message the company |
 | Business development | Vivekium BD users | Leads, AI-assisted reach, conversion of signed prospects into customers |
 
-The public site explains the evidence-led brief, who it serves and the three-step hiring flow, then shows pricing beside "Open a role". It also hosts registration, login, public job applications and employer pages.
+The public site is described in [LANDING_PAGE.md](LANDING_PAGE.md). It also hosts registration, login, public job applications and employer pages.
 
 ## 2. Principles
 

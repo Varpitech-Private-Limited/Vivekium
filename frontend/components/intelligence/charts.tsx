@@ -3,6 +3,7 @@
 // The three drawn forms: how demand splits, how applications narrow, and how
 // long each step takes. Every bar carries its own figure in text, so nothing
 // is known by colour or by hovering. A bar needs a real result to be drawn.
+// Series colours are violet-led tokens (ink, violet, slate) so they hold in both themes.
 
 import * as React from "react";
 
@@ -30,7 +31,7 @@ function Figure({ title, note, children }: { title: string; note: string; childr
 export function DemandSplit({ metrics }: { metrics: MetricCard[] }) {
   const find = byId(metrics);
   const parts = [
-    { label: "Filled", count: countOf(find.filled_positions), fill: "bg-teal-600" },
+    { label: "Filled", count: countOf(find.filled_positions), fill: "bg-ink" },
     { label: "Open", count: countOf(find.open_positions), fill: "bg-violet-600" },
     { label: "Cancelled or closed", count: countOf(find.cancelled_positions), fill: "bg-field" },
   ].filter((part): part is typeof part & { count: number } => part.count !== null);

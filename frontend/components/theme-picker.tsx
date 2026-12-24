@@ -21,8 +21,8 @@ const OPTIONS: { value: ThemeChoice; label: string }[] = [
 ];
 
 const PALETTE = {
-  light: { window: "#F6F2EB", sidebar: "#ECE7DE", line: "#1B2B4B", accent: "#0F6B5C", input: "#FFFFFF", edge: "#DDD6CB" },
-  dark: { window: "#000000", sidebar: "#0F0F0F", line: "#FFFFFF", accent: "#5AE2D7", input: "#0F0F0F", edge: "#383838" },
+  light: { window: "#F7F5FC", sidebar: "#F5F0FF", line: "#060E36", accent: "#7F43EC", input: "#FFFFFF", edge: "#E3E4EE" },
+  dark: { window: "#060E36", sidebar: "#101942", line: "#FFFFFF", accent: "#BFA0F7", input: "#101942", edge: "#2C3570" },
 } as const;
 
 /** One 120 by 90 window: sidebar strip with the mark, text lines, accent lines, input bar. */
@@ -96,7 +96,7 @@ export function ThemePicker({ className }: { className?: string }) {
             <span
               className={cn(
                 "overflow-hidden rounded-lg border border-border",
-                "group-data-[state=checked]:outline group-data-[state=checked]:outline-[3px] group-data-[state=checked]:outline-offset-0 group-data-[state=checked]:outline-teal-600",
+                "group-data-[state=checked]:outline group-data-[state=checked]:outline-[3px] group-data-[state=checked]:outline-offset-0 group-data-[state=checked]:outline-violet-600",
               )}
             >
               <Thumbnail value={value} />

@@ -12,8 +12,8 @@ export function reportCostLabel(cost?: number | null): string {
  * READ-ONLY, always. The classification is system-determined from the raw
  * AI-generated JD and the client can see it but never edit it (Rule 2, Rule
  * 5), so this component deliberately renders no control, takes no onChange,
- * and offers nothing to click. The colours are the directive's own: teal
- * ground for STEM, navy for Non-STEM, white text on both.
+ * and offers nothing to click. Deep violet ground for STEM, slate for
+ * Non-STEM, white text on both.
  *
  * Sharp rectangle, no pill, Part 1 §7.
  */
@@ -36,14 +36,11 @@ export function RoleTypeBadge({
             ? `This role requires technical AI assessment. It uses ${costLine}.`
             : `Standard assessment. It uses ${costLine}.`
         }
-        // Pinned hexes, not theme tokens: the ramps invert in dark mode and a
-        // light-teal chip with white text would fail AA there. The navy is the
-        // directive's own anchor; the teal is the brand ramp's text-safe step
-        // (#0D9488 itself measures 3.65:1 against white, below AA for text
-        // this size, so the chip uses the darker step of the same hue).
+        // Pinned hexes, not theme tokens: violet-700 lifts in dark mode and
+        // white text would fail AA on it there. Both pins clear AA with white.
         className={cn(
           "inline-flex items-center rounded-none px-2.5 py-0.5 text-xs font-semibold text-white",
-          stem ? "bg-[#096C62]" : "bg-[#0A2540]",
+          stem ? "bg-[#5A25C4]" : "bg-[#434A68]",
         )}
       >
         {stem ? "STEM Role" : "Non-STEM Role"}

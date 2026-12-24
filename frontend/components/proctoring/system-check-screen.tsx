@@ -62,7 +62,7 @@ export function SystemCheckScreen({
                       <span className="block h-4 w-4 border border-border" />
                     )
                   ) : row.passed ? (
-                    <Check className="h-4 w-4 text-teal-700" />
+                    <Check className="h-4 w-4 text-violet-700" />
                   ) : (
                     <X className="h-4 w-4 text-destructive" />
                   )}

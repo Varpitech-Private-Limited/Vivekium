@@ -30,13 +30,22 @@ describe("GET /demo/slots", () => {
     const sent = new URL(url);
     expect(sent.origin + sent.pathname).toBe("https://api.cal.com/v2/slots");
     expect(Object.fromEntries(sent.searchParams)).toEqual({
-      eventTypeSlug: "product-demo",
+      eventTypeSlug: "30min",
       username: "manjunath-madugula-vivekium",
       timeZone: "Asia/Kolkata",
       start: "2026-12-21",
       end: "2026-12-27",
     });
     expect(init.headers["cal-api-version"]).toBe("2024-09-04");
+  });
+
+  it("drops the slots on an Indian public holiday", async () => {
+    const christmas = "2026-12-25T09:00:00.000+05:30";
+    const after = "2026-12-26T09:00:00.000+05:30";
+    upstream.mockResolvedValue(
+      Response.json({ data: { "2026-12-25": [{ start: christmas }], "2026-12-26": [{ start: after }] } }),
+    );
+    expect(await (await ask(WEEK)).json()).toEqual({ slots: [after] });
   });
 
   it.each([

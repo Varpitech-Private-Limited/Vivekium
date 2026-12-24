@@ -16,14 +16,14 @@ export function DemoBar() {
   const who = signedIn();
   const persona = state.personas.find((item) => item.id === who?.personaId);
   const link =
-    "inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current";
+    "inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current";
   // On a phone the links are their icons, so the person and the role fit whole.
   const label = "sr-only md:not-sr-only";
   return (
     <div
       role="note"
       data-demo-bar
-      className="fixed inset-x-0 bottom-0 z-[45] flex h-[var(--demo-bar)] items-center justify-center gap-0.5 bg-violet-600 px-2 text-xs text-white dark:bg-white dark:text-black"
+      className="fixed inset-x-0 bottom-0 z-[45] flex h-[var(--demo-bar)] items-center justify-center gap-0.5 bg-violet-600 px-2 text-xs text-white"
     >
       <p className="min-w-0 flex-1 px-1 leading-4 md:flex-none md:px-2">
         <span className="md:hidden">Demo data</span>

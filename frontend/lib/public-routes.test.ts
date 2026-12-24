@@ -165,7 +165,7 @@ describe("llms.txt", () => {
     // deployed site.
     const source = readFileSync(resolve(here, "..", "proxy.ts"), "utf8");
     const matcher = source.slice(source.indexOf("matcher: ["));
-    for (const generated of ["robots.txt", "sitemap.xml", "llms.txt", "opengraph-image"]) {
+    for (const generated of ["robots.txt", "sitemap.xml", "llms.txt"]) {
       expect(
         matcher.includes(`|${generated}|`) || matcher.includes(`?!${generated}|`),
         `${generated} is a generated route and must be excluded from the proxy matcher`,

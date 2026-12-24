@@ -1,15 +1,14 @@
 // The coding editor's colours, built from the product's own tokens.
 //
-// Monaco's stock themes colour keywords blue-violet and control keywords
-// purple, which DESIGN.md forbids anywhere, and draw comments and line numbers
-// in grey, which the product's text never is. So the theme is built at mount
-// from the SAME CSS custom properties every other surface reads
-// (`app/globals.css`), and rebuilt when the theme toggle swaps them, so the
-// editor follows light and dark exactly like the page around it.
+// Monaco's stock themes colour keywords blue and control keywords an
+// off-brand purple, and draw comments and line numbers in grey, which the
+// product's text never is. So the theme is built at mount from the SAME CSS
+// custom properties every other surface reads (`app/globals.css`), and rebuilt
+// when the theme toggle swaps them, so the editor follows light and dark
+// exactly like the page around it.
 //
-// Navy is structure and teal is evidence (DESIGN.md section 2): keywords are
-// navy, and literals, the one thing in a program that states a fact rather
-// than a structure, are teal. Every other token, comments included, is ink.
+// Keywords are violet, strings the Confirmed teal and numbers deep violet, all
+// readable in both themes; every other token, comments included, is ink.
 //
 // `inherit: false` is deliberate. An inheriting theme keeps every stock rule
 // this one does not override, and the stock light theme carries a purple rule
@@ -25,22 +24,19 @@ export const MONACO_THEME_NAME = "vivekium";
 export const THEME_TOKENS = [
   "ink",
   "surface",
-  "muted",
   "border-token",
   "violet-50",
   "violet-100",
   "violet-400",
-  "violet-500",
-  "teal-100",
-  "teal-600",
+  "violet-700",
+  "violet-800",
   "teal-700",
-  "teal-900",
 ] as const;
 
 export type ThemeToken = (typeof THEME_TOKENS)[number];
 
 /**
- * `210 80% 38%`, the HSL triple `globals.css` stores, as `#rrggbb`.
+ * `261.3 81.6% 59.4%`, the HSL triple `globals.css` stores, as `#rrggbb`.
  *
  * Throws on anything else. A token that cannot be read is a renamed or
  * deleted token, and an editor quietly drawn in some other colour would be
@@ -77,7 +73,7 @@ export function hslTripletToHex(triplet: string): string {
 
 /**
  * The theme, from a token reader. `readToken("violet-400")` returns the raw
- * custom property value (`210 80% 38%`).
+ * custom property value (`261.3 83.9% 68.4%`).
  */
 export function buildMonacoTheme(
   readToken: (token: ThemeToken) => string,
@@ -93,14 +89,14 @@ export function buildMonacoTheme(
     inherit: false,
     rules: [
       { token: "", foreground: ink },
-      { token: "keyword", foreground: bare("violet-400"), fontStyle: "bold" },
+      { token: "keyword", foreground: bare("violet-700"), fontStyle: "bold" },
       { token: "string", foreground: bare("teal-700") },
       { token: "regexp", foreground: bare("teal-700") },
-      { token: "number", foreground: bare("violet-500") },
-      { token: "constant", foreground: bare("violet-500") },
+      { token: "number", foreground: bare("violet-800") },
+      { token: "constant", foreground: bare("violet-800") },
       // Comments in ink, italic. Never dimmed: text is never grey.
       { token: "comment", foreground: ink, fontStyle: "italic" },
-      { token: "type", foreground: bare("teal-900") },
+      { token: "type", foreground: bare("violet-700") },
       { token: "invalid", foreground: ink, fontStyle: "underline" },
     ],
     colors: {
@@ -108,14 +104,14 @@ export function buildMonacoTheme(
       "editor.foreground": hex("ink"),
       "editorLineNumber.foreground": hex("ink"),
       "editorLineNumber.activeForeground": hex("ink"),
-      "editorGutter.background": hex("muted"),
+      "editorGutter.background": hex("violet-50"),
       "editor.lineHighlightBackground": hex("violet-50"),
       "editor.lineHighlightBorder": hex("violet-50"),
       "editor.selectionBackground": hex("violet-100"),
       "editor.inactiveSelectionBackground": hex("violet-100"),
       "editorCursor.foreground": hex("ink"),
-      "editorBracketMatch.background": hex("teal-100"),
-      "editorBracketMatch.border": hex("teal-600"),
+      "editorBracketMatch.background": hex("violet-100"),
+      "editorBracketMatch.border": hex("violet-400"),
       "editorWidget.background": hex("surface"),
       "editorWidget.foreground": hex("ink"),
       "editorWidget.border": hex("border-token"),

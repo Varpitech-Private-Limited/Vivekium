@@ -4,6 +4,8 @@ import { SITE_URL } from "@/lib/site";
 
 /**
  * The sitemap lists ONLY the genuinely public marketing and legal pages.
+ * /insights and /clients are hidden and redirect to Home, and /investment
+ * moved to /pricing (owner brief 2026-12-24), so none of the three is listed.
  *
  * It deliberately does NOT fetch from the backend and does NOT enumerate
  * employer slugs. That would require a network call at build time against an
@@ -29,10 +31,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${SITE_URL}/why`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/report`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/humalligence`, lastModified, changeFrequency: "monthly", priority: 0.6 },
+    { url: `${SITE_URL}/pricing`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/company`, lastModified, changeFrequency: "monthly", priority: 0.6 },
-    { url: `${SITE_URL}/insights`, lastModified, changeFrequency: "monthly", priority: 0.5 },
-    { url: `${SITE_URL}/clients`, lastModified, changeFrequency: "monthly", priority: 0.5 },
-    { url: `${SITE_URL}/investment`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/demo`, lastModified, changeFrequency: "monthly", priority: 0.7 },
     {
       url: `${SITE_URL}/privacy`,

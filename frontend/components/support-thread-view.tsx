@@ -9,11 +9,7 @@
 // the first divergence would be a customer and a support agent each believing
 // they were looking at the same page.
 //
-// NAVY IS STRUCTURE, TEAL IS EVIDENCE. There is no evidence on this screen: a
-// support thread carries no citation, no grade and nothing corroborated. So it
-// is plain navy and neutral throughout, and teal is deliberately unused rather
-// than spent on a status chip it would only decorate. Teal means something in
-// this product; spending it here would cost it that meaning everywhere else.
+// Violet is the brand and teal means only "Confirmed"; nothing here is confirmed, so no teal.
 
 import * as React from "react";
 

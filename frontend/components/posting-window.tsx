@@ -17,14 +17,13 @@ import {
  */
 
 const STATUS_STYLES: Record<PostingStatus, string> = {
-  // Colour is used sparingly (claude.md: monochrome except rating labels), so
-  // these lean on border and weight rather than fills.
-  active: "border-emerald-700 text-emerald-900 dark:text-emerald-200",
+  // Colour is used sparingly, so these lean on border and weight rather than fills.
+  active: "border-violet-600 text-violet-700",
   grace_period: "border-amber-600 text-amber-950 dark:text-amber-100",
   expired: "border-border",
   scheduled: "border-border",
-  // A deliberate ending reads as the navy structural colour rather than as a
-  // warning: the requirement was met, which is the good outcome.
+  // A deliberate ending reads as ink on violet rather than as a warning: the
+  // requirement was met, which is the good outcome.
   closed: "border-violet-600 text-violet-900 dark:text-white",
 };
 

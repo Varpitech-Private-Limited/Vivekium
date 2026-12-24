@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
 
-import { DemoSection } from "@/components/landing/demo-section";
+import { DemoPage } from "@/components/site/demo/demo-page";
 import { publicPageMetadata } from "@/lib/site";
 
 export const metadata: Metadata = publicPageMetadata({
   path: "/demo",
-  title: "Book Demo",
-  description: "Request a personalised demonstration and explore V-HINT Analysis in the context of your organisation's requirements.",
+  title: "Book a Vivekium Demo",
+  description: "Bring one role and see how Vivekium reads it, in 30 minutes.",
 });
 
-export default function DemoPage() {
+export default function Page() {
   return (
     <main id="main">
-      <DemoSection />
+      <DemoPage />
     </main>
   );
 }

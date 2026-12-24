@@ -2,13 +2,15 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/brand";
+import { CityScape } from "@/components/illustrations";
 
 /**
  * The shell every authentication screen sits in: sign in, create account, and
  * accepting a team invitation.
  *
- * Two halves on a wide display: the promise over Vivekium's drawn city on the
- * left, the form alone on the right. A narrow display shows the form only. The
+ * Two halves on a wide display: the promise over Vivekium's city, drawn in
+ * violet tints, on the left; the form on a white card on the right. A narrow
+ * display shows the card only. The
  * lockup already contains its own wordmark, so no second text name is rendered
  * beside it.
  *
@@ -29,25 +31,18 @@ export function AuthShell({
   className?: string;
 }) {
   return (
-    <div className="grid min-h-screen bg-surface lg:grid-cols-[1.15fr_1fr]">
-      <aside className="relative hidden overflow-hidden border-r border-border bg-canvas lg:block">
+    <div className="grid min-h-screen bg-canvas lg:grid-cols-[1.15fr_1fr]">
+      <aside className="relative hidden overflow-hidden border-r border-border bg-violet-50 lg:block">
         <div className="relative z-10 p-12 xl:p-16">
-          <p className="max-w-[16ch] font-display text-display-sm xl:text-display-md">
+          <p className="max-w-[16ch] font-display text-display-sm text-ink xl:text-display-md">
             Know them before you meet them.
           </p>
-          <p className="mt-4 text-lead-sm font-medium text-teal-700">By Applied AI</p>
+          <p className="mt-4 text-lead-sm font-medium text-violet-700">By Applied AI</p>
         </div>
-        {/* The landing page's own drawing, both layers, standing on the floor. */}
-        <div aria-hidden="true" className="auth-art absolute inset-x-0 bottom-0 h-[62%]">
-          {["skyline", "streets"].map((layer) => (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              key={layer}
-              src={`/hero-city/${layer}.webp`}
-              alt=""
-              className="absolute inset-0 h-full w-full object-cover object-[62%_bottom]"
-            />
-          ))}
+        {/* Decoration under the promise, standing on the floor. The drawing
+            reads the violet tokens, so the dark theme recolours it. */}
+        <div aria-hidden="true" className="absolute inset-x-0 bottom-0">
+          <CityScape title="A city drawn in violet tints" className="block h-auto w-full" />
         </div>
       </aside>
 
@@ -57,7 +52,12 @@ export function AuthShell({
             divs, so a screen reader's landmark list was empty and "jump to
             main" had nowhere to go. There is no navigation to skip past here,
             so the landmark is the whole fix; no skip link is added. */}
-        <main className={cn("w-full max-w-md", className)}>
+        <main
+          className={cn(
+            "w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-sm sm:p-8",
+            className
+          )}
+        >
           {/* Master directive §0 removed the Three.js logomark from every
               surface. The flat lockup is the brand mark, full stop. */}
           <div className="mb-8 flex justify-center">
@@ -116,4 +116,16 @@ export function AuthLink({
       {children}
     </a>
   );
+}
+
+/**
+ * Marks a required field's label with a violet asterisk. Generated content, so
+ * the label's own text (and every `getByLabelText`) stays the field's name;
+ * the field itself says `aria-required`.
+ */
+export const REQUIRED_LABEL = "after:ml-0.5 after:text-violet-700 after:content-['*']";
+
+/** The one-line key to the asterisk, above a form that marks its fields. */
+export function RequiredLegend() {
+  return <p className="text-sm text-muted-foreground">Fields marked * are required.</p>;
 }

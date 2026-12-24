@@ -1,12 +1,13 @@
-import { RevealWithoutScript } from "@/components/landing/band";
+import { RevealWithoutScript } from "@/components/site/hidden/band";
 import { SiteJsonLd } from "@/components/site-json-ld";
 
 import { SiteFooter } from "./site-footer";
 import { SiteHeader } from "./site-header";
 
 /**
- * The frame for every public page except `/`, which sits at the app root and
- * carries its own copy of this frame (see `landing-page.tsx`).
+ * The frame for every public page. `/` sits at the app root and wraps its
+ * content in this same frame (see `landing-page.tsx`). The header is sticky,
+ * so it takes its own room and the page needs no top offset.
  */
 export default function PublicLayout({
   children,
@@ -19,12 +20,12 @@ export default function PublicLayout({
       <RevealWithoutScript />
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-xl focus:bg-violet-600 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
       >
         Skip to content
       </a>
       <SiteHeader />
-      <div className="flex-1 pt-16">{children}</div>
+      <div className="flex-1">{children}</div>
       <SiteFooter />
     </div>
   );

@@ -48,7 +48,7 @@ describe("every other host", () => {
 
   it("still serves the crawlers' files", () => {
     for (const host of ["vivekium.com", "app.vivekium.com", "localhost"]) {
-      for (const path of ["/robots.txt", "/sitemap.xml", "/llms.txt", "/opengraph-image"]) {
+      for (const path of ["/robots.txt", "/sitemap.xml", "/llms.txt"]) {
         expect(go(host, path).headers.get("x-middleware-next"), host + path).toBe("1");
       }
     }

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { THEME_STORAGE_KEY } from "@/lib/theme-storage";
 import { ThemeProvider } from "@/lib/theme-provider";
-import { ThemeSwitch } from "@/components/landing/theme-switch";
+import { ThemeSwitch } from "@/components/site/chrome/theme-switch";
 import { ThemePicker } from "./theme-picker";
 
 function mockSystem(dark: boolean) {

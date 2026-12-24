@@ -119,7 +119,7 @@ export function StatusBadge({ status }: { status: string }) {
           ? "border-destructive/40 text-destructive"
           : pending
             ? "border-border"
-            : "border-teal-600/40 text-teal-700 dark:text-teal-300")
+            : "border-violet-200 text-violet-700")
       }
     >
       {pending ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> : null}

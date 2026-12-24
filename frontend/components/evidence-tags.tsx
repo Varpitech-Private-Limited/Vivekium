@@ -13,9 +13,9 @@ import type { EvidenceTag } from "@/lib/types";
  * passes the ones the server flagged `shown_in_row`, the Details dialog passes
  * them all).
  *
- * Colour is never the only signal. A positive tag carries a Check in teal-700
- * (teal is the colour of evidence; 700 is the shade that clears AA as text on
- * white), a negative one an X in ink, and each carries an sr-only prefix so a
+ * Colour is never the only signal. A positive tag carries a Check in
+ * violet-700 (teal is kept for what a third party confirmed), a negative one
+ * an X in ink, and each carries an sr-only prefix so a
  * screen reader hears "Evidenced: Python" rather than an icon it cannot see.
  */
 export const POSITIVE_PREFIX = "Evidenced:";
@@ -38,14 +38,14 @@ export function EvidenceTags({
             key={`${tag.polarity}:${tag.text}`}
             data-polarity={tag.polarity}
             className={cn(
-              "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-chip font-medium leading-tight",
+              "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-chip font-medium leading-tight",
               positive
-                ? "border-teal-700/40 bg-teal-50 text-foreground"
+                ? "border-violet-200 bg-violet-50 text-foreground"
                 : "border-border bg-muted text-foreground",
             )}
           >
             {positive ? (
-              <Check className="h-3 w-3 shrink-0 text-teal-700" aria-hidden="true" />
+              <Check className="h-3 w-3 shrink-0 text-violet-700" aria-hidden="true" />
             ) : (
               <X className="h-3 w-3 shrink-0 text-foreground" aria-hidden="true" />
             )}

@@ -5,10 +5,10 @@ reworded, so the file and the screen cannot state different grades. Who may
 download is decided by the caller (`services/report_access`), and what this
 reader may not see was left out before the report got here (`reading`).
 
-The layout follows the owner's styled sample: a navy opening panel, gold
-accents, a radar for each parameter, navy table heads and the grade in a
+The layout follows the owner's styled sample: an ink opening panel, violet
+accents, a radar for each parameter, ink table heads and the grade in a
 tinted chip. Every page repeats the candidate, the position and the company
-over a gold rule. A row, a card or a transcript item moves to the next page
+over a violet rule. A row, a card or a transcript item moves to the next page
 whole; only one longer than a page is cut.
 """
 from __future__ import annotations
@@ -50,37 +50,35 @@ from app.services import rating
 from app.services.vhint.pdf_text import BOLD, MONO, SANS, markup, plain_lines, register
 from app.services.vhint.sections import SEVERAL
 
-# The palette of the owner's sample.
-NAVY = colors.HexColor("#172B46")
-NAVY_LIGHT = colors.HexColor("#294968")
-GOLD = colors.HexColor("#B89555")
-GOLD_LIGHT = colors.HexColor("#D8C49B")
-GOLD_PALE = colors.HexColor("#F1EADB")
-INK = colors.HexColor("#263648")
-MUTED = colors.HexColor("#5F6F80")
-LINE = colors.HexColor("#DFE6ED")
-PAPER = colors.HexColor("#F7F9FB")
-BLUE = colors.HexColor("#EDF3F8")
+# The violet brand palette (W-102).
+INK = colors.HexColor("#060E36")
+INK_CARD = colors.HexColor("#101942")
+TEXT = colors.HexColor("#434A68")
+VIOLET = colors.HexColor("#7F43EC")
+VIOLET_DEEP = colors.HexColor("#5A25C4")
+VIOLET_MID = colors.HexColor("#BFA0F7")
+VIOLET_LIGHT = colors.HexColor("#E6DAFF")
+VIOLET_PALE = colors.HexColor("#F5F0FF")
+LINE = colors.HexColor("#E3E4EE")
 WHITE = colors.white
-#: The Vivekium mark's own colours (`components/brand/logo.tsx`).
-MARK_NAVY = colors.HexColor("#1B2B4B")
-MARK_TEAL = colors.HexColor("#0F6B5C")
 
-GREEN = (colors.HexColor("#286B55"), colors.HexColor("#EAF4EF"))
-AMBER = (colors.HexColor("#805C20"), colors.HexColor("#F8F1E4"))
-RED = (colors.HexColor("#9B4B4B"), colors.HexColor("#F8EDED"))
-GREY = (colors.HexColor("#566473"), colors.HexColor("#EEF1F4"))
+#: A chip: (text, ground, border).
+STRONG = (WHITE, VIOLET_DEEP, None)
+GOOD = (INK, VIOLET_MID, None)
+FAIR = (INK, VIOLET_LIGHT, None)
+WEAK = (INK, WHITE, INK)
+NONE = (TEXT, VIOLET_PALE, LINE)
 
 #: Every word that is drawn as a chip, and its tint.
 _TINTS = {
-    rating.GRADE_HIGHLY: GREEN, rating.GRADE_MATCHING: GREEN,
-    rating.GRADE_PARTLY: AMBER, rating.GRADE_NOT: RED,
-    "Right": GREEN, "Partly right": AMBER, "Wrong": RED,
-    "Strongest choice": GREEN, "Acceptable choice": GREEN,
-    "Weak choice": AMBER, "Harmful choice": RED,
-    "Strong solution": GREEN, "Workable solution": GREEN, "Weak solution": AMBER,
-    "Very High": GREEN, "High": GREEN, "Medium": AMBER, "Low": RED,
-    "No flags observed": GREEN, "Flagged for review": AMBER,
+    rating.GRADE_HIGHLY: STRONG, rating.GRADE_MATCHING: GOOD,
+    rating.GRADE_PARTLY: FAIR, rating.GRADE_NOT: WEAK,
+    "Right": STRONG, "Partly right": FAIR, "Wrong": WEAK,
+    "Strongest choice": STRONG, "Acceptable choice": GOOD,
+    "Weak choice": FAIR, "Harmful choice": WEAK,
+    "Strong solution": STRONG, "Workable solution": GOOD, "Weak solution": WEAK,
+    "Very High": STRONG, "High": GOOD, "Medium": FAIR, "Low": WEAK,
+    "No flags observed": FAIR, "Flagged for review": WEAK,
 }
 _LIKELIHOODS = ("Low", "Medium", "High", "Very High")
 
@@ -98,40 +96,40 @@ _TALL = FRAME_H * 0.85
 
 
 def _style(name: str, size: float, leading: float, **rest: Any) -> ParagraphStyle:
-    rest.setdefault("textColor", INK)
+    rest.setdefault("textColor", TEXT)
     rest.setdefault("fontName", SANS)
     return ParagraphStyle(name, fontSize=size, leading=leading, **rest)
 
 
 _STYLES = {
-    "kicker": _style("kicker", 7.6, 11, fontName=BOLD, textColor=GOLD_LIGHT),
+    "kicker": _style("kicker", 7.6, 11, fontName=BOLD, textColor=VIOLET_MID),
     "title": _style("title", 23, 29, fontName=BOLD, textColor=WHITE),
     "lead": _style("lead", 9.2, 13.5, textColor=WHITE),
-    "tile_label": _style("tile_label", 6.8, 9.5, textColor=GOLD_LIGHT),
+    "tile_label": _style("tile_label", 6.8, 9.5, textColor=VIOLET_MID),
     "tile_value": _style("tile_value", 9.2, 12.5, fontName=BOLD, textColor=WHITE),
-    "eyebrow": _style("eyebrow", 7.6, 11, fontName=BOLD, textColor=colors.HexColor("#8A6A2F")),
-    "h1": _style("h1", 15.5, 20, fontName=BOLD, textColor=NAVY),
-    "h2": _style("h2", 11, 15, fontName=BOLD, textColor=NAVY),
-    "h3": _style("h3", 9.2, 13, fontName=BOLD, textColor=NAVY),
-    "purpose": _style("purpose", 8.4, 12, textColor=MUTED),
+    "eyebrow": _style("eyebrow", 7.6, 11, fontName=BOLD, textColor=VIOLET_DEEP),
+    "h1": _style("h1", 15.5, 20, fontName=BOLD, textColor=INK),
+    "h2": _style("h2", 11, 15, fontName=BOLD, textColor=INK),
+    "h3": _style("h3", 9.2, 13, fontName=BOLD, textColor=INK),
+    "purpose": _style("purpose", 8.4, 12, textColor=TEXT),
     "body": _style("body", 9.2, 13.8),
     "small": _style("small", 8.2, 11.8),
-    "muted": _style("muted", 8.2, 11.8, textColor=MUTED),
-    "label": _style("label", 7, 10, fontName=BOLD, textColor=MUTED),
-    "value": _style("value", 9.2, 12.8, fontName=BOLD, textColor=NAVY),
+    "muted": _style("muted", 8.2, 11.8, textColor=TEXT),
+    "label": _style("label", 7, 10, fontName=BOLD, textColor=TEXT),
+    "value": _style("value", 9.2, 12.8, fontName=BOLD, textColor=INK),
     "th": _style("th", 8, 11, fontName=BOLD, textColor=WHITE),
     "td": _style("td", 8.4, 12),
-    "td_bold": _style("td_bold", 8.4, 12, fontName=BOLD, textColor=NAVY),
+    "td_bold": _style("td_bold", 8.4, 12, fontName=BOLD, textColor=INK),
     "tiny": _style("tiny", 7.3, 10.2),
     "tiny_th": _style("tiny_th", 7, 9.5, fontName=BOLD, textColor=WHITE),
     "bullet": _style("bullet", 9, 13.2, leftIndent=4.6 * mm, bulletIndent=0.6 * mm,
                      spaceAfter=1, bulletFontName=SANS, bulletFontSize=9),
-    "big": _style("big", 15, 19, fontName=BOLD, textColor=NAVY, alignment=TA_CENTER),
+    "big": _style("big", 15, 19, fontName=BOLD, textColor=INK, alignment=TA_CENTER),
     "centre": _style("centre", 8.4, 12, alignment=TA_CENTER),
     "axis": _style("axis", 7.4, 9.4, alignment=TA_CENTER),
-    "code": _style("code", 7.6, 10.6, fontName=MONO, textColor=NAVY),
-    "head_name": _style("head_name", 9.2, 12, fontName=BOLD, textColor=NAVY),
-    "head_role": _style("head_role", 8, 11, textColor=MUTED),
+    "code": _style("code", 7.6, 10.6, fontName=MONO, textColor=INK),
+    "head_name": _style("head_name", 9.2, 12, fontName=BOLD, textColor=INK),
+    "head_role": _style("head_role", 8, 11, textColor=TEXT),
 }
 
 
@@ -195,7 +193,7 @@ class _Chip(Flowable):
     def __init__(self, word: str, *, align: str = "left") -> None:
         super().__init__()
         self.word, self.align = word, align
-        self.ink, self.tint = _TINTS.get(word, GREY)
+        self.ink, self.tint, self.edge = _TINTS.get(word, NONE)
 
     def wrap(self, available_width: float, available_height: float) -> tuple[float, float]:
         from reportlab.pdfbase.pdfmetrics import stringWidth  # noqa: PLC0415
@@ -212,7 +210,12 @@ class _Chip(Flowable):
         spare = max(self.width - self.chip_width, 0)
         x = {"left": 0.0, "centre": spare / 2, "right": spare}[self.align]
         self.canv.setFillColor(self.tint)
-        self.canv.roundRect(x, 0, self.chip_width, self.HEIGHT, self.HEIGHT / 2, stroke=0, fill=1)
+        if self.edge:
+            self.canv.setStrokeColor(self.edge)
+            self.canv.setLineWidth(0.7)
+        self.canv.roundRect(
+            x, 0, self.chip_width, self.HEIGHT, self.HEIGHT / 2, stroke=int(bool(self.edge)), fill=1
+        )
         self.canv.setFillColor(self.ink)
         self.canv.setFont(BOLD, self.size)
         self.canv.drawCentredString(x + self.chip_width / 2, self.HEIGHT / 2 - self.size * 0.36, self.word)
@@ -240,7 +243,7 @@ class _Steps(Flowable):
         gap = 1.2 * mm
         each = (self.width - gap * (self.total - 1)) / self.total
         for index in range(self.total):
-            self.canv.setFillColor(GOLD if index < self.filled else LINE)
+            self.canv.setFillColor(VIOLET if index < self.filled else LINE)
             self.canv.roundRect(index * (each + gap), 0, each, self.HEIGHT, 0.8 * mm, stroke=0, fill=1)
 
 
@@ -296,18 +299,18 @@ class _Radar(Flowable):
             canvas.line(self.wide / 2, self.tall / 2, *self._at(index, 1))
         reached = [self._at(i, _steps(grade) / 4) for i, (_, grade) in enumerate(self.points)]
         if any(_steps(grade) for _, grade in self.points):
-            canvas.setFillColor(GOLD)
+            canvas.setFillColor(VIOLET)
             canvas.setFillAlpha(0.22)
             self._shape(reached, stroke=0, fill=1)
             canvas.setFillAlpha(1)
-            canvas.setStrokeColor(GOLD)
+            canvas.setStrokeColor(VIOLET)
             canvas.setLineWidth(1.5)
             canvas.setLineJoin(1)
             self._shape(reached, stroke=1, fill=0)
         for (x, y), (_, grade) in zip(reached, self.points):
             canvas.setLineWidth(0.8)
-            canvas.setStrokeColor(GOLD if _steps(grade) else MUTED)
-            canvas.setFillColor(GOLD if _steps(grade) else WHITE)
+            canvas.setStrokeColor(VIOLET if _steps(grade) else TEXT)
+            canvas.setFillColor(VIOLET if _steps(grade) else WHITE)
             canvas.circle(x, y, 1 * mm, stroke=1, fill=1)
         for index, label in enumerate(self.labels):
             x, y = self._at(index, 1)
@@ -421,7 +424,7 @@ def _grid(
         for at, part in enumerate(_shares(row[-1], widths[-1])):
             body.append([*(row[:-1] if at == 0 else [""] * (len(row) - 1)), part])
         stripes.append(
-            ("BACKGROUND", (0, start), (-1, len(body) - 1), PAPER if number % 2 else WHITE)
+            ("BACKGROUND", (0, start), (-1, len(body) - 1), VIOLET_PALE if number % 2 else WHITE)
         )
     table = Table(body, colWidths=list(widths), repeatRows=1, splitByRow=1)
     table.setStyle(TableStyle([*_GRID, *stripes]))
@@ -443,7 +446,7 @@ def _shares(cell: Any, width: float) -> list[list[Any]]:
 
 
 _GRID: list[tuple] = [
-    ("BACKGROUND", (0, 0), (-1, 0), NAVY),
+    ("BACKGROUND", (0, 0), (-1, 0), INK),
     ("VALIGN", (0, 0), (-1, -1), "TOP"),
     ("GRID", (0, 0), (-1, -1), 0.5, LINE),
     ("LEFTPADDING", (0, 0), (-1, -1), 2 * mm), ("RIGHTPADDING", (0, 0), (-1, -1), 2 * mm),
@@ -453,7 +456,7 @@ _GRID: list[tuple] = [
 
 def _stripes(count: int, head: int) -> list[tuple]:
     return [
-        ("BACKGROUND", (0, head + row), (-1, head + row), PAPER if row % 2 else WHITE)
+        ("BACKGROUND", (0, head + row), (-1, head + row), VIOLET_PALE if row % 2 else WHITE)
         for row in range(count)
     ]
 
@@ -498,7 +501,7 @@ def _hero(report: VHintReport) -> Table:
         colWidths=[50 * mm],
     )
     notice.setStyle(TableStyle([
-        ("BOX", (0, 0), (-1, -1), 0.6, GOLD_LIGHT), ("LEFTPADDING", (0, 0), (-1, -1), 2.5 * mm),
+        ("BOX", (0, 0), (-1, -1), 0.6, VIOLET_MID), ("LEFTPADDING", (0, 0), (-1, -1), 2.5 * mm),
         ("RIGHTPADDING", (0, 0), (-1, -1), 2.5 * mm), ("TOPPADDING", (0, 0), (-1, -1), 1),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
     ]))
@@ -516,8 +519,8 @@ def _hero(report: VHintReport) -> Table:
         colWidths=[tile_w] * len(tiles),
     )
     row.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), NAVY_LIGHT), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LINEBEFORE", (1, 0), (-1, -1), 2.5, NAVY),
+        ("BACKGROUND", (0, 0), (-1, -1), INK_CARD), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBEFORE", (1, 0), (-1, -1), 2.5, INK),
         ("LEFTPADDING", (0, 0), (-1, -1), 2.5 * mm), ("RIGHTPADDING", (0, 0), (-1, -1), 2 * mm),
         ("TOPPADDING", (0, 0), (-1, -1), 2 * mm), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.4 * mm),
     ]))
@@ -525,7 +528,7 @@ def _hero(report: VHintReport) -> Table:
     if report.candidate.headline:
         content += [Spacer(1, 2 * mm), _p(report.candidate.headline, "lead")]
     content += [Spacer(1, 4 * mm), row]
-    return _panel(content, fill=NAVY, edge=None)
+    return _panel(content, fill=INK, edge=None)
 
 
 def _brief(report: VHintReport) -> list[Any]:
@@ -538,7 +541,7 @@ def _brief(report: VHintReport) -> list[Any]:
                  ("Compensation", job.compensation), ("Joining requirement", job.joining_requirement)],
                 3, INNER,
             )],
-            top=GOLD,
+            top=VIOLET,
         )
     ]
     if report.candidate.facts:
@@ -556,7 +559,7 @@ def _brief(report: VHintReport) -> list[Any]:
                 [_p("This report comes from an earlier assessment. It shows what was recorded then. "
                     "Anything that assessment did not collect reads Not assessed, which is not a "
                     "negative finding.", "small")],
-                fill=GOLD_PALE, edge=None, bar=GOLD,
+                fill=VIOLET_LIGHT, edge=None, bar=VIOLET,
             ),
         ]
     return out
@@ -581,9 +584,9 @@ def _overall(report: VHintReport) -> list[Any]:
     )
     rest: list[Any] = [Spacer(1, 3 * mm)]
     if overall.must_have_note:
-        rest += [_panel([_p(overall.must_have_note, "h3")], fill=AMBER[1], edge=None, bar=AMBER[0]),
+        rest += [_panel([_p(overall.must_have_note, "h3")], fill=VIOLET_LIGHT, edge=None, bar=VIOLET_DEEP),
                  Spacer(1, 3 * mm)]
-    rest += [_panel(_paras(overall.narrative), fill=BLUE, edge=None, bar=GOLD), Spacer(1, 3 * mm)]
+    rest += [_panel(_paras(overall.narrative), fill=VIOLET_PALE, edge=None, bar=VIOLET), Spacer(1, 3 * mm)]
     lists = [
         block for block in (
             _bullets("Strengths", overall.strengths), _bullets("Gaps", overall.gaps),
@@ -652,7 +655,7 @@ def _evidence(rows: Sequence[Any]) -> list[Any]:
         lead = markup(f"{row.source}, {standing}: ", style) if standing else ""
         out += [
             Spacer(1, 0.8 * mm),
-            Paragraph(f'<font color="#5F6F80">{lead}</font>{markup(row.text, style)}', style),
+            Paragraph(f'<font color="#434A68">{lead}</font>{markup(row.text, style)}', style),
         ]
     return out
 
@@ -674,7 +677,7 @@ def _parameter(number: int, block: Parameter) -> list[Any]:
         rest = [Spacer(1, 3 * mm), _ladder(points, WIDTH)] if points and points != shown else []
     rest = [*(_p(piece, "small") for piece in more), *rest]
     if block.remarks.strip():
-        rest += [Spacer(1, 3 * mm), _panel(_paras(block.remarks), fill=BLUE, edge=None, bar=GOLD)]
+        rest += [Spacer(1, 3 * mm), _panel(_paras(block.remarks), fill=VIOLET_PALE, edge=None, bar=VIOLET)]
     for group in block.groups:
         rest += _group(group)
     findings = [
@@ -692,7 +695,7 @@ def _parameter(number: int, block: Parameter) -> list[Any]:
 
 
 def _probes(title: str, probes: Sequence[str]) -> _Card:
-    return _panel(_bullets(title, probes, numbered=True), fill=PAPER)
+    return _panel(_bullets(title, probes, numbered=True), fill=VIOLET_PALE)
 
 
 # ── Joining, staying, integrity, background ──────────────────────────────────
@@ -749,7 +752,7 @@ def _proctoring(report: VHintReport) -> list[Any]:
             [_p("Employer review", "h3"), Spacer(1, 1 * mm),
              _p(block.review_note or "Read this section beside the rest of the report. It moves no "
                 "grade, and it holds nothing back.", "small")],
-            fill=BLUE, edge=None, bar=GOLD,
+            fill=VIOLET_PALE, edge=None, bar=VIOLET,
         )
     )
     return _section(
@@ -787,7 +790,7 @@ def _background(report: VHintReport) -> list[Any]:
     ]
     table = Table([*head, *rows], colWidths=list(_BGV_WIDTHS), repeatRows=2, splitByRow=1)
     table.setStyle(TableStyle([
-        *_GRID, *_stripes(len(rows), 2), ("BACKGROUND", (0, 1), (-1, 1), NAVY),
+        *_GRID, *_stripes(len(rows), 2), ("BACKGROUND", (0, 1), (-1, 1), INK),
         *(("SPAN", (column, 0), (column, 1)) for column in range(5)), ("SPAN", (5, 0), (7, 0)),
         ("LEFTPADDING", (0, 0), (-1, -1), 1.3 * mm), ("RIGHTPADDING", (0, 0), (-1, -1), 1 * mm),
     ]))
@@ -798,7 +801,7 @@ def _background(report: VHintReport) -> list[Any]:
              _p("Each entry shows what the previous employer answered. Pending means no answer "
                 "yet. Not reported means the employer did not say, and it is not a failed "
                 "check.", "small")],
-            fill=BLUE, edge=None, bar=GOLD,
+            fill=VIOLET_PALE, edge=None, bar=VIOLET,
         ),
     ])
 
@@ -817,7 +820,7 @@ def _code(code: Code) -> list[Any]:
             [*([] if at else [[_p(code.language, "label")]]), [block]], colWidths=[INNER]
         )
         table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), BLUE), ("LEFTPADDING", (0, 0), (-1, -1), 3 * mm),
+            ("BACKGROUND", (0, 0), (-1, -1), VIOLET_PALE), ("LEFTPADDING", (0, 0), (-1, -1), 3 * mm),
             ("RIGHTPADDING", (0, 0), (-1, -1), 3 * mm), ("TOPPADDING", (0, 0), (-1, -1), 1 * mm),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 1 * mm),
         ]))
@@ -876,7 +879,7 @@ def _transcript(report: VHintReport) -> list[Any]:
         cards: list[Any] = []
         for item in section.items:
             # The situation is printed with the first question asked about it.
-            cards.append(_panel(_item(item, situation=item.situation != told), bar=GOLD))
+            cards.append(_panel(_item(item, situation=item.situation != told), bar=VIOLET))
             told = item.situation
         opening = [_p(section.label, "h2"), Spacer(1, 2 * mm), *cards[:1]]
         if section is block.sections[0]:
@@ -893,30 +896,30 @@ def _transcript(report: VHintReport) -> list[Any]:
 
 
 def _mark(canvas: Any, x: float, y: float, size: float) -> None:
-    """The Vivekium mark (`LogoGlyph`): four navy chevrons round a teal core."""
+    """The Vivekium mark (`LogoGlyph`): four ink chevrons round a violet dot."""
     scale = size / 48
 
     def at(px: float, py: float) -> tuple[float, float]:
         return x + px * scale, y + (48 - py) * scale
 
     canvas.saveState()
-    canvas.setStrokeColor(MARK_NAVY)
-    canvas.setLineWidth(4 * scale)
+    canvas.setStrokeColor(INK)
+    canvas.setLineWidth(2.65 * scale)
     canvas.setLineCap(0)
     canvas.setLineJoin(0)
     for chevron in (
-        ((18, 14), (24, 4), (30, 14)),
-        ((34, 18), (44, 24), (34, 30)),
-        ((30, 34), (24, 44), (18, 34)),
-        ((14, 30), (4, 24), (14, 18)),
+        ((17.7, 14), (24, 3.25), (30.3, 14)),
+        ((34, 17.7), (44.75, 24), (34, 30.3)),
+        ((30.3, 34), (24, 44.75), (17.7, 34)),
+        ((14, 30.3), (3.25, 24), (14, 17.7)),
     ):
         path = canvas.beginPath()
         path.moveTo(*at(*chevron[0]))
         for corner in chevron[1:]:
             path.lineTo(*at(*corner))
         canvas.drawPath(path, stroke=1, fill=0)
-    canvas.setFillColor(MARK_TEAL)
-    canvas.circle(*at(24, 24), 6 * scale, stroke=0, fill=1)
+    canvas.setFillColor(VIOLET)
+    canvas.circle(*at(24, 24), 5.2 * scale, stroke=0, fill=1)
     canvas.restoreState()
 
 
@@ -948,7 +951,7 @@ class _Pages(Canvas):
         for number, page in enumerate(self._pages, start=1):
             self.__dict__.update(page)
             self.setFont(SANS, 7.4)
-            self.setFillColor(MUTED)
+            self.setFillColor(TEXT)
             self.drawRightString(PAGE_W - MARGIN, 9 * mm, f"Page {number} of {total}")
             Canvas.showPage(self)
         Canvas.save(self)
@@ -967,13 +970,13 @@ def _furniture(report: VHintReport) -> Callable[[Any, Any], None]:
         role.drawOn(canvas, MARGIN, top - 8.3 * mm)
         _mark(canvas, PAGE_W - MARGIN - 9 * mm, top - 8.4 * mm, 9 * mm)
         right = PAGE_W - MARGIN - 11.5 * mm
-        canvas.setFillColor(NAVY)
+        canvas.setFillColor(INK)
         canvas.setFont(BOLD, 9.2)
         canvas.drawRightString(right, top - 3 * mm, f"{header.company} / {header.legal_name}")
-        canvas.setFillColor(MUTED)
+        canvas.setFillColor(TEXT)
         canvas.setFont(SANS, 8)
         canvas.drawRightString(right, top - 7.4 * mm, header.title)
-        canvas.setStrokeColor(GOLD)
+        canvas.setStrokeColor(VIOLET)
         canvas.setLineWidth(1.2)
         canvas.line(MARGIN, PAGE_H - 21 * mm, PAGE_W - MARGIN, PAGE_H - 21 * mm)
         canvas.setStrokeColor(LINE)

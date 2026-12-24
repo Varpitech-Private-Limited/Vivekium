@@ -13,9 +13,9 @@ describe("BrandLoader", () => {
     expect(screen.getByRole("status", { name: "Opening your assessment" })).toBeTruthy();
     const mark = container.querySelector(".vk-loader-mark");
     expect(mark?.getAttribute("aria-hidden")).toBe("true");
-    // The four chevrons and the teal centre of components/brand/logo.tsx.
+    // The four chevrons and the violet centre of components/brand/logo.tsx.
     expect(mark?.querySelector("svg path")).toBeTruthy();
-    expect(mark?.querySelector("svg circle.fill-teal-600")).toBeTruthy();
+    expect(mark?.querySelector("svg circle.fill-violet-600")).toBeTruthy();
   });
 
   it("waits before it shows, and holds still under reduced motion", () => {

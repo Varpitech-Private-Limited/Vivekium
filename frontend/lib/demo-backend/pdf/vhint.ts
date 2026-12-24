@@ -1,7 +1,7 @@
 // The V-HINT Analysis as one PDF, drawn in the browser. It follows the server's
 // file (backend/app/services/vhint/pdf.py), which follows the owner's sample:
-// the same sections in the same order, a navy opening panel, gold accents, a
-// radar for each parameter, navy table heads, each grade in a tinted chip, and
+// the same sections in the same order, an ink opening panel, violet accents, a
+// radar for each parameter, ink table heads, each grade in a tinted chip, and
 // the candidate, the position and the company repeated on every page. A row, a
 // card or a question moves to the next page whole; only one longer than a page
 // is cut. Nothing is reworded here.
@@ -9,24 +9,23 @@ import { correctLabel, evidenceLead, optionsIn, reach, type Code, type Group, ty
 import { measure, Page, printable, writePdf, type Font, type Rgb } from "./writer";
 
 const hex = (value: string): Rgb => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16)) as unknown as Rgb;
-const [NAVY, NAVY_LIGHT, GOLD, GOLD_LIGHT, GOLD_PALE] = ["#172B46", "#294968", "#B89555", "#D8C49B", "#F1EADB"].map(hex);
-const [INK, MUTED, LINE, PAPER, BLUE, WHITE] = ["#263648", "#5F6F80", "#DFE6ED", "#F7F9FB", "#EDF3F8", "#FFFFFF"].map(hex);
-/** The Vivekium mark's own colours (components/brand/logo.tsx). */
-const [MARK_NAVY, MARK_TEAL] = ["#1B2B4B", "#0F6B5C"].map(hex);
-const GOLD_INK = hex("#8A6A2F");
+// The violet brand palette (W-102), as the server's file.
+const [INK, INK_CARD, TEXT, VIOLET, VIOLET_DEEP] = ["#060E36", "#101942", "#434A68", "#7F43EC", "#5A25C4"].map(hex);
+const [VIOLET_MID, VIOLET_LIGHT, VIOLET_PALE, LINE, WHITE] = ["#BFA0F7", "#E6DAFF", "#F5F0FF", "#E3E4EE", "#FFFFFF"].map(hex);
 
-type Tint = [ink: Rgb, ground: Rgb];
-const tint = (ink: string, ground: string): Tint => [hex(ink), hex(ground)];
-const GREEN = tint("#286B55", "#EAF4EF");
-const AMBER = tint("#805C20", "#F8F1E4");
-const RED = tint("#9B4B4B", "#F8EDED");
-const GREY = tint("#566473", "#EEF1F4");
+type Tint = [ink: Rgb, ground: Rgb, edge?: Rgb];
+const STRONG: Tint = [WHITE, VIOLET_DEEP];
+const GOOD: Tint = [INK, VIOLET_MID];
+const FAIR: Tint = [INK, VIOLET_LIGHT];
+const WEAK: Tint = [INK, WHITE, INK];
+const NONE: Tint = [TEXT, VIOLET_PALE, LINE];
 const TINTS: Record<string, Tint> = {
-  "Highly Matching": GREEN, Matching: GREEN, "Partly Matching": AMBER, "Not Matching": RED,
-  Right: GREEN, "Partly right": AMBER, Wrong: RED,
-  "Strongest choice": GREEN, "Acceptable choice": GREEN, "Weak choice": AMBER, "Harmful choice": RED,
-  "Strong solution": GREEN, "Workable solution": GREEN, "Weak solution": AMBER,
-  "No flags observed": GREEN, "Flagged for review": AMBER,
+  "Highly Matching": STRONG, Matching: GOOD, "Partly Matching": FAIR, "Not Matching": WEAK,
+  Right: STRONG, "Partly right": FAIR, Wrong: WEAK,
+  "Strongest choice": STRONG, "Acceptable choice": GOOD, "Weak choice": FAIR, "Harmful choice": WEAK,
+  "Strong solution": STRONG, "Workable solution": GOOD, "Weak solution": WEAK,
+  "Very High": STRONG, High: GOOD, Medium: FAIR, Low: WEAK,
+  "No flags observed": FAIR, "Flagged for review": WEAK,
 };
 const LIKELIHOODS = ["Low", "Medium", "High", "Very High"];
 
@@ -42,13 +41,13 @@ const PAD = 4 * MM;
 const INNER = WIDTH - 2 * PAD;
 
 interface Style { size: number; leading: number; font: Font; color: Rgb }
-const style = (size: number, leading: number, color: Rgb = INK, font: Font = "Helvetica"): Style => ({ size, leading, color, font });
-const bold = (size: number, leading: number, color: Rgb = NAVY) => style(size, leading, color, "Helvetica-Bold");
+const style = (size: number, leading: number, color: Rgb = TEXT, font: Font = "Helvetica"): Style => ({ size, leading, color, font });
+const bold = (size: number, leading: number, color: Rgb = INK) => style(size, leading, color, "Helvetica-Bold");
 const S = {
-  title: bold(23, 29, WHITE), lead: style(9.2, 13.5, WHITE), tileLabel: style(7.4, 10, GOLD_LIGHT), tileValue: bold(9.2, 12.5, WHITE),
-  h1: bold(15.5, 20), h2: bold(11, 15), h3: bold(9.2, 13), body: style(9.2, 13.8), small: style(8.2, 11.8), muted: style(8.2, 11.8, MUTED),
-  label: bold(7.4, 10.4, MUTED), value: bold(9.2, 12.8), th: bold(8, 11, WHITE), td: style(8.4, 12), tdBold: bold(8.4, 12), tiny: style(7.3, 10.2),
-  tinyTh: bold(7, 9.5, WHITE), big: bold(15, 19), axis: style(7.4, 9.4), code: style(7.6, 10.6, NAVY, "Courier"),
+  title: bold(23, 29, WHITE), lead: style(9.2, 13.5, WHITE), tileLabel: style(7.4, 10, VIOLET_MID), tileValue: bold(9.2, 12.5, WHITE),
+  h1: bold(15.5, 20), h2: bold(11, 15), h3: bold(9.2, 13), body: style(9.2, 13.8), small: style(8.2, 11.8), muted: style(8.2, 11.8, TEXT),
+  label: bold(7.4, 10.4, TEXT), value: bold(9.2, 12.8), th: bold(8, 11, WHITE), td: style(8.4, 12), tdBold: bold(8.4, 12), tiny: style(7.3, 10.2),
+  tinyTh: bold(7, 9.5, WHITE), big: bold(15, 19), axis: style(7.4, 9.4), code: style(7.6, 10.6, INK, "Courier"),
 };
 
 /** Something of a known height that draws itself from its top left corner. */
@@ -106,14 +105,17 @@ const whole = (boxes: Box[]): Box => ({ h: heightOf(boxes), draw: (page, x, top)
 
 const CHIP = 5.2 * MM;
 function chip(word: string, width: number, align: Align = "left"): Box {
-  const [ink, ground] = TINTS[word] ?? GREY;
+  const [ink, ground, edge] = TINTS[word] ?? NONE;
   const size = 7.8;
   const wide = measure(word, "Helvetica-Bold", size) + 4 * MM;
   return {
     h: CHIP,
     draw: (page, x, top) => {
       const at = x + (align === "left" ? 0 : align === "right" ? width - wide : (width - wide) / 2);
-      page.pill(at, top - CHIP, wide, CHIP, ground);
+      // A border is the pill drawn twice: the edge, then the ground inside it.
+      if (edge) page.pill(at, top - CHIP, wide, CHIP, edge);
+      const inset = edge ? 0.7 : 0;
+      page.pill(at + inset, top - CHIP + inset, wide - 2 * inset, CHIP - 2 * inset, ground);
       page.text(at + 2 * MM, top - CHIP / 2 - size * 0.34, word, "Helvetica-Bold", size, ink);
     },
   };
@@ -125,7 +127,7 @@ const steps = (filled: number, width: number): Box => ({
   draw: (page, x, top) => {
     const space = 1.2 * MM;
     const each = (width - 3 * space) / 4;
-    for (let index = 0; index < 4; index += 1) page.rect(x + index * (each + space), top - 1.7 * MM, each, 1.7 * MM, { fill: index < filled ? GOLD : LINE });
+    for (let index = 0; index < 4; index += 1) page.rect(x + index * (each + space), top - 1.7 * MM, each, 1.7 * MM, { fill: index < filled ? VIOLET : LINE });
   },
 });
 
@@ -142,11 +144,11 @@ function radar(points: Point[], width: number, radius: number): Box {
       const at = (index: number, share: number): [number, number] => [cx + Math.cos(angle(index)) * radius * share, cy + Math.sin(angle(index)) * radius * share];
       const reached = points.map(({ grade }, index) => at(index, reach(grade) / 4));
       const any = points.some(({ grade }) => reach(grade));
-      if (any) page.path(reached, { fill: GOLD_PALE });
+      if (any) page.path(reached, { fill: VIOLET_LIGHT });
       for (const ring of [4, 3, 2, 1]) page.path(points.map((_, index) => at(index, ring / 4)), { stroke: LINE, width: 0.6 });
       points.forEach((_, index) => page.line(cx, cy, ...at(index, 1), LINE, 0.6));
-      if (any) page.path(reached, { stroke: GOLD, width: 1.5 });
-      reached.forEach(([px, py], index) => page.circle(px, py, MM, reach(points[index].grade) ? { fill: GOLD } : { fill: WHITE, stroke: MUTED, width: 0.8 }));
+      if (any) page.path(reached, { stroke: VIOLET, width: 1.5 });
+      reached.forEach(([px, py], index) => page.circle(px, py, MM, reach(points[index].grade) ? { fill: VIOLET } : { fill: WHITE, stroke: TEXT, width: 0.8 }));
       points.forEach(({ label }, index) => {
         const [across, up] = [Math.cos(angle(index)), Math.sin(angle(index))];
         const beside = Math.abs(across) > 0.3;
@@ -280,7 +282,7 @@ class Flow {
     const heads = head.map((word, index) => text(word, S.th, widths[index] - 4 * MM));
     const headH = Math.max(...heads.map(heightOf)) + 2 * h;
     const drawHead = () => {
-      this.page.rect(MARGIN, this.y - headH, WIDTH, headH, { fill: NAVY });
+      this.page.rect(MARGIN, this.y - headH, WIDTH, headH, { fill: INK });
       this.cells(heads, widths, h);
       this.y -= headH;
     };
@@ -301,7 +303,7 @@ class Flow {
           return cell.slice(0, count);
         });
         const rowH = tall(taken);
-        this.page.rect(MARGIN, this.y - rowH, WIDTH, rowH, { fill: number % 2 ? PAPER : WHITE, stroke: LINE, width: 0.5 });
+        this.page.rect(MARGIN, this.y - rowH, WIDTH, rowH, { fill: number % 2 ? VIOLET_PALE : WHITE, stroke: LINE, width: 0.5 });
         let at = MARGIN;
         for (const width of widths.slice(0, -1)) this.page.line((at += width), this.y, at, this.y - rowH, LINE, 0.5);
         this.cells(taken, widths, h);
@@ -320,13 +322,13 @@ class Flow {
   }
 }
 
-/** A section's name, what it covers and its word, over a gold rule. */
+/** A section's name, what it covers and its word, over a violet rule. */
 const heading = (title: string, purpose: string, word?: string): Box => {
   const wide = word ? WIDTH - 45 * MM : WIDTH;
   return whole([
     columns([[...text(title, S.h1, wide), ...text(purpose, S.muted, wide)], word ? [gap(2.4), chip(word, 45 * MM, "right")] : []], [wide, WIDTH - wide]),
     gap(1.5 * MM),
-    { h: 1.2, draw: (page, x, top) => page.rect(x, top - 1.2, WIDTH, 1.2, { fill: GOLD }) },
+    { h: 1.2, draw: (page, x, top) => page.rect(x, top - 1.2, WIDTH, 1.2, { fill: VIOLET }) },
     gap(3 * MM),
   ]);
 };
@@ -339,7 +341,7 @@ function opening(flow: Flow, { header, candidate, job, ...report }: VHintReport)
   const boxed: Box = {
     h: heightOf(notice) + 4 * MM,
     draw: (page, x, top) => {
-      page.rect(x, top - heightOf(notice) - 4 * MM, aside, heightOf(notice) + 4 * MM, { stroke: GOLD_LIGHT, width: 0.6 });
+      page.rect(x, top - heightOf(notice) - 4 * MM, aside, heightOf(notice) + 4 * MM, { stroke: VIOLET_MID, width: 0.6 });
       drawAll(notice, page, x + 2.5 * MM, top - 2 * MM);
     },
   };
@@ -358,12 +360,12 @@ function opening(flow: Flow, { header, candidate, job, ...report }: VHintReport)
         h: tall,
         draw: (page, x, top) =>
           tiles.forEach((cell, index) => {
-            page.rect(x + index * tile, top - tall, tile - (index < 3 ? 2.5 : 0), tall, { fill: NAVY_LIGHT });
+            page.rect(x + index * tile, top - tall, tile - (index < 3 ? 2.5 : 0), tall, { fill: INK_CARD });
             drawAll(cell, page, x + index * tile + 2.5 * MM, top - 2 * MM);
           }),
       },
     ],
-    { fill: NAVY, edge: null },
+    { fill: INK, edge: null },
   );
   flow.space(4 * MM);
   if (candidate.facts.length) {
@@ -376,11 +378,11 @@ function opening(flow: Flow, { header, candidate, job, ...report }: VHintReport)
       gap(1.5 * MM),
       ...labelled([["Employer", job.employer], ["Position", job.title], ["Job level", job.grade_level], ["Location", job.location], ["Reporting to", job.reporting_line], ["Compensation", job.compensation], ["Joining requirement", job.joining_requirement]], 3, INNER),
     ],
-    { top: GOLD },
+    { top: VIOLET },
   );
   flow.space(3 * MM);
   if (report.from_earlier_assessment) {
-    flow.card(text("This report comes from an earlier assessment. It shows what was recorded then. Anything that assessment did not collect reads Not assessed, which is not a negative finding.", S.small, INNER), { fill: GOLD_PALE, edge: null, bar: GOLD });
+    flow.card(text("This report comes from an earlier assessment. It shows what was recorded then. Anything that assessment did not collect reads Not assessed, which is not a negative finding.", S.small, INNER), { fill: VIOLET_LIGHT, edge: null, bar: VIOLET });
     flow.space(3 * MM);
   }
   flow.need(60 * MM);
@@ -406,10 +408,10 @@ function overall(flow: Flow, { overall: said }: VHintReport): void {
   flow.put([head, cards]);
   flow.space(3 * MM);
   if (said.must_have_note) {
-    flow.card(text(said.must_have_note, S.h3, INNER), { fill: AMBER[1], edge: null, bar: AMBER[0] });
+    flow.card(text(said.must_have_note, S.h3, INNER), { fill: VIOLET_LIGHT, edge: null, bar: VIOLET_DEEP });
     flow.space(3 * MM);
   }
-  flow.card(paras(said.narrative, S.body, INNER), { fill: BLUE, edge: null, bar: GOLD });
+  flow.card(paras(said.narrative, S.body, INNER), { fill: VIOLET_PALE, edge: null, bar: VIOLET });
   flow.space(3 * MM);
   const points = [...bullets("Strengths", said.strengths, INNER), ...bullets("Gaps", said.gaps, INNER), ...bullets("What to focus on next", said.focus, INNER)];
   if (points.length) flow.card(points);
@@ -429,7 +431,7 @@ function groupOut(flow: Flow, group: Group): void {
       group.lines.map((line) => [
         text(line.name, S.tdBold, widths[0] - 4 * MM),
         [chip(line.grade, widths[1] - 4 * MM)],
-        [...text(line.finding, S.td, finding), ...line.evidence.flatMap((row) => [gap(2), ...text(`${evidenceLead(row)}${row.text}`, { ...S.tiny, color: MUTED }, finding)])],
+        [...text(line.finding, S.td, finding), ...line.evidence.flatMap((row) => [gap(2), ...text(`${evidenceLead(row)}${row.text}`, { ...S.tiny, color: TEXT }, finding)])],
       ]),
       widths,
       head,
@@ -455,7 +457,7 @@ function parameterOut(flow: Flow, block: ReportParameter): void {
   }
   flow.space(3 * MM);
   if (block.remarks.trim()) {
-    flow.card(paras(block.remarks, S.body, INNER), { fill: BLUE, edge: null, bar: GOLD });
+    flow.card(paras(block.remarks, S.body, INNER), { fill: VIOLET_PALE, edge: null, bar: VIOLET });
     flow.space(5 * MM);
   }
   for (const group of block.groups) groupOut(flow, group);
@@ -469,7 +471,7 @@ function parameterOut(flow: Flow, block: ReportParameter): void {
 }
 
 function probes(flow: Flow, about: string, items: string[]): void {
-  if (items.length) flow.card(bullets(`Recommended questions: ${about}`, items, INNER, true), { fill: PAPER });
+  if (items.length) flow.card(bullets(`Recommended questions: ${about}`, items, INNER, true), { fill: VIOLET_PALE });
 }
 
 // ── Joining, staying, integrity, background ─────────────────────────────────
@@ -519,7 +521,7 @@ function proctoring(flow: Flow, { proctoring: block }: VHintReport): void {
     flow.table(["When", "What happened", "Detail"], block.events.map((event) => [text(event.at, S.td, widths[0] - 4 * MM), text(event.label, S.tdBold, widths[1] - 4 * MM), text(event.detail, S.td, widths[2] - 4 * MM)]), widths);
     flow.space(3 * MM);
   }
-  flow.card([...text("Employer review", S.h3, INNER), gap(MM), ...text(block.review_note ?? "Read this section beside the rest of the report. It moves no grade, and it holds nothing back.", S.small, INNER)], { fill: BLUE, edge: null, bar: GOLD });
+  flow.card([...text("Employer review", S.h3, INNER), gap(MM), ...text(block.review_note ?? "Read this section beside the rest of the report. It moves no grade, and it holds nothing back.", S.small, INNER)], { fill: VIOLET_PALE, edge: null, bar: VIOLET });
   flow.space(7 * MM);
 }
 
@@ -536,10 +538,10 @@ function background(flow: Flow, { background: block }: VHintReport): void {
   const heads: Box = {
     h: headH,
     draw: (page, x, top) => {
-      page.rect(x, top - headH, WIDTH, headH, { fill: NAVY });
+      page.rect(x, top - headH, WIDTH, headH, { fill: INK });
       const from = x + BGV.slice(0, 5).reduce((sum, width) => sum + width, 0);
       drawAll(text("Third-party checks by the previous employer", S.tinyTh, WIDTH - (from - x) - 2 * MM), page, from + 1.3 * MM, top - 1.2 * MM);
-      page.line(from, top - 8 * MM, x + WIDTH, top - 8 * MM, NAVY_LIGHT, 0.6);
+      page.line(from, top - 8 * MM, x + WIDTH, top - 8 * MM, INK_CARD, 0.6);
       let at = x;
       BGV_HEADS.forEach((word, index) => {
         drawAll(text(word, S.tinyTh, BGV[index] - 2 * MM), page, at + 1.3 * MM, top - (index > 4 ? 8.8 : 3) * MM);
@@ -552,7 +554,7 @@ function background(flow: Flow, { background: block }: VHintReport): void {
     return {
       h,
       draw: (page, x, top) => {
-        page.rect(x, top - h, WIDTH, h, { fill: number % 2 ? PAPER : WHITE, stroke: LINE, width: 0.5 });
+        page.rect(x, top - h, WIDTH, h, { fill: number % 2 ? VIOLET_PALE : WHITE, stroke: LINE, width: 0.5 });
         let at = x;
         cells.forEach((cell, index) => {
           if (index) page.line(at, top, at, top - h, LINE, 0.5);
@@ -569,7 +571,7 @@ function background(flow: Flow, { background: block }: VHintReport): void {
   flow.space(3 * MM);
   if (rows.length) {
     flow.put(table);
-    flow.card([...text("How to read this view", S.h3, INNER), gap(MM), ...text("Each entry shows what the previous employer answered. Pending means no answer yet. Not reported means the employer did not say, and it is not a failed check.", S.small, INNER)], { fill: BLUE, edge: null, bar: GOLD });
+    flow.card([...text("How to read this view", S.h3, INNER), gap(MM), ...text("Each entry shows what the previous employer answered. Pending means no answer yet. Not reported means the employer did not say, and it is not a failed check.", S.small, INNER)], { fill: VIOLET_PALE, edge: null, bar: VIOLET });
   }
   flow.space(7 * MM);
 }
@@ -580,8 +582,8 @@ function background(flow: Flow, { background: block }: VHintReport): void {
 function codeOut({ language, text: source }: Code): Box[] {
   const columnsWide = Math.floor((INNER - 6 * MM) / (S.code.size * 0.6));
   const rows = source.replace(/\t/g, "    ").split("\n").flatMap((line) => line.match(new RegExp(`.{1,${columnsWide}}`, "g")) ?? [""]);
-  const ground = (box: Box): Box => ({ h: box.h, draw: (page, x, top) => { page.rect(x, top - box.h, INNER, box.h + 0.3, { fill: BLUE }); box.draw(page, x + 3 * MM, top); } });
-  return [gap(1.5 * MM), ...[gap(1.5 * MM), ...text(language, S.label, INNER), ...rows.map((line): Box => ({ h: S.code.leading, draw: (page, x, top) => page.text(x, top - 8, line, "Courier", S.code.size, NAVY) })), gap(1.5 * MM)].map(ground), gap(2 * MM)];
+  const ground = (box: Box): Box => ({ h: box.h, draw: (page, x, top) => { page.rect(x, top - box.h, INNER, box.h + 0.3, { fill: VIOLET_PALE }); box.draw(page, x + 3 * MM, top); } });
+  return [gap(1.5 * MM), ...[gap(1.5 * MM), ...text(language, S.label, INNER), ...rows.map((line): Box => ({ h: S.code.leading, draw: (page, x, top) => page.text(x, top - 8, line, "Courier", S.code.size, INK) })), gap(1.5 * MM)].map(ground), gap(2 * MM)];
 }
 
 function itemOut(item: TranscriptItem, situation: boolean): Box[] {
@@ -618,7 +620,7 @@ function transcript(flow: Flow, { transcript: block }: VHintReport): void {
         flow.need(Math.min(heightOf(card) + 14 * MM, FRAME));
         flow.put([...text(section.label, S.h2, WIDTH), gap(2 * MM)]);
       }
-      flow.card(card, { bar: GOLD });
+      flow.card(card, { bar: VIOLET });
       flow.space(3 * MM);
     });
     flow.space(3 * MM);
@@ -627,14 +629,14 @@ function transcript(flow: Flow, { transcript: block }: VHintReport): void {
 
 // ── Pages ───────────────────────────────────────────────────────────────────
 
-/** The Vivekium mark (`LogoGlyph`): four navy chevrons round a teal core. */
+/** The Vivekium mark (`LogoGlyph`): four ink chevrons round a violet dot. */
 function mark(page: Page, x: number, y: number, size: number): void {
   const scale = size / 48;
   const at = ([px, py]: number[]): [number, number] => [x + px * scale, y + (48 - py) * scale];
-  for (const chevron of [[[18, 14], [24, 4], [30, 14]], [[34, 18], [44, 24], [34, 30]], [[30, 34], [24, 44], [18, 34]], [[14, 30], [4, 24], [14, 18]]]) {
-    page.path(chevron.map(at), { stroke: MARK_NAVY, width: 4 * scale, close: false });
+  for (const chevron of [[[17.7, 14], [24, 3.25], [30.3, 14]], [[34, 17.7], [44.75, 24], [34, 30.3]], [[30.3, 34], [24, 44.75], [17.7, 34]], [[14, 30.3], [3.25, 24], [14, 17.7]]]) {
+    page.path(chevron.map(at), { stroke: INK, width: 2.65 * scale, close: false });
   }
-  page.circle(...at([24, 24]), 6 * scale, { fill: MARK_TEAL });
+  page.circle(...at([24, 24]), 5.2 * scale, { fill: VIOLET });
 }
 
 /** The value on one line, cut with dots when it is longer than that. */
@@ -650,15 +652,15 @@ function furniture({ header, candidate, job }: VHintReport): (page: Page) => voi
   const half = WIDTH / 2;
   return (page) => {
     const top = SIZE.height - 10 * MM;
-    page.text(MARGIN, top - 3 * MM, oneLine(candidate.name, S.value, half), "Helvetica-Bold", 9.2, NAVY);
-    page.text(MARGIN, top - 7.4 * MM, oneLine(`Position: ${job.title}`, S.small, half), "Helvetica", 8, MUTED);
+    page.text(MARGIN, top - 3 * MM, oneLine(candidate.name, S.value, half), "Helvetica-Bold", 9.2, INK);
+    page.text(MARGIN, top - 7.4 * MM, oneLine(`Position: ${job.title}`, S.small, half), "Helvetica", 8, TEXT);
     mark(page, SIZE.width - MARGIN - 9 * MM, top - 8.4 * MM, 9 * MM);
     const right = SIZE.width - MARGIN - 11.5 * MM;
-    page.textRight(right, top - 3 * MM, `${header.company} / ${header.legal_name}`, "Helvetica-Bold", 9.2, NAVY);
-    page.textRight(right, top - 7.4 * MM, header.title, "Helvetica", 8, MUTED);
-    page.line(MARGIN, SIZE.height - 21 * MM, SIZE.width - MARGIN, SIZE.height - 21 * MM, GOLD, 1.2);
+    page.textRight(right, top - 3 * MM, `${header.company} / ${header.legal_name}`, "Helvetica-Bold", 9.2, INK);
+    page.textRight(right, top - 7.4 * MM, header.title, "Helvetica", 8, TEXT);
+    page.line(MARGIN, SIZE.height - 21 * MM, SIZE.width - MARGIN, SIZE.height - 21 * MM, VIOLET, 1.2);
     page.line(MARGIN, 13.5 * MM, SIZE.width - MARGIN, 13.5 * MM, LINE, 0.6);
-    page.text(MARGIN, 9 * MM, header.confidentiality, "Helvetica", 7.4, MUTED);
+    page.text(MARGIN, 9 * MM, header.confidentiality, "Helvetica", 7.4, TEXT);
   };
 }
 
@@ -673,6 +675,6 @@ export function vhintPdf(report: VHintReport): Uint8Array {
   proctoring(flow, report);
   background(flow, report);
   transcript(flow, report);
-  flow.pages.forEach((page, index) => page.textRight(SIZE.width - MARGIN, 9 * MM, `Page ${index + 1} of ${flow.pages.length}`, "Helvetica", 7.4, MUTED));
+  flow.pages.forEach((page, index) => page.textRight(SIZE.width - MARGIN, 9 * MM, `Page ${index + 1} of ${flow.pages.length}`, "Helvetica", 7.4, TEXT));
   return writePdf(flow.pages, SIZE, { title: `${report.header.title}: ${report.candidate.name}`, author: report.header.company, subject: report.job.title });
 }

@@ -111,7 +111,7 @@ function NavLink({
         className={cn(
           "group relative flex h-10 items-center gap-3 rounded-lg text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           collapsed ? "justify-center px-0" : "px-3",
-          active ? "font-semibold text-white dark:text-black" : "font-medium hover:bg-secondary"
+          active ? "font-semibold text-white" : "font-medium hover:bg-secondary"
         )}
       >
         {active ? (
@@ -133,7 +133,7 @@ function NavLink({
           <span
             className={cn(
               "relative ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-chip font-semibold leading-none",
-              active ? "bg-white text-black dark:bg-black dark:text-white" : "bg-brand-600 text-white",
+              active ? "bg-white text-violet-900" : "bg-brand-600 text-white",
               // In the collapsed rail there is no label to sit beside, so the
               // count rides the icon rather than disappearing with the text.
               collapsed && "absolute right-1 top-1 ml-0",
@@ -375,7 +375,7 @@ export function AppShell({
                 className="mt-4 flex items-center gap-2.5"
                 data-active-workspace={user?.workspace_name}
               >
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-teal-50 text-teal-700">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-violet-50 text-violet-700">
                   <Building2 className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">

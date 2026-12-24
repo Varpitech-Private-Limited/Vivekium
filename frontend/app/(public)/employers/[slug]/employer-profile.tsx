@@ -254,7 +254,7 @@ export function EmployerProfile({ slug }: { slug: string }) {
         {sections.length > 0 ? <Separator className="mb-10" /> : null}
         <div>
           <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-teal-700" aria-hidden="true" />
+            <Sparkles className="h-5 w-5 text-violet-600" aria-hidden="true" />
             <h2 className="text-2xl font-semibold">Careers at {data.name}</h2>
           </div>
           <p className="mt-2 leading-7">

@@ -106,7 +106,7 @@ function JobSummary({ job }: { job: Job }) {
   return (
     <section
       aria-label="Selected job"
-      className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 rounded-xl border border-border bg-surface px-5 py-3"
+      className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 rounded-2xl border border-border bg-surface px-5 py-3"
     >
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1">
         <h2 className="text-subheading font-semibold">{job.title}</h2>

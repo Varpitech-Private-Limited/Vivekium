@@ -1,75 +1,51 @@
+import Image from "next/image";
 import Link from "next/link";
-import { Mail, MapPin } from "lucide-react";
 
-import { Logo } from "@/components/brand";
-import { ThemeSwitch } from "@/components/landing/theme-switch";
-import { COMPANY_ADDRESS, REQUEST_ACCESS_HREF } from "@/lib/site";
-
-import { GROUPS, HOME, LEGAL } from "./site-nav";
-
-const COLUMNS = [...GROUPS, LEGAL];
+import { ThemeSwitch } from "@/components/site/chrome/theme-switch";
+import { FOOTER_COLUMNS } from "@/components/site/chrome/nav";
 
 const LINK =
-  "rounded-sm underline-offset-4 hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "inline-block rounded-sm py-1 text-white underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-/** The public footer: the brand and address beside every public page. */
+/**
+ * The public footer (owner brief 2026-12-24): the logo on a white panel,
+ * the tagline, Product, Company and Legal, on the ink band. The theme switch
+ * keeps light and dark one click away on every public page.
+ */
 export function SiteFooter() {
   return (
-    <footer className="footer-ink">
-      <div className="mx-auto max-w-[90rem] px-6 pt-16 text-sm text-muted-foreground lg:px-10">
-        <div className="grid gap-12 lg:grid-cols-2 lg:gap-16">
-          <div>
-            <Logo variant="full" height={42} href="/" />
-            <p className="mt-6 font-display text-3xl leading-tight text-ink">
-              Acquire Human Intelligence, autonomously.
-            </p>
-            <p className="mt-2 text-base font-medium text-teal-700">
-              By Applied AI
-            </p>
-            <p className="mt-1">A Varpitech Private Limited product.</p>
-
-            <address className="mt-8 space-y-3 not-italic">
-              <p className="flex max-w-md gap-3">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" aria-hidden="true" />
-                <span>
-                  <span className="block font-semibold text-ink">Varpitech Private Limited</span>
-                  {COMPANY_ADDRESS}
-                </span>
-              </p>
-              <p className="flex items-center gap-3">
-                <Mail className="h-4 w-4 shrink-0 text-teal-600" aria-hidden="true" />
-                <a href={REQUEST_ACCESS_HREF} className={LINK}>
-                  contact@vivekium.com
-                </a>
-              </p>
-            </address>
-          </div>
-
-          <div className="lg:pt-2">
-            <Link href={HOME.href} className={`text-base font-medium text-ink ${LINK}`}>
-              {HOME.label}
-            </Link>
-            <div className="mt-8 grid grid-cols-2 gap-8 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
-            {COLUMNS.map((column) => (
-              <nav key={column.title} aria-label={column.title}>
-                <h2 className="text-base font-medium text-ink">{column.title}</h2>
-                <ul className="mt-4 space-y-3">
-                  {column.links.map((item) => (
-                    <li key={item.href}>
-                      <Link href={item.href} className={LINK}>
-                        {item.label}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
-            ))}
-            </div>
-          </div>
+    <footer className="footer-ink text-base text-muted-foreground">
+      <div className="mx-auto grid w-full max-w-[1248px] gap-9 px-6 pb-8 pt-14 sm:grid-cols-3 md:grid-cols-[1.7fr_1fr_1fr_1fr]">
+        <div className="sm:col-span-3 md:col-span-1">
+          <Link
+            href="/"
+            className="mb-3.5 inline-block rounded-[14px] bg-white px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--band))]"
+          >
+            <Image src="/brand/vivekium-logo.png" alt="Vivekium" width={138} height={40} className="block h-10 w-auto" />
+          </Link>
+          <p>Acquire Human Intelligence. Autonomously.</p>
+          <p>A Varpitech Private Limited product.</p>
         </div>
 
-        <div className="mt-12 flex flex-col gap-4 border-t border-border py-8 sm:flex-row sm:items-center sm:justify-between">
-          <p>&copy; 2026 Vivekium. A Varpitech Private Limited product.</p>
+        {FOOTER_COLUMNS.map((column) => (
+          <nav key={column.title} aria-label={column.title}>
+            <h2 className="mb-2 font-display text-base font-semibold text-white">{column.title}</h2>
+            <ul>
+              {column.links.map((item) => (
+                <li key={item.href}>
+                  <Link href={item.href} className={LINK}>
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            {column.title === "Legal" ? <p className="pt-2.5">&copy; 2026 Varpitech Private Limited</p> : null}
+          </nav>
+        ))}
+      </div>
+
+      <div className="mx-auto w-full max-w-[1248px] px-6 pb-10">
+        <div className="border-t border-border pt-6">
           <ThemeSwitch />
         </div>
       </div>

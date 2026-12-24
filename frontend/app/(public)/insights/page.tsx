@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { Band, BandHeading } from "@/components/landing/band";
+import { Band, BandHeading } from "@/components/site/hidden/band";
 import { publicPageMetadata } from "@/lib/site";
 
 export const metadata: Metadata = publicPageMetadata({

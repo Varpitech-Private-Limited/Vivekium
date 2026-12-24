@@ -41,7 +41,7 @@ export function GradeChip({ grade, className }: { grade: Match; className?: stri
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded border px-2 py-0.5 text-body-sm font-semibold",
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-body-sm font-semibold",
         grade === "Not assessed" ? "border-dashed border-ink/50 bg-transparent text-ink" : bandClassName(grade),
         className
       )}
@@ -107,7 +107,7 @@ export function RadarChart({ axes, name }: { axes: Axis[]; name: string }) {
       })}
       <polygon
         points={path(axes.map((axis) => reach(axis.grade) / 4))}
-        className="fill-teal-600/20 stroke-teal-600"
+        className="fill-violet-600/20 stroke-violet-600"
         strokeWidth="2"
         strokeLinejoin="round"
       />
@@ -125,7 +125,7 @@ export function RadarChart({ axes, name }: { axes: Axis[]; name: string }) {
               cx={x}
               cy={y}
               r="4.5"
-              className={reach(axis.grade) ? "fill-teal-600 stroke-surface" : "fill-surface stroke-ink"}
+              className={reach(axis.grade) ? "fill-violet-600 stroke-surface" : "fill-surface stroke-ink"}
               strokeWidth="2"
             />
             <text textAnchor={side} fontSize="13" className="fill-ink">
@@ -156,7 +156,7 @@ export function GradeBars({ rows, label }: { rows: Axis[]; label: string }) {
                   key={word}
                   className={cn(
                     "h-1.5 flex-1 rounded-sm",
-                    index < reach(row.grade) ? "bg-teal-600" : "bg-ink/15"
+                    index < reach(row.grade) ? "bg-violet-600" : "bg-ink/15"
                   )}
                 />
               ))}

@@ -82,7 +82,7 @@ export function ResumeAutofill({
     <section aria-labelledby="autofill-heading" className="space-y-4 rounded-xl border border-border p-5">
       <div className="space-y-1">
         <h2 id="autofill-heading" className="flex items-center gap-2 text-subheading font-semibold">
-          <Sparkles className="h-4 w-4 text-teal-700" aria-hidden="true" />
+          <Sparkles className="h-4 w-4 text-violet-600" aria-hidden="true" />
           Autofill from resume
         </h2>
         <p className="text-sm">

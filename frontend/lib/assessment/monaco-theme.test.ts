@@ -1,5 +1,5 @@
-// The coding editor's theme is built from the product's tokens: navy is
-// structure, teal is evidence, text is ink, and nothing is purple or grey.
+// The coding editor's theme is built from the product's tokens: keywords
+// violet, strings the Confirmed teal, text ink, and nothing off-brand or grey.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -61,7 +61,7 @@ describe("the tokens the theme reads", () => {
     }
     // The four the dark theme must redefine, or the editor would be drawn
     // dark-on-dark: the text, the background and the two text accents.
-    for (const token of ["ink", "surface", "violet-400", "teal-700"] as const) {
+    for (const token of ["ink", "surface", "violet-700", "teal-700"] as const) {
       expect(DARK[token], `--${token} in .dark`).toBeDefined();
       expect(DARK[token]).not.toBe(LIGHT[token]);
     }
@@ -92,12 +92,12 @@ describe.each([
   const theme = themeFor(tokens, dark);
   const ink = hslTripletToHex(tokens.ink ?? LIGHT.ink).slice(1);
 
-  it("inherits nothing from the stock theme, whose control keywords are purple", () => {
+  it("inherits nothing from the stock theme, whose control keywords are off-brand purple", () => {
     expect(theme.inherit).toBe(false);
     expect(theme.base).toBe(dark ? "vs-dark" : "vs");
   });
 
-  it("is never purple", () => {
+  it("uses only brand hues: ink, violet and the Confirmed teal", () => {
     const colours = [
       ...theme.rules.map((rule) => `#${rule.foreground}`),
       ...Object.values(theme.colors),
@@ -105,7 +105,8 @@ describe.each([
     for (const colour of colours) {
       const { hue, saturation } = hueAndSaturation(colour);
       if (saturation < 0.15) continue;
-      expect(hue < 250 || hue > 330, `${colour} has hue ${hue}`).toBe(true);
+      const brand = (hue >= 225 && hue <= 265) || (hue >= 165 && hue <= 185);
+      expect(brand, `${colour} has hue ${hue}`).toBe(true);
     }
   });
 
@@ -117,12 +118,12 @@ describe.each([
     expect(theme.colors["editorLineNumber.foreground"]).toBe(`#${ink}`);
   });
 
-  it("colours keywords navy and literals teal", () => {
+  it("colours keywords violet and strings teal", () => {
     const byToken = Object.fromEntries(theme.rules.map((rule) => [rule.token, rule.foreground]));
-    const navy = hueAndSaturation(`#${byToken.keyword}`).hue;
+    const violet = hueAndSaturation(`#${byToken.keyword}`).hue;
     const teal = hueAndSaturation(`#${byToken.string}`).hue;
-    expect(navy).toBeGreaterThan(200);
-    expect(navy).toBeLessThan(225);
+    expect(violet).toBeGreaterThan(255);
+    expect(violet).toBeLessThan(265);
     expect(teal).toBeGreaterThan(165);
     expect(teal).toBeLessThan(185);
   });

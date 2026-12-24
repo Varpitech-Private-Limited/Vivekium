@@ -289,10 +289,10 @@ export function AssessmentVideoSection({
             ) : null}
             <div>
               <dt className="font-medium">Status</dt>
-              {/* Teal marks evidence that is actually there to review. */}
+              {/* Violet marks a video that is actually there to review. */}
               <dd
                 className={
-                  access.video_status === "Ready" ? "font-medium text-teal-700" : ""
+                  access.video_status === "Ready" ? "font-medium text-violet-700" : ""
                 }
               >
                 {access.video_status}
@@ -314,7 +314,7 @@ export function AssessmentVideoSection({
               </p>
               <progress
                 aria-label="Video loading"
-                className="h-1.5 w-full accent-teal-700"
+                className="h-1.5 w-full accent-violet-600"
                 {...(share === null ? {} : { value: share, max: 1 })}
               />
             </div>

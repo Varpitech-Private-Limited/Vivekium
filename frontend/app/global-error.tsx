@@ -10,7 +10,7 @@
  * binding that defines --font-sans, and so is the ThemeProvider. A Tailwind
  * class in this file would resolve to nothing and the user would meet an
  * unstyled stack of black serif text at the single worst moment the product
- * has. So the colours are the navy and teal tokens written out as literals,
+ * has. So the colours are the violet and ink tokens written out as literals,
  * the type stack degrades to the system font, and nothing here imports
  * anything that could itself fail.
  *
@@ -35,10 +35,10 @@ export default function GlobalError({
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: "#FBFCFE",
-          color: "#080F1C",
+          backgroundColor: "#FFFFFF",
+          color: "#434A68",
           fontFamily:
-            "ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+            "Figtree, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif",
           padding: "2rem",
         }}
       >
@@ -67,6 +67,8 @@ export default function GlobalError({
               fontSize: "1.5rem",
               fontWeight: 600,
               letterSpacing: "-0.015em",
+              color: "#060E36",
+              fontFamily: "Outfit, Arial, sans-serif",
             }}
           >
             Vivekium could not start
@@ -96,10 +98,11 @@ export default function GlobalError({
               type="button"
               onClick={reset}
               style={{
-                backgroundColor: "#0A2540",
+                backgroundColor: "#7F43EC",
                 color: "#FFFFFF",
-                border: "1px solid #0A2540",
+                border: "1px solid #7F43EC",
                 padding: "0.5rem 1rem",
+                borderRadius: "12px",
                 fontSize: "0.875rem",
                 fontWeight: 600,
                 cursor: "pointer",
@@ -117,9 +120,10 @@ export default function GlobalError({
             <a
               href="/"
               style={{
-                border: "1px solid #0A2540",
-                color: "#0A2540",
+                border: "1px solid #7F43EC",
+                color: "#5A25C4",
                 padding: "0.5rem 1rem",
+                borderRadius: "12px",
                 fontSize: "0.875rem",
                 fontWeight: 600,
                 textDecoration: "none",

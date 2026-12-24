@@ -92,7 +92,7 @@ export function ApplicationEditModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Update your application, {jobTitle}</DialogTitle>
+          <DialogTitle>Update your application: {jobTitle}</DialogTitle>
           <DialogDescription>
             {stillOpen
               ? "You can update your application for "

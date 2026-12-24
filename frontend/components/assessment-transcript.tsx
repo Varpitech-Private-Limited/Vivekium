@@ -194,10 +194,10 @@ function McqDetail({ detail }: { detail: TranscriptAnswerDetail }) {
               key={option.id}
               className={[
                 "flex flex-wrap items-start justify-between gap-2 border p-2.5 text-sm",
-                // Navy marks what the candidate did; teal marks what the
-                // evidence says. The word beside it carries the meaning.
+                // A violet border marks what the candidate chose, a violet
+                // fill the correct option. The word beside it carries the meaning.
                 wasChosen ? "border-violet-600" : "border-border",
-                isCorrect ? "bg-teal-50" : "bg-surface",
+                isCorrect ? "bg-violet-50" : "bg-surface",
               ].join(" ")}
             >
               <span>{option.text}</span>
@@ -330,9 +330,8 @@ export function readOnlyEditorHeight(code: string): string {
 
 function ProbeAnchor({ anchor }: { anchor: string }) {
   return (
-    // Teal fill: the anchor is the piece of the candidate's own resume this
-    // question exists to test, which is exactly what teal means here.
-    <div className="mb-3 border border-teal-600/40 bg-teal-50 p-3" data-testid="resume-anchor">
+    // The piece of the candidate's own resume this question exists to test.
+    <div className="mb-3 border border-violet-200 bg-violet-50 p-3" data-testid="resume-anchor">
       <p className="type-eyebrow">What was being probed</p>
       <p className="mt-1 whitespace-pre-wrap text-sm">{anchor}</p>
     </div>

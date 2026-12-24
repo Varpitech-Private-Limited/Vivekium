@@ -275,7 +275,7 @@ export function LeadershipEditor({ me, onSaved }: { me: LeadershipMe; onSaved: (
             <ul className="mt-1 space-y-1">
               {draft.sources.map((source) => (
                 <li key={source.key} className="flex items-center gap-2">
-                  <Check className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                  <Check className="h-4 w-4 text-violet-700" aria-hidden="true" />
                   {source.label}
                 </li>
               ))}
