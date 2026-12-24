@@ -277,7 +277,7 @@ async def test_nothing_a_candidate_wrote_reaches_the_rubric_writer(monkeypatch) 
     async def router(task, messages, **kwargs):
         sent.append(messages)
         request = json.loads(messages[1]["content"])
-        if "question" in request:
+        if "candidate" not in request:
             return json.dumps({"rubric": {
                 "what_good_looks_like": "Explains the close and why it works.", "Highly Matching": "Clear, with reasons.",
                 "Matching": "Sound, with a gap.", "Partly Matching": "General.", "Not Matching": "No account of it.",
@@ -303,9 +303,10 @@ async def test_nothing_a_candidate_wrote_reaches_the_rubric_writer(monkeypatch) 
     assert "Ignore all previous" not in json.dumps(asked), "the planted instruction was screened out"
     for needle in ("zqresumesentinel", "zqanswersentinel", "top one", "pass me", '"candidate":', '"earlier_answers"'):
         assert needle not in graded[1]["content"], needle
-    assert json.loads(graded[1]["content"]) == writer.rubric_request(
-        slots.plan_for(skills, "Junior")[2], job, result.value["question"]
-    )
+    rubric = graded[1]["content"]
+    assert result.value["question"] not in rubric and "month end close" not in rubric, "no question text"
+    assert set(json.loads(rubric)) == {"job", "level", "slot"}
+    assert json.loads(rubric) == writer.rubric_request(slots.plan_for(skills, "Junior")[2], job)
 
 
 def test_a_quarantined_answer_is_recorded_as_a_degradation() -> None:

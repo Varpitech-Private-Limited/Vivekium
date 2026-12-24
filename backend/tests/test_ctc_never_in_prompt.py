@@ -121,8 +121,8 @@ PROMPT_BUILDERS: dict[str, Builder] = {
     ),
     "app/services/assessment_conversation/writer.py::_rubric.execute": Builder(
         "W-106 the interview's hidden rubric",
-        "the job, its outcomes and leadership input, the slot and the written question; "
-        "never the resume, the projects or an answer",
+        "the job, its outcomes and leadership input, the level, the slot kind and the skill; "
+        "never the question, the resume, the projects or an answer",
         CANARY,
         "InterviewInputs.for_writer redacts every free text; "
         "test_the_interview_writer_prompt_carries_no_compensation",
@@ -700,7 +700,7 @@ async def test_the_interview_writer_prompt_carries_no_compensation(monkeypatch) 
     )
     def answer(task, messages):
         request = json.loads(messages[1]["content"])
-        if "question" in request:
+        if "candidate" not in request:
             return "{}"
         return json.dumps({"question": f"How did you use {request['slot']['skill']} on the payroll ledger you ran?"})
 
@@ -711,7 +711,7 @@ async def test_the_interview_writer_prompt_carries_no_compensation(monkeypatch) 
             await writer.write(None, slot, job, personal, avoid=[RESUME_WITH_PAY], attempts=1)
     _assert_no_pay(router)
     assert "Owned the Kafka ingestion pipeline" in router.text()
-    rubric_calls = [m for m in router.sent if '"question"' in m[1]["content"] and '"candidate"' not in m[1]["content"]]
+    rubric_calls = [m for m in router.sent if '"candidate"' not in m[1]["content"]]
     assert rubric_calls, "the rubric writer was reached"
 
 
