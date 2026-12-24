@@ -1,6 +1,6 @@
 # Vivekium design system
 
-**Status:** current. Built, release pending (register W-102, W-104, W-105). **Reviewed:** 2026-12-24 against the owner's [website brief](docs/product/website-brief-2026-12-24.md), `frontend/app/globals.css`, `frontend/tailwind.config.ts` and `frontend/app/layout.tsx`.
+**Status:** current. Released 2026-12-24 (register W-102, W-104, W-105). **Reviewed:** 2026-12-24 against the owner's [website brief](docs/product/website-brief-2026-12-24.md), `frontend/app/globals.css`, `frontend/tailwind.config.ts` and `frontend/app/layout.tsx`.
 
 This is the visual contract for the public site, every product portal, admin,
 the demo, sign-in, registration, emails and the share image. It is
