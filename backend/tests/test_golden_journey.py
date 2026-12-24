@@ -401,16 +401,8 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
             c=str(state.conversation),
         )
         assert {answer.state for answer in answers} == {"final"}
-        assert all(
-            (answer.auto_score is None) == (answer.question_type == "coding") for answer in answers
-        )
-    elif name == "coding_reviewed":
-        rows = await _rows(
-            "SELECT ai_evaluation_json FROM assessment_answers "
-            "WHERE conversation_id = :c AND question_type = 'coding'",
-            c=str(state.conversation),
-        )
-        assert [row.ai_evaluation_json["band"] for row in rows] == ["strong", "strong"]
+        assert {answer.question_type for answer in answers} == {"interview"}
+        assert all(answer.auto_score is None for answer in answers)
     elif name == "graded":
         rows = await _rows(
             "SELECT status, superseded_at, contract_digest FROM evaluations WHERE link_id = :l",
@@ -636,46 +628,3 @@ def test_the_golden_journey(by_candidate: bool) -> None:
         assert dashes_seen == [], "; ".join(dashes_seen)
     finally:
         asyncio.run(harness_world.teardown(world, sessions=sessions))
-
-
-async def test_an_assessment_begun_before_the_paper_is_finished_and_graded() -> None:
-    """W-91: a candidate midway through the old assessment finishes that one:
-    it resumes as a conversation, is charged once, and is graded and reported."""
-    if not await _reachable():
-        pytest.skip("no database reachable")
-    factory, model = cw.sessions(), GoldenModel()
-    person = await create_candidate_session(factory)
-    world = await cw.seed(
-        factory, candidate_id=person.candidate_id, started=True, open_turn=True
-    )
-    try:
-        with cw.client(person) as http, model.installed():
-            turn = http.post(f"{cw.BASE}/conversations/links/{world.link}/start").json()
-            for _ in range(8):
-                if turn["status"] == "completed":
-                    break
-                sent = http.post(
-                    f"{cw.BASE}/conversations/{world.conversation}/respond",
-                    json={"turn_seq": turn["turn_seq"], "answer": cw.TEXT_ANSWER},
-                )
-                assert sent.status_code == 200, sent.text
-                turn = sent.json()
-            assert turn["status"] == "completed", turn
-            assert dispatch_mod.recorded_names().count("pickready.run_functional_assessment") == 1
-            await asyncio.to_thread(run_functional_assessment, str(world.link))
-        assert model.unscripted == []
-        row = await cw.conversation_row(factory, world)
-        assert (row.mode == "paper", row.submit_reason) == (False, None)
-        assert row.credit_event == "completed_assessment"
-        rows = await _rows(
-            "SELECT d.category, d.assessment_status FROM report_dimensions d "
-            "JOIN functional_skills_reports r ON r.id = d.report_id "
-            "WHERE r.job_candidate_link_id = :l ORDER BY d.category",
-            l=str(world.link),
-        )
-        assert [(r.category, r.assessment_status) for r in rows] == [
-            ("behavioural", "graded"), ("must_have", "graded"), ("nice_to_have", "graded"),
-        ]
-    finally:
-        await cw.cleanup(factory, world)
-        await close_candidate_session(factory, person)

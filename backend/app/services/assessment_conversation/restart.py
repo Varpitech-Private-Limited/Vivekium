@@ -13,8 +13,10 @@ twice: the second run finds the new format and changes nothing.
   answers and voice rows cascade) and the paper's `assessment_cases`, the
   conversation's `assessment_messages` (the ordinal space restarts) and its
   `proctoring_sessions` row (unique per conversation).
-- Consent is not deleted: the bumped consent version makes the old tick
-  insufficient, and the new tick replaces it.
+- Consent is not deleted. The bumped consent version makes the old tick
+  insufficient, and as a second layer the row is marked as no longer covering
+  sharing (`report_download_version` cleared), so `require_consent` refuses it
+  before the start until the new tick replaces it.
 - Credit fields are untouched; the one charge happens on completion, keyed
   per conversation, so a restart never charges twice.
 - A finished assessment (completed, or ended by proctoring) is never touched.
@@ -24,13 +26,13 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import AssessmentConversation, AssessmentMessage, CandidateQuestion
 from app.models.assessment_paper import AssessmentCase
 from app.models.candidate import JobCandidateLink
-from app.models.dual_mode import MODE_CONVERSATIONAL
+from app.models.dual_mode import MODE_CONVERSATIONAL, AssessmentConsent
 from app.models.proctoring import ProctoringSession
 from app.services.assessment_conversation import pauses
 
@@ -113,6 +115,14 @@ async def reset_if_older(
         .returning(ProctoringSession.id),
     )
     await pauses.close_all_open(session, conversation.id, at=now)
+    consents = (
+        await session.execute(
+            update(AssessmentConsent)
+            .where(AssessmentConsent.conversation_id == conversation.id)
+            .values(report_download_version=None)
+            .returning(AssessmentConsent.id)
+        )
+    ).all()
     conversation.mode = MODE_CONVERSATIONAL
     for column in (
         "started_at", "deadline_at", "submit_reason", "prompt_shown_at", "end_reason",
@@ -130,7 +140,7 @@ async def reset_if_older(
     await session.flush()
     logger.warning(
         "interview.restarted conversation_id=%s from_mode=%s started=%s questions=%d "
-        "cases=%d messages=%d proctoring_sessions=%d",
-        conversation.id, was[0], was[1], questions, cases, messages, proctoring,
+        "cases=%d messages=%d proctoring_sessions=%d consents_invalidated=%d",
+        conversation.id, was[0], was[1], questions, cases, messages, proctoring, len(consents),
     )
     return True

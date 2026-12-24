@@ -201,9 +201,9 @@ ENTRY_POINTS_WITHOUT_CALLERS: dict[tuple[str, str], str] = {
     # when the start moved into a service. The owning directory is
     # `app/services`, so this asks about callers in routes, workers and scripts.
     ("app/services/assessment_contract.py", "lock_contract"): (
-        "reached only through assessment_paper/delivery.py `start`, which the "
-        "paper's start route calls; tests/test_start_locks_contract.py proves "
-        "the start binds the snapshot Miti grades against."
+        "reached only through assessment_conversation/turns.py `start`, which "
+        "the interview's start route calls; tests/test_interview_engine.py "
+        "proves the start binds the contract Miti grades against."
     ),
     ("app/services/assessment_contract.py", "load_contract_for_conversation"): (
         "Vaada (conversation start) and Miti (grading) both read the contract "

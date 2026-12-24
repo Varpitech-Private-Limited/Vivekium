@@ -30,7 +30,7 @@ CHROME = (
 #: question-writer); restated here as the expectation the engine must honour.
 TOTAL_BY_LEVEL = {"Entry Level": 25, "Junior": 25, "Managerial": 15, "Leadership": 15, "CXO": 15}
 #: Fifteen words: relevant and long enough, so it moves on.
-LONG = "I designed the settlement service, chose Postgres for its locking, and cut the nightly run by half."
+LONG = "I designed the settlement service, chose Postgres for locking, and cut the run by half."
 #: Fourteen words: one short of moving on.
 FOURTEEN = "I designed the settlement service and chose Postgres because the locking model fit well."
 SHORT = "I do not know."

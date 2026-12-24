@@ -293,23 +293,28 @@ async def _invited_conversation(
 
 
 async def _candidate_conversation(
-    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID
+    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID, request: Request | None = None
 ) -> tuple[JobCandidateLink, Job, AssessmentConversation]:
     """The invited conversation behind a candidate's link, locked. Consent
     comes first in the flow, so an assessment of an older format is reset
-    here before anything is recorded against it (`restart`)."""
+    here before anything is recorded against it (`restart`). With `request`,
+    an unsupported browser is refused first."""
     link, job = await _candidate_link(session, user, link_id)
     conversation = await _invited_conversation(session, link, lock=True)
+    if request is not None:
+        _require_supported_browser(request)
     await restart.reset_if_older(session, conversation, link, now=datetime.now(timezone.utc))
     turns.require_open_job(job, conversation)
     return link, job, conversation
 
 
 async def _interview_by_link(
-    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID
+    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID, request: Request | None = None
 ) -> turns.Interview:
     link, job = await _candidate_link(session, user, link_id)
     conversation = await _invited_conversation(session, link, lock=True)
+    if request is not None:
+        _require_supported_browser(request)
     return await turns.open_interview(session, job=job, link=link, conversation=conversation)
 
 
@@ -374,8 +379,7 @@ async def start_interview(
     """Start the interview, or come back to it. A reload returns the same
     prompt, draft and clock; a wait for the next question is polled here
     (every three seconds, inside the limit)."""
-    _require_supported_browser(request)
-    iv = await _interview_by_link(session, user, link_id)
+    iv = await _interview_by_link(session, user, link_id, request)
     state, message = await turns.start(iv)
     if state not in (turns.IN_PROGRESS, turns.FINISHED):
         raise HTTPException(status_code=409, detail=message or turns.PREPARING_DETAIL)
@@ -479,8 +483,7 @@ async def accept_assessment_consent(
     """Record the candidate's acceptance. Only acceptance is recorded; a
     decline stores nothing. Idempotent. The server requires the tick, and a
     phone or a browser other than desktop Chrome or Edge is refused first."""
-    _require_supported_browser(request)
-    link, _job, conversation = await _candidate_conversation(session, user, link_id)
+    link, _job, conversation = await _candidate_conversation(session, user, link_id, request)
     consent = await assessment_consent.record_consent(
         session,
         conversation,

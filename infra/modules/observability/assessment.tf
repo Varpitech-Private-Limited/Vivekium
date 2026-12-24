@@ -8,7 +8,6 @@ locals {
   # Task to the function that consumes its queue (functions module, queue_consumers).
   assessment_tasks = {
     paper-generation = { task = "pickready.generate_candidate_questions", function = "worker-long" }
-    coding-review    = { task = "pickready.review_paper_coding", function = "worker-long" }
     grading          = { task = "pickready.run_functional_assessment", function = "worker-long" }
     vhint-analysis   = { task = "pickready.generate_vhint_analysis", function = "worker-long" }
     papers-sweep     = { task = "pickready.reconcile_interviews", function = "worker-long" }

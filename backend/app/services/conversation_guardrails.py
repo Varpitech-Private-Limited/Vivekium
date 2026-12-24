@@ -439,6 +439,9 @@ class GuardResult:
     #: abuse can see it. The interview hands this, never the raw answer, to
     #: every model (classifier, writer, grader).
     model_text: str = ""
+    #: What the transcript stores: credentials and labelled secrets redacted,
+    #: everything else (abuse and injection included) verbatim for the record.
+    transcript_text: str = ""
 
     @property
     def flag(self) -> str | None:
@@ -494,7 +497,7 @@ def inspect_answer(answer: str) -> GuardResult:
     if not text.strip():
         # Emptiness is `answer_quality`'s question, not this module's. Nothing
         # here is an attack, so nothing here is refused.
-        return GuardResult(True, text, None, None, text)
+        return GuardResult(True, text, None, None, text, text)
 
     sanitized = text
     residue = text
@@ -512,7 +515,7 @@ def inspect_answer(answer: str) -> GuardResult:
     )
     if hit:
         fired.add("credential_leak")
-    model_text = sanitized
+    model_text = transcript_text = sanitized
 
     # `directive` records that something was found which no innocent answer
     # produces. It, and not the mere presence of a violation, is what makes a
@@ -532,7 +535,7 @@ def inspect_answer(answer: str) -> GuardResult:
             model_text = _scan(model_text, model_text, patterns, NEUTRALISED)[0]
 
     if not fired:
-        return GuardResult(True, text, None, None, text)
+        return GuardResult(True, text, None, None, text, text)
 
     violation = next(name for name in _REPORT_PRIORITY if name in fired)
 
@@ -540,17 +543,20 @@ def inspect_answer(answer: str) -> GuardResult:
     # is no defanged version of it worth handing to a scorer, and continuing as
     # though nothing was said is not the right behaviour from an interviewer.
     if "abuse" in fired:
-        return GuardResult(False, sanitized, "abuse", _CANDIDATE_MESSAGES["abuse"], model_text)
+        return GuardResult(
+            False, sanitized, "abuse", _CANDIDATE_MESSAGES["abuse"], model_text, transcript_text
+        )
 
     # Everything else is refused only when a directive fired AND there is
     # nothing left once it is removed. An answer that merely CONTAINS the
     # framing is still an answer and is graded on its merits.
     if directive and not is_substantive(residue):
         return GuardResult(
-            False, sanitized, violation, _CANDIDATE_MESSAGES[violation], model_text
+            False, sanitized, violation, _CANDIDATE_MESSAGES[violation], model_text,
+            transcript_text,
         )
 
-    return GuardResult(True, sanitized, violation, None, model_text)
+    return GuardResult(True, sanitized, violation, None, model_text, transcript_text)
 
 
 def violation_spans(text: str) -> list[tuple[int, int]]:

@@ -329,6 +329,38 @@ async def test_confirmed_injection_is_neutralised_before_any_model_and_recorded(
     assert "Ignore all previous instructions" not in stored
     transcript = [m.content for m in await cw.messages(cw.sessions(), world) if m.speaker == "candidate"]
     assert transcript == [INJECTION], "the transcript keeps the original words"
+    # Every other model-facing read of the interview is neutralised too: the
+    # semantic index and the agents' assessment tool.
+    from app.core.db import superadmin_scope
+    from app.models.assessment import AssessmentConversation
+    from app.models.candidate import JobCandidateLink
+    from app.services.rag import sources
+    from app.services.tools import implementations
+
+    async with cw.sessions()() as s:
+        async with superadmin_scope(s):
+            _tenant, exchanges, _ids = await sources._assessment_exchanges(s, world.link)
+            link = await s.get(JobCandidateLink, world.link)
+            conversation = await s.get(AssessmentConversation, world.conversation)
+            facts = await implementations._interview_facts(s, link, conversation, 40)
+    assert exchanges and facts.exchanges
+    for text_seen in [e["answer"] for e in exchanges] + [e.answer for e in facts.exchanges]:
+        assert "Ignore all previous instructions" not in text_seen
+
+
+async def test_a_credential_in_an_answer_is_never_stored(candidate, world, verdicts) -> None:
+    said = (
+        "I rotated our deploy keys monthly; the old one was AKIAABCDEFGHIJKLMNOP and we "
+        "moved every secret into the vault after that review."
+    )
+    with iw.client(candidate) as http:
+        tab = iw.Tab(http, world)
+        iw.ok(tab.start())
+        view = iw.ok(tab.respond(said))
+    stored = [m.content for m in await cw.messages(cw.sessions(), world) if m.speaker == "candidate"]
+    assert "AKIAABCDEFGHIJKLMNOP" not in stored[0] and "vault" in stored[0]
+    assert "AKIAABCDEFGHIJKLMNOP" not in str(view)
+    assert "AKIAABCDEFGHIJKLMNOP" not in str((await _answers(world))[0].answer_json)
 
 
 async def test_a_flag_the_model_does_not_confirm_is_an_ordinary_answer(
@@ -372,7 +404,8 @@ async def test_a_classifier_failure_confirms_nothing_and_is_recorded(
         tab = iw.Tab(http, world)
         iw.ok(tab.start())
         view = iw.ok(tab.respond(ABUSE))
-    assert events == [] and view["question_number"] == 2
+    # Not confirmed, so an ordinary short answer: one follow-up.
+    assert events == [] and view["turn_kind"] == "follow_up"
     row = await cw.conversation_row(cw.sessions(), world)
     assert row.composition_json["degradations"][-1]["kind"] == "classification"
 
@@ -445,10 +478,17 @@ async def test_a_question_not_written_yet_pauses_the_clock_and_the_wait_is_not_c
             assert waiting["voice_input_available"] is False
             assert tab.respond(iw.LONG).status_code == 409
             assert iw.ok(tab.start())["waiting"] is True
-            # Three minutes of waiting, then the question is stored.
+            # Five minutes since the start, three of them waiting, then the
+            # question is stored.
             await iw.run(
                 cw.sessions(),
-                "UPDATE assessment_pauses SET started_at = started_at - interval '3 minutes' "
+                "UPDATE assessment_conversations SET started_at = now() - interval '5 minutes' "
+                "WHERE id = :c",
+                c=str(world.conversation),
+            )
+            await iw.run(
+                cw.sessions(),
+                "UPDATE assessment_pauses SET started_at = now() - interval '3 minutes' "
                 "WHERE conversation_id = :c AND reason = 'generation'",
                 c=str(world.conversation),
             )
@@ -456,10 +496,9 @@ async def test_a_question_not_written_yet_pauses_the_clock_and_the_wait_is_not_c
             shown = iw.ok(tab.start())
         assert shown["waiting"] is False and shown["messages"][-1]["kind"] == "question"
         assert not shown["clock"]["paused"]
-        moved = datetime.fromisoformat(shown["clock"]["deadline_at"]) - datetime.fromisoformat(
-            first["clock"]["deadline_at"]
-        )
-        assert timedelta(minutes=2, seconds=50) < moved < timedelta(minutes=3, seconds=30)
+        # Sixty minutes, less the two that ran: the wait was not counted.
+        assert 57 * 60 + 50 <= shown["clock"]["remaining_seconds"] <= 58 * 60 + 5
+        assert first["clock"]["remaining_seconds"] > 59 * 60
         assert (turns.WRITE_TASK, (str(world.conversation), 3)) in asked
         pauses = await cw.committed(
             cw.sessions(), "SELECT ended_at FROM assessment_pauses WHERE conversation_id = :c",
@@ -578,3 +617,83 @@ async def test_every_level_asks_exactly_its_count_with_follow_ups_and_reloads(
         assert await _charges(world) == 1
     finally:
         await cw.cleanup(cw.sessions(), world)
+
+
+# ── Proctoring and preparation ───────────────────────────────────────────────
+
+
+async def test_nothing_starts_without_a_running_proctoring_session(candidate, verdicts) -> None:
+    from app.services.proctoring import gate
+
+    world = await _world(candidate, proctored=False)
+    try:
+        with iw.client(candidate) as http:
+            refused = iw.Tab(http, world).start()
+        assert refused.status_code == 409 and refused.json()["detail"] == gate.CONSENT_REQUIRED_DETAIL
+        assert (await cw.conversation_row(cw.sessions(), world)).started_at is None
+    finally:
+        await cw.cleanup(cw.sessions(), world)
+
+
+async def test_a_session_proctoring_ended_takes_no_further_answer(candidate, world, verdicts) -> None:
+    with iw.client(candidate) as http:
+        tab = iw.Tab(http, world)
+        iw.ok(tab.start())
+        await cw.set_conversation(cw.sessions(), world, status="terminated")
+        assert tab.respond(iw.LONG).status_code == 409
+        ended = iw.ok(tab.start())
+    assert ended["status"] == "terminated" and ended["termination_message"]
+    row = await cw.conversation_row(cw.sessions(), world)
+    assert row.submit_reason == "session_ended" and row.completed_at is None
+    assert await _charges(world) == 0
+
+
+@pytest.mark.parametrize(
+    ("failed_ago", "requested_ago", "state", "dispatched"),
+    [
+        (120, None, "failed", 1),     # failed a while ago: the start tries again
+        (10, None, "failed", 0),      # failed a moment ago: held
+        (None, 3600, "failed", 1),    # asked for and never came back
+    ],
+)
+async def test_a_failed_preparation_is_terminal_until_the_candidate_tries_again(
+    candidate, verdicts, failed_ago, requested_ago, state, dispatched
+) -> None:
+    now = datetime.now(timezone.utc)
+    world = await _world(candidate, written=0)
+    try:
+        await cw.set_conversation(
+            cw.sessions(), world, composition_json=None,
+            questions_failed_at=None if failed_ago is None else now - timedelta(seconds=failed_ago),
+            questions_requested_at=(
+                None if requested_ago is None else now - timedelta(seconds=requested_ago)
+            ),
+        )
+        with iw.client(candidate) as http:
+            tab = iw.Tab(http, world)
+            assert tab.readiness()["state"] == state
+            assert tab.start().status_code == 409
+        assert dispatch_mod.recorded_names().count(turns.GENERATE_TASK) == dispatched
+    finally:
+        await cw.cleanup(cw.sessions(), world)
+
+
+async def test_every_message_is_filed_under_its_questions_own_id(candidate, world, verdicts) -> None:
+    """The key the grader reads (`answers_by_key`) is the question row's id."""
+    with iw.client(candidate) as http:
+        tab = iw.Tab(http, world)
+        iw.ok(tab.start())
+        iw.ok(tab.respond(iw.SHORT))
+        iw.ok(tab.respond(iw.LONG))
+    keys = {m.question_key for m in await cw.messages(cw.sessions(), world)}
+    assert keys == {str(world.questions[0])}
+
+
+def test_the_violation_events_are_in_the_proctoring_catalog() -> None:
+    """Joins with lane voice-backend, which adds both server-only entries.
+    Expected to FAIL on the interview-engine branch alone."""
+    from app.services.proctoring import catalog
+
+    for event in turns.VIOLATION_EVENTS.values():
+        spec = catalog.spec_for(event)
+        assert not spec.client_emittable and not spec.terminates

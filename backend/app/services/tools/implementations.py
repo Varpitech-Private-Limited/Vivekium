@@ -34,8 +34,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Job, JobCandidateLink, Profile
 from app.models.assessment import (
+    AssessmentAnswer,
     AssessmentConversation,
     AssessmentMessage,
+    CandidateQuestion,
     JobCompetency,
 )
 from app.services import rating
@@ -284,6 +286,9 @@ async def _extract_assessment(
             link_id=link.id, status="not_started", grade="", exchanges=()
         )
 
+    if (conversation.composition_json or {}).get("format") == "ai_interview_v1":
+        return await _interview_facts(session, link, conversation, payload.max_exchanges)
+
     messages = list(
         (
             await session.execute(
@@ -312,6 +317,43 @@ async def _extract_assessment(
             for question, answer in kept
         ),
         truncated=len(pairs) > len(kept),
+    )
+
+
+async def _interview_facts(
+    session: AsyncSession, link: JobCandidateLink, conversation: AssessmentConversation,
+    limit: int,
+) -> schemas.AssessmentFacts:
+    """An interview (W-106), read from its answer rows: the NEUTRALISED text
+    every model reads, never the transcript, which keeps a candidate's original
+    words and any injected framing in them."""
+    rows = (
+        await session.execute(
+            select(CandidateQuestion, AssessmentAnswer)
+            .join(AssessmentAnswer, AssessmentAnswer.question_id == CandidateQuestion.id)
+            .where(AssessmentAnswer.conversation_id == conversation.id)
+            .order_by(CandidateQuestion.ordinal)
+        )
+    ).all()
+    exchanges = [
+        schemas.Exchange(
+            question_key=str(question.id),
+            domain=question.section or "question",
+            question=question.prompt,
+            answer="\n\n".join(
+                str(answer.answer_json.get(part)) for part in ("main", "extra")
+                if (answer.answer_json or {}).get(part)
+            ),
+        )
+        for question, answer in rows
+    ]
+    return schemas.AssessmentFacts(
+        link_id=link.id,
+        conversation_id=conversation.id,
+        status=conversation.status,
+        grade=conversation.grade,
+        exchanges=tuple(exchanges[:limit]),
+        truncated=len(exchanges) > limit,
     )
 
 

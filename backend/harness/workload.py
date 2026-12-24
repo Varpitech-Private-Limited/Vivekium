@@ -948,7 +948,7 @@ def _open_an_uninvited_assessment(
         ctx,
         "open_an_uninvited_assessment",
         "POST",
-        f"{V2}/assessments/papers/{link}/start",
+        f"{V2}/assessments/conversations/links/{link}/start",
     )
     ctx.stage("uninvited_assessment_attempted")
 

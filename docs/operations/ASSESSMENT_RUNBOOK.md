@@ -1,6 +1,6 @@
 # Assessment runbook
 
-**Status:** current. **Reviewed:** 2026-12-24 against `backend/app/workers/` (`runtime.py`, `tasks_questions.py`, `tasks_paper.py`, `tasks.py`, `tasks_health.py`), `backend/app/api/vhint.py`, migrations 0165 to 0168, `infra/modules/observability/` and `.github/workflows/ai-check.yml`. The assessment itself: [ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md). The job ledger and queues: [BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md). Other alarms: [ALARM_RUNBOOK.md](ALARM_RUNBOOK.md). Account, region and profile: [DEPLOY_AWS.md](DEPLOY_AWS.md).
+**Status:** current. **Reviewed:** 2026-12-24 against `backend/app/workers/` (`runtime.py`, `tasks_questions.py`, `tasks_interview.py`, `tasks.py`, `tasks_health.py`), `backend/app/api/vhint.py`, migrations 0165 to 0168, `infra/modules/observability/` and `.github/workflows/ai-check.yml`. The assessment itself: [ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md). The job ledger and queues: [BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md). Other alarms: [ALARM_RUNBOOK.md](ALARM_RUNBOOK.md). Account, region and profile: [DEPLOY_AWS.md](DEPLOY_AWS.md).
 
 Every command below is run by the owner with the `vivekium-admin` profile in `ap-south-1`. Log lines carry ids only (application `link_id`, `conversation_id`, `project_id`, `run_id`), never a name, an answer or a grade; to learn who an id is, read the row in the product, not the log.
 
@@ -9,12 +9,11 @@ Every command below is run by the owner with the `vivekium-admin` profile in `ap
 | Part | Task | Queue (dead-letter queue) | Log group | Done line | Failure lines |
 |---|---|---|---|---|---|
 | Paper generation | `pickready.generate_candidate_questions`, one attempt | `scoring` (`vivekium-scoring-dlq`) | `/aws/lambda/vivekium-worker-long` | `assessment_paper.task_done`, `assessment_paper.written` | `assessment_paper.failed link_id=`, `assessment_paper.call_failed prompt= error=`, `taskrun.failed task=pickready.generate_candidate_questions` |
-| Coding review | `pickready.review_paper_coding`, three attempts | `scoring` | `/aws/lambda/vivekium-worker-long` | `taskrun.succeeded task=pickready.review_paper_coding` | `paper_coding_review.not_written`, `paper_coding_review.needs_a_person`, `paper_syntax.child_failed`, `taskrun.failed task=pickready.review_paper_coding` |
 | Project reading | `pickready.process_candidate_project`, two attempts | `waiting-person` (`vivekium-waiting-person-dlq`) | `/aws/lambda/vivekium-worker` | `project_evidence.processed` | `project_evidence.source_unavailable`, `project_evidence.nothing_read`, `project_evidence.ai_unavailable`, `document_reader.refused`, `document_reader.unreadable`, `taskrun.failed task=pickready.process_candidate_project` |
 | Grading | `pickready.run_functional_assessment` | `scoring` | `/aws/lambda/vivekium-worker-long` | `taskrun.succeeded task=pickready.run_functional_assessment` | `miti.paper_skill_not_assessed`, `miti.not_assessed_final_report` (alarmed), `taskrun.failed task=pickready.run_functional_assessment` |
 | V-HINT Analysis | `pickready.generate_vhint_analysis`, two attempts | `scoring` | `/aws/lambda/vivekium-worker-long` | `vhint.analysis_written link_id= version=` | `vhint.not_due ... reason=` (waiting, not failed), `taskrun.failed task=pickready.generate_vhint_analysis`, `prism.statement_withheld_for_review` (alarmed) |
 | PDF | rendered in the request `GET /api/v2/vhint/links/{link_id}/pdf`, no task | none | `/aws/lambda/vivekium-api` | none (the audit row `VHINT_PDF_DOWNLOADED` is written only after the bytes exist) | a traceback through `download_analysis_pdf` and `pdf.render`; `vhint_pdf.shaping_unavailable` (letters set unjoined, not a failure) |
-| Paper sweep | `pickready.reconcile_assessment_papers` | `data-duties` (`vivekium-data-duties-dlq`) | `/aws/lambda/vivekium-worker-long` | `papers.swept due= closed= reviews_resent=` | `papers.settle_failed conversation_id=`, `taskrun.failed task=pickready.reconcile_assessment_papers` |
+| Interview sweep | `pickready.reconcile_interviews` | `data-duties` (`vivekium-data-duties-dlq`) | `/aws/lambda/vivekium-worker-long` | `interviews.swept due= closed=` | `interviews.settle_failed conversation_id=`, `interview.generation_failed conversation_id=`, `taskrun.failed task=pickready.reconcile_interviews` |
 
 A tracked task that raised after its retries logs `taskrun.failed task=<name> run_id=<id> error=<class>` with the traceback; its `background_jobs` row reads `failed` with `worker_error`. Lambda `Errors` does not move for it: the worker reports the message as a batch item failure, SQS offers it again, and the ledger skips the redelivery (`taskrun.duplicate_skipped`). That is why the alarm below reads the log. Only a timeout or a crash of the worker itself moves `vivekium-worker-long-errors` or `vivekium-worker-errors`.
 
@@ -22,7 +21,7 @@ Logs Insights, last 24 hours, on the log group of the row above:
 
 ```
 fields @timestamp, @message
-| filter @message like /taskrun.failed task=pickready.(generate_candidate_questions|review_paper_coding|run_functional_assessment|generate_vhint_analysis|reconcile_assessment_papers|process_candidate_project)/
+| filter @message like /taskrun.failed task=pickready.(generate_candidate_questions|run_functional_assessment|generate_vhint_analysis|reconcile_interviews|process_candidate_project)/
 | sort @timestamp desc
 ```
 
@@ -30,28 +29,27 @@ Then follow one id: `filter @message like /<link_id or run_id>/`.
 
 ## assessment-task-failed
 
-`vivekium-assessment-task-failed`: one of the six tasks above logged `taskrun.failed` in 5 minutes (any one is a page). Run the query above to see which task and which id.
+`vivekium-assessment-task-failed`: one of the five tasks above logged `taskrun.failed` in 5 minutes (any one is a page). Run the query above to see which task and which id.
 
 - **Paper generation.** The candidate sees a terminal "could not prepare" state (`assessment_conversations.questions_failed_at`), not a spinner. Look for `assessment_paper.call_failed` (the model did not answer) and `llm_router.breaker_open` (the `model-vendor-trouble` alarm fires too). The candidate's "Try again" dispatches a new run, which continues from the rounds the failed one confirmed. Nothing to re-drive by hand.
-- **Coding review.** After the last attempt the answer is written Not assessed, so a failure here means the review could not even be recorded. The paper sweep resends a review still owed between one hour and 46 hours after the paper ended (`reviews_resent` in `papers.swept`); grading stops waiting for it after 48 hours (`REVIEW_MAX_WAIT`).
 - **Grading or V-HINT Analysis.** The first failed V-HINT run sets one run of `pickready.release_held_assessments` 30 minutes later; the nightly run of that sweep orders every later one, up to six recorded failures. Past that the application reads "could not be written after several attempts", and locking the job's V-HINT settings, or changing them with a reason, orders it again.
 - **Project reading.** A fetch or reading failure is counted on the project row; at the bound the project ends `failed_extraction` with a sentence the candidate can act on, and the assessment does not start until the projects given are read. `pickready.reconcile_project_intake` runs nightly.
-- **Paper sweep.** See papers-not-swept below.
+- **Interview sweep.** See papers-not-swept below.
 
 ## papers-not-swept
 
-`vivekium-papers-not-swept`: no `papers.swept` line in `vivekium-worker-long` for 26 hours in a row. Missing data counts as breaching.
+`vivekium-papers-not-swept` (the alarm keeps its name): no `interviews.swept` line in `vivekium-worker-long` for 26 hours in a row. Missing data counts as breaching.
 
-How the sweep behaves: it runs once at each paper's deadline (a one-time EventBridge Scheduler schedule in the `vivekium` group, one minute after `deadline_at`), when proctoring ends a session, and nightly at 02:00 India time (`vivekium` group, `pickready.reconcile_assessment_papers`, sending to `data-duties`). Each run takes up to 200 overdue papers, closes each in its own transaction under its row lock (so a candidate's own last request and the sweep never close a paper twice), resends lost coding reviews, and orders itself again when the batch was full. A paper that cannot be closed is logged `papers.settle_failed`, the others still close, and the run then raises. A run from a schedule carries no run id, so SQS offers it again (after the 1,200 s visibility timeout) up to five times and then dead-letters it: `vivekium-data-duties-dead-letters` fires. Every run is safe to repeat.
+How the sweep behaves: it runs once at each interview's deadline (a one-time EventBridge Scheduler schedule in the `vivekium` group, `assessment_submit_grace_seconds` after `deadline_at`), when proctoring ends a session, and nightly at 02:00 India time (`vivekium` group, `pickready.reconcile_interviews`, sending to `data-duties`). Each run takes up to 200 overdue interviews, closes each in its own transaction under its row lock (so a candidate's own last request and the sweep never close one twice), and orders itself again when the batch was full. An interview whose next question never came within `assessment_generation_wait_seconds` ends as `generation_failed`, with no charge. One that cannot be closed is logged `interviews.settle_failed`, the others still close, and the run then raises. A run from a schedule carries no run id, so SQS offers it again (after the 1,200 s visibility timeout) up to five times and then dead-letters it: `vivekium-data-duties-dead-letters` fires. Every run is safe to repeat.
 
 - **First check:** the schedule (`aws scheduler get-schedule --group-name vivekium --name <name>`; the name is in `infra/modules/schedules`), the `vivekium-data-duties-oldest-message` and `-dead-letters` alarms, and `vivekium-worker-long` for `worker.message_failed`.
 - **Run it once by hand,** the message the schedule sends:
 
 ```powershell
-aws sqs send-message --queue-url https://sqs.ap-south-1.amazonaws.com/646145579297/vivekium-data-duties --message-body '{"run_id":"","task":"pickready.reconcile_assessment_papers","args":[],"kwargs":{}}' --profile vivekium-admin --region ap-south-1
+aws sqs send-message --queue-url https://sqs.ap-south-1.amazonaws.com/646145579297/vivekium-data-duties --message-body '{"run_id":"","task":"pickready.reconcile_interviews","args":[],"kwargs":{}}' --profile vivekium-admin --region ap-south-1
 ```
 
-- **What waits meanwhile:** papers whose time is over stay open on the server until a sweep or the candidate's own next request closes them; grading starts only after the close.
+- **What waits meanwhile:** interviews whose time is over stay open on the server until a sweep or the candidate's own next request closes them; grading starts only after the close.
 
 ## ai-check-failed
 
@@ -82,12 +80,13 @@ Read the bodies first: each names its `task` and `args`, ids only. With no desti
 
 ## Rollback
 
-`rollback.yml` moves all five functions back to an earlier release; the schema stays. The migration chain of this release is `0165_assessment_paper`, `0167_project_record`, `0166_evaluation_cycles`, `0168_vhint_report_4` (head), in that order. The migrate function only runs `alembic upgrade head`; no workflow downgrades.
+`rollback.yml` moves all five functions back to an earlier release; the schema stays. The migration chain of this release is `0165_assessment_paper`, `0167_project_record`, `0166_evaluation_cycles`, `0168_vhint_report_4`, `0169_ai_interview` (head), in that order. The migrate function only runs `alembic upgrade head`; no workflow downgrades.
 
 What each downgrade allows:
 
 | Migration | Downgrade |
 |---|---|
+| `0169_ai_interview` | Refuses while any interview row (a `generation` pause, a `generation_failed` end, an `interview` question or answer, a slot section) exists. |
 | `0168_vhint_report_4` | Refuses while any V-HINT Analysis is version 4.0 or reads Not assessed (rows are insert-only). After the first new Analysis it cannot run. |
 | `0166_evaluation_cycles` | Refuses once a run froze a cycle (any cycle not `before_cycles`, any `cycle` contract snapshot) or an input was written for an empty seat. After the first matching run on the new code it cannot run. |
 | `0167_project_record` | Always runs, and drops `source_revision`, `contribution_json` and `record_verified_at` from `candidate_projects`: that data is lost. |

@@ -521,7 +521,7 @@ def require_turn(conversation: AssessmentConversation, turn_seq: int) -> None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=STALE_TURN_DETAIL)
 
 
-def _require_answerable(iv: Interview, turn_seq: int) -> None:
+def _require_open_prompt(iv: Interview, turn_seq: int) -> None:
     if iv.finished:
         raise HTTPException(status_code=409, detail=COMPLETE_DETAIL)
     if iv.conversation.started_at is None:
@@ -695,7 +695,7 @@ async def respond(
     An answer that arrives after the deadline plus the grace is not recorded:
     `open_interview` has already closed the interview, so this is a 409.
     """
-    _require_answerable(iv, turn_seq)
+    _require_open_prompt(iv, turn_seq)
     input_kind = effective_input(iv.conversation, turn_seq, input_kind)
     text = answer.strip()
     if not text:
@@ -708,7 +708,9 @@ async def respond(
     guard = conversation_guardrails.inspect_answer(text)
     violation, off_topic = await _judge(iv, question, guard, extra=extra_kind is not None, words=words)
     label = answer_label(violation, words=words, off_topic=off_topic)
-    message = await _say(iv, KIND_ANSWER, text, str(question.id), label=label)
+    # The transcript keeps the words, abuse and injection included, with any
+    # credential redacted; every model reads `guard.model_text` instead.
+    message = await _say(iv, KIND_ANSWER, guard.transcript_text, str(question.id), label=label)
     await _store_answer(
         iv, question, message, guard.model_text, extra_kind=extra_kind, input_kind=input_kind
     )
@@ -750,7 +752,7 @@ async def respond(
 async def save_draft(iv: Interview, *, turn_seq: int, answer: str) -> None:
     """Keep the unsent answer for the prompt on screen, so a reload restores
     it. A draft is never submitted for the candidate."""
-    _require_answerable(iv, turn_seq)
+    _require_open_prompt(iv, turn_seq)
     iv.conversation.draft_answer_json = {"answer": answer}
     iv.conversation.draft_turn_seq = turn_seq
     iv.conversation.draft_saved_at = iv.now

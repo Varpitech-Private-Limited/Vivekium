@@ -128,12 +128,6 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "Phase 3", "JD markdown, resume, anchor and recent turns, each redacted", CANARY,
         "test_the_question_writer_prompt_carries_no_compensation",
     ),
-    "app/services/interviewer.py::_decide_assess": Builder(
-        "Phase 3", "the question and the candidate's answer", CANARY
-    ),
-    "app/services/interviewer.py::challenge_non_answer": Builder(
-        "Phase 3", "the question and the recent turns", CANARY
-    ),
     "app/services/answer_classification.py::classify._execute": Builder(
         "Phase 3", "the question and the candidate's answer", CANARY
     ),
@@ -770,20 +764,6 @@ def _answer() -> str:
     return f"{KEPT}. {PAY(f'My current CTC is {AMOUNT} ({SENTINEL})')}. " + "Tuned slow SQL queries with query plans. " * 6
 
 
-async def _follow_up() -> None:
-    from app.services import interviewer
-
-    turns = [{"speaker": "agent", "content": QUESTION}, {"speaker": "candidate", "content": _answer()}]
-    await interviewer._decide_assess({"question": QUESTION, "answer": _answer(), "transcript": turns})
-
-
-async def _challenge() -> None:
-    from app.services import interviewer
-
-    turns = [{"speaker": "agent", "content": QUESTION}, {"speaker": "candidate", "content": _answer()}]
-    await interviewer.challenge_non_answer(session=None, question=QUESTION, answer="asdf", transcript=turns)
-
-
 async def _classify() -> None:
     from app.services import answer_classification
 
@@ -893,7 +873,7 @@ async def _verification_email() -> None:
 
 @every_disguise
 @pytest.mark.parametrize("ask", [
-    _follow_up, _challenge, _classify, _evaluate, _fill_blank, _judge_item, _coding_review, _remark, _probes,
+    _classify, _evaluate, _fill_blank, _judge_item, _coding_review, _remark, _probes,
     _project, _verification_email,
 ])
 async def test_what_a_candidate_wrote_reaches_no_model_with_pay(monkeypatch, ask) -> None:

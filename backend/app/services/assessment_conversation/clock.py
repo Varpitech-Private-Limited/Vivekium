@@ -3,8 +3,8 @@
 The clock is DERIVED, never counted: the start plus sixty minutes plus the time
 the pause record stopped it (`pauses`, the one pause implementation). A
 `generation` pause (the next question is being written) and a `warning` pause
-(a proctoring warning is on screen) both stop it. There is no clock per
-question.
+(a proctoring warning is on screen) stop it, and nothing else does. There is
+no clock per question.
 
 `assessment_conversations.deadline_at` is that answer written down for the
 sweep, with a pause still open counted to the moment it can last run to, so a
@@ -75,7 +75,14 @@ def _deadline(
     return deadline
 
 
+#: The pauses that stop the interview clock. A `device_loss` or
+#: `transcription` row from before the interview is ignored: a lost
+#: microphone only hides the mic button (W-106).
+COUNTED: frozenset[str] = frozenset({pauses.PAUSE_GENERATION, pauses.PAUSE_WARNING})
+
+
 def read(started_at: datetime, intervals: Sequence[pauses.Interval], now: datetime) -> Clock:
+    intervals = [item for item in intervals if item.reason in COUNTED]
     deadline = _deadline(started_at, intervals, now)
     running = sorted(
         item.reason for item in intervals if item.open_at(now) and item.start < deadline
