@@ -260,19 +260,19 @@ async def test_a_withdrawal_closes_every_earlier_consent_and_a_new_tick_never_re
             "report_download_version = 2 WHERE conversation_id = :c RETURNING id",
             c=str(world.conversation),
         )
+        # One client for both ticks: the app's pool lives on the client's loop.
         with cw.client(candidate) as http:
             assert http.post(url, json={"agreed": True}).status_code == 200
-        await in_scope(lambda s: report_access.withdraw(
-            s, link_id=world.link, candidate_id=candidate.candidate_id,
-        ))
-        words = await cw.committed(
-            factory,
-            "SELECT report_download, report_download_withdrawn_at IS NOT NULL FROM assessment_consents "
-            "WHERE job_candidate_link_id = :l ORDER BY consented_at",
-            l=str(world.link),
-        )
-        assert [tuple(row) for row in words] == [("withdrawn", True), ("withdrawn", True)]
-        with cw.client(candidate) as http:
+            await in_scope(lambda s: report_access.withdraw(
+                s, link_id=world.link, candidate_id=candidate.candidate_id,
+            ))
+            words = await cw.committed(
+                factory,
+                "SELECT report_download, report_download_withdrawn_at IS NOT NULL "
+                "FROM assessment_consents WHERE job_candidate_link_id = :l ORDER BY consented_at",
+                l=str(world.link),
+            )
+            assert [tuple(row) for row in words] == [("withdrawn", True), ("withdrawn", True)]
             assert http.post(url, json={"agreed": True}).status_code == 200
         shared = await in_scope(lambda s: report_access.load_sharing(s, world.link))
         no_video = (403, report_access.VIDEO_NOT_SHARED)

@@ -222,7 +222,7 @@ CLOSED_WITHOUT_DETAIL = {
     *(f"transcript.sections.items.{key}" for key in (
         "number", "kind", "case_title", "situation", "question", "code.language", "code.text",
         "answer", "answer_code.language", "answer_code.text", "result", "correct_answer",
-        "explanation",
+        "explanation", "extra_question", "extra_answer", "grade_word", "reason",
     )),
 }
 
