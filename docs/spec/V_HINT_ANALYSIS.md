@@ -1,6 +1,6 @@
 # V-HINT Analysis
 
-**Status:** current. Report 4.0 released 2026-12-24 (register W-94 to W-96). **Reviewed:** 2026-12-23 against `services/vhint/`, `services/report_access.py` and `schemas/vhint_report.py`. Report 3.0, which it replaced: [record](../history/removal-vhint-report-3-2026-12-23.md).
+**Status:** current. Report 4.0 released 2026-12-24 (register W-94 to W-96). The interview transcript, the conduct penalty and consent without video are built, release pending (W-106). **Reviewed:** 2026-12-23 against `services/vhint/`, `services/report_access.py` and `schemas/vhint_report.py`; 2026-12-25 against the owner's AI interview specification and [../architecture/AI_INTERVIEW_DESIGN.md](../architecture/AI_INTERVIEW_DESIGN.md) section 6, not against running code. Report 3.0, which it replaced: [record](../history/removal-vhint-report-3-2026-12-23.md).
 **Source:** the owner's Report Model specification and sample, version 12 (W-94), over the owner's V-HINT developer specification of 7 December 2026 and Join and Stay document of 11 December 2026. The decisions are V-01 to V-58 and W-94 to W-96 in [../decisions/REGISTER.md](../decisions/REGISTER.md); the later one wins. Code cites the section numbers of this page.
 
 ## 1. What it is
@@ -27,7 +27,7 @@ Header; candidate; job brief; the scale; Overall Analysis; Job-based Requirement
 
 The hiring manager's decision (section 10) and the access panel (section 11) sit beside the report on screen and are not in the PDF.
 
-**The transcript** lists every question with its situation, the candidate's answer, the correct answer (one option on each line, drawn as a list, when a question has several), the explanation and a result: Right, Partly right or Wrong; Strongest, Acceptable, Weak or Harmful choice; Strong, Workable or Weak solution; or No response recorded.
+**The transcript** lists every main question of the interview in order, with its follow-up or redirect when there was one, the candidate's answer and the answer to the extra turn, one grade word (Highly Matching, Matching, Partly Matching or Not Matching) and a short reason. An unanswered question says so. No number appears beside any of it. A report from the 30 question paper keeps its own transcript of choices with right and wrong (section 16).
 
 ## 4. The four parameters
 
@@ -40,7 +40,7 @@ The hiring manager's decision (section 10) and the access panel (section 11) sit
 
 - One model call says which working area a question bears on. It is not told how the candidate did, so the grouping cannot follow the result.
 - Each parameter carries its grade, the strength of the evidence, a coverage sentence, what aligns, what is partial, gaps, contradictions, assumptions, remarks and probing questions.
-- **Evidence** names its source (Resume, Assessment, Coding, Project, Employer input, Candidate input, Document) and its status (for example Observed in assessment, Candidate-reported). A project explains a skill and never moves its grade.
+- **Evidence** names its source (Resume, Assessment, Project, Employer input, Candidate input, Document; Coding only on a report from the paper) and its status (for example Observed in assessment, Candidate-reported). A project explains a skill and never moves its grade.
 - A part nothing bore on reads Not assessed, says so in words written by code, and is left out of every mean.
 
 ## 5. Grades and the overall
@@ -59,14 +59,15 @@ The hiring manager's decision (section 10) and the access panel (section 11) sit
 - **Must-have.** One that was not shown holds the overall and the first parameter at Partly Matching. One that could not be assessed holds them at Matching. The report says which skill and why.
 - **Recommendation:** Proceed, Proceed with focus areas, Hold or Do not proceed (V-29), from the overall grade.
 - **Strength of evidence:** Strong, Moderate or Limited evidence.
-- Joining, stay, monitoring and background verification never move a grade.
+- **Conduct penalty (W-106).** Each confirmed abuse or prompt injection in the interview (a candidate message labelled `abusive` or `injection`) lowers the overall grade by one step, at most two steps, never below Not Matching. The recommendation and the ranking follow the lowered grade, and the report says why in words. It is computed in grading from the stored conversation labels, never from the proctoring package.
+- Joining, stay, monitoring events (tab, fullscreen, clipboard) and background verification never move a grade.
 
 ## 6. Expected outcomes and the job's settings
 
 Before any interview the hiring manager confirms the job level and five outcomes, and answers the joining and stay questions (section 18). The settings then lock.
 
 - The model suggests five outcomes from the job description and level. The hiring manager edits or replaces them, or attaches the job's KPIs or KRAs (PDF or DOCX, up to 10 MB), which are condensed to five with pay removed. The attachment is deleted at the lock.
-- The outcomes also shape the questions of the paper. No target is shown to a candidate.
+- The outcomes also shape the interview questions. No target is shown to a candidate.
 - When nobody holds the Hiring Manager role, a company administrator may lock, and the record says for whom (W-92, [HIRING_WORKFLOW.md](HIRING_WORKFLOW.md)).
 - **A job whose settings were never locked still gets its report**, from the locked skills. It is stored under settings version 0 and says what it was not told. A later lock writes version 1 beside it.
 
@@ -90,7 +91,7 @@ Pay, notice, joining date, work mode, documents and resignation acceptance are c
 
 ## 11. Consent, viewing, downloading and removal
 
-The consent is the one tick that starts the assessment; its wording is in [ASSESSMENT_FLOW.md](ASSESSMENT_FLOW.md) section 8. It covers the report and the video of the session, for this job only. `services/report_access.sharing` is the one decision for the page, the PDF, watching the video and downloading it.
+The consent is the one tick that starts the assessment; its wording is in [ASSESSMENT_FLOW.md](ASSESSMENT_FLOW.md) section 8. It covers the report and its transcript, for this job only. A new interview has no video (W-106); the Video column applies only to a recording stored for an earlier assessment, under the consent given for it, and a result with none shows none. `services/report_access.sharing` is the one decision for the page, the PDF, watching the video and downloading it.
 
 | The candidate | Report | Video |
 |---|---|---|
@@ -101,13 +102,13 @@ The consent is the one tick that starts the assessment; its wording is in [ASSES
 | Accepted the employer's request | View and download | Closed |
 | Assessed before any choice was asked | The earlier recorded rule | The earlier recorded rule |
 
-- **Withdrawal takes effect at once.** A copy already downloaded is flagged "Consent withdrawn" on the access panel, where the employer always sees the choice.
+- **Withdrawal is made through Vivekium support,** never from the assessment or the candidate's account (W-106), and takes effect at once. A copy already downloaded is flagged "Consent withdrawn" on the access panel, where the employer always sees the choice.
 - **The request.** After a refusal or withdrawal the employer may send one request with the undertaking "I will delete my copy when the job closes, and will not use it for another job or purpose." Silence is a decline.
 - **Nothing waits** for a day, a verification reply or a proctoring finding.
 - **Removal (V-21).** Everything for a job closes and is removed 30 days after the job closes.
 - **Permissions still apply.** Downloading needs `download_reports`. A reader without `view_detailed_analysis` gets the grades and summaries without evidence, probing questions or transcript. A reader without `view_bgv_findings` gets the background section withheld. Each says so in the report.
 
-**Routes**, under `/api/v2/vhint`: `GET /links/{id}` (the report), `/links/{id}/state` (below), `/links/{id}/pdf`, `POST /links/{id}/manager-decision`. Consent and requests are under `/api/v2/report-access`, the video under `/api/v1/videos`. The one button is Download V-HINT Report (PDF); the file is `Vivekium_VHINT_<Candidate>_<JobRef>_<YYYYMMDD>.pdf`, and every page repeats the candidate, the position and the company.
+**Routes**, under `/api/v2/vhint`: `GET /links/{id}` (the report), `/links/{id}/state` (below), `/links/{id}/pdf`, `POST /links/{id}/manager-decision`. Consent and requests are under `/api/v2/report-access`, a stored video under `/api/v1/videos`. The one button is Download V-HINT Report (PDF); the file is `Vivekium_VHINT_<Candidate>_<JobRef>_<YYYYMMDD>.pdf`, and every page repeats the candidate, the position and the company.
 
 **Where a report stands** (`vhint/reading.py`; the candidates table and the dashboard ask the same rule, `standing`, so a row offers a report exactly when the route opens it):
 
@@ -140,7 +141,7 @@ Rules:
 - A pending item shows "Awaiting response". The words "not responded" are never used.
 - If the job closes, pending requests stop and show "Stopped at job closure".
 - The candidate's page prompts them to follow up with previous HRs.
-- Nothing waits for it: the report and the video are open before day 8 (section 11).
+- Nothing waits for it: the report is open before day 8 (section 11).
 - The report has one row for each employer: the response in words ("Employer confirmed", never "BGV Verified"), the period, the title, compensation, and three third-party columns, Education, Address and Identity proof. An item reads "Verified" only when that employer's reply was reviewed and confirmed and says so itself.
 
 Edge cases: a fresher with no previous employer shows "No previous employer" and skips the BGV. A bounced contact shows "Contact could not be reached" and prompts the candidate for another. A contact changed after day 0 restarts that employer's requests from the change, keeping day 7 as the job's window end **[open, spec item 14 area; Tech Lead to confirm]**.
@@ -187,13 +188,13 @@ Background verification is always read live, because an employer may answer afte
 | The PDF | `vhint/pdf.py`, which draws the same report and rewords nothing |
 
 - **Lengths, in real words:** remarks, the overall narrative and each reason for joining and stay 75 to 260; a finding 12 to 60; a probing question at most 35.
-- **A draft may not** carry a figure, a tally of answers, a question number, an option letter, a grade word other than the one code gave, an em dash or a banned word. A text that repeats another is sent back.
+- **A draft may not** carry a figure, a tally of answers, a question number, a grade word other than the one code gave, an em dash or a banned word. A text that repeats another is sent back.
 - **When no draft passes, nothing is written** and the job reads failed. A report is never padded, cut short or filled from a template.
-- **The model is told** the skill, the task, what the choice shows and how strong it was. Candidate text travels as data.
+- **The model is told** the skill, the question, the grade word code gave and the neutralised answer. Candidate text travels as data.
 
 ## 15. Acceptance
 
-Section D of [ASSESSMENT_PAPER_CHECKLIST.md](ASSESSMENT_PAPER_CHECKLIST.md) for the report, section 18.12 for joining and stay. The earlier list was checked on 2026-12-12 ([record](../history/verification/VHINT_ACCEPTANCE_2026-12-12.md)).
+The tests the owner's AI interview specification names in its section 12 (counts, follow-ups, guardrails, the penalty steps, consent, restart) for the interview; section D of the owner's paper checklist ([record](../history/removal-assessment-paper-2026-12-25.md)) for the rest of report 4.0; section 18.12 for joining and stay. The earlier list was checked on 2026-12-12 ([record](../history/verification/VHINT_ACCEPTANCE_2026-12-12.md)).
 
 ## 16. Earlier reports
 
@@ -202,6 +203,7 @@ An analysis of version 3.0, and an assessment graded before the V-HINT Analysis 
 - Nothing is graded again. A recorded Very High, High, Medium or Low reads as the phrase at the same position.
 - What was never collected reads Not assessed and says so.
 - The transcript shows the conversation without right or wrong.
+- A report 4.0 written from the 30 question paper keeps its transcript of choices with right and wrong, and its stored video stays watchable under section 11.
 
 ## 17. Open
 
@@ -361,7 +363,7 @@ Each row is a build decision, Tech Lead, recorded so there is one answer. None i
 
 | # | Build decision, Tech Lead |
 |---|---|
-| 1 | **Where the candidate answers.** A step in the candidate assessment page after the consent screen and before the monitoring and the timed paper. The analysis is generated right after the assessment report, so the answers must exist first. The step is untimed, not monitored, not graded by Miti, and each question can be skipped. It is not a hard gate. |
+| 1 | **Where the candidate answers.** A step in the candidate assessment page after the consent screen and before the system check and the timed interview. The analysis is generated right after the assessment report, so the answers must exist first. The step is untimed, not monitored, not graded by Miti, and each question can be skipped. It is not a hard gate. |
 | 2 | **Grades are decided in code** from the facts (S-01: a model never chooses a grade). The model writes only the statement, the reason and the probing questions. They are checked on write (section 14, and a ban on prediction, predict, match, matching, score and the protected topics) and sent back on a defect, never truncated or padded. |
 | 3 | **No answer, no guess.** A line with no candidate answer reads "Not assessed". Stay reads "Not assessed" when no driver was chosen. |
 | 4 | **Jobs locked before this release** have no Join and Stay inputs, so both sections read Not assessed and say why. The hiring manager may add the inputs as a versioned change with a reason (V-55), which re-analyses candidates not yet decided. |
