@@ -112,7 +112,7 @@ def _uncited(task, reply):
 
 def _dashed_question(task, reply):
     return {**reply, "question": reply["question"].replace(" on ", " " + chr(8212) + " on ", 1)} \
-        if task == interview_model.WRITE_TASK else reply
+        if "question" in reply else reply
 
 
 @pytest.mark.parametrize(("part", "spoil", "check"), [

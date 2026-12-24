@@ -111,12 +111,20 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "tests/test_leadership_draft.py::test_the_leadership_draft_carries_no_compensation",
     ),
     # ── Phase 3 / 4: the assessment ─────────────────────────────────────────
-    "app/services/assessment_conversation/writer.py::write.execute": Builder(
-        "W-106 the interview",
+    "app/services/assessment_conversation/writer.py::_question.execute": Builder(
+        "W-106 the interview's question",
         "the job, its outcomes, leadership input and both hiring philosophies; "
         "the resume and project evidence; earlier answers for a live question",
         CANARY,
         "InterviewInputs.for_writer and screen.prepare redact every free text; "
+        "test_the_interview_writer_prompt_carries_no_compensation",
+    ),
+    "app/services/assessment_conversation/writer.py::_rubric.execute": Builder(
+        "W-106 the interview's hidden rubric",
+        "the job, its outcomes and leadership input, the slot and the written question; "
+        "never the resume, the projects or an answer",
+        CANARY,
+        "InterviewInputs.for_writer redacts every free text; "
         "test_the_interview_writer_prompt_carries_no_compensation",
     ),
     "app/services/assessment_paper/coding_review.py::review.execute": Builder(
@@ -690,13 +698,21 @@ async def test_the_interview_writer_prompt_carries_no_compensation(monkeypatch) 
         parsed={}, resume_text=RESUME_WITH_PAY, project_evidence=RESUME_WITH_PAY, passages=(RESUME_WITH_PAY,),
         degraded=(), answers=[(QUESTION, RESUME_WITH_PAY)],
     )
-    router = CapturingRouter(lambda task, messages: "{}")
+    def answer(task, messages):
+        request = json.loads(messages[1]["content"])
+        if "question" in request:
+            return "{}"
+        return json.dumps({"question": f"How did you use {request['slot']['skill']} on the payroll ledger you ran?"})
+
+    router = CapturingRouter(answer)
     _install(monkeypatch, router)
     for level in ("Junior", "CXO"):
         for slot in {s.slot: s for s in slots.plan_for(skills, level)}.values():
             await writer.write(None, slot, job, personal, avoid=[RESUME_WITH_PAY], attempts=1)
     _assert_no_pay(router)
     assert "Owned the Kafka ingestion pipeline" in router.text()
+    rubric_calls = [m for m in router.sent if '"question"' in m[1]["content"] and '"candidate"' not in m[1]["content"]]
+    assert rubric_calls, "the rubric writer was reached"
 
 
 @every_disguise

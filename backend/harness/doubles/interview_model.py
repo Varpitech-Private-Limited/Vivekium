@@ -30,10 +30,11 @@ def _marks(count: int = 10) -> str:
 
 
 def write(request: Mapping[str, Any]) -> dict[str, Any]:
-    slot = request["slot"]
-    skill = slot["skill"]
+    """A question, or, for a request that carries one, its rubric."""
+    skill = request["slot"]["skill"]
+    if "question" not in request:
+        return {"question": f"When you used {skill} on {_marks()}, what did you decide and why did it work?"}
     return {
-        "question": f"When you used {skill} on {_marks()}, what did you decide and why did it work?",
         "rubric": {
             "what_good_looks_like": f"Explains a real decision about {skill} and the reason it worked.",
             "Highly Matching": f"Names the decision, the alternatives weighed and the result, all about {skill}.",

@@ -154,6 +154,9 @@ async def prepare(session: AsyncSession, conversation: AssessmentConversation) -
         conversation.questions_contract_version = inputs.contract.version
         conversation.composition_json = record
         await session.flush()
+    elif new := [d for d in personal.degraded if d not in record["degradations"]]:
+        # A later run read the candidate again: what it dropped is recorded too.
+        conversation.composition_json = record = {**record, "degradations": [*record["degradations"], *new]}
     conversation.questions_failed_at = None
     written = {row.ordinal: row for row in await _questions(session, link.id)}
     avoid = [*await interview_inputs.seen_by(session, job, link), *(row.prompt for row in written.values())]
@@ -229,6 +232,10 @@ async def write_live(
     if (row := await question_at(session, conversation, position)) is not None:
         return row
     record = dict(_record(conversation))
+    # A quarantined answer or resume text, and a read that failed, are recorded.
+    record["degradations"] = [
+        *record.get("degradations", []), *(f"position {position}: {d}" for d in personal.degraded),
+    ]
     if not result.degraded:
         row = _store(session, job, link, slot, result.value, WRITTEN_LIVE)
         record.pop("failing_since", None)
@@ -239,7 +246,7 @@ async def write_live(
     if not reserves:
         raise GenerationExhausted(f"position {position} of assessment {conversation.id}: {list(result.reasons)[:3]}")
     reserve = next((r for r in reserves if r.section == slot.slot), reserves[0])
-    record["degradations"] = [*record.get("degradations", []), {
+    record["degradations"] = [*record["degradations"], {
         "position": position, "planned_slot": slot.slot, "planned_competency_id": slot.competency_id,
         "used": WRITTEN_RESERVE, "reserve_ordinal": reserve.ordinal, "reserve_slot": reserve.section,
         "reason": "; ".join(result.reasons)[:300], "at": datetime.now(timezone.utc).isoformat(),
