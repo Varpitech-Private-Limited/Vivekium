@@ -601,3 +601,21 @@ async def test_the_audio_route_is_limited_per_candidate(http, two_candidates, fr
         for seq in range(relay_api.AUDIO_PER_SECOND + 1)
     ]
     assert codes == [204] * relay_api.AUDIO_PER_SECOND + [429]
+
+
+async def test_a_failure_the_relay_saw_is_recorded_for_its_turn_and_taken_once(monkeypatch, fast) -> None:
+    async def handler(ws: ServerConnection) -> None:
+        await ws.recv()
+        await ws.send(json.dumps({"event": "error", "code": "invalid_request", "is_fatal": True}))
+
+    server = await _fake_sarvam(handler, monkeypatch, {})
+    try:
+        relay, token, conversation, user = await _session()
+        await _post(relay, conversation, user, 0, _pcm(0))
+        lines = await _lines(await voice_relay.claim(relay.session_id, token))
+    finally:
+        server.close()
+    assert lines[-1]["type"] == "error" and lines[-1]["fallback"] is True
+    assert await voice_relay.take_failure(conversation, 3)
+    assert not await voice_relay.take_failure(conversation, 3)
+    assert not await voice_relay.take_failure(conversation, 4)

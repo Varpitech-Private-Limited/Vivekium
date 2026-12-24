@@ -94,10 +94,13 @@ async def issue_voice_stream(
     conversation = await _own_conversation(session, user, conversation_id)
     await _require_answerable(session, conversation)
     # The client may ask for Transcribe only to fall back from this turn's
-    # Sarvam grant; otherwise the server chooses.
-    fallback = bool(body and body.provider == "transcribe") and await voice_stream.fallback_pending(
-        conversation.id, conversation.turn_seq
-    )
+    # Sarvam session (`voice_stream.issue_transcribe`); otherwise the server chooses.
+    fallback: voice_stream.Fallback = None
+    if body and body.provider == "transcribe":
+        if await voice_relay.take_failure(conversation.id, conversation.turn_seq):
+            fallback = "observed"
+        elif await voice_stream.take_fallback(conversation.id, conversation.turn_seq):
+            fallback = "client"
     provider = "transcribe" if fallback else await voice_relay.pick_provider(None)
     if provider == "transcribe" and not get_settings().transcribe_streaming_enabled:
         raise HTTPException(status_code=404, detail=VOICE_OFF_DETAIL)
@@ -122,7 +125,7 @@ async def issue_voice_stream(
             conversation.id,
             conversation.tenant_id,
             conversation.turn_seq,
-            after_sarvam=fallback,
+            fallback=fallback,
         )
     except voice_stream.VoiceStreamBusy as exc:
         raise HTTPException(

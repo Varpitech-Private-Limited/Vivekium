@@ -402,18 +402,18 @@ async def test_a_sarvam_grant_counts_for_the_turn_and_spends_no_transcribe_windo
         await voice_stream.issue_sarvam(conversation, user, 1)
 
 
-async def test_a_fallback_right_after_a_sarvam_grant_counts_the_mic_session_once(sarvam) -> None:
+async def test_a_fallback_the_relay_saw_counts_the_mic_session_once(sarvam) -> None:
     conversation = uuid.uuid4()
     await voice_stream.issue_sarvam(conversation, uuid.uuid4(), 1)
     seconds = get_settings().voice_stream_max_seconds
     assert await kv.count(f"voice:seconds:{conversation}") == seconds
-    await voice_stream.issue_transcribe(conversation, TENANT, 1, after_sarvam=True)
+    await voice_stream.issue_transcribe(conversation, TENANT, 1, fallback="observed")
     assert await kv.count(f"voice:seconds:{conversation}") == seconds
     assert await kv.count(f"voice:grants:{conversation}") == 1
-    # The grace is taken once: another request counts in full (and meets the
-    # outstanding grant).
+    assert await voice_stream.was_spoken_for_turn(conversation, 1)
+    # Any other request counts in full (and meets the outstanding grant).
     with pytest.raises(voice_stream.VoiceStreamBusy, match="outstanding"):
-        await voice_stream.issue_transcribe(conversation, TENANT, 1, after_sarvam=True)
+        await voice_stream.issue_transcribe(conversation, TENANT, 1)
 
 
 async def test_a_transcribe_request_not_after_sarvam_or_for_another_turn_counts_in_full(
@@ -426,7 +426,7 @@ async def test_a_transcribe_request_not_after_sarvam_or_for_another_turn_counts_
     other = uuid.uuid4()
     await voice_stream.issue_sarvam(other, uuid.uuid4(), 1)
     with pytest.raises(voice_stream.VoiceStreamBusy, match="outstanding"):
-        await voice_stream.issue_transcribe(other, TENANT, 2, after_sarvam=True)
+        await voice_stream.issue_transcribe(other, TENANT, 2, fallback="client")
 
 
 async def test_the_route_grants_sarvam_then_transcribe_on_fallback(candidate, sarvam, caplog) -> None:
@@ -448,7 +448,10 @@ async def test_the_route_grants_sarvam_then_transcribe_on_fallback(candidate, sa
             )
             assert "token" not in body["events_url"] and len(body["events_token"]) >= 16
             assert "sk_test_grant_only_never_used" not in first.text
+            # The relay saw the session fail (`voice_relay._fail`).
+            from app.services import voice_relay
 
+            await kv.set(voice_relay.failed_key(str(world.conversation), 0), "connect_failed", 60)
             fallback = http.post(
                 f"{cw.BASE}/conversations/{world.conversation}/voice/stream",
                 json={"provider": "transcribe"},
@@ -525,6 +528,29 @@ async def test_a_transcribe_request_with_no_sarvam_grant_before_it_gets_the_serv
             )
         assert asked.status_code == 200, asked.text
         assert asked.json()["provider"] == "sarvam"
-        assert not await voice_stream.fallback_pending(world.conversation, 99)
+    finally:
+        await cw.cleanup(factory, world)
+
+
+async def test_a_fallback_only_the_browser_saw_is_issued_but_never_believed_as_spoken(
+    candidate, sarvam
+) -> None:
+    factory = cw.sessions()
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
+    await _interview(factory, world)
+    try:
+        with cw.client(candidate) as http:
+            assert _stream(http, world).json()["provider"] == "sarvam"
+            # The events stream never opened; the URL lifetime has passed.
+            await kv.delete(f"voice:outstanding:{world.conversation}")
+            asked = http.post(
+                f"{cw.BASE}/conversations/{world.conversation}/voice/stream",
+                json={"provider": "transcribe"},
+            )
+        assert asked.status_code == 200, asked.text
+        assert asked.json()["provider"] == "transcribe"
+        assert await voice_stream.was_issued_for_turn(world.conversation, 0)
+        assert not await voice_stream.was_spoken_for_turn(world.conversation, 0)
+        assert await kv.count(f"voice:grants:{world.conversation}") == 2, "counted in full"
     finally:
         await cw.cleanup(factory, world)
