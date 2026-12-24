@@ -209,17 +209,24 @@ async def create_session(
     pointer = _open_pk(relay.conversation_id, relay.user_id)
     previous = await kv.get(pointer)
     await kv.set(pointer, relay.session_id, lifetime)
+    # Closing the previous one only frees its storage early: the pointer alone
+    # already refuses it everywhere (`_open_session`).
     if previous is not None and previous != relay.session_id:
         await close_session(previous)
     return relay, token
 
 
 async def _open_session(session_id: str) -> RelaySession | None:
+    """The session, only while it is the candidate's current one on its
+    conversation. The pointer is authoritative: two grants that raced each
+    other both wrote a record, and only the one the pointer names is open."""
     raw = await kv.get(_session_pk(session_id), sk=_META)
     if raw is None:
         return None
-    data = json.loads(raw)
-    return RelaySession(session_id=session_id, **data)
+    relay = RelaySession(session_id=session_id, **json.loads(raw))
+    if await kv.get(_open_pk(relay.conversation_id, relay.user_id)) != session_id:
+        return None
+    return relay
 
 
 async def claim(session_id: str, token: str) -> RelaySession | None:

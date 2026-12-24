@@ -173,6 +173,56 @@ async def test_a_new_grant_closes_the_candidates_previous_session() -> None:
     assert await voice_relay.claim(other.session_id, other_token) == other
 
 
+async def test_of_two_interleaved_grants_only_the_pointers_session_is_open(monkeypatch, fast) -> None:
+    """Both grants read the pointer before either writes it, so neither closes
+    the other. The pointer's last writer is the only session that may claim,
+    take audio or keep relaying."""
+    conversation, user = uuid.uuid4(), uuid.uuid4()
+    pointer = voice_relay._open_pk(str(conversation), str(user))  # noqa: SLF001
+    arrived = 0
+    both_read = asyncio.Event()
+    real_get = kv.get
+
+    async def get(pk: str, sk: str = kv.NO_SUB) -> str | None:
+        nonlocal arrived
+        value = await real_get(pk, sk)
+        if pk == pointer and not both_read.is_set():
+            arrived += 1
+            if arrived == 2:
+                both_read.set()
+            await both_read.wait()
+        return value
+
+    monkeypatch.setattr(voice_relay.kv, "get", get)
+    (a, a_token), (b, b_token) = await asyncio.gather(
+        voice_relay.create_session(conversation, user, 3, 30),
+        voice_relay.create_session(conversation, user, 3, 30),
+    )
+    monkeypatch.setattr(voice_relay.kv, "get", real_get)
+    # Neither saw the other, so nothing was closed: the old check alone would pass both.
+    assert await kv.get(voice_relay._session_pk(a.session_id), sk="meta") is not None  # noqa: SLF001
+    assert await kv.get(voice_relay._session_pk(b.session_id), sk="meta") is not None  # noqa: SLF001
+
+    current = await kv.get(pointer)
+    (newer, newer_token), (older, older_token) = (
+        ((a, a_token), (b, b_token)) if current == a.session_id else ((b, b_token), (a, a_token))
+    )
+    assert await voice_relay.claim(older.session_id, older_token) is None
+    with pytest.raises(voice_relay.SessionNotFound):
+        await _post(older, conversation, user, 0, _pcm(0))
+    await _post(newer, conversation, user, 0, _pcm(0))
+    assert await voice_relay.claim(newer.session_id, newer_token) == newer
+
+    # A relay for the older session stops at its next check.
+    monkeypatch.setattr(voice_relay, "SESSION_CHECK_SECONDS", 0.1)
+    server = await _fake_sarvam(_quiet, monkeypatch, {})
+    try:
+        lines = await asyncio.wait_for(_lines(older), 5)
+    finally:
+        server.close()
+    assert lines[-1] == {"type": "end", "reason": "superseded"}
+
+
 async def test_a_running_relay_stops_when_a_newer_grant_supersedes_it(monkeypatch, fast) -> None:
     monkeypatch.setattr(voice_relay, "SESSION_CHECK_SECONDS", 0.1)
     server = await _fake_sarvam(_quiet, monkeypatch, {})
