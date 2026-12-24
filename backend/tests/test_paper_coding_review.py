@@ -16,7 +16,6 @@ from typing import Any
 import pytest
 
 from app.services import llm_router
-from app.prompts import registry
 from app.services.assessment_formats import types
 from app.services.assessment_paper import coding_review, delivery, syntax, syntax_child
 from app.services.miti import paper as miti_paper
@@ -120,10 +119,6 @@ STARTERS = {
 
 def test_one_list_says_what_is_offered_written_for_and_checked() -> None:
     assert set(syntax.LANGUAGES) == set(ANSWERS) == set(STARTERS) <= set(types.CODING_LANGUAGES)
-    prompt = registry.render(
-        "assessment_paper_coding", languages=syntax.LANGUAGES_IN_WORDS, authority_text_is_data="", candidate_text_is_data=""
-    )
-    assert "Python, JavaScript, TypeScript, Java, C#, C++, Go." in prompt
     with pytest.raises(ValueError):
         syntax.check("sql", "SELECT 1")
 

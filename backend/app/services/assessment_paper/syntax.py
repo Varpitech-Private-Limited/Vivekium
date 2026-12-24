@@ -8,6 +8,7 @@ long is killed, and one that nests until a parser gives up harms nothing else.
 The child gets no credential and no setting of this service. A text no parser
 could finish is `None`, which says nothing about the answer.
 """
+# shortcut: kept only to drain reviews owed by completed papers; remove once none is owed (REVIEW_MAX_WAIT 48h after release)
 from __future__ import annotations
 
 import json

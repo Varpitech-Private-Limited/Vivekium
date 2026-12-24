@@ -59,7 +59,7 @@ on a public page, neutral and precise in an internal report.
 | services/hiring/sutra         | sutra_skills_draft.txt          | skills_drafting           | internal         | `skills_draft_input_state` (a JD to draft from) |
 | services/hiring/sutra         | sutra_assessment_context.txt    | assessment_context        | internal, hidden | `skills.validate_for_save` |
 | services/yukti/judge          | yukti_matching_system.txt       | yukti_matching            | internal         | `grounding` over every tag and quote; a failure is `not_assessed`, never a default |
-| assessment_paper/writing | assessment_paper_conceptual.txt, assessment_paper_case.txt, assessment_paper_coding.txt | assessment_paper_writing | candidate-facing | a saved, invited contract (`ContractNotReady`, `LookupError`); `verify` over every question, and a blind second reading |
+| assessment_conversation/writer | interview_write_question.txt | interview_question_writing | candidate-facing | a saved, matched contract (`ContractNotReady`, `NotMatched`); `style.defects` over every question and the rubric's shape |
 
 Generators OUTSIDE this change, listed so the next reader does not think the
 sweep was complete: the live conversation (`services/interviewer`,
@@ -128,12 +128,10 @@ GATED_PROMPTS: tuple[str, ...] = (
     # tags it writes reach a recruiter's screen, so a model narrating its own
     # uncertainty into a tag is exactly what this gate exists to stop.
     "yukti_matching_system",
-    # The assessment paper (W-89). Every line is read by a candidate, so a model
-    # narrating the job or the resume it was given would put that narration in
-    # front of the person being assessed.
-    "assessment_paper_conceptual",
-    "assessment_paper_case",
-    "assessment_paper_coding",
+    # The interview's question writer (W-106). Every question is read by a
+    # candidate, so a model narrating the job or the resume it was given would
+    # put that narration in front of the person being assessed.
+    "interview_write_question",
     # Leadership Intelligence (2026-09-29, spec 17): the AI draft a leader
     # reviews. Its text becomes the leader's own words once they save it, so a
     # model narrating how thin the company profile was must never reach it.

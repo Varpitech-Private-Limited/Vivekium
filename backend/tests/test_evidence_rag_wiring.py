@@ -78,10 +78,10 @@ def test_siddhi_is_handed_the_support_reader_by_the_composition_stage() -> None:
 
 
 def test_vaada_reads_the_resume_and_projects_through_the_entry_point() -> None:
-    tree = _tree("services/assessment_paper/inputs.py")
+    tree = _tree("services/assessment_conversation/inputs.py")
     assert _attribute_uses(tree, "evidence_retrieval", "resume_passages_for_skill")
     assert _attribute_uses(tree, "evidence_retrieval", "project_evidence_for_candidate")
-    source = (APP / "services/assessment_paper/inputs.py").read_text(encoding="utf-8")
+    source = (APP / "services/assessment_conversation/inputs.py").read_text(encoding="utf-8")
     assert "candidate_project_context" not in source, (
         "project evidence is read through the tool layer, never the module directly"
     )

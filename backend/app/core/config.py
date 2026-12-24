@@ -640,19 +640,13 @@ class Settings(BaseSettings):
             )
         return self
 
-    # ── The assessment paper and the question bank (W-89, `assessment_paper`) ─
+    # ── Preparing the interview's questions (W-106) ─────────────────────────
     #
-    # How many questions a paper holds is fixed in code (`blueprint`).
-    #: The whole run: bank, writing, checking, refilling. Below the redispatch
-    #: window, so a run that fails says so before the candidate may ask again.
+    # How many questions an interview holds is fixed in code (`slots`).
+    #: One preparation run: the plan, the prepared questions and the reserves.
+    #: Below the redispatch window, so a run that fails says so before the
+    #: candidate may ask again. A run that runs out keeps what it wrote.
     assessment_paper_deadline_seconds: float = 480.0
-    #: A bank question is retired after this many papers.
-    question_bank_use_limit: int = 20
-    #: Answers needed (per question) before a bank item can be judged too easy
-    #: or too hard, and the average points, 0 to 1, that retire it. INTERNAL.
-    question_bank_min_answers: int = 15
-    question_bank_too_easy: float = 0.95
-    question_bank_too_hard: float = 0.10
 
     #: The longest a blocking proctoring warning can stop the candidate's
     #: clock for. The pause opens when the warning is issued and closes on the
@@ -1226,16 +1220,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_assessment_paper(self) -> "Settings":
-        """Refuse a bank or a clock that cannot work, at boot."""
+        """Refuse a preparation deadline that cannot work, at boot."""
         if not 60 < self.assessment_paper_deadline_seconds <= self.assessment_question_lease_seconds - 60:
             raise ValueError(
                 "ASSESSMENT_PAPER_DEADLINE_SECONDS must be above 60 and at least two "
                 "minutes below ASSESSMENT_QUESTION_REDISPATCH_SECONDS"
             )
-        if self.question_bank_use_limit < 1 or self.question_bank_min_answers < 1:
-            raise ValueError("QUESTION_BANK_USE_LIMIT and QUESTION_BANK_MIN_ANSWERS must be at least 1")
-        if not 0 <= self.question_bank_too_hard < self.question_bank_too_easy <= 1:
-            raise ValueError("QUESTION_BANK_TOO_HARD must be below QUESTION_BANK_TOO_EASY, both from 0 to 1")
         return self
 
     @property

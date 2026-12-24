@@ -24,11 +24,11 @@ from app.core import kv
 from app.core.config import Settings, get_settings
 from app.services import llm_router, locks
 from app.services.assessment_paper import delivery
-from app.services.assessment_paper import generation as paper_generation
+from app.services.assessment_conversation import generation
 from app.workers import dispatch as dispatch_mod
 from app.workers import runtime
 from app.workers.tasks_questions import generate_candidate_questions
-from harness.doubles import paper_model
+from harness.doubles import interview_model
 from tests import conversation_world as cw
 from tests import evaluation_fixtures
 from tests import paper_world as pw
@@ -70,7 +70,7 @@ class _SlowRouter:
     async def inner(self, task_type, messages, *args, **kwargs):
         self.calls.append(task_type)
         await asyncio.sleep(1.5)
-        return json.dumps(paper_model.ANSWERS[task_type](json.loads(messages[1]["content"])))
+        return json.dumps(interview_model.ANSWERS[task_type](json.loads(messages[1]["content"])))
 
 
 def _preparation(http, world):
@@ -126,7 +126,7 @@ async def test_a_project_read_while_the_paper_is_written_is_not_lost(candidate, 
         if not given:
             given.append(True)
             await asyncio.to_thread(_give_project, candidate.candidate_id)
-        return json.dumps(paper_model.ANSWERS[task_type](json.loads(messages[1]["content"])))
+        return json.dumps(interview_model.ANSWERS[task_type](json.loads(messages[1]["content"])))
 
     def _give_project(candidate_id) -> None:
         asyncio.run(pw.run(cw.sessions(), _PROJECT_READ_NOW, c=str(candidate_id)))
@@ -163,11 +163,11 @@ async def test_a_killed_run_has_let_go_before_the_page_offers_try_again(candidat
             kept.append(seconds)
         return await real(key, value, seconds)
 
-    async def _nothing(session, job, link):
-        return paper_generation.QuestionSet((), created=False)
+    async def _nothing(session, conversation):
+        return None
 
     monkeypatch.setattr(kv, "set_if_absent", _record)
-    monkeypatch.setattr(paper_generation, "generate_candidate_questions", _nothing)
+    monkeypatch.setattr(generation, "prepare", _nothing)
     factory = cw.sessions()
     world = await _world(candidate)
     try:
@@ -188,10 +188,10 @@ async def test_a_failed_preparation_is_terminal_until_the_candidate_tries_again(
 ) -> None:
     cw.quiet_models(monkeypatch)
 
-    async def _broken(session, job, link):
+    async def _broken(session, conversation):
         raise RuntimeError("the generator failed in this test")
 
-    monkeypatch.setattr(paper_generation, "generate_candidate_questions", _broken)
+    monkeypatch.setattr(generation, "prepare", _broken)
     factory = cw.sessions()
     world = await _world(candidate)
     try:
