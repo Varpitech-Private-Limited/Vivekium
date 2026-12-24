@@ -1,27 +1,24 @@
 "use client";
 
-// The countdown for the turn on screen (Appendix B section 3).
+// The interview's one session clock (AI_INTERVIEW_DESIGN section 1: one 60
+// minute server clock, no per question timer).
 //
-// THE SERVER OWNS THE CLOCK, AND THIS IS ONLY ITS FACE. Every turn arrives
-// with `deadline_at` and the server's own `server_now`; the difference is the
-// time left at the instant the server wrote the response. The browser's clock
-// is used for one thing only, the distance between that response arriving and
-// now, so a laptop whose clock is wrong by an hour counts down exactly as a
-// correct one does. Nothing measured here is sent back as time: the server
-// keeps its own pause intervals and decides what counts.
+// THE SERVER OWNS THE CLOCK, AND THIS IS ONLY ITS FACE. Every response
+// arrives with `deadline_at` and the server's own `server_now`; the
+// difference is the time left at the instant the server wrote the response.
+// The browser's clock is used for one thing only, the distance between that
+// response arriving and now, so a laptop whose clock is wrong by an hour
+// counts down exactly as a correct one does. Nothing measured here is sent
+// back as time.
 //
-// A CLOCK, NOT A SCORE. The mm:ss reading is a deadline the candidate must be
-// able to plan against, and it is shown in digits because a countdown written
-// in words cannot be read at a glance. It says nothing about how the candidate
-// is doing. This supersedes the "no digit reads as a clock" rule of the
-// suggested-time phrase this replaced: that phrase described advisory time
-// that nothing enforced, and the time is now enforced.
+// A CLOCK, NOT A SCORE. The reading is a deadline the candidate plans
+// against, shown in digits because a countdown in words cannot be read at a
+// glance. It says nothing about how the candidate is doing.
 //
-// PAUSED MEANS FROZEN. While a warning is on screen, a camera or microphone is
-// being recovered, or a spoken answer is being transcribed, the server holds
-// the deadline still, and so does this face. Reaching zero does not submit
-// anything by itself: `onExpire` asks the caller to check with the server
-// first, because a pause this browser did not see may have moved the deadline.
+// PAUSED MEANS FROZEN. While the next question is being prepared or a
+// warning is on screen the server holds the deadline still, and so does this
+// face, saying why in plain words. Reaching zero does not submit anything by
+// itself: `onExpire` asks the caller to check with the server first.
 
 import * as React from "react";
 import { PauseCircle, Timer } from "lucide-react";
@@ -32,16 +29,10 @@ export const TICK_MS = 250;
 
 /** At or below this many seconds the face says time is short. A plain word,
  *  not a colour alone, so it reads the same to everyone. */
-export const LOW_TIME_SECONDS = 30;
-
-export interface TurnClockReading {
-  /** Milliseconds left, never negative. */
-  remainingMs: number;
-  paused: boolean;
-}
+export const LOW_TIME_SECONDS = 300;
 
 /**
- * The milliseconds left on a turn, as the server would count them at the
+ * The milliseconds left, as the server would count them at the
  * browser instant `atMs`.
  *
  * `serverNow` was the server's clock when the response was written and
@@ -59,16 +50,16 @@ export function remainingMs(
   const deadline = Date.parse(deadlineAt);
   const serverAtReceipt = Date.parse(serverNow);
   if (Number.isNaN(deadline) || Number.isNaN(serverAtReceipt)) {
-    throw new Error("The turn clock arrived without a readable deadline.");
+    throw new Error("The interview clock arrived without a readable deadline.");
   }
   const serverNowEstimate = serverAtReceipt + Math.max(0, atMs - receivedAtMs);
   return Math.max(0, deadline - serverNowEstimate);
 }
 
 /**
- * The browser instant a turn's face is read at. Running, that is now. Paused,
+ * The browser instant the face is read at. Running, that is now. Paused,
  * it is the instant the pause began, or the instant the response arrived if
- * the server already said the turn was paused when it wrote it: the face then
+ * the server already said the clock was paused when it wrote it: the face then
  * stands still at the value it had, rather than jumping back to the time left
  * at receipt, and the server extends the deadline for exactly as long as the
  * pause lasts.
@@ -82,7 +73,7 @@ export function readingInstant(
   return Math.max(pausedSinceMs, receivedAtMs);
 }
 
-/** "2:59", "0:07", "20:00". Seconds are rounded UP, so the face shows 0:00
+/** "59:59", "2:59", "0:07". Seconds are rounded UP, so the face shows 0:00
  *  only when the time is actually gone, never a second early. */
 export function formatClock(ms: number): string {
   const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
@@ -94,13 +85,13 @@ export function formatClock(ms: number): string {
 /** The screen-reader line, announced at the points a person would want to be
  *  told rather than every second. */
 function spokenMilestone(totalSeconds: number): string | null {
-  if (totalSeconds === 60) return "One minute left for this question.";
-  if (totalSeconds === LOW_TIME_SECONDS) return "Thirty seconds left for this question.";
-  if (totalSeconds === 10) return "Ten seconds left for this question.";
+  if (totalSeconds === 600) return "Ten minutes left in the interview.";
+  if (totalSeconds === LOW_TIME_SECONDS) return "Five minutes left in the interview.";
+  if (totalSeconds === 60) return "One minute left in the interview.";
   return null;
 }
 
-export function TurnTimer({
+export function SessionClock({
   deadlineAt,
   serverNow,
   receivedAtMs,
@@ -151,8 +142,7 @@ export function TurnTimer({
   }, [paused, read]);
 
   // Fired once per deadline: a resync that hands back the same deadline must
-  // not re-fire, and a new deadline (a new turn, or one a pause extended) arms
-  // it again.
+  // not re-fire, and a new deadline (one a pause extended) arms it again.
   React.useEffect(() => {
     if (paused || left > 0) return;
     const key = `${deadlineAt}|${serverNow}`;
@@ -170,7 +160,7 @@ export function TurnTimer({
       className={`inline-flex items-center gap-2 border px-3 py-1.5 text-sm ${
         low ? "border-warning bg-warning/10" : "border-border bg-surface"
       }`}
-      data-testid="turn-timer"
+      data-testid="session-clock"
       data-paused={paused ? "true" : "false"}
     >
       {paused ? (
@@ -178,12 +168,12 @@ export function TurnTimer({
       ) : (
         <Timer className="h-4 w-4" aria-hidden="true" />
       )}
-      <span className="sr-only">Time left for this question:</span>
+      <span className="sr-only">Time left in the interview:</span>
       <span
         role="timer"
         aria-live="off"
         className="font-semibold tabular-nums"
-        data-testid="turn-timer-value"
+        data-testid="session-clock-value"
       >
         {formatClock(left)}
       </span>
