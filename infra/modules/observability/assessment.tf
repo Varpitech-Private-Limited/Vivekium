@@ -106,9 +106,9 @@ resource "aws_cloudwatch_metric_alarm" "ai_check_failed" {
   alarm_actions       = [aws_sns_topic.alerts.arn]
 }
 
-# The api logs `voice_stream_limit_hit` when it refuses a candidate a new
-# Transcribe streaming URL because a voice streaming cap is spent. Any one pages:
-# it is either abuse or a cap set too low for real use.
+# The api logs `voice_stream_limit_hit` when a candidate's browser reports that
+# Amazon Transcribe refused a stream (the concurrent streaming quota, or another
+# refusal). Any one pages: candidates are typing instead of speaking.
 resource "aws_cloudwatch_log_metric_filter" "voice_stream_limit_hit" {
   name           = "${var.name_prefix}-voice-stream-limit-hit"
   log_group_name = "/aws/lambda/${var.function_names["api"]}"
@@ -124,7 +124,7 @@ resource "aws_cloudwatch_log_metric_filter" "voice_stream_limit_hit" {
 
 resource "aws_cloudwatch_metric_alarm" "voice_stream_limit_hit" {
   alarm_name          = "${var.name_prefix}-voice-stream-limit-hit"
-  alarm_description   = "The api refused Amazon Transcribe streaming URLs because a voice cap was reached. Runbook: docs/operations/ASSESSMENT_RUNBOOK.md#voice-stream-limit-hit"
+  alarm_description   = "Amazon Transcribe refused a candidate's voice stream. Runbook: docs/operations/ASSESSMENT_RUNBOOK.md#voice-stream-limit-hit"
   namespace           = "Vivekium/${var.name_prefix}"
   metric_name         = aws_cloudwatch_log_metric_filter.voice_stream_limit_hit.metric_transformation[0].name
   statistic           = "Sum"

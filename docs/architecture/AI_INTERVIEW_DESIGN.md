@@ -84,7 +84,7 @@ All under `/api/v2`. Candidate routes need the candidate's own link (others are 
 | `POST /assessments/conversations/links/{link_id}/start` | | `InterviewOut`; 409 `{detail}` when not ready or no consent |
 | `POST /assessments/conversations/{conversation_id}/respond` | `{turn_seq, answer, input: "typed"|"voice"|"mixed", behaviour?}` | `InterviewOut`; 409 on a stale `turn_seq` |
 | `PUT /assessments/conversations/{conversation_id}/draft` | `{turn_seq, answer}` | 204 |
-| `POST /assessments/conversations/{conversation_id}/voice/stream` | | `VoiceStreamOut {url, expires_at, max_seconds, language_code: "en-IN", sample_rate: 16000}`; 429 `{detail: "Voice is busy. Type your answer or try the mic again shortly"}`; 404 if not the candidate's own active interview |
+| `POST /assessments/conversations/{conversation_id}/voice/stream` | | `VoiceStreamOut {url, expires_at, max_seconds, language_code: "en-IN", sample_rate: 16000}`; 429 `{detail: "Voice is busy. Type your answer or try the mic again shortly"}` past a cap, 503 with the same detail when the caps cannot be counted; 404 if not the candidate's own interview or voice is off; 409 unless the interview could take an answer now (AI interview format, started, not finished, proctoring running, clock not out or paused) |
 | `POST /assessments/conversations/{conversation_id}/voice/limit` | `{reason: "aws_limit"|"stream_error", code?: str}` | 204 (logged as `voice_stream_limit_hit`, alarmed) |
 
 ```
@@ -106,7 +106,7 @@ InterviewOut {
 
 No number other than the question position and the clock reaches the candidate. No grade, score or label reaches any candidate route.
 
-Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate_rules` (no camera, no recording). `SystemCheckIn` drops `camera`; `microphone` is optional (missing mic only hides the mic button). Catalog adds `ABUSIVE_INPUT` and `PROMPT_INJECTION_ATTEMPT` (server only, Path C, recorded, never ends the session) and client events `KEYBOARD_SHORTCUT_BLOCKED` (Path C). Camera and mic Path P events become Path C server only, kept for old reports.
+Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate_rules` (no camera, no recording) and takes no `link_id`. `SystemCheckIn` drops `camera`; `microphone` is optional (missing mic only hides the mic button). Session creation reads the request headers and refuses anything but desktop Chrome or Edge with 422 `UNSUPPORTED_BROWSER_DETAIL` (`services/browser_policy.py`). `SessionOut`, `IngestOut` and `HeartbeatOut` carry no `pause`; `MonitoringStateIn` is `{handlers}` only. A batch is validated event by event: refused types come back in `IngestOut.refused` and the valid events are applied. Catalog adds `ABUSIVE_INPUT` and `PROMPT_INJECTION_ATTEMPT` (server only, Path C, recorded, never ends the session) and client events `KEYBOARD_SHORTCUT_BLOCKED` (Path C). Camera and mic Path P events become Path C server only, kept for old reports.
 
 ## 6. Grading and the report
 
@@ -119,8 +119,9 @@ Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate
 
 ## 7. Voice
 
-- Amazon Transcribe streaming, `en-IN`, `ap-south-1`, PCM 16 kHz mono, over a WebSocket URL presigned by the backend (`botocore.auth.SigV4QueryAuth`, 60 s expiry, runtime role credentials).
-- Issued only for the candidate's own active interview. Rate limit: 6 streams a minute per interview. Caps: 300 s a stream, 60 minutes of issued stream time per interview.
+- Amazon Transcribe streaming, `en-IN`, `ap-south-1`, PCM 16 kHz mono, over a WebSocket URL presigned by the backend (`voice_stream.issue_transcribe`, `botocore.auth.SigV4QueryAuth`, 10 s expiry for the handshake, runtime role credentials).
+- Issued only when the candidate's own interview could take an answer. An issued URL counts as usage: one outstanding per interview inside its 10 s, 3 per turn, 6 a minute, 300 s a stream, 60 minutes of issued stream time per interview. The counters are in the short-lived store and fail closed.
+- The server decides whether an answer was spoken: `voice_stream.was_issued_for_turn(conversation_id, turn_seq)`, never the client's `input` alone.
 - Browser opens a stream only while the mic is on; closes it on mic off, on send, after 20 s of silence and at 300 s.
 - Live partial results appear in the box; finals are appended. Mic off leaves the text in the box to edit; nothing sends itself. Speaking again appends.
 - Audio never touches disk, S3, logs or a table. No model rewrites the transcript.
