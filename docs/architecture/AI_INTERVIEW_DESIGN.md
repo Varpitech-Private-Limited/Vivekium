@@ -119,7 +119,26 @@ Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate
 
 ## 7. Voice
 
-- Amazon Transcribe streaming, `en-IN`, `ap-south-1`, PCM 16 kHz mono, over a WebSocket URL presigned by the backend (`botocore.auth.SigV4QueryAuth`, 60 s expiry, runtime role credentials).
+Owner decisions of 2026-12-25 (register W-107): Sarvam AI `saaras:v4` realtime streaming is the primary provider, through a serverless relay, so the Sarvam key never leaves the backend. Amazon Transcribe streaming is the fallback only, never primary.
+
+### 7.1 Sarvam through the serverless relay (primary)
+
+Sarvam has no short-lived token, and a Lambda function URL cannot hold a WebSocket. So the relay works like this:
+
+1. `POST /assessments/conversations/{id}/voice/stream` returns `{provider: "sarvam", session_id, events_url, audio_url, max_seconds, sample_rate: 16000}`. It writes a single-use session record in `app/core/kv.py` holding the conversation, the candidate, the turn and the expiry.
+2. The browser opens `GET events_url` with `fetch` and reads NDJSON lines. The `voice-relay` function serves it: the same backend image, its own Lambda function URL in `RESPONSE_STREAM` mode, behind CloudFront at `/api/voice-relay/*`. It claims the session record once, then opens `wss://api.sarvam.ai/speech-to-text-realtime/ws` with the key in the `api-subscription-key` header (`SARVAM_API_KEY`, an SSM SecureString read at cold start). Parameters: `model=saaras:v4`, `mode` (default `verbatim`), `language_code` (default `en-IN`; Telugu-English is chosen by measurement, see the lane record), `sample_rate=16000`, `encoding=linear16`.
+3. The browser posts 250 ms PCM chunks to `POST audio_url` (`/assessments/conversations/{id}/voice/sessions/{session_id}/audio`, octet-stream, at most 16 KB, header `X-Chunk-Seq`). The API stores each chunk in kv with a 120 s TTL. The relay reads them in order and forwards them to Sarvam.
+4. Lines sent to the browser: `{"type":"partial","text"}`, `{"type":"final","text"}`, `{"type":"ping"}` every 5 s, `{"type":"end"}`, and `{"type":"error","fallback":true|false,"reason"}`.
+5. The relay stops at `{"end"}`, after 20 s with no audio, at `max_seconds`, or on a fatal Sarvam error. It then sends `{"event":"end"}` to Sarvam and closes the socket.
+6. Audio exists only in kv for at most 120 s and in relay memory. It is never logged and never written to S3 or a table.
+
+### 7.2 Fallback to Amazon Transcribe
+
+On a relay error with `fallback: true`, an events stream that does not open within 5 s, or an HTTP failure, the client asks `POST voice/stream {"provider": "transcribe"}` for a presigned Transcribe URL. It continues that mic session on Transcribe and keeps the text already shown. The server records each fallback (`voice_provider_fallback` log line, alarmed). The server also falls back on its own while Sarvam is disabled or in a cool-down after repeated relay failures.
+
+### 7.3 Amazon Transcribe details
+
+- Amazon Transcribe streaming, `en-IN`, `ap-south-1`, PCM 16 kHz mono, over a WebSocket URL presigned by the backend (`botocore.auth.SigV4QueryAuth`, 10 s expiry, runtime role credentials).
 - Issued only for the candidate's own active interview. Rate limit: 6 streams a minute per interview. Caps: 300 s a stream, 60 minutes of issued stream time per interview.
 - Browser opens a stream only while the mic is on; closes it on mic off, on send, after 20 s of silence and at 300 s.
 - Live partial results appear in the box; finals are appended. Mic off leaves the text in the box to edit; nothing sends itself. Speaking again appends.
