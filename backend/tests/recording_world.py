@@ -1,11 +1,8 @@
-"""One invited, proctored, consented assessment, for the recording tests.
+"""One invited, proctored, consented assessment, for the stored-media tests.
 
 Real rows in the migrated test database: a tenant, a job, a candidate, the
 application, the conversation (the invitation), an ACTIVE proctoring session
-and, unless a test says otherwise, the assessment consent. The candidate's
-ownership check is replaced by a resolver over these rows, because who the
-candidate is belongs to the conversation routes and their own tests; what the
-recording tests exercise is everything after it.
+and, unless a test says otherwise, the assessment consent.
 
 `cleanup` deletes the tenant and the candidate, and every recording row and
 segment row goes with them by cascade.
@@ -119,37 +116,3 @@ def candidate(world: World):
 
     return CurrentUser(user_id=world.user_id, tenant_id=None, role=Role.candidate,
                        audience=AUDIENCE_CANDIDATE)
-
-
-def resolve_ownership(monkeypatch, world: World) -> None:
-    """Stand in for the candidate-ownership check over the seeded rows."""
-    from sqlalchemy import select
-
-    from app.api import assessment_recording
-    from app.models import Job
-    from app.models.assessment import AssessmentConversation
-    from app.models.candidate import JobCandidateLink
-
-    async def _link(session, user, link_id):
-        if link_id != world.link_id or user.user_id != world.user_id:
-            from fastapi import HTTPException
-
-            raise HTTPException(status_code=404, detail="Application not found")
-        return (
-            await session.get(JobCandidateLink, world.link_id),
-            await session.get(Job, world.job_id),
-        )
-
-    async def _conversation(session, user, link_id):
-        link, job = await _link(session, user, link_id)
-        conversation = (
-            await session.execute(
-                select(AssessmentConversation).where(
-                    AssessmentConversation.job_candidate_link_id == link.id
-                )
-            )
-        ).scalars().first()
-        return link, job, conversation
-
-    monkeypatch.setattr(assessment_recording, "_candidate_link", _link)
-    monkeypatch.setattr(assessment_recording, "_candidate_conversation", _conversation)

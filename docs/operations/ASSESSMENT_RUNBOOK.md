@@ -60,6 +60,15 @@ aws sqs send-message --queue-url https://sqs.ap-south-1.amazonaws.com/6461455792
 - **A check that keeps failing:** the live model writes something the product would refuse. Candidates are then refused or degraded the same way; read the assessment-task-failed lines and decide on a rollback below.
 - **Not seen by this alarm:** a run that failed before reaching the worker (credentials, a timeout of the invoke). GitHub shows it red.
 
+## voice-stream-limit-hit
+
+`vivekium-voice-stream-limit-hit`: a candidate's browser reported that Amazon Transcribe refused a stream (`voice_stream_limit_hit conversation_id= tenant_id= reason= code=` in `/aws/lambda/vivekium-api`, posted to `POST /api/v2/assessments/conversations/{id}/voice/limit`). Any one pages. The candidate was told "Voice is busy. Type your answer or try the mic again shortly", kept their text and went on typing; nothing was lost.
+
+- **`code=LimitExceededException`:** the account's concurrent streaming sessions in `ap-south-1` are in use (25 by default). Check the Service Quotas value and any pending increase (`aws service-quotas list-service-quotas --service-code transcribe --region ap-south-1`).
+- **`reason=stream_error`:** the socket was refused for another reason. The `code` names the AWS exception when the browser had one.
+- **The API's own caps** refuse a URL before AWS is asked and log `voice_stream.refused conversation_id= cap=` (`account`, `tenant`, `outstanding`, `per_minute`, `per_turn`, `per_interview`, `minutes`), not this line. Each URL issued logs `voice_transcribe_grant conversation_hash= turn_seq=`; count them for the spend trail. `voice_stream.store_unavailable` means the short-lived store could not count a grant, so none was issued (the counters fail closed).
+- Neither line carries audio, a transcript or the signed URL.
+
 ## Dead-letter queues and re-driving
 
 The assessment adds no queue. Its work rides `scoring`, `waiting-person` and `data-duties`, each with a dead-letter queue after five receives and the alarms `vivekium-<queue>-dead-letters` and `vivekium-<queue>-oldest-message` (over 900 s).

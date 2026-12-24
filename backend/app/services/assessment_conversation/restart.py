@@ -32,14 +32,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.assessment import AssessmentConversation, AssessmentMessage, CandidateQuestion
 from app.models.assessment_paper import AssessmentCase
 from app.models.candidate import JobCandidateLink
-from app.models.dual_mode import MODE_CONVERSATIONAL, AssessmentConsent
+from app.models.dual_mode import FORMAT_AI_INTERVIEW, MODE_CONVERSATIONAL, AssessmentConsent
 from app.models.proctoring import ProctoringSession
 from app.services.assessment_conversation import pauses
 
 logger = logging.getLogger(__name__)
 
 #: `composition_json["format"]` of an interview.
-FORMAT = "ai_interview_v1"
+FORMAT = FORMAT_AI_INTERVIEW
 _INTERVIEW_TYPE = "interview"
 
 

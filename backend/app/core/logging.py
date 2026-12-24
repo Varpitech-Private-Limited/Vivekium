@@ -137,6 +137,9 @@ def configure_logging(*, production: bool | None = None) -> None:
         vendor = logging.getLogger(name)
         vendor.handlers = []
         vendor.propagate = True
+    # botocore's signer logs the canonical request and the signature at DEBUG,
+    # session token included; a presigned URL is a bearer token. Never below INFO.
+    logging.getLogger("botocore.auth").setLevel(logging.INFO)
 
 
 def new_request_id() -> str:

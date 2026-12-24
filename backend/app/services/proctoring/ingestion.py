@@ -5,13 +5,11 @@ THREE THINGS THE BROWSER IS NOT TRUSTED WITH
 1. THE PATH. The browser sends an identifier; `catalog.spec_for` says which
    consequence path it takes, and `classify` below moves an event DOWN a path
    when its own duration does not clear the rule the identifier claims. A
-   focus loss under the ignore window is logged, not warned. A camera or
-   microphone loss shorter than the glitch window is an interruption, not a
-   pause. A browser cannot escalate by naming a graver identifier.
+   focus loss under the ignore window is logged, not warned. A browser
+   cannot escalate by naming a graver identifier.
 2. THE COUNT. The warning number comes from `state.increment_warning`, an
    atomic store increment (`kv.add`), and is mirrored onto the row afterwards. The browser
-   never sends a count and would not be believed if it did. The same holds for
-   the pause count, which is the number of pause rows (`device_pause.py`).
+   never sends a count and would not be believed if it did.
 3. THE VERDICT. An attempt never pauses or ends the assessment (owner,
    2026-12-21, which removed P-33's recruiter hold). The first three are
    warnings, the third the last; every later one is recorded with
@@ -39,14 +37,14 @@ candidate's acknowledgement (`acknowledge_warning`) and capped at
 arrives. The time a candidate spends reading what they must fix is not taken
 from their answer.
 
-THE DEVICE PAUSE (the fourth path, 2026-09-24)
----------------------------------------------
-A camera or microphone loss that clears the glitch window pauses the
-assessment (`device_pause.py` decides; this module records and acts). Every
-batch and every heartbeat first asks whether an open pause has run past its
-grace (`enforce_pause`), because a candidate who never comes back sends no
-recovery for anything to react to, and the answer must not wait for the
-sweep when a request is already here.
+ONE BAD EVENT REFUSES ONLY ITSELF. A batch is read event by event
+(`EventBatchIn`): an identifier the client may not send, or an event that
+does not parse, is refused and named in `IngestOut.refused`, and the valid
+events beside it are applied.
+
+THE DEVICE PAUSE IS GONE (W-106): no camera, and a lost microphone only hides
+the mic button. The `NOTE_PAUSE_*` notes stay because the report reads them on
+events of sessions from before.
 
 WHAT A TERMINATION DOES, IN ORDER
 ---------------------------------
@@ -63,7 +61,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Callable
 
 from sqlalchemy import update
@@ -84,14 +82,12 @@ from app.schemas.proctoring import (
     EventIn,
     HeartbeatOut,
     IngestOut,
-    PauseOut,
     TerminationOut,
     WarningOut,
 )
 from app.services.assessment_conversation import pauses
-from app.services.proctoring import catalog, device_pause, phrasing, state
+from app.services.proctoring import catalog, phrasing, state
 from app.services.proctoring.config import ProctoringConfig, get_config
-from app.workers.schedule import schedule_once_after_commit
 
 logger = logging.getLogger(__name__)
 
@@ -124,8 +120,6 @@ __all__ = [
     "heartbeat",
     "terminate",
     "end_session",
-    "enforce_pause",
-    "pause_out",
     "acknowledge_warning",
     "termination_out",
 ]
@@ -155,10 +149,9 @@ NOTE_SAME_ACT = "same_act"
 NOTE_NOT_AN_ATTEMPT = "not_an_attempt"
 #: The cooldown key of the merge window in the short-lived store.
 _ATTEMPT_WINDOW = "attempt"
-#: The device pause notes. A loss either opened a pause, arrived while one
-#: was already open (the same interruption, not a new occurrence), or arrived
-#: with every pause used. A recovery either resumed the assessment, found
-#: nothing paused, or came after the grace.
+#: The device pause notes, on events of sessions before W-106: a loss opened
+#: a pause, arrived while one was open, or arrived with every pause used; a
+#: recovery resumed the assessment, found nothing paused, or came too late.
 NOTE_PAUSE_OPENED = "pause_opened"
 NOTE_ALREADY_PAUSED = "already_paused"
 NOTE_PAUSE_LIMIT = "pause_limit_reached"
@@ -168,7 +161,7 @@ NOTE_RECOVERED_TOO_LATE = "recovered_after_grace"
 
 #: Terminations that are a technical failure rather than candidate behaviour
 #: (section 7.3: "A candidate whose laptop camera died must never be presented
-#: as suspicious"). Both ends of the device pause always are: the report
+#: as suspicious"). Both ends of the removed device pause always were: the report
 #: names the device and what happened to it, and the outcome does not guess
 #: why. `INTEGRITY_CHECK_FAILED` is ambiguous (a dead tab or a candidate
 #: poking at the page look the same from the server), so it is treated as
@@ -232,10 +225,6 @@ def classify(event: EventIn, config: ProctoringConfig) -> Classified:
         return Classified(kind, catalog.PATH_C, {NOTE_KEY: NOTE_UNDER_IGNORE_WINDOW})
     if kind == "INTEGRITY_CHECK_FAILED" and _below(duration, config.integrity_failure_termination_seconds):
         return Classified("INTEGRITY_CHECK_WARNING", catalog.PATH_C, {NOTE_DOWNGRADED_FROM: kind})
-    if kind in catalog.PAUSING and _below(duration, config.device_glitch_seconds):
-        return Classified(
-            catalog.INTERRUPTED_FORM[kind], catalog.PATH_C, {NOTE_DOWNGRADED_FROM: kind}
-        )
     if kind == "BLOCKED_ACTION_ATTEMPTED":
         action = event.metadata.get("action")
         if not isinstance(action, str) or action.strip().lower() not in catalog.ATTEMPT_BLOCKED_ACTIONS:
@@ -360,8 +349,8 @@ async def end_session(
 ) -> None:
     """Close the proctoring session and the conversation under it.
 
-    Shared by every way a session can end early: a Path A event, the end of
-    the device pause, and the reconciler's abandonment sweep. Any pause still open is closed at `now` (or
+    Shared by every way a session can end early: a Path A event and the
+    reconciler's abandonment sweep. Any pause still open is closed at `now` (or
     at its own cap, if that came first): an ended assessment has no clock left
     to stop.
     """
@@ -432,211 +421,6 @@ async def terminate(
     return termination_out(ps)
 
 
-# ── The device pause ─────────────────────────────────────────────────────────
-
-
-async def _terminate_timed_out(
-    session: AsyncSession,
-    ps: ProctoringSession,
-    config: ProctoringConfig,
-    now: datetime,
-    pause_row,
-    *,
-    enqueue: Enqueue | None,
-    source: str,
-) -> TerminationOut:
-    deadline = device_pause.grace_deadline(pause_row, config)
-    return await terminate(
-        session, ps, "DEVICE_RECOVERY_TIMED_OUT", now,
-        occurred_at=deadline,
-        duration_ms=int((deadline - pause_row.started_at).total_seconds() * _MS_PER_SECOND),
-        metadata={"source": source},
-        enqueue=enqueue,
-    )
-
-
-async def enforce_pause(
-    session: AsyncSession,
-    ps: ProctoringSession,
-    *,
-    now: datetime,
-    enqueue: Enqueue | None = None,
-) -> TerminationOut | None:
-    """End the session if its device pause has run past the grace.
-
-    Returns the termination rather than raising it, so the caller's
-    transaction COMMITS the ended session: a raise would roll the ending back
-    and the next request would find the same expired pause again. Called on
-    every event batch and heartbeat, by the reconciler's own run for a browser
-    that never came back, and by any assessment route that wants the answer
-    before it proceeds.
-    """
-    config = get_config()
-    row = await device_pause.expired_pause(session, ps, now=now, config=config)
-    if row is None:
-        return None
-    return await _terminate_timed_out(
-        session, ps, config, now, row, enqueue=enqueue, source="grace_exceeded"
-    )
-
-
-async def pause_out(session: AsyncSession, ps: ProctoringSession) -> PauseOut | None:
-    """The device pause for the candidate's screen, or None once the session
-    has ended (the termination is what the screen shows then)."""
-    if ps.outcome in ENDED_OUTCOMES:
-        return None
-    config = get_config()
-    current = await device_pause.state(session, ps, config=config)
-    message = None
-    if current.paused:
-        message = phrasing.pause_message(
-            current.opened_by,
-            pauses_used=current.pauses_used,
-            max_pauses=current.max_pauses,
-            grace_seconds=config.device_grace_seconds,
-        )
-    return PauseOut(
-        paused=current.paused,
-        message=message,
-        grace_deadline_at=current.grace_deadline_at,
-        pauses_used=current.pauses_used,
-        max_pauses=current.max_pauses,
-    )
-
-
-async def _pause(
-    run: _Run,
-    classified: Classified,
-    *,
-    occurred_at: datetime,
-    duration_ms: int | None,
-    confidence: float | None,
-    question_id: uuid.UUID | None,
-    metadata: dict[str, Any],
-) -> None:
-    """A camera or microphone loss that cleared the glitch window."""
-    kind = classified.event_type
-    event_id = uuid.uuid4()
-    completed_loss = duration_ms is not None
-    started_at = None
-    if completed_loss:
-        # The browser reports a loss it already saw end (its batch was held
-        # while it was offline). The pause is dated back by the measured
-        # duration so the clock is credited, and settled at once below. The
-        # duration is the browser's word, so it never reaches back past the
-        # last moment the SERVER heard from the browser: a candidate whose
-        # heartbeats kept arriving was not offline, whatever the batch claims.
-        started_at = run.now - timedelta(milliseconds=duration_ms)
-        heard = run.ps.last_heartbeat_at or run.ps.started_at or run.ps.consented_at
-        if heard is not None:
-            started_at = max(started_at, min(heard, run.now))
-    decision = await device_pause.begin(
-        run.session, run.ps, now=run.now, ref_id=event_id, config=run.config,
-        started_at=started_at,
-    )
-    if decision is device_pause.Decision.SESSION_ENDED:
-        run.termination = termination_out(run.ps)
-        return
-    if decision is device_pause.Decision.PAUSED and not completed_loss:
-        # A candidate who closes the tab while paused sends nothing more, so
-        # the sweep ends the session when the grace runs out (`enforce_pause`).
-        schedule_once_after_commit(
-            run.session,
-            "pickready.reconcile_proctoring_sessions",
-            run.now + timedelta(seconds=run.config.device_grace_seconds),
-        )
-    note = {
-        device_pause.Decision.PAUSED: NOTE_PAUSE_OPENED,
-        device_pause.Decision.ALREADY_PAUSED: NOTE_ALREADY_PAUSED,
-        device_pause.Decision.LIMIT_EXCEEDED: NOTE_PAUSE_LIMIT,
-        device_pause.Decision.TIMED_OUT: NOTE_ALREADY_PAUSED,
-    }[decision]
-    _store(
-        run, event_type=kind, path=catalog.PATH_P, occurred_at=occurred_at,
-        duration_ms=duration_ms, confidence=confidence, question_id=question_id,
-        metadata={**metadata, **classified.note, NOTE_KEY: note}, event_id=event_id,
-    )
-    if decision is device_pause.Decision.LIMIT_EXCEEDED:
-        run.accepted += 1
-        run.termination = await terminate(
-            run.session, run.ps, "DEVICE_PAUSE_LIMIT_EXCEEDED", run.now,
-            occurred_at=occurred_at, metadata={"device_event": kind}, enqueue=run.enqueue,
-        )
-        return
-    if decision is device_pause.Decision.TIMED_OUT:
-        await _recover_or_end(run, occurred_at=occurred_at, metadata={}, record=False)
-        return
-    logger.info(
-        "proctoring.device_pause session_id=%s event=%s decision=%s",
-        run.ps.id, kind, decision.value,
-    )
-    if decision is device_pause.Decision.PAUSED and completed_loss:
-        if duration_ms > _ms(run.config.device_grace_seconds):
-            # The device was gone for longer than the grace before the browser
-            # could say so. The rule is the same whether the server heard
-            # about it live or afterwards.
-            pause_row = await pauses.unclosed_pause(
-                run.session, run.ps.conversation_id, pauses.PAUSE_DEVICE_LOSS
-            )
-            if pause_row is None:  # pragma: no cover - begin() just opened it
-                raise RuntimeError(f"device pause vanished under the lock on {run.ps.id}")
-            run.accepted += 1
-            run.termination = await _terminate_timed_out(
-                run.session, run.ps, run.config, run.now, pause_row,
-                enqueue=run.enqueue, source="reported_after_grace",
-            )
-            return
-        await _recover_or_end(
-            run, occurred_at=occurred_at, metadata={"source": "reported_after_recovery"},
-            record=True,
-        )
-
-
-async def _recover_or_end(
-    run: _Run, *, occurred_at: datetime, metadata: dict[str, Any], record: bool
-) -> None:
-    """The recovery half: close the pause inside the grace, or end the session.
-
-    `record` is False when the caller already stored the event that triggered
-    this (a loss that found the grace already spent), so the activity log does
-    not show a recovery nobody reported.
-    """
-    decision, elapsed_ms = await device_pause.recover(
-        run.session, run.ps, now=run.now, config=run.config
-    )
-    if decision is device_pause.Decision.SESSION_ENDED:
-        run.termination = termination_out(run.ps)
-        return
-    note = {
-        device_pause.Decision.RESUMED: NOTE_RESUMED,
-        device_pause.Decision.NOT_PAUSED: NOTE_NOT_PAUSED,
-        device_pause.Decision.TIMED_OUT: NOTE_RECOVERED_TOO_LATE,
-    }[decision]
-    if record:
-        _store(
-            run, event_type=catalog.DEVICE_RECOVERED, path=catalog.PATH_C,
-            occurred_at=occurred_at, duration_ms=elapsed_ms, confidence=None,
-            question_id=None, metadata={**metadata, NOTE_KEY: note},
-        )
-    if decision is device_pause.Decision.TIMED_OUT:
-        pause_row = await pauses.unclosed_pause(
-            run.session, run.ps.conversation_id, pauses.PAUSE_DEVICE_LOSS
-        )
-        run.accepted += 1
-        if pause_row is None:  # pragma: no cover - recover() just found it open
-            raise RuntimeError(f"device pause vanished under the lock on {run.ps.id}")
-        run.termination = await _terminate_timed_out(
-            run.session, run.ps, run.config, run.now, pause_row,
-            enqueue=run.enqueue, source="recovered_after_grace",
-        )
-        return
-    logger.info(
-        "proctoring.device_recovery session_id=%s decision=%s",
-        run.ps.id, decision.value,
-    )
-
-
-
 # ── The state machine ────────────────────────────────────────────────────────
 
 
@@ -679,18 +463,6 @@ async def _apply(
             confidence=confidence, metadata=meta, enqueue=run.enqueue,
         )
         return
-
-    if path == catalog.PATH_P:
-        await _pause(
-            run, classified, occurred_at=occurred_at, duration_ms=duration_ms,
-            confidence=confidence, question_id=question_id, metadata=metadata,
-        )
-        return
-
-    if kind == catalog.DEVICE_RECOVERED:
-        await _recover_or_end(run, occurred_at=occurred_at, metadata=meta, record=True)
-        return
-
 
     if path == catalog.PATH_C:
         _store(
@@ -772,21 +544,13 @@ async def _start(
         raise SessionEnded(ps.outcome)
     config = get_config()
     used = await state.seed_warnings(ps.id, ps.warnings_used)
-    run = _Run(
+    return _Run(
         session=session, ps=ps, config=config, now=now,
         enqueue=enqueue, warnings_used=used,
     )
-    # A pause that ran past its grace is settled before anything in this
-    # batch is applied: whatever the batch carries happened after the moment
-    # the rules had already ended the session.
-    termination = await enforce_pause(session, ps, now=now, enqueue=enqueue)
-    if termination is not None:
-        run.accepted += 1
-        run.termination = termination
-    return run
 
 
-async def _out(run: _Run) -> IngestOut:
+def _out(run: _Run, refused: list[str] | None = None) -> IngestOut:
     return IngestOut(
         accepted=run.accepted,
         warnings_used=run.warnings_used,
@@ -794,7 +558,7 @@ async def _out(run: _Run) -> IngestOut:
         status=run.ps.outcome,
         warning=run.warning,
         termination=run.termination,
-        pause=await pause_out(run.session, run.ps),
+        refused=refused or [],
     )
 
 
@@ -815,7 +579,7 @@ async def ingest(
             "proctoring.rate_limited session_id=%s minute_total=%d", ps.id, total
         )
         raise RateLimited(str(total))
-    for event in batch.events:
+    for event in batch.valid:
         if run.ended:
             # Nothing after a termination is applied: the session is over and
             # the counters are cleared. The events are dropped, not stored,
@@ -831,10 +595,11 @@ async def ingest(
     # Counts only: which events were stored against which were refused is how
     # a phone the browser saw is told apart from one the server never kept.
     logger.info(
-        "proctoring.ingest session_id=%s received=%d stored=%d warned=%s ended=%s",
-        ps.id, len(batch.events), run.accepted, run.warning is not None, run.ended,
+        "proctoring.ingest session_id=%s received=%d stored=%d refused=%d warned=%s ended=%s",
+        ps.id, len(batch.events), run.accepted, len(batch.refused),
+        run.warning is not None, run.ended,
     )
-    return await _out(run)
+    return _out(run, batch.refused)
 
 
 async def apply_server_event(
@@ -863,7 +628,7 @@ async def apply_server_event(
             question_id=question_id, metadata=dict(metadata or {}), event_id=event_id,
         )
     await session.flush()
-    return await _out(run)
+    return _out(run)
 
 
 async def acknowledge_warning(
@@ -890,12 +655,9 @@ async def heartbeat(
     *,
     monitoring: dict[str, bool],
     now: datetime,
-    enqueue: Enqueue | None = None,
 ) -> HeartbeatOut:
     """Section 9. A gap over `heartbeat_gap_seconds` is a monitoring
-    interruption and appears in the report; a device pause past its grace ends
-    the session here, on the next heartbeat. A held exam keeps its heartbeat
-    so the waiting screen learns the recruiter's decision.
+    interruption and appears in the report.
 
     An ended session answers with its termination rather than a 409, because
     the browser that missed the terminating response is exactly the one still
@@ -906,13 +668,9 @@ async def heartbeat(
     from here a candidate's dead network and this platform's own outage or a
     deploy look identical, and ending every in-flight assessment because the
     API was unreachable for three minutes is the unfair termination the plan's
-    own risk list forbids. The gap is stated in the report with its length,
-    and a camera or microphone the browser saw stop is paused and timed out
-    on its own evidence.
+    own risk list forbids. The gap is stated in the report with its length.
     """
     config = get_config()
-    if ps.outcome not in ENDED_OUTCOMES:
-        await enforce_pause(session, ps, now=now, enqueue=enqueue)
     if ps.outcome in ENDED_OUTCOMES:
         await session.flush()
         return HeartbeatOut(
@@ -921,7 +679,6 @@ async def heartbeat(
             server_time=now,
             interval_seconds=config.heartbeat_interval_seconds,
             termination=termination_out(ps),
-            pause=None,
         )
     previous = ps.last_heartbeat_at or ps.started_at or ps.consented_at
     gap_ms = int((now - previous).total_seconds() * _MS_PER_SECOND)
@@ -969,5 +726,4 @@ async def heartbeat(
         server_time=now,
         interval_seconds=config.heartbeat_interval_seconds,
         termination=None,
-        pause=await pause_out(session, ps),
     )

@@ -117,16 +117,10 @@ INTERNAL_ONLY: dict[str, frozenset[str]] = {
         "PROJECT_MAX_FILES", "PROJECT_MAX_FILE_BYTES",
         "PROJECT_MAX_PROJECTS_PER_CANDIDATE", "PROJECT_MAX_TEXT_CHARS_PER_FILE",
         "PROJECT_MAX_TOTAL_BYTES", "PROJECT_REPO_MAX_FILES", "PROJECT_REPO_MAX_FILE_BYTES",
-        # VIDEO_MAX_UPLOAD_BYTES and VIDEO_MAX_DURATION_SECONDS are documented
-        # with the rest of the segmented recording's limits in `.env.example`.
     }),
-    # The recording pipeline's own knobs, sized against the Fargate task that
-    # runs it rather than against anything a deployment chooses.
-    "the video pipeline's processing and link lifetimes": frozenset({
-        "VIDEO_COMPRESSION_AUDIO_BITRATE_KBPS", "VIDEO_COMPRESSION_CRF",
-        "VIDEO_COMPRESSION_PRESET", "VIDEO_DOWNLOAD_URL_TTL_SECONDS",
-        "VIDEO_DURATION_TOLERANCE_SECONDS", "VIDEO_FFMPEG_TIMEOUT_SECONDS",
-        "VIDEO_PREVIEW_URL_TTL_SECONDS",
+    # Playback and download of recordings stored before W-106.
+    "the stored video link lifetimes": frozenset({
+        "VIDEO_DOWNLOAD_URL_TTL_SECONDS", "VIDEO_PREVIEW_URL_TTL_SECONDS",
     }),
     # Sized against the RDS instance class and the ECS autoscaler ceiling; the
     # arithmetic is written beside the fields in config.py and moves with the

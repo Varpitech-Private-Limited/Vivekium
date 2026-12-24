@@ -87,7 +87,6 @@ const CONFIG = {
   display_check_interval_seconds: 60,
   heartbeat_interval_seconds: 10,
   integrity_failure_termination_seconds: 60,
-  device_glitch_seconds: 5,
   mouse_sample_hz: 10,
   max_keystroke_samples: 20000,
   event_batch_max: 200,

@@ -42,14 +42,11 @@ GONE = re.compile(
 #: Files that name a removed route only to prove it is gone.
 ASSERTS_ABSENCE = (
     REPO / "frontend" / "lib" / "demo-backend" / "handlers" / "candidate-interview.test.ts",
+    BACKEND / "tests" / "test_session_recording_removed.py",
 )
 
 #: Files another lane still has to clean, and who. MUST SHRINK TO EMPTY.
-PENDING: dict[str, str] = {
-    "backend/app/api/assessment_recording.py": "voice-backend (removes the recording routes)",
-    "backend/tests/test_device_pause.py": "voice-backend (removes the device pause)",
-    "backend/tests/test_recordings_are_erased.py": "voice-backend (recording removal)",
-}
+PENDING: dict[str, str] = {}
 
 GONE_MODULES = (
     "app.api.assessment_paper",

@@ -673,7 +673,9 @@ async def _store_answer(
     await iv.session.flush()
 
 
-def effective_input(conversation: AssessmentConversation, turn_seq: int, claimed: str) -> str:
+async def effective_input(
+    conversation: AssessmentConversation, turn_seq: int, claimed: str
+) -> str:
     """How the answer was made, as far as the server can tell. The client's
     `voice` or `mixed` is believed only when a voice stream was issued for this
     very turn (`voice_stream`); otherwise the answer is `typed`."""
@@ -683,8 +685,8 @@ def effective_input(conversation: AssessmentConversation, turn_seq: int, claimed
         raise ValueError(f"{claimed!r} is not an answer input")
     if claimed == "typed":
         return claimed
-    issued = voice_stream.was_issued_for_turn(conversation.id, turn_seq)
-    return claimed if issued is True else "typed"
+    issued = await voice_stream.was_issued_for_turn(conversation.id, turn_seq)
+    return claimed if issued else "typed"
 
 
 async def respond(
@@ -696,7 +698,7 @@ async def respond(
     `open_interview` has already closed the interview, so this is a 409.
     """
     _require_open_prompt(iv, turn_seq)
-    input_kind = effective_input(iv.conversation, turn_seq, input_kind)
+    input_kind = await effective_input(iv.conversation, turn_seq, input_kind)
     text = answer.strip()
     if not text:
         raise HTTPException(status_code=422, detail=ANSWER_NEEDED_DETAIL)

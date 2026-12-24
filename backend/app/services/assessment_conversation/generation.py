@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.assessment import AssessmentAnswer, AssessmentConversation, CandidateQuestion
 from app.models.assessment_paper import AssessmentCase
 from app.models.candidate import JobCandidateLink
-from app.models.dual_mode import MODE_CONVERSATIONAL
+from app.models.dual_mode import FORMAT_AI_INTERVIEW, MODE_CONVERSATIONAL
 from app.core.config import get_settings
 from app.models.job import Job
 from app.prompts import registry
@@ -40,7 +40,7 @@ from app.services.projects import gate as project_gate
 
 logger = logging.getLogger(__name__)
 
-FORMAT = "ai_interview_v1"
+FORMAT = FORMAT_AI_INTERVIEW
 QUESTION_TYPE = "interview"
 WRITTEN_PREPARED, WRITTEN_LIVE, WRITTEN_RESERVE = "prepared", "live", "reserve"
 

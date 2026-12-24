@@ -314,14 +314,12 @@ def test_assessment_media_is_written_through_one_module() -> None:
 
 def test_every_media_put_is_server_side_encrypted() -> None:
     """Encryption at rest is an ARGUMENT, so it is a thing somebody can leave
-    off. Read the two modules that may write to the bucket and assert that
-    every write call passes `ServerSideEncryption`. Since rebuild phase 3
-    task 3.7 a browser sends the bytes on a signed link, so the video module's
-    writes are the multipart upload a browser's parts land in, and the shared
-    module's are its PUT, its server-side copy and its signed PUT."""
+    off. Read the module that may write to the bucket and assert that every
+    write call passes `ServerSideEncryption`: its PUT, its server-side copy
+    and its signed PUT. The video module writes nothing since W-106 (no
+    session is recorded); it only deletes what was stored before."""
     for relative, writes in (
         ("services/object_storage.py", {"put_object", "copy_object"}),
-        ("services/video/storage.py", {"create_multipart_upload"}),
     ):
         tree = ast.parse((APP / relative).read_text(encoding="utf-8"))
         calls = [

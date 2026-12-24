@@ -47,10 +47,10 @@ PERMITTED_IMPORTERS: dict[str, str] = {
     # section and reads nothing from it into a grade.
     "services/vhint_view.py": "attaches the finished Proctoring Report section",
     # Carved out of api/assessments.py on 2026-09-24 (PLAN-p3 WP0), carrying
-    # the same narrow permission: the gate on the conversation and on the
-    # recording start, and nothing else.
+    # the same narrow permission: the gate on the conversation, and nothing else.
     "api/assessment_conversation.py": "the gate on the conversation",
-    "api/assessment_recording.py": "the gate on the recording start",
+    # The voice stream URL is issued only while the session runs (W-106).
+    "api/assessment_voice.py": "the gate on the conversation",
     # The interview engine (W-106): the gate, the typed answer's timings to
     # the behaviour log, and a confirmed violation's server event. It writes
     # and reads nothing back.
@@ -203,7 +203,6 @@ def test_the_assessment_api_uses_proctoring_only_as_a_gate_and_a_report() -> Non
             "api/assessment_reports.py",
             "services/vhint_view.py",
             "api/assessment_conversation.py",
-            "api/assessment_recording.py",
             "services/assessment_conversation/turns.py",
         )
     )

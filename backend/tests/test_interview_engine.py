@@ -443,7 +443,10 @@ async def test_the_input_flag_is_checked_against_the_issued_stream(
 ) -> None:
     from app.services import voice_stream
 
-    monkeypatch.setattr(voice_stream, "was_issued_for_turn", lambda conversation_id, turn_seq: issued)
+    async def _issued(conversation_id, turn_seq):
+        return issued
+
+    monkeypatch.setattr(voice_stream, "was_issued_for_turn", _issued)
     with iw.client(candidate) as http:
         tab = iw.Tab(http, world)
         iw.ok(tab.start())

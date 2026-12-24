@@ -197,6 +197,16 @@ data "aws_iam_policy_document" "start_media" {
   }
 }
 
+# api only: presign the browser's Amazon Transcribe streaming WebSocket. The
+# browser opens it with the URL's signature; audio never reaches the backend.
+data "aws_iam_policy_document" "voice_stream" {
+  statement {
+    sid       = "PresignVoiceStream"
+    actions   = ["transcribe:StartStreamTranscriptionWebSocket"]
+    resources = ["*"]
+  }
+}
+
 data "aws_iam_policy_document" "combined" {
   for_each = local.functions
   source_policy_documents = compact([
@@ -204,6 +214,7 @@ data "aws_iam_policy_document" "combined" {
     contains(["api", "worker", "worker-long"], each.key) ? data.aws_iam_policy_document.data.json : "",
     contains(["worker", "worker-long"], each.key) ? data.aws_iam_policy_document.worker.json : "",
     each.key == "worker-long" ? data.aws_iam_policy_document.start_media.json : "",
+    each.key == "api" ? data.aws_iam_policy_document.voice_stream.json : "",
     each.key == "migrate" ? data.aws_iam_policy_document.migrate.json : "",
   ])
 }
