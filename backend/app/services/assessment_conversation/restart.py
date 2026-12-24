@@ -34,6 +34,7 @@ from app.models.assessment_paper import AssessmentCase
 from app.models.candidate import JobCandidateLink
 from app.models.dual_mode import FORMAT_AI_INTERVIEW, MODE_CONVERSATIONAL, AssessmentConsent
 from app.models.proctoring import ProctoringSession
+from app.services import assessment_consent
 from app.services.assessment_conversation import pauses
 
 logger = logging.getLogger(__name__)
@@ -115,6 +116,8 @@ async def reset_if_older(
         .returning(ProctoringSession.id),
     )
     await pauses.close_all_open(session, conversation.id, at=now)
+    # A standing video consent is kept for its recordings, never invalidated.
+    await assessment_consent.keep_video_consent(session, conversation.id)
     consents = (
         await session.execute(
             update(AssessmentConsent)

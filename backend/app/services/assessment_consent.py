@@ -187,6 +187,26 @@ def is_current(consent: AssessmentConsent | None) -> bool:
     )
 
 
+def holds_video(consent: AssessmentConsent) -> bool:
+    """A standing consent on the text that names the video
+    (`report_access.VIDEO_VERSION`): kept for the recordings made under it."""
+    return (
+        consent.report_download == report_access.CONSENTED
+        and consent.report_download_version == report_access.VIDEO_VERSION
+    )
+
+
+async def keep_video_consent(session: AsyncSession, conversation_id: uuid.UUID) -> None:
+    """Detach a standing video consent from its conversation, as `record_consent`
+    does: the session it covered is gone, and the recordings keep it."""
+    for consent in (
+        await session.execute(select(AssessmentConsent).where(AssessmentConsent.conversation_id == conversation_id))
+    ).scalars():
+        if holds_video(consent):
+            consent.conversation_id = None
+    await session.flush()
+
+
 async def record_consent(
     session: AsyncSession,
     conversation: AssessmentConversation,
@@ -232,13 +252,8 @@ async def record_consent(
         conversation.started_at is not None or is_current(existing)
     ):
         return existing
-    if (
-        existing is not None
-        and existing.report_download == report_access.CONSENTED
-        and existing.report_download_version == report_access.VIDEO_VERSION
-    ):
-        existing.conversation_id = None
-        await session.flush()
+    if existing is not None and holds_video(existing):
+        await keep_video_consent(session, conversation.id)
         existing = None
     terms = terms_for()
     consent = existing or AssessmentConsent(
