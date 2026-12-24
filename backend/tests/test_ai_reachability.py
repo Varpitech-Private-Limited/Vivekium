@@ -243,13 +243,6 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
         "true statement pinned to the wrong answer goes to review as "
         "unsupported and nobody is told where the candidate actually said it."
     ),
-    # A spoken answer's audio whose first deletion could not be confirmed, or
-    # whose transcription never reported back. Wired into the hourly
-    # recording repair at the stage 2 integration (p3-w5 hunk 2); without it
-    # the S3 lifecycle rule on `voice-answers/` is the only backstop.
-    ("app/services/assessment_conversation/voice_audio.py", "repair_pending_audio"): (
-        "app/workers/tasks_media.py, pickready.reconcile_assessment_recordings."
-    ),
     # W-89: a bank nobody fills or reads is a table of nothing.
     ("app/services/assessment_paper/bank.py", "claim"): (
         "app/services/assessment_paper/generation.py, before anything is written."

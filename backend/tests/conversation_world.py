@@ -386,12 +386,20 @@ def quiet_models(monkeypatch) -> None:
     monkeypatch.setattr(format_scoring, "semantically_equivalent", _not_equivalent)
 
 
+#: Desktop Chrome: the only browsers the interview admits are desktop Chrome
+#: and Edge, read from the request (`services/browser_policy`).
+CHROME_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+
 def client(candidate: Any):
-    """An HTTP client carrying the candidate's REAL session cookies. No
-    dependency is overridden: the routes resolve who is asking exactly as they
-    do for a browser."""
+    """An HTTP client carrying the candidate's REAL session cookies, from a
+    desktop Chrome. No dependency is overridden: the routes resolve who is
+    asking exactly as they do for a browser."""
     from fastapi.testclient import TestClient
 
     from app.main import app
 
-    return TestClient(app, cookies=candidate.cookies())
+    return TestClient(app, cookies=candidate.cookies(), headers={"user-agent": CHROME_UA})

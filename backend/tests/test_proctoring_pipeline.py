@@ -375,8 +375,8 @@ async def test_an_event_for_an_ended_session_is_refused() -> None:
 
 
 #: Every client-emittable Path A trigger, with a duration that clears its own
-#: rule so the server does not downgrade it. A camera or microphone loss is NOT
-#: here since 2026-09-24: it pauses (`tests/test_device_pause.py`).
+#: rule so the server does not downgrade it. No camera or microphone event is
+#: a client event since W-106.
 PATH_A_TRIGGERS = [
     ("INTEGRITY_CHECK_FAILED", CONFIG.integrity_failure_termination_seconds * MS),
 ]

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -36,11 +37,17 @@ from tests.test_proctoring_pipeline import (  # reuse one harness, not two
 )
 
 CONFIG = get_config()
+#: The request the session route reads its browser from: desktop Chrome.
+CHROME = SimpleNamespace(headers={
+    "user-agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+})
 
 
 def _create_body(**overrides) -> SessionCreateIn:
     checks = {
-        "camera": True,
         "microphone": True,
         "browser_supported": True,
         "fullscreen_supported": True,
@@ -97,7 +104,7 @@ async def test_a_session_records_consent_with_its_timestamp() -> None:
                     existing = await s.get(ProctoringSession, fx.ps_id)
                     assert existing.consented_at is not None
                     out = await api.create_session(
-                        fx.link_id, _create_body(), user=_user(fx), session=s
+                        fx.link_id, _create_body(), CHROME, user=_user(fx), session=s
                     )
                     assert out.session_id == fx.ps_id
                     assert out.status == OUTCOME_ACTIVE
@@ -124,10 +131,10 @@ async def test_creating_a_session_twice_returns_the_same_one() -> None:
             async with s.begin():
                 async with superadmin_scope(s):
                     first = await api.create_session(
-                        fx.link_id, _create_body(), user=_user(fx), session=s
+                        fx.link_id, _create_body(), CHROME, user=_user(fx), session=s
                     )
                     second = await api.create_session(
-                        fx.link_id, _create_body(), user=_user(fx), session=s
+                        fx.link_id, _create_body(), CHROME, user=_user(fx), session=s
                     )
                     assert first.session_id == second.session_id
                     assert second.warnings_used == 2
@@ -152,8 +159,8 @@ async def test_a_failed_system_check_refuses_to_open_a_session() -> None:
                     with pytest.raises(HTTPException) as caught:
                         await api.create_session(
                             fx.link_id,
-                            _create_body(system_check={"camera": False}),
-                            user=_user(fx), session=s,
+                            _create_body(system_check={"fullscreen_supported": False}),
+                            CHROME, user=_user(fx), session=s,
                         )
                     assert caught.value.status_code == 409
                     assert "system check" in caught.value.detail.lower()
@@ -177,7 +184,7 @@ async def test_another_candidates_application_is_not_reachable() -> None:
                 async with superadmin_scope(s):
                     with pytest.raises(HTTPException) as caught:
                         await api.create_session(
-                            fx.link_id, _create_body(), user=_user(stranger), session=s
+                            fx.link_id, _create_body(), CHROME, user=_user(stranger), session=s
                         )
                     assert caught.value.status_code == 404
     finally:
@@ -202,7 +209,7 @@ async def test_a_session_on_an_ended_one_is_refused_rather_than_reopened() -> No
                     await s.flush()
                     with pytest.raises(HTTPException) as caught:
                         await api.create_session(
-                            fx.link_id, _create_body(), user=_user(fx), session=s
+                            fx.link_id, _create_body(), CHROME, user=_user(fx), session=s
                         )
                     assert caught.value.status_code == 409
     finally:
@@ -214,7 +221,7 @@ async def test_a_session_on_an_ended_one_is_refused_rather_than_reopened() -> No
 async def test_the_config_route_serves_the_same_numbers_the_server_enforces() -> None:
     from app.api import proctoring as api
 
-    out = await api.get_client_config(user=_user(_Fx()), session=None)
+    out = await api.get_client_config(user=_user(_Fx()))
     assert out.max_warnings == CONFIG.max_warnings
 
 

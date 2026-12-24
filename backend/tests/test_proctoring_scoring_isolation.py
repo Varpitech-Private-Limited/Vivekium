@@ -47,10 +47,8 @@ PERMITTED_IMPORTERS: dict[str, str] = {
     # section and reads nothing from it into a grade.
     "services/vhint_view.py": "attaches the finished Proctoring Report section",
     # Carved out of api/assessments.py on 2026-09-24 (PLAN-p3 WP0), carrying
-    # the same narrow permission: the gate on the conversation and on the
-    # recording start, and nothing else.
+    # the same narrow permission: the gate on the conversation, and nothing else.
     "api/assessment_conversation.py": "the gate on the conversation",
-    "api/assessment_recording.py": "the gate on the recording start",
     # The conversation engine that replaced the body of `respond` (PLAN-p3
     # WP3, 2026-09-24). It HANDS the answer field's timings to proctoring's
     # behaviour log, exactly as `respond` did, and reads nothing back.
@@ -207,7 +205,6 @@ def test_the_assessment_api_uses_proctoring_only_as_a_gate_and_a_report() -> Non
             "api/assessment_reports.py",
             "services/vhint_view.py",
             "api/assessment_conversation.py",
-            "api/assessment_recording.py",
             "services/assessment_conversation/turns.py",
             "services/assessment_paper/delivery.py",
         )

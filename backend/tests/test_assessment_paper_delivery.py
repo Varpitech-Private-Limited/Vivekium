@@ -33,7 +33,7 @@ SESSION = {
     "consent": True,
     "device_context": {"user_agent": "Chrome", "platform": "Win32"},
     "system_check": {
-        "camera": True, "microphone": True, "browser_supported": True,
+        "microphone": True, "browser_supported": True,
         "fullscreen_supported": True,
     },
 }
@@ -215,7 +215,6 @@ async def test_nothing_begins_on_a_closed_job(candidate, world, monkeypatch, col
             http.post(f"{conversations}/consent", json={"agreed": True}),
             http.get(f"{conversations}/join-stay"),
             http.post(f"{conversations}/join-stay/finish"),
-            http.post(f"{conversations}/session-media/start"),
             http.post(f"/api/v2/proctoring/links/{world.link}/session", json=SESSION),
         ]
     assert [(r.status_code, r.json()["detail"]) for r in refused] == (
@@ -563,32 +562,6 @@ async def test_a_linked_case_opens_part_by_part_and_is_marked_whole(candidate, w
 # ── Pausing and time (A16) ───────────────────────────────────────────────────
 
 
-async def test_a_device_pause_stops_the_clock_and_takes_no_answer(candidate, world) -> None:
-    factory = cw.sessions()
-    with cw.client(candidate) as http:
-        tab = pw.Sitting(http, world)
-        tab.start()
-        await pw.age(factory, world, minutes=59)
-        await cw.add_pause(factory, world, reason=PAUSE_DEVICE_LOSS, started_ago=30, expires_in=90)
-        paused = pw.ok(tab.read())
-        assert paused["paused"] is True and 80 <= paused["remaining_seconds"] <= 91
-        assert paused["question"] is None and "current" in tab.states(paused)
-        assert tab.put(pw.SINGLE, pw.CHOICE).status_code == 409
-        assert tab.submit().status_code == 409
-        await pw.run(
-            factory, "UPDATE assessment_pauses SET ended_at = now() WHERE conversation_id = :c",
-            c=str(world.conversation),
-        )
-        running = pw.ok(tab.put(pw.SINGLE, pw.CHOICE))
-        assert running["paused"] is False and running["submitted_count"] == 1
-        assert running["question"] is not None
-        await cw.add_pause(factory, world, reason=PAUSE_WARNING, started_ago=5, expires_in=25)
-        warned = pw.ok(tab.read())
-        assert warned["paused"] is True and warned["question"] is not None
-    row = await cw.conversation_row(factory, world)
-    assert row.deadline_at > row.started_at + timedelta(minutes=60, seconds=29)
-
-
 async def test_a_late_answer_closes_the_paper_and_is_not_kept(candidate, world) -> None:
     factory = cw.sessions()
     with cw.client(candidate) as http:
@@ -897,21 +870,6 @@ async def test_grading_a_paper_again_counts_each_answer_once(candidate, world, m
     assert await counted() == (4, 2.7)
 
 
-async def test_a_device_pause_past_its_grace_ends_the_paper_in_the_request(
-    candidate, world
-) -> None:
-    factory = cw.sessions()
-    with cw.client(candidate) as http:
-        tab = pw.Sitting(http, world)
-        tab.start()
-        await cw.add_pause(
-            factory, world, reason=PAUSE_DEVICE_LOSS, started_ago=3600, expires_in=-3000
-        )
-        ended = pw.ok(tab.put(pw.SINGLE, pw.CHOICE))
-        assert ended["submit_reason"] == "session_ended"
-    assert (await cw.conversation_row(factory, world)).status == "terminated", "rolled back"
-
-
 # ── Typing, and what the candidate is told ───────────────────────────────────
 
 
@@ -1144,17 +1102,17 @@ async def test_code_with_no_typing_timings_is_stated_in_the_proctoring_report(
         assert content["findings"]["answer_patterns"] == [phrasing.NO_ISSUES]
 
 
-def test_the_rules_read_before_the_start_describe_the_paper() -> None:
+def test_the_rules_read_before_the_start_describe_the_ai_interview() -> None:
+    """One set of rules for every candidate since W-106: the AI interview's."""
     from app.services.proctoring import config, phrasing
 
     rules = " ".join(phrasing.candidate_rules(config.get_config()))
     for said in (
-        "30 questions", f"{paper_clock.PAPER_MINUTES} minutes", "Only marked questions open again",
-        "An answer you submit is final", "your paper is handed in",
-        "It keeps running if you lose your internet connection",
+        "Other tabs or windows are not allowed.", "No camera is used",
+        "An answer you send is final",
     ):
         assert said in rules, said
-    assert "time limit" not in rules and "cannot skip" not in rules
+    assert "30 questions" not in rules and "time limit" not in rules
 
 
 # ── Whose paper it is ────────────────────────────────────────────────────────
@@ -1206,7 +1164,7 @@ UNCOVERED = {
 async def test_nothing_new_begins_under_a_consent_that_does_not_cover_sharing(
     candidate, world, row
 ) -> None:
-    """Not the paper, not the old assessment by its own route, and no recording."""
+    """Not the paper, and not the old assessment by its own route."""
     factory = cw.sessions()
     await pw.run(
         factory, f"UPDATE assessment_consents SET {row} WHERE conversation_id = :c",
@@ -1215,9 +1173,9 @@ async def test_nothing_new_begins_under_a_consent_that_does_not_cover_sharing(
     base = f"{cw.BASE}/conversations/links/{world.link}"
     with cw.client(candidate) as http:
         tab = pw.Sitting(http, world)
-        for refused in (tab.start(), http.post(f"{base}/session-media/start")):
-            assert refused.status_code == 409, refused.text
-            assert refused.json()["detail"] == assessment_consent.CONSENT_REQUIRED_DETAIL
+        refused = tab.start()
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"] == assessment_consent.CONSENT_REQUIRED_DETAIL
         assert http.post(f"{base}/start").status_code == 409
         # Nor by the old route when the invitation is from before the paper.
         await cw.set_conversation(factory, world, mode="conversational")
@@ -1232,7 +1190,6 @@ async def test_nothing_new_begins_under_a_consent_that_does_not_cover_sharing(
         assert shown["consented"] is False
         assert shown["consent"]["statements"] == list(assessment_consent.STATEMENTS)
         assert http.post(f"{base}/consent", json={"agreed": True}).json()["consented"] is True
-        assert http.post(f"{base}/session-media/start").status_code == 200
         assert pw.ok(tab.start())["state"] == "in_progress"
 
 
@@ -1256,7 +1213,6 @@ async def test_a_candidate_already_started_resumes_under_the_earlier_consent(
                 assert pw.ok(pw.Sitting(http, world).start())["state"] == "in_progress"
             else:
                 assert pw.ok(http.post(f"{base}/start"))["status"] == "active"
-            assert http.post(f"{base}/session-media/start").status_code == 200
             assert http.get(f"{base}/consent").json()["consented"] is True
     finally:
         await cw.cleanup(factory, world)
@@ -1295,7 +1251,7 @@ async def test_a_candidate_midway_reads_the_rules_and_the_consent_they_agreed_to
         assert assessment_consent.SHARING_TEXT not in said and "download both" not in said
         assert ("any answer I speak is turned into text" in said) is bool(statements)
         said = " ".join(rules["candidate_rules"])
-        assert "Each question has its own time limit" in said and "cannot skip" in said
+        assert "Other tabs or windows are not allowed." in said
         assert "marked" not in said and "30 questions" not in said
         row = await cw.committed(
             factory, "SELECT consent_version FROM assessment_consents WHERE conversation_id = :c",
@@ -1306,30 +1262,25 @@ async def test_a_candidate_midway_reads_the_rules_and_the_consent_they_agreed_to
         await cw.cleanup(factory, world)
 
 
-async def test_a_candidate_not_started_reads_the_papers_rules_and_the_new_consent(
+async def test_a_candidate_not_started_reads_the_rules_and_the_new_consent(
     candidate,
 ) -> None:
     """The other half of W-91, for an invitation sent before the paper too."""
     factory = cw.sessions()
     world = await cw.seed(factory, candidate_id=candidate.candidate_id)
-    stranger = await create_candidate_session(factory)
     try:
         await pw.run(
             factory, "UPDATE assessment_consents SET consent_version = '2026-12-21.2', "
             "report_download_version = 1 WHERE conversation_id = :c", c=str(world.conversation),
         )
-        config = f"/api/v2/proctoring/config?link_id={world.link}"
         with cw.client(candidate) as http:
             shown = http.get(f"{cw.BASE}/conversations/links/{world.link}/consent").json()
-            rules = " ".join(http.get(config).json()["candidate_rules"])
+            rules = " ".join(http.get("/api/v2/proctoring/config").json()["candidate_rules"])
         assert shown["consented"] is False, "the old agreement does not cover the paper"
         assert shown["consent"]["statements"] == list(assessment_consent.STATEMENTS)
-        assert "30 questions" in rules and "own time limit" not in rules
-        with cw.client(stranger) as http:
-            assert http.get(config).status_code == 404
+        assert "Other tabs or windows are not allowed." in rules and "own time limit" not in rules
     finally:
         await cw.cleanup(factory, world)
-        await close_candidate_session(factory, stranger)
 
 
 async def test_an_older_invitation_nobody_started_becomes_a_paper(candidate) -> None:
