@@ -62,7 +62,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import AssessmentConversation, AssessmentMessage
-from app.services import answer_quality, conversation_guardrails
+from app.services import answer_quality
 from app.services.assessment_pipeline.types import AnswerRecord, AssessmentInputs
 
 logger = logging.getLogger(__name__)
@@ -416,11 +416,12 @@ async def load_inputs(
     conduct_steps = 0
     if interview.is_interview(conversation):
         # The messages keep the original words for the transcript; every later
-        # stage reads the located answers neutralised.
+        # stage reads the main and the extra turn answer of `answer_json`,
+        # neutralised, at the messages' locators (in turn order).
         locators = {
             key: [
-                replace(record, text=conversation_guardrails.inspect_answer(record.text).sanitized)
-                for record in records
+                replace(record, text=text)
+                for record, text in zip(records, interview.answer_text(structured.get(key)))
             ]
             for key, records in locators.items()
         }
