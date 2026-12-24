@@ -39,6 +39,13 @@ def signed(monkeypatch):
     monkeypatch.setattr(get_settings(), "transcribe_streaming_enabled", True)
 
 
+@pytest.fixture(autouse=True)
+def _own_account_window(monkeypatch):
+    """Each test counts account-wide grants on its own key, so the tests of
+    one run never spend each other's account window."""
+    monkeypatch.setattr(voice_stream, "_ACCOUNT_KEY", f"voice:test_grants:{uuid.uuid4()}")
+
+
 def _query(url: str) -> dict[str, str]:
     return {key: values[0] for key, values in parse_qs(urlsplit(url).query).items()}
 
@@ -132,6 +139,42 @@ async def test_the_issued_minutes_cap(signed, state_table, monkeypatch) -> None:
     await voice_stream.issue_transcribe(conversation, 2)
     with pytest.raises(voice_stream.VoiceStreamBusy, match="minutes"):
         await voice_stream.issue_transcribe(conversation, 3)
+
+
+async def test_at_most_four_grants_per_interview(signed, state_table, monkeypatch) -> None:
+    async def _always_free(*args, **kwargs):
+        return True
+
+    monkeypatch.setattr(kv, "set_if_absent", _always_free)
+    conversation = uuid.uuid4()
+    for turn in range(1, 5):
+        await voice_stream.issue_transcribe(conversation, turn)
+    with pytest.raises(voice_stream.VoiceStreamBusy, match="per_interview"):
+        await voice_stream.issue_transcribe(conversation, 5)
+
+
+async def test_the_account_window_counts_the_last_ten_minutes(signed, state_table, monkeypatch) -> None:
+    monkeypatch.setattr(get_settings(), "voice_stream_account_grants_per_10_minutes", 2)
+    start = 1_800_000_000.0
+    clock = {"now": start}
+    monkeypatch.setattr(voice_stream, "_clock", lambda: clock["now"])
+    await voice_stream.issue_transcribe(uuid.uuid4(), 1)
+    clock["now"] = start + 300
+    await voice_stream.issue_transcribe(uuid.uuid4(), 1)
+    # Nine minutes after the first: both still count.
+    clock["now"] = start + 540
+    with pytest.raises(voice_stream.VoiceStreamBusy, match="account"):
+        await voice_stream.issue_transcribe(uuid.uuid4(), 1)
+    # Eleven minutes after the first: it has left the window.
+    clock["now"] = start + 660
+    await voice_stream.issue_transcribe(uuid.uuid4(), 1)
+
+
+def test_the_grant_trail_names_a_hash_never_the_id() -> None:
+    conversation = uuid.uuid4()
+    hashed = voice_stream.conversation_hash(conversation)
+    assert len(hashed) == 16 and str(conversation) not in hashed
+    assert hashed == voice_stream.conversation_hash(conversation)
 
 
 # ── The route ────────────────────────────────────────────────────────────────

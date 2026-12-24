@@ -14,11 +14,21 @@ until the browser closes it.
 
 AN ISSUED URL IS COUNTED AS USAGE, whether or not the browser opens it. Per
 interview: at most one URL outstanding inside its lifetime, at most
-`voice_stream_grants_per_turn` for one turn, `voice_stream_per_minute` a
-minute, and `voice_stream_minutes_per_interview` minutes of issued stream time
-(each URL counts `voice_stream_max_seconds`). The counters live in the
-short-lived store (`core/kv.py`, DynamoDB). THEY FAIL CLOSED: when the store
-cannot answer, no URL is issued (`VoiceStreamUnavailable`).
+`voice_stream_grants_per_turn` for one turn and
+`voice_stream_grants_per_interview` in all, `voice_stream_per_minute` a minute,
+and `voice_stream_minutes_per_interview` minutes of issued stream time (each URL
+counts `voice_stream_max_seconds`). Across the account: at most
+`voice_stream_account_grants_per_10_minutes` in any ten minutes. The counters
+live in the short-lived store (`core/kv.py`, DynamoDB). THEY FAIL CLOSED: when
+the store cannot answer, no URL is issued (`VoiceStreamUnavailable`).
+
+RESIDUAL RISK, ACCEPTED: the stream length is the browser's to keep. Once
+granted, a Transcribe socket can run until AWS's own session limit, because
+nothing on our side can cut it. The cost is bounded by the grant caps above,
+the Amazon Transcribe budget alert (`infra/production/budget.tf`) and the
+account's concurrent stream quota (25 in ap-south-1). A relay that enforces the
+length on the server is decided as the primary provider, with direct
+Transcribe as the fallback (decided, pending; not built here).
 
 THE SERVER DECIDES WHETHER AN ANSWER WAS SPOKEN. Each issue is recorded
 against the conversation's turn (`was_issued_for_turn`), so `respond` treats an
@@ -28,6 +38,7 @@ the client says so. Voice text never feeds the fast typing rules.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 import uuid
@@ -49,6 +60,11 @@ MEDIA_ENCODING = "pcm"
 #: issue. An interview runs 60 minutes plus paused time.
 _COUNTER_TTL_SECONDS = 2 * 3600
 _MINUTE = 60
+#: The account-wide window: ten one-minute buckets, each kept for the window.
+_ACCOUNT_WINDOW_SECONDS = 600
+_ACCOUNT_KEY = "voice:transcribe_grants"
+#: The clock the windows are counted on; a test moves it.
+_clock = time.time
 
 
 class VoiceStreamBusy(Exception):
@@ -99,6 +115,26 @@ def _turn_key(conversation_id: uuid.UUID) -> str:
     return f"voice:issued:{conversation_id}"
 
 
+async def _account_grants(now: int) -> int:
+    """Count this grant in the current minute's bucket and return the grants
+    of the last ten minutes. A bucket lives for the whole window, and adding
+    zero reads a bucket without changing it."""
+    minute = now // _MINUTE
+    buckets = range(minute - _ACCOUNT_WINDOW_SECONDS // _MINUTE + 1, minute + 1)
+    counts = await asyncio.gather(
+        *(
+            kv.add(_ACCOUNT_KEY, 1 if bucket == minute else 0, _ACCOUNT_WINDOW_SECONDS, sk=str(bucket))
+            for bucket in buckets
+        )
+    )
+    return sum(counts)
+
+
+def conversation_hash(conversation_id: uuid.UUID) -> str:
+    """A short, stable stand-in for the id in the grant trail."""
+    return hashlib.sha256(str(conversation_id).encode()).hexdigest()[:16]
+
+
 async def _count(conversation_id: uuid.UUID, turn_seq: int) -> str | None:
     """Take one grant against every cap. The cap that refused it, or None.
     Raises `kv.KvUnavailable` when the store cannot answer."""
@@ -108,7 +144,7 @@ async def _count(conversation_id: uuid.UUID, turn_seq: int) -> str | None:
         f"voice:outstanding:{cid}", "1", settings.voice_stream_url_ttl_seconds
     ):
         return "outstanding"
-    now = int(time.time())
+    now = int(_clock())
     in_minute = await kv.add(
         f"voice:minute:{cid}", 1, _MINUTE - now % _MINUTE, sk=str(now // _MINUTE)
     )
@@ -119,11 +155,18 @@ async def _count(conversation_id: uuid.UUID, turn_seq: int) -> str | None:
     )
     if for_turn > settings.voice_stream_grants_per_turn:
         return "per_turn"
+    in_interview = await kv.add(f"voice:grants:{cid}", 1, _COUNTER_TTL_SECONDS)
+    if in_interview > settings.voice_stream_grants_per_interview:
+        return "per_interview"
     seconds = await kv.add(
         f"voice:seconds:{cid}", settings.voice_stream_max_seconds, _COUNTER_TTL_SECONDS
     )
     if seconds > settings.voice_stream_minutes_per_interview * 60:
         return "minutes"
+    if await _account_grants(now) > settings.voice_stream_account_grants_per_10_minutes:
+        # A refused grant is not a grant: it must not hold the window shut.
+        await kv.add(_ACCOUNT_KEY, -1, _ACCOUNT_WINDOW_SECONDS, sk=str(now // _MINUTE))
+        return "account"
     await kv.set(_turn_key(conversation_id), "1", _COUNTER_TTL_SECONDS, sk=str(turn_seq))
     return None
 
@@ -151,7 +194,10 @@ async def issue_transcribe(conversation_id: uuid.UUID, turn_seq: int) -> StreamG
     url = await asyncio.to_thread(
         presign, settings.transcribe_region, settings.transcribe_language_code, ttl
     )
-    logger.info("voice_stream.issued conversation_id=%s turn_seq=%d", conversation_id, turn_seq)
+    logger.info(
+        "voice_transcribe_grant conversation_hash=%s turn_seq=%d",
+        conversation_hash(conversation_id), turn_seq,
+    )
     return StreamGrant(
         url=url,
         expires_at=datetime.now(timezone.utc) + timedelta(seconds=ttl),

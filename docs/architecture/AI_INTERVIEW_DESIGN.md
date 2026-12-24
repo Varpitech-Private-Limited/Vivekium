@@ -120,7 +120,8 @@ Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate
 ## 7. Voice
 
 - Amazon Transcribe streaming, `en-IN`, `ap-south-1`, PCM 16 kHz mono, over a WebSocket URL presigned by the backend (`voice_stream.issue_transcribe`, `botocore.auth.SigV4QueryAuth`, 10 s expiry for the handshake, runtime role credentials).
-- Issued only when the candidate's own interview could take an answer. An issued URL counts as usage: one outstanding per interview inside its 10 s, 3 per turn, 6 a minute, 300 s a stream, 60 minutes of issued stream time per interview. The counters are in the short-lived store and fail closed.
+- Issued only when the candidate's own interview could take an answer. An issued URL counts as usage: one outstanding per interview inside its 10 s, 3 per turn, 4 per interview, 6 a minute, 300 s a stream, 60 minutes of issued stream time per interview, and 20 across the account in any ten minutes. The counters are in the short-lived store and fail closed. Each grant logs `voice_transcribe_grant` with a hash of the conversation id.
+- Residual risk, accepted: the browser keeps the stream length; a granted Transcribe socket runs until AWS's own session limit. The grant caps, the Transcribe budget alert and the 25 stream quota bound the cost. A server relay as primary provider (Sarvam) with direct Transcribe as fallback is decided, pending; it adds a provider switch in front of `voice_stream.issue_transcribe`.
 - The server decides whether an answer was spoken: `voice_stream.was_issued_for_turn(conversation_id, turn_seq)`, never the client's `input` alone.
 - Browser opens a stream only while the mic is on; closes it on mic off, on send, after 20 s of silence and at 300 s.
 - Live partial results appear in the box; finals are appended. Mic off leaves the text in the box to edit; nothing sends itself. Speaking again appends.

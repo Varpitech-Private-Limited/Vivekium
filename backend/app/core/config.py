@@ -682,6 +682,11 @@ class Settings(BaseSettings):
     #: Stream URLs one interview may be issued in a minute, and for one turn.
     voice_stream_per_minute: int = 6
     voice_stream_grants_per_turn: int = 3
+    #: Transcribe is the fallback provider and its stream length is the
+    #: browser's to keep, so its grants are capped per interview and across
+    #: the account (`services/voice_stream.py`, residual risk).
+    voice_stream_grants_per_interview: int = 4
+    voice_stream_account_grants_per_10_minutes: int = 20
 
     # ── Assessment consent (2026-09-05 spec, one mode since 2026-09-24) ─────
     #
@@ -1003,6 +1008,10 @@ class Settings(BaseSettings):
             "VOICE_STREAM_MINUTES_PER_INTERVIEW": self.voice_stream_minutes_per_interview,
             "VOICE_STREAM_PER_MINUTE": self.voice_stream_per_minute,
             "VOICE_STREAM_GRANTS_PER_TURN": self.voice_stream_grants_per_turn,
+            "VOICE_STREAM_GRANTS_PER_INTERVIEW": self.voice_stream_grants_per_interview,
+            "VOICE_STREAM_ACCOUNT_GRANTS_PER_10_MINUTES": (
+                self.voice_stream_account_grants_per_10_minutes
+            ),
         }
         for name, value in positive.items():
             if value <= 0:

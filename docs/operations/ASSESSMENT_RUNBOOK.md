@@ -68,7 +68,7 @@ aws sqs send-message --queue-url https://sqs.ap-south-1.amazonaws.com/6461455792
 
 - **`code=LimitExceededException`:** the account's concurrent streaming sessions in `ap-south-1` are in use (25 by default). Check the Service Quotas value and any pending increase (`aws service-quotas list-service-quotas --service-code transcribe --region ap-south-1`).
 - **`reason=stream_error`:** the socket was refused for another reason. The `code` names the AWS exception when the browser had one.
-- **The API's own caps** refuse a URL before AWS is asked and log `voice_stream.refused conversation_id= cap=` (`outstanding`, `per_minute`, `per_turn`, `minutes`), not this line. `voice_stream.store_unavailable` means the short-lived store could not count a grant, so none was issued (the counters fail closed).
+- **The API's own caps** refuse a URL before AWS is asked and log `voice_stream.refused conversation_id= cap=` (`outstanding`, `per_minute`, `per_turn`, `per_interview`, `minutes`, `account`), not this line. Each URL issued logs `voice_transcribe_grant conversation_hash= turn_seq=`; count them for the spend trail. `voice_stream.store_unavailable` means the short-lived store could not count a grant, so none was issued (the counters fail closed).
 - Neither line carries audio, a transcript or the signed URL.
 
 ## Dead-letter queues and re-driving
