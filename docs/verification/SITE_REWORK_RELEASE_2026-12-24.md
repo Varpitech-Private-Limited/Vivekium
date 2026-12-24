@@ -12,7 +12,7 @@
 | `app.vivekium.com/login` and `/company/login` at 1440x900 | The whole card shows with no page scroll; the selected role card and Sign in are ink |
 | Local tests before merge | 2,363 frontend tests, types, lint, design gate, contrast tokens and the production build passed |
 
-**Found live:** an unknown address returns the 404 page and then, about a second later, the session check sends it to Login (`/login?next=%2Fno-such-page`). This predates PR 206. Fixed in [PR 207](https://github.com/Varpitech-Private-Limited/Vivekium/pull/207).
+**Found live:** an unknown address returns the 404 page and then, about a second later, the session check sends it to Login (`/login?next=%2Fno-such-page`). This predates PR 206. Fixed in [PR 207](https://github.com/Varpitech-Private-Limited/Vivekium/pull/207), release run 51611199739: after it, `https://vivekium.com/no-such-page` still shows "We could not find that page" 3 seconds after load, at the same address.
 
 **Not checked live:** each product portal page by page after the colour change (only sign-in was opened signed out), and the Cal.com booking page.
 
