@@ -53,6 +53,7 @@ from __future__ import annotations
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Iterable
 
@@ -61,7 +62,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import AssessmentConversation, AssessmentMessage
-from app.services import answer_quality
+from app.services import answer_quality, conversation_guardrails
 from app.services.assessment_pipeline.types import AnswerRecord, AssessmentInputs
 
 logger = logging.getLogger(__name__)
@@ -411,8 +412,18 @@ async def load_inputs(
     candidate = await session.get(Candidate, link.candidate_id)
     structured = await structured_answers(session, link.id)
     answers = answers_by_key(messages)
+    locators = await answer_records(session, link.id)
     conduct_steps = 0
     if interview.is_interview(conversation):
+        # The messages keep the original words for the transcript; every later
+        # stage reads the located answers neutralised.
+        locators = {
+            key: [
+                replace(record, text=conversation_guardrails.inspect_answer(record.text).sanitized)
+                for record in records
+            ]
+            for key, records in locators.items()
+        }
         questions = interview.issued(conversation, questions)
         answers = {
             str(question.id): [
@@ -427,7 +438,7 @@ async def load_inputs(
         conversation=conversation,
         questions=tuple(questions),
         answers=answers,
-        locators=await answer_records(session, link.id),
+        locators=locators,
         structured=structured,
         subject_names=tuple(str(getattr(candidate, "full_name", "") or "").split()),
         validation=await validation_section(session, link),

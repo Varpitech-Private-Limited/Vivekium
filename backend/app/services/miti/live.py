@@ -44,7 +44,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
-from app.services import compensation_guard, evidence_confidence
+from app.services import compensation_guard, conversation_guardrails, evidence_confidence
 from app.services.assessment_contract import AssessmentContract
 from app.services.hiring import gates
 from app.services.miti import (
@@ -273,6 +273,10 @@ async def gather_evidence(
     `subject_names` is the CANDIDATE's own name parts, and every excerpt is
     scrubbed of them before an evaluator sees it. The structural guarantee is
     that `EvaluatorInput` has no name field; this is defence in depth on top.
+
+    EVERY EXCERPT IS NEUTRALISED (`conversation_guardrails.inspect_answer`)
+    before an evaluator sees it: the ledger points at the stored message, and
+    an AI interview keeps the original words there for the transcript.
     """
     from app.services.evidence import ledger
 
@@ -293,9 +297,11 @@ async def gather_evidence(
                 continue
             # Pay stated in a resume line or an answer is not evidence of
             # competence and must not reach the grader or the vendor (AI-13).
-            text = compensation_guard.redact_text(
-                await ledger.resolve_text(session, tenant_id=tenant_id, item=item)
-            )
+            text = conversation_guardrails.inspect_answer(
+                compensation_guard.redact_text(
+                    await ledger.resolve_text(session, tenant_id=tenant_id, item=item)
+                )
+            ).sanitized
             if not text.strip():
                 lost.append(ref)
                 mapping.pop(ref, None)

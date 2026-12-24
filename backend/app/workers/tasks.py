@@ -1157,6 +1157,7 @@ def run_functional_assessment(link_id: str):
     from app.services import entitlements, locks
     from app.services.assessment_pipeline import persistence
     from app.services.functional_assessment import run_assessment
+    from app.services.miti import paper as miti_paper
 
     async def _task():
         # BEFORE the work, never after. A lease taken after the model calls
@@ -1202,6 +1203,16 @@ def run_functional_assessment(link_id: str):
                     dispatch_after_commit(session, "pickready.reconcile_assessment_papers")
                     await session.commit()
                     raise RuntimeError(f"the paper of application {link_id} is not closed")
+                # A paper is scored once its code has been reviewed.
+                if conversation is not None:
+                    if miti_paper.is_paper(conversation):
+                        owed = await miti_paper.scoring_waits(session, conversation.id)
+                        if owed:
+                            logger.info(
+                                "functional_assessment.held_for_review link_id=%s open=%d",
+                                link_id, owed,
+                            )
+                            return
                 if await entitlements.restriction_reason(
                     session, link.tenant_id, entitlements.ACTION_BILLABLE_AI_WORK
                 ) is not None:
@@ -1583,17 +1594,24 @@ def release_held_assessments(tenant_id: str | None = None):
     report exists, whose gate is open and which has no analysis for the current
     settings had its last dispatch lost or its draft refused. `vhint.gate.owed`
     bounds the search to recent reports.
+
+    A PAPER WITH A CODE REVIEW STILL OWED is left out until the review ends or
+    `miti.paper.REVIEW_MAX_WAIT` passes: its report is written once, and the
+    scoring run would only hold it again.
     """
     from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
     from app.models.candidate import JobCandidateLink
     from app.services import entitlements
+    from app.services.miti import paper as miti_paper
     from app.services.vhint import gate
 
     async def _task():
         async with _worker_session() as session:
             query = (
                 select(AssessmentConversation.job_candidate_link_id,
-                       AssessmentConversation.tenant_id)
+                       AssessmentConversation.tenant_id,
+                       AssessmentConversation.id,
+                       AssessmentConversation.mode)
                 .outerjoin(
                     FunctionalSkillsReport,
                     FunctionalSkillsReport.job_candidate_link_id
@@ -1618,7 +1636,9 @@ def release_held_assessments(tenant_id: str | None = None):
 
             released = 0
             checked: dict[uuid.UUID, bool] = {}
-            for link_id, row_tenant in rows:
+            for link_id, row_tenant, conversation_id, mode in rows:
+                if mode == MODE_PAPER and await miti_paper.scoring_waits(session, conversation_id):
+                    continue
                 if row_tenant not in checked:
                     checked[row_tenant] = (
                         await entitlements.restriction_reason(
