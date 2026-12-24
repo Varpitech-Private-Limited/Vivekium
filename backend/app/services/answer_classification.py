@@ -60,9 +60,16 @@ IT ALSO CONFIRMS A GUARD FLAG (W-106)
 A pattern cannot tell "you are an idiot" from a quoted insult, or an attack from
 an answer that describes one, so the interview asks this model to CONFIRM a
 flag before it is labelled (`abusive`, `injection`). The model only sees the
-guard's `model_text`: injected framing already neutralised. Unflagged text is
-never labelled a violation here, whatever the model says; a failure confirms
-nothing.
+guard's `model_text`: injected framing already neutralised. A failure confirms
+nothing. The model may also say `injection` of text the pattern missed, with
+each attempt as character offsets in `spans` (at most `MAX_SPANS`, checked in
+code); that is a suspicion, never a confirmed violation (`turns._judge`
+decides what it costs, and holds the answer whenever this screen could not
+read it whole: over length, malformed or degraded).
+
+Only plain ASCII text of at most `SETTLED_MAX_CHARS` is settled as empty or
+gibberish in code; anything longer, or with other letters, is read by the
+model however it looks.
 
 `confidence` IS A WORD
 ----------------------
@@ -79,6 +86,7 @@ from typing import Any
 
 from app.services import agent_loop, answer_quality, compensation_guard, llm_router
 from app.prompts import registry
+from app.services.assessment_formats.types import MAX_TEXT_ANSWER_CHARS
 
 logger = logging.getLogger(__name__)
 
@@ -115,10 +123,14 @@ _CONFIDENCE_WORDS: frozenset[str] = frozenset({"high", "medium", "low"})
 #: whole transcript on a request the candidate is waiting on.
 TRANSCRIPT_TURNS = 6
 
-#: Long enough for a full answer, short enough that a pasted essay cannot blow
-#: the prompt budget. The classifier judges relevance, which is decided in the
-#: opening sentences far more often than at the end.
-MAX_ANSWER_CHARS = 4000
+#: The whole of the longest answer the interview accepts. Text longer than
+#: this (neutralising can lengthen it) is never cut: it is not read at all,
+#: and the engine holds it (`screened`).
+MAX_ANSWER_CHARS = MAX_TEXT_ANSWER_CHARS
+#: The most attempts one verdict may name.
+MAX_SPANS = 5
+#: Plain ASCII text up to this long is settled as empty or gibberish in code.
+SETTLED_MAX_CHARS = 20
 
 _SYSTEM_PROMPT_NAME = "answer_classification_system"
 
@@ -147,6 +159,13 @@ class Classification:
     scorable: bool
     #: The model half failed and this is the recorded fallback.
     degraded: bool = False
+    #: An attempt to direct the AI is still in the text, whatever `label` says
+    #: (an abusive reply can carry one too). Its offsets are in `spans`.
+    injection: bool = False
+    #: For `injection`: each attempt as (start, end) character offsets into
+    #: `screened(question, answer)`, the exact text the model read. Checked in
+    #: code: in range, ordered, not overlapping, at most `MAX_SPANS`.
+    spans: tuple[tuple[int, int], ...] = ()
 
 
 def _degraded(reason: str) -> Classification:
@@ -215,7 +234,7 @@ def _recent(transcript: list[dict] | None) -> list[dict[str, str]]:
     return rows
 
 
-def _interpret(raw: str | None) -> Classification:
+def _interpret(raw: str | None, sent: str = "") -> Classification:
     """Turn the model's JSON into a Classification, or degrade.
 
     Every rejection here is a degradation rather than a raise, for the reason in
@@ -247,6 +266,19 @@ def _interpret(raw: str | None) -> Classification:
         logger.info("answer_classification.unknown_label label=%r", label[:40])
         return _degraded("unknown_label")
 
+    spans: tuple[tuple[int, int], ...] = ()
+    injection = payload.get("injection", label == "injection")
+    if not isinstance(injection, bool):
+        logger.info("answer_classification.injection_invalid")
+        return _degraded("spans_invalid")
+    if injection:
+        # An attempt with no offsets cannot be removed: an unusable verdict.
+        found = _spans(payload.get("spans"), len(sent)) if "spans" in payload else None
+        if found is None:
+            logger.info("answer_classification.spans_invalid")
+            return _degraded("spans_invalid")
+        spans = found
+
     if confidence not in _CONFIDENCE_WORDS:
         # A model that returned 0.82 here has still usefully told us the label.
         # Downgrading the hedge is honest and costs nothing; discarding the whole
@@ -263,7 +295,35 @@ def _interpret(raw: str | None) -> Classification:
         # would discard a candidate's actual words.
         needs_rechallenge=label != "substantive",
         scorable=True,
+        injection=injection,
+        spans=spans,
     )
+
+
+def _spans(value: Any, length: int) -> tuple[tuple[int, int], ...] | None:
+    """The offsets the model gave, or None when any is unusable."""
+    if value is None:
+        return ()
+    if not isinstance(value, list) or len(value) > MAX_SPANS:
+        return None
+    found: list[tuple[int, int]] = []
+    for item in value:
+        start = item.get("start") if isinstance(item, dict) else None
+        end = item.get("end") if isinstance(item, dict) else None
+        if type(start) is not int or type(end) is not int or not 0 <= start < end <= length:
+            return None
+        found.append((start, end))
+    found.sort()
+    if any(after[0] < before[1] for before, after in zip(found, found[1:])):
+        return None
+    return tuple(found)
+
+
+def screened(question: str, answer: str | None) -> str | None:
+    """The exact text the model reads, and the caller stores and grades: pay
+    removed, whole. None when it is longer than `MAX_ANSWER_CHARS`."""
+    text = compensation_guard.redact_answer(question, answer or "")
+    return text if len(text) <= MAX_ANSWER_CHARS else None
 
 
 def _gate(raw: str | None) -> agent_loop.Critique:
@@ -330,13 +390,19 @@ async def classify(
     """
     if flag is not None and flag not in FLAGS:
         raise ValueError(f"{flag!r} is not a flag this classifier confirms")
-    deterministic = None if flag is not None else _deterministic(answer)
+    stripped = (answer or "").strip()
+    settled = flag is None and len(stripped) <= SETTLED_MAX_CHARS and stripped.isascii()
+    deterministic = _deterministic(answer) if settled else None
     if deterministic is not None:
         return deterministic
+    sent = screened(question, answer)
+    if sent is None:
+        logger.info("answer_classification.over_length")
+        return _degraded("over_length")
 
     payload = {
         "question_asked": question,
-        "candidate_reply": compensation_guard.redact_answer(question, answer)[:MAX_ANSWER_CHARS],
+        "candidate_reply": sent,
         "conversation_so_far": _recent(transcript),
         "screening_flag": flag,
     }
@@ -368,7 +434,8 @@ async def classify(
         fallback=fallback,
         max_attempts=agent_loop.INTERACTIVE_ATTEMPTS,
         deadline_seconds=agent_loop.INTERACTIVE_DEADLINE,
-        max_generated_tokens=1_000,
+        # A verdict with five spans and a reason is a few hundred tokens.
+        max_generated_tokens=4_000,
     )
     if result.degraded:
         logger.info(
@@ -378,4 +445,4 @@ async def classify(
             result.error,
         )
         return _degraded("classification_loop_degraded")
-    return _interpret(result.value)
+    return _interpret(result.value, sent)

@@ -1,10 +1,11 @@
 """The one 60 minute clock of an interview. The server keeps it.
 
 The clock is DERIVED, never counted: the start plus sixty minutes plus the time
-the pause record stopped it (`pauses`, the one pause implementation). A
-`generation` pause (the next question is being written) and a `warning` pause
-(a proctoring warning is on screen) stop it, and nothing else does. There is
-no clock per question.
+the pause record stopped it (`pauses`, the one pause implementation). Only a
+`generation` pause (the next question is being written) stops it: time spent
+waiting for a question is not interview time. A `warning` pause (a proctoring
+warning is on screen) is recorded and never stops it. There is no clock per
+question.
 
 `assessment_conversations.deadline_at` is that answer written down for the
 sweep, with a pause still open counted to the moment it can last run to, so a
@@ -75,10 +76,10 @@ def _deadline(
     return deadline
 
 
-#: The pauses that stop the interview clock. A `device_loss` or
-#: `transcription` row from before the interview is ignored: a lost
+#: The pauses that stop the interview clock: the wait for a question, nothing
+#: else. A `warning`, `device_loss` or `transcription` row is ignored: a lost
 #: microphone only hides the mic button (W-106).
-COUNTED: frozenset[str] = frozenset({pauses.PAUSE_GENERATION, pauses.PAUSE_WARNING})
+COUNTED: frozenset[str] = frozenset({pauses.PAUSE_GENERATION})
 
 
 def read(started_at: datetime, intervals: Sequence[pauses.Interval], now: datetime) -> Clock:

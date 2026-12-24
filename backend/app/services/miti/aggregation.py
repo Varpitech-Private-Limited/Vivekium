@@ -1022,6 +1022,14 @@ def aggregate(
             "not assessed because the evaluation could not run: "
             + ", ".join(sorted(out.insufficient_skills))
         )
+    held = sorted({
+        grade.name for grade in skill_grades for item in grade.items if item.review
+    })
+    if held:
+        reasons.append(
+            "answers carried text that tried to direct the AI, so a person should read them, on: "
+            + ", ".join(held)
+        )
     partial = sorted(grade.name for grade in skill_grades if grade.partially_assessed)
     if partial:
         reasons.append(

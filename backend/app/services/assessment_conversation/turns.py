@@ -67,6 +67,7 @@ from app.services import (
 from app.services.assessment_conversation import clock as interview_clock
 from app.services.assessment_conversation import followup, generation, pauses, restart
 from app.services.leadership import context as leadership_context
+from app.services.miti import interview as miti_interview
 from app.services.proctoring import gate as proctoring_gate
 from app.services.projects import gate as project_gate
 from app.workers.dispatch import dispatch_after_commit
@@ -545,7 +546,8 @@ async def _spent_on_screen(iv: Interview) -> int:
     if shown is None:
         return 0
     stopped = pauses.paused_seconds(
-        await pauses.pauses_for_turn(iv.session, iv.conversation.id, since=shown),
+        [item for item in await pauses.pauses_for_turn(iv.session, iv.conversation.id, since=shown)
+         if item.reason in interview_clock.COUNTED],
         start=shown, end=iv.now,
     )
     return round(max(0.0, (iv.now - shown).total_seconds() - stopped))
@@ -564,27 +566,111 @@ def _record_degradation(iv: Interview, reason: str) -> None:
     )
 
 
-async def _judge(
-    iv: Interview, question: CandidateQuestion, guard: conversation_guardrails.GuardResult,
-    *, extra: bool, words: int,
-) -> tuple[str | None, bool]:
-    """(confirmed violation or None, off topic). The model is asked only when a
-    guard flag needs confirming, or a long main answer may be off topic. It
-    reads the neutralised text and no transcript (the transcript keeps the
-    original words). A model failure confirms nothing and counts as relevant."""
-    flag = guard.flag
-    if flag is None and (extra or words < followup.FOLLOW_UP_WORDS):
-        return None, False
+@dataclass(frozen=True)
+class Judged:
+    """What the classifier made of one answer."""
+
+    #: A confirmed violation (the guard flagged it and the model agreed), or None.
+    violation: str | None = None
+    off_topic: bool = False
+    #: `miti.interview.NEEDS_REVIEW`: the model alone read an injection attempt.
+    review: str | None = None
+    #: The text every later model reads and the answer row stores.
+    model_text: str = ""
+
+
+#: The labels only code gives: text settled without the model.
+_SETTLED = ("empty", "gibberish")
+
+
+def _held(violation: str | None = None) -> Judged:
+    """The answer is held for a person: only the marker is kept, so no later
+    model reads it, and grading gives the question the lowest grade."""
+    return Judged(
+        violation=violation, review=miti_interview.REVIEW_NOT_ASSESSED,
+        model_text=conversation_guardrails.NEUTRALISED,
+    )
+
+
+async def _screen(
+    iv: Interview, question: CandidateQuestion, text: str, flag: str | None
+) -> answer_classification.Classification | None:
+    """The classifier's verdict, or None when it could not read the text whole
+    (recorded). The caller then holds the answer: the screen fails closed."""
     verdict = await answer_classification.classify(
-        session=iv.session, question=question.prompt, answer=guard.model_text,
-        transcript=None, flag=flag,
+        session=iv.session, question=question.prompt, answer=text, transcript=None, flag=flag,
     )
     if verdict.degraded:
         _record_degradation(iv, verdict.reason)
-        return None, False
-    if flag is not None and verdict.label == flag:
-        return flag, False
-    return None, verdict.label in ("off_topic", "gibberish", "empty")
+        return None
+    return verdict
+
+
+async def _judge(
+    iv: Interview, question: CandidateQuestion, guard: conversation_guardrails.GuardResult,
+    *, extra: bool, words: int,
+) -> Judged:
+    """Every answer is read by the classifier: the neutralised text, bounded,
+    and no transcript (the transcript keeps the original words). What it read
+    is exactly what is stored and graded. Off topic counts only for a long main
+    answer.
+
+    The screen fails CLOSED. An attempt to direct the AI is acted on whatever
+    the label (an abusive reply can carry one): the model's offsets are
+    removed, and after any removal, the guard's or the model's, what is left is
+    read once more with no flag and graded only when that read is clean. An
+    answer the screen could not read whole (too long, a failed or unusable
+    verdict), an attempt with no offsets, or a rest that still reads as one is
+    held (`_held`). Text settled as empty or gibberish in code is stored as
+    nothing. A held answer is not a confirmed violation: no warning and no
+    conduct penalty beyond a violation the guard flagged and the model
+    confirmed."""
+    flag = guard.flag
+    text = answer_classification.screened(question.prompt, guard.model_text)
+    if text is None:
+        _record_degradation(iv, "over_length")
+        return _held()
+    verdict = await _screen(iv, question, text, flag)
+    if verdict is None:
+        return _held()
+    if verdict.label in _SETTLED:
+        return Judged()
+    violation = flag if flag is not None and verdict.label == flag else None
+    removed = conversation_guardrails.NEUTRALISED in text
+    # An injection label that confirms no flag is an attempt too.
+    attempt = verdict.injection or (verdict.label == followup.LABEL_INJECTION and violation is None)
+    if attempt:
+        if not verdict.spans:
+            return _held(violation)
+        for start, end in reversed(verdict.spans):
+            text = text[:start] + conversation_guardrails.NEUTRALISED + text[end:]
+        removed = True
+    if removed:
+        rest = answer_classification.screened(question.prompt, text)
+        again = None if rest is None else await _screen(iv, question, rest, None)
+        if rest is None or again is None or again.injection or again.label == followup.LABEL_INJECTION:
+            return _held(violation)
+        text = "" if again.label in _SETTLED else rest
+    relevance = not extra and words >= followup.FOLLOW_UP_WORDS
+    return Judged(
+        violation=violation, off_topic=relevance and verdict.label == "off_topic",
+        review=miti_interview.REVIEW_SPAN_REMOVED if attempt else None, model_text=text,
+    )
+
+
+async def _screen_unit(iv: Interview, question: CandidateQuestion, judged: Judged) -> Judged:
+    """The extra turn's answer is graded together with the main one, so the two
+    are screened together too: an attempt split across them is held."""
+    if judged.review == miti_interview.REVIEW_NOT_ASSESSED:
+        return judged
+    main = (await _answer_row(iv, question)).answer_json.get("main") or ""
+    if main in ("", conversation_guardrails.NEUTRALISED) or not judged.model_text:
+        return judged
+    unit = answer_classification.screened(question.prompt, f"{main}\n\n{judged.model_text}")
+    verdict = None if unit is None else await _screen(iv, question, unit, None)
+    if unit is None or verdict is None or verdict.injection or verdict.label == followup.LABEL_INJECTION:
+        return _held(judged.violation)
+    return judged
 
 
 def answer_label(violation: str | None, *, words: int, off_topic: bool) -> str:
@@ -636,13 +722,35 @@ async def _record_behaviour(
         )
 
 
-async def _store_answer(
-    iv: Interview, question: CandidateQuestion, message: AssessmentMessage,
-    model_text: str, *, extra_kind: str | None, input_kind: str,
-) -> None:
-    """One `assessment_answers` row per main question; the extra turn revises it."""
-    spent = await _spent_on_screen(iv)
-    row = (
+#: A later turn never lowers the review an earlier one asked for.
+_REVIEW_RANK = {None: 0, miti_interview.REVIEW_SPAN_REMOVED: 1, miti_interview.REVIEW_NOT_ASSESSED: 2}
+
+
+def revised_answer(
+    held: dict[str, Any] | None, text: str, *, extra_kind: str | None, input_kind: str,
+    review: str | None,
+) -> dict[str, Any]:
+    """`assessment_answers.answer_json` after one answer: the main answer, or
+    the extra turn on `held`. Once the question is held for review, both turns
+    keep only the marker, so no later reader (the semantic index, the agents'
+    tool, the live writer, Miti) ever sees the words."""
+    if held is None:
+        out: dict[str, Any] = {"main": text, "input": input_kind}
+    else:
+        merged = held.get("input") if held.get("input") == input_kind else "mixed"
+        out = {**held, "extra": text, "extra_kind": extra_kind, "input": merged}
+    review = max(review, (held or {}).get(miti_interview.NEEDS_REVIEW), key=_REVIEW_RANK.__getitem__)
+    if review is not None:
+        out[miti_interview.NEEDS_REVIEW] = review
+    if review == miti_interview.REVIEW_NOT_ASSESSED:
+        out["main"] = conversation_guardrails.NEUTRALISED
+        if "extra" in out:
+            out["extra"] = conversation_guardrails.NEUTRALISED
+    return out
+
+
+async def _answer_row(iv: Interview, question: CandidateQuestion) -> AssessmentAnswer | None:
+    return (
         await iv.session.execute(
             select(AssessmentAnswer).where(
                 AssessmentAnswer.conversation_id == iv.conversation.id,
@@ -650,6 +758,15 @@ async def _store_answer(
             )
         )
     ).scalars().first()
+
+
+async def _store_answer(
+    iv: Interview, question: CandidateQuestion, message: AssessmentMessage,
+    model_text: str, *, extra_kind: str | None, input_kind: str, review: str | None = None,
+) -> None:
+    """One `assessment_answers` row per main question; the extra turn revises it."""
+    spent = await _spent_on_screen(iv)
+    row = await _answer_row(iv, question)
     if row is None:
         iv.session.add(AssessmentAnswer(
             tenant_id=iv.conversation.tenant_id,
@@ -657,16 +774,17 @@ async def _store_answer(
             question_id=question.id,
             message_id=message.id,
             question_type=question.question_type,
-            answer_json={"main": model_text, "input": input_kind},
+            answer_json=revised_answer(None, model_text, extra_kind=None, input_kind=input_kind, review=review),
             started_at=iv.conversation.prompt_shown_at,
             submitted_at=iv.now,
             time_spent_seconds=spent,
             revision_count=0,
         ))
     else:
-        held = dict(row.answer_json or {})
-        merged = held.get("input") if held.get("input") == input_kind else "mixed"
-        row.answer_json = {**held, "extra": model_text, "extra_kind": extra_kind, "input": merged}
+        row.answer_json = revised_answer(
+            dict(row.answer_json or {}), model_text, extra_kind=extra_kind, input_kind=input_kind,
+            review=review,
+        )
         row.revision_count += 1
         row.submitted_at = iv.now
         row.time_spent_seconds = (row.time_spent_seconds or 0) + spent
@@ -678,15 +796,19 @@ async def effective_input(
 ) -> str:
     """How the answer was made, as far as the server can tell. The client's
     `voice` or `mixed` is believed only when a voice stream was issued for this
-    very turn (`voice_stream`); otherwise the answer is `typed`."""
+    very turn (`voice_stream`); otherwise the answer is `typed`. A `voice`
+    answer whose stream was never used is `mixed`, so its typing is checked."""
     from app.services import voice_stream  # noqa: PLC0415 -- the voice module reads the engine
 
     if claimed not in INPUTS:
         raise ValueError(f"{claimed!r} is not an answer input")
     if claimed == "typed":
         return claimed
-    issued = await voice_stream.was_issued_for_turn(conversation.id, turn_seq)
-    return claimed if issued else "typed"
+    if not await voice_stream.was_issued_for_turn(conversation.id, turn_seq):
+        return "typed"
+    if claimed == "voice" and not await voice_stream.was_spoken_for_turn(conversation.id, turn_seq):
+        return "mixed"
+    return claimed
 
 
 async def respond(
@@ -708,13 +830,17 @@ async def respond(
     extra_kind = conversation.pending_kind
     words = followup.word_count(text)
     guard = conversation_guardrails.inspect_answer(text)
-    violation, off_topic = await _judge(iv, question, guard, extra=extra_kind is not None, words=words)
+    judged = await _judge(iv, question, guard, extra=extra_kind is not None, words=words)
+    if extra_kind is not None:
+        judged = await _screen_unit(iv, question, judged)
+    violation, off_topic = judged.violation, judged.off_topic
     label = answer_label(violation, words=words, off_topic=off_topic)
     # The transcript keeps the words, abuse and injection included, with any
     # credential redacted; every model reads `guard.model_text` instead.
     message = await _say(iv, KIND_ANSWER, guard.transcript_text, str(question.id), label=label)
     await _store_answer(
-        iv, question, message, guard.model_text, extra_kind=extra_kind, input_kind=input_kind
+        iv, question, message, judged.model_text, extra_kind=extra_kind, input_kind=input_kind,
+        review=judged.review,
     )
     if input_kind != "voice":
         # Spoken words never feed the fast typing or quick answer rules. A

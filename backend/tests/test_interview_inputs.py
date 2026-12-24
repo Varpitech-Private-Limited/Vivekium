@@ -316,3 +316,36 @@ def test_a_quarantined_answer_is_recorded_as_a_degradation() -> None:
     )
     assert "answer:quarantined" in personal.degraded
     assert personal.earlier_for_writer() == [{"question": "How did you close the month?", "answer": "Ran it daily."}]
+
+
+def _hidden_job() -> tuple[slots.Slot, inputs.InterviewInputs]:
+    skills = (ContractSkill(uuid.uuid4(), "Reconciliation", "must_have", 1,
+                            "zqevidencesentinel names every unmatched entry and says who cleared it and when"),
+              ContractSkill(uuid.uuid4(), "Ownership", "behavioural", 1, "Owned it."))
+    job = inputs.InterviewInputs(
+        contract=SimpleNamespace(role_summary="Owns the close.", skills=skills), title="Analyst", level="Junior",
+        level_inferred=False, job_description="Close the books.", outcomes=("Closes the books in five working days every month.",),
+        leadership=({"from": "Company leadership", "text": "We hire people who say early when something is going wrong."},),
+    )
+    return slots.plan_for(skills, "Junior")[0], job
+
+
+def test_the_question_writer_never_reads_the_evidence_line_and_the_rubric_writer_does() -> None:
+    slot, job = _hidden_job()
+    personal = inputs.personal_context(parsed={}, resume_text="Ran the close.", passages=(), project_evidence="", degraded=())
+    assert "zqevidencesentinel" not in json.dumps(writer.request(slot, job, personal, avoid=[]))
+    assert "zqevidencesentinel" in json.dumps(writer.rubric_request(slot, job))
+
+
+@pytest.mark.parametrize("quoted", [
+    "names every unmatched entry and says who cleared it",
+    "people who say early when something is going wrong",
+    "Closes the books in five working days every month",
+])
+def test_a_question_quoting_what_the_candidate_never_sees_is_refused(quoted: str) -> None:
+    slot, job = _hidden_job()
+    hidden = writer.hidden_from_candidate(slot, job)
+    assert writer.question_defects(f"Tell me about a close where you {quoted.upper()}, and why.", [], hidden)
+    # Seven words in a row is not quoting it.
+    seven = " ".join(quoted.split()[:7])
+    assert writer.question_defects(f"How did you close the lender's books, and {seven}?", [], hidden) == []

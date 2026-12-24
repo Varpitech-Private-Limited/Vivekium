@@ -79,6 +79,11 @@ _PREFIX = "voice-relay"
 _META = "meta"
 _TOKEN = "token"
 _COOLDOWN_KEY = f"{_PREFIX}:cooldown"
+#: How long the record that a turn's audio was forwarded is kept: as long as
+#: the interview's voice counters (`voice_stream`).
+USED_TTL_SECONDS = 2 * 3600
+#: How long a relay failure the server saw lets its turn fall back to Transcribe.
+FAILED_TTL_SECONDS = 120
 
 
 class SessionNotFound(Exception):
@@ -119,6 +124,26 @@ def _open_pk(conversation_id: str, user_id: str) -> str:
 
 def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def used_key(conversation_id: str, turn_seq: int) -> str:
+    """Set once the relay forwarded audio for this turn (`voice_stream.was_spoken_for_turn`)."""
+    return f"voice:used:{conversation_id}:{turn_seq}"
+
+
+def failed_key(conversation_id: str, turn_seq: int) -> str:
+    """Set when the relay itself saw this turn's session fail (`_fail`)."""
+    return f"voice:failed:{conversation_id}:{turn_seq}"
+
+
+async def take_failure(conversation_id: uuid.UUID, turn_seq: int) -> bool:
+    """Whether the relay saw this turn's session fail, taken once. False,
+    logged, when the store cannot answer."""
+    try:
+        return await kv.get_and_delete(failed_key(str(conversation_id), turn_seq)) is not None
+    except kv.KvUnavailable:
+        logger.warning("voice_relay.failure_unknown reason=store_unavailable")
+        return False
 
 
 def max_chunks(max_seconds: int) -> int:
@@ -371,6 +396,8 @@ async def _pump(ws: ClientConnection, relay: RelaySession) -> str:
             if value == END_MARKER:
                 return "end"
             await ws.send(json.dumps({"event": "audio_input", "audio": value}))
+            if expected == 1:
+                await kv.set(used_key(relay.conversation_id, relay.turn_seq), "1", USED_TTL_SECONDS)
             last_audio = loop.time()
         await asyncio.sleep(POLL_SECONDS)
 
@@ -443,6 +470,10 @@ async def _fail(
     out: asyncio.Queue[dict[str, Any]], relay: RelaySession, failure: _Failure
 ) -> None:
     await record_failure(failure.reason, relay.user_id)
+    try:
+        await kv.set(failed_key(relay.conversation_id, relay.turn_seq), failure.reason, FAILED_TTL_SECONDS)
+    except kv.KvUnavailable:
+        logger.warning("voice_relay.failure_not_recorded reason=store_unavailable")
     out.put_nowait({"type": "error", "fallback": True, "reason": failure.reason})
 
 

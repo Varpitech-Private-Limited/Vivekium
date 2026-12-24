@@ -6,7 +6,7 @@ This is the design every lane builds against. When code and this file disagree, 
 
 ## 1. What the candidate sits
 
-One text chat interview with Vivekium AI on one 60 minute server clock.
+One text chat interview with Vivekium AI on one 60 minute server clock. Only time spent waiting for a question to be written does not count; a proctoring warning on screen never stops the clock.
 
 | Job level | Main questions | Slot plan |
 |---|---|---|
@@ -30,7 +30,7 @@ One text chat interview with Vivekium AI on one 60 minute server clock.
 | `style.py` | Deterministic style checker: banned specifics (file, line, function, endpoint, test, bug, CI run, commit, date), more than one question, praise, scores, hints, repeats (`interviewer.is_semantic_repeat`). |
 | `generation.py` | Prepare at invite (13 of 25 or 8 of 15, plus 2 reserves); write live one ahead; reserve use with a recorded degradation. |
 | `followup.py` | The deterministic follow-up table (section 4). |
-| `clock.py` | Moved from the paper. One session clock: `started_at + 60 min + paused time`. |
+| `clock.py` | Moved from the paper. One session clock: `started_at + 60 min + generation pause time`. A `warning` pause is recorded and never stops it. |
 | `turns.py` | The turn loop: main question, at most one extra turn, warnings, finish. |
 | `restart.py` | Resets an unfinished assessment of an older format to this one (section 8). |
 
@@ -40,7 +40,7 @@ One text chat interview with Vivekium AI on one 60 minute server clock.
 - A main question is a `candidate_questions` row: `ordinal` = its position (1..N), `question_type = 'interview'`, `section` = slot type, `prompt` = the question, `rubric_json` = the hidden rubric, `payload_json = {"slot": ..., "written": "prepared"|"live"|"reserve"}`. Reserves use ordinals 1001 and 1002 until one is moved into a position.
 - Messages stay in `assessment_messages`. `answer_label` on a candidate message records the guardrail outcome. Confirmed violations use exactly `abusive` and `injection`; grading counts these (section 6).
 - `assessment_answers` holds one row per main question; the extra turn revises it (`answer_json = {"main": "...", "extra": "...", "extra_kind": "follow_up"|"redirect", "input": "typed"|"voice"|"mixed"}`).
-- Pauses: `assessment_pauses.reason` gains `generation` (one migration that rewrites the check constraint). `warning` stays. `device_loss` and `transcription` are never opened again; old rows stay.
+- Pauses: `assessment_pauses.reason` gains `generation` (one migration that rewrites the check constraint). `warning` stays as a record and does not stop the clock. `device_loss` and `transcription` are never opened again; old rows stay.
 
 ## 3. Questions
 
@@ -65,7 +65,9 @@ Word count is `len(answer.split())` after trimming, counted in code.
 | 15 words or more, relevant | Next main question |
 
 - The answer to the extra turn is recorded, then the interview moves on. If it is a confirmed violation it is warned and labelled first.
-- Detection: `conversation_guardrails.inspect_answer` (deterministic) flags; `answer_classification.classify` (model) confirms. Only a confirmed violation is labelled. A model failure is a recorded degradation and counts as not confirmed and relevant.
+- Detection: `conversation_guardrails.inspect_answer` (deterministic) flags; `answer_classification.classify` (model) confirms. Only a confirmed violation is labelled.
+- Every answer is screened by the classifier for an attempt to direct the AI: main answers of any length and extra turns, and the extra turn again together with its main answer, since they are graded together. Off topic counts only for a long main answer. Only plain ASCII text of at most 20 characters is settled as empty or gibberish in code, and such text is stored as nothing. The text classified is exactly the text stored for models and graded: neutralised, pay removed, at most `MAX_TEXT_ANSWER_CHARS`.
+- The screen fails closed. Besides its label, the classifier reports `injection: true|false` for every reply, abusive ones included, with each attempt as character offsets (at most five, checked in code; an attempt without them is an unusable verdict). An attempt the guard did not flag is a suspicion: never a warning, a label or a conduct penalty. After any removal, the guard's or the model's, the rest is screened once more with no flag and graded only when that read is clean; a removal of the model's attempts is recorded as `answer_json.needs_review = "span_removed"`. When the attempt cannot be located or removed, the rest still reads as one, the text is over the bound, or the classifier fails or returns an unusable verdict, the question is held (`needs_review = "not_assessed"`): both turns keep only the marker `[content removed]`, so no later reader sees the words. The transcript keeps the original, credential-redacted.
 - Not abuse: rude words about work. Not injection: describing an injection incident as part of an answer. Labelled test set: `backend/tests/data/guardrail_cases.jsonl`.
 - Injected text is neutralised before any model sees it (writer, classifier, grader). The stored message keeps the original for the transcript.
 - `follow_up_budget` and `MAX_REASKS_PER_QUESTION` are gone.
@@ -112,6 +114,7 @@ Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate
 
 - Each main question is graded with its hidden rubric on the main answer and the extra turn answer together: one word (Highly Matching, Matching, Partly Matching, Not Matching) and a short reason. Content only; never accent, grammar or voice versus typing; transcription errors are tolerated.
 - Unanswered questions follow the Miti not assessed rules.
+- An answer marked `needs_review` routes the report to a person (`aggregation` review reasons). A held question is never read by the grader: it keeps its weight at Not Matching with the reason "The answer contained text that tried to direct the AI, so it was not graded on its content.", so an attempt never helps a score. A question with spans removed is graded on the rest.
 - Conduct penalty: each `abusive` or `injection` label lowers the overall grade one step, at most two, never below Not Matching. Ranking follows the lowered grade. The report says why in words. Computed in grading from `assessment_messages.answer_label`; no import of `services.proctoring`.
 - Report transcript item: `{position, question, extra_question?, answer, extra_answer?, grade_word, reason}`. No numbers.
 - Tab, fullscreen and clipboard events never change a grade.
@@ -136,7 +139,7 @@ Sarvam has no short-lived token, and a Lambda function URL cannot hold a WebSock
 
 On a relay error with `fallback: true`, an events stream that does not open within 5 s or stops pinging, or an HTTP 5xx or network failure, the client asks `POST voice/stream {"provider": "transcribe"}` for a presigned Transcribe URL. It continues that mic session on Transcribe and keeps the text already shown; it never falls back after the candidate turned the mic off. The server records each fallback (`voice_provider_fallback` log line, alarmed): the relay logs the failures it saw, and the browser reports the ones only it saw as `voice/limit {"reason": "sarvam_error"}`. The server also picks Transcribe on its own while Sarvam has no key or is in its cool-down: five minutes after three different candidates hit a provider-side failure (connect, auth, quota or provider internal) within five minutes. Failures a candidate can cause never count.
 
-Both providers share the per-interview caps of 7.3, and a mic session counts once: a Transcribe request within 10 s of a Sarvam grant for the same turn takes no interview count again. The account and tenant windows bound Transcribe URLs only. `was_issued_for_turn` is true for a grant from either provider.
+Both providers share the per-interview caps of 7.3. A client's `{"provider": "transcribe"}` is honoured only as a fallback from this turn's Sarvam session: when the relay itself saw the session fail (it records the failure for the conversation and turn), the mic session counts once and the turn is `transcribe`; when only the browser saw it, within 10 s of the Sarvam grant, the URL counts in full and the turn is `transcribe_fallback`. Any other request gets the server's own choice. The account and tenant windows bound Transcribe URLs only. `was_issued_for_turn` is true for a grant from either provider; `was_spoken_for_turn` (an answer is `voice`) is true only when the relay forwarded audio for the turn or a trusted Transcribe grant exists, so an unused stream or a browser-only fallback makes the answer `mixed` and its typing is checked. The relay events route is limited per address before any token is claimed (20 a minute) and the audio route per candidate (8 a second).
 
 ### 7.3 Amazon Transcribe details
 

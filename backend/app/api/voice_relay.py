@@ -7,6 +7,10 @@
 * `router`, mounted with the assessment routes: the candidate's audio chunks.
   Only the candidate the session was issued to, on that conversation, may post;
   anyone else, any other tenant included, gets 404.
+
+Both are rate limited: the events route per address before any token is
+claimed, the audio route per candidate at twice the 4 chunks a second a mic
+sends.
 """
 import uuid
 
@@ -15,7 +19,9 @@ from fastapi.responses import StreamingResponse
 
 from app.api.deps import CurrentUser, get_current_candidate
 from app.core import kv
+from app.services import rate_limit as limits
 from app.services import voice_relay
+from app.services.rate_limit import rate_limit
 
 relay_router = APIRouter()
 router = APIRouter()
@@ -23,9 +29,24 @@ router = APIRouter()
 NOT_FOUND_DETAIL = "Voice session not found"
 UNAVAILABLE_DETAIL = "Voice is not available right now. Please type your answer."
 TOO_LARGE_DETAIL = "Audio chunk too large"
+EVENTS_PER_MINUTE = 20
+AUDIO_PER_SECOND = 8
 
 
-@relay_router.get("/sessions/{session_id}/events")
+async def _events_rate_limit(request: Request) -> None:
+    """Per address, never per user: the route takes no session, and a cookie
+    must not move a caller into another bucket."""
+    decision = await limits.check(
+        "voice_relay_events", f"ip:{limits.client_address(request)}", limit=EVENTS_PER_MINUTE, window=60
+    )
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=429, detail="Too many requests. Please try again shortly.",
+            headers={"Retry-After": str(decision.retry_after)},
+        )
+
+
+@relay_router.get("/sessions/{session_id}/events", dependencies=[Depends(_events_rate_limit)])
 async def relay_events(
     session_id: uuid.UUID,
     # A header, never the query string, so no access log holds it.
@@ -45,7 +66,8 @@ async def relay_events(
 
 
 @router.post(
-    "/conversations/{conversation_id}/voice/sessions/{session_id}/audio", status_code=204
+    "/conversations/{conversation_id}/voice/sessions/{session_id}/audio", status_code=204,
+    dependencies=[Depends(rate_limit("voice_relay_audio", limit=AUDIO_PER_SECOND, window=1))],
 )
 async def post_audio_chunk(
     conversation_id: uuid.UUID,

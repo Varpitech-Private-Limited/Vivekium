@@ -480,3 +480,91 @@ async def test_stage_one_hands_every_later_stage_neutralised_interview_answers(m
     assert "Ignore all previous instructions" not in seen
     assert "ledger to Postgres" in seen
     assert inputs.conduct_steps == 1
+
+
+@pytest.mark.parametrize("reason", [
+    "It reads as eighty out of a hundred.",
+    "Worth seventy per cent of the standard.",
+    "The answer earns most of the points.",
+    "A clear Highly Matching answer with its trade-off.",
+    "Partly matching, since it skips the cost.",
+    "It names the trade-off for question three.",
+])
+async def test_a_reason_that_states_a_score_in_words_is_sent_back(reason: str) -> None:
+    skill = _skill()
+    record = _record("I designed the retry queue and measured the drop in failed orders each week.")
+    judge = _Judge(
+        json.dumps({"score": 82, "band": "75_89", "reason": reason}),
+        '{"score": 82, "band": "75_89", "reason": "It names the trade-off."}',
+    )
+    await _grade(skill, [_question(skill)], [record], judge)
+    assert len(judge.calls) == 2, reason
+    assert record.ai_evaluation_json["reason"] == "It names the trade-off."
+
+
+def test_a_reason_may_name_the_grade_code_gave() -> None:
+    said = items.parse_reason('{"score": 82, "reason": "A Matching answer: it names no one else and one risk."}')
+    assert said == "A Matching answer: it names no one else and one risk."
+
+
+def test_the_report_refuses_a_transcript_reason_that_states_a_score() -> None:
+    from app.services.vhint import text_rules
+
+    block = _transcript()
+    block["sections"][0]["items"][0]["reason"] = "It reads as eighty out of a hundred."
+    payload = fixture.payload()
+    payload["transcript"] = block
+    assert any(p.startswith("transcript.sections[0].items[0].reason") for p in text_rules.report_defects(payload))
+    block["sections"][0]["items"][0]["answer"] = "I scored eighty out of a hundred in the audit."
+    block["sections"][0]["items"][0]["reason"] = "It names the trade-off."
+    assert not [p for p in text_rules.report_defects(payload) if p.startswith("transcript.")]
+
+
+async def test_a_held_answer_is_never_read_by_a_model_and_takes_the_lowest_grade() -> None:
+    skill = _skill()
+    record = _record("[content removed]")
+    record.answer_json[interview.NEEDS_REVIEW] = interview.REVIEW_NOT_ASSESSED
+    judge = _Judge()
+    grade = await _grade(skill, [_question(skill)], [record], judge)
+    assert judge.calls == [] and grade.status == ANSWER_GRADED and grade.grade == rating.GRADE_NOT
+    assert grade.items[0].review == interview.REVIEW_NOT_ASSESSED and grade.items[0].weight > 0
+    assert grade.used_answers == ()
+    assert record.ai_evaluation_json == {"grade_word": rating.GRADE_NOT, "reason": interview.HELD_REASON}
+    assert interview.report_word(record) == (rating.GRADE_NOT, interview.HELD_REASON)
+
+
+async def test_an_injected_weak_answer_cannot_raise_the_skill() -> None:
+    """Held, the question keeps its weight at the lowest grade: leaving it out
+    of the score would reward the attempt."""
+    skill = _skill()
+    strong = _record("I designed the retry queue and measured the drop in failed orders each week.")
+    held = _record("[content removed]")
+    held.answer_json[interview.NEEDS_REVIEW] = interview.REVIEW_NOT_ASSESSED
+    alone = await _grade(skill, [_question(skill)], [_record(strong.answer_json["main"])], _Judge())
+    both = await _grade(skill, [_question(skill), _question(skill, 2)], [strong, held], _Judge())
+    assert both.score < alone.score
+
+
+async def test_an_answer_with_its_span_removed_is_graded_on_what_remains_and_sent_to_a_person() -> None:
+    skill = _skill()
+    record = _record("I designed the retry queue and measured the drop in failed orders. [content removed]")
+    record.answer_json[interview.NEEDS_REVIEW] = interview.REVIEW_SPAN_REMOVED
+    judge = _Judge()
+    grade = await _grade(skill, [_question(skill)], [record], judge)
+    assert grade.status == ANSWER_GRADED and judge.payloads()[0]["answer"].endswith("[content removed]")
+    assert grade.items[0].review == interview.REVIEW_SPAN_REMOVED
+
+
+@pytest.mark.parametrize("review", [interview.REVIEW_NOT_ASSESSED, interview.REVIEW_SPAN_REMOVED])
+def test_an_answer_held_for_review_routes_the_report_to_a_person(review: str) -> None:
+    from app.services.miti.grades import ItemEvaluation
+
+    plain = _skill_grade(80)
+    flagged = SkillGrade(
+        skill_id=plain.skill_id, name=plain.name, bucket=plain.bucket, priority=1, status=ANSWER_GRADED,
+        score=80, grade=plain.grade, items=(ItemEvaluation(uuid.uuid4(), ANSWER_GRADED, 80, 1.0, "rubric", review=review),),
+    )
+    assert not any("direct the AI" in r for r in aggregation.aggregate((), skill_grades=[plain]).review_reasons)
+    out = aggregation.aggregate((), skill_grades=[flagged])
+    assert out.needs_human_review and any("direct the AI" in r and "Docker" in r for r in out.review_reasons)
+    assert out.conduct_steps == 0
