@@ -234,14 +234,11 @@ PROFILE_FORM = {
 PROCTORING_SESSION = {
     "consent": True,
     "device_context": {
-        "user_agent": "Mozilla/5.0 golden-journey",
+        "user_agent": DESKTOP_CHROME,
         "platform": "Win32",
         "screen_count": 1,
-        "camera_width": 1280,
-        "camera_height": 720,
     },
     "system_check": {
-        "camera": True,
         "microphone": True,
         "browser_supported": True,
         "fullscreen_supported": True,

@@ -1604,6 +1604,7 @@ def release_held_assessments(tenant_id: str | None = None):
     from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
     from app.models.candidate import JobCandidateLink
     from app.services import entitlements
+    from app.models.dual_mode import MODE_PAPER
     from app.services.miti import paper as miti_paper
     from app.services.vhint import gate
 
