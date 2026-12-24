@@ -298,17 +298,15 @@
 
   /* --- marketing roles: the public site only ---------------------------- */
 
-  /* The hero headline of a marketing page, in Fraunces. One per page at
-     most, and never inside the product. 40px on a phone, 52 from `sm`, 64
-     from `lg`. The measure keeps a long promise to three or four lines
-     instead of letting it run the width of its column. */
+  /* A page headline, in Outfit: one per page, never inside the product.
+     42px on a phone, 52 from `sm`, 64 from `lg` (brief). */
   .type-display {
     @apply font-display text-display-sm sm:text-display-md lg:text-display;
     text-wrap: balance;
   }
 
-  /* A landing section's h2, or the h1 of a plain public page. Fraunces.
-     32 / 40 / 48px. */
+  /* A section heading, or the h1 of a plain public page. Outfit.
+     31 / 36 / 42px (brief). */
   .type-section-title {
     @apply font-display text-section-sm sm:text-section-md lg:text-section;
     text-wrap: pretty;

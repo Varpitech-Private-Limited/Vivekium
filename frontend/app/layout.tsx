@@ -59,11 +59,8 @@ export const metadata: Metadata = {
   },
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
-  // NO `icons` BLOCK, DELIBERATELY. It used to name three raster files that
-  // were the previous logo, so every tab flew the old name's initials. They
-  // are generated now by `app/icon.tsx` and `app/apple-icon.tsx`, which the
-  // App Router discovers by filename and links automatically. Naming them
-  // here as well would pin the OLD urls and win.
+  // No `icons` block: `app/icon*.png` and `app/apple-icon.png` are found by
+  // filename and linked by the App Router.
   openGraph: {
     type: "website",
     siteName: SITE_NAME,
@@ -73,11 +70,8 @@ export const metadata: Metadata = {
     // product in one sentence rather than two.
     title: LANDING_TITLE,
     description: SITE_DESCRIPTION,
-    // No `images` entry here on purpose. `app/opengraph-image.tsx` generates
-    // the card, and file-based metadata takes precedence over this object in
-    // Next, so a path written here would either be ignored or would have to
-    // name a file that does not exist in `public/`. There is no shipped og
-    // asset, and inventing a path to one is how a card renders blank.
+    // No `images` entry: `app/opengraph-image.png` (the brief's share image)
+    // is file-based metadata and wins over this object.
   },
   twitter: {
     card: "summary_large_image",
