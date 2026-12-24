@@ -1,10 +1,14 @@
-"""The one 60 minute clock of an assessment paper. The server keeps it.
+"""The one 60 minute clock of an interview. The server keeps it.
 
 The clock is DERIVED, never counted: the start plus sixty minutes plus the time
-the pause record stopped it (`assessment_conversation.pauses`, the one pause
-implementation). `assessment_conversations.deadline_at` is that answer written
-down for the sweep, with a pause still open counted to the moment it can last
-run to, so a sweep at `deadline_at` never closes a paper early.
+the pause record stopped it (`pauses`, the one pause implementation). A
+`generation` pause (the next question is being written) and a `warning` pause
+(a proctoring warning is on screen) both stop it. There is no clock per
+question.
+
+`assessment_conversations.deadline_at` is that answer written down for the
+sweep, with a pause still open counted to the moment it can last run to, so a
+sweep at `deadline_at` never closes an interview early.
 """
 from __future__ import annotations
 
@@ -20,13 +24,13 @@ from app.models.assessment import AssessmentConversation
 from app.services.assessment_conversation import pauses
 from app.workers.schedule import schedule_once_after_commit
 
-PAPER_MINUTES = 60
-#: The sweep that closes a paper whose time is over, browser or no browser.
-SWEEP_TASK = "pickready.reconcile_assessment_papers"
+INTERVIEW_MINUTES = 60
+#: The sweep that closes an interview whose time is over, browser or no browser.
+SWEEP_TASK = "pickready.reconcile_interviews"
 
 
 @dataclass(frozen=True)
-class PaperClock:
+class Clock:
     """`deadline_at` counts a running pause up to now, so what is left stands
     still while the pause runs. `latest_at` counts it to its cap."""
 
@@ -34,6 +38,7 @@ class PaperClock:
     deadline_at: datetime
     latest_at: datetime
     paused: bool
+    pause_reason: str | None
 
     @property
     def remaining_seconds(self) -> int:
@@ -56,7 +61,7 @@ def _deadline(
 ) -> datetime:
     """Sixty running minutes after the start. A pause that began after the
     time was already over gives nothing back; overlaps count once."""
-    deadline = started_at + timedelta(minutes=PAPER_MINUTES)
+    deadline = started_at + timedelta(minutes=INTERVIEW_MINUTES)
     cursor = started_at
     for interval in sorted(intervals, key=lambda item: item.start):
         start = max(interval.start, cursor)
@@ -70,27 +75,35 @@ def _deadline(
     return deadline
 
 
-def read(started_at: datetime, intervals: Sequence[pauses.Interval], now: datetime) -> PaperClock:
+def read(started_at: datetime, intervals: Sequence[pauses.Interval], now: datetime) -> Clock:
     deadline = _deadline(started_at, intervals, now)
-    return PaperClock(
+    running = sorted(
+        item.reason for item in intervals if item.open_at(now) and item.start < deadline
+    )
+    return Clock(
         now=now,
         deadline_at=deadline,
         latest_at=max(deadline, _deadline(started_at, intervals, None)),
-        paused=any(item.open_at(now) and item.start < deadline for item in intervals),
+        paused=bool(running),
+        # A generation wait is the one the screen explains, so it is named first.
+        pause_reason=(
+            pauses.PAUSE_GENERATION if pauses.PAUSE_GENERATION in running
+            else (running[0] if running else None)
+        ),
     )
 
 
 async def for_conversation(
     session: AsyncSession, conversation: AssessmentConversation, *, now: datetime
-) -> PaperClock:
+) -> Clock:
     if conversation.started_at is None:
-        raise ValueError(f"paper {conversation.id} has not started, so it has no clock")
+        raise ValueError(f"interview {conversation.id} has not started, so it has no clock")
     intervals = await pauses.pauses_for_turn(session, conversation.id, since=conversation.started_at)
     return read(conversation.started_at, intervals, now)
 
 
 def store_deadline(
-    session: AsyncSession, conversation: AssessmentConversation, clock: PaperClock
+    session: AsyncSession, conversation: AssessmentConversation, clock: Clock
 ) -> None:
     """Write the deadline down and ask for a sweep at it, when it has moved."""
     grace = timedelta(seconds=get_settings().assessment_submit_grace_seconds)

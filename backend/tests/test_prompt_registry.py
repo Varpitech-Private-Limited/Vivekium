@@ -55,8 +55,6 @@ def _values_for(name: str) -> dict[str, object]:
     from app.services import ppi
     from app.services.rating import GRADE_HIGHLY, GRADE_MATCHING, GRADE_PARTLY
 
-    if name == "interview_challenge":
-        return {"situation": "$situation"}
     return {}
 
 

@@ -104,6 +104,13 @@ _EARLIER_UNKNOWN = "You accepted the consent terms when you started this assessm
 logger = logging.getLogger(__name__)
 
 
+#: The words beside the one tick (owner spec, 2026-12-24, section 9).
+CHECKBOX_LABEL = (
+    "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to "
+    "the collection and AI analysis of my answers."
+)
+
+
 @dataclass(frozen=True)
 class ConsentTerms:
     """What the consent screen shows, and the versions it binds."""
@@ -114,6 +121,7 @@ class ConsentTerms:
     consent_version: str
     privacy_policy_version: str
     terms_version: str
+    checkbox_label: str = CHECKBOX_LABEL
 
 
 def terms_for() -> ConsentTerms:
