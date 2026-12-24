@@ -89,6 +89,8 @@ from app.services.miti.grades import (
     ANSWER_GRADED,
     ANSWER_NOT_ASSESSED,
     ANSWER_UNANSWERED,
+    FAILURE_HELD_FOR_REVIEW,
+    FAILURE_SPAN_REMOVED,
     METHOD_BEHAVIOURAL_STANDARD,
     METHOD_EVIDENCE,
     METHOD_GENERAL_STANDARD,
@@ -155,7 +157,6 @@ LEADERSHIP_KEY = "what_this_company_needs"
 #: `failure` words for the non-exception reasons an item is not assessed.
 FAILURE_EVALUATION_DEGRADED = "evaluation_degraded"
 FAILURE_NO_QUESTION = "no_question_issued"
-FAILURE_NEEDS_REVIEW = "needs_review"
 
 #: The judgement standard for a Behavioural skill. It is NOT a per-question
 #: rubric and must not be mistaken for one: it describes what a credible
@@ -459,14 +460,14 @@ async def _interview_item(
     weight = _question_weight(question)
     main, extra = (list(answers) + ["", ""])[:2]
     said = " ".join(text for text in (main, extra) if text)
-    held = getattr(record, "answer_json", None) or {}
-    if held.get(interview.NEEDS_REVIEW) == interview.REVIEW_NOT_ASSESSED:
-        # The answer may carry an instruction nothing could remove: no model reads it.
-        _log_not_assessed(context, skill, question.id, FAILURE_NEEDS_REVIEW)
-        _store_word(record, None, NOT_ASSESSED_REASON)
+    review = (getattr(record, "answer_json", None) or {}).get(interview.NEEDS_REVIEW)
+    if review == interview.REVIEW_NOT_ASSESSED:
+        # Held: no model reads it, it keeps its weight at the lowest grade, and
+        # a person reads the report (`aggregation`).
+        _store_word(record, rating.GRADE_NOT, interview.HELD_REASON)
         return ItemEvaluation(
-            question.id, ANSWER_NOT_ASSESSED, None, weight, METHOD_RUBRIC, FAILURE_NEEDS_REVIEW
-        ), said
+            question.id, ANSWER_GRADED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED, FAILURE_HELD_FOR_REVIEW
+        ), None
     if not answer_quality.assess(said).substantive:
         _store_word(record, rating.GRADE_NOT, UNANSWERED_REASON)
         return ItemEvaluation(question.id, ANSWER_UNANSWERED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED), None
@@ -488,7 +489,8 @@ async def _interview_item(
         _store_word(record, None, NOT_ASSESSED_REASON)
         return ItemEvaluation(question.id, ANSWER_NOT_ASSESSED, None, weight, method, failure), said
     _store_word(record, rating.grade_for_percent(judged.score), judged.reason)
-    return ItemEvaluation(question.id, ANSWER_GRADED, judged.score, weight, method), said
+    flagged = FAILURE_SPAN_REMOVED if review == interview.REVIEW_SPAN_REMOVED else None
+    return ItemEvaluation(question.id, ANSWER_GRADED, judged.score, weight, method, flagged), said
 
 
 def _store_word(record: Any, word: str | None, reason: str | None) -> None:

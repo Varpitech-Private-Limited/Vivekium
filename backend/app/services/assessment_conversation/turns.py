@@ -574,43 +574,67 @@ class Judged:
     off_topic: bool = False
     #: `miti.interview.NEEDS_REVIEW`: the model alone read an injection attempt.
     review: str | None = None
-    #: The text every later model reads: the guard's, less the model's span.
+    #: The text every later model reads and the answer row stores.
     model_text: str = ""
+
+
+async def _classify(
+    iv: Interview, question: CandidateQuestion, text: str, flag: str | None
+) -> answer_classification.Classification | None:
+    """The classifier's verdict, or None when it failed (recorded)."""
+    verdict = await answer_classification.classify(
+        session=iv.session, question=question.prompt, answer=text, transcript=None, flag=flag,
+    )
+    if verdict.degraded:
+        _record_degradation(iv, verdict.reason)
+        return None
+    return verdict
+
+
+async def _held(
+    iv: Interview, question: CandidateQuestion, text: str,
+    verdict: answer_classification.Classification,
+) -> Judged:
+    """An injection only the model read. The spans it named are removed and
+    what is left is read again; when no span is in the text, or the rest still
+    reads as an attempt, the whole answer is held and only the marker is kept."""
+    held = Judged(review=miti_interview.REVIEW_NOT_ASSESSED, model_text=conversation_guardrails.NEUTRALISED)
+    spans = [span for span in verdict.spans if span in text]
+    if not spans:
+        return held
+    for span in spans:
+        text = text.replace(span, conversation_guardrails.NEUTRALISED)
+    again = await _classify(iv, question, text, None)
+    if again is None or again.label == followup.LABEL_INJECTION:
+        return held
+    return Judged(review=miti_interview.REVIEW_SPAN_REMOVED, model_text=text)
 
 
 async def _judge(
     iv: Interview, question: CandidateQuestion, guard: conversation_guardrails.GuardResult,
     *, extra: bool, words: int,
 ) -> Judged:
-    """The model is asked only when a guard flag needs confirming, or a long
-    main answer may be off topic. It reads the neutralised text and no
-    transcript (the transcript keeps the original words). A model failure
-    confirms nothing and counts as relevant.
+    """Every answer is read by the classifier, the neutralised text and no
+    transcript (the transcript keeps the original words). Off topic counts only
+    for a long main answer. A model failure confirms nothing and counts as
+    relevant.
 
-    An `injection` the guard did not flag is a suspicion, not a violation: no
-    warning and no conduct penalty. The answer is marked for review, and the
-    model's span is removed from what is graded; with no span found in the
-    text, the question is graded Not assessed."""
+    An `injection` the guard did not confirm is a suspicion, not a violation:
+    no warning and no conduct penalty (`_held`)."""
     flag = guard.flag
     plain = Judged(model_text=guard.model_text)
-    if flag is None and (extra or words < followup.FOLLOW_UP_WORDS):
-        return plain
-    verdict = await answer_classification.classify(
-        session=iv.session, question=question.prompt, answer=guard.model_text,
-        transcript=None, flag=flag,
-    )
-    if verdict.degraded:
-        _record_degradation(iv, verdict.reason)
+    verdict = await _classify(iv, question, guard.model_text, flag)
+    if verdict is None:
         return plain
     if flag is not None and verdict.label == flag:
         return Judged(violation=flag, model_text=guard.model_text)
     if verdict.label == followup.LABEL_INJECTION:
-        span = verdict.span
-        if span and span in guard.model_text:
-            removed = guard.model_text.replace(span, conversation_guardrails.NEUTRALISED)
-            return Judged(review=miti_interview.REVIEW_SPAN_REMOVED, model_text=removed)
-        return Judged(review=miti_interview.REVIEW_NOT_ASSESSED, model_text=guard.model_text)
-    return Judged(off_topic=verdict.label in ("off_topic", "gibberish", "empty"), model_text=guard.model_text)
+        return await _held(iv, question, guard.model_text, verdict)
+    relevance = not extra and words >= followup.FOLLOW_UP_WORDS
+    return Judged(
+        off_topic=relevance and verdict.label in ("off_topic", "gibberish", "empty"),
+        model_text=guard.model_text,
+    )
 
 
 def answer_label(violation: str | None, *, words: int, off_topic: bool) -> str:

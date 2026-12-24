@@ -62,7 +62,7 @@ an answer that describes one, so the interview asks this model to CONFIRM a
 flag before it is labelled (`abusive`, `injection`). The model only sees the
 guard's `model_text`: injected framing already neutralised. A failure confirms
 nothing. The model may also say `injection` of text the pattern missed, with
-the words of the attempt in `span`; that is a suspicion, never a confirmed
+the words of each attempt in `spans`; that is a suspicion, never a confirmed
 violation (`turns._judge` decides what it costs).
 
 `confidence` IS A WORD
@@ -80,6 +80,7 @@ from typing import Any
 
 from app.services import agent_loop, answer_quality, compensation_guard, llm_router
 from app.prompts import registry
+from app.services.assessment_formats.types import MAX_TEXT_ANSWER_CHARS
 
 logger = logging.getLogger(__name__)
 
@@ -116,10 +117,9 @@ _CONFIDENCE_WORDS: frozenset[str] = frozenset({"high", "medium", "low"})
 #: whole transcript on a request the candidate is waiting on.
 TRANSCRIPT_TURNS = 6
 
-#: Long enough for a full answer, short enough that a pasted essay cannot blow
-#: the prompt budget. The classifier judges relevance, which is decided in the
-#: opening sentences far more often than at the end.
-MAX_ANSWER_CHARS = 4000
+#: The whole of the longest answer the interview accepts: an instruction past
+#: the cut would reach the grader unread.
+MAX_ANSWER_CHARS = MAX_TEXT_ANSWER_CHARS
 
 _SYSTEM_PROMPT_NAME = "answer_classification_system"
 
@@ -148,9 +148,9 @@ class Classification:
     scorable: bool
     #: The model half failed and this is the recorded fallback.
     degraded: bool = False
-    #: For `injection`: the words of the attempt, as the model copied them from
-    #: the reply. Empty when it gave none; the caller checks it is really there.
-    span: str = ""
+    #: For `injection`: the words of each attempt, as the model copied them
+    #: from the reply. Empty when it gave none; the caller checks they are there.
+    spans: tuple[str, ...] = ()
 
 
 def _degraded(reason: str) -> Classification:
@@ -267,8 +267,13 @@ def _interpret(raw: str | None) -> Classification:
         # would discard a candidate's actual words.
         needs_rechallenge=label != "substantive",
         scorable=True,
-        span=str(payload.get("span") or "").strip() if label == "injection" else "",
+        spans=_spans(payload.get("spans")) if label == "injection" else (),
     )
+
+
+def _spans(value: Any) -> tuple[str, ...]:
+    listed = value if isinstance(value, list) else []
+    return tuple(text for item in listed if isinstance(item, str) and (text := item.strip()))
 
 
 def _gate(raw: str | None) -> agent_loop.Critique:
