@@ -70,6 +70,15 @@ class _Judge:
     def system_prompts(self) -> list[str]:
         return [messages[0]["content"] for _task, messages in self.calls]
 
+    def rubrics(self) -> list[str]:
+        """The rubric each call carried, as the DATA in its user message."""
+        import json
+
+        return [
+            " ".join(json.loads(messages[1]["content"])[items.RUBRIC_KEY].values())
+            for _task, messages in self.calls
+        ]
+
 
 @pytest.fixture(autouse=True)
 def _ledger(monkeypatch) -> list[dict]:
@@ -132,10 +141,13 @@ async def test_a_must_have_answer_is_judged_against_its_own_questions_stored_rub
     assert (grade.status, grade.score, grade.grade) == ("graded", 82, rating.GRADE_MATCHING)
     assert grade.items[0].method == grades.METHOD_RUBRIC
     assert [task for task, _ in judge.calls] == [items.EVALUATION_TASK]
-    prompt = judge.system_prompts()[0]
-    # EVERY band of the stored rubric, verbatim, and none of the general one.
+    prompt = judge.rubrics()[0]
+    # EVERY band of the stored rubric, verbatim, and none of the general one,
+    # as data in the user message and never in the system prompt (a model
+    # wrote it).
     for text in _RUBRIC.values():
         assert text in prompt
+        assert text not in judge.system_prompts()[0]
     for text in DEFAULT_RUBRIC.values():
         assert text not in prompt
     # The question the candidate was shown is what the judge is told it was.
@@ -151,7 +163,7 @@ async def test_a_row_with_no_rubric_uses_the_general_standard_and_says_so() -> N
     grade = await _grade(skill, [question], {str(question.id): [_ANSWER]}, judge=judge)
 
     assert grade.items[0].method == grades.METHOD_GENERAL_STANDARD
-    assert all(text in judge.system_prompts()[0] for text in DEFAULT_RUBRIC.values())
+    assert all(text in judge.rubrics()[0] for text in DEFAULT_RUBRIC.values())
 
 
 def test_the_item_task_is_the_judging_tier() -> None:
@@ -189,7 +201,7 @@ async def test_a_behavioural_skill_is_one_judgement_against_the_standard() -> No
     assert len(judge.calls) == 1, "one judgement across the skill, not one per answer"
     assert grade.score == 71
     assert grade.items[0].method == grades.METHOD_BEHAVIOURAL_STANDARD
-    assert all(text in judge.system_prompts()[0] for text in items.BEHAVIOURAL_STANDARD.values())
+    assert all(text in judge.rubrics()[0] for text in items.BEHAVIOURAL_STANDARD.values())
 
 
 # ── 3. unanswered ────────────────────────────────────────────────────────────

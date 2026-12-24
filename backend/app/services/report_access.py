@@ -356,14 +356,28 @@ async def withdraw(
     session: AsyncSession, *, link_id: uuid.UUID, candidate_id: uuid.UUID
 ) -> AssessmentConsent:
     """Withdrawal takes effect at once: download closes in this transaction.
-    An accepted employer request is withdrawn with it, so the employer may
-    ask again. Recorded by Vivekium support on the candidate's request
+    EVERY consent of the application still standing is withdrawn, the one
+    kept for earlier recordings (`video_consented`) included. An accepted
+    employer request is withdrawn with it, so the employer may ask again.
+    Recorded by Vivekium support on the candidate's request
     (`api/report_access.staff_withdraw`); the candidate has no route to it."""
     row = await _candidate_row(session, link_id, candidate_id)
     if row.report_download != CONSENTED and row.access_request_status != REQUEST_ACCEPTED:
         raise HTTPException(status_code=409, detail="There is no download consent to withdraw.")
+    now = datetime.now(timezone.utc)
+    await session.execute(
+        text(
+            "UPDATE assessment_consents SET report_download = :withdrawn, "
+            "report_download_withdrawn_at = :now WHERE job_candidate_link_id = :lid "
+            "AND candidate_id = :cid AND report_download = :consented"
+        ),
+        {
+            "withdrawn": WITHDRAWN, "now": now, "lid": str(link_id),
+            "cid": str(candidate_id), "consented": CONSENTED,
+        },
+    )
     row.report_download = WITHDRAWN
-    row.report_download_withdrawn_at = datetime.now(timezone.utc)
+    row.report_download_withdrawn_at = now
     if row.access_request_status == REQUEST_ACCEPTED:
         row.access_request_status = None
         row.access_requested_at = None

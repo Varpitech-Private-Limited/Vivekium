@@ -236,3 +236,47 @@ async def test_a_restarted_assessment_is_charged_once(candidate) -> None:
         assert charged[0][0] == 1
     finally:
         await cw.cleanup(factory, world)
+
+
+async def test_a_withdrawal_closes_every_earlier_consent_and_a_new_tick_never_reopens_video(
+    candidate,
+) -> None:
+    """v2 consent, then the AI interview's v3 consent, then support withdraws,
+    then the candidate consents again: the video stays closed."""
+    factory = cw.sessions()
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, consented=True)
+    url = f"{cw.BASE}/conversations/links/{world.link}/consent"
+
+    async def in_scope(work):
+        async with factory() as s:
+            async with s.begin():
+                async with cw.superadmin_scope(s):
+                    return await work(s)
+
+    try:
+        await cw.committed(
+            factory,
+            "UPDATE assessment_consents SET report_download = 'consented', "
+            "report_download_version = 2 WHERE conversation_id = :c RETURNING id",
+            c=str(world.conversation),
+        )
+        with cw.client(candidate) as http:
+            assert http.post(url, json={"agreed": True}).status_code == 200
+        await in_scope(lambda s: report_access.withdraw(
+            s, link_id=world.link, candidate_id=candidate.candidate_id,
+        ))
+        words = await cw.committed(
+            factory,
+            "SELECT report_download, report_download_withdrawn_at IS NOT NULL FROM assessment_consents "
+            "WHERE job_candidate_link_id = :l ORDER BY consented_at",
+            l=str(world.link),
+        )
+        assert [tuple(row) for row in words] == [("withdrawn", True), ("withdrawn", True)]
+        with cw.client(candidate) as http:
+            assert http.post(url, json={"agreed": True}).status_code == 200
+        shared = await in_scope(lambda s: report_access.load_sharing(s, world.link))
+        no_video = (403, report_access.VIDEO_NOT_SHARED)
+        assert (shared.read, shared.download) == (None, None)
+        assert (shared.watch, shared.keep_video) == (no_video, no_video)
+    finally:
+        await cw.cleanup(factory, world)

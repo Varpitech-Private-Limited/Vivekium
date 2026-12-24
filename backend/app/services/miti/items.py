@@ -137,6 +137,9 @@ SCORING_PROMPT = "assessment_answer_scoring"
 #: The user-payload key the related passages ride under. Named once: the
 #: scoring prompt tells the judge what this key holds, so the two must agree.
 RELATED_KEY = "other_answers_bearing_on_this_skill"
+#: The user payload key the stored rubric rides under, as DATA: a model wrote
+#: it, so it is never part of the system prompt.
+RUBRIC_KEY = "rubric"
 #: The user payload key for an AI interview question's extra turn answer (a
 #: follow-up or a redirect), graded together with the main answer.
 EXTRA_KEY = "extra_turn_answer"
@@ -244,12 +247,6 @@ class ItemContext:
 
 
 # ── The model-backed judgement ───────────────────────────────────────────────
-
-
-def _rubric_text(rubric: Mapping[str, Any]) -> str:
-    return "; ".join(
-        f"{str(band).replace('_', '-')}: {text}" for band, text in rubric.items()
-    )
 
 
 def parse_score(raw: str) -> int | None:
@@ -368,12 +365,12 @@ async def _rubric_judgement(
     from app.prompts import fragments, registry
 
     system = registry.render(
-        SCORING_PROMPT,
-        rubric_bands=_rubric_text(rubric),
-        candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
+        SCORING_PROMPT, candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
     )
     payload: dict[str, Any] = {
-        "question": framing, "answer": compensation_guard.redact_answer(framing, answer),
+        "question": framing,
+        RUBRIC_KEY: {str(band): str(text) for band, text in rubric.items()},
+        "answer": compensation_guard.redact_answer(framing, answer),
     }
     if extra.strip():
         payload[EXTRA_KEY] = compensation_guard.redact_answer(framing, extra)

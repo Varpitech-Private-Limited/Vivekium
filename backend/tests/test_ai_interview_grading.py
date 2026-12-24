@@ -119,7 +119,10 @@ async def test_the_main_and_the_follow_up_answer_are_graded_together_on_the_rubr
     assert payload["answer"] == "I picked Python."
     assert payload[items.EXTRA_KEY].startswith("Because the team knew it")
     system = judge.calls[0][0]["content"]
-    assert _RUBRIC["75_89"] in system
+    # The rubric and the question are model written: data in the user
+    # message, never in the system prompt.
+    assert payload[items.RUBRIC_KEY] == _RUBRIC and payload["question"] == question.prompt
+    assert _RUBRIC["75_89"] not in system and question.prompt not in system
     assert "accent" in system and "speech recognition" in system
     assert record.ai_evaluation_json == {
         "grade_word": rating.GRADE_MATCHING, "reason": "Names the trade-off and what it cost.",
