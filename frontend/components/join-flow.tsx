@@ -264,7 +264,7 @@ export function JoinFlow({ token }: { token: string }) {
     >
       <div className="flex items-start gap-3 rounded-xl border border-border bg-brand-100/50 px-4 py-3">
         <MailCheck
-          className="mt-0.5 h-4 w-4 shrink-0 text-brand-600"
+          className="mt-0.5 h-4 w-4 shrink-0 text-violet-600"
           aria-hidden="true"
         />
         <div className="min-w-0">

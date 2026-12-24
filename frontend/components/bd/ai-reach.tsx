@@ -389,7 +389,7 @@ function JobCard({ job }: { job: BDJobCard }) {
               href={`mailto:${job.contact_email}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-1 block text-brand-700 underline underline-offset-4"
+              className="mt-1 block text-violet-700 underline underline-offset-4"
             >
               {job.contact_email}
             </a>
@@ -427,7 +427,7 @@ function JobCard({ job }: { job: BDJobCard }) {
           href={job.company_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-1.5 text-xs font-semibold text-brand-700 underline underline-offset-4"
+          className="flex items-center gap-1.5 text-xs font-semibold text-violet-700 underline underline-offset-4"
         >
           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           Official company site{companyDomain ? ` (${companyDomain})` : ""}
@@ -437,7 +437,7 @@ function JobCard({ job }: { job: BDJobCard }) {
             href={job.job_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1.5 text-xs font-semibold text-brand-700 underline underline-offset-4"
+            className="flex items-center gap-1.5 text-xs font-semibold text-violet-700 underline underline-offset-4"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             Open the job posting

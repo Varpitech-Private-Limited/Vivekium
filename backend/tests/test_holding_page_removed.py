@@ -55,11 +55,12 @@ def test_the_public_frame_takes_no_gate() -> None:
     """The header and footer carry every landing anchor on every public page,
     so neither may be told to hide them again."""
     public = FRONTEND_APP / "(public)"
-    for name in ("site-header.tsx", "site-footer.tsx", "layout.tsx", "landing-page.tsx"):
-        source = (public / name).read_text(encoding="utf-8")
-        assert "process.env" not in source, name
-    header = (public / "site-header.tsx").read_text(encoding="utf-8")
-    footer = (public / "site-footer.tsx").read_text(encoding="utf-8")
+    site = FRONTEND_APP.parent / "components" / "site" / "v"
+    for path in (site / "header.tsx", site / "footer.tsx", public / "layout.tsx", public / "landing-page.tsx"):
+        source = path.read_text(encoding="utf-8")
+        assert "process.env" not in source, path.name
+    header = (site / "header.tsx").read_text(encoding="utf-8")
+    footer = (site / "footer.tsx").read_text(encoding="utf-8")
     assert "export function SiteHeader()" in header
     assert "export function SiteFooter()" in footer
 

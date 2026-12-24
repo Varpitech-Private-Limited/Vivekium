@@ -1,7 +1,7 @@
 import { Handshake, MonitorPlay, Route } from "lucide-react";
 
 import { Band, BandHeading, IconList } from "./band";
-import { RoleCeo } from "@/components/illustrations";
+
 
 const EXPLORE = [
   {
@@ -37,7 +37,8 @@ export function ClientsSections() {
               Human Intelligence.
             </p>
           </BandHeading>
-          <RoleCeo title="A chief executive with a clear view of where the business is heading" className="max-w-[26rem]" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img alt="A chief executive with a clear view of where the business is heading" src="/brand/drawings/role-ceo.webp" className="max-w-[26rem]" />
         </div>
       </Band>
 

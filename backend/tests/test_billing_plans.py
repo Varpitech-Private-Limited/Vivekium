@@ -194,22 +194,24 @@ def test_nothing_names_the_retired_top_up_or_new_subscriptions() -> None:
 
 #: The Investment page shows its plans at once (owner, 2026-12-19), so it holds
 #: the one copy of the list, and the next test pins it to C-11.
-INVESTMENT = REPO / "frontend" / "components" / "site" / "pricing" / "plan-cards.tsx"
+INVESTMENT = REPO / "frontend" / "components" / "site" / "v" / "pricing.tsx"
 #: The demo simulation makes no request, so its sample prices are its own.
-#: The home FAQ answer is the founder's brief text, word for word (W-102).
-PRICE_EXEMPT = ("plan-cards.tsx", "demo-sim", ".test.", "content.ts")
+#: The pricing page, the home FAQ and their fixture are the owner's
+#: preview, word for word (W-102); checkout charges the API's price.
+PRICE_EXEMPT = ("pricing.tsx", "home.tsx", "demo-sim", ".test.", "content.ts", "__fixtures__")
+
+INR = {9_999: "9,999", 24_000: "24,000", 52_800: "52,800", 119_600: "1,19,600", 242_000: "2,42,000"}
 
 
 def test_the_investment_page_list_is_c11() -> None:
-    rows = re.findall(
-        r'\{ id: "(\w+)", name: "(\w+)", reports: (\d+), price_inr: (\d+), '
-        r"one_time: (true|false), popular: (true|false) \}",
-        INVESTMENT.read_text(encoding="utf-8"),
-    )
-    assert [
-        (pid, name, int(reports), int(price), once == "true", popular == "true")
-        for pid, name, reports, price, once, popular in rows
-    ] == C11
+    """The pricing page shows each C11 plan, its price, its reports and its own registration link."""
+    page = INVESTMENT.read_text(encoding="utf-8")
+    for pid, name, reports, price, _once, popular in C11:
+        assert f"<h3>{name}</h3>" in page
+        assert f"\u20b9{INR[price]}" in page
+        assert f"for {reports} reports" in page
+        assert f'href="/company/register?plan={pid}"' in page
+    assert "Recommended" in page and "Popular" not in page
 
 
 def test_the_frontend_carries_no_c11_figure() -> None:

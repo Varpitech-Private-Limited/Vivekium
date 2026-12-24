@@ -69,10 +69,10 @@ The Trial is available once per company (owner, 2026-12-21).
 
 ## 8. Build notes
 
-- Primitives: `frontend/components/site/`. Drawings: `frontend/components/illustrations/`. Images: `frontend/public/brand/`.
-- Light and dark themes through colour tokens, never fixed colours. Works at 375px with no sideways scrolling.
+- Pages: `frontend/components/site/v/`, copied from the owner's HTML preview. Drawings: the owner's images in `frontend/public/brand/drawings/`.
+- Light only (W-104). Works at 375px with no sideways scrolling.
 - Nothing animates on load or scroll; transitions stop under reduced motion.
-- Accessibility: visible focus ring on every interactive element; text contrast passes in both themes; images carry the brief's alt text; tables have real headers.
+- Accessibility: visible focus ring on every interactive element; text contrast passes; images carry the brief's alt text; tables have real headers.
 
 ## 9. Open before release
 

@@ -7,7 +7,7 @@
  *
  * EVERY STYLE HERE IS INLINE, AND THAT IS THE WHOLE POINT. Because the root
  * layout is replaced, so is its `import "./globals.css"`, so is the next/font
- * binding that defines --font-sans, and so is the ThemeProvider. A Tailwind
+ * binding that defines --font-sans. A Tailwind
  * class in this file would resolve to nothing and the user would meet an
  * unstyled stack of black serif text at the single worst moment the product
  * has. So the colours are the violet and ink tokens written out as literals,

@@ -1,8 +1,10 @@
 import { RevealWithoutScript } from "@/components/site/hidden/band";
 import { SiteJsonLd } from "@/components/site-json-ld";
 
-import { SiteFooter } from "./site-footer";
-import { SiteHeader } from "./site-header";
+import { SiteFooter } from "@/components/site/v/footer";
+import { SiteHeader } from "@/components/site/v/header";
+
+import "./site.css";
 
 /**
  * The frame for every public page. `/` sits at the app root and wraps its
@@ -15,7 +17,7 @@ export default function PublicLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <div className="flex min-h-screen flex-col overflow-x-clip bg-canvas text-ink">
+    <div className="site-light flex min-h-screen flex-col overflow-x-clip bg-white text-ink">
       <SiteJsonLd />
       <RevealWithoutScript />
       <a

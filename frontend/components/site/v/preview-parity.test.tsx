@@ -1,0 +1,136 @@
+// @vitest-environment jsdom
+/**
+ * The public site is the owner's Vivekium Website Preview (2026-12-24), word
+ * for word. The fixture is that file with its images and fonts taken out.
+ * Every string of text on each preview page must appear on our page, and the
+ * interactive parts must behave as the preview's script does.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ push: vi.fn() }) }));
+
+import { CompanyPage } from "./company";
+import { faqJsonLd } from "./content";
+import { DemoPage } from "./demo";
+import { SiteFooter } from "./footer";
+import { SiteHeader } from "./header";
+import { HomePage } from "./home";
+import { LabPage } from "./lab";
+import { PricingPage } from "./pricing";
+import { ReportPage } from "./report";
+import { WhyPage } from "./why";
+
+afterEach(cleanup);
+
+const preview = new DOMParser().parseFromString(
+  readFileSync(join(__dirname, "__fixtures__", "preview.html"), "utf8"),
+  "text/html",
+);
+const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** Each text node of a preview element, as the visitor reads it. */
+function strings(root: Element): string[] {
+  const out: string[] = [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (n.parentElement?.closest("script, style, svg")) continue;
+    const t = norm(n.textContent ?? "");
+    if (t) out.push(t);
+  }
+  return out;
+}
+
+const PAGES = [
+  ["home", HomePage],
+  ["why", WhyPage],
+  ["report", ReportPage],
+  ["lab", LabPage],
+  ["pricing", PricingPage],
+  ["company", CompanyPage],
+  ["demo", DemoPage],
+] as const;
+
+describe("every preview page, word for word", () => {
+  it.each(PAGES)("%s", (id, Page) => {
+    const { container } = render(<Page />);
+    const ours = norm(container.textContent ?? "");
+    // The Lab cards' step numbers were removed by the owner (2026-12-24).
+    const want = strings(preview.getElementById(`p-${id}`)!).filter((t) => !(id === "lab" && /^\d$/.test(t)));
+    expect(want.length).toBeGreaterThan(10);
+    // Headings carry no full stop or comma (owner, 2026-12-24): compare those loosely.
+    const loose = (s: string) => s.replace(/[.,]/g, "").replace(/\s+/g, "");
+    expect(want.filter((t) => !ours.includes(t) && !loose(container.textContent ?? "").includes(loose(t)))).toEqual([]);
+    for (const h of container.querySelectorAll("h1, h2, h3")) expect(h.textContent, id).not.toMatch(/[.,\u2014]/);
+  });
+
+  // A <tr> straight inside <table> is moved into a <tbody> by the browser, so
+  // the page no longer matches the server HTML and hydration fails (React #418).
+  it.each(PAGES)("%s nests table rows the way the browser parses them", (_id, Page) => {
+    const { container } = render(<Page />);
+    for (const tr of container.querySelectorAll("tr")) expect(tr.parentElement?.tagName).not.toBe("TABLE");
+  });
+
+  it("header and footer", () => {
+    const { container } = render(
+      <>
+        <SiteHeader />
+        <SiteFooter />
+      </>,
+    );
+    const ours = norm(container.textContent ?? "");
+    const want = [...strings(preview.querySelector("header")!), ...strings(preview.querySelector("footer")!)];
+    expect(want.filter((t) => !ours.includes(t))).toEqual([]);
+  });
+
+  it("uses the preview's classes on every section", () => {
+    for (const [id, Page] of PAGES) {
+      const { container } = render(<Page />);
+      const wantClasses = [...preview.getElementById(`p-${id}`)!.querySelectorAll("section")].map((s) => s.className);
+      expect([...container.querySelectorAll("section")].map((s) => s.className), id).toEqual(wantClasses);
+      cleanup();
+    }
+  });
+});
+
+describe("what the preview's script does", () => {
+  it("switches the role tab, its picture and both cards", () => {
+    render(<WhyPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Recruiters" }));
+    expect(screen.getByRole("button", { name: "Recruiters" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(/You spend most of the week reading CVs/)).toBeTruthy();
+    expect(screen.getByRole("img", { name: "A recruiter brings leaders one clear analysis instead of a pile of CVs" })).toBeTruthy();
+  });
+
+  it("explains a report line when it is selected", () => {
+    render(<ReportPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Likely to join/ }));
+    expect(screen.getByText("Likely to join: What did the person tell us that helps or slows a yes?")).toBeTruthy();
+  });
+
+  it("opens and closes the menu", () => {
+    render(<SiteHeader />);
+    const menu = screen.getByRole("button", { name: "Menu" });
+    fireEvent.click(menu);
+    expect(menu.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(menu.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("asks for every field before it opens the calendar", () => {
+    render(<DemoPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Choose a time" }));
+    expect(screen.getByText("Enter your name.")).toBeTruthy();
+    expect(screen.getByText("Enter your work email.")).toBeTruthy();
+  });
+
+  it("keeps the FAQ structured data in step with the page", () => {
+    render(<HomePage />);
+    const questions = [...document.querySelectorAll("#faq summary")].map((s) => s.textContent);
+    expect(faqJsonLd().mainEntity.map((q: { name: string }) => q.name)).toEqual(questions);
+    expect(document.querySelector("#faq details")?.hasAttribute("open")).toBe(true);
+  });
+});

@@ -2,7 +2,6 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/brand";
-import { CityScape } from "@/components/illustrations";
 
 /**
  * The shell every authentication screen sits in: sign in, create account, and
@@ -31,22 +30,33 @@ export function AuthShell({
   className?: string;
 }) {
   return (
-    <div className="grid min-h-screen bg-canvas lg:grid-cols-[1.15fr_1fr]">
-      <aside className="relative hidden overflow-hidden border-r border-border bg-violet-50 lg:block">
+    // On a wide display the page fits one screen with no scrolling (owner 2026-12-24).
+    <div className="grid min-h-screen bg-canvas lg:h-dvh lg:min-h-0 lg:grid-cols-[1.15fr_1fr] lg:overflow-hidden">
+      <aside className="relative hidden overflow-hidden border-r border-border bg-secondary lg:block">
         <div className="relative z-10 p-12 xl:p-16">
           <p className="max-w-[16ch] font-display text-display-sm text-ink xl:text-display-md">
-            Know them before you meet them.
+            Know them before you meet them
           </p>
           <p className="mt-4 text-lead-sm font-medium text-violet-700">By Applied AI</p>
         </div>
-        {/* Decoration under the promise, standing on the floor. The drawing
-            reads the violet tokens, so the dark theme recolours it. */}
-        <div aria-hidden="true" className="absolute inset-x-0 bottom-0">
-          <CityScape title="A city drawn in violet tints" className="block h-auto w-full" />
+        {/* The city drawing, both layers, standing on the floor (violet tints, brief 2026-12-24). */}
+        <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[62%]">
+          {["skyline", "streets"].map((layer) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={layer}
+              src={`/hero-city/${layer}.webp`}
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover object-[62%_bottom]"
+            />
+          ))}
         </div>
       </aside>
 
-      <div className="flex flex-col items-center justify-center px-5 py-10">
+      {/* my-auto, not justify-center: a centred box taller than the column is
+          cut off at the top. Short screens scale the whole card down so it
+          fits one screen (owner 2026-12-24). */}
+      <div className="flex flex-col items-center px-5 py-10 lg:overflow-y-auto lg:py-5">
         {/* A LANDMARK, BECAUSE THIS PAGE IS ALL CONTENT AND HAD NONE. Sign in,
             register and join rendered the `h1` and the whole form inside plain
             divs, so a screen reader's landmark list was empty and "jump to
@@ -54,17 +64,17 @@ export function AuthShell({
             so the landmark is the whole fix; no skip link is added. */}
         <main
           className={cn(
-            "w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-sm sm:p-8",
+            "my-auto w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-sm sm:p-8 lg:px-8 lg:py-6 lg:[@media(min-height:761px)_and_(max-height:900px)]:[zoom:0.85] lg:[@media(min-height:661px)_and_(max-height:760px)]:[zoom:0.75] lg:[@media(max-height:660px)]:[zoom:0.65]",
             className
           )}
         >
           {/* Master directive §0 removed the Three.js logomark from every
               surface. The flat lockup is the brand mark, full stop. */}
-          <div className="mb-8 flex justify-center">
+          <div className="mb-8 flex justify-center lg:mb-5">
             <Logo variant="full" height={40} href="/" priority />
           </div>
 
-          <div className="space-y-6">
+          <div className="space-y-6 lg:space-y-4">
             <div className="space-y-2 text-center">
               <h1 className="text-title-sm">{title}</h1>
               {description ? (
@@ -75,7 +85,7 @@ export function AuthShell({
           </div>
 
           {footer ? (
-            <div className="mt-8 border-t border-border pt-6 text-center text-sm">{footer}</div>
+            <div className="mt-8 border-t border-border pt-6 text-center text-sm lg:mt-5 lg:pt-4">{footer}</div>
           ) : null}
         </main>
       </div>
@@ -111,7 +121,7 @@ export function AuthLink({
   return (
     <a
       href={href}
-      className="font-semibold text-brand-600 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      className="font-semibold text-violet-600 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
     >
       {children}
     </a>

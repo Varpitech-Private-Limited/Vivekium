@@ -197,7 +197,7 @@ function McqDetail({ detail }: { detail: TranscriptAnswerDetail }) {
                 // A violet border marks what the candidate chose, a violet
                 // fill the correct option. The word beside it carries the meaning.
                 wasChosen ? "border-violet-600" : "border-border",
-                isCorrect ? "bg-violet-50" : "bg-surface",
+                isCorrect ? "bg-secondary" : "bg-surface",
               ].join(" ")}
             >
               <span>{option.text}</span>
@@ -331,7 +331,7 @@ export function readOnlyEditorHeight(code: string): string {
 function ProbeAnchor({ anchor }: { anchor: string }) {
   return (
     // The piece of the candidate's own resume this question exists to test.
-    <div className="mb-3 border border-violet-200 bg-violet-50 p-3" data-testid="resume-anchor">
+    <div className="mb-3 border border-violet-200 bg-secondary p-3" data-testid="resume-anchor">
       <p className="type-eyebrow">What was being probed</p>
       <p className="mt-1 whitespace-pre-wrap text-sm">{anchor}</p>
     </div>

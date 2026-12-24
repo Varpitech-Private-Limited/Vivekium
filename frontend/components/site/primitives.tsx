@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Fragment, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -46,24 +46,6 @@ export function Split({ className, ...props }: ComponentPropsWithoutRef<"div">) 
 
 export function Eyebrow({ className, ...props }: ComponentPropsWithoutRef<"p">) {
   return <p data-eyebrow="" className={cn("text-lg font-bold text-violet-600", className)} {...props} />;
-}
-
-/**
- * A heading in parts, one per line. Headings carry no full stop and no comma
- * (owner, 2026-12-24): where a heading has two sentences or a clause break,
- * each part takes its own line instead. `accent` sets the later lines violet.
- */
-export function Lines({ parts, accent = false }: { parts: readonly string[]; accent?: boolean }) {
-  return (
-    <>
-      {parts.map((part, i) => (
-        <Fragment key={part}>
-          {i === 0 ? part : " "}
-          {i > 0 ? <span className={cn("block", accent && "text-violet-600")}>{part}</span> : null}
-        </Fragment>
-      ))}
-    </>
-  );
 }
 
 /** The page headline: 64px on a laptop, 42px on a phone. One per page. */

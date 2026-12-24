@@ -519,7 +519,7 @@ export function CompanyRegisterFlow() {
         footer={footer}
       >
         <div className="flex items-start gap-3 rounded-xl border border-border bg-brand-100/50 px-4 py-3">
-          <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" />
+          <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-violet-600" aria-hidden="true" />
           <p className="min-w-0 truncate text-sm font-semibold">{email}</p>
         </div>
         <form className="space-y-4" onSubmit={submitCode}>

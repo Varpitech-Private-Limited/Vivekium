@@ -1,6 +1,6 @@
 # Vivekium design system
 
-**Status:** current. Built, release pending (register W-102). **Reviewed:** 2026-12-24 against the owner's [website brief](docs/product/website-brief-2026-12-24.md), `frontend/app/globals.css`, `frontend/tailwind.config.ts` and `frontend/app/layout.tsx`.
+**Status:** current. Built, release pending (register W-102, W-104, W-105). **Reviewed:** 2026-12-24 against the owner's [website brief](docs/product/website-brief-2026-12-24.md), `frontend/app/globals.css`, `frontend/tailwind.config.ts` and `frontend/app/layout.tsx`.
 
 This is the visual contract for the public site, every product portal, admin,
 the demo, sign-in, registration, emails and the share image. It is
@@ -9,8 +9,9 @@ recorded in [docs/history/](docs/history/2026-12-24-navy-theme-and-old-public-si
 
 ## 1. Direction
 
-Vivekium is calm, evidence-led enterprise software. White surfaces, violet
-actions and ink structure; hierarchy comes from spacing, type and borders.
+Vivekium is calm, evidence-led enterprise software. White surfaces, ink
+actions and structure, violet as the accent (about a quarter of the colour,
+W-105); hierarchy comes from spacing, type and borders. Light only (W-104).
 
 The system rejects:
 
@@ -23,11 +24,11 @@ The system rejects:
 ## 2. Palette
 
 The tokens in `frontend/app/globals.css` resolve to these anchors. Never
-hardcode a hex in a component: the tokens carry the dark theme.
+hardcode a hex in a component.
 
 | Name | Token | Hex | Use |
 |---|---|---|---|
-| Violet | `violet-600` | `#7F43EC` | Buttons, links, icons, highlighted card |
+| Violet | `violet-600` | `#7F43EC` | Links, the logo, focus rings, grade chips, the AI indicator |
 | Deep violet | `violet-700` | `#5A25C4` | Button hover, "Very High" chip |
 | Mid violet | `violet-200` | `#BFA0F7` | "High" chip, borders |
 | Light violet | `violet-100` | `#E6DAFF` | "Medium" chip, slanted shapes |
@@ -35,13 +36,16 @@ hardcode a hex in a component: the tokens carry the dark theme.
 | Ink | `--ink`, `violet-900` | `#060E36` | Headings, dark sections, footer |
 | Text | `--muted-ink` | `#434A68` | Paragraphs |
 | White | `--surface` | `#FFFFFF` | Cards and the public page |
-| Product canvas | `--canvas` | `#F7F5FC` | The product's page behind cards |
+| Product canvas | `--canvas` | `#F6F6F8` | The product's page behind cards |
+| Neutral fill | `--neutral-fill`, `brand-100` | `#F4F4F6` | Pale fill, selected row, chip |
+| Ink hover | `--ink-hover`, `brand-700` | `#2A2B33` | A solid ink fill on hover |
 | Line | `--border-token` | `#E3E4EE` | Dividers and passive borders |
 | Soft teal | `teal-50`, `teal-700` | `#DDF5F1`, `#07564F` | Only the "Confirmed" label |
 
 ### Semantic rules
 
-- `brand-*` is an alias of `violet-*`.
+- `brand-600` is ink and `brand-100` the neutral fill: solid fills, selected
+  states and pale surfaces are ink, white and grey. Violet text uses `text-violet-*`.
 - Teal marks what a third party confirmed and nothing else.
 - Rating chips, strongest first: Very High deep violet with white text, High
   mid violet with ink text, Medium light violet with ink text, Low white with
@@ -49,11 +53,10 @@ hardcode a hex in a component: the tokens carry the dark theme.
 - Red and amber serve destructive, warning and operational states only.
 - A control's idle boundary uses `--field-border`, which reaches WCAG 1.4.11.
 
-### Dark theme
+### Light only
 
-Page `#060E36`, cards `#101942`, headings white, text `#C9CCDF`, links and
-icons `#BFA0F7`. Buttons stay violet with white labels. A dark band
-(`.band-dark`) re-points the same tokens inside a light page.
+There is no dark theme and no theme choice (W-104). A dark band
+(`.band-dark`) is an ink section inside the light page.
 
 ### Public site
 
@@ -106,8 +109,7 @@ used at most once per page, and only where the copy has one.
 
 ### Buttons
 
-Primary buttons are violet with white labels and deep violet on hover, in both
-themes. Secondary buttons use a surface fill, ink text and a visible border.
+Primary buttons are ink with white labels and `#2A2B33` on hover. Secondary buttons use a surface fill, ink text and a visible border.
 Every state keeps a visible focus ring and a minimum 44 pixel touch target where
 the surrounding layout permits it.
 
@@ -140,14 +142,11 @@ where the step can be repeated. Red fills and borders belong only to destructive
 buttons and status words. The public marketing pages have no loader: their HTML
 is served complete.
 
-### Theme choice
+### Sign-in
 
-Settings in every portal and the public footer offer System, Light and Dark
-(W-73). Settings use `ThemePicker`: the heading "Theme" and nothing else, beside
-three 120 by 90 miniature windows, the selected one with a 3px violet outline. The
-miniatures keep fixed colours in either theme. System follows the device live;
-with nothing stored the product is light. The choice never sits in a navigation
-bar.
+The sign-in card fits one screen on a wide display: it is centred with
+`my-auto` so it is never cut off at the top, and on screens shorter than 900px
+the whole card scales down (85%, 75%, 65%).
 
 ### Legal card
 

@@ -303,7 +303,7 @@ export default function PortalJobsPage() {
                     <div className="mt-auto space-y-2">
                       <p className="flex items-center gap-1.5 text-sm font-medium">
                         <CheckCircle2
-                          className="h-4 w-4 text-brand-600"
+                          className="h-4 w-4 text-violet-600"
                           aria-hidden="true"
                         />
                         You have applied

@@ -31,9 +31,9 @@ Design authority: [../../DESIGN.md](../../DESIGN.md) and [../../PRODUCT.md](../.
 
 ## Visual system
 
-- Violet is the brand (`violet-*`; `brand-*` is its alias), ink is structure, teal marks only the "Confirmed" label. Rating chips run deep violet (Very High), mid violet (High), light violet (Medium), white with an ink border (Low). Use tokens, never hex, so the dark theme works: `#060E36` page, `#101942` cards, white headings, `#C9CCDF` text, `#BFA0F7` links and icons. Buttons 12px corners, cards 20px.
-- The logo and icon are the owner's violet artwork in `public/brand/` (DESIGN.md section 3). Outfit for headings, Figtree for text, no serif. Public pages are built from `components/site/`, drawings from `components/illustrations/`.
-- Typography follows DESIGN.md section 4. The theme toggle lives in Settings, Profile and the public footer, never in a navigation bar.
+- Light only, no theme choice (W-104). Ink is structure and the colour of solid fills and selected states (`brand-600`); pale fills are neutral grey (`brand-100`); violet is the accent, about a quarter of the colour (W-105): link text, the logo, focus rings, grade chips, the AI indicator. Teal marks only the "Confirmed" label. Rating chips run deep violet (Very High), mid violet (High), light violet (Medium), white with an ink border (Low). Use tokens, never hex. Buttons 12px corners, cards 20px.
+- The logo and icon are the owner's violet artwork in `public/brand/` (DESIGN.md section 3). Outfit for headings, Figtree for text, no serif. Public pages are `components/site/v/`, copied from the owner's HTML preview (`__fixtures__/preview.html`, checked by `preview-parity.test.tsx`); drawings are the owner's images in `public/brand/drawings/`.
+- Typography follows DESIGN.md section 4.
 - `frontend/scripts/impeccable-gate.mjs` fails CI on any finding not listed with a reason in `.impeccable-exceptions.md`.
 
 ## Assessment surfaces

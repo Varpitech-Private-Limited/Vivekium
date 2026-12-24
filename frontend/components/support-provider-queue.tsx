@@ -232,7 +232,7 @@ export function SupportProviderQueue() {
                       className={cn(
                         "w-full rounded-lg border p-3 text-left transition",
                         thread.id === selectedId
-                          ? "border-violet-600 bg-violet-50"
+                          ? "border-violet-600 bg-secondary"
                           : "border-violet-200 hover:border-violet-600",
                       )}
                     >

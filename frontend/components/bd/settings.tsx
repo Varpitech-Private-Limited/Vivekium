@@ -13,8 +13,6 @@
 // mounted unchanged: it talks to the Firebase client SDK and calls no ReadyPick
 // route. It renders only for accounts that actually have a password, so a
 // Google-only rep is not offered a dead end.
-//
-// The theme choice lives here (ThemePicker), never in a navbar (CLAUDE.md rule 10).
 
 import * as React from "react";
 import { Pencil } from "lucide-react";
@@ -35,7 +33,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { ThemePicker } from "@/components/theme-picker";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -277,12 +274,6 @@ export function BDSettingsPage() {
         {/* Firebase owns credentials. This card renders only for accounts that
             actually have a password. */}
         <ChangePasswordCard />
-
-        <Card>
-          <CardContent className="pt-6">
-            <ThemePicker />
-          </CardContent>
-        </Card>
       </div>
     </div>
   );

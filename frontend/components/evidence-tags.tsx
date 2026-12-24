@@ -40,7 +40,7 @@ export function EvidenceTags({
             className={cn(
               "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-chip font-medium leading-tight",
               positive
-                ? "border-violet-200 bg-violet-50 text-foreground"
+                ? "border-violet-200 bg-secondary text-foreground"
                 : "border-border bg-muted text-foreground",
             )}
           >

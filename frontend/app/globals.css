@@ -4,6 +4,7 @@
 
 /* Vivekium design tokens. See DESIGN.md section 2 and register W-102. */
 @layer base {
+  /* The platform is light only (owner, 2026-12-24). */
   :root {
     /* --- brand ramp: VIOLET (owner brief, 2026-12-24, W-102) --------------
        Violet replaces navy, green and cream everywhere. The anchors are the
@@ -43,13 +44,15 @@
     --ink-soft: 228.6 21.6% 33.5%; /* #434A68 */
     --muted-ink: 228.6 21.6% 33.5%; /* #434A68 paragraphs, 8.9:1 on white */
     --surface: 0 0% 100%; /* #FFFFFF cards and the public page */
-    --canvas: 257.1 53.8% 97.5%; /* #F7F5FC the product's page behind cards */
+    --canvas: 240 11.1% 96.5%; /* #F6F6F8 the product's page behind cards */
+    --neutral-fill: 240 9.1% 95.7%; /* #F4F4F6 pale fill, selected row, chip */
+    --ink-hover: 233 10% 18%; /* #2A2B33 a solid ink fill on hover */
     --border-token: 234.5 24.4% 91.2%; /* #E3E4EE */
 
     /* A control's idle boundary must reach 3:1 (WCAG 1.4.11), which the
        hairline does not. scripts/check-contrast.mjs measures both. */
     --field-border: 229.7 12.4% 54.3%; /* #7C8199, 3.9:1 on white */
-    --field-border-hover: 261.3 81.6% 59.4%; /* violet on hover and open */
+    --field-border-hover: 230 80% 11.8%; /* #060E36 ink on hover and open */
 
     /* --- shadcn semantic aliases ----------------------------------------- */
     --background: var(--canvas);
@@ -58,13 +61,13 @@
     --card-foreground: var(--ink);
     --popover: var(--surface);
     --popover-foreground: var(--ink);
-    --primary: var(--violet-600);
+    --primary: var(--ink);
     --primary-foreground: 0 0% 100%;
-    --secondary: var(--violet-50);
+    --secondary: var(--neutral-fill);
     --secondary-foreground: var(--ink);
-    --muted: var(--violet-50);
+    --muted: var(--neutral-fill);
     --muted-foreground: var(--muted-ink);
-    --accent: var(--violet-50);
+    --accent: var(--neutral-fill);
     --accent-foreground: var(--ink);
     --destructive: 357 68% 42%;
     --destructive-foreground: 0 0% 100%;
@@ -354,17 +357,17 @@
   .text-gradient-brand {
     color: hsl(var(--violet-600));
   }
-  .dark .text-gradient-brand {
+  .dark .text-gradient-brand:not(.site-light *) {
     color: hsl(var(--violet-300));
   }
 
   /* Violet TEXT on the ink field must be the mid violet (#BFA0F7, 9.6:1):
      the button violet measures 3.5:1 there. Fills keep the button violet. */
-  .dark .text-violet-600,
-  .dark .text-brand-600,
-  .dark .text-primary,
-  .dark .text-violet-700,
-  .dark .text-brand-700 {
+  .dark .text-violet-600:not(.site-light *),
+  .dark .text-brand-600:not(.site-light *),
+  .dark .text-primary:not(.site-light *),
+  .dark .text-violet-700:not(.site-light *),
+  .dark .text-brand-700:not(.site-light *) {
     color: hsl(var(--violet-300));
   }
 }
@@ -609,4 +612,8 @@ button.shadow-brand:enabled:hover {
       );
     }
   }
+}
+
+.site-light {
+  color-scheme: light;
 }

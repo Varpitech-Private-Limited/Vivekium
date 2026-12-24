@@ -139,7 +139,7 @@ export default function AssessmentInvitePage() {
         <div className="space-y-5">
           <p className="flex items-start gap-2.5 text-sm">
             <ShieldAlert
-              className="mt-0.5 h-4 w-4 shrink-0 text-brand-600"
+              className="mt-0.5 h-4 w-4 shrink-0 text-violet-600"
               aria-hidden="true"
             />
             {result.message}
@@ -183,7 +183,7 @@ export default function AssessmentInvitePage() {
       >
         <p className="flex items-start gap-2.5 text-sm">
           <CheckCircle2
-            className="mt-0.5 h-4 w-4 shrink-0 text-brand-600"
+            className="mt-0.5 h-4 w-4 shrink-0 text-violet-600"
             aria-hidden="true"
           />
           {result.message}
@@ -210,7 +210,7 @@ export default function AssessmentInvitePage() {
     <AuthShell title={title} description={forWhat ?? undefined}>
       <p className="flex items-start gap-2.5 text-sm">
         <Clock
-          className="mt-0.5 h-4 w-4 shrink-0 text-brand-600"
+          className="mt-0.5 h-4 w-4 shrink-0 text-violet-600"
           aria-hidden="true"
         />
         {result.message}

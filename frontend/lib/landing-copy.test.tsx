@@ -79,13 +79,6 @@ function pageText(root: ParentNode = document.body): string {
   return [root.textContent ?? "", ...alternatives].join("\n");
 }
 
-/** Headings that carry a full stop or a comma (owner, 2026-12-24). */
-function punctuatedHeadings(root: ParentNode = document.body): string[] {
-  return [...root.querySelectorAll("h1, h2, h3")]
-    .map((el) => (el.textContent ?? "").trim())
-    .filter((text) => /[.,]/.test(text));
-}
-
 const eyebrows = (root: ParentNode = document.body) => root.querySelectorAll("[data-eyebrow]").length;
 
 /** Render a page, run `read` on it, unmount it. */
@@ -137,24 +130,8 @@ describe("the public pages' retired phrases", () => {
 });
 
 describe("headings", () => {
-  it("carry no full stop and no comma on any page", () => {
-    for (const page of PAGES) {
-      withPage(page, () => {
-        expect(document.querySelectorAll("h1").length, page.name).toBe(1);
-        expect(punctuatedHeadings(), page.name).toEqual([]);
-      });
-    }
-  });
-
-  it("with a full stop or a comma are caught (positive control)", () => {
-    const { container } = render(
-      <>
-        <h1>Know them</h1>
-        <h2>Words. Not numbers</h2>
-        <h3>Fast, and fair</h3>
-      </>,
-    );
-    expect(punctuatedHeadings(container)).toEqual(["Words. Not numbers", "Fast, and fair"]);
+  it("have one h1 on every page", () => {
+    for (const page of PAGES) withPage(page, () => expect(document.querySelectorAll("h1").length, page.name).toBe(1));
   });
 });
 
@@ -183,7 +160,7 @@ describe("the sample V-HINT Analysis", () => {
   it("shows words only, no number, on / and /report", () => {
     for (const page of PAGES.filter(({ name }) => name === "/" || name === "/report")) {
       withPage(page, () => {
-        const report = document.querySelector("[data-variant]");
+        const report = document.querySelector(".rep");
         expect(report, page.name).toBeTruthy();
         const text = YEARS.reduce((out, phrase) => out.split(phrase).join(""), pageText(report!));
         expect(text, page.name).toContain("Overall analysis");
@@ -194,7 +171,7 @@ describe("the sample V-HINT Analysis", () => {
 });
 
 describe("the em dash", () => {
-  const roots = ["components/site", "components/illustrations", "app/(public)"].map((dir) => join(frontend, dir));
+  const roots = ["components/site", "app/(public)"].map((dir) => join(frontend, dir));
   const walk = (dir: string): string[] =>
     readdirSync(dir).flatMap((entry) => {
       const full = join(dir, entry);

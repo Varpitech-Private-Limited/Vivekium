@@ -1,7 +1,7 @@
 "use client";
 
-// Shared Settings/Profile page. Settings holds the signed-in theme choice
-// (ThemePicker), never a navigation bar (claude.md rule 10 / PRD §8 Theming).
+// Shared Settings/Profile page. The platform is light only (owner 2026-12-24),
+// so there is no theme choice here.
 //
 // Profile CRUD contract:
 //   GET   /portal/me  -> { id, full_name, email, phone, role }
@@ -22,7 +22,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form";
 import { InlineError, Section } from "@/components/page-primitives";
-import { ThemePicker } from "@/components/theme-picker";
 import { Separator } from "@/components/ui/separator";
 
 interface MeProfile {
@@ -258,10 +257,6 @@ export function SettingsPage({
         <ChangePasswordCard />
 
         {children}
-
-        <Section>
-          <ThemePicker />
-        </Section>
       </div>
     </div>
   );
