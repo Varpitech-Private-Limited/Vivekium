@@ -227,6 +227,20 @@ async def _count(
     return None
 
 
+async def fallback_pending(conversation_id: uuid.UUID, turn_seq: int) -> bool:
+    """Whether a Sarvam grant of this turn was made inside
+    `FALLBACK_GRACE_SECONDS`: only then is a client's request for Transcribe
+    honoured. Read only (`issue_transcribe` takes it); False, logged, when the
+    store cannot answer."""
+    try:
+        return await kv.get(_fallback_key(conversation_id)) == str(turn_seq)
+    except kv.KvUnavailable as exc:
+        logger.warning(
+            "voice_stream.fallback_unknown conversation_id=%s err=%s", conversation_id, type(exc).__name__,
+        )
+        return False
+
+
 async def _is_fallback(conversation_id: uuid.UUID, turn_seq: int) -> bool:
     """Whether this Transcribe request continues a Sarvam grant of the same
     turn made moments ago. Taken once: a second request counts in full."""

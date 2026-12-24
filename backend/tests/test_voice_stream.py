@@ -509,3 +509,22 @@ async def test_the_use_record_fails_closed_to_checked_typing(monkeypatch) -> Non
 
     monkeypatch.setattr(kv, "get", _down)
     assert await voice_stream.was_spoken_for_turn(uuid.uuid4(), 1) is False
+
+
+async def test_a_transcribe_request_with_no_sarvam_grant_before_it_gets_the_servers_choice(
+    candidate, sarvam
+) -> None:
+    factory = cw.sessions()
+    world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
+    await _interview(factory, world)
+    try:
+        with cw.client(candidate) as http:
+            asked = http.post(
+                f"{cw.BASE}/conversations/{world.conversation}/voice/stream",
+                json={"provider": "transcribe"},
+            )
+        assert asked.status_code == 200, asked.text
+        assert asked.json()["provider"] == "sarvam"
+        assert not await voice_stream.fallback_pending(world.conversation, 99)
+    finally:
+        await cw.cleanup(factory, world)

@@ -93,8 +93,12 @@ async def issue_voice_stream(
         raise HTTPException(status_code=404, detail=VOICE_OFF_DETAIL)
     conversation = await _own_conversation(session, user, conversation_id)
     await _require_answerable(session, conversation)
-    requested = body.provider if body else None
-    provider = await voice_relay.pick_provider(requested)
+    # The client may ask for Transcribe only to fall back from this turn's
+    # Sarvam grant; otherwise the server chooses.
+    fallback = bool(body and body.provider == "transcribe") and await voice_stream.fallback_pending(
+        conversation.id, conversation.turn_seq
+    )
+    provider = "transcribe" if fallback else await voice_relay.pick_provider(None)
     if provider == "transcribe" and not get_settings().transcribe_streaming_enabled:
         raise HTTPException(status_code=404, detail=VOICE_OFF_DETAIL)
     try:
@@ -118,7 +122,7 @@ async def issue_voice_stream(
             conversation.id,
             conversation.tenant_id,
             conversation.turn_seq,
-            after_sarvam=requested == "transcribe",
+            after_sarvam=fallback,
         )
     except voice_stream.VoiceStreamBusy as exc:
         raise HTTPException(
