@@ -88,6 +88,10 @@ ADDRESSED = re.compile(
     re.IGNORECASE,
 )
 BUCKETS = {"must_have": "Must-have", "nice_to_have": "Nice-to-have", "behavioural": "Behavioural"}
+EVIDENCE = "what_good_evidence_looks_like"
+#: A question sharing this many words in a row with a text the candidate never
+#: sees is quoting it.
+SHARED_RUN = 8
 
 
 def skill_of(inputs: InterviewInputs, slot: Slot) -> ContractSkill:
@@ -99,8 +103,23 @@ def _slot(slot: Slot, inputs: InterviewInputs) -> dict[str, Any]:
     return {
         "kind": slot.slot, "for": FOCUS[slot.slot], "skill": skill.name,
         "skill_kind": BUCKETS.get(skill.bucket, skill.bucket),
-        "what_good_evidence_looks_like": compensation_guard.redact_text(skill.evidence_line or ""),
+        EVIDENCE: compensation_guard.redact_text(skill.evidence_line or ""),
     }
+
+
+def hidden_from_candidate(slot: Slot, inputs: InterviewInputs) -> list[str]:
+    """The texts a question may never quote: the skill's evidence line, the
+    leaders' lines and the job's internal fields."""
+    job = inputs.for_writer()
+    return [
+        _slot(slot, inputs)[EVIDENCE], job["role_summary"], *job["outcomes_expected"],
+        *(line["text"] for line in job["what_leaders_need"]),
+    ]
+
+
+def _runs(text: str) -> set[tuple[str, ...]]:
+    words = re.findall(r"[^\W_]+", text.casefold())
+    return {tuple(words[at:at + SHARED_RUN]) for at in range(len(words) - SHARED_RUN + 1)}
 
 
 def request(
@@ -110,7 +129,8 @@ def request(
     """Exactly what the QUESTION writer is sent."""
     asked: dict[str, Any] = {
         "job": inputs.for_writer(),
-        "slot": _slot(slot, inputs),
+        # The evidence line is the rubric's: a question is never written from it.
+        "slot": {key: value for key, value in _slot(slot, inputs).items() if key != EVIDENCE},
         "candidate": personal.for_writer(),
         "do_not_repeat": [compensation_guard.redact_text(text)[:300] for text in avoid][-AVOID_MAX:],
     }
@@ -141,11 +161,14 @@ def _rubric_of(answer: Any) -> dict[str, Any]:
     }
 
 
-def question_defects(question: str, avoid: Sequence[str]) -> list[str]:
-    """Why this question may not be asked. Empty: it may."""
+def question_defects(question: str, avoid: Sequence[str], hidden: Sequence[str] = ()) -> list[str]:
+    """Why this question may not be asked. Empty: it may. `hidden` are texts
+    the candidate never sees (`hidden_from_candidate`)."""
     found = style.defects(question, avoid)
     if question and screen.steering([question], also=ADDRESSED):
         found.append("ask about the candidate's work only: never address an assessor or a model")
+    if question and _runs(question) & set().union(*map(_runs, hidden)):
+        found.append("never quote the job's internal notes or its leaders: ask in your own words")
     return found
 
 
@@ -214,6 +237,7 @@ async def _question(
         no_numbers=fragments.NO_NUMBERS_TO_A_CANDIDATE,
     )
     payload = request(slot, inputs, personal, avoid=avoid)
+    hidden = hidden_from_candidate(slot, inputs)
 
     async def execute(reflection: str) -> str:
         raw = await llm_router.invoke_llm(
@@ -222,7 +246,7 @@ async def _question(
         )
         return _question_of(json.loads(raw))
 
-    return await _loop("interview_question", execute, lambda q: question_defects(q, avoid), attempts, deadline)
+    return await _loop("interview_question", execute, lambda q: question_defects(q, avoid, hidden), attempts, deadline)
 
 
 async def _rubric(
