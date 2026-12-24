@@ -144,7 +144,7 @@ def test_the_ai_interview_consent_opens_the_report_and_never_a_video() -> None:
 
 
 async def test_support_records_a_withdrawal_and_the_candidate_has_no_route(candidate) -> None:
-    from httpx import ASGITransport, AsyncClient
+    from fastapi.testclient import TestClient
 
     from app.main import app
 
@@ -171,14 +171,14 @@ async def test_support_records_a_withdrawal_and_the_candidate_has_no_route(candi
             mine = http.get(f"{ACCESS}/me/links/{world.link}").json()
         assert gone.status_code in (404, 405)
         assert not any("withdraw" in key for key in mine) and mine["tick_text"] == assessment_consent.SHARING_TEXT
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
-            other = await http.post(
+        with TestClient(app) as http:
+            other = http.post(
                 f"{ACCESS}/staff/tenants/{uuid.uuid4()}/links/{world.link}/withdraw", headers=owner
             )
-            refused = await http.post(
+            refused = http.post(
                 f"{ACCESS}/staff/tenants/{world.tenant}/links/{world.link}/withdraw", headers=company
             )
-            done = await http.post(
+            done = http.post(
                 f"{ACCESS}/staff/tenants/{world.tenant}/links/{world.link}/withdraw", headers=owner
             )
         assert other.status_code == 404

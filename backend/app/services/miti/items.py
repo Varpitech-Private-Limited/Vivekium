@@ -417,9 +417,9 @@ async def _interview_item(
     question: Any,
     record: Any,
     answers: Sequence[str],
-    locators: Sequence[Any],
     invoke: Invoke,
     related: Callable[[], Awaitable[str]],
+    record_evidence: Callable[[], Awaitable[None]],
 ) -> tuple[ItemEvaluation, str | None]:
     """One AI interview question: its main answer and its extra turn answer
     together, against its own hidden rubric. Returns (item, the answer text the
@@ -436,7 +436,8 @@ async def _interview_item(
     if not answer_quality.assess(said).substantive:
         _store_word(record, rating.GRADE_NOT, UNANSWERED_REASON)
         return ItemEvaluation(question.id, ANSWER_UNANSWERED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED), None
-    await _record_evidence(session, context, skill, question, locators)
+    # Evidence is filed before the grade is asked for, as for every item.
+    await record_evidence()
     rubric, method = question.rubric_json, METHOD_RUBRIC
     if not rubric:
         from app.services.ppi_interview import DEFAULT_RUBRIC
@@ -768,14 +769,18 @@ async def _rubric_scored(
                 if retrieval is None:
                     retrieval = await _read_passages(
                         session, context=context, skill=skill, questions=questions,
-                        locators=locators, passages=passages,
+                        locators=locators,
+                        passages=passages,
                     )
                 return retrieval.text
 
+            def record_evidence(question: Any = question, key: str = key) -> Awaitable[None]:
+                return _record_evidence(session, context, skill, question, locators.get(key, ()))
+
             item, said = await _interview_item(
-                session, context=context, skill=skill, question=question, record=record,
-                answers=answers.get(key, []), locators=locators.get(key, ()),
-                invoke=invoke, related=related,
+                session, question=question, record=record, answers=answers.get(key, []),
+                context=context, skill=skill, invoke=invoke, related=related,
+                record_evidence=record_evidence,
             )
             if said is not None:
                 used.append(compensation_guard.redact_answer(question.prompt, said))
