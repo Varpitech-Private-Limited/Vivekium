@@ -1,9 +1,10 @@
 "use client";
 
-// The paper waits until every project the candidate gave is read or removed
-// (services/projects/gate.py). A project that could not be read is settled
-// here, with its reason, so the wait never becomes a dead end. The page asks
-// for the paper again by itself, and each answer reads the projects again.
+// The interview waits until every project the candidate gave is read or
+// removed (services/projects/gate.py). A project that could not be read is
+// settled here, with its reason, so the wait never becomes a dead end. The
+// page asks for the readiness again by itself, and each answer reads the
+// projects again.
 
 import * as React from "react";
 import Link from "next/link";
@@ -13,16 +14,17 @@ import { InlineError } from "@/components/page-primitives";
 import { StatusBadge, type Project } from "@/components/projects-section";
 import { Button } from "@/components/ui/button";
 import { apiDelete, apiGet, apiPost } from "@/lib/api";
-import type { PaperView } from "@/lib/assessment/paper";
 import { apiErrorMessage } from "@/lib/validation-errors";
 
 export const READING_FIRST = "Your questions draw on the projects you added, so we read them first.";
 
-export function useProjects(paper: PaperView) {
+/** `readiness` is the last readiness answer: the projects are read while it
+ *  is `waiting_projects`, and read again each time a new answer arrives. */
+export function useProjects(readiness: { state: string }) {
   const [projects, setProjects] = React.useState<Project[]>([]);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
-  // The paper's own sentence is out of date from an action to the next answer.
+  // The server's own sentence is out of date from an action to the next answer.
   const [acted, setActed] = React.useState(false);
 
   const read = React.useCallback(async () => {
@@ -31,12 +33,12 @@ export function useProjects(paper: PaperView) {
 
   React.useEffect(() => {
     setActed(false);
-    if (paper.state !== "waiting_projects") return;
+    if (readiness.state !== "waiting_projects") return;
     read().then(
       () => setNotice(null),
       (error) => setNotice(`Your projects could not be loaded. ${apiErrorMessage(error)}`)
     );
-  }, [paper, read]);
+  }, [readiness, read]);
 
   const act = async (work: () => Promise<unknown>) => {
     setBusy(true);

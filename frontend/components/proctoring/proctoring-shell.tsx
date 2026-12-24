@@ -1,44 +1,41 @@
 "use client";
 
-// The proctoring shell: the four screens a monitored assessment passes
+// The proctoring shell: the four screens a monitored interview passes
 // through, and the owner of the monitoring session behind them.
 //
 //   consenting -> checking -> active -> ended
 //
-// CONSENT FIRST, ALWAYS. Nothing opens a device or creates a session until
-// the candidate has pressed "I understand and agree" (spec 8.1). The system
-// check runs next and the assessment cannot begin until every row passes
-// (spec 8.2). Only then is a session created, the detectors started and the
-// children mounted, so there is no moment at which a question is on screen
-// without monitoring. Proctoring is mandatory and this component has no other
-// branch: a failure to start the session is a screen that says so and offers
-// a retry, never an unmonitored assessment.
+// RULES FIRST. Nothing creates a session until the candidate has read the
+// server's rules and pressed "I understand and agree". The system check runs
+// next: browser, fullscreen and the connection must pass; the microphone is
+// optional and only decides whether the mic button is offered. Only then is a
+// session created, fullscreen requested and the children mounted, so there is
+// no moment at which a question is on screen without monitoring. A failure to
+// start the session is a screen that says so and offers a retry, never an
+// unmonitored interview. No video device is opened and nothing is recorded.
 //
-// WHAT THE CHILDREN SEE. A `ProctoringBridge`, and nothing else. The player
-// reads the warning count for its own display, asks for field hooks per
-// question, collects the timings when it submits, reads whether the
-// assessment is held still (`paused`), and tells the shell when the
-// conversation ended. It never touches a detector and no detector knows the
-// player exists.
+// FULLSCREEN IS REQUIRED, AND LEAVING IS TOLD, NOT PUNISHED. Leaving
+// fullscreen, switching tabs or leaving the window puts up one screen that
+// says "Other tabs or windows are not allowed." with a button back to
+// fullscreen. The interview waits behind it (the bridge reports `paused`), the
+// clock keeps running, and every leaving is recorded. Nothing here ends the
+// interview for it. Nothing here claims that Alt+Tab, the Windows key or
+// Ctrl+Alt+Del are blocked, because a page cannot block them.
 //
-// THE SERVER DECIDES. Every warning, every pause and every termination on
-// these screens arrived on a response. This component counts nothing and
-// concludes nothing: the pause screen renders the server's deadline and the
-// server's count, and a warning's hold on the question timer is the server's
-// to measure (the acknowledgement tells it when the hold ended).
+// WHAT THE CHILDREN SEE. A `ProctoringBridge`, and nothing else.
 //
-// THE RULES COME FROM THE SERVER (Phase 3, 2026-09-24). The consent screen
-// used to carry seven hard-coded statements; it now renders the server's
-// `candidate_rules`, and the shell will not offer the agreement until they
-// have loaded.
+// THE SERVER DECIDES. Every warning and every termination on these screens
+// arrived on a response. A server warning for leaving fullscreen or the
+// window is shown as the same leaving screen, so the candidate reads one
+// sentence and not two; any other warning is shown in the server's words.
 
 import * as React from "react";
 import Link from "next/link";
 
 import { MonitoringIndicator } from "@/components/proctoring/monitoring-indicator";
-import { PauseOverlay } from "@/components/proctoring/pause-overlay";
 import { ProctoringProvider } from "@/components/proctoring/proctoring-context";
 import { ConsentScreen } from "@/components/proctoring/consent-screen";
+import { LeftInterviewScreen } from "@/components/proctoring/left-interview-screen";
 import { SystemCheckScreen } from "@/components/proctoring/system-check-screen";
 import { WarningModal } from "@/components/proctoring/warning-modal";
 import { Button } from "@/components/ui/button";
@@ -48,20 +45,13 @@ import type { AnswerBehaviour, ProctoringBridge, ProctoringFieldHooks } from "@/
 import {
   createSession,
   fetchClientConfig,
-  startSessionMedia,
   type ClientConfigOut,
-  type SessionMediaStartOut,
   type SessionOut,
   type TerminationOut,
   type WarningOut,
 } from "@/lib/proctoring/api";
-import { NO_PAUSE, pauseScreenOpen, SessionRuntime, type PauseView } from "@/lib/proctoring/session";
-import {
-  releaseOutcome,
-  runSystemCheck,
-  type CheckRow,
-  type SystemCheckOutcome,
-} from "@/lib/proctoring/system-check";
+import { SessionRuntime } from "@/lib/proctoring/session";
+import { runSystemCheck, type CheckRow, type SystemCheckOutcome } from "@/lib/proctoring/system-check";
 
 export const START_FAILED_TITLE = "We could not start the monitoring";
 export const ENDED_TITLE = "Your assessment has ended";
@@ -70,6 +60,9 @@ export const ENDED_TITLE = "Your assessment has ended";
 export const ANSWERS_SAVED = "The answers you gave up to that point were saved.";
 
 type Phase = "consenting" | "checking" | "active" | "ended";
+
+/** Server warnings that mean the candidate left; shown as the leaving screen. */
+const LEAVING_EVENTS: ReadonlySet<string> = new Set(["FULLSCREEN_EXITED", "WINDOW_FOCUS_LOST"]);
 
 /** The hooks handed to a field before the session exists. They record
  *  nothing, because there is no session for them to record against, and they
@@ -104,9 +97,14 @@ export function ProctoringShell({
   /** The warning is closed and the server has not answered yet, so its clock still stands. */
   const [closing, setClosing] = React.useState(false);
   const [endedMessage, setEndedMessage] = React.useState<string | null>(null);
-  const [pause, setPause] = React.useState<PauseView>(NO_PAUSE);
-  const [retrying, setRetrying] = React.useState(false);
-  /** False once the assessment is over and the camera has been released. */
+  /** The page is in fullscreen. Only meaningful while active. */
+  const [fullscreen, setFullscreen] = React.useState(true);
+  /** The candidate came back from another tab or window and has not yet
+   *  returned to fullscreen from the leaving screen. */
+  const [left, setLeft] = React.useState(false);
+  /** A server warning for leaving, acknowledged when the candidate returns. */
+  const leavingWarning = React.useRef(false);
+  /** False once the interview is over and monitoring has stopped. */
   const [monitoring, setMonitoring] = React.useState(true);
 
   const config = loaded?.config ?? null;
@@ -121,6 +119,16 @@ export function ProctoringShell({
     runtime.current = null;
     setEndedMessage(message);
     setPhase("ended");
+  }, []);
+
+  /** A warning from the server: a leaving one is the leaving screen. */
+  const showWarning = React.useCallback((issued: WarningOut) => {
+    if (LEAVING_EVENTS.has(issued.event_type)) {
+      leavingWarning.current = true;
+      setLeft(true);
+      return;
+    }
+    setWarning(issued);
   }, []);
 
   // The thresholds and the rules, before anything else. They are the
@@ -145,14 +153,11 @@ export function ProctoringShell({
     };
   }, [configAttempt, linkId]);
 
-  // Whatever happens, the camera light goes out. A tab closed mid-assessment
-  // must not leave a stream running behind it.
+  // Whatever happens, monitoring stops with the page.
   React.useEffect(
     () => () => {
       runtime.current?.stop();
       runtime.current = null;
-      if (outcome.current) releaseOutcome(outcome.current);
-      outcome.current = null;
     },
     []
   );
@@ -162,12 +167,9 @@ export function ProctoringShell({
     running.current = true;
     setChecking(true);
     setCheckError(null);
-    if (outcome.current) {
-      releaseOutcome(outcome.current);
-      outcome.current = null;
-    }
+    outcome.current = null;
     try {
-      const result = await runSystemCheck();
+      const result = await runSystemCheck(() => fetchClientConfig(linkId));
       outcome.current = result;
       setRows(result.rows);
     } catch (error) {
@@ -179,7 +181,7 @@ export function ProctoringShell({
       running.current = false;
       setChecking(false);
     }
-  }, [config]);
+  }, [config, linkId]);
 
   /**
    * The check runs when the phase reaches it AND the thresholds have arrived,
@@ -202,7 +204,7 @@ export function ProctoringShell({
    */
   const start = React.useCallback(async () => {
     const result = outcome.current;
-    if (!result || !result.allPassed || !result.camera || !result.microphone) return;
+    if (!result || !result.allPassed) return;
     setStartError(null);
     try {
       const created = await createSession(linkId, {
@@ -210,39 +212,19 @@ export function ProctoringShell({
         device_context: result.deviceContext,
         system_check: result.payload,
       });
-      // The stored record of this session (owner ruling, 2026-09-22). Opened
-      // AFTER the monitoring session, because the proctoring gate is what
-      // authorizes it. A failure to open one NEVER blocks the assessment: the
-      // candidate answers, and the hiring team's dashboard says honestly that
-      // no recording arrived.
-      let mediaRecording: SessionMediaStartOut | null = null;
-      try {
-        mediaRecording = await startSessionMedia(linkId);
-      } catch (error) {
-        console.warn(
-          "assessment recording could not be opened: " +
-            (error instanceof Error ? error.message : "unknown")
-        );
-      }
-      const started = new SessionRuntime(
-        created,
-        { camera: result.camera, microphone: result.microphone },
-        {
-          onWarning: (issued, used) => {
-            setWarningsUsed(used);
-            setWarning(issued);
-          },
-          onTermination: (termination: TerminationOut) => finish(termination.message),
-          onSessionEnded: (message) => finish(message),
-          onPauseChange: setPause,
+      const started = new SessionRuntime(created, {
+        onWarning: (issued, used) => {
+          setWarningsUsed(used);
+          showWarning(issued);
         },
-        mediaRecording
-      );
-      // The media now belongs to the runtime, which stops it.
-      outcome.current = null;
+        onTermination: (termination: TerminationOut) => finish(termination.message),
+        onSessionEnded: (message) => finish(message),
+        onFullscreenChange: setFullscreen,
+        onLeft: () => setLeft(true),
+      });
       runtime.current = started;
       started.start();
-      void started.requestFullscreen();
+      setFullscreen(await started.requestFullscreen());
       setSession(created);
       setWarningsUsed(created.warnings_used);
       setPhase("active");
@@ -253,35 +235,29 @@ export function ProctoringShell({
           : "The monitoring session could not be started. Please try again."
       );
     }
-  }, [finish, linkId]);
+  }, [finish, linkId, showWarning]);
+
+  const returnToFullscreen = React.useCallback(async () => {
+    const active = runtime.current;
+    if (!active) return;
+    const entered = await active.requestFullscreen();
+    setFullscreen(entered);
+    if (!entered) return;
+    setLeft(false);
+    if (leavingWarning.current) {
+      leavingWarning.current = false;
+      void active.acknowledgeWarning();
+    }
+  }, []);
 
   const acknowledge = React.useCallback(() => {
     setWarning(null);
     // The server holds the question timer until it hears this.
     setClosing(true);
     void runtime.current?.acknowledgeWarning().finally(() => setClosing(false));
-    void runtime.current?.requestFullscreen();
   }, []);
 
-  const retryDevices = React.useCallback(async () => {
-    const active = runtime.current;
-    if (!active) return;
-    setRetrying(true);
-    try {
-      await active.retryDevices();
-    } finally {
-      setRetrying(false);
-    }
-    // Reopening a device may have needed a browser prompt, which can take the
-    // page out of fullscreen; this click is the gesture that restores it.
-    void active.requestFullscreen();
-  }, []);
-
-  const graceExpired = React.useCallback(() => {
-    runtime.current?.checkNow();
-  }, []);
-
-  const pauseOpen = pauseScreenOpen(pause);
+  const leaving = phase === "active" && (left || !fullscreen);
 
   const bridge = React.useMemo<ProctoringBridge>(() => {
     const value = {
@@ -290,16 +266,15 @@ export function ProctoringShell({
       warningsUsed,
       maxWarnings: session?.max_warnings ?? config?.max_warnings ?? 0,
       endedMessage,
-      // Held still: a warning on screen or the device pause. The player
-      // freezes its countdown and refuses input while this is true, and
-      // re-reads the server's clock when it turns false.
-      paused: warning !== null || closing || pauseOpen,
+      // Held still: a warning or the leaving screen is up. The player refuses
+      // input while this is true; the server's clock keeps running.
+      paused: warning !== null || closing || leaving,
       fieldHooksFor: (questionKey: string) => runtime.current?.fieldHooksFor(questionKey) ?? NO_HOOKS,
       collectAnswerBehaviour: (questionKey: string): AnswerBehaviour | null =>
         runtime.current?.collectAnswerBehaviour(questionKey) ?? null,
       onWarning: (issued: WarningOut) => {
         setWarningsUsed(issued.number);
-        setWarning(issued);
+        showWarning(issued);
       },
       onConversationEnded: (status: "completed" | "terminated") => {
         // Flush what is queued before the detectors are torn down, so the
@@ -320,7 +295,7 @@ export function ProctoringShell({
     // carry `paused` for the player that reads it while the contract it is
     // checked against here still declares the member it replaces.
     return value;
-  }, [closing, config, endedMessage, finish, pauseOpen, phase, session, warning, warningsUsed]);
+  }, [closing, config, endedMessage, finish, leaving, phase, session, showWarning, warning, warningsUsed]);
 
   if (phase === "consenting") {
     return (
@@ -375,24 +350,14 @@ export function ProctoringShell({
     <ProctoringProvider value={bridge}>
       {/* As tall as the window, so the status stands at its foot on a short page too. */}
       <div className="flex min-h-[calc(100dvh-5.5rem-var(--demo-bar,0px))] flex-col md:min-h-[calc(100dvh-2rem-var(--demo-bar,0px))]">
-        {/* The pause panel stands alone. Hidden and not unmounted, so the answer being written, its place and its typing record stay. */}
-        <div className={cn("min-w-0 flex-1", pauseOpen && "invisible")}>{children}</div>
+        {/* Hidden and not unmounted behind the leaving screen, so the answer being written stays. */}
+        <div className={cn("min-w-0 flex-1", leaving && "invisible")}>{children}</div>
         {monitoring ? (
-          <MonitoringIndicator
-            warningsUsed={warningsUsed}
-            maxWarnings={session.max_warnings}
-            paused={pauseOpen}
-          />
+          <MonitoringIndicator warningsUsed={warningsUsed} maxWarnings={session.max_warnings} />
         ) : null}
       </div>
-      <WarningModal message={warning?.message ?? null} onAcknowledge={acknowledge} />
-      <PauseOverlay
-        view={pause}
-        open={pauseOpen}
-        retrying={retrying}
-        onRetry={() => void retryDevices()}
-        onExpired={graceExpired}
-      />
+      <WarningModal message={leaving ? null : (warning?.message ?? null)} onAcknowledge={acknowledge} />
+      <LeftInterviewScreen open={leaving && monitoring} onReturn={() => void returnToFullscreen()} />
     </ProctoringProvider>
   );
 }

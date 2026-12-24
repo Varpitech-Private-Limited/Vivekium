@@ -1,25 +1,11 @@
 "use client";
 
-// The consent screen (proctoring spec 8.1; Phase 3, 2026-09-24).
+// The rules screen, after the terms and before the system check.
 //
-// A LEGAL REQUIREMENT, NOT A FORMALITY. What a candidate reads here is the
-// whole of what they are told about the monitoring before the camera and
-// microphone are opened, and the button is the explicit action. Nothing on
-// this screen opens a device, starts a check or creates a session: the
-// candidate reads first, agrees second, and the browser asks for the camera
-// only after that.
-//
-// THE RULES ARE THE SERVER'S SENTENCES. They used to be seven statements
-// hard-coded in this file (`CONSENT_POINTS`). Phase 3 added rules with numbers
-// in them, the timers per question, the two-minute grace for a lost camera or
-// microphone, the two pauses allowed, speaking during a question that takes
-// no spoken answer, and a hard-coded copy of those would be a second author of
-// numbers the server enforces from its own settings. So `GET
-// /proctoring/config` serves `candidate_rules`, composed from the same
-// configuration that applies them, and this screen renders them verbatim, in
-// order. The recording itself is described by the ASSESSMENT consent the
-// candidate accepted one screen earlier, which is the one that carries its
-// retention and who may view it.
+// THE RULES ARE THE SERVER'S SENTENCES. `GET /proctoring/config` serves
+// `candidate_rules`, composed from the same configuration that applies them,
+// and this screen renders them verbatim, in order. What is collected and who
+// sees it is the terms the candidate accepted one screen earlier.
 //
 // NO RULES, NO AGREEMENT. While the rules load the button is not offered, and
 // when they cannot be loaded the screen says so and offers a retry. Agreeing
