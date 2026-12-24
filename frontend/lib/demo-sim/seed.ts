@@ -757,10 +757,10 @@ export function createSeed(now: Date = new Date()): DemoState {
     session: { candidate: JOHN, company: "p-owner" },
     personas: [
       { id: JOHN, portal: "candidate", name: "John Doe", role: "Candidate", email: john, organisation: "Looking for a role", about: "Has an application at every stage, and an assessment for a senior backend role to take." },
-      { id: "cand-isha", portal: "candidate", name: "Isha Example", role: "Candidate, frontend and testing", email: "isha.example@example.com", organisation: "Looking for a role", about: "Has two junior assessments to take, both with coding questions, and no projects on her profile yet." },
-      { id: "cand-riya", portal: "candidate", name: "Riya Example", role: "Candidate, data and operations", email: "riya.example@example.com", organisation: "Looking for a role", about: "Has a junior data assessment and an entry level operations assessment to take. Neither asks for code." },
-      { id: "cand-devika", portal: "candidate", name: "Devika Example", role: "Candidate, finance leadership", email: "devika.example@example.com", organisation: "Looking for a role", about: "Has two senior assessments to take, for a chief financial officer and a finance controller, about judgement and leading people." },
-      { id: "cand-neha", portal: "candidate", name: "Neha Example", role: "Candidate, office roles", email: "neha.example@example.com", organisation: "Looking for a role", about: "Has four junior assessments to take, for accounts, payroll, hiring and operations planning. Each has its own questions." },
+      { id: "cand-isha", portal: "candidate", name: "Isha Example", role: "Candidate, frontend and testing", email: "isha.example@example.com", organisation: "Looking for a role", about: "Has two junior AI interviews to take, and no projects on her profile yet." },
+      { id: "cand-riya", portal: "candidate", name: "Riya Example", role: "Candidate, data and operations", email: "riya.example@example.com", organisation: "Looking for a role", about: "Has a junior data interview and an entry level operations interview to take." },
+      { id: "cand-devika", portal: "candidate", name: "Devika Example", role: "Candidate, finance leadership", email: "devika.example@example.com", organisation: "Looking for a role", about: "Has two senior AI interviews to take, for a chief financial officer and a finance controller, about judgement and leading people." },
+      { id: "cand-neha", portal: "candidate", name: "Neha Example", role: "Candidate, office roles", email: "neha.example@example.com", organisation: "Looking for a role", about: "Has four junior AI interviews to take, for accounts, payroll, hiring and operations planning. Each has its own questions." },
       { id: "p-owner", portal: "company", name: "Asha Sample", role: "Company Owner", email: "asha.sample@northwind.example", organisation: northwind, about: "Owns the workspace, the plan and every permission in it." },
       { id: "p-admin", portal: "company", name: "Vikram Sample", role: "Company Admin", email: "vikram.sample@northwind.example", organisation: northwind, about: "Runs the workspace day to day and manages the team below." },
       { id: "p-hr", portal: "company", name: "Meera Sample", role: "HR Head", email: "meera.sample@northwind.example", organisation: northwind, about: "Owns hiring across departments and manages the team below." },
@@ -813,7 +813,7 @@ export function createSeed(now: Date = new Date()): DemoState {
       {
         id: "thread-backend", candidateId: JOHN, companyId: "co-northwind", subject: role, unreadByCandidate: true, unreadByCompany: false,
         messages: [
-          { from: "company", name: "Arjun Sample", at: daysAgo(0, 4), body: "Hello John, thank you for applying. Your assessment is ready. It is one paper of up to an hour, and you can take it when it suits you this week." },
+          { from: "company", name: "Arjun Sample", at: daysAgo(0, 4), body: "Hello John, thank you for applying. Your assessment is ready. It is an AI interview of up to an hour, and you can take it when it suits you this week." },
         ],
       },
       {

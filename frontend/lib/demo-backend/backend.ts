@@ -3,7 +3,7 @@
 import { latency } from "@/lib/demo-sim/store";
 import { apiPath, DemoRefusal, DemoReply, match, type Method } from "./router";
 import "./handlers";
-import { closeOverdue } from "./handlers/candidate-paper";
+import { closeOverdue } from "./handlers/candidate-interview";
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(status === 204 ? null : JSON.stringify(body ?? null), {

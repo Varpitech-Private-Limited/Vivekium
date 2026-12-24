@@ -16,7 +16,7 @@ function answeredHere(url: URL): boolean {
   return url.origin === DEMO_BLOB_ORIGIN || (url.origin === window.location.origin && apiPath(url.href) !== null);
 }
 
-/** What the assessment page calls while a paper runs. */
+/** What the assessment page calls while an interview runs. */
 const EXAM = /\/api\/v2\/(assessments\/|proctoring\/sessions\/)/;
 
 async function answer(request: Request): Promise<Response> {

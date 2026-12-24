@@ -3,17 +3,10 @@
 // The recruiter's view of one exchange per format (assessment spec 7).
 
 import * as React from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CODING_LANGUAGE_LABELS } from "@/lib/assessment/answers";
-import { resetMonacoDouble } from "@/lib/assessment/monaco-test-double";
-
-// Monaco cannot run under jsdom; the double records what the editor is handed
-// and renders a textarea standing in for it.
-vi.mock("@monaco-editor/react", async () =>
-  (await import("@/lib/assessment/monaco-test-double")).monacoReactModule()
-);
 
 const { apiGet, toast } = vi.hoisted(() => ({ apiGet: vi.fn(), toast: vi.fn() }));
 
@@ -42,7 +35,6 @@ import {
   type TranscriptExchange,
 } from "./assessment-transcript";
 
-beforeEach(resetMonacoDouble);
 afterEach(() => {
   cleanup();
   apiGet.mockReset();
@@ -201,15 +193,12 @@ describe("per-format rendering", () => {
   it("shows a legacy answer read-only, with the reading and the not-executed note", async () => {
     mountWith([EXCHANGES[3]]);
     const coding = await screen.findByTestId("coding-detail");
-    const editor = coding.querySelector('[data-testid="code-editor"]') as HTMLElement;
-    expect(editor.getAttribute("data-readonly")).toBe("true");
-    await waitFor(() =>
-      expect(coding.querySelector('[data-testid="monaco-input"]')).toBeTruthy()
-    );
-    const input = coding.querySelector('[data-testid="monaco-input"]') as HTMLTextAreaElement;
-    expect(input.readOnly).toBe(true);
-    expect(input.value).toContain("dict.fromkeys");
-    expect(input.getAttribute("data-language")).toBe("python");
+    // Plain text, never an editor: nothing here can change the answer.
+    const code = coding.querySelector('[data-testid="submitted-code"]') as HTMLElement;
+    expect(code.tagName).toBe("PRE");
+    expect(code.textContent).toContain("dict.fromkeys");
+    expect(coding.querySelector("textarea, [contenteditable]")).toBeNull();
+    expect(coding.textContent).toContain(CODING_LANGUAGE_LABELS.python);
     expect(screen.getByTestId("not-executed-note").textContent).toContain("Not executed.");
     expect(screen.getByTestId("not-executed-note").textContent).toContain("read, not run");
     expect(screen.getByTestId("evaluation-reasoning").textContent).toContain("appears to preserve order");
@@ -228,7 +217,7 @@ describe("per-format rendering", () => {
     // what the PRODUCT writes: strip the quoted regions and the editor, and
     // nothing numeric may remain.
     const body = document.body.cloneNode(true) as HTMLElement;
-    body.querySelectorAll('[data-testid="code-editor"]').forEach((node) => node.remove());
+    body.querySelectorAll('[data-testid="submitted-code"]').forEach((node) => node.remove());
     const verbatim = EXCHANGES.flatMap((exchange) => [
       exchange.question,
       exchange.answer,

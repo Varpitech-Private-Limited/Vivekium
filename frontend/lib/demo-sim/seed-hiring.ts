@@ -646,9 +646,9 @@ function northwindApplications(ago: Ago): Application[] {
     ...inProgress.assessment, status: "in progress", consentedAt: ago(0, 2), reportDownload: true,
     turns: [{ kind: "main", question: "Tell me about a service you built that other people depended on. What did it do, and what was your part in it?", answer: "I run the alerting for our payment services. I set up the dashboards and the on-call rota, and I wrote the first recovery scripts." }],
   };
-  /** The candidate took back the consent to share the report, on their own page (`candidate-assessment.ts`). */
+  /** The candidate took back the consent to share the report, through Vivekium support. */
   const withdrew = (item: Application): Application => {
-    Object.assign(item.assessment, { reportDownload: false, runtime: { joinStay: {}, joinStayFinished: false, sessionId: null, recording: null, downloadWithdrawn: true } });
+    Object.assign(item.assessment, { reportDownload: false, runtime: { joinStay: {}, joinStayFinished: false, sessionId: null, downloadWithdrawn: true } });
     return item;
   };
   /** Finished, and its report cannot be read yet: one sample of each state, on a quiet job. */

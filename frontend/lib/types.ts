@@ -1283,13 +1283,6 @@ export interface AssessmentConsentState {
   consent: AssessmentConsentTerms;
 }
 
-export interface VideoRecordingStatus {
-  recording_id: string;
-  status: string;
-  message: string;
-  can_retry_upload: boolean;
-}
-
 // ── Client-portal video access (2026-09-05 dashboard/video spec 15-18) ──────
 
 /** GET /videos/links/{link_id}: one application's video facts. Metadata only;
