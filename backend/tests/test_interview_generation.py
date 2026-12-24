@@ -54,12 +54,12 @@ class Model:
     @property
     def asked(self) -> list[dict]:
         """The question writer's requests."""
-        return [r for r in self.requests if "question" not in r]
+        return [r for r in self.requests if "candidate" in r]
 
     @property
     def graded(self) -> list[dict]:
         """The rubric writer's requests."""
-        return [r for r in self.requests if "question" in r]
+        return [r for r in self.requests if "candidate" not in r]
 
 
 def _install(monkeypatch, bend=None) -> Model:
@@ -284,7 +284,7 @@ async def test_a_live_question_is_written_from_the_earlier_answers(world, monkey
     assert row.ordinal == position and row.payload_json == {"slot": row.section, "written": "live"}
     [request], [rubric] = model.asked, model.graded
     assert ANSWERED in json.dumps(request["earlier_answers"])
-    assert ANSWERED not in json.dumps(rubric) and rubric["question"] == f"<question>{row.prompt}</question>"
+    assert ANSWERED not in json.dumps(rubric) and row.prompt not in json.dumps(rubric) and "question" not in rubric
     assert len(request["do_not_repeat"]) == 15, "every question already written is avoided"
     # Idempotent: a redelivered task writes nothing.
     await world.write_live(link, position)

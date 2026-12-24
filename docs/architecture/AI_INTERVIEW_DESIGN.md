@@ -26,7 +26,7 @@ One text chat interview with Vivekium AI on one 60 minute server clock.
 |---|---|
 | `slots.py` | The slot plan in code: count, slot types, order, which slots are prepared and which are written live, skill coverage (every Must-have skill at least once, behavioural skills covered). |
 | `inputs.py` | Moved from the paper. Writer inputs (JD, leadership, company and Vivekium hiring philosophy, resume, projects), screened before any model sees them. Pay is never sent. |
-| `writer.py` | Words one main question for one slot (reads the screened resume, projects and earlier answers), then its hidden rubric in a second call that reads only the job, the slot and the question, so no candidate text shapes their own grading. Both calls are registered in `test_ctc_never_in_prompt.py`. |
+| `writer.py` | Words one main question for one slot (reads the screened resume, projects and earlier answers), then its hidden rubric in a second call that reads only the job, the level, the slot kind and the skill (never the question or any candidate text), so nothing a candidate wrote shapes the standard they are graded against. The grader reads the question separately, as data. Both calls are registered in `test_ctc_never_in_prompt.py`. |
 | `style.py` | Deterministic style checker: banned specifics (file, line, function, endpoint, test, bug, CI run, commit, date), more than one question, praise, scores, hints, repeats (`interviewer.is_semantic_repeat`). |
 | `generation.py` | Prepare at invite (13 of 25 or 8 of 15, plus 2 reserves); write live one ahead; reserve use with a recorded degradation. |
 | `followup.py` | The deterministic follow-up table (section 4). |
