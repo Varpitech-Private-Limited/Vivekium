@@ -67,6 +67,13 @@ describe("every preview page, word for word", () => {
     for (const h of container.querySelectorAll("h1, h2, h3")) expect(h.textContent, id).not.toMatch(/[.,\u2014]/);
   });
 
+  // A <tr> straight inside <table> is moved into a <tbody> by the browser, so
+  // the page no longer matches the server HTML and hydration fails (React #418).
+  it.each(PAGES)("%s nests table rows the way the browser parses them", (_id, Page) => {
+    const { container } = render(<Page />);
+    for (const tr of container.querySelectorAll("tr")) expect(tr.parentElement?.tagName).not.toBe("TABLE");
+  });
+
   it("header and footer", () => {
     const { container } = render(
       <>
