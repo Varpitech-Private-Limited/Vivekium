@@ -74,7 +74,7 @@ describe("AssessmentVideoSection", () => {
     expect(screen.getByRole("button", { name: /Preview video/i })).toBeTruthy();
   });
 
-  it("names no mode when no session was ever started", async () => {
+  it("shows nothing beside a report when no video is stored, as for every AI interview", async () => {
     apiGet.mockResolvedValue(
       access({
         recording_id: null,
@@ -88,9 +88,11 @@ describe("AssessmentVideoSection", () => {
         preview_available: false,
       })
     );
-    render(<AssessmentVideoSection canDownload linkId="link-1" />);
-    expect(await screen.findByText("No video was recorded for this assessment.")).toBeTruthy();
-    expect(screen.queryByText("Not started")).toBeNull();
+    const { container } = render(<AssessmentVideoSection canDownload linkId="link-1" />);
+    await waitFor(() => expect(apiGet).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(container.innerHTML).toBe("");
+    expect(screen.queryByText("No video was recorded for this assessment.")).toBeNull();
   });
   it("says plainly when processing has stalled and offers no retry the server would refuse", async () => {
     apiGet.mockResolvedValue(

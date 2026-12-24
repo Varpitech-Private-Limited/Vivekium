@@ -3,7 +3,7 @@
 // One application's V-HINT Analysis wherever it opens: the job's report page and
 // the dialog in the candidate table. It loads the report, offers the download,
 // and keeps the work that follows a reading under it: the decision, approvals,
-// background checks, the session video and feedback on the analysis.
+// background checks, any video stored by an earlier assessment and feedback on the analysis.
 import * as React from "react";
 import { FileClock } from "lucide-react";
 

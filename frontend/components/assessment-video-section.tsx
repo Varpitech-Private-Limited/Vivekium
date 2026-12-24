@@ -211,6 +211,10 @@ export function AssessmentVideoSection({
     }
   };
 
+  // Beside a report the section is there only for a video stored by an earlier
+  // assessment: an AI interview records none, so it shows nothing at all.
+  if (!player && !error && (loading || access?.video_status === "No recording")) return null;
+
   return (
     <section aria-label="Assessment video" className={player ? undefined : "rounded-lg border p-4"}>
       {player ? null : (
