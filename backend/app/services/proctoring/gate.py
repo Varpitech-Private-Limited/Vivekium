@@ -1,25 +1,20 @@
 """The questions the assessment API asks proctoring (principle P4).
 
     require_active(session, conversation)       may this conversation proceed?
-    require_answerable(session, conversation)   ...and may it take an answer
-                                                right now?
     load_for_conversation(session, id)          the session row, or None
 
-PROCTORING IS MANDATORY. `api/assessments.start_conversation` and
-`api/assessments.respond` both call `require_active` before doing anything
-else, so a conversation cannot be opened or advanced without a consented,
-still-running proctoring session. There is no flag that relaxes this and no
-role that bypasses it: a candidate who declines the consent screen does not
-take the assessment, which is what "no proctoring means no assessment" has to
-mean in code.
+PROCTORING IS MANDATORY. The interview's start and every answer call
+`require_active`, so an interview cannot be opened or advanced without a
+consented, still-running proctoring session. There is no flag that relaxes
+this and no role that bypasses it: a candidate who declines the consent screen
+does not take the assessment, which is what "no proctoring means no
+assessment" has to mean in code.
 
 Deliberately tiny. It reads rows; it decides nothing about warnings or
 terminations, which is `ingestion.py`'s job. The API depends on THIS module so
 that the ingestion pipeline can change shape without the assessment API
-noticing.
-
-THERE IS NO DEVICE PAUSE (W-106): nothing stops the interview for a camera or
-a microphone, so `require_answerable` asks exactly what `require_active` asks.
+noticing. There is no device pause (W-106): a lost microphone only hides the
+mic button, so nothing here holds an answer back.
 """
 from __future__ import annotations
 
@@ -41,7 +36,6 @@ __all__ = [
     "SESSION_ENDED_DETAIL",
     "load_for_conversation",
     "require_active",
-    "require_answerable",
 ]
 
 #: Said to the candidate, so it names what to do. The page shows the consent
@@ -85,10 +79,3 @@ async def require_active(
     if proctoring.outcome != OUTCOME_ACTIVE:  # pragma: no cover - the CHECK forbids it
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=SESSION_ENDED_DETAIL)
     return proctoring
-
-
-async def require_answerable(
-    session: AsyncSession, conversation: AssessmentConversation
-) -> ProctoringSession:
-    """`require_active`: the session is consented and still running."""
-    return await require_active(session, conversation)

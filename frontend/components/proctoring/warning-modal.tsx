@@ -1,25 +1,13 @@
 "use client";
 
-// The live warning (proctoring spec 8.3).
+// The live warning, in the server's words.
 //
-// BLOCKING, AND THE TIME IT BLOCKS IS THE SERVER'S TO PAY BACK. The candidate
-// cannot answer while it is open. The server holds the question timer from
-// the moment it issued the warning until the candidate acknowledges it
-// (`POST /proctoring/sessions/{id}/warnings/ack`, capped on the server), so a
-// warning does not cost them thinking time on the question they were in the
-// middle of. SUPERSEDES the client stopwatch that measured the hold here and
-// sent its length on the next answer (Phase 3, 2026-09-24): a pause length
-// the client reports is a number the client
-// chose, and it lived in a React ref, so a reload between the warning and the
-// answer lost it.
-//
-// THE MESSAGE COMES FROM THE SERVER. It is composed there, specific and
-// actionable ("A phone was detected on camera. Please move it out of view.")
-// and it says which warning this is. The client never writes warning text and
-// never counts warnings: it renders what it was handed.
-//
-// Acknowledging is also the user gesture that lets the page return to
-// fullscreen, which is why the shell asks for fullscreen from this button.
+// The candidate cannot answer while it is open. The server measures the hold
+// from the moment it issued the warning until the candidate acknowledges it
+// (`POST /proctoring/sessions/{id}/warnings/ack`, capped on the server). The
+// message is composed there and says which warning this is; the client never
+// writes warning text and never counts warnings. A warning for leaving
+// fullscreen or the window is shown as the leaving screen instead.
 
 import {
   AlertDialog,

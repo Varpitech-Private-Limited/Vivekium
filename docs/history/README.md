@@ -37,6 +37,7 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [removal-demo-sim-pages-2026-12-22.md](removal-demo-sim-pages-2026-12-22.md) | The separate demo pages, replaced by the product's own pages on sample data (W-85) |
 | [removal-shared-staff-login-2026-12-23.md](removal-shared-staff-login-2026-12-23.md) | The staff door on the shared sign-in, and the Provider and Business Development people of the demo (W-97, W-99) |
 | [removal-conversation-assessment-2026-12-23.md](removal-conversation-assessment-2026-12-23.md) | The assessment as a conversation: per-question clocks, six formats, spoken answers, follow-ups (replaced by the 30 question paper, W-89) |
+| [removal-assessment-paper-2026-12-25.md](removal-assessment-paper-2026-12-25.md) | The 30 question paper, its question bank, coding questions, the session recording and the device pause, with their five documents (replaced by the AI interview, W-106) |
 | [removal-vhint-report-3-2026-12-23.md](removal-vhint-report-3-2026-12-23.md) | V-HINT report 3.0, its lengths, the day 8 opening, the two downloads and the G4 lock (replaced by report 4.0, W-94 to W-96) |
 | [removal-code-sandbox-2026-12-23.md](removal-code-sandbox-2026-12-23.md) | The code sandbox, its Run button, tasks and settings (S-20; replaced by the syntax check and AI review of W-89) |
 | [removal-github-file-reads-2026-12-23.md](removal-github-file-reads-2026-12-23.md) | Reading a repository through the REST API, and the technical-job limit of the project gate (W-93) |
@@ -88,7 +89,8 @@ Code comments and older documents cite these paths. Use this table to find where
 | `docs/development-storage-policy.md` | [../engineering/development-storage-policy.md](../engineering/development-storage-policy.md) |
 | `CLAUDE.md` sections by date, `claude.md` | [RULINGS.md](RULINGS.md) crosswalk; current rules in [../../CLAUDE.md](../../CLAUDE.md) and [../engineering/](../engineering/) |
 | `DEPLOYMENT_LOG.md` (root) | [RELEASES.md](RELEASES.md) |
-| `docs/spec/CODE_EXECUTION.md`, `docs/operations/JUDGE0_RUNBOOK.md` | [SUPERSEDED.md](SUPERSEDED.md) section A; [../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md) |
+| `docs/spec/CODE_EXECUTION.md`, `docs/operations/JUDGE0_RUNBOOK.md` | [SUPERSEDED.md](SUPERSEDED.md) section A; [removal-assessment-paper-2026-12-25.md](removal-assessment-paper-2026-12-25.md) |
+| `docs/architecture/ASSESSMENT_PAPER_DESIGN.md` (cited by code comments, sections 1, 3 and 4), `docs/spec/ASSESSMENT_PAPER_CHECKLIST.md`, `docs/spec/ASSESSMENT_QUESTION_FORMATS.md`, `docs/spec/CODING_ASSESSMENT.md`, `docs/spec/SESSION_RECORDING.md` | [removal-assessment-paper-2026-12-25.md](removal-assessment-paper-2026-12-25.md), which says where each current part went; removed 2026-12-25 (W-106) |
 | `docs/spec/AI_RUNTIME_UPGRADE.md` (`ai-upgrade-spec-doc.md`) | [SUPERSEDED.md](SUPERSEDED.md) section B |
 | `docs/spec/VIVEKIUM_SPRINT_FEATURES.md` | [SUPERSEDED.md](SUPERSEDED.md) section C |
 | `docs/spec/ARCHITECTURE_DIRECTION_2026-08-28.md` | [SUPERSEDED.md](SUPERSEDED.md) section D |

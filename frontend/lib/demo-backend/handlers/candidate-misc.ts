@@ -14,7 +14,7 @@ import { accountOf, checkCode, emailCode, issueCode, mintTicket, redeemTicket } 
 import { signedIn } from "../session";
 import { enterCandidate, requireSession } from "./auth";
 import { addDays, change, field, now } from "./candidate-common";
-import { readRuntime, recordingBlob, sharingOf } from "./candidate-assessment";
+import { readRuntime, sharingOf } from "./candidate-assessment";
 import { mayOn } from "./jobs-shared";
 
 // ── Direct uploads (lib/direct-upload.ts) ───────────────────────────────────
@@ -157,41 +157,39 @@ const SAMPLE_SECONDS = 17;
 /** `gate.WRITING_FAILED`: the candidates list and the report page say the same. */
 export const WRITING_FAILED = "The V-HINT Analysis could not be written after several attempts. Locking the job's V-HINT settings, or changing them with a reason, orders it again.";
 
-/** The recording in the server's words (services/assessment_video_access.py).
- *  The candidates list and the player both read it from here. */
+/** The stored video in the server's words (services/assessment_video_access.py).
+ *  The candidates list and the player both read it from here. Only a sample
+ *  assessment taken before the AI interview has one: an interview records none. */
 export function videoState(application: Application): { word: string; detail: string; stage: string } {
   const { status } = application.assessment;
+  if (readRuntime(application).interview || status !== "complete") {
+    return { word: "No recording", stage: "missing", detail: "The AI interview records no video." };
+  }
   if (setupOf(getState(), application.jobId).closedAt && status === "complete") {
     return { word: "No recording", stage: "missing", detail: "The recording for this assessment has been deleted under the platform's retention and deletion policy." };
   }
   const { watch } = sharingOf(application);
-  if (watch && (status === "complete" || status === "in progress")) return { word: "Not shared", stage: status === "complete" ? "ready" : "recording", detail: watch };
-  if (status === "complete") return { word: "Ready", stage: "ready", detail: "The assessment video is ready to preview." };
-  if (status === "in progress") {
-    return { word: "Processing", stage: "recording", detail: "The recording is still being processed. Check back shortly." };
-  }
-  return { word: "No recording", stage: "missing", detail: "There is no recording yet. The candidate has not finished the assessment." };
+  if (watch) return { word: "Not shared", stage: "ready", detail: watch };
+  return { word: "Ready", stage: "ready", detail: "A video stored from an earlier assessment is ready to preview." };
 }
 
 function videoAccess(application: Application) {
-  const { recording } = readRuntime(application);
   const { word, detail, stage } = videoState(application);
   const ready = word === "Ready";
-  const own = recordingBlob(recording);
   const { keepVideo } = sharingOf(application);
   const started = ["in progress", "complete"].includes(application.assessment.status);
   return {
     job_candidate_link_id: application.id,
-    recording_id: started ? recording?.id ?? `recording-${application.id}` : null,
+    recording_id: ready ? `recording-${application.id}` : null,
     assessment_mode: started ? "conversational" : null,
     assessment_mode_label: started ? "Conversational" : "Not started",
     video_status: word,
     video_status_detail: detail,
     video_stage: stage,
     video_stage_detail: detail,
-    last_reported_at: recording?.finalizedAt ?? recording?.startedAt ?? null,
-    duration_seconds: ready && !own ? SAMPLE_SECONDS : null,
-    compressed_size_bytes: ready ? own?.size ?? null : null,
+    last_reported_at: null,
+    duration_seconds: ready ? SAMPLE_SECONDS : null,
+    compressed_size_bytes: null,
     preview_available: ready,
     download_available: ready && keepVideo === null,
     download_blocked_reason: ready ? keepVideo : null,
@@ -208,21 +206,16 @@ function delivery(linkId: string, disposition: "inline" | "attachment") {
   if (watch) throw refuse(403, watch);
   if (!access.preview_available) throw refuse(409, access.video_status_detail);
   if (disposition === "attachment" && keepVideo) throw refuse(403, keepVideo);
-  const own = recordingBlob(readRuntime(application).recording);
   return {
-    url: own ? fileUrl(own) : SAMPLE_VIDEO,
+    url: SAMPLE_VIDEO,
     expires_in_seconds: 300,
     disposition,
-    filename: disposition === "attachment" ? `assessment-${linkId}.${own ? "webm" : "mp4"}` : null,
+    filename: disposition === "attachment" ? `assessment-${linkId}.mp4` : null,
   };
 }
 
 route("POST", "/videos/links/:id/preview", ({ params }) => delivery(params.id, "inline"));
 route("POST", "/videos/links/:id/download", ({ params }) => delivery(params.id, "attachment"));
-route("POST", "/api/v2/assessments/videos/recordings/:id/retry", () => {
-  requireSession();
-  throw refuse(409, "This recording does not need to be processed again.");
-});
 
 // ── The employment form a previous employer's HR team opens ─────────────────
 

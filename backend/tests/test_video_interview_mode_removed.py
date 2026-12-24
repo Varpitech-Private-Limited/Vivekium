@@ -113,7 +113,7 @@ def test_the_pending_list_only_shrinks() -> None:
 
 def test_nothing_writes_a_mode_outside_the_pending_files() -> None:
     """The one value any module assigns to `<conversation>.mode` is the
-    assessment paper's, so the deleted mode cannot be selected again."""
+    interview's (W-106), so the deleted mode cannot be selected again."""
     offenders: list[str] = []
     for path in (BACKEND / "app").rglob("*.py"):
         rel = path.relative_to(REPO).as_posix()
@@ -122,7 +122,7 @@ def test_nothing_writes_a_mode_outside_the_pending_files() -> None:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-                if isinstance(node.value, ast.Name) and node.value.id == "MODE_PAPER":
+                if isinstance(node.value, ast.Name) and node.value.id == "MODE_CONVERSATIONAL":
                     continue
                 targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                 for target in targets:

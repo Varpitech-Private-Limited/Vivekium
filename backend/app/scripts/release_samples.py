@@ -1,8 +1,9 @@
 """What the release check has the real models write: `PARTS`, all invented.
 
 `pickready.ai_release_check` (`workers/tasks_health.py`) runs one part on the
-live worker, where the model keys are. The code that writes a candidate's paper,
-coding review, project summary and V-HINT Analysis writes these too. No database
+live worker, where the model keys are. The code that writes a candidate's
+interview questions, coding review, project summary and V-HINT Analysis writes
+these too. No database
 is read or written.
 """
 from __future__ import annotations
@@ -15,7 +16,7 @@ from collections.abc import Callable, Coroutine
 from functools import partial
 from typing import Any
 
-from app.scripts import sample_papers
+from app.scripts import sample_interviews
 from app.services.assessment_paper import coding_review
 from app.services.projects import ai_reasoning, evidence, limits, parsers
 from app.services.vhint import evidence as vhint_evidence
@@ -33,7 +34,7 @@ def reason_label(reason: str) -> str:
 
 
 def why_unconfirmed(result: dict[str, Any]) -> str:
-    """How many questions stayed unconfirmed, by section and reason: safe to print."""
+    """How many questions stayed unwritten, by position and reason: safe to print."""
     counts: dict[str, int] = {}
     for key, reason in result.get("why_missing", {}).items():
         label = f"{key.split(':')[0]}/{reason_label(reason)}"
@@ -41,20 +42,13 @@ def why_unconfirmed(result: dict[str, Any]) -> str:
     return ",".join(f"{label}={n}" for label, n in sorted(counts.items())) or "none"
 
 
-async def _paper(title: str) -> Written:
-    role = next(role for role in sample_papers.ROLES if role.title == title)
-    result = await sample_papers.write_paper(role)
-    # Printed in the public log beside the checks: sections and the code's own
+async def _interview(title: str) -> Written:
+    role = next(role for role in sample_interviews.ROLES if role.title == title)
+    result = await sample_interviews.write_interview(role)
+    # Printed in the public log beside the checks: positions and the code's own
     # reasons, never a word a model wrote.
     logger.info("ai_release_check part=%s unconfirmed=%s", title, why_unconfirmed(result))
-    shown = json.dumps(result["paper"], ensure_ascii=False, default=str).casefold()
-    return {
-        **result["checks"],
-        # `generation.fill` keeps a question only when the reader who is not
-        # told its key, or its level, came to the same ones.
-        "second_reader_agreed": not result["missing"],
-        "no_project_named": role.project[0].casefold() not in shown,
-    }, result["paper"]
+    return result["checks"], result["questions"]
 
 
 _GOOD = "words = input().casefold().split()\nprint(len(set(words)))\n"
@@ -164,9 +158,9 @@ async def _report_narrative() -> Written:
 
 #: One message each, so that each has the function's whole time.
 PARTS: dict[str, Callable[[], Coroutine[Any, Any, Written]]] = {
-    "Data Engineer": partial(_paper, "Data Engineer"),  # junior, IT
-    "Production Chemist": partial(_paper, "Production Chemist"),  # junior, outside IT
-    "Finance Manager": partial(_paper, "Finance Manager"),  # a manager
+    "Data Engineer": partial(_interview, "Data Engineer"),  # junior, IT
+    "Production Chemist": partial(_interview, "Production Chemist"),  # junior, outside IT
+    "Finance Manager": partial(_interview, "Finance Manager"),  # a manager
     "coding review": _coding_review,
     "project summary": _project_summary,
     "report narrative": _report_narrative,

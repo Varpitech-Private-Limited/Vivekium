@@ -1,6 +1,11 @@
 """The access panel and the BGV section of a V-HINT Analysis, and the
 candidate's side of the download consent (V-12, V-13; Phase 4 steps 5 and 6).
 
+The candidate has no withdraw route (W-106): consent is withdrawn through
+Vivekium support, as the assessment terms say. Support records it on the
+platform route below, gated by `handle_support_threads` (the platform support
+capability, a GLOBAL permission row since migration 0093).
+
 Employer routes read with `view_candidate_reports`, ask for a download with
 `download_reports`, and answer 404 for a job the caller does not reach. The
 panel shows no report content, only the choice, the dates and the words, so
@@ -21,8 +26,10 @@ from app.api.deps import (
     CurrentUser,
     get_candidate_db,
     get_current_candidate,
+    get_superadmin_db,
     get_tenant_db,
     require_capability,
+    require_platform_capability,
 )
 from app.models.candidate import JobCandidateLink
 from app.models.job import Job
@@ -173,12 +180,7 @@ async def my_access(
         "report_download": report_access.CONSENT_WORDS.get(
             (row.report_download if row else None) or ""
         ),
-        "tick_text": assessment_consent.STATEMENTS[-1],
-        "can_withdraw": row is not None
-        and (
-            row.report_download == report_access.CONSENTED
-            or row.access_request_status == report_access.REQUEST_ACCEPTED
-        ),
+        "tick_text": assessment_consent.SHARING_TEXT,
         "employer_request": report_access.REQUEST_WORDS.get(
             (row.access_request_status if row else None) or ""
         ),
@@ -190,28 +192,34 @@ async def my_access(
     }
 
 
-@router.post("/me/links/{link_id}/withdraw")
-async def withdraw(
+@router.post("/staff/tenants/{tenant_id}/links/{link_id}/withdraw")
+async def staff_withdraw(
+    tenant_id: uuid.UUID,
     link_id: uuid.UUID,
-    user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db, scope="function"),
+    user: CurrentUser = Depends(require_platform_capability(caps.HANDLE_SUPPORT_THREADS)),
+    session: AsyncSession = Depends(get_superadmin_db, scope="function"),
 ) -> dict:
-    """Withdraw download consent. Takes effect at once."""
-    link, candidate_id = await _candidate_link(session, user, link_id)
-    await report_access.withdraw(session, link_id=link.id, candidate_id=candidate_id)
+    """Vivekium support records a candidate's withdrawal of the download
+    consent. Takes effect at once. An application of another company than the
+    one named is 404."""
+    link = await session.get(JobCandidateLink, link_id)
+    if link is None or link.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="Application not found")
+    row = await report_access.withdraw(session, link_id=link.id, candidate_id=link.candidate_id)
     await audit.record_action(
         session,
         action=ACTION_WITHDRAWN,
         actor_user_id=user.user_id,
-        actor_role="candidate",
+        actor_role=getattr(user.role, "value", user.role),
         tenant_id=link.tenant_id,
         resource_type="job_candidate_link",
         resource_id=link.id,
         job_id=link.job_id,
         application_id=link.id,
-        candidate_id=candidate_id,
+        candidate_id=link.candidate_id,
+        metadata={"recorded_by": "support"},
     )
-    return await my_access(link_id, user, session)
+    return {"report_download": report_access.CONSENT_WORDS[row.report_download]}
 
 
 @router.post("/me/links/{link_id}/request")

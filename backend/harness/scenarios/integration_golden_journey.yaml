@@ -1,5 +1,5 @@
 id: integration.the_golden_journey
-version: 4
+version: 5
 tier: integration
 description: >
   The golden end-to-end journey (CONTRACT v4 item 1), driven over HTTP by the
@@ -9,9 +9,9 @@ description: >
   previews the Final Job Posting and publishes it; two candidates apply, and
   the first application freezes the JD and the skills (CONTRACT v10); AI
   Matching reads both resumes; the
-  recruiter invites one; that candidate opens a proctored assessment paper and
-  answers its thirty questions, setting some aside and reopening them, then
-  hands it in; the coding answers are reviewed; Miti grades, the proctoring report follows,
+  recruiter invites one; that candidate opens the proctored Vivekium AI
+  interview and answers its twenty five main questions, two of them followed
+  up once; Miti grades, the proctoring report follows,
   and Siddhi writes the V-HINT Analysis once from both; Yukti re-ranks the table on the
   assessment; the recruiter reads the executive profile. Only the model (at the
   router) is doubled, with the in-memory object store for S3.
@@ -55,7 +55,6 @@ expect:
     - started
     - answered
     - completed
-    - coding_reviewed
     - graded
     - reported
     - proctoring_reported

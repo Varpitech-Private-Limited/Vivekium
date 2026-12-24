@@ -70,6 +70,15 @@ class _Judge:
     def system_prompts(self) -> list[str]:
         return [messages[0]["content"] for _task, messages in self.calls]
 
+    def rubrics(self) -> list[str]:
+        """The rubric each call carried, as the DATA in its user message."""
+        import json
+
+        return [
+            " ".join(json.loads(messages[1]["content"])[items.RUBRIC_KEY].values())
+            for _task, messages in self.calls
+        ]
+
 
 @pytest.fixture(autouse=True)
 def _ledger(monkeypatch) -> list[dict]:
@@ -132,10 +141,13 @@ async def test_a_must_have_answer_is_judged_against_its_own_questions_stored_rub
     assert (grade.status, grade.score, grade.grade) == ("graded", 82, rating.GRADE_MATCHING)
     assert grade.items[0].method == grades.METHOD_RUBRIC
     assert [task for task, _ in judge.calls] == [items.EVALUATION_TASK]
-    prompt = judge.system_prompts()[0]
-    # EVERY band of the stored rubric, verbatim, and none of the general one.
+    prompt = judge.rubrics()[0]
+    # EVERY band of the stored rubric, verbatim, and none of the general one,
+    # as data in the user message and never in the system prompt (a model
+    # wrote it).
     for text in _RUBRIC.values():
         assert text in prompt
+        assert text not in judge.system_prompts()[0]
     for text in DEFAULT_RUBRIC.values():
         assert text not in prompt
     # The question the candidate was shown is what the judge is told it was.
@@ -151,7 +163,7 @@ async def test_a_row_with_no_rubric_uses_the_general_standard_and_says_so() -> N
     grade = await _grade(skill, [question], {str(question.id): [_ANSWER]}, judge=judge)
 
     assert grade.items[0].method == grades.METHOD_GENERAL_STANDARD
-    assert all(text in judge.system_prompts()[0] for text in DEFAULT_RUBRIC.values())
+    assert all(text in judge.rubrics()[0] for text in DEFAULT_RUBRIC.values())
 
 
 def test_the_item_task_is_the_judging_tier() -> None:
@@ -189,7 +201,7 @@ async def test_a_behavioural_skill_is_one_judgement_against_the_standard() -> No
     assert len(judge.calls) == 1, "one judgement across the skill, not one per answer"
     assert grade.score == 71
     assert grade.items[0].method == grades.METHOD_BEHAVIOURAL_STANDARD
-    assert all(text in judge.system_prompts()[0] for text in items.BEHAVIOURAL_STANDARD.values())
+    assert all(text in judge.rubrics()[0] for text in items.BEHAVIOURAL_STANDARD.values())
 
 
 # ── 3. unanswered ────────────────────────────────────────────────────────────
@@ -489,11 +501,13 @@ def test_the_skill_grade_statuses_tie_a_score_to_an_assessment() -> None:
 
 def test_json_scoring_prompt_is_versioned() -> None:
     """Version 3 names the related-passages key the item stage sends, so the
-    judge is told what the extra field is (context, never the graded answer)."""
+    judge is told what the extra field is (context, never the graded answer).
+    Version 5 names the extra turn answer and asks for a reason."""
     from app.prompts import registry
 
-    assert registry.version(items.SCORING_PROMPT).startswith("4+")
-    assert items.RELATED_KEY in registry.load(items.SCORING_PROMPT).text
+    assert registry.version(items.SCORING_PROMPT).startswith("5+")
+    text = registry.load(items.SCORING_PROMPT).text
+    assert items.RELATED_KEY in text and items.EXTRA_KEY in text and '"reason"' in text
 
 
 # ── 7. related passages: context through an injected reader, never a score ───

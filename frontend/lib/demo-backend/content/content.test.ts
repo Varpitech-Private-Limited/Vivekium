@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildReport } from "@/lib/demo-sim/hiring-report";
 import { createSeed } from "@/lib/demo-sim/seed";
-import type { VHintReport } from "@/lib/vhint-report";
+import { paperItems, type VHintReport } from "@/lib/vhint-report";
 import { PAPERS } from "./question-sets";
 import { DOSSIERS, EARLIER } from "./reports";
 
@@ -39,7 +39,7 @@ describe("the demo's reports", () => {
     [...dossier.marks.conceptual].forEach((mark, index) => {
       if (mark === "P") expect(Array.isArray(paper.conceptual[index].right), paper.conceptual[index].question).toBe(true);
     });
-    const items = report.transcript.sections.flatMap((section) => section.items);
+    const items = paperItems(report.transcript);
     expect(items.map((item) => item.number)).toEqual(items.map((_, index) => index + 1));
     for (const item of items) {
       expect(item.answer, item.question).toBeTruthy();

@@ -20,9 +20,8 @@ from app.api import (
     bgv,
     cal_events,
     assessment_conversation,
-    assessment_paper,
-    assessment_voice,
     assessment_reports,
+    assessment_voice,
     admin,
     auth,
     bd,
@@ -305,15 +304,10 @@ app.include_router(vhint.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
 # export in the owner console.
 app.include_router(ai_feedback.router, prefix="/api/v2/vhint", tags=["vhint-v2"])
 app.include_router(ai_feedback.admin_router, prefix=f"{API_PREFIX}/admin", tags=["admin"])
-# The candidate side of the assessment, under one prefix and tag.
+# The candidate's interview (W-106) and its streaming voice routes.
 app.include_router(
     assessment_conversation.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
 )
-# The assessment paper (W-89): every assessment not started before it existed.
-app.include_router(
-    assessment_paper.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
-)
-# Spoken answers: the Transcribe streaming URL (W-106).
 app.include_router(
     assessment_voice.router, prefix="/api/v2/assessments", tags=["assessments-v2"]
 )

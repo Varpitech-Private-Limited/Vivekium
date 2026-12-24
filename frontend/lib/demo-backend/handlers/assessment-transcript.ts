@@ -7,6 +7,7 @@ import { visibleJobs } from "@/lib/demo-sim/hiring";
 import { buildReport } from "@/lib/demo-sim/hiring-report";
 import { getState } from "@/lib/demo-sim/store";
 import type { Application, DemoState } from "@/lib/demo-sim/types";
+import { isInterviewItem } from "@/lib/vhint-report";
 import { findStaff } from "@/lib/demo-sim/workspace";
 import { refuse, route } from "../router";
 import { signedIn } from "../session";
@@ -39,12 +40,21 @@ function exchangesOf(state: DemoState, application: Application): Exchange[] {
   const report = buildReport(state, application);
   if (report) {
     return report.transcript.sections.flatMap((section) =>
-      section.items.map((item) => ({
-        domain: item.case_title ?? section.label,
-        question: item.question,
-        answer: item.answer_code ? `${item.answer}\n\n${item.answer_code.text}` : item.answer,
-        follow_up: false,
-      })),
+      section.items.flatMap((item) =>
+        isInterviewItem(item)
+          ? [
+              { domain: section.label, question: item.question, answer: item.answer, follow_up: false },
+              ...(item.extra_question ? [{ domain: section.label, question: item.extra_question, answer: item.extra_answer || "No response recorded", follow_up: true }] : []),
+            ]
+          : [
+              {
+                domain: item.case_title ?? section.label,
+                question: item.question,
+                answer: item.answer_code ? `${item.answer}\n\n${item.answer_code.text}` : item.answer,
+                follow_up: false,
+              },
+            ],
+      ),
     );
   }
   return application.assessment.turns

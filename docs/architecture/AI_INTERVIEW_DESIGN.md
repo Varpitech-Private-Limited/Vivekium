@@ -26,7 +26,7 @@ One text chat interview with Vivekium AI on one 60 minute server clock.
 |---|---|
 | `slots.py` | The slot plan in code: count, slot types, order, which slots are prepared and which are written live, skill coverage (every Must-have skill at least once, behavioural skills covered). |
 | `inputs.py` | Moved from the paper. Writer inputs (JD, leadership, company and Vivekium hiring philosophy, resume, projects), screened before any model sees them. Pay is never sent. |
-| `writer.py` | Words one main question and its hidden rubric for one slot (model call, registered in `test_ctc_never_in_prompt.py`). |
+| `writer.py` | Words one main question for one slot (reads the screened resume, projects and earlier answers), then its hidden rubric in a second call that reads only the job, the level, the slot kind and the skill (never the question or any candidate text), so nothing a candidate wrote shapes the standard they are graded against. The grader reads the question separately, as data. Both calls are registered in `test_ctc_never_in_prompt.py`. |
 | `style.py` | Deterministic style checker: banned specifics (file, line, function, endpoint, test, bug, CI run, commit, date), more than one question, praise, scores, hints, repeats (`interviewer.is_semantic_repeat`). |
 | `generation.py` | Prepare at invite (13 of 25 or 8 of 15, plus 2 reserves); write live one ahead; reserve use with a recorded degradation. |
 | `followup.py` | The deterministic follow-up table (section 4). |
@@ -119,10 +119,29 @@ Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate
 
 ## 7. Voice
 
-- Amazon Transcribe streaming, `en-IN`, `ap-south-1`, PCM 16 kHz mono, over a WebSocket URL presigned by the backend (`voice_stream.issue_transcribe`, `botocore.auth.SigV4QueryAuth`, 10 s expiry for the handshake, runtime role credentials).
-- Issued only when the candidate's own interview could take an answer. An issued URL counts as usage: one outstanding per interview inside its 10 s, 3 per turn, 4 per interview, 6 a minute, 300 s a stream, 60 minutes of issued stream time per interview, and 20 across the account in any ten minutes. The counters are in the short-lived store and fail closed. Each grant logs `voice_transcribe_grant` with a hash of the conversation id.
-- Residual risk, accepted: the browser keeps the stream length; a granted Transcribe socket runs until AWS's own session limit. The grant caps, the Transcribe budget alert and the 25 stream quota bound the cost. A server relay as primary provider (Sarvam) with direct Transcribe as fallback is decided, pending; it adds a provider switch in front of `voice_stream.issue_transcribe`.
-- The server decides whether an answer was spoken: `voice_stream.was_issued_for_turn(conversation_id, turn_seq)`, never the client's `input` alone.
+Owner decisions of 2026-12-25 (register W-107): Sarvam AI `saaras:v4` realtime streaming is the primary provider, through a serverless relay, so the Sarvam key never leaves the backend. Amazon Transcribe streaming is the fallback only, never primary.
+
+### 7.1 Sarvam through the serverless relay (primary)
+
+Sarvam has no short-lived token, and a Lambda function URL cannot hold a WebSocket. So the relay works like this:
+
+1. `POST /assessments/conversations/{id}/voice/stream` returns `{provider: "sarvam", session_id, events_url, audio_url, max_seconds, sample_rate: 16000}`. It writes a single-use session record in `app/core/kv.py` holding the conversation, the candidate, the turn and the expiry.
+2. The browser opens `GET events_url` with `fetch` and reads NDJSON lines. The `voice-relay` function serves it: the same backend image, its own Lambda function URL in `RESPONSE_STREAM` mode, behind CloudFront at `/api/voice-relay/*`. It claims the session record once, then opens `wss://api.sarvam.ai/speech-to-text-realtime/ws` with the key in the `api-subscription-key` header (`SARVAM_API_KEY`, an SSM SecureString read at cold start). Parameters: `model=saaras:v4`, `mode=codemix`, `language_code=auto` (measured 2026-12-25: both return Indian English and Telugu-English exactly as spoken, Telugu words in Telugu script and English words in Latin; `te-IN verbatim` writes English in Telugu script), `sample_rate=16000`, `encoding=linear16`.
+3. The browser posts 250 ms PCM chunks to `POST audio_url` (`/assessments/conversations/{id}/voice/sessions/{session_id}/audio`, octet-stream, at most 16 KB, header `X-Chunk-Seq`). The API stores each chunk in kv with a 120 s TTL. The relay reads them in order and forwards them to Sarvam.
+4. Lines sent to the browser: `{"type":"partial","text"}`, `{"type":"final","text"}`, `{"type":"ping"}` every 5 s, `{"type":"end"}`, and `{"type":"error","fallback":true|false,"reason"}`.
+5. The relay stops at `{"end"}`, after 20 s with no audio, at `max_seconds`, or on a fatal Sarvam error. It then sends `{"event":"end"}` to Sarvam and closes the socket.
+6. Audio exists only in kv for at most 120 s and in relay memory. It is never logged and never written to S3 or a table.
+
+### 7.2 Fallback to Amazon Transcribe
+
+On a relay error with `fallback: true`, an events stream that does not open within 5 s, or an HTTP failure, the client asks `POST voice/stream {"provider": "transcribe"}` for a presigned Transcribe URL. It continues that mic session on Transcribe and keeps the text already shown. The server records each fallback (`voice_provider_fallback` log line, alarmed). The server also falls back on its own while Sarvam is disabled or in a cool-down after repeated relay failures.
+
+### 7.3 Amazon Transcribe details
+
+- Amazon Transcribe streaming, `en-IN`, `ap-south-1`, PCM 16 kHz mono, over a WebSocket URL presigned by the backend (`voice_stream.issue_transcribe(conversation_id, tenant_id, turn_seq)`, `botocore.auth.SigV4QueryAuth`, 5 s expiry for the handshake, runtime role credentials).
+- Issued only when the candidate's own interview could take an answer (AI interview format, started, not finished, proctoring running, clock neither out nor paused); otherwise 409. The caps bound the URLs issued, not the sockets opened with them: 20 across the account in any ten minutes and 10 of those for one tenant (checked first; a refusal charges nothing), then per interview one outstanding inside its 5 s, 3 per turn, 4 in all, 6 a minute, 60 minutes of issued stream time. The counters are in `app/core/kv.py` and fail closed (503 with the busy sentence). Each grant logs `voice_transcribe_grant` with a hash of the conversation id.
+- The server decides whether an answer was spoken: `await voice_stream.was_issued_for_turn(conversation_id, turn_seq)`.
+- Residual risk, accepted: a URL can be replayed within its 5 s, and a granted socket runs until AWS's own session limit. Bounded by the TTL, the caps, the 25 concurrent stream quota, the Transcribe budget alert and Sarvam as primary.
 - Browser opens a stream only while the mic is on; closes it on mic off, on send, after 20 s of silence and at 300 s.
 - Live partial results appear in the box; finals are appended. Mic off leaves the text in the box to edit; nothing sends itself. Speaking again appends.
 - Audio never touches disk, S3, logs or a table. No model rewrites the transcript.

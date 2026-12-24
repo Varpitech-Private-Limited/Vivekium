@@ -43,7 +43,7 @@ export const FAQS = [
   },
   {
     q: "How is candidate data protected?",
-    a: "Access is by role, and a V-HINT Analysis is never shown to another company. The session recording is deleted when the job closes, and the other assessment data for that job is deleted 30 days later. A report downloaded with the candidate\u2019s consent stays with that employer.",
+    a: "Access is by role, and a V-HINT Analysis is never shown to another company. When the job closes, its interview transcripts and reports leave your team\u2019s view, and all assessment data for that job is deleted 30 days later. No video or voice is kept. A report downloaded with the candidate\u2019s consent stays with that employer.",
   },
   {
     q: "How do I start?",

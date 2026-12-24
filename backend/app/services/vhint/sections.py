@@ -26,7 +26,7 @@ from app.models.proctoring import (
 )
 from app.services import rating, reference_code
 from app.services.assessment_formats import types as question_types
-from app.services.miti import paper
+from app.services.miti import interview, paper
 from app.services.proctoring import phrasing
 from app.services.proctoring import report as proctoring_report
 from app.services.vhint import evidence, spec
@@ -400,4 +400,59 @@ def earlier_transcript(exchanges: Sequence[tuple[str, str]]) -> dict[str, Any]:
     return {
         "note": EARLIER_NOTE,
         "sections": [{"key": "conversation", "label": "Conversation", "items": items}] if items else [],
+    }
+
+
+INTERVIEW_NOTE = (
+    "Every main question of the interview in the order it was asked, with the answer as given, "
+    "any follow-up and its answer, the grade the question earned and why. Grades read the "
+    "content of the answers only."
+)
+INTERVIEW_KIND = "Interview question"
+#: A question of the plan the interview ended before. It is graded as
+#: unanswered, so the reader is told why.
+NOT_REACHED = "The interview ended before this question was asked, so it counts as unanswered."
+
+
+def interview_transcript(
+    questions: Sequence[Any], answers: Mapping[str, Any], messages: Sequence[Any]
+) -> dict[str, Any]:
+    """An AI interview (W-106): each main question the candidate was shown, its
+    one extra turn, the answers as the candidate gave them, and the word and
+    reason the grading stored on the answer row. A question of the plan the
+    interview ended before is listed too: it is graded as unanswered. No
+    numbers but the position."""
+    thread: dict[str, list[Any]] = {}
+    for message in messages:
+        if message.question_key:
+            thread.setdefault(str(message.question_key), []).append(message)
+    items = []
+    for question in questions:
+        said = thread.get(str(question.id), [])
+        replies = [message for message in said if message.speaker == "candidate"]
+        asked = next((m.content for m in said if m.speaker != "candidate"), question.prompt)
+        extra_question = None
+        if len(replies) > 1:
+            before = said[: said.index(replies[1])]
+            extra_question = next(
+                (m.content for m in reversed(before) if m.speaker != "candidate"), None
+            )
+        word, reason = interview.report_word(answers.get(str(question.id)))
+        if not said:
+            reason = NOT_REACHED
+        first = replies[0].content.strip() if replies else ""
+        items.append({
+            "number": question.ordinal, "kind": INTERVIEW_KIND, "case_title": None,
+            "situation": None, "question": asked, "code": None,
+            "answer": first or evidence.NO_RESPONSE, "answer_code": None,
+            "result": None if first else evidence.NO_RESPONSE,
+            "correct_answer": None, "explanation": None,
+            "extra_question": extra_question,
+            "extra_answer": (replies[1].content.strip() or evidence.NO_RESPONSE)
+            if len(replies) > 1 else None,
+            "grade_word": word, "reason": reason,
+        })
+    return {
+        "note": INTERVIEW_NOTE,
+        "sections": [{"key": "interview", "label": "Interview", "items": items}] if items else [],
     }

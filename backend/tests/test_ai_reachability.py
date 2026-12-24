@@ -117,7 +117,7 @@ LIVE: dict[str, str] = {
         "-> assessment_pipeline.grading hands transcript_passages_for_skill to "
         "Miti's item stage and assessment_pipeline.composition hands "
         "support_passages_for_statement to Siddhi's support check; the "
-        "dispatched question generation (assessment_paper.inputs) reads "
+        "dispatched question generation (assessment_conversation.inputs) reads "
         "resume_passages_for_skill per skill and project_evidence_for_candidate."
     ),
     "app.services.tools": (
@@ -201,9 +201,9 @@ ENTRY_POINTS_WITHOUT_CALLERS: dict[tuple[str, str], str] = {
     # when the start moved into a service. The owning directory is
     # `app/services`, so this asks about callers in routes, workers and scripts.
     ("app/services/assessment_contract.py", "lock_contract"): (
-        "reached only through assessment_paper/delivery.py `start`, which the "
-        "paper's start route calls; tests/test_start_locks_contract.py proves "
-        "the start binds the snapshot Miti grades against."
+        "reached only through assessment_conversation/turns.py `start`, which "
+        "the interview's start route calls; tests/test_interview_engine.py "
+        "proves the start binds the contract Miti grades against."
     ),
     ("app/services/assessment_contract.py", "load_contract_for_conversation"): (
         "Vaada (conversation start) and Miti (grading) both read the contract "
@@ -242,14 +242,6 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
         "the support check never looks in the candidate's other answers, so a "
         "true statement pinned to the wrong answer goes to review as "
         "unsupported and nobody is told where the candidate actually said it."
-    ),
-    # W-89: a bank nobody fills or reads is a table of nothing.
-    ("app/services/assessment_paper/bank.py", "claim"): (
-        "app/services/assessment_paper/generation.py, before anything is written."
-    ),
-    ("app/services/assessment_paper/bank.py", "add"): (
-        "app/services/assessment_paper/generation.py, in the transaction that "
-        "saves the paper."
     ),
     ("app/services/assessment_contract.py", "freeze_at_application"): (
         "app/api/portal.py, the ONE apply path (CONTRACT v10). The writer of "

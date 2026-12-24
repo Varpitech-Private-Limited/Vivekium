@@ -358,22 +358,17 @@ describe("a row's actions", () => {
     expect(api.apiFetch).not.toHaveBeenCalled();
   });
 
-  it("has a Video button in every row that says the state, and opens once there is a recording", async () => {
+  it("has a Video button only where a video from an earlier assessment is stored", async () => {
     const handlers = everything();
+    // An AI interview records no video: its row reports none, or no status at all.
     const none = row({ full_name: "None", link_id: "l-none", video_status: "No recording", video_status_detail: "There is no recording yet." });
-    await show([ready, waiting, none], handlers);
-    const buttons = screen.getAllByRole("button", { name: /^Video of/ });
-    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
-      "Video of Ready. The assessment video is ready to preview.",
-      "Video of Waiting. The recording is still being processed. Check back shortly.",
-      "Video of None. There is no recording yet.",
-    ]);
-    expect(buttons.map((button) => button.getAttribute("aria-disabled"))).toEqual([null, null, "true"]);
-    fireEvent.click(buttons[2]);
-    expect(handlers.onOpenVideo).not.toHaveBeenCalled();
-    expect(toastApi.toast).toHaveBeenLastCalledWith({ title: "Video is not available yet", description: "There is no recording yet." });
-    fireEvent.click(buttons[1]);
-    expect(handlers.onOpenVideo).toHaveBeenCalledWith(waiting);
+    const interview = row({ full_name: "Interview", link_id: "l-new", has_report: true });
+    await show([ready, waiting, none, interview], handlers);
+    const buttons = screen.getAllByRole("button", { name: /video of/i });
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Stored video of Ready"]);
+    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
+    fireEvent.click(buttons[0]);
+    expect(handlers.onOpenVideo).toHaveBeenCalledWith(ready);
   });
 
   it("saves the PDF in one click and says why when the server refuses", async () => {
@@ -430,7 +425,8 @@ describe("a narrow screen", () => {
     render(<CandidateRankingTable jobId="job" onOpenVideo={vi.fn()} onOpenReport={vi.fn()} onEmail={vi.fn()} />);
     await screen.findByText("Asha Scored");
     expect(screen.queryByRole("table")).toBeNull();
-    expect(screen.getAllByRole("button", { name: /^Video of/ })).toHaveLength(ROWS.length);
+    expect(screen.getAllByRole("button", { name: /^V-HINT Analysis of/ })).toHaveLength(ROWS.length);
+    expect(screen.queryByRole("button", { name: /video of/i })).toBeNull();
     expect(screen.getByLabelText("Select Asha Scored")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show details for Asha Scored" }));
     expect(screen.getByText("Payments background")).toBeTruthy();

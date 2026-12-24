@@ -111,15 +111,24 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "tests/test_leadership_draft.py::test_the_leadership_draft_carries_no_compensation",
     ),
     # ── Phase 3 / 4: the assessment ─────────────────────────────────────────
-    "app/services/assessment_paper/writing.py::_call": Builder(
-        "W-89 assessment paper",
-        "the job, its outcomes and leadership input; for a personal situation "
-        "the resume and project evidence; for the check, the written questions",
+    "app/services/assessment_conversation/writer.py::_question.execute": Builder(
+        "W-106 the interview's question",
+        "the job, its outcomes, leadership input and both hiring philosophies; "
+        "the resume and project evidence; earlier answers for a live question",
         CANARY,
-        "PaperInputs.for_writer and screen.prepare redact every free text",
+        "InterviewInputs.for_writer and screen.prepare redact every free text; "
+        "test_the_interview_writer_prompt_carries_no_compensation",
+    ),
+    "app/services/assessment_conversation/writer.py::_rubric.execute": Builder(
+        "W-106 the interview's hidden rubric",
+        "the job, its outcomes and leadership input, the level, the slot kind and the skill; "
+        "never the question, the resume, the projects or an answer",
+        CANARY,
+        "InterviewInputs.for_writer redacts every free text; "
+        "test_the_interview_writer_prompt_carries_no_compensation",
     ),
     "app/services/assessment_paper/coding_review.py::review.execute": Builder(
-        "W-89 the assessment paper",
+        "W-89 the assessment paper, kept to drain reviews completed papers owe",
         "the coding question, its reviewer notes and the candidate's program",
         CANARY,
         "every comment is emptied; a program that states pay in a string or a name is sent to no model",
@@ -127,12 +136,6 @@ PROMPT_BUILDERS: dict[str, Builder] = {
     "app/services/ppi_interview.py::write_question.execute": Builder(
         "Phase 3", "JD markdown, resume, anchor and recent turns, each redacted", CANARY,
         "test_the_question_writer_prompt_carries_no_compensation",
-    ),
-    "app/services/interviewer.py::_decide_assess": Builder(
-        "Phase 3", "the question and the candidate's answer", CANARY
-    ),
-    "app/services/interviewer.py::challenge_non_answer": Builder(
-        "Phase 3", "the question and the recent turns", CANARY
     ),
     "app/services/answer_classification.py::classify._execute": Builder(
         "Phase 3", "the question and the candidate's answer", CANARY
@@ -668,34 +671,42 @@ def test_the_sutra_payload_carries_no_compensation() -> None:
 
 
 @every_disguise
-async def test_the_paper_requests_carry_no_compensation(monkeypatch) -> None:
-    """Both writers' requests, for every kind of question, with the sentinel in
-    every free text they read, as a caller that forgot to redact would hold it."""
+async def test_the_interview_writer_prompt_carries_no_compensation(monkeypatch) -> None:
+    """Every slot kind, with the sentinel in every free text the writer reads:
+    the job, the leaders, the resume, the projects and an earlier answer, as a
+    caller that forgot to redact would hold them."""
     from app.services.assessment_contract import ContractSkill
-    from app.services.assessment_paper import blueprint, inputs, verify, writing
+    from app.services.assessment_conversation import inputs, slots, writer
 
     skills = tuple(
-        ContractSkill(id=uuid.uuid4(), name=f"Skill {bucket}", bucket=bucket, priority=1, evidence_line="Has run it.")
+        ContractSkill(id=uuid.uuid4(), name=f"Skill {bucket}", bucket=bucket, priority=1, evidence_line=RESUME_WITH_PAY)
         for bucket in ("must_have", "behavioural")
     )
-    job = inputs.PaperInputs(
-        contract=SimpleNamespace(role_summary=RESUME_WITH_PAY), title="Senior Data Engineer", level="Junior",
-        level_inferred=False, is_it=True, role_family="data", job_description=JD_WITH_PAY,
-        outcomes=(RESUME_WITH_PAY,), leadership=({"from": "Department head", "text": RESUME_WITH_PAY},),
+    job = inputs.InterviewInputs(
+        contract=SimpleNamespace(role_summary=RESUME_WITH_PAY, skills=skills), title="Senior Data Engineer",
+        level="Junior", level_inferred=False, job_description=JD_WITH_PAY, outcomes=(RESUME_WITH_PAY,),
+        leadership=({"from": "Department head", "text": RESUME_WITH_PAY},
+                    {"from": "Company leadership", "text": RESUME_WITH_PAY}),
     )
     personal = inputs.personal_context(
         parsed={}, resume_text=RESUME_WITH_PAY, project_evidence=RESUME_WITH_PAY, passages=(RESUME_WITH_PAY,),
-        project_names=(), degraded=(),
+        degraded=(), answers=[(QUESTION, RESUME_WITH_PAY)],
     )
-    router = CapturingRouter(lambda task, messages: "{}")
+    def answer(task, messages):
+        request = json.loads(messages[1]["content"])
+        if "candidate" not in request:
+            return "{}"
+        return json.dumps({"question": f"How did you use {request['slot']['skill']} on the payroll ledger you ran?"})
+
+    router = CapturingRouter(answer)
     _install(monkeypatch, router)
-    units = verify.units_of(blueprint.plan(blueprint.blueprint_for("Junior", is_it=True), skills))
-    for unit in units:
-        await writing.write(
-            None, [unit], job, personal if unit.personal else None, revisions={}, avoid=[], longest=(), seconds=60
-        )
+    for level in ("Junior", "CXO"):
+        for slot in {s.slot: s for s in slots.plan_for(skills, level)}.values():
+            await writer.write(None, slot, job, personal, avoid=[RESUME_WITH_PAY], attempts=1)
     _assert_no_pay(router)
     assert "Owned the Kafka ingestion pipeline" in router.text()
+    rubric_calls = [m for m in router.sent if '"candidate"' not in m[1]["content"]]
+    assert rubric_calls, "the rubric writer was reached"
 
 
 @every_disguise
@@ -768,20 +779,6 @@ KEPT = "Owned the Kafka ingestion pipeline"
 def _answer() -> str:
     """What a candidate said, the pay in the middle of it on the same line."""
     return f"{KEPT}. {PAY(f'My current CTC is {AMOUNT} ({SENTINEL})')}. " + "Tuned slow SQL queries with query plans. " * 6
-
-
-async def _follow_up() -> None:
-    from app.services import interviewer
-
-    turns = [{"speaker": "agent", "content": QUESTION}, {"speaker": "candidate", "content": _answer()}]
-    await interviewer._decide_assess({"question": QUESTION, "answer": _answer(), "transcript": turns})
-
-
-async def _challenge() -> None:
-    from app.services import interviewer
-
-    turns = [{"speaker": "agent", "content": QUESTION}, {"speaker": "candidate", "content": _answer()}]
-    await interviewer.challenge_non_answer(session=None, question=QUESTION, answer="asdf", transcript=turns)
 
 
 async def _classify() -> None:
@@ -893,7 +890,7 @@ async def _verification_email() -> None:
 
 @every_disguise
 @pytest.mark.parametrize("ask", [
-    _follow_up, _challenge, _classify, _evaluate, _fill_blank, _judge_item, _coding_review, _remark, _probes,
+    _classify, _evaluate, _fill_blank, _judge_item, _coding_review, _remark, _probes,
     _project, _verification_email,
 ])
 async def test_what_a_candidate_wrote_reaches_no_model_with_pay(monkeypatch, ask) -> None:

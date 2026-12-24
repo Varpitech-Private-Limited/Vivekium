@@ -222,7 +222,7 @@ CLOSED_WITHOUT_DETAIL = {
     *(f"transcript.sections.items.{key}" for key in (
         "number", "kind", "case_title", "situation", "question", "code.language", "code.text",
         "answer", "answer_code.language", "answer_code.text", "result", "correct_answer",
-        "explanation",
+        "explanation", "extra_question", "extra_answer", "grade_word", "reason",
     )),
 }
 
@@ -975,14 +975,18 @@ def test_the_consent_recorded_today_is_the_one_that_opens_both() -> None:
     from app.models.dual_mode import AssessmentConsent
     from app.services import assessment_consent
 
-    assert assessment_consent.SHARING_VERSION == report_access.VIDEO_VERSION
+    # The AI interview's text (3) opens the report and the transcript, and
+    # names no video; the video text (2) opened both and is no longer taken.
+    assert assessment_consent.SHARING_VERSION == report_access.VIDEO_VERSION + 1
     for word in ("consented", "declined", "withdrawn"):
-        for version in (1, 2):
+        for version in (1, 2, 3):
             row = AssessmentConsent(report_download=word, report_download_version=version)
             facts = report_access.AccessFacts(word, None, None, None, version=version)
             shared = report_access.sharing(facts, datetime.now(timezone.utc))
-            opened = (shared.read, shared.download, shared.watch, shared.keep_video) == (None,) * 4
-            assert opened is assessment_consent.covers_sharing(row), (word, version)
+            if version == assessment_consent.SHARING_VERSION:
+                opened = (shared.read, shared.download) == (None, None)
+                assert opened is assessment_consent.covers_sharing(row), (word, version)
+            assert (shared.watch is None) is (word == "consented" and version in (1, 2))
 
 
 def test_no_sentence_about_sharing_blames_the_candidate() -> None:

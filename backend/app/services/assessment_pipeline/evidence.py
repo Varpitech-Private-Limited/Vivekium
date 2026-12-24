@@ -53,6 +53,7 @@ from __future__ import annotations
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Iterable
 
@@ -391,9 +392,15 @@ async def load_inputs(
     The transcript, the answer locators, the structured answers, the
     candidate's name parts and the Validation section. Every read RAISES on a
     failure; none is absorbed into "nothing recorded".
+
+    AN AI INTERVIEW (`miti.interview`) is graded on its main questions only
+    (an unused reserve was never asked), each on the main answer and the extra
+    turn answer as `assessment_answers.answer_json` holds them, neutralised,
+    and carries its conduct steps.
     """
     from app.models.candidate import Candidate
     from app.services.assessment_pipeline.validation import validation_section
+    from app.services.miti import interview
 
     messages = (
         await session.execute(
@@ -403,14 +410,38 @@ async def load_inputs(
         )
     ).scalars().all()
     candidate = await session.get(Candidate, link.candidate_id)
+    structured = await structured_answers(session, link.id)
+    answers = answers_by_key(messages)
+    locators = await answer_records(session, link.id)
+    conduct_steps = 0
+    if interview.is_interview(conversation):
+        # The messages keep the original words for the transcript; every later
+        # stage reads the main and the extra turn answer of `answer_json`,
+        # neutralised, at the messages' locators (in turn order).
+        locators = {
+            key: [
+                replace(record, text=text)
+                for record, text in zip(records, interview.answer_text(structured.get(key)))
+            ]
+            for key, records in locators.items()
+        }
+        questions = interview.issued(conversation, questions)
+        answers = {
+            str(question.id): [
+                text for text in interview.answer_text(structured.get(str(question.id))) if text
+            ]
+            for question in questions
+        }
+        conduct_steps = (await interview.conduct(session, conversation.id)).steps
     return AssessmentInputs(
         job=job,
         link=link,
         conversation=conversation,
         questions=tuple(questions),
-        answers=answers_by_key(messages),
-        locators=await answer_records(session, link.id),
-        structured=await structured_answers(session, link.id),
+        answers=answers,
+        locators=locators,
+        structured=structured,
         subject_names=tuple(str(getattr(candidate, "full_name", "") or "").split()),
         validation=await validation_section(session, link),
+        conduct_steps=conduct_steps,
     )

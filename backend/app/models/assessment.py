@@ -51,6 +51,8 @@ END_REASON_VALUES: tuple[str, ...] = (
     "no_conflict_outstanding",
     "evidence_sufficient",
     "prompts_exhausted",
+    # The interview ended because no question could be written (0169).
+    "generation_failed",
 )
 
 
@@ -154,8 +156,8 @@ class CandidateQuestion(Base, UUIDPKMixin, CreatedAtMixin):
 
     THE MESSAGE KEY IS THIS ROW'S OWN ID, NOT ITS COMPETENCY ID. This docstring
     said `question_key = str(CandidateQuestion.competency_id)` and had been
-    wrong since the unified conversation landed: `turns.conversation_prompts`
-    stamps `str(question.id)`, and `functional_assessment._score_item` looks the
+    wrong since the unified conversation landed: the engine (`turns`) stamps
+    `str(question.id)`, and `functional_assessment._score_item` looks the
     answer up with `answers.get(str(question.id))`. Those two agree, which is
     why nothing was broken -- but a reader who trusts this sentence writes a
     join against `competency_id`, gets zero rows, and cannot see why. Grouping
@@ -320,9 +322,10 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     next_question_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     # ── Assessment mode (migrations 0081 and 0165) ───────────────────────────
-    # `paper` is every assessment not started before the paper existed (W-89):
-    # the invitation writes it, and opening an older invitation nobody started
-    # moves it over. The other values say what an earlier row was.
+    # `conversational` is every interview (W-106): the invitation writes it,
+    # and opening an unfinished older assessment resets it to one
+    # (`assessment_conversation.restart`). The other values say what an
+    # earlier row was.
     mode: Mapped[str] = mapped_column(
         String(20), nullable=False, default="conversational",
         server_default="conversational",
@@ -369,10 +372,9 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     delivered_prompt: Mapped[str | None] = mapped_column(Text)
 
     # ── When the prompt on screen was delivered (migration 0076) ─────────────
-    # Stamped ONCE per turn, when the turn is opened (`services/
-    # assessment_conversation/turns.open_turn`), and never by a reload: the
-    # turn's deadline is measured from it on the server, so re-stamping on
-    # every open would hand a candidate a fresh clock for refreshing the page.
+    # Stamped ONCE per prompt, when it is shown (`services/
+    # assessment_conversation/turns`), and never by a reload: the time spent
+    # on an answer is measured from it on the server.
     prompt_shown_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # ── Invitation + progress tracking (migration 0018) ──────────────────────
@@ -474,9 +476,10 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     # "could not prepare" state with a retry, never an endless "preparing".
     questions_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    # ── The assessment paper's one clock (migration 0165), mode `paper` only ──
-    # The server's own deadline; a pause moves it. `submit_reason` says who
-    # closed the paper: the candidate, the clock, or a session that ended.
+    # ── The one interview clock (migrations 0165, 0169) ──────────────────────
+    # The server's own deadline; a pause moves it. `submit_reason` says what
+    # ended it: every question answered (`candidate`), the clock, or a session
+    # that ended (proctoring, or no question could be written).
     deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     submit_reason: Mapped[str | None] = mapped_column(String(20))
 

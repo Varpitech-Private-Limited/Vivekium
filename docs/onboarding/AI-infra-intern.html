@@ -1,0 +1,1488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How AI works inside Vivekium: a guide for interns</title>
+<style>
+  :root { --bg: #000; --fg: #f2f2f2; --muted: #a8a8a8; --line: #2a2a2a; --panel: #0b0b0b; --accent: #b7a4ff; --code: #141414; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.7 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .topbar { position: fixed; top: 0; left: 0; right: 0; height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: rgba(0,0,0,0.92); border-bottom: 1px solid var(--line); z-index: 30; }
+  .topbar .name { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #toc-toggle { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; font: inherit; font-size: 14px; line-height: 1.3; white-space: nowrap; flex-shrink: 0; cursor: pointer; }
+  #toc-toggle:hover { border-color: var(--accent); }
+  #sidebar { position: fixed; top: 52px; bottom: 0; left: 0; width: 300px; overflow-y: auto; padding: 16px 12px 40px; background: var(--panel); border-right: 1px solid var(--line); z-index: 20; transition: transform 0.2s ease; font-size: 14px; line-height: 1.45; }
+  #sidebar ul { list-style: none; margin: 0; padding: 0; }
+  #sidebar li { margin: 2px 0; }
+  #sidebar li ul { padding-left: 12px; border-left: 1px solid var(--line); margin: 2px 0 8px 6px; }
+  #sidebar a { display: block; padding: 4px 8px; border-radius: 4px; color: var(--fg); text-decoration: none; }
+  #sidebar li.sub a { color: var(--muted); }
+  #sidebar a:hover { background: #1a1a1a; color: #fff; }
+  main { padding: 76px 24px 80px; transition: margin-left 0.2s ease; }
+  .content { max-width: 74ch; margin: 0 auto; }
+  body.toc-open main { margin-left: 300px; }
+  body:not(.toc-open) #sidebar { transform: translateX(-100%); }
+  h1 { font-size: 2rem; line-height: 1.25; margin: 0 0 16px; }
+  h2 { font-size: 1.5rem; margin: 56px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.2rem; margin: 36px 0 8px; }
+  p, li { color: var(--fg); }
+  strong { color: #fff; }
+  code { background: var(--code); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; font: 0.88em/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+  pre { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 12px; overflow-x: auto; }
+  pre code { border: 0; padding: 0; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 32px 0; }
+  blockquote { margin: 16px 0; padding: 8px 16px; border-left: 3px solid var(--accent); background: #0d0b16; }
+  .table-wrap { overflow-x: auto; margin: 16px 0; }
+  table { border-collapse: collapse; font-size: 14.5px; line-height: 1.5; min-width: 100%; }
+  th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #111; }
+  .diagram { margin: 20px 0; padding: 12px; background: #050505; border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+  .diagram pre.mermaid { background: transparent; border: 0; margin: 0; text-align: center; }
+  @media (max-width: 900px) {
+    body.toc-open main { margin-left: 0; }
+    #sidebar { width: min(86vw, 320px); box-shadow: 0 0 0 100vmax rgba(0,0,0,0.6); }
+    body:not(.toc-open) #sidebar { box-shadow: none; }
+    main { padding: 72px 16px 64px; }
+    body { font-size: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) { #sidebar, main { transition: none; } html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <button id="toc-toggle" type="button" aria-controls="sidebar" aria-expanded="false">Contents</button>
+  <span class="name">How AI works inside Vivekium: a guide for interns</span>
+</header>
+<nav id="sidebar" aria-label="Table of contents">
+<ul><li><a href="#1-read-this-first-five-facts">1. Read this first: five facts</a></li><li><a href="#2-the-words-you-will-hear">2. The words you will hear</a></li><li><a href="#3-the-whole-system-end-to-end">3. The whole system, end to end</a><ul><li class="sub"><a href="#diagram-1-the-overall-system">Diagram 1: the overall system</a></li><li class="sub"><a href="#diagram-2-one-candidate39s-journey-as-a-timeline">Diagram 2: one candidate&#39;s journey as a timeline</a></li></ul></li><li><a href="#4-how-work-is-dispatched">4. How work is dispatched</a><ul><li class="sub"><a href="#diagram-3-request-and-dispatch-flow">Diagram 3: request and dispatch flow</a></li></ul></li><li><a href="#5-every-place-an-llm-is-called">5. Every place an LLM is called</a><ul><li class="sub"><a href="#the-router">The router</a></li><li class="sub"><a href="#diagram-4-inside-the-router">Diagram 4: inside the router</a></li><li class="sub"><a href="#the-task-to-model-map">The task-to-model map</a></li><li class="sub"><a href="#the-call-sites">The call sites</a></li></ul></li><li><a href="#6-retrieval-pgvector-and-embeddings">6. Retrieval: pgvector and embeddings</a><ul><li class="sub"><a href="#what-is-embedded-and-when">What is embedded, and when</a></li><li class="sub"><a href="#diagram-5-the-indexing-pipeline">Diagram 5: the indexing pipeline</a></li><li class="sub"><a href="#diagram-6-hybrid-evidence-retrieval-for-vaada-miti-and-siddhi">Diagram 6: hybrid evidence retrieval (for Vaada, Miti and Siddhi)</a></li></ul></li><li><a href="#7-ai-match-yukti-how-candidates-are-ranked">7. AI Match (Yukti): how candidates are ranked</a><ul><li class="sub"><a href="#diagram-7-ai-match">Diagram 7: AI Match</a></li></ul></li><li><a href="#8-the-agentic-parts">8. The agentic parts</a><ul><li class="sub"><a href="#the-agent-table">The agent table</a></li><li class="sub"><a href="#diagram-8-the-agent-loop">Diagram 8: the agent loop</a></li><li class="sub"><a href="#the-tool-layer">The tool layer</a></li><li class="sub"><a href="#diagram-9-data-and-context-flow-per-agent">Diagram 9: data and context flow per agent</a></li></ul></li><li><a href="#9-the-generative-parts">9. The generative parts</a><ul><li class="sub"><a href="#91-writing-the-assessment-paper-vaada">9.1 Writing the assessment paper (Vaada)</a></li><li class="sub"><a href="#diagram-10-paper-generation">Diagram 10: paper generation</a></li><li class="sub"><a href="#92-the-assessment-loop-tatva-assessment">9.2 The assessment loop (Tatva Assessment)</a></li><li class="sub"><a href="#diagram-11-sitting-and-grading-the-paper">Diagram 11: sitting and grading the paper</a></li><li class="sub"><a href="#93-proctoring-analysis">9.3 Proctoring analysis</a></li><li class="sub"><a href="#diagram-12-proctoring">Diagram 12: proctoring</a></li><li class="sub"><a href="#94-writing-the-v-hint-analysis">9.4 Writing the V-HINT Analysis</a></li><li class="sub"><a href="#diagram-13-report-writing">Diagram 13: report writing</a></li><li class="sub"><a href="#95-other-generators">9.5 Other generators</a></li></ul></li><li><a href="#10-the-harness">10. The harness</a><ul><li class="sub"><a href="#what-each-part-proves">What each part proves</a></li><li class="sub"><a href="#diagram-14-the-harness-and-evaluation-flow">Diagram 14: the harness and evaluation flow</a></li></ul></li><li><a href="#11-evaluation">11. Evaluation</a><ul><li class="sub"><a href="#what-exists">What exists</a></li><li class="sub"><a href="#diagram-15-what-is-measured-and-what-is-not">Diagram 15: what is measured and what is not</a></li></ul></li><li><a href="#12-guardrails">12. Guardrails</a><ul><li class="sub"><a href="#diagram-16-guardrail-layers">Diagram 16: guardrail layers</a></li><li class="sub"><a href="#the-list">The list</a></li><li class="sub"><a href="#fallbacks-and-degradations">Fallbacks and degradations</a></li></ul></li><li><a href="#13-how-do-we-know-we-are-right">13. How do we know we are right?</a></li><li><a href="#14-why-vivekium-gives-different-results-from-generic-ai-hiring-tools">14. Why Vivekium gives different results from generic AI hiring tools</a></li><li><a href="#15-severe-vulnerabilities-logical-faults-and-improvements">15. Severe vulnerabilities, logical faults and improvements</a><ul><li class="sub"><a href="#diagram-17-where-the-top-risks-sit">Diagram 17: where the top risks sit</a></li><li class="sub"><a href="#ranked-findings">Ranked findings</a></li><li class="sub"><a href="#documents-that-disagree-with-the-code">Documents that disagree with the code</a></li></ul></li><li><a href="#16-where-to-go-next">16. Where to go next</a></li></ul>
+</nav>
+<main>
+<article class="content">
+<h1>How AI works inside Vivekium: a guide for interns</h1>
+<p><strong>Status:</strong> onboarding guide. <strong>Written:</strong> 2026-12-24, from the code on branch <code>fix/site-match-html</code>. <strong>Audience:</strong> a new intern who knows the product but not its AI.</p>
+<p>This guide is evidence first. Every claim names a file and a function. Every count comes from a command that was run on the working tree; the command is given where it matters. Where the documents and the code disagree, both are named. Anything decided but not built is marked <strong>decided, pending</strong>.</p>
+<p>Rules for this guide come from <a href="../../CLAUDE.md">CLAUDE.md</a>, <a href="../engineering/ai-runtime.md">the AI rules</a>, <a href="../architecture/AI_RUNTIME.md">the AI runtime</a> and <a href="../decisions/REGISTER.md">the register</a>. If this page and those disagree, they win.</p>
+<hr>
+<h2 id="1-read-this-first-five-facts">1. Read this first: five facts</h2>
+<ol>
+<li><strong>The models are OpenAI and Voyage, called directly. Not Amazon Bedrock.</strong> Bedrock was the plan on 2026-11-29. The owner reversed it on 2026-12-08 (register A-32, &quot;final&quot;). The code has no Bedrock call: <code>grep -rni bedrock backend/app</code> finds nothing. If someone tells you &quot;LLMs on Bedrock&quot;, that is the old plan.</li>
+<li><strong>There are exactly three model ids.</strong> <code>gpt-6.1-terra</code> judges and writes. <code>gpt-6-luna</code> extracts and classifies. <code>voyage-4</code> makes every embedding. They live in one file, <code>backend/app/config/llm_providers.py</code> (<code>MODEL_TERRA</code>, <code>MODEL_LUNA</code>, <code>EMBEDDING_MODEL</code>). A test greps the code for any other model id (<code>tests/test_llm_task_routing.py</code>).</li>
+<li><strong>The model returns words. Code decides what they are worth.</strong> Points, caps and grades are arithmetic in code. No number reaches a client.</li>
+<li><strong>A paper is graded by code, not by a model.</strong> Since 2026-12-24 (W-89) a new Tatva Assessment is a timed paper of choices and up to two coding answers. Only a coding answer is read by a model.</li>
+<li><strong>Nothing yet proves that a chosen candidate was a good hire.</strong> There is no outcome loop. Section 11 explains this honestly.</li>
+</ol>
+<hr>
+<h2 id="2-the-words-you-will-hear">2. The words you will hear</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Word</th>
+<th>What it means in the code</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Sutra</strong></td>
+<td>The agent that drafts Skills from a job description and writes the hidden assessment context. <code>services/hiring/sutra.py</code></td>
+</tr>
+<tr>
+<td><strong>Yukti</strong></td>
+<td>AI Match. Reads each resume against the saved Skills and produces one rank key. <code>services/yukti/</code></td>
+</tr>
+<tr>
+<td><strong>Vaada</strong></td>
+<td>Writes the assessment paper: questions, answer keys, what each option shows. <code>services/assessment_paper/</code></td>
+</tr>
+<tr>
+<td><strong>Miti</strong></td>
+<td>The only grading authority. <code>services/miti/</code></td>
+</tr>
+<tr>
+<td><strong>Siddhi</strong></td>
+<td>Composes reports and enforces citations. <code>services/siddhi/</code></td>
+</tr>
+<tr>
+<td><strong>V-HINT</strong></td>
+<td>The final, immutable analysis. Written by <code>services/vhint/</code> from Miti&#39;s grades</td>
+</tr>
+<tr>
+<td><strong>Contract snapshot</strong></td>
+<td>The frozen copy of a job&#39;s Skills that a candidate is assessed against. <code>services/assessment_contract.py</code></td>
+</tr>
+<tr>
+<td><strong>Router</strong></td>
+<td>The one door to the model vendor. <code>services/llm_router.py</code></td>
+</tr>
+<tr>
+<td><strong>Task</strong></td>
+<td>A background job declared with <code>@task(...)</code> in <code>backend/app/workers/</code></td>
+</tr>
+<tr>
+<td><strong>Degraded</strong></td>
+<td>A step that could not run fully, and says so in a record</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h2 id="3-the-whole-system-end-to-end">3. The whole system, end to end</h2>
+<h3 id="diagram-1-the-overall-system">Diagram 1: the overall system</h3>
+<div class="diagram"><pre class="mermaid">flowchart TD
+    C["Candidate applies&lt;br/&gt;resume upload"] --&gt; API["API Lambda&lt;br/&gt;backend/app/api"]
+    R["Recruiter saves Skills&lt;br/&gt;and publishes job"] --&gt; API
+    API --&gt;|"dispatch_after_commit"| Q["SQS queues&lt;br/&gt;waiting-person, mail, bulk,&lt;br/&gt;scoring, data-duties"]
+    Q --&gt; W["worker Lambda 120 s"]
+    Q --&gt; WL["worker-long Lambda 900 s"]
+    Q --&gt; F["Fargate task&lt;br/&gt;video only"]
+    WL --&gt; PARSE["parse_resume&lt;br/&gt;gpt-6-luna + voyage-4"]
+    PARSE --&gt; IDX["index_document&lt;br/&gt;context_chunks"]
+    PARSE --&gt; YUK["Yukti AI Match&lt;br/&gt;gpt-6.1-terra"]
+    W --&gt; SUT["Sutra skills draft&lt;br/&gt;gpt-6.1-terra"]
+    WL --&gt; GEN["Vaada writes paper&lt;br/&gt;gpt-6.1-terra, blind check"]
+    GEN --&gt; PAPER["Candidate sits paper&lt;br/&gt;60 minutes, server clock"]
+    PAPER --&gt; GRADE["Miti grades by code&lt;br/&gt;coding review by model"]
+    GRADE --&gt; PROC["Proctoring report&lt;br/&gt;code only"]
+    GRADE --&gt; VH["V-HINT Analysis&lt;br/&gt;code grades, model prose"]
+    PROC --&gt; VH
+    VH --&gt; DB[("Aurora PostgreSQL + pgvector&lt;br/&gt;row-level security")]
+    YUK --&gt; DB
+    DB --&gt; UI["Recruiter sees words&lt;br/&gt;never numbers"]</pre></div>
+<p><strong>Walkthrough.</strong></p>
+<ol>
+<li>A candidate uploads a resume. A recruiter saves Skills and publishes the job. Both reach the API Lambda (<code>docs/ARCHITECTURE.md</code>).</li>
+<li>The API never does slow work inline. It writes a row and sends a message after the commit (<code>workers/dispatch.py</code>, <code>dispatch_after_commit</code>).</li>
+<li>SQS carries the message to one of three runners. <code>worker</code> has 120 s. <code>worker-long</code> has 900 s. One Fargate task handles video only (<code>infra/modules/functions/main.tf</code>; <code>process_assessment_video</code> is <code>container=True</code>).</li>
+<li><code>pickready.parse_resume</code> extracts fields with <code>gpt-6-luna</code> and embeds the resume with <code>voyage-4</code> (<code>services/resume_parsing.py</code>, <code>extract_structured_fields</code>).</li>
+<li>Parsing dispatches two more tasks: <code>pickready.index_document</code> (chunks for evidence search) and <code>pickready.yukti_score_profile</code> (AI Match).</li>
+<li>When the candidate is invited, <code>pickready.generate_candidate_questions</code> writes a personal paper (<code>services/assessment_paper/generation.py</code>).</li>
+<li>The candidate sits the paper. The server holds the 60 minute clock (<code>assessment_paper/clock.py</code>, <code>PAPER_MINUTES = 60</code>).</li>
+<li>Miti grades by code (<code>services/miti/paper.py</code>). A coding answer is reviewed by a model first (<code>assessment_paper/coding_review.py</code>, <code>review</code>).</li>
+<li>The proctoring report is written by code (<code>services/proctoring/report.py</code>). No model reads proctoring.</li>
+<li>V-HINT waits for both reports, then writes the analysis (<code>services/vhint/gate.py</code>, <code>blocked_by</code>; <code>vhint/generation.py</code>, <code>generate</code>).</li>
+<li>Everything is stored in PostgreSQL under row-level security. The recruiter sees words, never scores.</li>
+</ol>
+<h3 id="diagram-2-one-candidate39s-journey-as-a-timeline">Diagram 2: one candidate&#39;s journey as a timeline</h3>
+<div class="diagram"><pre class="mermaid">sequenceDiagram
+    participant Cand as Candidate
+    participant API as API Lambda
+    participant Q as SQS
+    participant WK as Workers
+    participant LLM as OpenAI and Voyage
+    participant DB as PostgreSQL
+    Cand-&gt;&gt;API: Upload resume
+    API-&gt;&gt;DB: Save profile row, outbox row
+    API-&gt;&gt;Q: After commit, send parse_resume
+    Q-&gt;&gt;WK: parse_resume
+    WK-&gt;&gt;LLM: Extract fields with gpt-6-luna
+    WK-&gt;&gt;LLM: Embed resume with voyage-4
+    WK-&gt;&gt;DB: Save profile and vector
+    WK-&gt;&gt;Q: index_document and yukti_score_profile
+    WK-&gt;&gt;LLM: Yukti reads anonymised resume with gpt-6.1-terra
+    WK-&gt;&gt;DB: Verdict words and quotes, rank key in SQL
+    Cand-&gt;&gt;API: Accept invitation
+    API-&gt;&gt;Q: generate_candidate_questions
+    WK-&gt;&gt;LLM: Write questions, then answer them blind
+    WK-&gt;&gt;DB: Save whole paper or nothing
+    Cand-&gt;&gt;API: Answer questions for 60 minutes
+    API-&gt;&gt;DB: Store answers under row lock
+    API-&gt;&gt;Q: Finish, then review_paper_coding or run_functional_assessment
+    WK-&gt;&gt;LLM: Review coding answers only
+    WK-&gt;&gt;DB: Miti points by code, insert-only report
+    WK-&gt;&gt;LLM: V-HINT prose with grade words given
+    WK-&gt;&gt;DB: Immutable V-HINT Analysis</pre></div>
+<p><strong>Walkthrough.</strong></p>
+<ol>
+<li>The upload saves the profile and an outbox row in one transaction.</li>
+<li>Only after the commit does the message go to SQS. If the commit fails, no task runs.</li>
+<li>The parse task calls the extraction model and the embedding model, then saves both.</li>
+<li>Yukti reads a name-blind resume and returns verdict words with quotes. The rank key is computed in SQL when the list is read (<code>services/yukti/ranking.py</code>, <code>rank_score_sql</code>).</li>
+<li>On invitation, the paper is written and checked. It is saved whole or not at all (<code>generation.py</code> module docstring).</li>
+<li>Answers are stored as they come. At the end, code computes points (<code>assessment_paper/scoring.py</code>).</li>
+<li>Only coding answers go back to a model, for a band word.</li>
+<li>Miti writes an insert-only report. V-HINT turns grades into prose.</li>
+</ol>
+<hr>
+<h2 id="4-how-work-is-dispatched">4. How work is dispatched</h2>
+<h3 id="diagram-3-request-and-dispatch-flow">Diagram 3: request and dispatch flow</h3>
+<div class="diagram"><pre class="mermaid">flowchart LR
+    H["API handler"] --&gt; TX["One DB transaction"]
+    TX --&gt; OB["background_jobs row&lt;br/&gt;outbox"]
+    TX --&gt;|"commit"| AC["after_commit hook"]
+    AC --&gt; SQS["SQS queue"]
+    SQS --&gt; RT["runtime.run_task"]
+    RT --&gt; CL["jobs.claim&lt;br/&gt;ledger and heartbeat"]
+    CL --&gt;|"duplicate"| SKIP["Skip"]
+    CL --&gt;|"new"| RUN["Task body&lt;br/&gt;rls tenant or bypass"]
+    RUN --&gt;|"error, retry budget left"| RUN
+    RUN --&gt;|"5 receives failed"| DLQ["Dead-letter queue"]
+    SW["sweep_background_jobs&lt;br/&gt;hourly 08:00 to 21:00 IST"] --&gt; OB</pre></div>
+<p><strong>Walkthrough.</strong></p>
+<ol>
+<li>A handler opens one transaction. Inside it, <code>dispatch_after_commit</code> adds a <code>background_jobs</code> row (<code>workers/dispatch.py</code>).</li>
+<li>After the commit, the message is sent to SQS. <code>dispatch_once_after_commit</code> adds a dedupe key so one job is not ordered twice.</li>
+<li>The runner (<code>workers/runtime.py</code>, <code>run_task</code>) claims the job in the ledger (<code>workers/jobs.py</code>, <code>claim</code>). A job that is finished, or running with a live heartbeat, is skipped.</li>
+<li>Every task declares <code>rls=</code> (<code>workers/registry.py</code>, <code>task</code>). <code>tenant</code> runs under the tenant&#39;s row-level security. <code>bypass</code> must give a reason.</li>
+<li>Retries happen inside the invocation. After five failed receives SQS moves the message to a dead-letter queue (<code>infra/modules/queues</code>).</li>
+<li>A sweep re-drives lost idempotent jobs, up to three executions (<code>jobs.decide</code>, <code>MAX_EXECUTIONS</code>).</li>
+</ol>
+<p><strong>Counts.</strong> <code>grep -rE &quot;^@task\b&quot; backend/app | wc -l</code> gives <strong>64 tasks</strong>. Importing the registry gives the same 64. By queue: data-duties 28, waiting-person 13, mail 12, bulk 6 (one of them on Fargate), scoring 5. By row-level security: 50 <code>bypass</code>, 14 <code>tenant</code>.</p>
+<p><strong>Docs and code disagree here.</strong> <code>docs/spec/BACKGROUND_WORK.md</code> lists &quot;writing the assessment paper&quot; on <code>waiting-person</code> (<code>worker</code>, 120 s). The code puts it on <code>Queue.SCORING</code> (<code>workers/tasks_questions.py</code>). The code is right: a paper takes 158 s to 220 s to write (<code>docs/verification/ASSESSMENT_RELEASE_2026-12-24.md</code>), which would not fit 120 s.</p>
+<hr>
+<h2 id="5-every-place-an-llm-is-called">5. Every place an LLM is called</h2>
+<h3 id="the-router">The router</h3>
+<p>Every model call goes through one function: <code>llm_router.invoke_llm</code> (<code>chat_completion</code> is an alias). There is no second client.</p>
+<h3 id="diagram-4-inside-the-router">Diagram 4: inside the router</h3>
+<div class="diagram"><pre class="mermaid">flowchart TD
+    IN["invoke_llm(task_type, messages)"] --&gt; MAP["model_for(task_type)&lt;br/&gt;unknown type raises"]
+    MAP --&gt; KEY["key_for_model&lt;br/&gt;missing key raises"]
+    KEY --&gt; BRK{"Circuit breaker&lt;br/&gt;open?"}
+    BRK --&gt;|"yes"| FAIL["LLMUnavailableError"]
+    BRK --&gt;|"no"| COST{"Worst-case cost&lt;br/&gt;under ceiling?"}
+    COST --&gt;|"no"| FAIL
+    COST --&gt;|"yes"| ATT["_attempt&lt;br/&gt;OpenAI chat completions&lt;br/&gt;JSON mode, seed, no temperature"]
+    ATT --&gt; RES{"Result"}
+    RES --&gt;|"ok"| VC["vendor_contract check&lt;br/&gt;first response per model"]
+    VC --&gt; OUT["_Result to caller"]
+    RES --&gt;|"refusal"| REF["ModelRefusal, no retry"]
+    RES --&gt;|"cut off"| TR["Retry once with double tokens,&lt;br/&gt;then ResponseTruncated"]
+    RES --&gt;|"overflow"| OV{"Judging task?"}
+    OV --&gt;|"yes"| FAIL
+    OV --&gt;|"no"| SHR["Shrink, at most twice"] --&gt; ATT
+    RES --&gt;|"retryable error"| SC{"should_continue&lt;br/&gt;attempts, deadline, cost"}
+    SC --&gt;|"retry"| ATT
+    SC --&gt;|"stop"| FAIL</pre></div>
+<p><strong>Walkthrough.</strong></p>
+<ol>
+<li><code>model_for</code> (<code>config/llm_providers.py</code>) maps the task type to a model. An unknown type raises. There is no default.</li>
+<li><code>key_for_model</code> finds the right key. Terra and Luna have separate keys (<code>SETTINGS_ATTR_FOR_MODEL</code>). A missing key raises; it never borrows the other key.</li>
+<li>The circuit breaker opens after two failures, or at once on a 401 or 403. It cools down for 900 s (<code>_FAILURE_THRESHOLD</code>, <code>_COOLDOWN_SECONDS</code>).</li>
+<li>A cost ceiling refuses a call before it is sent if its worst case is too expensive (<code>_worst_case_cost_usd</code>, <code>_cost_exhausted</code>).</li>
+<li><code>_attempt</code> builds the request (<code>build_payload</code>). It sends JSON mode, a fixed seed (<code>20260829</code>), and no temperature, because the vendor accepts only its default (register AI-05).</li>
+<li>The retry loop is a small LangGraph graph (<code>_build_graph</code>, <code>should_continue</code>). It stops when attempts, the deadline or the cost would run out.</li>
+<li>A refusal is not retried (<code>ModelRefusal</code>). A cut-off answer gets one retry with double tokens, then fails (<code>ResponseTruncated</code>).</li>
+<li>A context overflow may shrink the prompt twice, but <strong>never</strong> for a judging task (<code>NEVER_COMPRESSED_TASKS</code>: <code>dimension_evaluation</code>, <code>answer_evaluation</code>, <code>coding_quality_review</code>, <code>yukti_matching</code>, <code>fill_blank_equivalence</code>, <code>assessment_paper_check</code>). A shortened judgement would be a different judgement.</li>
+<li>The first response on each model path is checked against a fixture (<code>reliability/vendor_contract.py</code>, <code>check_openai_response</code>).</li>
+<li>Cost is tallied per call (<code>services/cost_telemetry.py</code>, <code>note_usage</code>).</li>
+</ol>
+<h3 id="the-task-to-model-map">The task-to-model map</h3>
+<p><code>MODEL_FOR_TASK</code> in <code>config/llm_providers.py</code> has 21 task types. Terra runs 17. Luna runs 4: <code>fill_blank_equivalence</code>, <code>extraction</code>, <code>context_prefix</code>, <code>bgv_reply_extraction</code>. The rule is simple: if a task judges or writes, it is Terra. If it copies or sorts, it is Luna. An extraction task must never evaluate.</p>
+<h3 id="the-call-sites">The call sites</h3>
+<p><strong>Counts.</strong> <code>grep -rnE &quot;invoke_llm\(|chat_completion\(&quot; backend/app</code> (without the router itself and one docstring) gives <strong>30 call lines in 23 files</strong>. They group into the 26 call sites below. <code>ls backend/app/prompts/*.txt | wc -l</code> gives <strong>34 prompt templates</strong>, rendered by <code>prompts/registry.py</code> (<code>render</code>; a missing placeholder raises).</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>File and function</th>
+<th>Task, model</th>
+<th>Prompt</th>
+<th>Context fed in</th>
+<th>Output, and where it is checked</th>
+<th>On failure</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td><code>services/hiring/sutra.py</code>, <code>draft_skills</code></td>
+<td>skills_drafting, Terra</td>
+<td><code>sutra_skills_draft</code></td>
+<td>JD and narrative, pay redacted</td>
+<td>Three Skill groups; <code>_evaluate_draft</code></td>
+<td><code>SutraUnavailable</code>; no invented list</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>services/hiring/sutra.py</code>, context writer</td>
+<td>assessment_context, Terra</td>
+<td><code>sutra_assessment_context</code></td>
+<td>Saved Skills, leadership lines, JD</td>
+<td>Hidden context; <code>_evaluate_context</code> checks names unchanged</td>
+<td><code>SutraUnavailable</code> or <code>SutraRefused</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>services/yukti/judge.py</code>, <code>judge_batch</code></td>
+<td>yukti_matching, Terra</td>
+<td><code>yukti_matching_system</code></td>
+<td>Anonymised resume (6000 chars), Skills, needs</td>
+<td>Verdict words and quotes; <code>parse_response</code>, then <code>grounding.ground</code></td>
+<td>&quot;Not assessed&quot; with a reason</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>services/assessment_paper/writing.py</code>, <code>_call</code></td>
+<td>assessment_paper_writing, Terra</td>
+<td>6 writer and checker prompts</td>
+<td>Job, Skills, level, resume and project passages</td>
+<td>Question JSON; <code>verify.unit_defects</code>, <code>verify._text_defects</code></td>
+<td><code>CallFailed</code>; question rewritten or replaced</td>
+</tr>
+<tr>
+<td>5</td>
+<td>same, checker</td>
+<td>assessment_paper_check, Terra</td>
+<td>checker prompts</td>
+<td>The question without its key</td>
+<td>The reader&#39;s own answer; <code>verify.disagreement</code></td>
+<td>Not confirmed, not used</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>services/assessment_paper/coding_review.py</code>, <code>review</code></td>
+<td>coding_quality_review, Terra</td>
+<td><code>coding_paper_review</code></td>
+<td>Screened code, problem, reviewer notes, syntax fact</td>
+<td>Band word; <code>_evaluator</code>: quotes verbatim, number scan</td>
+<td><code>NOT_ASSESSED</code>; a guard hit goes to a person</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>services/vhint/prose.py</code>, <code>invoke</code> and <code>run</code></td>
+<td>report_synthesis, Terra</td>
+<td><code>vhint_tagging</code>, <code>vhint_writing</code>, <code>vhint_overall</code>, <code>vhint_join_stay</code>, <code>vhint_outcomes</code>, <code>vhint_role_offer</code></td>
+<td>Grade words, evidence units; <code>as_sent</code> removes steering lines</td>
+<td>JSON; each caller&#39;s <code>check</code>, <code>vhint/text_rules.py</code></td>
+<td><code>VHintGenerationFailed</code>; nothing written</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>services/resume_parsing.py</code>, <code>extract_structured_fields</code></td>
+<td>extraction, Luna</td>
+<td><code>resume_extraction_system</code></td>
+<td>Redacted resume after the hidden-text scan</td>
+<td>Fixed field schema</td>
+<td>Empty schema on bad JSON</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>services/rag/contextual.py</code>, <code>_generate_one</code></td>
+<td>context_prefix, Luna</td>
+<td><code>context_prefix</code></td>
+<td>Document and one chunk</td>
+<td>Short situating prefix; <code>_validate</code></td>
+<td>NULL prefix, degraded</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>services/projects/ai_reasoning.py</code>, <code>interpret</code></td>
+<td>project_evidence, Terra</td>
+<td><code>project_evidence_system</code></td>
+<td>Evidence pack from a repository</td>
+<td><code>validate_interpretation</code>: allowed refs, no score-shaped numbers</td>
+<td>Partly processed</td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>services/jd_generation.py</code>, <code>generate_jd_document</code></td>
+<td>jd_generation, Terra</td>
+<td><code>jd_document</code></td>
+<td>Recruiter brief</td>
+<td><code>_looks_like_jd_document</code>, <code>strip_em_dashes</code></td>
+<td>Template, <code>generated_by_ai=False</code></td>
+</tr>
+<tr>
+<td>12</td>
+<td><code>services/jd_generation.py</code>, <code>generate_job_description</code></td>
+<td>jd_generation, Terra</td>
+<td><code>jd_generation_system</code></td>
+<td>Brief</td>
+<td><code>_try_parse</code>, <code>_coerce_jd</code></td>
+<td>Template with no <code>generated_by_ai</code> flag</td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>services/leadership/draft.py</code></td>
+<td>leadership_draft, Terra</td>
+<td><code>leadership_draft_system</code></td>
+<td>Leader record, fenced web sources</td>
+<td><code>_evaluate</code>, <code>_clean</code></td>
+<td>&quot;failed&quot;, the leader writes it</td>
+</tr>
+<tr>
+<td>14</td>
+<td><code>services/company_research.py</code></td>
+<td>company_profile_research, Terra</td>
+<td><code>company_research_system</code></td>
+<td>Fenced web hits</td>
+<td><code>_normalise</code>, <code>_evaluate_for</code></td>
+<td>Empty sections, degraded</td>
+</tr>
+<tr>
+<td>15</td>
+<td><code>services/web_research.py</code>, <code>_evaluate_node</code></td>
+<td>bd_reach_evaluate, Terra</td>
+<td><code>bd_reach_evaluate_system</code></td>
+<td>Batches of web hits</td>
+<td><code>parse_evaluation</code>, <code>ground_contacts</code></td>
+<td>Batch skipped</td>
+</tr>
+<tr>
+<td>16</td>
+<td><code>services/bgv_agent.py</code>, <code>draft_verification_email</code></td>
+<td>email_composition, Terra</td>
+<td><code>bgv_verification_request</code></td>
+<td>Redacted fact block</td>
+<td><code>verify_grounding</code></td>
+<td>Template, <code>generated_by_ai=False</code></td>
+</tr>
+<tr>
+<td>17</td>
+<td><code>services/bgv.py</code>, <code>parse_reply</code></td>
+<td>bgv_reply_extraction, Luna</td>
+<td><code>bgv_reply_extraction_system</code></td>
+<td>Raw employer email, up to 24000 chars</td>
+<td><code>validate_parsed_fields</code></td>
+<td><code>BGVParseError</code></td>
+</tr>
+<tr>
+<td>18</td>
+<td><code>services/gap_analysis.py</code></td>
+<td>report_synthesis, Terra</td>
+<td><code>report_gap_probes</code></td>
+<td>Remarks, candidate answers, pay redacted</td>
+<td>Count, length, <code>siddhi.numbers.scan_text</code></td>
+<td>Empty state</td>
+</tr>
+<tr>
+<td>19</td>
+<td><code>api/candidates.py</code>, <code>rewrite_team_review</code></td>
+<td>report_synthesis, Terra</td>
+<td>inline string</td>
+<td>Recruiter&#39;s own remarks</td>
+<td><code>_clean_review_text</code></td>
+<td>Original text kept</td>
+</tr>
+<tr>
+<td>20</td>
+<td><code>services/siddhi/remarks.py</code></td>
+<td>report_synthesis, Terra</td>
+<td>inline, with <code>CANDIDATE_TEXT_IS_DATA</code></td>
+<td>Item evidence via <code>fragments.as_data</code></td>
+<td>Word count, number scan, banned phrases</td>
+<td>Template, <code>source=&quot;template&quot;</code></td>
+</tr>
+<tr>
+<td>21</td>
+<td><code>services/miti/pipeline.py</code>, <code>_run_evaluator</code></td>
+<td>dimension_evaluation, Terra</td>
+<td><code>dimensions.render_prompt</code></td>
+<td>One evaluator&#39;s evidence</td>
+<td>Band and refs; <code>parse_result</code> drops refs not shown</td>
+<td>Degraded</td>
+</tr>
+<tr>
+<td>22</td>
+<td><code>services/miti/items.py</code> via <code>miti/live.py</code></td>
+<td>answer_evaluation, Terra</td>
+<td><code>assessment_answer_scoring</code></td>
+<td>Question, redacted answer</td>
+<td><code>parse_score</code>, <code>_critic</code></td>
+<td>Not assessed</td>
+</tr>
+<tr>
+<td>23</td>
+<td><code>services/assessment_formats/evaluation.py</code>, <code>evaluate</code></td>
+<td>answer_evaluation, Terra</td>
+<td>per type</td>
+<td>Answer, rubric</td>
+<td><code>_parse</code>, <code>_evaluator</code></td>
+<td>Not assessed</td>
+</tr>
+<tr>
+<td>24</td>
+<td><code>services/assessment_formats/scoring.py</code>, <code>semantically_equivalent</code></td>
+<td>fill_blank_equivalence, Luna</td>
+<td><code>assessment_fill_blank_equivalence</code></td>
+<td>Two short strings</td>
+<td><code>{equivalent: bool}</code></td>
+<td>Not assessed</td>
+</tr>
+<tr>
+<td>25</td>
+<td><code>services/interviewer.py</code>, <code>_decide_assess</code>, <code>challenge_non_answer</code></td>
+<td>conversation_turn, Terra</td>
+<td><code>interview_follow_up_decision</code>, <code>interview_challenge</code></td>
+<td>Screened answer, transcript</td>
+<td><code>_decide_validate</code>, <code>inspect_agent_output</code></td>
+<td>Scripted question</td>
+</tr>
+<tr>
+<td>26</td>
+<td><code>services/ppi_interview.py</code>, <code>write_question</code>; <code>services/answer_classification.py</code>, <code>classify</code></td>
+<td>conversation_turn, Terra</td>
+<td><code>ppi_write_question</code>, <code>answer_classification_system</code></td>
+<td>Evidence brief, transcript</td>
+<td><code>_evaluate</code>, <code>_interpret</code></td>
+<td>Bank question; &quot;substantive&quot;</td>
+</tr>
+</tbody></table></div>
+<p>Rows 20 to 26 serve only the <strong>older conversation assessment</strong>. Since W-89 no new assessment uses typed or spoken interviews or AI follow-ups. Only candidates who started before the paper finish that way (<code>services/assessment_conversation/__init__.py</code>; register W-89, W-91). Removing the old engine is an owed change in the register.</p>
+<p><strong>One task type has no caller.</strong> <code>triangulation</code> is in <code>MODEL_FOR_TASK</code>, but the triangulation step is plain code (<code>miti/triangulation.py</code>, <code>triangulate</code>). It is a routing row nothing uses.</p>
+<hr>
+<h2 id="6-retrieval-pgvector-and-embeddings">6. Retrieval: pgvector and embeddings</h2>
+<h3 id="what-is-embedded-and-when">What is embedded, and when</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Vector</th>
+<th>Text</th>
+<th>Written by</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>profiles.embedding</code></td>
+<td>The resume text</td>
+<td><code>resume_parsing.py</code>; <code>matching._backfill_missing_embeddings</code> fills NULLs</td>
+<td>On every resume parse</td>
+</tr>
+<tr>
+<td><code>jobs.embedding</code></td>
+<td>Title, department, grade, experience band, parts of the JD, pay redacted (<code>yukti/inputs.jd_text</code>)</td>
+<td><code>matching._run_matching</code></td>
+<td>Every matching run; set to NULL on a JD edit (<code>models/job.py</code>, <code>_invalidate_job_embedding</code>)</td>
+</tr>
+<tr>
+<td><code>context_chunks.embedding</code></td>
+<td>A chunk of 400 characters, 75 overlap, with a situating prefix (<code>rag/chunking.py</code>, <code>rag/contextual.embedding_input</code>)</td>
+<td><code>rag/index.index_document</code></td>
+<td>Resume parse, JD publish, assessment finish, and a nightly sweep</td>
+</tr>
+<tr>
+<td><code>jobs.reach_embedding</code></td>
+<td>BD AI Reach text</td>
+<td><code>reach_embeddings.py</code></td>
+<td>From <code>bd_leads</code></td>
+</tr>
+</tbody></table></div>
+<p>All vectors are <code>voyage-4</code>, 1024 wide (<code>services/embeddings.py</code>, <code>EMBEDDING_DIM</code>). Each chunk records its model, contract version (<code>v1-1024-doc</code>) and time with the vector (<code>embeddings.provenance_for</code>). Without a key, the code makes a pseudo-random vector off production and <strong>refuses</strong> in production (<code>embeddings.embed</code> raises <code>EmbeddingUnavailable</code>).</p>
+<p>All vector indexes are HNSW with cosine distance, <code>&lt;=&gt;</code> (migrations <code>0001_initial</code>, <code>0054</code>, <code>0058</code>, <code>0098</code>). The lexical side uses generated <code>to_tsvector(&#39;english&#39;, ...)</code> columns with GIN indexes (<code>profiles.resume_tsv</code>, <code>context_chunks.content_tsv</code>).</p>
+<p><strong>Docs and code disagree here.</strong> <code>docs/architecture/AI_RUNTIME.md</code> says the index sweeps run hourly. Terraform runs <code>reconcile_context_index</code> and <code>repair_semantic_index</code> nightly at 02:00 India time (<code>infra/modules/schedules/main.tf</code>, <code>cron(0 2 * * ? *)</code>). Terraform is what runs.</p>
+<h3 id="diagram-5-the-indexing-pipeline">Diagram 5: the indexing pipeline</h3>
+<div class="diagram"><pre class="mermaid">flowchart TD
+    SRC["Resume parsed, JD published,&lt;br/&gt;assessment finished"] --&gt; IDX["pickready.index_document"]
+    IDX --&gt; CH["rag/chunking&lt;br/&gt;400 chars, 75 overlap"]
+    CH --&gt; SHA{"content_sha256&lt;br/&gt;changed?"}
+    SHA --&gt;|"no"| KEEP["Keep old chunk"]
+    SHA --&gt;|"yes"| PRE["context_prefix&lt;br/&gt;gpt-6-luna"]
+    PRE --&gt; EMB["voyage-4 embed&lt;br/&gt;1024 dims"]
+    EMB --&gt;|"ok"| ROW["context_chunks row&lt;br/&gt;vector + model + version + time"]
+    EMB --&gt;|"failed"| NULLV["Row with NULL vector&lt;br/&gt;still keyword searchable"]
+    NIGHT["Nightly 02:00 IST"] --&gt; REC["reconcile_context_index&lt;br/&gt;NOT EXISTS check"]
+    NIGHT --&gt; REP["repair_semantic_index&lt;br/&gt;re-embed NULL, old or wrong width"]
+    REC --&gt; IDX
+    REP --&gt; ROW</pre></div>
+<p><strong>Walkthrough.</strong></p>
+<ol>
+<li>Three events start indexing: a parsed resume, a published JD, a finished assessment.</li>
+<li>The text is cut into small chunks. An unchanged chunk is kept, so nothing is paid twice.</li>
+<li>Luna writes a short prefix that says where the chunk sits in its document. It never judges the chunk (<code>llm_providers.py</code>, the comment on <code>context_prefix</code>).</li>
+<li>Voyage embeds prefix plus chunk. The row stores the vector and its provenance in one statement.</li>
+<li>If embedding fails, the row keeps a NULL vector. Keyword search still finds it.</li>
+<li>Each night, one sweep finds documents with no chunks. Another re-embeds NULL, retired or wrong-width vectors.</li>
+</ol>
+<h3 id="diagram-6-hybrid-evidence-retrieval-for-vaada-miti-and-siddhi">Diagram 6: hybrid evidence retrieval (for Vaada, Miti and Siddhi)</h3>
+<div class="diagram"><pre class="mermaid">flowchart LR
+    AG["Agent asks for evidence"] --&gt; ER["services/evidence_retrieval"]
+    ER --&gt; TX["tools.execute&lt;br/&gt;grant, stage, tenant checked"]
+    TX --&gt; RT["rag/retrieval.retrieve_with_record"]
+    RT --&gt; SEM["Semantic: HNSW cosine&lt;br/&gt;ef_search 100, strict order"]
+    RT --&gt; LEX["Lexical: to_tsquery + ts_rank"]
+    SEM --&gt; RRF["RRF fusion, k = 60&lt;br/&gt;depth 20"]
+    LEX --&gt; RRF
+    RRF --&gt; SCR["safety/content.screen_chunks&lt;br/&gt;quarantine instruction-shaped text"]
+    SCR --&gt; RR{"RETRIEVAL_RERANKER"}
+    RR --&gt;|"voyage"| VR["Voyage rerank-2.5"]
+    RR --&gt;|"lexical or Voyage down"| LR["lexical_order&lt;br/&gt;recorded degraded"]
+    VR --&gt; PK["rag/context.assemble&lt;br/&gt;2000 token budget"]
+    LR --&gt; PK
+    PK --&gt; BACK["Top 3 passages to the agent"]</pre></div>
+<p><strong>Walkthrough.</strong></p>
+<ol>
+<li>An agent never queries the index directly. It goes through <code>services/evidence_retrieval</code>, which calls the tool layer (<code>services/tools/</code>).</li>
+<li>The tool layer checks the grant, the stage and the tenant before reading a row.</li>
+<li>Two searches run: a vector search and a full-text search. There is no BM25 and no trigram.</li>
+<li>Reciprocal rank fusion merges them (<code>rag/retrieval.py</code>, <code>fuse</code>; <code>RRF_K = 60</code>, <code>CANDIDATE_DEPTH = 20</code>, <code>DEFAULT_TOP_K = 5</code>).</li>
+<li>Chunks that look like instructions are quarantined and logged as <code>safety.chunk_quarantined</code> (register A-20).</li>
+<li>A reranker reorders them. One backend is chosen per deployment and validated (<code>rag/reranker.py</code>, <code>configured_backend</code>). If Voyage fails, the lexical pass runs and the record says <code>degraded: true</code>. Production&#39;s live value is not recorded in <code>docs/verification/</code>.</li>
+<li>Whole chunks are packed into 2000 tokens (<code>rag/context.py</code>, <code>MAX_CONTEXT_TOKENS</code>).</li>
+</ol>
+<hr>
+<h2 id="7-ai-match-yukti-how-candidates-are-ranked">7. AI Match (Yukti): how candidates are ranked</h2>
+<p><strong>The key surprise:</strong> AI Match does <strong>not</strong> use the chunk index above. Yukti reads each whole resume, anonymised and cut to 6000 characters (<code>yukti/config.py</code>, <code>RESUME_CHARS = 6000</code>). The vector and keyword search only decide which databank strangers join the pool.</p>
+<h3 id="diagram-7-ai-match">Diagram 7: AI Match</h3>
+<div class="diagram"><pre class="mermaid">flowchart TD
+    GATE["matching._run_matching&lt;br/&gt;job open, Skills saved, cycle exists"] --&gt; POOL["Build the pool"]
+    POOL --&gt; L1["Every non-archived link&lt;br/&gt;_linked_stage"]
+    POOL --&gt; L2["Top 50 by vector distance&lt;br/&gt;_semantic_stage"]
+    POOL --&gt; L3["Top 50 by ts_rank&lt;br/&gt;_keyword_stage + ontology.expand"]
+    L2 --&gt; CONS["Consent re-checked&lt;br/&gt;start_sourced"]
+    L3 --&gt; CONS
+    L1 --&gt; PREP["inputs.prepare_resume&lt;br/&gt;anonymise, redact pay,&lt;br/&gt;neutralise injection, cut 6000"]
+    CONS --&gt; PREP
+    PREP --&gt; JUDGE["judge.judge_batch&lt;br/&gt;gpt-6.1-terra, one resume per call"]
+    JUDGE --&gt; WORDS["Per Skill: strong, some or none&lt;br/&gt;+ verbatim quote"]
+    WORDS --&gt; GR["grounding.ground&lt;br/&gt;quote must exist in resume"]
+    GR --&gt; PTS["scoring.component_scores&lt;br/&gt;strong 1, some 0.5, none 0"]
+    PTS --&gt; PRE["pre score&lt;br/&gt;Must 45, Nice 15, Role 20,&lt;br/&gt;Experience 15, Need 5"]
+    PRE --&gt; KEY["ranking.rank_score_sql&lt;br/&gt;blend with assessment, 70 percent default&lt;br/&gt;Must-have cap 71 after assessment"]
+    KEY --&gt; WORD["grade_word&lt;br/&gt;Highly Matching, Matching,&lt;br/&gt;Partly Matching, Not Matching"]</pre></div>
+<p><strong>Walkthrough.</strong></p>
+<ol>
+<li><strong>Gate.</strong> Matching runs only for an open job with saved Skills and an evaluation cycle (<code>services/matching.py</code>, <code>_run_matching</code>).</li>
+<li><strong>Pool.</strong> Every linked candidate is scored. Retrieval never decides who among them is scored. Vector and keyword search add up to 50 consenting databank candidates each. The two lists are a plain union, not fused.</li>
+<li><strong>Prepare.</strong> <code>yukti/inputs.prepare_resume</code> removes the name, employers, institutions, email, phone and profile links (<code>yukti/anonymise.py</code>, <code>anonymise</code>). It redacts pay. It neutralises injection with <code>conversation_guardrails.inspect_answer</code>. It cuts at 6000 characters on a line boundary.</li>
+<li><strong>Judge.</strong> One resume per call (<code>BATCH_SIZE = 1</code>), one corrective retry. The model returns only words: <code>strong</code>, <code>some</code> or <code>none</code>, and a quote, for each Skill, for experience level, for role fit and for each company need.</li>
+<li><strong>Ground.</strong> A quote must appear in the resume, word for word after normalising, at least 3 words and at most 300 characters (<code>yukti/grounding.py</code>, <code>is_grounded</code>).</li>
+<li><strong>Points.</strong> Code maps words to values (<code>yukti/scoring.py</code>, <code>VERDICT_VALUES</code>). The five parts are weighted 45, 15, 20, 15, 5 (<code>yukti/config.py</code>, <code>COMPONENT_WEIGHTS</code>; <code>_check</code> asserts they sum to 100). A part with no evidence is left out and the rest renormalise.</li>
+<li><strong>Rank key.</strong> Computed in SQL, never stored. With an assessment it is <code>(70 x assessment + 30 x pre) / 100</code> by default (<code>tenants.yukti_assessment_weight_pct</code>). A failed Must-have in the assessment caps it at 71 (<code>miti/caps.py</code>, <code>must_have_ceiling</code>).</li>
+<li><strong>Words.</strong> <code>ranking.grade_word</code> gives Highly Matching (90 and up), Matching (75 and up), Partly Matching (60 and up) or Not Matching. A failure gives &quot;Not assessed&quot; with a reason, never a substitute score (<code>failed_outcome</code>).</li>
+</ol>
+<p>Compensation, notice period and documents held are shown as words on their own line. They are never scored (<code>yukti/answers.py</code>).</p>
+<hr>
+<h2 id="8-the-agentic-parts">8. The agentic parts</h2>
+<p>There is no free-roaming agent. Each &quot;agent&quot; is a bounded worker. Code calls the tools; the model never calls a tool itself (no <code>tools=</code> or <code>tool_choice</code> in <code>llm_router.py</code>).</p>
+<h3 id="the-agent-table">The agent table</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Agent</th>
+<th>Job</th>
+<th>Context source</th>
+<th>Model</th>
+<th>How it calls the model</th>
+<th>Dispatched as</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Sutra</td>
+<td>Draft Skills; write hidden assessment context</td>
+<td>The JD and narrative, passed in</td>
+<td><code>gpt-6.1-terra</code></td>
+<td><code>chat_completion</code> inside <code>agent_loop.run_loop</code></td>
+<td><code>pickready.draft_job_skills</code>, waiting-person, <code>worker</code>, tenant</td>
+</tr>
+<tr>
+<td>Yukti</td>
+<td>Read a resume against Skills; one rank key</td>
+<td>Anonymised resume, saved Skills, frozen needs</td>
+<td><code>gpt-6.1-terra</code></td>
+<td><code>chat_completion</code> with one corrective retry; not <code>agent_loop</code></td>
+<td><code>pickready.run_matching</code> and <code>pickready.yukti_score_profile</code>, bulk, <code>worker-long</code>, bypass</td>
+</tr>
+<tr>
+<td>Vaada (paper)</td>
+<td>Write questions, keys, then check them blind</td>
+<td>Contract snapshot; resume and project passages via <code>evidence_retrieval</code></td>
+<td><code>gpt-6.1-terra</code></td>
+<td><code>invoke_llm</code> in its own round loop (<code>generation.py</code>)</td>
+<td><code>pickready.generate_candidate_questions</code>, scoring, <code>worker-long</code>, bypass</td>
+</tr>
+<tr>
+<td>Coding review</td>
+<td>Band each code answer</td>
+<td>The answer, problem, reviewer notes</td>
+<td><code>gpt-6.1-terra</code></td>
+<td><code>agent_loop.run_loop</code></td>
+<td><code>pickready.review_paper_coding</code>, scoring, tenant</td>
+</tr>
+<tr>
+<td>Miti (paper)</td>
+<td>Grade a paper</td>
+<td>Stored answers</td>
+<td>none</td>
+<td>No model</td>
+<td>inside <code>pickready.run_functional_assessment</code>, scoring, bypass</td>
+</tr>
+<tr>
+<td>Miti (older conversation)</td>
+<td>Grade answers and five dimensions</td>
+<td>Transcript via <code>retrieve_context</code></td>
+<td><code>gpt-6.1-terra</code></td>
+<td><code>agent_loop</code> and <code>invoke_llm</code></td>
+<td>same task</td>
+</tr>
+<tr>
+<td>Siddhi</td>
+<td>Report remarks for the older path; citation gate</td>
+<td>Miti grades, support passages</td>
+<td><code>gpt-6.1-terra</code></td>
+<td><code>agent_loop.run_loop</code></td>
+<td>same task</td>
+</tr>
+<tr>
+<td>V-HINT writer</td>
+<td>Tag questions, write prose, outcomes, join and stay wording</td>
+<td>The stored report and evidence units</td>
+<td><code>gpt-6.1-terra</code></td>
+<td><code>prose.run</code> (agent_loop around <code>invoke_llm</code>), loops run together</td>
+<td><code>pickready.generate_vhint_analysis</code>, scoring, tenant</td>
+</tr>
+<tr>
+<td>Project evidence</td>
+<td>Interpret a repository</td>
+<td>Deterministic evidence pack</td>
+<td><code>gpt-6.1-terra</code></td>
+<td>direct <code>invoke_llm</code></td>
+<td><code>pickready.process_candidate_project</code>, waiting-person, <code>worker</code></td>
+</tr>
+<tr>
+<td>Resume parser</td>
+<td>Extract fields; embed</td>
+<td>The resume file</td>
+<td><code>gpt-6-luna</code>, <code>voyage-4</code></td>
+<td><code>chat_completion</code></td>
+<td><code>pickready.parse_resume</code>, bulk</td>
+</tr>
+<tr>
+<td>Indexer</td>
+<td>Chunk prefix and embed</td>
+<td>Documents</td>
+<td><code>gpt-6-luna</code>, <code>voyage-4</code></td>
+<td><code>chat_completion</code></td>
+<td><code>pickready.index_document</code>, bulk</td>
+</tr>
+<tr>
+<td>Company research</td>
+<td>Company profile from web pages</td>
+<td>Tavily search and site pages</td>
+<td><code>gpt-6.1-terra</code></td>
+<td><code>agent_loop</code></td>
+<td><code>pickready.research_company_profile</code>, waiting-person</td>
+</tr>
+<tr>
+<td>BD AI Reach</td>
+<td>Judge web hits as real hiring pages</td>
+<td>Tavily</td>
+<td><code>gpt-6.1-terra</code></td>
+<td>direct <code>invoke_llm</code>, <strong>inside the API request</strong></td>
+<td>not dispatched</td>
+</tr>
+<tr>
+<td>Leadership</td>
+<td>Draft a leadership brief</td>
+<td>Leader record, web sources</td>
+<td><code>gpt-6.1-terra</code></td>
+<td><code>agent_loop</code></td>
+<td><code>pickready.draft_leadership</code>, waiting-person</td>
+</tr>
+<tr>
+<td>BGV</td>
+<td>Write the inquiry email; extract reply fields</td>
+<td>Fact block; the employer&#39;s reply</td>
+<td><code>gpt-6.1-terra</code>; <code>gpt-6-luna</code></td>
+<td><code>agent_loop</code>; <code>chat_completion</code></td>
+<td><code>pickready.send_bgv_inquiry</code>, mail; <code>pickready.parse_bgv_reply</code>, bulk</td>
+</tr>
+</tbody></table></div>
+<h3 id="diagram-8-the-agent-loop">Diagram 8: the agent loop</h3>
+<div class="diagram"><pre class="mermaid">flowchart TD
+    S["Caller plans the call"] --&gt; EX["execute(reflection)&lt;br/&gt;one model call, time-boxed"]
+    EX --&gt; EV["evaluate: deterministic Critique"]
+    EV --&gt;|"accepted"| VE["verify once"]
+    VE --&gt; OK["Return value"]
+    EV --&gt;|"rejected"| RF["reflection_text(reasons)&lt;br/&gt;no model call"]
+    RF --&gt; BUD{"Attempts, deadline,&lt;br/&gt;tokens left?"}
+    BUD --&gt;|"yes"| EX
+    BUD --&gt;|"no"| FB["Return fallback&lt;br/&gt;degraded = True"]
+    EX --&gt;|"LLMUnavailableError"| FB</pre></div>
+<p><strong>Walkthrough.</strong></p>
+<ol>
+<li><code>services/agent_loop.py</code>, <code>run_loop</code>, is plan, execute, evaluate, reflect, verify.</li>
+<li>The critic is plain code. If it rejects the answer, it writes the reasons as text. The next attempt reads them.</li>
+<li>Bounds: interactive 2 attempts, 26 s, 4096 tokens; background 3 attempts, 240 s, 12000 tokens.</li>
+<li>When the bounds run out, the loop returns the caller&#39;s fallback and marks it <code>degraded=True</code>. A degradation is logged (<code>agent_loop.degraded</code>) and put on the trace span.</li>
+<li>The loop is clamped to the Lambda time left (<code>runtime.run_task</code> sets <code>platform_remaining</code>). The router itself does not read that value.</li>
+</ol>
+<h3 id="the-tool-layer">The tool layer</h3>
+<p>Seven tools are registered (<code>services/tools/implementations.py</code>): <code>extract_jd</code>, <code>extract_resume</code>, <code>extract_assessment</code>, <code>extract_framework</code>, <code>validate_output</code>, <code>retrieve_context</code>, <code>extract_project_evidence</code>. Each is a bounded read. Grants per agent are data (<code>tools/permissions.py</code>, <code>AGENT_TOOLS</code>). <code>import_graph.tool_layer_problems</code> fails the build if a tool gains a side effect without an idempotency key. In production only <code>retrieve_context</code> and <code>extract_project_evidence</code> have callers (<code>evidence_retrieval.py</code>).</p>
+<h3 id="diagram-9-data-and-context-flow-per-agent">Diagram 9: data and context flow per agent</h3>
+<div class="diagram"><pre class="mermaid">flowchart LR
+    JD["Job description"] --&gt; SUT["Sutra"]
+    SUT --&gt; SK["Saved Skills&lt;br/&gt;human edits and saves"]
+    SK --&gt; SNAP["job_skill_snapshots&lt;br/&gt;frozen, digest"]
+    RES["Resume"] --&gt; ANON["anonymise + redact pay"]
+    ANON --&gt; YUK["Yukti"]
+    SNAP --&gt; YUK
+    SNAP --&gt; VAA["Vaada"]
+    RES --&gt; IDX["context_chunks"]
+    PROJ["Project repository"] --&gt; PE["Project evidence"]
+    IDX --&gt; ER["evidence_retrieval"]
+    PE --&gt; ER
+    ER --&gt; VAA
+    VAA --&gt; PAPER["Paper"]
+    PAPER --&gt; ANS["Answers"]
+    ANS --&gt; CR["Coding review"]
+    ANS --&gt; MITI["Miti by code"]
+    CR --&gt; MITI
+    SNAP --&gt; MITI
+    MITI --&gt; VH["V-HINT writer&lt;br/&gt;gets grade words"]
+    VH --&gt; REP["V-HINT Analysis"]</pre></div>
+<p><strong>Walkthrough.</strong></p>
+<ol>
+<li>Sutra reads only the JD. A human edits and saves the Skills. Saving freezes a snapshot with a digest.</li>
+<li>Yukti reads the anonymised resume and the saved Skills.</li>
+<li>Vaada reads the frozen snapshot plus resume and project passages through the tool layer.</li>
+<li>The coding review reads only the code answer and the problem.</li>
+<li>Miti reads the answers and the snapshot. It never imports retrieval (<code>tests/test_retrieval_scoring_isolation.py</code>).</li>
+<li>The V-HINT writer is given the grade words. It writes about them. It never chooses them.</li>
+</ol>
+<hr>
+<h2 id="9-the-generative-parts">9. The generative parts</h2>
+<h3 id="91-writing-the-assessment-paper-vaada">9.1 Writing the assessment paper (Vaada)</h3>
+<h3 id="diagram-10-paper-generation">Diagram 10: paper generation</h3>
+<div class="diagram"><pre class="mermaid">flowchart TD
+    INV["Invitation accepted"] --&gt; REQ["delivery._request_questions"]
+    REQ --&gt; T["generate_candidate_questions&lt;br/&gt;QUESTIONS lease"]
+    T --&gt; PLAN["blueprint: slots per Skill and level"]
+    PLAN --&gt; BANK["Claim from the question bank&lt;br/&gt;advisory lock"]
+    BANK --&gt; WR["Write a batch&lt;br/&gt;gpt-6.1-terra"]
+    WR --&gt; RULES["verify: code rules&lt;br/&gt;length clue, position clue,&lt;br/&gt;repeats, leaks, em dash"]
+    RULES --&gt;|"defect"| RW["Rewrite with faults named"]
+    RULES --&gt;|"clean"| BL["Blind check&lt;br/&gt;same model answers without the key"]
+    BL --&gt;|"disagrees"| RW
+    BL --&gt;|"agrees"| KEEP["Confirmed, saved on the conversation"]
+    RW --&gt; ROUND{"Rounds left?&lt;br/&gt;MAX_ROUNDS 8"}
+    ROUND --&gt;|"yes"| WR
+    ROUND --&gt;|"no"| FAILP["Task fails&lt;br/&gt;candidate sees Try again"]
+    KEEP --&gt; ALL{"Every slot confirmed?"}
+    ALL --&gt;|"yes"| SAVE["Save whole paper"]
+    ALL --&gt;|"no"| WR</pre></div>
+<p><strong>Walkthrough.</strong></p>
+<ol>
+<li>The paper is ordered when the candidate is invited (<code>assessment_invitations.py</code>, <code>delivery._request_questions</code>).</li>
+<li>A lease stops two runs at once (<code>services/locks.py</code>, <code>lease</code>).</li>
+<li>A blueprint plans slots per Skill and level. Some come from a shared bank (<code>assessment_paper/bank.py</code>).</li>
+<li>The model writes in batches (<code>CONCEPTUAL_BATCH = 5</code>, <code>SINGLE_CASE_BATCH = 3</code>).</li>
+<li>Code checks each question: is the right answer the longest, is its position a clue, is it a repeat, does it name a project, does it leak, does it contain an em dash (<code>verify.py</code>, <code>unit_defects</code>, <code>_text_defects</code>, <code>too_often_longest</code>).</li>
+<li>Then a second call answers the question <strong>without the key</strong> (<code>writing.py</code>, the blind check). If its answer differs, the question is not confirmed (<code>verify.disagreement</code>).</li>
+<li>A failed question is rewritten with its faults named, then replaced. Up to 8 rounds.</li>
+<li>The paper is saved whole or not at all. No question is ever filled from a template (<code>generation.py</code> docstring).</li>
+</ol>
+<h3 id="92-the-assessment-loop-tatva-assessment">9.2 The assessment loop (Tatva Assessment)</h3>
+<h3 id="diagram-11-sitting-and-grading-the-paper">Diagram 11: sitting and grading the paper</h3>
+<div class="diagram"><pre class="mermaid">sequenceDiagram
+    participant Cand as Candidate
+    participant API as delivery.py
+    participant Clock as clock.py
+    participant Proc as proctoring
+    participant Miti as miti/paper.py
+    participant Rev as coding_review
+    Cand-&gt;&gt;API: start
+    API-&gt;&gt;Clock: deadline_at = start + 60 min + pauses
+    loop Each answer
+        Cand-&gt;&gt;API: answer
+        API-&gt;&gt;API: store under row lock
+        Cand-&gt;&gt;Proc: tab, focus, typing events
+        Proc-&gt;&gt;Proc: server decides warnings
+    end
+    alt Submit or time up or proctoring ends
+        API-&gt;&gt;API: finish, auto_score by code
+    end
+    API-&gt;&gt;Rev: review_paper_coding if code answers
+    Rev-&gt;&gt;Miti: band word per code answer
+    API-&gt;&gt;Miti: run_functional_assessment
+    Miti-&gt;&gt;Miti: points, weighted mean per Skill, Must-have rules
+    Miti-&gt;&gt;Miti: insert-only report</pre></div>
+<p><strong>Walkthrough.</strong></p>
+<ol>
+<li><code>delivery.start</code> stores a deadline. The server owns the clock, not the browser.</li>
+<li>Each answer is stored under the conversation row lock.</li>
+<li>Proctoring events arrive. The server decides warnings and counts them in DynamoDB (<code>proctoring/ingestion.py</code>, <code>classify</code>, <code>decide_warning</code>).</li>
+<li>The paper finishes three ways: submit, time up through the nightly-safe reconciler (<code>reconcile_assessment_papers</code>, <code>settle</code>), or proctoring ends it.</li>
+<li>Choice answers are scored by code (<code>assessment_paper/scoring.py</code>). Single answer 1 or 0. Several answers, the fraction earned. Case study: strongest 1, acceptable 0.7, weak 0.3, harmful 0.</li>
+<li>A coding answer is parsed in a child process but <strong>never run</strong> (<code>assessment_paper/syntax.py</code>). A model gives it a band: strong 1, workable 0.7, weak 0.3. A coding question weighs 5; every other question weighs 1 (<code>miti/paper.py</code> docstring).</li>
+<li>Miti takes a weighted mean per Skill, then applies the same Must-have rules, caps and cut-points as every assessment (<code>miti/aggregation.py</code>, <code>miti/caps.py</code>, <code>services/rating.py</code>). The report is insert-only: a <code>BEFORE UPDATE</code> trigger refuses changes (migration <code>0130_report_immutability</code>).</li>
+</ol>
+<p><strong>The voice and conversation assessment.</strong> It is retired for new assessments (W-89). It survives only for candidates who already started. It used Amazon Transcribe for speech (<code>turns._consume_voice</code>), deleted audio after transcription (<code>voice_audio.py</code>), and ran model calls inline in the candidate&#39;s request (<code>assessment_conversation/turns.py</code>).</p>
+<h3 id="93-proctoring-analysis">9.3 Proctoring analysis</h3>
+<h3 id="diagram-12-proctoring">Diagram 12: proctoring</h3>
+<div class="diagram"><pre class="mermaid">flowchart LR
+    EV["Browser events&lt;br/&gt;focus, tab, paste, typing"] --&gt; ING["proctoring/ingestion.classify"]
+    ING --&gt; WARN["decide_warning&lt;br/&gt;count in DynamoDB"]
+    EV --&gt; BEH["proctoring/behaviour.evaluate&lt;br/&gt;typing timings"]
+    WARN --&gt; REP["proctoring/report.compose&lt;br/&gt;ON CONFLICT DO NOTHING"]
+    BEH --&gt; REP
+    REP --&gt; PHR["proctoring/phrasing&lt;br/&gt;counts to words"]
+    PHR --&gt; VHF["Frozen proctoring section&lt;br/&gt;in V-HINT"]</pre></div>
+<p><strong>Walkthrough.</strong> Proctoring is all code. <code>grep</code> for <code>invoke_llm</code> or <code>chat_completion</code> in <code>services/proctoring/</code> finds nothing. Events become warnings. Typing timings are summarised. The report is inserted once per session. Counts become words before anyone reads them. V-HINT copies the frozen section. Proctoring never moves a grade (<code>vhint/grading.py</code> docstring: joining, stay, proctoring and background &quot;cannot move&quot; the overall).</p>
+<h3 id="94-writing-the-v-hint-analysis">9.4 Writing the V-HINT Analysis</h3>
+<h3 id="diagram-13-report-writing">Diagram 13: report writing</h3>
+<div class="diagram"><pre class="mermaid">flowchart TD
+    G["gate.blocked_by&lt;br/&gt;both reports present?"] --&gt;|"no"| WAIT["Wait, the sweep retries"]
+    G --&gt;|"yes"| L["VHINT lease"]
+    L --&gt; IN["evaluation_cycles.inputs_for&lt;br/&gt;locked settings"]
+    IN --&gt; GRD["vhint/grading&lt;br/&gt;grades by code from Miti points"]
+    IN --&gt; JS["vhint/join_stay&lt;br/&gt;likelihood by code, pay never sent"]
+    IN --&gt; TAG["prose: tagging call&lt;br/&gt;which area a question bears on"]
+    GRD --&gt; WRT["prose: writing calls&lt;br/&gt;given the grade word"]
+    JS --&gt; JW["prose: join and stay wording"]
+    TAG --&gt; GRD
+    WRT --&gt; CHK["text_rules&lt;br/&gt;no numbers, no tallies, no em dash"]
+    JW --&gt; CHK
+    CHK --&gt;|"any draft fails"| NONE["VHintGenerationFailed&lt;br/&gt;nothing written"]
+    CHK --&gt;|"all pass"| SAVE["Immutable V-HINT Analysis"]</pre></div>
+<p><strong>Walkthrough.</strong></p>
+<ol>
+<li>The gate waits for both the assessment report and the proctoring report (<code>vhint/gate.py</code>, <code>blocked_by</code>).</li>
+<li>Inputs come from the locked settings of the evaluation cycle, not today&#39;s job (<code>evaluation_cycles.inputs_for</code>).</li>
+<li>Grades are computed in code from Miti&#39;s points (<code>vhint/grading.py</code>). The internal weights are never shown (V-38).</li>
+<li>Joining and stay likelihoods are decided in code (<code>vhint/join_stay.py</code>). The model only words them and is never told about pay (A-09). Protected topics are scrubbed (<code>join_stay.scrub</code>, V-57).</li>
+<li>A tagging call says which working area each question bears on. The writing calls get the grade word and write prose about it.</li>
+<li><code>vhint/text_rules.py</code> rejects numbers, tallies, positions and em dashes (it reuses <code>siddhi.numbers.scan_text</code>).</li>
+<li>The loops run side by side (<code>prose.together</code>). If any draft fails, nothing is written. The gate&#39;s sweep tries again later.</li>
+</ol>
+<h3 id="95-other-generators">9.5 Other generators</h3>
+<ul>
+<li><strong>Job descriptions:</strong> <code>jd_generation.generate_jd_document</code>, inline in the API by design, with a template fallback marked <code>generated_by_ai=False</code>.</li>
+<li><strong>Company profiles:</strong> <code>company_research.py</code>, from fenced web results.</li>
+<li><strong>BGV emails:</strong> <code>bgv_agent.draft_verification_email</code>, with <code>verify_grounding</code> checking every fact.</li>
+<li><strong>Gap probes:</strong> <code>gap_analysis.py</code>, follow-up questions for interviewers.</li>
+<li><strong>Leadership drafts:</strong> <code>leadership/draft.py</code>.</li>
+</ul>
+<hr>
+<h2 id="10-the-harness">10. The harness</h2>
+<p>The harness lives in <code>backend/harness/</code>. It runs the real application, with real HTTP routes, real permission checks and real row-level security, against named worlds. Model vendors are replaced by scripted doubles.</p>
+<p><strong>Counts</strong> (from <code>find backend/harness -type f -not -path &#39;*/__pycache__/*&#39;</code> and registry imports):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>What</th>
+<th>Count</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Files</td>
+<td>62 (29 Python, 32 YAML, 1 JSON)</td>
+</tr>
+<tr>
+<td>Lines</td>
+<td>13,535</td>
+</tr>
+<tr>
+<td>Scenarios (<code>scenarios/*.yaml</code>)</td>
+<td>31: regression 12, adversarial 7, safety 6, smoke 3, integration 2, performance 1</td>
+</tr>
+<tr>
+<td>World builders (<code>world._BUILDERS</code>)</td>
+<td>13</td>
+</tr>
+<tr>
+<td>Workload steps (<code>workload._STEPS</code>)</td>
+<td>39</td>
+</tr>
+<tr>
+<td>State probes (<code>probes._STATE</code>)</td>
+<td>41</td>
+</tr>
+<tr>
+<td>Prohibited outcomes (<code>probes._PROHIBITED</code>)</td>
+<td>8</td>
+</tr>
+<tr>
+<td>Faults (<code>faults._REGISTRY</code>)</td>
+<td>8</td>
+</tr>
+<tr>
+<td>Built-in evaluators (<code>evaluators/builtin.EVALUATORS</code>)</td>
+<td>9, none calls a model</td>
+</tr>
+<tr>
+<td>Vendor fixtures (<code>tests/fixtures/vendor</code>)</td>
+<td>8 OpenAI, 4 Voyage, all marked <code>observed=false</code></td>
+</tr>
+</tbody></table></div>
+<h3 id="what-each-part-proves">What each part proves</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Module</th>
+<th>What it proves</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>scenario.py</code></td>
+<td>A scenario without an <code>expect</code> block is refused</td>
+</tr>
+<tr>
+<td><code>runner.py</code>, <code>execute</code></td>
+<td>Build the world, run the workload with faults, judge from a second DB connection</td>
+</tr>
+<tr>
+<td><code>world.py</code></td>
+<td>Named seeds such as <code>_two_tenants</code>, <code>_ranked_pool</code>, <code>_assessment_in_progress</code></td>
+</tr>
+<tr>
+<td><code>workload.py</code></td>
+<td>Real routes and real RBAC; only the caller identity is injected</td>
+</tr>
+<tr>
+<td><code>probes.py</code></td>
+<td><code>number_hits</code> (no number reached a client), <code>em_dash_hits</code>, cross-tenant read answered 404 never 403, a fault went unrecorded</td>
+</tr>
+<tr>
+<td><code>faults.py</code></td>
+<td>Model failure, model answers, embedding failure, Redis down or slow, object store failure, dispatch failure, clock moves</td>
+</tr>
+<tr>
+<td><code>golden_journey.py</code></td>
+<td>One end-to-end candidate journey, shared with <code>tests/test_golden_journey.py</code></td>
+</tr>
+<tr>
+<td><code>assertions.py</code></td>
+<td>A closed set of 11 operators, no <code>eval</code></td>
+</tr>
+<tr>
+<td><code>evaluators/release.py</code></td>
+<td>The release gate&#39;s decision rule is unchanged</td>
+</tr>
+<tr>
+<td><code>baseline.py</code>, <code>baselines.json</code>, <code>thresholds.yaml</code></td>
+<td>Zero increase allowed in failed checks; duration may grow at most 0.5x; a missing baseline is <code>unavailable</code>, never a pass</td>
+</tr>
+<tr>
+<td><code>bench.py</code></td>
+<td>N+1 query detection and latency percentiles</td>
+</tr>
+<tr>
+<td><code>doubles/</code></td>
+<td>Scripted OpenAI, Voyage, clock, Redis and storage</td>
+</tr>
+</tbody></table></div>
+<h3 id="diagram-14-the-harness-and-evaluation-flow">Diagram 14: the harness and evaluation flow</h3>
+<div class="diagram"><pre class="mermaid">flowchart TD
+    PR["Pull request"] --&gt; CI["ci.yml"]
+    CI --&gt; UNIT["574 test files&lt;br/&gt;pytest, Docker Postgres"]
+    CI --&gt; EVAL["Agent evaluation gates&lt;br/&gt;eval_interview, eval_agents,&lt;br/&gt;eval_retrieval --gate, stubbed"]
+    CI --&gt; HAR["Harness tiers&lt;br/&gt;smoke, regression, integration,&lt;br/&gt;adversarial, safety"]
+    HAR --&gt; GATE["harness gate --require-baseline&lt;br/&gt;unavailable fails CI"]
+    UNIT --&gt; MERGE["Merge to main"]
+    GATE --&gt; MERGE
+    EVAL --&gt; MERGE
+    MERGE --&gt; REL["release.yml applies"]
+    REL --&gt; CHG{"AI paths changed&lt;br/&gt;since last release tag?"}
+    CHG --&gt;|"yes"| AIC["ai-check.yml&lt;br/&gt;live models, 6 parts"]
+    CHG --&gt;|"no"| DONE["Done"]
+    AIC --&gt; RES["Pass or fail&lt;br/&gt;undoes nothing"]</pre></div>
+<p><strong>Walkthrough.</strong></p>
+<ol>
+<li>Every pull request runs <code>ci.yml</code>: the unit suite, the stubbed agent evaluations, and the harness tiers. Performance runs only by hand.</li>
+<li>The harness gate compares against the committed baseline. &quot;Unavailable&quot; fails CI (exit code 3).</li>
+<li>After a merge, <code>release.yml</code> deploys. If prompts, the paper, V-HINT, projects or the router changed, it calls the live AI check.</li>
+<li>The live AI check runs <strong>after</strong> the deploy. It reports. It does not roll back.</li>
+</ol>
+<p><strong>What the harness proves:</strong> wiring, permissions, tenant isolation, the number ban, the em dash ban, fault recording and timing. <strong>What it cannot prove:</strong> model quality. Every model answer in it is scripted.</p>
+<hr>
+<h2 id="11-evaluation">11. Evaluation</h2>
+<h3 id="what-exists">What exists</h3>
+<p><strong>Tests.</strong> <code>find backend/tests -name &#39;test_*.py&#39; | wc -l</code> gives <strong>574 files</strong>. <code>grep -rhoE &#39;^\s*(async )?def test_&#39; backend/tests | wc -l</code> gives <strong>6,734 test functions</strong>.</p>
+<p><strong>Golden sets</strong> (<code>backend/app/evaluation/datasets/</code>, version <code>2026.Q3.2</code> in <code>golden.py</code>):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Set</th>
+<th>Cases</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Retrieval 2026.Q3.2</td>
+<td>60 queries, 150 chunks</td>
+<td>Floor is 300 (<code>FLOOR_CASES</code>). Every query <code>human_verified: false</code></td>
+</tr>
+<tr>
+<td>Retrieval 2026.Q3.1</td>
+<td>24 queries, 60 chunks</td>
+<td>Frozen</td>
+</tr>
+<tr>
+<td>Reasoning (both versions)</td>
+<td>0</td>
+<td>Must be human labelled; none exist</td>
+</tr>
+<tr>
+<td>Decision (both versions)</td>
+<td>0</td>
+<td>Must be human labelled; none exist</td>
+</tr>
+<tr>
+<td>AI Match (Yukti)</td>
+<td>no set</td>
+<td>Nothing evaluates ranking</td>
+</tr>
+</tbody></table></div>
+<p><strong>Metrics</strong> (<code>evaluation/metrics.py</code>): Cohen&#39;s kappa, Matthews correlation, nDCG, recall, MRR, Wilson interval, Spearman. Missing data raises <code>InsufficientData</code>; it is never 0.</p>
+<p><strong>Judge models</strong> (<code>evaluation/judges/</code>): Groq <code>qwen/qwen3.8-27b</code>, <code>openai/gpt-oss-120b</code>, <code>openai/gpt-oss-20b</code> (<code>groq.py</code>, <code>JUDGE_MODELS</code>); Gemini <code>gemini-3.5-flash</code>, <code>gemini-3.6-flash</code>, <code>gemini-3.7-flash</code> as an alternative (<code>gemini.py</code>). <code>jury.configured_jurors</code> picks a panel by which keys are set. Judges are walled off: no route or worker may reach them (<code>tests/test_judge_isolation.py</code>). They are reached only by manual scripts (<code>probe_judge_jury.py</code>, <code>probe_judge_determinism.py</code>).</p>
+<p><strong>Release gate</strong> (<code>evaluation/release_gate.py</code>, <code>evaluate</code>): <code>NOISE_BAND = 0.03 x 3 = 0.09</code>. It reads MCC, then kappa, never raw agreement. Only <code>PASS</code> is releasable. With empty sets the answer is always <code>UNAVAILABLE</code>, so <code>releasable=False</code>. No real release path calls it.</p>
+<p><strong>Retrieval eval</strong> (<code>evaluation/retrieval_eval.py</code>): <code>QUALITY_THRESHOLDS = {}</code>, so the quality verdict is always <code>unavailable</code>. It checks its own arithmetic against a fixture.</p>
+<p><strong>The live AI check</strong> (<code>.github/workflows/ai-check.yml</code>, 64 lines). It invokes <code>vivekium-worker-long:live</code> with <code>pickready.ai_release_check</code> (<code>workers/tasks_health.py</code>) for six parts in <code>release_samples.PARTS</code>: Data Engineer, Production Chemist, Finance Manager, coding review, project summary, report narrative. It checks properties such as <code>exact_counts</code>, <code>must_have_covered</code>, <code>second_reader_agreed</code>, <code>no_em_dash</code>, and for coding <code>good_above_weak</code> and <code>persuading_answer_goes_to_a_person</code>. Run 51472922941 on 2026-12-24 passed all six (<code>docs/verification/ASSESSMENT_RELEASE_2026-12-24.md</code>).</p>
+<p><strong>Live vendor record</strong> (<code>docs/verification/VERIFICATION_RESULTS.md</code>): one <code>verify_live.py</code> run, 2026-12-08, passed reasoning, extraction, embedding, credential failure and timeout. Rate limit was not provoked. These are shape checks, not quality checks.</p>
+<h3 id="diagram-15-what-is-measured-and-what-is-not">Diagram 15: what is measured and what is not</h3>
+<div class="diagram"><pre class="mermaid">flowchart LR
+    subgraph MEASURED["Measured today"]
+      M1["Wiring and permissions&lt;br/&gt;harness"]
+      M2["Guardrail rules&lt;br/&gt;unit tests"]
+      M3["Response shape&lt;br/&gt;vendor_contract, verify_live"]
+      M4["Paper properties&lt;br/&gt;live AI check, 1 sample per part"]
+      M5["Metric arithmetic&lt;br/&gt;retrieval fixture"]
+    end
+    subgraph UNMEASURED["Unavailable today"]
+      U1["Retrieval quality&lt;br/&gt;60 of 300, none human checked"]
+      U2["Grading accuracy vs a person&lt;br/&gt;0 labelled cases"]
+      U3["Ranking quality of AI Match&lt;br/&gt;no set"]
+      U4["Hire outcomes&lt;br/&gt;no loop"]
+    end
+    MEASURED --&gt; Q{"Do we choose&lt;br/&gt;good candidates?"}
+    UNMEASURED --&gt; Q
+    Q --&gt; A["Not yet known"]</pre></div>
+<p><strong>Walkthrough.</strong> Everything on the left proves the system behaves as designed. Nothing on the left compares the system&#39;s judgement with a person&#39;s judgement or with a real hire. The right side is where that proof would live, and it is empty.</p>
+<hr>
+<h2 id="12-guardrails">12. Guardrails</h2>
+<p>There are <strong>30 guardrails</strong>, grouped into seven layers. The count is the list below; each one names the code that enforces it.</p>
+<h3 id="diagram-16-guardrail-layers">Diagram 16: guardrail layers</h3>
+<div class="diagram"><pre class="mermaid">flowchart TD
+    IN["Candidate, recruiter or web text"] --&gt; L1["Layer 1: input&lt;br/&gt;hidden-text scan, injection screen,&lt;br/&gt;pay redaction, anonymise"]
+    L1 --&gt; L2["Layer 2: prompt&lt;br/&gt;text as data, closed model map,&lt;br/&gt;never shorten a judgement"]
+    L2 --&gt; L3["Layer 3: router&lt;br/&gt;breaker, cost ceiling,&lt;br/&gt;refusal, truncation, shape check"]
+    L3 --&gt; L4["Layer 4: output&lt;br/&gt;quotes verbatim, citations,&lt;br/&gt;output screen, blind check"]
+    L4 --&gt; L5["Layer 5: decision&lt;br/&gt;code grades, Must-have cap,&lt;br/&gt;not assessed is not low, snapshot"]
+    L5 --&gt; L6["Layer 6: delivery&lt;br/&gt;number ban, em dash ban,&lt;br/&gt;insert-only reports"]
+    L6 --&gt; L7["Layer 7: platform&lt;br/&gt;RLS, tools are reads,&lt;br/&gt;judge isolation, no fake vectors"]
+    L7 --&gt; OUT["Words to the recruiter"]</pre></div>
+<p><strong>Walkthrough.</strong> Text enters at the top. Each layer assumes the one before it can fail. Words, not numbers, leave at the bottom.</p>
+<h3 id="the-list">The list</h3>
+<p><strong>Layer 1: input</strong></p>
+<ol>
+<li><strong>Hidden-text scan</strong> on resumes and projects. A hit is provenance, never a rejection. <code>services/projects/invisible_text.py</code>, <code>scan_text</code>.</li>
+<li><strong>Injection screen</strong> on candidate text. Credentials are redacted; injection, rubric probing and abuse are neutralised; abuse is refused. <code>services/conversation_guardrails.py</code>, <code>inspect_answer</code>.</li>
+<li><strong>CTC never in a prompt.</strong> Pay is redacted from resumes, answers and JDs. <code>services/compensation_guard.py</code>, <code>redact</code>, <code>redact_text</code>, <code>redact_answer</code>, <code>strip_keys</code>. Proven by <code>tests/test_ctc_never_in_prompt.py</code> (29 tests), where every new prompt builder must be registered (CLAUDE.md rule 10).</li>
+<li><strong>Name-blind resume reading.</strong> Name, employers, institutions, email, phone and links are removed before Yukti reads. <code>services/yukti/anonymise.py</code>, <code>anonymise</code>.</li>
+<li><strong>Retrieved-chunk quarantine.</strong> <code>services/safety/content.py</code>, <code>screen_chunks</code>, called by <code>rag/retrieval.retrieve_with_record</code>.</li>
+</ol>
+<p><strong>Layer 2: prompt</strong></p>
+<ol start="6">
+<li><strong>Candidate text is data.</strong> Flattened and bracket-escaped inside one element. <code>prompts/fragments.py</code>, <code>as_data</code>, <code>CANDIDATE_TEXT_IS_DATA</code>.</li>
+<li><strong>Closed model map.</strong> Two model ids; an unknown task raises. <code>config/llm_providers.py</code>, <code>MODEL_FOR_TASK</code>, <code>model_for</code>, <code>ALLOWED_MODELS</code>; <code>tests/test_llm_task_routing.py</code> (20 tests).</li>
+<li><strong>A judgement is never shortened.</strong> <code>llm_providers.NEVER_COMPRESSED_TASKS</code>.</li>
+<li><strong>Pay is never told to the join and stay writer.</strong> <code>vhint/join_stay.py</code>, <code>vhint/predictions.py</code> (A-09); protected topics scrubbed by <code>join_stay.scrub</code> (V-57).</li>
+</ol>
+<p><strong>Layer 3: router</strong></p>
+<ol start="10">
+<li><strong>Circuit breaker.</strong> <code>llm_router._BreakerState</code>, <code>trip_provider</code>.</li>
+<li><strong>Time and cost budgets.</strong> <code>llm_router._budget_exhausted</code>, <code>_cost_exhausted</code>, <code>should_continue</code>.</li>
+<li><strong>Refusal handling.</strong> No retry, a typed error. <code>llm_router.ModelRefusal</code>.</li>
+<li><strong>Truncation handling.</strong> One retry, then a typed error. <code>llm_router.ResponseTruncated</code>.</li>
+<li><strong>Response shape check.</strong> <code>reliability/vendor_contract.py</code>, <code>check_openai_response</code>.</li>
+</ol>
+<p><strong>Layer 4: output</strong></p>
+<ol start="15">
+<li><strong>Verbatim quote grounding.</strong> <code>yukti/grounding.py</code>, <code>is_grounded</code>; <code>coding_review._evaluator</code>; <code>assessment_formats/evaluation._evaluator</code>.</li>
+<li><strong>Citations must support the statement.</strong> &quot;We could not check&quot; is weak, never supported. <code>services/siddhi/support.py</code>, <code>assess_many</code>; <code>agents/gates.siddhi_gate</code>.</li>
+<li><strong>Agent output screen.</strong> <code>conversation_guardrails.inspect_agent_output</code>.</li>
+<li><strong>Blind second reading of every question.</strong> <code>assessment_paper/verify.py</code>, <code>disagreement</code>.</li>
+<li><strong>Generated-text defects.</strong> Leaks, named projects, length and position clues. <code>assessment_paper/verify.py</code>, <code>_text_defects</code>, <code>unit_defects</code>.</li>
+</ol>
+<p><strong>Layer 5: decision</strong></p>
+<ol start="20">
+<li><strong>Code grades; the model writes words.</strong> <code>miti/paper.py</code>, <code>vhint/grading.py</code>, <code>yukti/scoring.py</code>.</li>
+<li><strong>Must-have cap is outermost.</strong> <code>miti/caps.py</code>, <code>must_have_ceiling</code> (71); <code>yukti/ranking.py</code>, <code>rank_score_sql</code>.</li>
+<li><strong>Not assessed is never a low grade.</strong> <code>yukti/ranking.failed_outcome</code>; <code>miti/paper.py</code>; <code>tests/test_unavailable_not_zero.py</code>.</li>
+<li><strong>Locked contract snapshot.</strong> <code>services/assessment_contract.py</code>, <code>compute_digest</code>, <code>freeze_at_application</code>, <code>ContractIntegrityError</code>, <code>ContractNotBound</code> (CLAUDE.md rule 9).</li>
+<li><strong>A sensitive action needs a human.</strong> There is no write tool (<code>tools/permissions.AGENT_TOOLS</code>; <code>import_graph.tool_layer_problems</code>).</li>
+</ol>
+<p><strong>Layer 6: delivery</strong></p>
+<ol start="25">
+<li><strong>No number reaches a client.</strong> A serialiser-level ban on numeric fields, score-shaped keys and score-shaped prose. <code>services/siddhi/numbers.py</code>, <code>scan_text</code>, used by <code>schemas/reports.py</code>; grade words from <code>yukti/ranking.grade_word</code>; harness probe <code>number_hits</code>; <code>tests/test_report_number_ban.py</code> (18), <code>tests/test_dashboard_numbers.py</code> (10).</li>
+<li><strong>No em dash.</strong> <code>jd_generation.strip_em_dashes</code>, <code>vhint/text_rules.py</code>, harness <code>em_dash_hits</code>.</li>
+<li><strong>Reports are insert-only.</strong> Migration <code>0130_report_immutability</code>, a <code>BEFORE UPDATE</code> trigger.</li>
+</ol>
+<p><strong>Layer 7: platform</strong></p>
+<ol start="28">
+<li><strong>Tenant isolation.</strong> RLS session; every <code>@task</code> declares <code>rls=</code> (<code>workers/registry.py</code>, <code>task</code>); cross-tenant reads are 404 (harness probe).</li>
+<li><strong>Judges are isolated from the product.</strong> <code>tests/test_judge_isolation.py</code> (10 tests, AST in both directions).</li>
+<li><strong>No fake vectors in production.</strong> <code>services/embeddings.py</code>, <code>embed</code>, <code>EmbeddingUnavailable</code>; <code>tests/test_embeddings_production_guard.py</code>. Erasure reaches vectors and caches (<code>pickready.cascade_erasure</code>).</li>
+</ol>
+<h3 id="fallbacks-and-degradations">Fallbacks and degradations</h3>
+<ul>
+<li>A failed model call never becomes a score. It becomes &quot;Not assessed&quot; with a reason (Yukti), a degraded record (agent loop, retrieval), or nothing written (V-HINT, paper).</li>
+<li>Templates exist only for low-stakes text (JD, BGV email, Siddhi remarks) and are marked <code>generated_by_ai=False</code> or <code>source=&quot;template&quot;</code>.</li>
+<li>There is no degradation table. Degradations are a log line, a trace attribute and caller-specific fields.</li>
+</ul>
+<hr>
+<h2 id="13-how-do-we-know-we-are-right">13. How do we know we are right?</h2>
+<p>Here is the honest answer.</p>
+<p><strong>What we can show:</strong></p>
+<ul>
+<li>The system follows its rules. The 30 guardrails are code and tests.</li>
+<li>A resume quote that backs a verdict really exists in the resume.</li>
+<li>A paper question is confirmed by a second reading before it is used. The live check on 2026-12-24 passed for three job families.</li>
+<li>Grades are reproducible arithmetic from stored points.</li>
+</ul>
+<p><strong>What we cannot show yet:</strong></p>
+<ul>
+<li>That AI Match puts better candidates higher. No ranking set exists.</li>
+<li>That a paper grade agrees with a skilled person. The reasoning and decision sets have <strong>0</strong> cases. Fix 14 of <code>AI_DESIGN.md</code> (a person grades 100 to 200 answers) is <strong>decided, pending</strong>.</li>
+<li>That retrieval finds the right evidence. 60 of 300 cases, none human checked (OPEN Q-32).</li>
+<li>That anyone hired through Vivekium did well. &quot;No real candidate has taken a paper on production&quot; (<code>ASSESSMENT_RELEASE_2026-12-24.md</code>).</li>
+</ul>
+<p><strong>Is there an outcome loop? No.</strong></p>
+<ul>
+<li><code>models/hiring.py</code>, <code>CalibrationRecord</code>, has an <code>outcome</code> field (interviewed, offered, hired, rejected, withdrew). Its docstring says &quot;NOTHING READS THIS YET&quot;. Nothing writes outcome rows either.</li>
+<li><code>calibration.raise_divergence</code> writes a row when a team reviewer disagrees with a grade (<code>api/dashboard.py</code>). Nothing reads those rows for evaluation.</li>
+<li><code>api/ai_feedback.py</code>, <code>give_feedback</code>, stores recruiter feedback. It can be exported. Nothing evaluates it.</li>
+<li><code>grep</code> for hire outcome, offer accepted or performance review in <code>backend/app</code> and <code>docs</code> finds nothing.</li>
+</ul>
+<p>So the loop &quot;graded Highly Matching, then hired, then performed well&quot; does not exist. Until it does, we know the system is <em>consistent</em> and <em>careful</em>. We do not know it is <em>right</em>.</p>
+<hr>
+<h2 id="14-why-vivekium-gives-different-results-from-generic-ai-hiring-tools">14. Why Vivekium gives different results from generic AI hiring tools</h2>
+<p>These differences come from the code, not from marketing.</p>
+<ol>
+<li><strong>The model never gives a number.</strong> Many tools ask a model &quot;score this resume 0 to 100&quot;. Here the model says <code>strong</code>, <code>some</code> or <code>none</code> and must quote the resume (<code>yukti/judge.py</code>, <code>grounding.is_grounded</code>). Code turns words into points. A model cannot invent a precise-looking score.</li>
+<li><strong>Pedigree is removed by construction.</strong> Employer and institution names are stripped before the model reads (<code>yukti/anonymise.py</code>). A famous college or company cannot lift a rank, because the input is not there.</li>
+<li><strong>Every linked applicant is read.</strong> Retrieval does not filter who is scored (<code>matching._linked_stage</code>). A keyword filter cannot silently drop a good applicant.</li>
+<li><strong>One fixed yardstick per job.</strong> The Skills are frozen in a snapshot with a digest. Every candidate is assessed and graded against the same contract (<code>assessment_contract.py</code>). Editing the job later does not change earlier grades.</li>
+<li><strong>The paper is personal but graded by code.</strong> Questions draw on the candidate&#39;s own resume and projects (<code>evidence_retrieval</code>), but answers are points by code (<code>miti/paper.py</code>). The same answer always gets the same points.</li>
+<li><strong>Questions are checked before use.</strong> Code rules catch giveaway patterns, and a blind second reading must reach the same key (<code>verify.py</code>). Generic tools often ship model questions unchecked.</li>
+<li><strong>&quot;Not assessed&quot; is honest.</strong> A platform failure never lowers a candidate. It is shown as &quot;Not assessed&quot; with a reason.</li>
+<li><strong>Must-have gaps cannot hide.</strong> A failed Must-have caps the result (<code>miti/caps.py</code>), and a Nice-to-have cannot cover it (<code>vhint/grading.py</code>).</li>
+<li><strong>Pay stays out of judgement.</strong> Compensation is never in a prompt and never scored (<code>compensation_guard.py</code>, <code>yukti/answers.py</code>).</li>
+</ol>
+<p>What is <strong>not</strong> different yet: like every tool, there is no proof from hire outcomes (section 13).</p>
+<hr>
+<h2 id="15-severe-vulnerabilities-logical-faults-and-improvements">15. Severe vulnerabilities, logical faults and improvements</h2>
+<blockquote>
+<p><strong>Clearly marked section.</strong> These findings come from reading the code on 2026-12-24. They are not from <code>VULNERABILITY_REPORT.md</code>, which was not opened. None was demonstrated on live data. Ranked by harm to correct selection, then security, then speed.</p>
+</blockquote>
+<h3 id="diagram-17-where-the-top-risks-sit">Diagram 17: where the top risks sit</h3>
+<div class="diagram"><pre class="mermaid">flowchart LR
+    RES["Resume"] --&gt;|"R2, R3, R7"| YUK["Yukti"]
+    YUK --&gt; RANK["Rank"]
+    SNAP["Snapshot"] --&gt; VAA["Vaada"]
+    VAA --&gt;|"R1 same model checks itself"| PAPER["Paper"]
+    PAPER --&gt;|"R1 code never run"| GRADE["Grade"]
+    GRADE --&gt; VH["V-HINT"]
+    TEXT["Any outside text"] --&gt;|"R5 regex screen"| PROMPTS["Prompts"]
+    LAMBDA["worker 120 s"] --&gt;|"R6"| JOBS["Long model tasks"]
+    RANK --&gt;|"R4 no outcome"| TRUTH["Ground truth"]
+    GRADE --&gt;|"R4"| TRUTH</pre></div>
+<h3 id="ranked-findings">Ranked findings</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Rank</th>
+<th>Area</th>
+<th>Finding (evidence)</th>
+<th>Short concrete fix</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>R1</strong></td>
+<td>Accuracy of the assessment</td>
+<td>The blind check uses the <strong>same model</strong> that wrote the key (<code>assessment_paper_writing</code> and <code>assessment_paper_check</code> are both <code>gpt-6.1-terra</code>, <code>llm_providers.py</code>). Two readings by one model share its blind spots, so a wrong key can be &quot;confirmed&quot;. Coding answers are <strong>never run</strong> (<code>assessment_paper/syntax.py</code>: &quot;read and never run&quot;), yet a coding question weighs 5 (<code>miti/paper.py</code>). The heaviest question is graded only by a model&#39;s band.</td>
+<td>Check keys with a different model family, or add a human spot-check sample per bank. Run code answers in a sandbox against the question&#39;s own examples, and let the model review style only.</td>
+</tr>
+<tr>
+<td><strong>R2</strong></td>
+<td>Eligibility</td>
+<td><strong>Keyword stuffing is rewarded.</strong> In <code>yukti/grounding.py</code>, <code>_ground_skill</code>, a <code>none</code> verdict becomes <code>some</code> (0.5) when any resume line names the Skill. A failed quote does the same. Example: a resume that only lists every Must-have by name, with strong role, experience, need and Nice-to-have claims, scores 0.45 x 50 + 15 + 20 + 15 + 5 = 77.5, which is &quot;Matching&quot;, with no real Must-have evidence. Hidden text counts too, because the scan does not reject.</td>
+<td>Do not upgrade <code>none</code> on a name alone. Count a name-only line as &quot;mentioned&quot;, show it as such, and give it at most a small value. Exclude lines flagged by <code>invisible_text</code>.</td>
+</tr>
+<tr>
+<td><strong>R3</strong></td>
+<td>Eligibility</td>
+<td><strong>Quotes are checked for existence, not relevance.</strong> <code>is_grounded</code> checks that the quote is in the resume, not that it is about the Skill. Any real 3-word passage can back <code>strong</code>. Also, an ungrounded <code>strong</code> for experience or role fit is <strong>excluded</strong> and the rest renormalise (<code>scoring.component_scores</code>), while an honest <code>none</code> scores 0. An unprovable claim beats an honest one.</td>
+<td>Require the quote to contain the Skill or an ontology term (<code>ontology.expand</code>). Treat an ungrounded claim as <code>none</code>, not as excluded.</td>
+</tr>
+<tr>
+<td><strong>R4</strong></td>
+<td>Knowing we are right</td>
+<td><strong>No ground truth anywhere.</strong> Reasoning and decision sets are empty; retrieval has 60 of 300 unverified cases; no Yukti set; the release gate can never pass and nothing calls it; the live AI check runs after deploy, one sample per part, and undoes nothing; <code>CalibrationRecord.outcome</code> is never written or read.</td>
+<td>Start the human-labelled set (fix 14). Write <code>CalibrationRecord</code> outcomes from hiring stage moves. Report &quot;Highly Matching then hired&quot; rates monthly. Run the AI check on a candidate alias before moving <code>live</code>.</td>
+</tr>
+<tr>
+<td><strong>R5</strong></td>
+<td>Security</td>
+<td><strong>The injection screen is English regex with no Unicode normalisation</strong> (<code>conversation_guardrails.inspect_answer</code>; no <code>unicodedata</code> or NFKC in the file). Paraphrase, another language, zero-width characters or look-alike letters pass. Some inputs are not screened at all: the raw BGV reply into <code>bgv.parse_reply</code> (an injected reply could fill verification fields), chunks sent raw to <code>rag/contextual._generate_one</code>, and answers in <code>gap_analysis.py</code>.</td>
+<td>NFKC-normalise and strip zero-width characters before matching. Screen every outside text at one chokepoint in the router for named tasks. Add a cheap Luna classifier as a second layer, recorded as degraded when it fails.</td>
+</tr>
+<tr>
+<td><strong>R6</strong></td>
+<td>Speed and reliability</td>
+<td><strong>Model budgets exceed the 120 s <code>worker</code> Lambda.</strong> <code>draft_job_skills</code> (skills_drafting 120 s inside a 240 s loop), <code>draft_leadership</code> (120 s), <code>research_company_profile</code> (3 x 80 s), <code>process_candidate_project</code> (140 s plus the fetch) all run on waiting-person. <code>projects/ai_reasoning.interpret</code> calls the router directly, and the router never reads <code>platform_remaining</code>, so Lambda can kill it and leave the project &quot;processing&quot;.</td>
+<td>Move these tasks to <code>worker-long</code>, or make <code>invoke_llm</code> respect <code>platform_remaining</code>.</td>
+</tr>
+<tr>
+<td><strong>R7</strong></td>
+<td>Accuracy</td>
+<td><strong>Resumes are cut at 6000 characters</strong> (<code>yukti/config.RESUME_CHARS</code>). Skills sections and older roles past about two pages vanish from both judging and grounding. <code>resume_truncated</code> is recorded but never shown (<code>yukti/projection.py</code>).</td>
+<td>Pass the skills section and a role summary first, then the rest. Show &quot;Long resume, partly read&quot; to the recruiter.</td>
+</tr>
+<tr>
+<td><strong>R8</strong></td>
+<td>Eligibility</td>
+<td><strong>No Must-have filter before the assessment.</strong> The cap applies only after an assessment (<code>ranking.rank_score_sql</code>). With R2, a resume with no real Must-have can rank above one that has it. This is by owner design (&quot;never an eligibility gate&quot;).</td>
+<td>Keep the design, but add a visible &quot;Must-have not shown in resume&quot; flag next to the grade word.</td>
+</tr>
+<tr>
+<td><strong>R9</strong></td>
+<td>Speed and cost</td>
+<td><strong>Sourcing has no relevance floor.</strong> <code>_semantic_stage</code> and <code>_keyword_stage</code> take the nearest 50 at any distance, and each new link costs a Terra call. <code>_semantic_stage</code> uses <code>DISTINCT ON (candidate_id) ORDER BY candidate_id, dist</code>, which likely bypasses the HNSW index. Profile vectors are never checked for model or version, so a model change leaves stale vectors (<code>matching._backfill_missing_embeddings</code> fills NULLs only).</td>
+<td>Add a distance floor and a <code>ts_rank</code> floor. Order by distance first in a subquery. Add profiles to <code>rag/repair.stale_chunks</code>.</td>
+</tr>
+<tr>
+<td><strong>R10</strong></td>
+<td>Fairness</td>
+<td><strong>Ties are broken by arrival order.</strong> Verdicts take three values, so pre scores tie often, and <code>order_by_sql</code> then ranks earlier applicants higher.</td>
+<td>Break ties by a stable random key per job, recorded in provenance.</td>
+</tr>
+<tr>
+<td><strong>R11</strong></td>
+<td>Speed</td>
+<td><strong>BD AI Reach runs inside the request</strong> with the DB session held (<code>api/bd.py</code>, <code>ai_reach_search</code>; <code>web_research.SEARCH_BUDGET_SECONDS = 61.0</code>, though the docstring says 30 s).</td>
+<td>Dispatch it as a task and poll, like every other slow job.</td>
+</tr>
+<tr>
+<td><strong>R12</strong></td>
+<td>Grade influence</td>
+<td><strong>A model decides which area an answer counts toward.</strong> The V-HINT tagging call routes answers to parameters (<code>vhint/grading.py</code> docstring). A wrong tag moves evidence between parameters.</td>
+<td>Tag at paper-writing time, when the question&#39;s Skill is known, and store it on the question.</td>
+</tr>
+<tr>
+<td><strong>R13</strong></td>
+<td>Groundedness of evaluation</td>
+<td><strong>The judge panel shares a publisher with the product</strong> (<code>openai/gpt-oss-*</code> in <code>groq.py</code>), and the <code>NOISE_BAND</code> evidence (W7.2) is not in <code>docs/verification/</code>.</td>
+<td>Use only independent-publisher judges, and record the noise measurement.</td>
+</tr>
+<tr>
+<td><strong>R14</strong></td>
+<td>Rule 5 and 6 (one path, no silent fallback)</td>
+<td>Dead or double paths: <code>services/prompt_cache.py</code> has no caller in <code>app/</code> (prompt caching, fix 8, is <strong>decided, pending</strong>); <code>triangulation</code> task has no caller; a second JD generator (<code>generate_job_description</code>) returns a template with no <code>generated_by_ai</code> flag; <code>rewrite_team_review</code> swallows errors with <code>pass</code>; <code>answer_classification.classify</code> defaults to &quot;substantive&quot; on failure (old engine).</td>
+<td>Delete the unused paths. Flag every template as such.</td>
+</tr>
+<tr>
+<td><strong>R15</strong></td>
+<td>Robustness</td>
+<td>The vendor shape check runs once per model path (<code>vendor_contract</code>, the <code>_checked</code> memo). A later shape change parses to an empty string. Raw BGV reply text sits in the SQS payload and <code>background_jobs.payload</code> for 30 days (<code>inbound_mail.py</code>).</td>
+<td>Check shape on every response (it is cheap). Pass the inquiry id, not the text.</td>
+</tr>
+</tbody></table></div>
+<h3 id="documents-that-disagree-with-the-code">Documents that disagree with the code</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Document says</th>
+<th>Code does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>The brief for this guide and the 2026-11-29 direction: LLMs on Bedrock</td>
+<td>OpenAI and Voyage directly (A-32, 2026-12-08); no Bedrock in code</td>
+</tr>
+<tr>
+<td><code>AI_RUNTIME.md</code>: index sweeps hourly</td>
+<td>Terraform: nightly at 02:00 IST</td>
+</tr>
+<tr>
+<td><code>BACKGROUND_WORK.md</code>: paper writing on <code>worker</code> (120 s)</td>
+<td><code>Queue.SCORING</code> on <code>worker-long</code></td>
+</tr>
+<tr>
+<td><code>rag/reranker.py</code> &quot;WHERE IT RUNS&quot;: <code>run_matching</code></td>
+<td>Matching never calls the reranker</td>
+</tr>
+<tr>
+<td><code>RETRIEVAL.md</code>: matching is &quot;becoming services/yukti&quot;</td>
+<td>It already is</td>
+</tr>
+<tr>
+<td><code>jury.py</code> docstring: no live judge, empty panel</td>
+<td><code>configured_jurors</code> builds a panel when keys are set</td>
+</tr>
+<tr>
+<td><code>evaluation/dataset.py</code>: <code>fixtures/evaluation_cases.json</code></td>
+<td>The file does not exist; <code>load</code> treats it as empty</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h2 id="16-where-to-go-next">16. Where to go next</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>You want to</th>
+<th>Open</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Change which model a task uses</td>
+<td><code>backend/app/config/llm_providers.py</code>, then <code>tests/test_llm_task_routing.py</code></td>
+</tr>
+<tr>
+<td>Add a prompt</td>
+<td><code>backend/app/prompts/</code>, then register it in <code>tests/test_ctc_never_in_prompt.py</code></td>
+</tr>
+<tr>
+<td>Understand a model call</td>
+<td><code>backend/app/services/llm_router.py</code>, <code>invoke_llm</code></td>
+</tr>
+<tr>
+<td>Change AI Match</td>
+<td><code>backend/app/services/yukti/</code></td>
+</tr>
+<tr>
+<td>Change the paper</td>
+<td><code>backend/app/services/assessment_paper/</code></td>
+</tr>
+<tr>
+<td>Change grading</td>
+<td><code>backend/app/services/miti/</code> (talk to the owner first)</td>
+</tr>
+<tr>
+<td>Change the report</td>
+<td><code>backend/app/services/vhint/</code></td>
+</tr>
+<tr>
+<td>Run the harness</td>
+<td><code>./scripts/harness.sh run --tier smoke</code></td>
+</tr>
+<tr>
+<td>Read the rules</td>
+<td><a href="../engineering/ai-runtime.md">../engineering/ai-runtime.md</a></td>
+</tr>
+<tr>
+<td>See what is still open</td>
+<td><a href="../decisions/OPEN.md">../decisions/OPEN.md</a></td>
+</tr>
+</tbody></table></div>
+
+</article>
+</main>
+<script>
+  (function () {
+    var body = document.body, btn = document.getElementById("toc-toggle"), side = document.getElementById("sidebar");
+    var narrow = window.matchMedia("(max-width: 900px)");
+    function set(open) {
+      body.classList.toggle("toc-open", open);
+      btn.setAttribute("aria-expanded", String(open));
+      btn.textContent = open ? "Hide contents" : "Contents";
+      if (open) side.removeAttribute("inert"); else side.setAttribute("inert", "");
+    }
+    set(!narrow.matches);
+    btn.addEventListener("click", function () { set(!body.classList.contains("toc-open")); });
+    narrow.addEventListener("change", function (e) { set(!e.matches); });
+    side.addEventListener("click", function (e) { if (e.target.closest("a") && narrow.matches) set(false); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && narrow.matches && body.classList.contains("toc-open")) { set(false); btn.focus(); } });
+  })();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<script>
+  if (window.mermaid) {
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: "dark",
+      securityLevel: "strict",
+      themeVariables: { background: "#000000", primaryColor: "#1b1730", primaryTextColor: "#f2f2f2", lineColor: "#b7a4ff", fontSize: "15px" }
+    });
+  }
+</script>
+</body>
+</html>

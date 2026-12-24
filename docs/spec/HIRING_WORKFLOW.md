@@ -81,8 +81,7 @@ named, because a gate whose enforcement nobody can find is a paragraph.
 
 A job is created, published and applied to without a Company Profile. Run AI
 Matching waits until the company, leadership, hiring, JD and Skills inputs are
-complete (W-92, [ASSESSMENT_PAPER_CHECKLIST.md](ASSESSMENT_PAPER_CHECKLIST.md)
-section B). A job created before the profile holds no copy of the company's
+complete (W-92, [readiness and cycles](../architecture/ESD.md)). A job created before the profile holds no copy of the company's
 words, so the Skills writer and the report read the profile itself.
 
 - **Tests:** `tests/test_evaluation_readiness.py`, and `tests/test_workflow_gates.py`

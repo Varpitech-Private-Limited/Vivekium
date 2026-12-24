@@ -183,11 +183,11 @@ def _calls(path: pathlib.Path, name: str) -> int:
 
 def test_every_api_gate_asks_the_one_question() -> None:
     """One wording per refusal (rule 5): the three request-facing gates (a job,
-    an invitation, the start of a paper) ask
+    an invitation, the start of an interview) ask
     `restriction_reason` and none of them asks the balance functions itself."""
     for relative in (
         "app/api/jobs.py",
-        "app/services/assessment_paper/delivery.py",
+        "app/services/assessment_conversation/turns.py",
         "app/services/assessment_invitations.py",
     ):
         path = BACKEND / relative

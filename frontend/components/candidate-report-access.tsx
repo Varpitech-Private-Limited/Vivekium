@@ -1,8 +1,9 @@
 "use client";
 
-// The candidate's side of the download choice (V-13): see it, withdraw it,
-// answer the employer's request, and the prompt to follow up with previous
-// HRs (V-12).
+// The candidate's side of the download choice (V-13): see it, answer the
+// employer's request, and the prompt to follow up with previous HRs (V-12).
+// There is no withdraw control (owner spec section 2): withdrawal is through
+// Vivekium support, as the terms say.
 
 import * as React from "react";
 
@@ -12,7 +13,6 @@ import { apiGet, apiPost } from "@/lib/api";
 interface MyAccess {
   report_download: string | null;
   tick_text: string;
-  can_withdraw: boolean;
   employer_request: string | null;
   undertaking: string;
   bgv_follow_up: {
@@ -59,11 +59,6 @@ export function CandidateReportAccess({ linkId }: { linkId: string }) {
       {error ? <p role="alert">{error}</p> : null}
       {data?.report_download ? (
         <p>Report download by the employer: {data.report_download}</p>
-      ) : null}
-      {data?.can_withdraw ? (
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void act("withdraw", {})}>
-          Withdraw download consent
-        </Button>
       ) : null}
       {data?.employer_request === "Pending" ? (
         <div className="space-y-2 rounded-md border border-border p-3">

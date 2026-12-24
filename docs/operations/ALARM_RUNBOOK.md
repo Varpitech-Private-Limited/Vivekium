@@ -2,7 +2,7 @@
 
 **Status:** current. Alarms publish to the `vivekium-alerts` topic; the weekly `scheduled.yml` fails if its email subscription is pending. Account, region and profile: [DEPLOY_AWS.md](DEPLOY_AWS.md).
 
-The assessment's alarms (`vivekium-assessment-task-failed`, `vivekium-papers-not-swept`, `vivekium-ai-check-failed`) are in [ASSESSMENT_RUNBOOK.md](ASSESSMENT_RUNBOOK.md).
+The assessment's alarms (`vivekium-assessment-task-failed`, `vivekium-papers-not-swept`, `vivekium-ai-check-failed`) are in [ASSESSMENT_RUNBOOK.md](ASSESSMENT_RUNBOOK.md). Voice streaming (the `voice_stream_limit_hit` alarm and the Transcribe budget alert, W-106, built, release pending) is in [TRANSCRIBE_STREAMING.md](TRANSCRIBE_STREAMING.md).
 
 ## http-5xx
 

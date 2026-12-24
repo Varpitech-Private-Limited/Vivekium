@@ -23,7 +23,7 @@ locals {
     "pickready.reconcile_mailboxes",
     "pickready.remind_unsaved_skills",
     "pickready.reconcile_proctoring_sessions",
-    "pickready.reconcile_assessment_papers",
+    "pickready.reconcile_interviews",
     "pickready.release_held_assessments",
     "pickready.reconcile_assessment_credits",
     "pickready.reconcile_project_intake",

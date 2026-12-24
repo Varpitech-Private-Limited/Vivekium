@@ -9,6 +9,7 @@ import { signIn } from "../session";
 import { demoVHintReport } from "../handlers/vhint";
 import "../handlers/vhint-pdf";
 import { vhintPdf } from "./vhint";
+import { paperItems } from "@/lib/vhint-report";
 import { Page } from "./writer";
 
 const LINK = "app-meena-data";
@@ -85,7 +86,7 @@ describe("the V-HINT PDF on the demo host", () => {
   it("prints every question with its answer and result", () => {
     const report = demoVHintReport(LINK)!;
     const lines = strings(new TextDecoder("latin1").decode(vhintPdf(report)));
-    const items = report.transcript.sections.flatMap((section) => section.items);
+    const items = paperItems(report.transcript);
     for (const item of items) expect(lines).toContain(`Question ${item.number}. ${item.kind}`);
     expect(lines.filter((line) => line === "Candidate's answer")).toHaveLength(items.length);
   });

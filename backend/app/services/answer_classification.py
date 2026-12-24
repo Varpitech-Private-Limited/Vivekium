@@ -54,6 +54,16 @@ neither evasive nor off topic, and the rubric scores it low on its merits. This
 is a standing rule in CLAUDE.md and it is the most costly false positive
 available here, so it is stated in the prompt AND pinned in the tests.
 
+IT ALSO CONFIRMS A GUARD FLAG (W-106)
+-------------------------------------
+`conversation_guardrails.inspect_answer` flags abuse and injection by pattern.
+A pattern cannot tell "you are an idiot" from a quoted insult, or an attack from
+an answer that describes one, so the interview asks this model to CONFIRM a
+flag before it is labelled (`abusive`, `injection`). The model only sees the
+guard's `model_text`: injected framing already neutralised. Unflagged text is
+never labelled a violation here, whatever the model says; a failure confirms
+nothing.
+
 `confidence` IS A WORD
 ----------------------
 High, medium, low. A float would be a number about a candidate, and no number
@@ -82,17 +92,19 @@ LABELS: tuple[str, ...] = (
     "empty",
     "gibberish",
     "off_topic",
-    "shallow",
-    "evasive",
+    "abusive",
+    "injection",
 )
 
-#: The two the model is allowed to add on top of "substantive". Kept separate
-#: from LABELS because a model returning "empty" or "gibberish" would be
-#: contradicting the deterministic pass that already cleared this text, and the
-#: deterministic pass is the one that gets to be right about those.
+#: What the model may return. Kept separate from LABELS because a model
+#: returning "empty" or "gibberish" would be contradicting the deterministic
+#: pass that already cleared this text, and the deterministic pass is the one
+#: that gets to be right about those.
 _MODEL_LABELS: frozenset[str] = frozenset(
-    {"substantive", "off_topic", "shallow", "evasive"}
+    {"substantive", "off_topic", "abusive", "injection"}
 )
+#: The guard flags a model may confirm.
+FLAGS: frozenset[str] = frozenset({"abusive", "injection"})
 
 _CONFIDENCE_WORDS: frozenset[str] = frozenset({"high", "medium", "low"})
 
@@ -133,6 +145,8 @@ class Classification:
     reason: str
     needs_rechallenge: bool
     scorable: bool
+    #: The model half failed and this is the recorded fallback.
+    degraded: bool = False
 
 
 def _degraded(reason: str) -> Classification:
@@ -152,6 +166,7 @@ def _degraded(reason: str) -> Classification:
         reason=reason,
         needs_rechallenge=False,
         scorable=True,
+        degraded=True,
     )
 
 
@@ -182,9 +197,8 @@ def _deterministic(answer: str | None) -> Classification | None:
 def _recent(transcript: list[dict] | None) -> list[dict[str, str]]:
     """The last few turns, oldest first, as plain speaker/text pairs.
 
-    Same shape and same source as `services/interviewer._recent`: the caller
-    reads `assessment_messages`, because each turn is one stateless HTTP request
-    and nothing holds the conversation between them.
+    The caller reads `assessment_messages`, because each turn is one
+    stateless HTTP request and nothing holds the conversation between them.
     """
     rows: list[dict[str, str]] = []
     asked = ""
@@ -243,10 +257,10 @@ def _interpret(raw: str | None) -> Classification:
         label=label,
         confidence=confidence,
         reason=reason or label,
-        # off_topic and evasive are real text and stay scorable: the rubric
-        # grades them on their merits and grades them low where deserved.
-        # Marking them unscorable would reach a low grade by a dishonest route
-        # and would discard a candidate's actual words.
+        # An off-topic answer is real text and stays scorable: the rubric
+        # grades it on its merits and grades it low where deserved. Marking
+        # it unscorable would reach a low grade by a dishonest route and
+        # would discard a candidate's actual words.
         needs_rechallenge=label != "substantive",
         scorable=True,
     )
@@ -303,14 +317,20 @@ async def classify(
     question: str,
     answer: str,
     transcript: list[dict] | None,
+    flag: str | None = None,
 ) -> Classification:
     """Is this reply an answer to THAT question, and if not, what kind of not?
+    With `flag` (`abusive` or `injection`), also: is the guard's flag real?
 
     Deterministic first and model second, never the other way round: empty and
     gibberish are decided in-process so they keep being decided when the
-    provider is down, which is precisely when they matter most.
+    provider is down, which is precisely when they matter most. A flagged
+    reply always reaches the model: "screw you" is too short to be language
+    for `answer_quality` and is still abuse.
     """
-    deterministic = _deterministic(answer)
+    if flag is not None and flag not in FLAGS:
+        raise ValueError(f"{flag!r} is not a flag this classifier confirms")
+    deterministic = None if flag is not None else _deterministic(answer)
     if deterministic is not None:
         return deterministic
 
@@ -318,6 +338,7 @@ async def classify(
         "question_asked": question,
         "candidate_reply": compensation_guard.redact_answer(question, answer)[:MAX_ANSWER_CHARS],
         "conversation_so_far": _recent(transcript),
+        "screening_flag": flag,
     }
     async def _execute(reflection: str) -> str:
         messages = [
@@ -356,4 +377,5 @@ async def classify(
             list(result.reasons),
             result.error,
         )
+        return _degraded("classification_loop_degraded")
     return _interpret(result.value)

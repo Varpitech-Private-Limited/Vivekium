@@ -76,9 +76,9 @@ cited). It crosses the tool boundary as its own READ tool instead.
 
 | Reader | From |
 |---|---|
-| Vaada | `assessment_paper/inputs.py`: resume passages per skill, project evidence once |
-| Miti | `assessment_pipeline/grading.py`: transcript passages per skill, before the grading call (an earlier conversation; a paper is graded from its recorded points) |
-| Siddhi | `assessment_pipeline/composition.py`: support passages per statement (an earlier conversation) |
+| Interview writer | `assessment_conversation/inputs.py` (W-106, built, release pending): resume passages per skill, project evidence once |
+| Miti | `assessment_pipeline/grading.py`: transcript passages per skill, before the grading call |
+| Siddhi | `assessment_pipeline/composition.py`: support passages per statement |
 
 | Writer (`pickready.index_document`) | When |
 |---|---|

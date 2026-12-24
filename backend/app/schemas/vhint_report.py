@@ -117,6 +117,9 @@ class Overall(_Strict):
     gaps: list[str]
     focus: list[str]
     must_have_note: str | None
+    #: Why the overall was lowered for abuse or an attempt to manipulate the AI
+    #: during an AI interview. Absent from every report written before it.
+    conduct_note: str | None = None
 
 
 class Group(_Strict):
@@ -202,6 +205,7 @@ class Code(_Strict):
 
 
 class TranscriptItem(_Strict):
+    #: The question's position, what the reader calls it by.
     number: int
     kind: str
     case_title: str | None
@@ -213,6 +217,14 @@ class TranscriptItem(_Strict):
     result: Result | None
     correct_answer: str | None
     explanation: str | None
+    # An AI interview question (W-106). Absent from every report written before.
+    #: The one follow-up or redirect, and the answer it received.
+    extra_question: str | None = None
+    extra_answer: str | None = None
+    #: The question's grade word ("Not assessed" when it could not be graded),
+    #: and the short reason for it.
+    grade_word: Match | None = None
+    reason: str | None = None
 
 
 class TranscriptSection(_Strict):

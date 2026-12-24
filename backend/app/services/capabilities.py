@@ -77,14 +77,13 @@ OPEN_SUPPORT_THREADS = "open_support_threads"
 # rows for every customer the Owner console creates, and the role that holds
 # this one has no tenant. It is seeded as a GLOBAL row by migration 0093.
 #
-# It is also NOT a route gate, and saying so here is the point: the Provider
-# routes are gated by `get_superadmin_db`, which already enforces the owner
-# audience and audit-logs every cross-tenant read, and `require_capability`
-# structurally cannot serve them because it resolves through `get_tenant_db`
-# and a platform user has no tenant to resolve against. What this capability
-# IS is the notification ROUTING list, asked of the permission rows rather
+# It is the notification ROUTING list, asked of the permission rows rather
 # than branched on by role name, so a future Vivekium support role is a
-# seeded row instead of an edit to a background task.
+# seeded row instead of an edit to a background task. `require_capability`
+# cannot serve it, because it resolves through `get_tenant_db` and a platform
+# user has no tenant to resolve against; since W-106 it also gates, through
+# `deps.require_platform_capability`, the support route that records a
+# candidate's withdrawal of the download consent (`api/report_access`).
 HANDLE_SUPPORT_THREADS = "handle_support_threads"
 
 # The Provider Portal's demo bookings. A PLATFORM capability like the one above:

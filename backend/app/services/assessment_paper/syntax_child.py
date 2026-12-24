@@ -3,6 +3,7 @@ where its comments are.
 
 It loads the standard library and one grammar, so that it starts quickly.
 """
+# shortcut: kept only to drain reviews owed by completed papers; remove once none is owed (REVIEW_MAX_WAIT 48h after release)
 from __future__ import annotations
 
 import ast

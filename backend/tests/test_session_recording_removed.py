@@ -48,6 +48,8 @@ def test_nothing_names_the_removed_recording_or_batch_voice() -> None:
     # by an administrator alone (infra/bootstrap), so it is not edited here.
     exempt = (
         here,
+        # The paper removal sweep names the old voice routes to forbid them.
+        BACKEND / "tests" / "test_paper_delivery_removed.py",
         BACKEND / "tests" / "test_foundation_terraform.py",
         REPO / "infra" / "bootstrap" / "boundary.tf",
     )

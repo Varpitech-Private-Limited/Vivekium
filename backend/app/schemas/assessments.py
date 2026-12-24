@@ -559,6 +559,10 @@ class TranscriptAnswerDetailOut(BaseModel):
     evaluation_citations: list[str] = []
     not_executed_note: str | None = None
     time_spent: str | None = None
+    #: An AI interview question (W-106): its grade word and the short reason.
+    #: Words only; the score stays on the server.
+    grade_word: str | None = None
+    reason: str | None = None
 
 
 class TranscriptExchangeOut(BaseModel):

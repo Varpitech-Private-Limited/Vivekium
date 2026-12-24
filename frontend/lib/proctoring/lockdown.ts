@@ -13,6 +13,19 @@
  * integrity self-check and server-side counting exist because this layer can
  * be removed by the person it runs for.
  *
+ * EVERY CTRL, ALT AND META SHORTCUT THE PAGE CAN SEE IS REFUSED (owner spec
+ * section 7), so the editing keys (arrows, Backspace, Delete, Shift, Enter,
+ * Tab, Home, End) and plain typing are what a candidate has. Three
+ * exceptions, each for a reason: Ctrl+C, Ctrl+X and Ctrl+V pass the keydown so
+ * the copy, cut and paste events fire and are refused and reported as what
+ * they are; Ctrl+Enter and Cmd+Enter are the page's own send shortcut; and
+ * AltGr (which a browser reports as Ctrl+Alt) types characters on many
+ * keyboards. A page cannot see Alt+Tab, the Windows key or Ctrl+Alt+Del, and
+ * nothing on screen says it can. A refused shortcut without a name of its own
+ * is reported through `onShortcutBlocked` at most once per
+ * `shortcutReportMs`, carrying how many were refused in that window, so a
+ * held key is one event and not a flood. No key name leaves this module.
+ *
  * Every refused action is reported through `onBlocked` with a short label.
  * The server records it as `BLOCKED_ACTION_ATTEMPTED`, Path C, so the report
  * can say attempts occurred without ever saying what was attempted to be
@@ -57,6 +70,11 @@ export interface LockdownHandle {
 
 export interface LockdownOptions {
   onBlocked: (action: BlockedAction, via?: BlockedVia) => void;
+  /** A shortcut was refused; `repeats` is how many since the last report. */
+  onShortcutBlocked?: (repeats: number) => void;
+  /** The least time between two shortcut reports. */
+  shortcutReportMs?: number;
+  now?: () => number;
   document?: Document;
   window?: Window;
 }
@@ -95,10 +113,39 @@ export function classifyKeydown(event: KeyboardEvent): BlockedAction | null {
   return null;
 }
 
+const MODIFIER_KEYS = new Set(["Control", "Alt", "Meta", "Shift", "AltGraph", "OS"]);
+/** Passed through so the clipboard event fires and is refused by name. */
+const CLIPBOARD_LETTERS = new Set(["C", "X", "V"]);
+
+/** Whether a keydown is a Ctrl, Alt or Meta shortcut to refuse. See the
+ *  header for the three exceptions. */
+export function isRefusedShortcut(event: KeyboardEvent): boolean {
+  if (!(event.ctrlKey || event.altKey || event.metaKey)) return false;
+  if (MODIFIER_KEYS.has(event.key)) return false;
+  if (typeof event.getModifierState === "function" && event.getModifierState("AltGraph")) return false;
+  const primary = event.ctrlKey || event.metaKey;
+  if (primary && !event.altKey && event.key === "Enter") return false;
+  const letter = event.key.length === 1 ? event.key.toUpperCase() : "";
+  if (primary && !event.altKey && CLIPBOARD_LETTERS.has(letter)) return false;
+  return true;
+}
+
 export function installLockdown(options: LockdownOptions): LockdownHandle {
   const doc = options.document ?? document;
   const win = options.window ?? window;
   const report = options.onBlocked;
+  const now = options.now ?? Date.now;
+  const reportEveryMs = options.shortcutReportMs ?? 5000;
+  let lastShortcutReport = -Infinity;
+  let unreported = 0;
+  const shortcutRefused = () => {
+    unreported += 1;
+    const at = now();
+    if (at - lastShortcutReport < reportEveryMs) return;
+    lastShortcutReport = at;
+    options.onShortcutBlocked?.(unreported);
+    unreported = 0;
+  };
 
   const cancel = (action: BlockedAction) => (event: Event) => {
     event.preventDefault();
@@ -119,10 +166,16 @@ export function installLockdown(options: LockdownOptions): LockdownHandle {
   };
   const onKeyDown = (event: KeyboardEvent) => {
     const action = classifyKeydown(event);
-    if (action === null) return;
+    if (action !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      report(action);
+      return;
+    }
+    if (!isRefusedShortcut(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    report(action);
+    shortcutRefused();
   };
   const onBeforeUnload = (event: BeforeUnloadEvent) => {
     // The browser shows its own leave-page prompt. If the candidate goes

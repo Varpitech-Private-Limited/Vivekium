@@ -166,22 +166,6 @@ async def _score(link: uuid.UUID) -> None:
     await asyncio.to_thread(tasks.run_functional_assessment, str(link))
 
 
-async def _bank_item(factory, world) -> uuid.UUID:
-    item = uuid.uuid4()
-    async with factory() as s:
-        async with s.begin():
-            async with cw.superadmin_scope(s):
-                await s.execute(
-                    cw.text(
-                        "INSERT INTO question_bank_items (id, tenant_id, kind, section, job_level, "
-                        "role_family, skill_key, content_json, fingerprint) VALUES (:i, :t, "
-                        "'question', 'conceptual', 'Junior', 'engineering', 'k', '{}', :f)"
-                    ),
-                    {"i": item, "t": world.tenant, "f": uuid.uuid4().hex},
-                )
-    return item
-
-
 async def test_the_task_grades_a_paper_once_with_no_model_call(candidate, no_model) -> None:
     factory = cw.sessions()
     questions = [
@@ -193,14 +177,6 @@ async def test_the_task_grades_a_paper_once_with_no_model_call(candidate, no_mod
     ]
     world = await pw.seed(factory, candidate_id=candidate.candidate_id, questions=questions)
     try:
-        item = await _bank_item(factory, world)
-        async with factory() as s:
-            async with s.begin():
-                async with cw.superadmin_scope(s):
-                    await s.execute(
-                        cw.text("UPDATE candidate_questions SET bank_item_id = :b WHERE id = ANY(:q)"),
-                        {"b": item, "q": [questions[1].id, questions[3].id]},
-                    )
         await _score(world.link)
         await _score(world.link)  # a redelivery
 
@@ -227,12 +203,6 @@ async def test_the_task_grades_a_paper_once_with_no_model_call(candidate, no_mod
         assert report.needs_human_review is False, report.review_findings_json
         assert report.model_id is None
         assert paper.EVALUATORS_NOT_RUN in report.generation_provenance_json["not_run"]
-        # The blank is not counted against the question, and the second run added nothing.
-        (outcome,) = await cw.committed(
-            factory,
-            "SELECT answered_count, score_total FROM question_bank_items WHERE id = :i", i=str(item),
-        )
-        assert (outcome.answered_count, float(outcome.score_total)) == (1, pytest.approx(0.7))
     finally:
         await cw.cleanup(factory, world)
 
@@ -373,4 +343,37 @@ async def test_a_project_is_recorded_beside_the_answers_and_moves_no_grade(
         assert behavioural.evidence_sources == ["answer"]
     finally:
         await pw.drop_projects(factory, candidate.candidate_id)
+        await cw.cleanup(factory, world)
+
+
+async def test_the_held_sweep_leaves_a_paper_with_an_owed_review_until_the_wait_ends(
+    candidate,
+) -> None:
+    """Papers submitted before the AI interview are still graded: while a code
+    review may be owed (`REVIEW_MAX_WAIT`), the sweep does not order scoring."""
+    factory = cw.sessions()
+    world = await pw.seed(
+        factory, candidate_id=candidate.candidate_id,
+        questions=[pw.Q("must_have"), pw.Q("nice_to_have", "coding", "owed")],
+    )
+
+    def ordered() -> bool:
+        return ("pickready.run_functional_assessment", str(world.link)) in {
+            (call.name, call.args[0]) for call in dispatch.recorded() if call.args
+        }
+
+    try:
+        dispatch.clear_recorded()
+        await asyncio.to_thread(tasks.release_held_assessments, str(world.tenant))
+        assert not ordered()
+        async with factory() as s:
+            async with s.begin():
+                async with cw.superadmin_scope(s):
+                    await s.execute(
+                        cw.text("UPDATE assessment_answers SET submitted_at = :o WHERE conversation_id = :c"),
+                        {"o": datetime.now(timezone.utc) - paper.REVIEW_MAX_WAIT, "c": world.conversation},
+                    )
+        await asyncio.to_thread(tasks.release_held_assessments, str(world.tenant))
+        assert ordered()
+    finally:
         await cw.cleanup(factory, world)

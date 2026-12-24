@@ -7,7 +7,7 @@ Each entry: what it was, why it is obsolete, what replaced it, and the retrieval
 
 - **What:** candidate code ran in one sandbox (Judge0) behind a provider port; hidden tests sat in a private answer-key table with one reader; a coding question was accepted only after the sandbox proved the reference solution; Run was interactive, Submit stored the answer and executed after commit; score was 70 percent hidden tests and 30 percent AI quality review; sweeps reconciled submissions; the editor was Monaco.
 - **Why obsolete:** the owner ruled on 2026-10-14 that no sandbox is required (register S-20). The sandbox was never provisioned in earnest: stage A resources were destroyed on 2026-09-28 and `CODE_EXECUTION_BACKEND` shipped `disabled`.
-- **Replaced by:** [../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md).
+- **Replaced by:** the static check and AI review of coding answers (S-20), itself removed with coding questions by W-106 ([removal-assessment-paper-2026-12-25.md](removal-assessment-paper-2026-12-25.md)).
 - **Originals:** `docs/spec/CODE_EXECUTION.md`, `docs/operations/JUDGE0_RUNBOOK.md`.
 - **Kept ideas:** the answer key judges and never discloses; a provider never receives an expected output; a failed tool is a state, never a substitute grade.
 

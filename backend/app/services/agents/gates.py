@@ -194,9 +194,9 @@ def vaada_gate(conversation: Mapping[str, Any]) -> verification.Verdict:
     Expects: `required_competencies`, `covered_competencies`, `completed`,
     `follow_ups_used`, `follow_up_budget`, `redundant_questions`.
 
-    The stopping rules are not restated here. `interviewer.follow_up_budget`
-    owns them and this gate reads the budget it was given, because a second copy
-    of the ceiling would let a change to one silently disagree with the other.
+    The stopping rules are not restated here. The caller owns them and this
+    gate reads the budget it was given, because a second copy of the ceiling
+    would let a change to one silently disagree with the other.
     """
     findings: list[verification.Finding] = []
 

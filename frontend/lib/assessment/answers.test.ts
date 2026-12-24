@@ -2,29 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import {
-  answerLine,
-  emptyAnswerFor,
-  fillTemplate,
-  isAnswerComplete,
-  turnIsProse,
-  turnKeyFor,
-} from "./answers";
+import { fillTemplate, isAnswerComplete, turnKeyFor } from "./answers";
 import type { FillBlankPayloadView, QuestionOut } from "./contracts";
-
-const MCQ: QuestionOut = {
-  id: "q-mcq",
-  question_type: "mcq_multi",
-  payload: {
-    options: [
-      { id: "a", text: "Index the join column" },
-      { id: "b", text: "Drop the foreign key" },
-      { id: "c", text: "Batch the writes" },
-    ],
-    select_count: 2,
-  },
-  time_allocation_seconds: 90,
-};
 
 const BLANK: QuestionOut = {
   id: "q-blank",
@@ -40,11 +19,6 @@ const BLANK: QuestionOut = {
 };
 
 describe("emptiness and completeness", () => {
-  it("starts every format from its own empty shape", () => {
-    expect(emptyAnswerFor(MCQ)).toEqual({ selected_option_ids: [] });
-    expect(emptyAnswerFor(BLANK)).toEqual({ values: ["", ""] });
-  });
-
   it("does not count untouched starter code as an answer", () => {
     // The starter is the question's, not the candidate's.
     const starter = "def solve(items):\n    pass\n";
@@ -64,12 +38,6 @@ describe("emptiness and completeness", () => {
 });
 
 describe("the readable line", () => {
-  it("quotes chosen options by their text, never by id", () => {
-    const line = answerLine(MCQ, { selected_option_ids: ["a", "c"] });
-    expect(line).toBe("Index the join column; Batch the writes");
-    expect(line).not.toContain("a;");
-  });
-
   it("writes the filled sentence, keeping the marker where a blank was left", () => {
     expect(fillTemplate((BLANK.payload as FillBlankPayloadView).template, ["heap", ""])).toBe(
       "Postgres stores row versions under heap and reclaims them with ___."
@@ -84,11 +52,5 @@ describe("turn keys", () => {
     expect(turnKeyFor("conv-1", 3)).toBe("conv-1:turn:3");
     expect(turnKeyFor("conv-1", 4)).not.toBe(turnKeyFor("conv-1", 3));
     expect(turnKeyFor("conv-2", 3)).not.toBe(turnKeyFor("conv-1", 3));
-  });
-
-  it("treats a follow-up and both text formats as prose", () => {
-    expect(turnIsProse(null)).toBe(true);
-    expect(turnIsProse({ ...MCQ, question_type: "evidence_based" })).toBe(true);
-    expect(turnIsProse(MCQ)).toBe(false);
   });
 });

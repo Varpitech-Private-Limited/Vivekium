@@ -4,8 +4,12 @@
 //
 // * Your consents: every consent, each with Accept and Reject, saved the
 //   moment it is chosen. The catalogue items go to `PUT /portal/me/consents/
-//   {key}`, the two data-retention choices to `PUT /portal/me/retention-
-//   consents`; the server keeps the record of every decision as before.
+//   {key}`, the data-retention choices to `PUT /portal/me/retention-
+//   consents`; the server keeps the record of every decision as before. No
+//   new video is taken, so the choice to keep a stored one is shown only to
+//   a candidate who said yes to it before (the server sends
+//   `retain_video === true`), so they can turn it off. Once shown it stays
+//   for the visit, so the saved "Rejected" is seen.
 //   The Privacy Policy and the Terms open over the page, to read only.
 // * Copy of your data: one button, a PDF the server builds from the caller's
 //   own data.
@@ -27,8 +31,8 @@ import { useToast } from "@/components/ui/toast";
 interface RetentionConsents {
   retain_assessment: boolean | null;
   retain_assessment_updated_at: string | null;
-  retain_video: boolean | null;
-  retain_video_updated_at: string | null;
+  retain_video?: boolean | null;
+  retain_video_updated_at?: string | null;
 }
 
 type Decision = "accepted" | "rejected";
@@ -41,18 +45,17 @@ interface Row {
   decidedAt: string | null;
 }
 
-const RETENTION: Array<{ key: "retain_assessment" | "retain_video"; text: string }> = [
+type RetentionKey = "retain_assessment" | "retain_video";
+
+const RETENTION: Array<{ key: RetentionKey; text: string }> = [
   {
     key: "retain_assessment",
     text: "Keep my completed assessments on file for jobs I apply to later.",
   },
-  {
-    key: "retain_video",
-    text: "Keep video recorded with my consent on file for jobs I apply to later.",
-  },
+  { key: "retain_video", text: "Keep my stored assessment video on file" },
 ];
 
-function rows(items: ConsentItemStatus[], retention: RetentionConsents): Row[] {
+function rows(items: ConsentItemStatus[], retention: RetentionConsents, showVideo: boolean): Row[] {
   return [
     ...items.map((item) => ({
       id: item.key,
@@ -61,14 +64,16 @@ function rows(items: ConsentItemStatus[], retention: RetentionConsents): Row[] {
       decision: item.decision ?? null,
       decidedAt: item.decided_at ?? null,
     })),
-    ...RETENTION.map(({ key, text }) => ({
-      id: key,
-      text,
-      required: false,
-      decision:
-        retention[key] === null ? null : retention[key] ? ("accepted" as const) : ("rejected" as const),
-      decidedAt: retention[`${key}_updated_at`],
-    })),
+    ...RETENTION.filter(({ key }) => key !== "retain_video" || showVideo).map(({ key, text }) => {
+      const value = retention[key] ?? null;
+      return {
+        id: key,
+        text,
+        required: false,
+        decision: value === null ? null : value ? ("accepted" as const) : ("rejected" as const),
+        decidedAt: retention[`${key}_updated_at`] ?? null,
+      };
+    }),
   ];
 }
 
@@ -82,6 +87,8 @@ export default function PrivacyConsentPage() {
   const { toast } = useToast();
   const [items, setItems] = React.useState<ConsentItemStatus[] | null>(null);
   const [retention, setRetention] = React.useState<RetentionConsents | null>(null);
+  /** The stored video choice is offered only to a candidate who said yes. */
+  const [showVideo, setShowVideo] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState<string | null>(null);
   const [downloading, setDownloading] = React.useState(false);
@@ -94,6 +101,7 @@ export default function PrivacyConsentPage() {
       .then(([consents, choices]) => {
         setItems(consents.items);
         setRetention(choices);
+        setShowVideo(choices.retain_video === true);
       })
       .catch((failure) => setError(apiErrorMessage(failure)));
   }, []);
@@ -166,7 +174,7 @@ export default function PrivacyConsentPage() {
           <LoadingRows />
         ) : (
           <ul className="divide-y divide-border">
-            {rows(items, retention).map((row) => (
+            {rows(items, retention, showVideo).map((row) => (
               <li key={row.id} className="grid gap-3 py-4 sm:grid-cols-[1fr_auto] sm:items-center">
                 <div className="space-y-1">
                   <p className="text-sm leading-6">{row.text}</p>

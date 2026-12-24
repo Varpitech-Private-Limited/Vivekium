@@ -22,7 +22,7 @@ THREE PASSES, AND NOTHING IS WRITTEN UNTIL THE LAST
    `apply_transition` raised `InvalidTransition` and 500'd its whole batch.
    Now the second waits for the first, reads `assessment_invited`, and skips
    that applicant with a reason. So is an applicant no matching run has taken
-   in: the paper, the grade and the report all read the run's frozen inputs
+   in: the interview, the grade and the report all read the run's frozen inputs
    (`services/evaluation_cycles`), and there are none for them yet.
 2. ONE CREDIT QUESTION FOR THE WHOLE BATCH. `entitlements.restriction_reason`
    (`send_assessment`, over `credits.can_start_assessment`) with `count` = the
@@ -60,7 +60,7 @@ from datetime import datetime, timezone
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.dual_mode import MODE_PAPER
+from app.models.dual_mode import MODE_CONVERSATIONAL
 from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
 from app.models.enums import Role
 from app.services import entitlements, evaluation_cycles
@@ -263,7 +263,7 @@ async def invite_batch(
                 "jid": str(job_id),
                 "lid": str(link_id),
                 "grade": grade,
-                "mode": MODE_PAPER,
+                "mode": MODE_CONVERSATIONAL,
                 "at": now,
                 "actor": str(actor_user_id),
             },

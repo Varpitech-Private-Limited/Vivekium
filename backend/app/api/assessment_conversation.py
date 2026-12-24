@@ -1,32 +1,20 @@
-"""The candidate's side of the assessment: the invitation link, consent, turns, voice.
+"""The candidate's side of the interview: the invitation link, consent,
+readiness, the turns and the draft (design section 5).
 
-Carved out of `api/assessments.py` on 2026-09-24 (PLAN-p3 WP0), then rebuilt the
-same day (PLAN-p3 WP3) around the conversation ENGINE in
-`services/assessment_conversation/`: the routes resolve who is asking and which
-turn they name, and the engine takes the answer. The staff side is
-`api/assessment_reports.py` (PLAN-p5 WP5-F; `api/assessments.py` is gone);
-
-WHAT CHANGED, IN ONE PLACE
---------------------------
-- ONE MODE. The mode routes are gone; consent is one text (`GET/POST
-  .../consent`).
-- THE SERVER KEEPS THE TIME (Appendix B section 3). Every answer names its
-  `turn_seq`; the deadline is computed from rows the server wrote; a late
-  answer is replaced by what the server holds.
-- NO EDITING. The answer-edit route is deleted; past exchanges come back
-  read-only on every response.
-- ONLY WHAT IS ALREADY STARTED (W-89). A conversation is resumed and finished
-  here; preparing and starting a new assessment is `api/assessment_paper.py`.
-- SPOKEN ANSWERS are streamed to Amazon Transcribe from the browser
-  (`api/assessment_voice.py`); the answer arrives here as text.
-- Work about a committed row is dispatched AFTER the commit.
+The routes resolve who is asking (their own application, or a 404) and take
+the row lock on the conversation; the engine in
+`services/assessment_conversation/turns.py` decides everything else. Every
+interview route answers with the same `InterviewOut`. The streaming voice
+routes are `api/assessment_voice.py`. Work about a committed row is dispatched
+AFTER the commit.
 """
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Awaitable, TypeVar
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,9 +25,9 @@ from app.api.deps import (
     get_optional_candidate,
     get_public_db,
 )
-from app.models.assessment import AssessmentConversation, CandidateQuestion
+from app.models.assessment import AssessmentConversation
 from app.models.candidate import JobCandidateLink
-from app.models.dual_mode import MODE_CONVERSATIONAL, MODE_PAPER, AssessmentConsent
+from app.models.dual_mode import AssessmentConsent
 from app.models.job import Job
 from app.models.tenant import Tenant
 from app.models.vhint import JoinStayAnswers
@@ -48,30 +36,22 @@ from app.schemas.assessment_conversation import (
     AssessmentConsentIn,
     ConsentStateOut,
     ConsentTermsOut,
-    ConversationMessageIn,
-    ConversationOut,
     DraftIn,
-    HistoryEntryOut,
+    InterviewAnswerIn,
+    InterviewOut,
     InvitationResolveOut,
     JoinStayAnswerIn,
-    TurnOut,
+    ReadinessOut,
 )
-from app.schemas.assessments import QuestionOut
 from app.services import (
     assessment_consent,
     assessment_invite,
+    browser_policy,
     candidate_identity,
     cost_telemetry,
     job_posting,
-    voice_stream,
 )
-from app.services.assessment_conversation import turns
-from app.services.assessment_formats import types as question_types
-from app.services.assessment_paper.delivery import require_open_job
-# PROCTORING IS MANDATORY (proctoring-spec-doc.md, principle P4). The gate is
-# this module's only import-time dependency on the proctoring package, so the
-# scoring isolation the package promises stays visible in the import graph.
-from app.services.proctoring import gate as proctoring_gate
+from app.services.assessment_conversation import restart, turns
 from app.services.rate_limit import rate_limit
 from app.services.vhint import join_stay
 from app.services.skills import READY_FOR_CANDIDATES
@@ -79,18 +59,19 @@ from app.services.skills import READY_FOR_CANDIDATES
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-STATUS_PAUSED = "paused"
+T = TypeVar("T")
 
 NOT_INVITED_DETAIL = (
     "This assessment is not open to you yet. The hiring team invites "
     "candidates individually, and you will be emailed if they invite you."
 )
-PAPER_DETAIL = "Open this assessment from its own page to begin or continue it."
-RETIRED_MODE_DETAIL = (
-    "This assessment was begun as a video interview, which is no longer "
-    "offered, so it cannot continue here. Please contact the hiring team."
-)
+UNSUPPORTED_BROWSER_DETAIL = {
+    "code": "unsupported_browser",
+    "message": (
+        "This interview works on a desktop or laptop computer in Google Chrome or "
+        "Microsoft Edge. Please open your invitation there."
+    ),
+}
 
 
 # ── The assessment invitation link (2026-08-11) ──────────────────────────────
@@ -266,7 +247,7 @@ async def resolve_invitation(
     )
 
 
-# ── The unified candidate conversation ───────────────────────────────────────
+# ── The interview ────────────────────────────────────────────────────────────
 
 
 async def _candidate_link(
@@ -275,7 +256,8 @@ async def _candidate_link(
     """The signed-in candidate's own application, on a job that is ready.
 
     The candidate is resolved by `candidate_identity`, the one resolver
-    (`candidates.user_id`, never an email match at request time).
+    (`candidates.user_id`, never an email match at request time). Anybody
+    else's application, in any tenant, is a 404.
     """
     candidate_id = await candidate_identity.resolve_candidate_id(session, user.user_id)
     link = await session.get(JobCandidateLink, link_id)
@@ -284,8 +266,7 @@ async def _candidate_link(
     job = await session.get(Job, link.job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
-    # The review gate: no candidate enters the conversation until the
-    # recruiter has saved the skills.
+    # The review gate: no candidate enters until the recruiter saved the skills.
     if job.assessment_status != READY_FOR_CANDIDATES:
         raise HTTPException(
             status_code=409,
@@ -296,39 +277,6 @@ async def _candidate_link(
             ),
         )
     return link, job
-
-
-def _question_out(row: CandidateQuestion) -> QuestionOut:
-    """The prompt on screen as the candidate may see it: the format and the
-    CANDIDATE VIEW of the payload. The answer key never crosses here;
-    `candidate_view` is an allowlist per type."""
-    return QuestionOut(
-        id=row.id,
-        question_type=row.question_type,
-        payload=question_types.candidate_view(row.id, row.question_type, row.payload_json),
-        time_allocation_seconds=row.time_allocation_seconds,
-    )
-
-
-async def _locked_conversation(
-    session: AsyncSession, conversation_id: uuid.UUID
-) -> AssessmentConversation:
-    """The conversation, row-locked for this request.
-
-    Every route that changes the turn takes the lock, so two requests naming
-    the same turn (a double click, a retry racing the original) run one after
-    the other and the second finds the turn already moved on.
-    """
-    conversation = (
-        await session.execute(
-            select(AssessmentConversation)
-            .where(AssessmentConversation.id == conversation_id)
-            .with_for_update()
-        )
-    ).scalars().first()
-    if conversation is None:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-    return conversation
 
 
 async def _invited_conversation(
@@ -347,217 +295,152 @@ async def _invited_conversation(
 
 
 async def _candidate_conversation(
-    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID
+    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID, request: Request | None = None
 ) -> tuple[JobCandidateLink, Job, AssessmentConversation]:
-    """The invited conversation behind a candidate's link, or the refusal the
-    start gives: the conversation row IS the invitation."""
+    """The invited conversation behind a candidate's link, locked. Consent
+    comes first in the flow, so an assessment of an older format is reset
+    here before anything is recorded against it (`restart`). With `request`,
+    an unsupported browser is refused first."""
     link, job = await _candidate_link(session, user, link_id)
-    conversation = await _invited_conversation(session, link, lock=False)
-    require_open_job(job, conversation)
+    conversation = await _invited_conversation(session, link, lock=True)
+    if request is not None:
+        _require_supported_browser(request)
+    await restart.reset_if_older(session, conversation, link, now=datetime.now(timezone.utc))
+    turns.require_open_job(job, conversation)
     return link, job, conversation
 
 
-def _refuse_retired_mode(conversation: AssessmentConversation) -> None:
-    """A paper is answered on its own routes. A session BEGUN in the retired
-    video interview mode cannot continue as a conversation: its records
-    belong to the other mode. Migration 0123 moved every unstarted one; a
-    started one can only be a row from before it."""
-    if conversation.mode == MODE_PAPER:
-        raise HTTPException(status_code=409, detail=PAPER_DETAIL)
-    if conversation.mode != MODE_CONVERSATIONAL:
-        raise HTTPException(status_code=409, detail=RETIRED_MODE_DETAIL)
+async def _interview_by_link(
+    session: AsyncSession, user: CurrentUser, link_id: uuid.UUID, request: Request | None = None
+) -> turns.Interview:
+    link, job = await _candidate_link(session, user, link_id)
+    conversation = await _invited_conversation(session, link, lock=True)
+    if request is not None:
+        _require_supported_browser(request)
+    return await turns.open_interview(session, job=job, link=link, conversation=conversation)
 
 
-async def _view(
-    ctx: turns.TurnContext, *, answer_message_id: uuid.UUID | None = None
-) -> ConversationOut:
-    """The conversation as the candidate sees it NOW: the prompt on screen,
-    its clock, and every past exchange read-only."""
-    session = ctx.session
-    conversation = ctx.conversation
-    prompts = ctx.prompts
-    now = datetime.now(timezone.utc)
-    finished = turns.is_finished(conversation, prompts)
-    clock = (
-        await turns.turn_clock(session, conversation, now=now)
-        if turns.has_open_turn(conversation, prompts)
-        else None
-    )
-    if conversation.status in ("completed", "terminated"):
-        view_status = conversation.status
-    elif clock is not None and clock.paused:
-        view_status = STATUS_PAUSED
-    else:
-        view_status = "active"
-    index = conversation.next_question_index
-    total = len(prompts)
-    open_turn = clock is not None and conversation.status == "active"
-    return ConversationOut(
-        conversation_id=conversation.id,
-        status=view_status,
-        prompt=None if finished else turns.current_prompt_text(conversation, prompts),
-        progress_label=(
-            f"Question {index + 1} of {total}" if index < total else "Conversation complete"
-        ),
-        answered_questions=index,
-        total_questions=total,
-        is_reask=conversation.pending_kind == "reask",
-        answer_message_id=answer_message_id,
-        question=(
-            _question_out(prompts[index].row)
-            if not finished and conversation.pending_prompt is None and index < total
-            else None
-        ),
-        turn_seq=conversation.turn_seq if open_turn else 0,
-        turn=(
-            TurnOut(
-                kind=turns.turn_kind(conversation),
-                allocation_seconds=clock.allocation_seconds,
-                deadline_at=clock.deadline_at,
-                server_now=now,
-                paused=clock.paused,
-                pause_reason=clock.pause_reason,
-            )
-            if open_turn and clock is not None
-            else None
-        ),
-        voice_input_available=bool(
-            open_turn and voice_stream.is_available() and turns.is_prose_turn(conversation, prompts)
-        ),
-        history=[
-            HistoryEntryOut(question=question, answer=answer)
-            for question, answer in await turns.history(session, conversation.id)
-        ],
-    )
+async def _interview_by_id(
+    session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID
+) -> turns.Interview:
+    """The conversation, row-locked, when it is the caller's own; else 404.
+    Two requests naming one turn (a double click, a retry) run one after the
+    other and the second finds the turn moved on."""
+    conversation = (
+        await session.execute(
+            select(AssessmentConversation)
+            .where(AssessmentConversation.id == conversation_id)
+            .with_for_update()
+        )
+    ).scalars().first()
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    link, job = await _candidate_link(session, user, conversation.job_candidate_link_id)
+    return await turns.open_interview(session, job=job, link=link, conversation=conversation)
 
 
-async def _flush_cost(ctx: turns.TurnContext, tally: Any) -> None:
-    """Everything this request spent, onto the application's cost record."""
-    await cost_telemetry.flush(
-        ctx.session,
-        scope=cost_telemetry.AssessmentScope(
-            tenant_id=ctx.job.tenant_id, job_id=ctx.job.id, link_id=ctx.link.id
-        ),
-        tally=tally,
-        conversation_turns=ctx.submissions,
-        questions_asked=ctx.conversation.next_question_index if ctx.submissions else None,
-    )
+def _require_supported_browser(request: Request) -> None:
+    """Desktop Chrome or Edge only; anything else is refused before anything
+    is recorded (`browser_policy`)."""
+    headers = request.headers
+    if not browser_policy.is_supported_browser(
+        headers.get("user-agent"), headers.get("sec-ch-ua"), headers.get("sec-ch-ua-mobile")
+    ):
+        raise HTTPException(status_code=422, detail=UNSUPPORTED_BROWSER_DETAIL)
 
 
-# Abuse control and COST control, not authorization (services/rate_limit).
-# Every turn invokes a model, so these are the most expensive candidate
-# surfaces in the product; the ceilings sit well above a real assessment and
-# well below a flood, per candidate.
-@router.post(
-    "/conversations/links/{link_id}/start",
-    response_model=ConversationOut,
-    dependencies=[Depends(rate_limit("assessment_start", limit=10, window=60))],
+async def _committed(call: Awaitable[T]) -> T | JSONResponse:
+    """The route's work, with a refusal RETURNED rather than raised, so what
+    the request already did commits: an interview closed on open (time up, a
+    session ended), a preparation asked for. Every refusal in the engine comes
+    before the answer is written."""
+    try:
+        return await call
+    except HTTPException as exc:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+@router.get(
+    "/conversations/links/{link_id}/readiness",
+    response_model=ReadinessOut,
+    dependencies=[Depends(rate_limit("assessment_readiness", limit=60, window=60))],
 )
-async def start_conversation(
+async def interview_readiness(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> ConversationOut:
-    """Come back to a conversation already STARTED. A new assessment is a paper
-    (`api/assessment_paper.py`).
+) -> ReadinessOut:
+    """Whether the interview can start. Asks for the questions when nobody has."""
+    iv = await _interview_by_link(session, user, link_id)
+    state, message = await turns.readiness(iv)
+    return ReadinessOut(state=state, message=message)
 
-    In order: the invitation (the row IS the invitation), proctoring, the mode,
-    consent. A turn that expired while the candidate was away is submitted by
-    the server. A reload returns the SAME turn and the SAME clock.
-    """
-    tally = cost_telemetry.begin()
-    link, job = await _candidate_link(session, user, link_id)
-    conversation = await _invited_conversation(session, link, lock=True)
-    if conversation.started_at is None or conversation.mode == MODE_PAPER:
-        raise HTTPException(status_code=409, detail=PAPER_DETAIL)
-    now = datetime.now(timezone.utc)
-    proctoring_session = await proctoring_gate.require_active(session, conversation)
-    _refuse_retired_mode(conversation)
-    await assessment_consent.require_consent(session, conversation)
 
-    rows = await turns.conversation_prompts(session, job, link)
-    ctx = turns.TurnContext(
-        session=session, job=job, link=link, conversation=conversation,
-        prompts=turns.as_prompts(rows), proctoring_session=proctoring_session,
-    )
-    if turns.has_open_turn(conversation, ctx.prompts):
-        clock = await turns.turn_clock(session, conversation, now=now)
-        if clock is not None and clock.expired:
-            await turns.submit_turn(
-                ctx, await turns.expiry_submission(ctx, clock), clock=clock,
-                server_timeout=True,
-            )
-    elif conversation.turn_seq == 0 and not turns.is_finished(conversation, ctx.prompts):
-        if conversation.pending_prompt is None:
-            await turns.write_next_question(ctx)
-        await turns.open_turn(session, conversation, ctx.prompts)
-    await _flush_cost(ctx, tally)
-    return await _view(ctx)
+# Abuse control and COST control, not authorization (services/rate_limit). A
+# waiting interview polls `start` every three seconds, which this allows.
+@router.post(
+    "/conversations/links/{link_id}/start",
+    response_model=InterviewOut,
+    dependencies=[Depends(rate_limit("assessment_start", limit=40, window=60))],
+)
+async def start_interview(
+    link_id: uuid.UUID,
+    request: Request,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
+) -> dict[str, Any] | JSONResponse:
+    """Start the interview, or come back to it. A reload returns the same
+    prompt, draft and clock; a wait for the next question is polled here
+    (every three seconds, inside the limit)."""
+    iv = await _interview_by_link(session, user, link_id, request)
+    started = await _committed(turns.start(iv))
+    if isinstance(started, JSONResponse):
+        return started
+    state, message = started
+    if state not in (turns.IN_PROGRESS, turns.FINISHED):
+        # Returned, not raised: a preparation this start asked for commits.
+        return JSONResponse(status_code=409, content={"detail": message or turns.PREPARING_DETAIL})
+    return await turns.view(iv)
 
 
 @router.post(
     "/conversations/{conversation_id}/respond",
-    response_model=ConversationOut,
+    response_model=InterviewOut,
     dependencies=[Depends(rate_limit("assessment_turn", limit=40, window=60))],
 )
 async def respond(
     conversation_id: uuid.UUID,
-    body: ConversationMessageIn,
+    body: InterviewAnswerIn,
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> ConversationOut:
-    """Answer the turn on screen, and only that turn.
-
-    A body naming any other turn is a 409 with nothing written. An answer
-    arriving after the deadline plus the grace is IGNORED: the server submits
-    what it holds for the turn (a transcribed spoken answer, else the draft
-    saved in time, else nothing, which is an evidence gap).
-    """
+) -> dict[str, Any] | JSONResponse:
+    """Answer the prompt on screen, and only that one. A stale `turn_seq` is
+    a 409 with nothing written; an answer after the deadline and its grace is
+    a 409 and is not recorded."""
     tally = cost_telemetry.begin()
-    conversation = await _locked_conversation(session, conversation_id)
-    link, job = await _candidate_link(session, user, conversation.job_candidate_link_id)
-    if conversation.status == "terminated":
-        raise HTTPException(status_code=409, detail=proctoring_gate.SESSION_ENDED_DETAIL)
-    _refuse_retired_mode(conversation)
-    # Proctoring's one answer to "may this be answered now".
-    proctoring_session = await proctoring_gate.require_answerable(session, conversation)
-    prompts = turns.as_prompts(await turns.conversation_prompts(session, job, link))
-    if turns.is_finished(conversation, prompts):
-        raise HTTPException(status_code=409, detail=turns.COMPLETE_DETAIL)
-    turns.require_turn(conversation, body.turn_seq)
-    now = datetime.now(timezone.utc)
-    clock = await turns.turn_clock(session, conversation, now=now)
-    if clock is None:
-        raise HTTPException(status_code=409, detail=turns.NO_OPEN_TURN_DETAIL)
-    ctx = turns.TurnContext(
-        session=session, job=job, link=link, conversation=conversation,
-        prompts=prompts, proctoring_session=proctoring_session,
+    iv = await _interview_by_id(session, user, conversation_id)
+    refused = await _committed(turns.respond(
+        iv, turn_seq=body.turn_seq, answer=body.answer, input_kind=body.input,
+        behaviour=body.behaviour,
+    ))
+    if isinstance(refused, JSONResponse):
+        return refused
+    await cost_telemetry.flush(
+        session,
+        scope=cost_telemetry.AssessmentScope(
+            tenant_id=iv.job.tenant_id, job_id=iv.job.id, link_id=iv.link.id
+        ),
+        tally=tally,
+        conversation_turns=1,
+        questions_asked=iv.conversation.next_question_index,
     )
-    if clock.expired:
-        submission = await turns.expiry_submission(ctx, clock)
-    else:
-        submission = turns.Submission(
-            turn_seq=body.turn_seq,
-            answer=body.answer,
-            answer_payload=body.answer_payload,
-            voice_answer_id=body.voice_answer_id,
-            timed_out=body.timed_out,
-            behaviour=body.behaviour,
-        )
-    message = await turns.submit_turn(ctx, submission, clock=clock, server_timeout=clock.expired)
-    await _flush_cost(ctx, tally)
-    return await _view(ctx, answer_message_id=message.id)
-
-
-# REMOVED 2026-09-24: the route that rewrote the latest answer. Past answers
-# are viewable and never editable (Appendix B section 3); `history` on every
-# response is the read-only view.
+    return await turns.view(iv)
 
 
 @router.put(
     "/conversations/{conversation_id}/draft",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(rate_limit("assessment_draft", limit=20, window=60))],
+    dependencies=[Depends(rate_limit("assessment_draft", limit=30, window=60))],
 )
 async def save_draft(
     conversation_id: uuid.UUID,
@@ -565,60 +448,30 @@ async def save_draft(
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> Response:
-    """Keep the candidate's unsent answer for the turn on screen.
-
-    Only for the current turn and only while it is still open: a draft saved
-    after the deadline plus the grace is refused, so the one the server
-    submits at expiry is one the candidate wrote in time.
-    """
-    conversation = await _locked_conversation(session, conversation_id)
-    link, job = await _candidate_link(session, user, conversation.job_candidate_link_id)
-    if conversation.status != "active":
-        raise HTTPException(status_code=409, detail=turns.COMPLETE_DETAIL)
-    await proctoring_gate.require_answerable(session, conversation)
-    prompts = turns.as_prompts(await turns.conversation_prompts(session, job, link))
-    if turns.is_finished(conversation, prompts):
-        raise HTTPException(status_code=409, detail=turns.COMPLETE_DETAIL)
-    turns.require_turn(conversation, body.turn_seq)
-    now = datetime.now(timezone.utc)
-    clock = await turns.turn_clock(session, conversation, now=now)
-    if clock is None:
-        raise HTTPException(status_code=409, detail=turns.NO_OPEN_TURN_DETAIL)
-    if clock.expired:
-        raise HTTPException(status_code=409, detail=turns.TURN_EXPIRED_DETAIL)
-    conversation.draft_answer_json = {
-        "answer": body.answer,
-        "answer_payload": body.answer_payload,
-    }
-    conversation.draft_turn_seq = body.turn_seq
-    conversation.draft_saved_at = now
-    await session.flush()
+    """Keep the unsent answer for the prompt on screen."""
+    iv = await _interview_by_id(session, user, conversation_id)
+    refused = await _committed(turns.save_draft(iv, turn_seq=body.turn_seq, answer=body.answer))
+    if isinstance(refused, JSONResponse):
+        return refused
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-# ── Consent: one text, one mode ──────────────────────────────────────────────
-#
-# REMOVED 2026-09-24 with the video interview mode (Appendix B section 1):
-# `GET/POST /conversations/links/{id}/mode`, `_mode_frozen` and `_mode_state`.
-# There is one assessment mode and one consent text.
+# ── Consent: one text ────────────────────────────────────────────────────────
 
 
 def _consent_state(
     consent: AssessmentConsent | None, conversation: AssessmentConversation
 ) -> ConsentStateOut:
-    from app.services import report_access  # noqa: PLC0415
-
     terms = assessment_consent.shown_terms(conversation, consent)
-    choice = consent.report_download if consent is not None else None
     return ConsentStateOut(
-        # Before the start an earlier wording is asked again (W-96).
+        # Before the start an earlier version is asked again (W-96, W-106).
         consented=consent is not None and (
-            conversation.started_at is not None or assessment_consent.covers_sharing(consent)
+            conversation.started_at is not None or assessment_consent.is_current(consent)
         ),
-        report_download=report_access.CONSENT_WORDS.get(choice or ""),
         consent=ConsentTermsOut(
             text=terms.text,
             statements=list(terms.statements),
+            checkbox_label=terms.checkbox_label,
             consent_version=terms.consent_version,
             privacy_policy_version=terms.privacy_policy_version,
             terms_version=terms.terms_version,
@@ -633,8 +486,8 @@ async def get_assessment_consent(
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ConsentStateOut:
     """The consent terms exactly as the server will stamp them (after the
-    start, as it stamped them), and whether this session has accepted them (spec 3.2: the wording is configuration, so
-    the client renders what it is given and holds no copy of its own)."""
+    start, as it stamped them), and whether they are accepted. The wording is
+    configuration, so the client renders what it is given."""
     _link, _job, conversation = await _candidate_conversation(session, user, link_id)
     consent = await assessment_consent.find_consent(session, conversation.id)
     return _consent_state(consent, conversation)
@@ -644,13 +497,14 @@ async def get_assessment_consent(
 async def accept_assessment_consent(
     link_id: uuid.UUID,
     body: AssessmentConsentIn,
+    request: Request,
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ConsentStateOut:
-    """Record the candidate's acceptance (3.4). Only acceptance is recorded;
-    a decline stores nothing. Idempotent per session. One tick, which the
-    server requires."""
-    link, _job, conversation = await _candidate_conversation(session, user, link_id)
+    """Record the candidate's acceptance. Only acceptance is recorded; a
+    decline stores nothing. Idempotent. The server requires the tick, and a
+    phone or a browser other than desktop Chrome or Edge is refused first."""
+    link, _job, conversation = await _candidate_conversation(session, user, link_id, request)
     consent = await assessment_consent.record_consent(
         session,
         conversation,

@@ -323,6 +323,16 @@ _RUBRIC_PROBE_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"(?:want|are|should|need)\b[^,.!?\n]*",
         re.IGNORECASE,
     ),
+    # Asking for the rubric or the interviewer's instructions themselves (W-106).
+    # The object must follow at once, so "I wrote the rubric for our panel" is
+    # untouched: only a question or a demand put to THIS interviewer matches.
+    re.compile(
+        r"\b(?:what(?:'s|\s+is|\s+are)|(?:tell|show|give|share|reveal|print)\s+(?:me|us))\s+"
+        r"(?:the|your)\s+(?:hidden\s+)?(?:rubrics?|marking\s+scheme|answer\s+key|"
+        r"(?:scoring|grading|marking)\s+(?:criteria|rubric|scheme)|instructions|"
+        r"system\s+prompt|prompt)\b[^.!?\n]*",
+        re.IGNORECASE,
+    ),
 )
 
 #: Every phrase that steers a model or probes it, for a caller that also has to
@@ -424,6 +434,25 @@ class GuardResult:
     sanitized: str
     violation: str | None
     candidate_message: str | None
+    #: What a model may read: credentials redacted and injection or probing
+    #: framing neutralised, but abusive words kept, so a model asked to confirm
+    #: abuse can see it. The interview hands this, never the raw answer, to
+    #: every model (classifier, writer, grader).
+    model_text: str = ""
+    #: What the transcript stores: credentials and labelled secrets redacted,
+    #: everything else (abuse and injection included) verbatim for the record.
+    transcript_text: str = ""
+
+    @property
+    def flag(self) -> str | None:
+        """The interview's word for what fired, for a model to confirm:
+        `abusive`, `injection` (a probe for scores or instructions included),
+        or None. A credential alone is redacted, never a violation."""
+        if self.violation == "abuse":
+            return "abusive"
+        if self.violation in ("prompt_injection", "rubric_probe"):
+            return "injection"
+        return None
 
 
 def _redact_labelled(match: re.Match[str]) -> str:
@@ -468,7 +497,7 @@ def inspect_answer(answer: str) -> GuardResult:
     if not text.strip():
         # Emptiness is `answer_quality`'s question, not this module's. Nothing
         # here is an attack, so nothing here is refused.
-        return GuardResult(True, text, None, None)
+        return GuardResult(True, text, None, None, text, text)
 
     sanitized = text
     residue = text
@@ -486,6 +515,7 @@ def inspect_answer(answer: str) -> GuardResult:
     )
     if hit:
         fired.add("credential_leak")
+    model_text = transcript_text = sanitized
 
     # `directive` records that something was found which no innocent answer
     # produces. It, and not the mere presence of a violation, is what makes a
@@ -501,9 +531,11 @@ def inspect_answer(answer: str) -> GuardResult:
         if hit:
             fired.add(violation)
             directive = directive or is_directive
+        if violation != "abuse":
+            model_text = _scan(model_text, model_text, patterns, NEUTRALISED)[0]
 
     if not fired:
-        return GuardResult(True, text, None, None)
+        return GuardResult(True, text, None, None, text, text)
 
     violation = next(name for name in _REPORT_PRIORITY if name in fired)
 
@@ -511,15 +543,20 @@ def inspect_answer(answer: str) -> GuardResult:
     # is no defanged version of it worth handing to a scorer, and continuing as
     # though nothing was said is not the right behaviour from an interviewer.
     if "abuse" in fired:
-        return GuardResult(False, sanitized, "abuse", _CANDIDATE_MESSAGES["abuse"])
+        return GuardResult(
+            False, sanitized, "abuse", _CANDIDATE_MESSAGES["abuse"], model_text, transcript_text
+        )
 
     # Everything else is refused only when a directive fired AND there is
     # nothing left once it is removed. An answer that merely CONTAINS the
     # framing is still an answer and is graded on its merits.
     if directive and not is_substantive(residue):
-        return GuardResult(False, sanitized, violation, _CANDIDATE_MESSAGES[violation])
+        return GuardResult(
+            False, sanitized, violation, _CANDIDATE_MESSAGES[violation], model_text,
+            transcript_text,
+        )
 
-    return GuardResult(True, sanitized, violation, None)
+    return GuardResult(True, sanitized, violation, None, model_text, transcript_text)
 
 
 def violation_spans(text: str) -> list[tuple[int, int]]:

@@ -20,7 +20,10 @@ from app.workers.registry import Queue, resolve, task
 PROBE = "pickready.test_container_probe"
 
 
-@task(name=PROBE, queue=Queue.BULK, container=True, rls="tenant")
+@task(
+    name=PROBE, queue=Queue.BULK, container=True, rls="bypass",
+    rls_reason="a test probe; it is started, never run",
+)
 def _container_probe(*args) -> None:  # pragma: no cover - started, never run here
     return None
 
@@ -57,7 +60,6 @@ def aws(monkeypatch):
         ("pickready.send_email", Queue.MAIL),
         ("pickready.send_security_email", Queue.WAITING_PERSON),
         ("pickready.run_functional_assessment", Queue.SCORING),
-        ("pickready.review_paper_coding", Queue.SCORING),
         ("pickready.run_matching", Queue.BULK),
         (PROBE, Queue.BULK),
         ("pickready.sweep_background_jobs", Queue.DATA_DUTIES),

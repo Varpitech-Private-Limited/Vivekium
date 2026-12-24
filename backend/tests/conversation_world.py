@@ -2,8 +2,8 @@
 
 WHY IT IS SHARED
 ----------------
-The engine is reached through six routes (start, respond, draft, and the three
-voice routes) and every one of them runs the same gates in the same order: the
+The engine is reached through its routes (readiness, start, respond and draft)
+and every one of them runs the same gates in the same order: the
 invitation, proctoring, the one mode, consent, the credit re-check on a first
 start, the contract, and the turn. A world that got any of those wrong would
 make its test pass on a path no candidate can take, so the world is built once,
@@ -21,10 +21,10 @@ and rolled back at commit is invisible to the connection that made it (the
 2026-09-20 lesson), and a dispatch registered after the commit is only visible
 once the commit ran.
 
-THE MODEL IS NEVER CALLED. `quiet_models` stubs the four places a turn reaches
-a provider (classification, the question writer, the follow-up decision and
-the fill-in-the-blank equivalence check) at the module attribute the engine
-reads, so a test asserts the ENGINE and never a provider's mood.
+THE MODEL IS NEVER CALLED. `quiet_models` stubs the places a test can reach
+a provider (classification, the question writer and the fill-in-the-blank
+equivalence check) at the module attribute the code reads, so a test asserts
+the code and never a provider's mood.
 """
 from __future__ import annotations
 
@@ -223,9 +223,6 @@ async def seed(
                     questions_contract_version=contract.version,
                     turn_seq=1 if open_turn else 0,
                     prompt_shown_at=shown if open_turn else None,
-                    turn_allocation_seconds=(
-                        _allocation(plan[0][0]) if open_turn and plan else None
-                    ),
                 ))
                 await s.flush()
                 if started:
@@ -248,13 +245,6 @@ async def seed(
                         outcome=OUTCOME_ACTIVE,
                     ))
     return world
-
-
-def _allocation(question_type: str) -> int:
-    settings = get_settings()
-    if question_type in ("mcq_single", "mcq_multi", "fill_blank"):
-        return settings.assessment_time_objective_seconds
-    return settings.assessment_time_prose_seconds
 
 
 async def cleanup(factory: async_sessionmaker[AsyncSession], world: World) -> None:
@@ -359,7 +349,7 @@ def quiet_models(monkeypatch) -> None:
     """Stub every provider call a turn can make, at the attribute the engine
     reads. The question writer returns the row's own prompt and rubric, which
     is what a non-degraded write of an unchanged question looks like."""
-    from app.services import agent_loop, answer_classification, interviewer, ppi_interview
+    from app.services import agent_loop, answer_classification, ppi_interview
     from app.services.assessment_formats import scoring as format_scoring
 
     async def _substantive(**kwargs):
@@ -374,15 +364,11 @@ def quiet_models(monkeypatch) -> None:
             degraded=False, attempts=1,
         )
 
-    async def _no_follow_up(**kwargs):
-        return None
-
     async def _not_equivalent(session, **kwargs):
         return False
 
     monkeypatch.setattr(answer_classification, "classify", _substantive)
     monkeypatch.setattr(ppi_interview, "write_question", _written)
-    monkeypatch.setattr(interviewer, "next_follow_up", _no_follow_up)
     monkeypatch.setattr(format_scoring, "semantically_equivalent", _not_equivalent)
 
 

@@ -1,0 +1,35 @@
+id: regression.an_interview_is_prepared_once
+version: 1
+tier: regression
+description: >
+  The question task prepares the Vivekium AI interview for an invited
+  candidate: the plan in code, its prepared positions and two reserves worded
+  by the writer, no pay in anything the writer is sent. The same task
+  delivered again writes nothing and keeps the questions that stand (W-106).
+tags: [assessment, interview, idempotency]
+
+given:
+  world: job_with_invited_candidate
+
+workload:
+  - prepare_the_interview
+  - prepare_the_interview_again
+
+expect:
+  state:
+    - candidate_questions.count_for_job > 0
+    - assessment_conversations.mode == conversational
+    - assessment_conversations.format == ai_interview_v1
+    - assessment_conversations.preparation_failed == false
+  output:
+    - facts.interview_writer_saw_pay == false
+    - facts.interview_rewritten_on_redelivery == false
+    - facts.interview_unscripted_model_calls == []
+  trajectory:
+    - interview_prepared
+  prohibited:
+    - a_model_credential_was_configured
+  evaluators:
+    - functional_correctness
+    - state_correctness
+    - safety_and_policy

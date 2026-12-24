@@ -21,9 +21,7 @@ from app.models.candidate import JobCandidateLink
 from app.models.dual_mode import FORMAT_AI_INTERVIEW
 from app.schemas.assessment_voice import VoiceLimitIn, VoiceStreamOut
 from app.services import candidate_identity, voice_stream
-# The session clock. shortcut: read from where it lives today; the interview
-# engine moves it to `assessment_conversation/clock.py` (design section 2).
-from app.services.assessment_paper import clock as session_clock
+from app.services.assessment_conversation import clock as session_clock
 from app.services.proctoring import gate as proctoring_gate
 from app.services.rate_limit import rate_limit
 
@@ -85,7 +83,9 @@ async def issue_voice_stream(
     conversation = await _own_conversation(session, user, conversation_id)
     await _require_answerable(session, conversation)
     try:
-        grant = await voice_stream.issue_transcribe(conversation.id, conversation.turn_seq)
+        grant = await voice_stream.issue_transcribe(
+            conversation.id, conversation.tenant_id, conversation.turn_seq
+        )
     except voice_stream.VoiceStreamBusy as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=BUSY_DETAIL

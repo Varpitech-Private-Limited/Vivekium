@@ -193,10 +193,10 @@ TaskType = Literal[
     # ── Assessment question formats (assessment-spec-doc.md) ──
     "answer_evaluation",
     "fill_blank_equivalence",
-    # The assessment paper: its questions, and the blind reading of their keys.
-    # Background, inside pickready.generate_candidate_questions.
-    "assessment_paper_writing",
-    "assessment_paper_check",
+    # One main question of the interview and its hidden rubric, at preparation
+    # (pickready.generate_candidate_questions) and live, one ahead
+    # (pickready.write_interview_question).
+    "interview_question_writing",
     "coding_quality_review",
     # ── Background verification (add-features spec 2026-09-05) ──
     "bgv_reply_extraction",
@@ -273,11 +273,9 @@ MODEL_FOR_TASK: dict[str, str] = {
     # `answer_evaluation` JUDGES an evidence answer against its rubric and must
     # state its reasoning, which is the reasoning tier's job by definition.
     "answer_evaluation": MODEL_TERRA,
-    # Writes the questions every candidate is judged by, and answers them again
-    # without the key. A second reading weaker than the first confirms nothing,
-    # so both are Terra.
-    "assessment_paper_writing": MODEL_TERRA,
-    "assessment_paper_check": MODEL_TERRA,
+    # Writes the questions every candidate is judged by, and the rubric each
+    # answer is graded against: the writing tier.
+    "interview_question_writing": MODEL_TERRA,
     # Judges the quality of a candidate's program against its reviewer
     # notes. It JUDGES, so it is on the reasoning tier with the other judges.
     "coding_quality_review": MODEL_TERRA,
@@ -447,10 +445,9 @@ TASK_TIMEOUTS: dict[str, float] = {
     "project_evidence": 60.0,
     # Background: one evaluation with reasoning, inside the scoring task.
     "answer_evaluation": 60.0,
-    # Background, several at once inside one paper. A linked situation with four
-    # questions is the longest document; the check reads as much and writes little.
-    "assessment_paper_writing": 100.0,
-    "assessment_paper_check": 80.0,
+    # Background: one question and its rubric. A live one is written while the
+    # candidate's clock is paused, so it is bounded like `answer_evaluation`.
+    "interview_question_writing": 60.0,
     # Background, inside the submission task. One review with reasoning and
     # verbatim citations, the same size of job as `answer_evaluation`.
     "coding_quality_review": 60.0,
@@ -498,10 +495,8 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     "project_evidence": 140.0,
     "answer_evaluation": 140.0,
     "fill_blank_equivalence": 24.0,
-    # One full attempt and a short second one: the rounds around these calls ask
-    # again anyway, and the whole paper has eight minutes.
-    "assessment_paper_writing": 130.0,
-    "assessment_paper_check": 100.0,
+    # One full attempt and a short second one; the writer's own loop asks again.
+    "interview_question_writing": 90.0,
     "coding_quality_review": 140.0,
 }
 
@@ -566,11 +561,8 @@ TASK_MAX_TOKENS: dict[str, int] = {
     "company_profile_research": 8192,
     "project_evidence": 4096,
     "answer_evaluation": 4096,
-    # Five conceptual questions, or one situation with four, each option with
-    # its reason, plus the reasoning tier's own tokens.
-    "assessment_paper_writing": 12288,
-    # A few letters for each question, after working every one of them out.
-    "assessment_paper_check": 8192,
+    # One question, four short grades, plus the reasoning tier's own tokens.
+    "interview_question_writing": 4096,
     # Four criterion scores, reasoning and a handful of quoted fragments.
     "coding_quality_review": 4096,
     # A boolean and one sentence of reason.
@@ -606,7 +598,6 @@ NEVER_COMPRESSED_TASKS: frozenset[str] = frozenset(
         "coding_quality_review",
         "yukti_matching",
         "fill_blank_equivalence",
-        "assessment_paper_check",
     }
 )
 
@@ -640,8 +631,7 @@ TASK_RETRY_BUDGET: dict[str, int] = {
     "project_evidence": 3,
     "answer_evaluation": 3,
     "fill_blank_equivalence": 2,
-    "assessment_paper_writing": 2,
-    "assessment_paper_check": 2,
+    "interview_question_writing": 2,
     "coding_quality_review": 3,
     # TWO, NOT THREE, and both are interactive. Measured on the live pilot
     # 2026-09-08: the judge timed out at 25 seconds, the router spent a second
@@ -1175,10 +1165,8 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     "bgv_reply_extraction": 0.05,
     "project_evidence": 0.25,
     "answer_evaluation": 0.25,
-    # 12288 and 8192 output tokens on the reasoning tier, at twice the worst
-    # case (`test_router_recovery`).
-    "assessment_paper_writing": 0.50,
-    "assessment_paper_check": 0.40,
+    # 4096 output tokens on the reasoning tier: the `answer_evaluation` row.
+    "interview_question_writing": 0.25,
     # The same row as `answer_evaluation`, the same size of judging call.
     "coding_quality_review": 0.25,
     # A source pack in and 3072 tokens out on the reasoning tier: the

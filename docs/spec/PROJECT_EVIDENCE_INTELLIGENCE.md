@@ -12,7 +12,7 @@ A candidate may add projects: a name, up to 100 words, and a ZIP file or a publi
 
 ## The gate (every kind of job)
 
-`gate.py` answers whether a paper may be written. No question is written and no assessment starts until every project of the candidate is read. A project that could not be read blocks too, with one sentence, until the candidate retries or removes it. With no project nothing waits. A project read after an unstarted paper was written makes the paper be written again. Reading always ends (see Attempts), so a project never waits for good, and the candidate may remove one at any time.
+`gate.py` answers whether the assessment questions may be written (the AI interview, W-106, built, release pending; the 30 question paper before it). No question is written and no assessment starts until every project of the candidate is read. A project that could not be read blocks too, with one sentence, until the candidate retries or removes it. With no project nothing waits. A project read after the questions of an unstarted assessment were written makes them be written again. Reading always ends (see Attempts), so a project never waits for good, and the candidate may remove one at any time.
 
 ## The pipeline
 

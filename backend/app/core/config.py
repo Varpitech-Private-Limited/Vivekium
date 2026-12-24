@@ -616,19 +616,13 @@ class Settings(BaseSettings):
             )
         return self
 
-    # ── The assessment paper and the question bank (W-89, `assessment_paper`) ─
+    # ── Preparing the interview's questions (W-106) ─────────────────────────
     #
-    # How many questions a paper holds is fixed in code (`blueprint`).
-    #: The whole run: bank, writing, checking, refilling. Below the redispatch
-    #: window, so a run that fails says so before the candidate may ask again.
+    # How many questions an interview holds is fixed in code (`slots`).
+    #: One preparation run: the plan, the prepared questions and the reserves.
+    #: Below the redispatch window, so a run that fails says so before the
+    #: candidate may ask again. A run that runs out keeps what it wrote.
     assessment_paper_deadline_seconds: float = 480.0
-    #: A bank question is retired after this many papers.
-    question_bank_use_limit: int = 20
-    #: Answers needed (per question) before a bank item can be judged too easy
-    #: or too hard, and the average points, 0 to 1, that retire it. INTERNAL.
-    question_bank_min_answers: int = 15
-    question_bank_too_easy: float = 0.95
-    question_bank_too_hard: float = 0.10
 
     #: The longest a blocking proctoring warning can stop the candidate's
     #: clock for. The pause opens when the warning is issued and closes on the
@@ -639,25 +633,17 @@ class Settings(BaseSettings):
     #: with a sentence attached is not a reasoning a recruiter can act on.
     assessment_evaluation_min_reasoning_words: int = 40
 
-    # ── The server's turn clock (Appendix B section 3, PLAN-p3 WP3) ─────────
+    # ── The interview clock (W-106) ──────────────────────────────────────────
     #
-    # ENFORCED, not suggested: a turn that runs past its allocation plus the
-    # grace is submitted by the server with whatever draft it holds, and an
-    # empty one is an evidence gap. Each turn SNAPSHOTS its allocation when it
-    # opens (`assessment_conversations.turn_allocation_seconds`), so changing
-    # one of these never moves the deadline of a question somebody is
-    # answering. Paused time (device loss, transcription, a warning on screen)
-    # is excluded by the server from rows it wrote; nothing the client reports
-    # enters the clock.
-    #: Prose (evidence-based and short-answer), typed or spoken.
-    assessment_time_prose_seconds: int = 180
-    #: Multiple choice and fill-in-the-blank.
-    assessment_time_objective_seconds: int = 60
-    #: A follow-up or a re-ask on a prose answer.
-    assessment_time_follow_up_seconds: int = 100
+    # ONE 60 minute server clock per interview (`assessment_conversation.clock`),
+    # stopped only by pause rows the server wrote. No clock per question.
     #: How late an answer may arrive and still be the candidate's own. Covers
     #: the request in flight at the moment the countdown reaches zero.
     assessment_submit_grace_seconds: int = 5
+    #: The longest the clock waits on the next question being written. The
+    #: `generation` pause is capped here; past it the interview ends as
+    #: generation failed, with no charge.
+    assessment_generation_wait_seconds: int = 600
     #: How long a START waits before dispatching question generation again for
     #: a conversation whose questions are still missing. Generation runs on its
     #: own Fargate task, and a start polled every few seconds must not start
@@ -674,7 +660,7 @@ class Settings(BaseSettings):
     transcribe_language_code: str = "en-IN"
     #: Lifetime of one presigned stream URL: long enough to open the socket.
     #: Also the window in which one interview may hold only one URL.
-    voice_stream_url_ttl_seconds: int = 10
+    voice_stream_url_ttl_seconds: int = 5
     #: The longest one stream may run; the browser closes it at this bound.
     voice_stream_max_seconds: int = 300
     #: Issued stream time per interview; each issue counts `voice_stream_max_seconds`.
@@ -687,6 +673,7 @@ class Settings(BaseSettings):
     #: the account (`services/voice_stream.py`, residual risk).
     voice_stream_grants_per_interview: int = 4
     voice_stream_account_grants_per_10_minutes: int = 20
+    voice_stream_tenant_grants_per_10_minutes: int = 10
 
     # ── Assessment consent (2026-09-05 spec, one mode since 2026-09-24) ─────
     #
@@ -694,16 +681,30 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-24.1"
-    assessment_privacy_policy_version: str = "2026-12-24"
-    assessment_terms_version: str = "2026-12-24"
-    #: ONE agreement since 2026-12-21 (owner, walkthrough line 1246): a single
-    #: tick on this sentence. The Terms and the Privacy Policy it names are
-    #: `frontend/lib/legal/documents.ts`; a change to that text moves the
-    #: version above. What the tick records and the Terms do not say is shown
-    #: beside it (`assessment_consent.STATEMENTS`); a change to the sentence or
-    #: to those statements moves `assessment_consent_version`.
-    assessment_consent_text: str = "I agree to Vivekium's Terms of Service and Privacy Policy."
+    assessment_consent_version: str = "2026-12-25.1"
+    assessment_privacy_policy_version: str = "2026-12-25"
+    assessment_terms_version: str = "2026-12-25"
+    #: The full assessment terms of the AI interview (W-106), one statement on
+    #: each line, shown in the scrolling box above the one tick
+    #: (`assessment_consent.CHECKBOX_LABEL`). The Terms and the Privacy Policy
+    #: it names are `frontend/lib/legal/documents.ts`; a change to that text
+    #: moves the versions above, and a change here moves
+    #: `assessment_consent_version`. Draft terms, flagged for legal review.
+    assessment_consent_text: str = (
+        "Vivekium AI will interview you in text. You may type or use the microphone.\n"
+        "Your speech is converted to text as you speak. Your voice is not stored. No video is taken.\n"
+        "We collect your answers, Join and Stay details, timings and browser activity such as "
+        "leaving fullscreen, switching tabs and attempts to copy or paste.\n"
+        "AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for "
+        "this job. It can contain errors and supports a human decision.\n"
+        "The hiring team for this job may view and download your report and transcript.\n"
+        "Abuse or attempts to manipulate the AI are recorded and lower your result.\n"
+        "Do not copy, paste, leave fullscreen or open other tabs.\n"
+        "Once given, consent cannot be withdrawn from this screen or your account. To withdraw "
+        "it, contact Vivekium support at contact@vivekium.com, the address in the Privacy "
+        "Policy. Withdrawal does not undo processing already done.\n"
+        "Data is kept and deleted as the Privacy Policy describes."
+    )
 
     # ── Stored session recordings: playback and download only ──────────────
     #: Presigned delivery-URL lifetimes for the Company Workspace (video spec
@@ -1012,6 +1013,9 @@ class Settings(BaseSettings):
             "VOICE_STREAM_ACCOUNT_GRANTS_PER_10_MINUTES": (
                 self.voice_stream_account_grants_per_10_minutes
             ),
+            "VOICE_STREAM_TENANT_GRANTS_PER_10_MINUTES": (
+                self.voice_stream_tenant_grants_per_10_minutes
+            ),
         }
         for name, value in positive.items():
             if value <= 0:
@@ -1041,13 +1045,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_turn_clock(self) -> "Settings":
-        """Refuse a turn clock that cannot work, at boot rather than on a
-        candidate's turn: a zero allocation would expire every question the
-        moment it opened."""
+        """Refuse a clock that cannot work, at boot rather than on a
+        candidate's turn: a zero generation wait would end every interview at
+        its first wait."""
         positive = {
-            "ASSESSMENT_TIME_PROSE_SECONDS": self.assessment_time_prose_seconds,
-            "ASSESSMENT_TIME_OBJECTIVE_SECONDS": self.assessment_time_objective_seconds,
-            "ASSESSMENT_TIME_FOLLOW_UP_SECONDS": self.assessment_time_follow_up_seconds,
+            "ASSESSMENT_GENERATION_WAIT_SECONDS": self.assessment_generation_wait_seconds,
             "ASSESSMENT_QUESTION_REDISPATCH_SECONDS": self.assessment_question_redispatch_seconds,
         }
         for name, value in positive.items():
@@ -1059,16 +1061,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_assessment_paper(self) -> "Settings":
-        """Refuse a bank or a clock that cannot work, at boot."""
+        """Refuse a preparation deadline that cannot work, at boot."""
         if not 60 < self.assessment_paper_deadline_seconds <= self.assessment_question_lease_seconds - 60:
             raise ValueError(
                 "ASSESSMENT_PAPER_DEADLINE_SECONDS must be above 60 and at least two "
                 "minutes below ASSESSMENT_QUESTION_REDISPATCH_SECONDS"
             )
-        if self.question_bank_use_limit < 1 or self.question_bank_min_answers < 1:
-            raise ValueError("QUESTION_BANK_USE_LIMIT and QUESTION_BANK_MIN_ANSWERS must be at least 1")
-        if not 0 <= self.question_bank_too_hard < self.question_bank_too_easy <= 1:
-            raise ValueError("QUESTION_BANK_TOO_HARD must be below QUESTION_BANK_TOO_EASY, both from 0 to 1")
         return self
 
     @property

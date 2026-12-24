@@ -218,7 +218,16 @@ async def _assessment_exchanges(
     before it skips an empty answer), so the only way to say "the chunk that
     holds this answer" without a second, drifting copy of the walk is to ask
     the walk that produced the ordinal.
+
+    An interview (W-106) is read from `assessment_answers`, never from the
+    transcript: one exchange per main question, its answer the NEUTRALISED
+    text every model reads (`answer_json` main and extra). The transcript keeps
+    a candidate's original words, injected framing included, and an indexed
+    chunk reaches a model.
     """
+    interview = await _interview_exchanges(session, link_id)
+    if interview is not None:
+        return interview
     rows = (
         await session.execute(
             text(
@@ -256,6 +265,44 @@ async def _assessment_exchanges(
         exchanges.append({"question": pending_question, "answer": row.content})
         answer_ids.append(row.message_id)
         pending_question = None
+    return rows[0].tenant_id, exchanges, answer_ids
+
+
+async def _interview_exchanges(
+    session: AsyncSession, link_id: uuid.UUID
+) -> tuple[uuid.UUID | None, list[dict[str, str]], list[uuid.UUID]] | None:
+    """The interview's exchanges from its answer rows, or None when the
+    application's assessment is not an interview."""
+    rows = (
+        await session.execute(
+            text(
+                """
+                SELECT l.tenant_id AS tenant_id,
+                       a.message_id AS message_id,
+                       q.prompt     AS question,
+                       a.answer_json AS answer_json
+                  FROM job_candidate_links l
+                  JOIN assessment_conversations c ON c.job_candidate_link_id = l.id
+                  LEFT JOIN assessment_answers a  ON a.conversation_id = c.id
+                  LEFT JOIN candidate_questions q ON q.id = a.question_id
+                 WHERE l.id = :id
+                   AND c.composition_json ->> 'format' = 'ai_interview_v1'
+                 ORDER BY q.ordinal
+                """
+            ),
+            {"id": str(link_id)},
+        )
+    ).all()
+    if not rows:
+        return None
+    exchanges: list[dict[str, str]] = []
+    answer_ids: list[uuid.UUID] = []
+    for row in rows:
+        if row.answer_json is None:
+            continue
+        said = [str(row.answer_json.get(part) or "") for part in ("main", "extra")]
+        exchanges.append({"question": row.question, "answer": "\n\n".join(p for p in said if p)})
+        answer_ids.append(row.message_id)
     return rows[0].tenant_id, exchanges, answer_ids
 
 
