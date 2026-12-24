@@ -32,7 +32,7 @@ import type {
   AuthSession,
   OnboardingState,
 } from "@/lib/types";
-import { AuthLink, AuthShell } from "@/components/auth-shell";
+import { AuthLink, AuthShell, REQUIRED_LABEL, RequiredLegend } from "@/components/auth-shell";
 import { INDUSTRIES } from "@/lib/industries";
 import { InlineError, LoadingRows } from "@/components/page-primitives";
 import {
@@ -134,6 +134,8 @@ export function CompanyRegisterFlow() {
   const field = (key: keyof Details) => ({
     value: details[key],
     disabled: busy,
+    // Every details field is required; submitDetails says which is missing.
+    "aria-required": true,
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
       setDetails((current) => ({ ...current, [key]: event.target.value })),
   });
@@ -405,26 +407,27 @@ export function CompanyRegisterFlow() {
     return (
       <AuthShell
         title="Register your company"
-        description="Create your company workspace. You will be its Company Super Admin and can invite your team after the first monthly payment."
+        description="Create your company workspace. You will be its Company Super Admin and can invite your team after your first payment."
         footer={footer}
       >
         <form className="space-y-4" onSubmit={submitDetails}>
+          <RequiredLegend />
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="reg-first">First name</Label>
+              <Label htmlFor="reg-first" className={REQUIRED_LABEL}>First name</Label>
               <Input id="reg-first" autoComplete="given-name" {...field("first_name")} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="reg-last">Last name</Label>
+              <Label htmlFor="reg-last" className={REQUIRED_LABEL}>Last name</Label>
               <Input id="reg-last" autoComplete="family-name" {...field("last_name")} />
             </div>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="reg-email">Company email</Label>
+            <Label htmlFor="reg-email" className={REQUIRED_LABEL}>Company email</Label>
             <Input id="reg-email" type="email" autoComplete="email" {...field("email")} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="reg-phone">Mobile number</Label>
+            <Label htmlFor="reg-phone" className={REQUIRED_LABEL}>Mobile number</Label>
             <Input
               id="reg-phone"
               type="tel"
@@ -434,11 +437,11 @@ export function CompanyRegisterFlow() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="reg-company">Company name</Label>
+            <Label htmlFor="reg-company" className={REQUIRED_LABEL}>Company name</Label>
             <Input id="reg-company" autoComplete="organization" {...field("company_name")} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="reg-industry">Industry</Label>
+            <Label htmlFor="reg-industry" className={REQUIRED_LABEL}>Industry</Label>
             <select id="reg-industry" className={SELECT_CLASS} {...field("industry")}>
               <option value="" disabled>
                 Choose an industry
@@ -452,13 +455,13 @@ export function CompanyRegisterFlow() {
           </div>
           {details.industry === "Other" ? (
             <div className="space-y-1.5">
-              <Label htmlFor="reg-industry-other">Your industry</Label>
+              <Label htmlFor="reg-industry-other" className={REQUIRED_LABEL}>Your industry</Label>
               <Input id="reg-industry-other" {...field("industry_other")} />
             </div>
           ) : null}
           {demoModeEnabled() ? (
             <div className="space-y-1.5">
-              <Label htmlFor="reg-demo-password">Password</Label>
+              <Label htmlFor="reg-demo-password" className={REQUIRED_LABEL}>Password</Label>
               <div className="relative">
                 <Input
                   id="reg-demo-password"

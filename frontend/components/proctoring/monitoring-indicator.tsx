@@ -55,7 +55,7 @@ export function MonitoringIndicator({
         className={
           paused
             ? "h-2 w-2 rounded-full border border-ink"
-            : "h-2 w-2 rounded-full bg-teal-600"
+            : "h-2 w-2 rounded-full bg-violet-600"
         }
       />
       <span className="font-medium">{paused ? MONITORING_PAUSED : MONITORING_ACTIVE}</span>

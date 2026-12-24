@@ -301,7 +301,7 @@ describe("AiActivityIndicator", () => {
   });
 
   it("marks a line that carries a computed finding as the evidenced one", () => {
-    // DESIGN.md: teal is evidence. A step merely running is navy.
+    // The halo appears only behind a line that carries a finding.
     const { container } = render(
       <AiActivityIndicator
         activity={staticView({
@@ -310,7 +310,7 @@ describe("AiActivityIndicator", () => {
         })}
       />
     );
-    expect(container.innerHTML).toContain("bg-teal-600");
+    expect(container.innerHTML).toContain("bg-violet-600/15");
   });
 
   it("keeps every animation behind a reduced-motion guard", () => {

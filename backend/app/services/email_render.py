@@ -329,10 +329,23 @@ def substitute(template: str, context: dict[str, Any]) -> str:
     )
 
 
+#: The email look (owner brief 2026-12-24, W-102): the Vivekium logo, ink
+#: headings, violet links, pale violet accents on white. Inline styles only,
+#: because mail clients drop stylesheets; the fonts fall back to Arial.
+EMAIL_LOGO_URL = "https://vivekium.com/brand/vivekium-logo.png"
+_INK = "#060E36"
+_TEXT = "#434A68"
+_VIOLET = "#7F43EC"
+_PALE_VIOLET = "#F5F0FF"
+_TEXT_FONT = "Figtree,Arial,sans-serif"
+_HEADING_FONT = "Outfit,Arial,sans-serif"
+
+
 def text_to_html(body: str, company_name: str | None = None) -> str:
     """The ONE HTML layout every email uses, from its approved plain-text body.
 
-    Header: the company name, or "Vivekium" for a platform email. Body: the
+    Header: the Vivekium logo over the company name, or over "Vivekium" for a
+    platform email. Body: the
     text's paragraphs, list lines as bullets, links as plain links. Footer:
     "Sent by Vivekium on behalf of <Company>", or "Sent by Vivekium", and
     nothing promotional. Every character of the body and the name is
@@ -341,10 +354,10 @@ def text_to_html(body: str, company_name: str | None = None) -> str:
     """
     def inline(value: str) -> str:
         escaped = _html.escape(value)
-        escaped = re.sub(r"\*\*(.+?)\*\*", r'<strong style="font-weight:700;color:#111827">\1</strong>', escaped)
+        escaped = re.sub(r"\*\*(.+?)\*\*", rf'<strong style="font-weight:700;color:{_INK}">\1</strong>', escaped)
         return re.sub(
             r"(https?://[^\s<]+)",
-            r'<a href="\1" style="color:#0F6B5C">\1</a>',
+            rf'<a href="\1" style="color:{_VIOLET};font-weight:600">\1</a>',
             escaped,
         )
 
@@ -368,14 +381,16 @@ def text_to_html(body: str, company_name: str | None = None) -> str:
         else "Sent by Vivekium"
     )
     return (
-        '<div style="max-width:600px;margin:0 auto;padding:24px 16px;'
-        'font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;'
-        'color:#1B2B4B">'
-        f'<div style="padding-bottom:12px;margin-bottom:20px;border-bottom:1px solid '
-        f'#DDD6CB;font-size:17px;font-weight:700">{header}</div>'
+        f'<div style="max-width:600px;margin:0 auto;padding:24px 16px;background:#FFFFFF;'
+        f'font-family:{_TEXT_FONT};font-size:15px;line-height:1.6;color:{_TEXT}">'
+        f'<div style="padding-bottom:12px;margin-bottom:20px;border-bottom:2px solid {_PALE_VIOLET}">'
+        f'<img src="{EMAIL_LOGO_URL}" alt="Vivekium" width="160" height="47" '
+        'style="display:block;border:0;width:160px;height:auto;margin:0 0 12px">'
+        f'<div style="font-family:{_HEADING_FONT};font-size:17px;font-weight:700;color:{_INK}">'
+        f"{header}</div></div>"
         f'{"".join(blocks)}'
-        '<div style="margin-top:24px;padding-top:12px;border-top:1px solid #DDD6CB;'
-        f'font-size:12px;color:#5B6578">{footer}</div>'
+        f'<div style="margin-top:24px;padding:12px 16px;border-radius:12px;background:{_PALE_VIOLET};'
+        f'font-size:12px;color:{_TEXT}">{footer}</div>'
         "</div>"
     )
 

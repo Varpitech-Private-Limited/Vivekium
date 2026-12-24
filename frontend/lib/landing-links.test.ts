@@ -1,98 +1,99 @@
+// @vitest-environment jsdom
 /**
- * Every link on the landing page goes somewhere real.
+ * Every link on the public site goes somewhere real.
  *
- * WHY THIS EXISTS. When `/` went live (2026-09-28) the page it served had
- * been written for a launch that kept not happening, and its links had drifted
- * while nobody could see them: "Get started" opened CANDIDATE sign-up for an
- * employer, "Join with an invite" opened `/join` with no token (a page that can
- * only say the link is incomplete), two query parameters (`initial_context`,
- * `role=candidate`) were read by nothing, and the pricing cards sent a
- * signed-out visitor through candidate sign-up to a customer billing page.
- * Every one of those rendered, built and passed; the defect was only in where
- * a click landed. So this reads where every click lands.
+ * WHY THIS EXISTS. When `/` went live (2026-09-28) its links had drifted while
+ * nobody could see them: "Get started" opened candidate sign-up for an
+ * employer, a token page was linked bare, and two query parameters were read
+ * by nothing. Every one of those rendered, built and passed; the defect was
+ * only in where a click landed. So this renders every public page and reads
+ * where every click lands.
  *
- * What it asserts, per link in the landing page and the frame around it:
+ * Per link on the seven public pages, the 404 and the header and footer:
  *
- *   * an internal path names a page that exists under `app/` (route groups
- *     removed, a dynamic segment matching anything);
- *   * the proxy admits it WITHOUT a session, so a visitor is never bounced to
- *     /login by a link on a public page (the one signed-in destination is
- *     declared below with its reason);
- *   * an anchor names a section id a landing section actually mounts;
- *   * a `mailto:` is the request-access address;
- *   * no token-addressed route is linked bare, and no dead parameter returns.
+ *   * an internal path names a page under `app/` (route groups removed, a
+ *     dynamic segment matching anything) or a redirect in `next.config.js`;
+ *   * the proxy admits it without a session, so a visitor is never bounced
+ *     to /login by a link on a public page;
+ *   * an anchor names an id its page actually mounts;
+ *   * no link reaches a hidden or retired page (/insights, /clients,
+ *     /investment), a token route bare, or a dead parameter;
+ *   * mail goes only to contact@vivekium.com and LinkedIn only to the two
+ *     leaders' profiles.
+ *
+ * The header and footer are checked against the owner brief (2026-12-24,
+ * "Navigation, footer and pages to hide"), label for label.
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { cleanup, render, within } from "@testing-library/react";
+import { createElement, type ComponentType } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const frontend = resolve(here, "..");
+vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/lib/api", () => ({ API_BASE: "/api", apiGet: vi.fn(() => new Promise(() => {})) }));
+
+import CompanyPage from "@/app/(public)/company/page";
+import DemoPage from "@/app/(public)/demo/page";
+import HumalligencePage from "@/app/(public)/humalligence/page";
+import { LandingPage } from "@/app/(public)/landing-page";
+import PublicLayout from "@/app/(public)/layout";
+import PricingPage from "@/app/(public)/pricing/page";
+import ReportPage from "@/app/(public)/report/page";
+import { SiteFooter } from "@/app/(public)/site-footer";
+import { SiteHeader } from "@/app/(public)/site-header";
+import WhyPage from "@/app/(public)/why/page";
+import NotFound from "@/app/not-found";
+
+const frontend = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const appDir = join(frontend, "app");
-const publicDir = join(appDir, "(public)");
+const read = (path: string) => readFileSync(join(frontend, path), "utf8");
 
-/** The landing page, its sections and the frame it renders. */
-const landingComponentsDir = join(frontend, "components", "landing");
-const PAGES = ["/why", "/report", "/humalligence", "/company", "/insights", "/clients", "/investment", "/demo"];
-const LANDING_FILES = [
-  ...["landing-page.tsx", "site-nav.ts", "site-header.tsx", "site-footer.tsx", ...PAGES.map((p) => `${p.slice(1)}/page.tsx`)].map((name) =>
-    join(publicDir, name),
-  ),
-  ...readdirSync(landingComponentsDir)
-    .filter((name) => name.endsWith(".tsx"))
-    .map((name) => join(landingComponentsDir, name)),
-];
+const framed = (Page: ComponentType) => () => createElement(PublicLayout, null, createElement(Page));
 
-/**
- * Destinations a landing link may send somebody to that need a session, each
- * with the reason. Nothing else may. Pricing in Start sends visitors to
- * public company registration, so no signed-in destination is needed.
- */
-const SIGNED_IN_TARGETS: Record<string, string> = {};
+/** Each public page by the path it is served at. */
+const PAGES: Record<string, () => React.ReactElement> = {
+  "/": () => createElement(LandingPage),
+  "/why": framed(WhyPage),
+  "/report": framed(ReportPage),
+  "/humalligence": framed(HumalligencePage),
+  "/pricing": framed(PricingPage),
+  "/company": framed(CompanyPage),
+  "/demo": framed(DemoPage),
+  "not-found": () => createElement(NotFound),
+};
+
+const HIDDEN = ["/insights", "/clients", "/investment"];
 
 /** Routes addressed by a single-use token: a bare link to one is a dead end. */
 const TOKEN_ROUTES = ["/join", "/assessments/invite", "/keep-profile", "/verify-employment", "/leader"];
-
 const DEAD_PARAMETERS = ["initial_context", "role=candidate"];
 
-function read(path: string): string {
-  return readFileSync(path, "utf8");
-}
+const LINKEDIN = ["https://www.linkedin.com/in/manjuchro", "https://www.linkedin.com/in/saravankumarmk"];
+/** The only other hosts a public page may send a visitor to. */
+const EXTERNAL_HOSTS = new Set(["www.linkedin.com", "cal.com"]);
 
-/** The request-access mailbox, read from its one definition. */
-function requestAccessHref(): string {
-  const match = read(join(frontend, "lib", "site.ts")).match(
-    /REQUEST_ACCESS_HREF =\s*"([^"]+)"/,
-  );
-  if (!match) throw new Error("REQUEST_ACCESS_HREF not found in lib/site.ts");
-  return match[1];
-}
+type Rendered = { links: string[]; ids: Set<string> };
 
-/** Every literal destination a landing file links or navigates to. */
-function destinations(): Array<{ file: string; target: string }> {
-  const found: Array<{ file: string; target: string }> = [];
-  for (const file of LANDING_FILES) {
-    const source = read(file);
-    const patterns = [
-      /href=\s*"([^"]+)"/g,
-      /href:\s*"([^"]+)"/g,
-      /router\.push\(([^)]*)\)/g,
-    ];
-    for (const pattern of patterns) {
-      for (const match of source.matchAll(pattern)) {
-        if (pattern.source.startsWith("router")) {
-          for (const literal of match[1].matchAll(/"([^"]+)"/g)) {
-            found.push({ file: relative(frontend, file), target: literal[1] });
-          }
-        } else {
-          found.push({ file: relative(frontend, file), target: match[1] });
-        }
-      }
-    }
+// Set once, before the pages render at collection time below.
+vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
+vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({ slots: [] }))));
+afterEach(cleanup);
+
+function renderAll(): Record<string, Rendered> {
+  const out: Record<string, Rendered> = {};
+  for (const [path, page] of Object.entries(PAGES)) {
+    const view = render(page());
+    out[path] = {
+      links: [...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href")!),
+      ids: new Set([...document.querySelectorAll("[id]")].map((el) => el.id)),
+    };
+    view.unmount();
   }
-  return found;
+  return out;
 }
 
 /** Every page route under `app/`, with route groups removed. */
@@ -101,9 +102,8 @@ function pageRoutes(): string[] {
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir)) {
       const full = join(dir, entry);
-      if (statSync(full).isDirectory()) {
-        walk(full);
-      } else if (entry === "page.tsx") {
+      if (statSync(full).isDirectory()) walk(full);
+      else if (entry === "page.tsx") {
         const segments = relative(appDir, dir)
           .split(sep)
           .filter((segment) => segment && !/^\(.*\)$/.test(segment));
@@ -113,6 +113,13 @@ function pageRoutes(): string[] {
   };
   walk(appDir);
   return routes;
+}
+
+/** The `source` of every redirect `next.config.js` declares. */
+function redirectSources(): string[] {
+  const source = read("next.config.js");
+  const block = source.slice(source.indexOf("async redirects()"));
+  return [...block.matchAll(/source:\s*"([^"]+)"/g)].map((m) => m[1]);
 }
 
 function routeExists(path: string, routes: string[]): boolean {
@@ -127,120 +134,141 @@ function routeExists(path: string, routes: string[]): boolean {
 }
 
 function publicPrefixes(): string[] {
-  const source = read(join(frontend, "proxy.ts"));
+  const source = read("proxy.ts");
   const start = source.indexOf("const PUBLIC_PREFIXES");
   const block = source.slice(start, source.indexOf("];", start));
   return [...block.matchAll(/"(\/[^"]*)"/g)].map((m) => m[1]);
 }
 
-function admittedSignedOut(path: string, prefixes: string[]): boolean {
-  if (path === "/") return true;
-  return prefixes.some((prefix) => path === prefix || path.startsWith(prefix + "/"));
-}
+const pathOf = (target: string) => target.split("#")[0].split("?")[0] || "/";
+const internal = (target: string) => target.startsWith("/") && !target.startsWith("//");
 
-/** Every `id="..."` the landing sections mount. */
-function mountedIds(): Set<string> {
-  const ids = new Set<string>();
-  for (const file of LANDING_FILES) {
-    for (const match of read(file).matchAll(/\bid="([^"]+)"/g)) ids.add(match[1]);
-  }
-  return ids;
-}
+describe("the public site's links", () => {
+  const pages = renderAll();
+  const all = Object.entries(pages).flatMap(([page, { links }]) => links.map((target) => ({ page, target })));
 
-function pathOf(target: string): string {
-  return target.split("#")[0].split("?")[0] || "/";
-}
-
-describe("the landing page's links", () => {
-  const links = destinations();
-
-  it("reads a real number of links from the page and the header", () => {
-    // A parser that matched nothing would make every assertion below pass.
-    expect(links.length).toBeGreaterThanOrEqual(5);
-    for (const name of ["landing-hero.tsx", "site-nav.ts"]) {
-      expect(links.some((link) => link.file.endsWith(name)), name).toBe(true);
+  it("reads a real number of links from every page", () => {
+    // A reader that found nothing would make every assertion below pass.
+    for (const [page, { links }] of Object.entries(pages)) {
+      // The header's eight and the footer's ten, at least.
+      expect(links.length, page).toBeGreaterThanOrEqual(15);
     }
   });
 
-  it("sends every internal link to a page that exists", () => {
+  it("sends every internal link to a page that exists or a configured redirect", () => {
     const routes = pageRoutes();
+    const redirects = redirectSources();
     expect(routes).toContain("/");
-    const missing = links
-      .filter(({ target }) => target.startsWith("/"))
-      .filter(({ target }) => !routeExists(pathOf(target), routes));
+    expect(redirects).toEqual(expect.arrayContaining(["/investment", "/insights", "/clients"]));
+    const missing = all
+      .filter(({ target }) => internal(target))
+      .filter(({ target }) => !routeExists(pathOf(target), routes) && !redirects.includes(pathOf(target)));
     expect(missing).toEqual([]);
   });
 
   it("never bounces a signed-out visitor to the sign-in form", () => {
     const prefixes = publicPrefixes();
-    const refused = links
-      .filter(({ target }) => target.startsWith("/"))
-      .filter(({ target }) => !(pathOf(target) in SIGNED_IN_TARGETS))
-      .filter(({ target }) => !admittedSignedOut(pathOf(target), prefixes));
+    const admitted = (path: string) =>
+      path === "/" || prefixes.some((prefix) => path === prefix || path.startsWith(prefix + "/"));
+    const refused = all.filter(({ target }) => internal(target) && !admitted(pathOf(target)));
     expect(refused).toEqual([]);
   });
 
-  it("sends the demo and sample actions to their pages", () => {
-    expect(links.filter(({ target }) => target.includes("#pricing"))).toEqual([]);
-    const hero = read(join(landingComponentsDir, "landing-hero.tsx"));
-    expect(hero).toContain("<BookDemoButton />");
-    expect(read(join(landingComponentsDir, "book-demo-button.tsx"))).toContain('href="/demo"');
-    // The cover offers a demo and the V-HINT Analysis page (owner, 2026-12-21).
-    expect(hero).toContain('href="/report"');
-    expect(read(join(publicDir, "site-header.tsx"))).toContain("<BookDemoButton />");
+  it("lands every anchor on an id its page mounts", () => {
+    const anchored = all.filter(({ target }) => target.includes("#"));
+    expect(anchored.map(({ target }) => target)).toEqual(
+      expect.arrayContaining(["/#faq", "/company#contact"]),
+    );
+    const broken = anchored.filter(({ page, target }) => {
+      const [path, id] = target.split("#");
+      const host = path === "" ? pages[page] : pages[path];
+      return !host || !host.ids.has(id);
+    });
+    expect(broken).toEqual([]);
+    // The /why steps are reachable by their own anchor.
+    expect(pages["/why"].ids.has("how-it-works")).toBe(true);
   });
 
-  // Owner, 2026-12-11: real sub-pages, never one scroll with anchors.
-  it("serves every section on its own page and links no anchor into /", () => {
-    const routes = pageRoutes();
-    for (const path of PAGES) expect(routes, path).toContain(path);
-    expect(links.filter(({ target }) => target.startsWith("/#"))).toEqual([]);
-    const ids = mountedIds();
-    expect(
-      links.filter(({ target }) => target.includes("#") && !ids.has(target.split("#")[1])),
-    ).toEqual([]);
+  it("links no hidden or retired page, no token route bare and no dead parameter", () => {
+    expect(all.filter(({ target }) => internal(target) && HIDDEN.includes(pathOf(target)))).toEqual([]);
+    expect(all.filter(({ target }) => TOKEN_ROUTES.includes(pathOf(target)))).toEqual([]);
+    expect(all.filter(({ target }) => DEAD_PARAMETERS.some((p) => target.includes(p)))).toEqual([]);
   });
 
-  it("writes to the request-access mailbox and nowhere else by mail", () => {
-    const allowed = new Set([
-      requestAccessHref(),
+  it("writes only to contact@vivekium.com and links only the leaders' LinkedIn profiles", () => {
+    const mail = all.filter(({ target }) => target.startsWith("mailto:"));
+    expect(mail.length).toBeGreaterThan(0);
+    expect(mail.filter(({ target }) => !/^mailto:contact@vivekium\.com(\?|$)/.test(target))).toEqual([]);
+
+    const linkedin = new Set(
+      all.map(({ target }) => target).filter((t) => /^https?:\/\/([a-z0-9-]+\.)*linkedin\.com(\/|$)/i.test(t)),
+    );
+    expect([...linkedin].sort()).toEqual(LINKEDIN);
+
+    const external = all.filter(({ target }) => /^[a-z]+:/i.test(target) && !/^(mailto|tel):/.test(target));
+    expect(external.filter(({ target }) => !target.startsWith("https://"))).toEqual([]);
+    expect(external.filter(({ target }) => !EXTERNAL_HOSTS.has(new URL(target).host))).toEqual([]);
+  });
+
+  it("names no retired product", () => {
+    for (const path of Object.keys(PAGES)) {
+      const view = render(PAGES[path]());
+      expect(document.body.textContent, path).toMatch(/Vivekium/);
+      expect(document.body.textContent, path).not.toMatch(/ReadyPick|HanuLisa/i);
+      view.unmount();
+    }
+  });
+});
+
+describe("the header and footer", () => {
+  const labelled = (root: HTMLElement) =>
+    within(root)
+      .getAllByRole("link")
+      .map((a) => [a.textContent?.trim() || a.querySelector("[alt]")?.getAttribute("alt") || a.getAttribute("aria-label"), a.getAttribute("href")]);
+
+  it("header has exactly the brief's links", () => {
+    const { container } = render(createElement(SiteHeader));
+    expect(labelled(container)).toEqual([
+      ["Vivekium", "/"],
+      ["Home", "/"],
+      ["Why and How", "/why"],
+      ["V-HINT Analysis", "/report"],
+      ["Humalligence Lab", "/humalligence"],
+      ["Pricing", "/pricing"],
+      ["Company", "/company"],
+      ["Login", "/login"],
+      ["Book Demo", "/demo"],
     ]);
-    const mail = links.filter(({ target }) => target.startsWith("mailto:"));
-    expect(mail.filter(({ target }) => !allowed.has(target))).toEqual([]);
   });
 
-  it("links every page from the one list the header and the footer share", () => {
-    const nav = read(join(publicDir, "site-nav.ts"));
-    for (const path of [...PAGES, "/login", "/privacy", "/terms"]) {
-      expect(nav, path).toContain(`"${path}"`);
-    }
-    for (const name of ["site-header.tsx", "site-footer.tsx"]) {
-      expect(read(join(publicDir, name)), name).toContain("GROUPS");
-    }
+  it("footer has the brief's three columns", () => {
+    const { container } = render(createElement(SiteFooter));
+    const column = (name: string) => labelled(within(container).getByRole("navigation", { name }));
+    expect(column("Product")).toEqual([
+      ["Why and How", "/why"],
+      ["V-HINT Analysis", "/report"],
+      ["Pricing", "/pricing"],
+      ["FAQ", "/#faq"],
+    ]);
+    expect(column("Company")).toEqual([
+      ["Varpitech", "/company"],
+      ["Humalligence Lab", "/humalligence"],
+      ["Contact", "/company#contact"],
+      ["Book Demo", "/demo"],
+    ]);
+    expect(column("Legal")).toEqual([
+      ["Privacy and Refund Policy", "/privacy"],
+      ["Terms", "/terms"],
+    ]);
   });
 
   // Owner, 2026-12-21: registration follows a purchase, and there is one Login.
-  it("offers no registration and no separate portal login in the header or footer", () => {
-    for (const name of ["site-nav.ts", "site-header.tsx", "site-footer.tsx"]) {
-      expect(read(join(publicDir, name)), name).not.toMatch(/company\/register|company\/login|\/employers|Investment/);
+  it("offers no registration and no separate portal login", () => {
+    for (const element of [createElement(SiteHeader), createElement(SiteFooter)]) {
+      const { container, unmount } = render(element);
+      const hrefs = [...container.querySelectorAll("a[href]")].map((a) => a.getAttribute("href"));
+      expect(hrefs.filter((href) => /company\/register|company\/login|^\/register|\/employers/.test(href ?? ""))).toEqual([]);
+      unmount();
     }
-  });
-
-  it("uses Vivekium and names no retired product", () => {
-    expect(LANDING_FILES.some((file) => /Vivekium/i.test(read(file)))).toBe(true);
-    for (const file of LANDING_FILES) {
-      expect(read(file), file).not.toMatch(/ReadyPick|HanuLisa/i);
-    }
-  });
-
-  it("links no token-addressed route bare, and no dead parameter", () => {
-    const bare = links.filter(({ target }) =>
-      TOKEN_ROUTES.some((route) => pathOf(target) === route),
-    );
-    expect(bare).toEqual([]);
-    const dead = links.filter(({ target }) =>
-      DEAD_PARAMETERS.some((parameter) => target.includes(parameter)),
-    );
-    expect(dead).toEqual([]);
   });
 });

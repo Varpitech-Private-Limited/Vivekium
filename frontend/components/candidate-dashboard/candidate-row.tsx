@@ -281,7 +281,7 @@ export function SkillLine({ row, group }: { row: RankedCandidate; group: SkillGr
       {tags.map((tag) => (
         <span key={`${tag.polarity}:${tag.text}`} data-polarity={tag.polarity} className="mr-2.5">
           {tag.polarity === "positive" ? (
-            <Check className="mr-0.5 inline h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
+            <Check className="mr-0.5 inline h-3.5 w-3.5 text-violet-700" aria-hidden="true" />
           ) : (
             <X className="mr-0.5 inline h-3.5 w-3.5" aria-hidden="true" />
           )}

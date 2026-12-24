@@ -149,7 +149,7 @@ export default function UpdatesPage() {
                       <h2 className="flex items-baseline gap-2 text-subheading font-semibold">
                         {update.unread ? (
                           <span
-                            className="h-2 w-2 shrink-0 translate-y-[-0.1em] rounded-full bg-navy-600"
+                            className="h-2 w-2 shrink-0 translate-y-[-0.1em] rounded-full bg-violet-600"
                             aria-hidden="true"
                           />
                         ) : null}

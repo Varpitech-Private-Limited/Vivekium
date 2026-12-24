@@ -24,7 +24,7 @@ import {
 import { homePathForRole, useAuth } from "@/lib/auth-context";
 import { currentNextPath, safeNextPath, withNext } from "@/lib/next-destination";
 import type { AuthContextsResponse, AuthSession } from "@/lib/types";
-import { AuthDivider, AuthLink, AuthShell } from "@/components/auth-shell";
+import { AuthDivider, AuthLink, AuthShell, REQUIRED_LABEL, RequiredLegend } from "@/components/auth-shell";
 import { InlineError } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -223,8 +223,9 @@ export function RegisterFlow() {
           <AuthDivider />
 
           <form className="space-y-4" onSubmit={registerPassword}>
+            <RequiredLegend />
             <div className="space-y-1.5">
-              <Label htmlFor="register-name">Full name</Label>
+              <Label htmlFor="register-name" className={REQUIRED_LABEL}>Full name</Label>
               <Input
                 id="register-name"
                 autoComplete="name"
@@ -236,7 +237,7 @@ export function RegisterFlow() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="register-email">Email address</Label>
+              <Label htmlFor="register-email" className={REQUIRED_LABEL}>Email address</Label>
               <Input
                 id="register-email"
                 type="email"
@@ -249,7 +250,7 @@ export function RegisterFlow() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="register-password">Password</Label>
+              <Label htmlFor="register-password" className={REQUIRED_LABEL}>Password</Label>
               <div className="relative">
                 <Input
                   id="register-password"

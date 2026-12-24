@@ -17,6 +17,13 @@ Precedence when two entries disagree: the later dated entry wins; an owner state
 
 ---
 
+## Owner statement of 2026-12-24: the violet rebrand and the seven-page site
+
+| ID | Decision | Replaces | Where |
+|---|---|---|---|
+| W-103 | **Built, release pending.** Headings and heroes carry no full stop and no comma, no em dash appears anywhere, and eyebrow lines are not overused (the owner in chat, 2026-12-24). This overrides the brief's exact heading text where it had a full stop or a comma: a two-sentence heading sets each part on its own line, for example "Acquire Human Intelligence" over "Autonomously". Two card titles lost a comma: "No seats and no limits" and "One company and one job" (an added "and"). | Brief heading punctuation (W-102) | `frontend/components/site/primitives.tsx` (`Lines`), DESIGN.md section 4 |
+| W-102 | **Built, release pending.** The product and website are violet (`#7F43EC`), following the founder's [website build brief](../product/website-brief-2026-12-24.md); the owner granted full SDLC permission in chat on 2026-12-24, so no further approval is needed (this overrides the brief's "do not deploy until I approve"). Violet replaces navy, green and cream everywhere (website, product, admin, demo, sign-in, registration, emails, share image); Outfit headings and Figtree text, no serif; teal only on "Confirmed"; rating chips Very High deep violet, High mid violet, Medium light violet, Low white with an ink border; dark theme ink `#060E36` with `#101942` cards, text `#C9CCDF`, links `#BFA0F7`; buttons 12px, cards 20px, content 1200px, 88px between sections. The public site is seven pages (`/`, `/why`, `/report`, `/humalligence`, `/pricing`, `/company`, `/demo`); `/insights` and `/clients` are hidden (temporary redirect, code kept); `/investment`, `/contact` and `/faq` redirect permanently; an unknown address shows a 404 page. The owner's own instruction replaces the flat drawings with realistic human silhouettes in detailed scenes. Saravan's photograph and a 60 to 90 second film come later, with no placeholders. The brief's Privacy and Terms edits are a separate commit for the company's lawyer | V-35, U-06 (black dark theme), W-81 and W-88 (text, navigation, palette and typeface), V-41 (founder portrait) | `frontend/app/globals.css`, `frontend/tailwind.config.ts`, `frontend/components/site/`, `frontend/components/illustrations/`, [../../DESIGN.md](../../DESIGN.md), [../product/LANDING_PAGE.md](../product/LANDING_PAGE.md) |
+
 ## Owner statement of 2026-12-24: the demo's sample data
 
 | ID | Decision | Replaces | Where |
@@ -349,7 +356,7 @@ The owner pre-approved every decision needed to complete the production defect m
 | ID | Decision | Status | Where |
 |---|---|---|---|
 | U-01 | No entrance animation: no text or section appears on scroll or fades in on load. Content is there at once. | Implemented, not deployed | `components/motion/`, `components/landing/` |
-| U-02 | The landing cover keeps the approved Home copy word for word, over original corporate line art in the style of the supplied city hero. No three.js hero. The copy is now the 7 December rule book's (L-01); the drawing stands (U-11). | Implemented, not deployed | `components/landing/landing-hero.tsx`, `scripts/draw-hero-city.mjs` |
+| U-02 | The landing cover keeps the approved Home copy word for word, over original corporate line art in the style of the supplied city hero. No three.js hero. The copy is now the 7 December rule book's (L-01); the drawing stands (U-11). | Retired 2026-12-24 by W-102: the home page and the sign-in art were replaced | [../history/2026-12-24-navy-theme-and-old-public-site.md](../history/2026-12-24-navy-theme-and-old-public-site.md) |
 | U-04 | The public navigation spans the page edge to edge with plain links (Why, The Report, Company, Investment, Log in, Book Demo). | Implemented, not deployed | `app/(public)/site-header.tsx` |
 | U-05 | Withdrawn 2026-12-19: the home page shows no product screens. The finish prompt orders the walkthrough and its assets deleted ([../DECISIONS.md](../DECISIONS.md) F-12). | Implemented, not deployed | `frontend/app/(public)/landing-page.tsx` |
 | U-06 | The footer keeps its text on the left over a gradient ASCII city on the right, and carries the theme switch. Never a theme switch in a navigation bar. Dark is black and white, not navy and teal. | Implemented, not deployed | `app/(public)/site-footer.tsx` |

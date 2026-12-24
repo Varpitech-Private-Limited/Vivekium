@@ -413,7 +413,7 @@ export default function CompanyProfilePage() {
         </div>
       </Section>
 
-      <Section title="About, work life and benefits">
+      <Section title="About the company and its benefits">
         <p className="mb-5 text-body">
           Candidates read these sections on every job you post. Saving changes the jobs you
           create afterwards; jobs already created keep their text.

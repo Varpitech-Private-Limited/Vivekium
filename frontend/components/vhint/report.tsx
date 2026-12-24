@@ -29,7 +29,7 @@ import {
 } from "@/lib/vhint-report";
 import { GradeBars, GradeChip, GradeMark, RadarChart } from "./grade";
 
-const CARD = "rounded-xl border border-border bg-surface p-4 sm:p-6";
+const CARD = "rounded-2xl border border-border bg-surface p-4 sm:p-6";
 
 function Prose({ text, className }: { text: string; className?: string }) {
   return (
@@ -46,7 +46,7 @@ function Points({ title, items }: { title: string; items: string[] }) {
   return (
     <div className="min-w-0">
       <h4 className="text-subheading">{title}</h4>
-      <ul className="mt-2 list-disc space-y-1.5 pl-5 text-body marker:text-teal-600">
+      <ul className="mt-2 list-disc space-y-1.5 pl-5 text-body marker:text-violet-600">
         {items.map((item, index) => (
           <li key={index}>{item}</li>
         ))}
@@ -115,8 +115,7 @@ function Facts({ rows, className }: { rows: [string, string | null][]; className
   );
 }
 
-/** The navy band is written as a raw token: the theme turns `bg-navy-600` into a
- * white button with a black label in dark mode, and this is not a button. */
+/** The brand violet band in light; a bordered card on the ink page in dark. */
 function Header({ report }: { report: VHintReport }) {
   const { header, candidate, job } = report;
   const references: [string, string][] = [
@@ -126,7 +125,7 @@ function Header({ report }: { report: VHintReport }) {
   ];
   return (
     <div className="space-y-4">
-      <header className="rounded-xl bg-[hsl(var(--navy-600))] p-5 text-white dark:border dark:border-border dark:bg-surface sm:p-8">
+      <header className="rounded-2xl bg-violet-600 p-5 text-white dark:border dark:border-border dark:bg-surface sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-white/25 pb-4">
           <p className="flex items-center gap-2.5 font-display text-heading">
             <LogoGlyph className="h-7 w-7 shrink-0" />
@@ -170,7 +169,7 @@ function Header({ report }: { report: VHintReport }) {
         <Facts rows={candidate.facts.map((fact) => [fact.label, fact.value])} />
       </section>
 
-      <section aria-labelledby="vhint-job-title" className={cn(CARD, "border-t-4 border-t-teal-600")}>
+      <section aria-labelledby="vhint-job-title" className={cn(CARD, "border-t-4 border-t-violet-600")}>
         <h2 id="vhint-job-title" className="mb-4 text-heading">
           The job
         </h2>
@@ -231,7 +230,7 @@ function Overall({ report }: { report: VHintReport }) {
           </div>
         </div>
       </div>
-      <Prose text={overall.narrative} className="border-l-4 border-teal-600 pl-4 sm:pl-6" />
+      <Prose text={overall.narrative} className="border-l-4 border-violet-600 pl-4 sm:pl-6" />
       {overall.must_have_note ? (
         <p role="note" className="rounded-lg border border-border bg-secondary p-4 text-body font-medium">
           {overall.must_have_note}
@@ -334,7 +333,7 @@ function Parameter({ parameter }: { parameter: ReportParameter }) {
           <Points title="What this reading assumes" items={parameter.assumptions} />
         </div>
       ) : null}
-      <div className="border-l-4 border-teal-600 pl-4 sm:pl-6">
+      <div className="border-l-4 border-violet-600 pl-4 sm:pl-6">
         <h3 className="text-heading">Remarks</h3>
         <Prose text={parameter.remarks} className="mt-2" />
       </div>
@@ -431,7 +430,7 @@ const THIRD_PARTY_TITLE = "Third-party checks by the previous employer";
 
 function Background({ value }: { value: VHintReport["background"] }) {
   const cell = "border border-border px-3 py-2 align-top text-table";
-  const head = "border border-white/25 bg-[hsl(var(--navy-600))] px-3 py-2 text-left align-bottom text-body-sm font-semibold text-white dark:border-border dark:bg-secondary";
+  const head = "border border-white/25 bg-violet-600 px-3 py-2 text-left align-bottom text-body-sm font-semibold text-white dark:border-border dark:bg-secondary";
   return (
     <Section
       id="vhint-background"
@@ -566,7 +565,7 @@ function Answer({ item }: { item: TranscriptItem }) {
       </div>
       {item.code ? <CodeBlock code={item.code} label="Shown with the question" /> : null}
       <dl className="mt-3 space-y-3 text-body">
-        <div className="border-l-4 border-teal-600 pl-4">
+        <div className="border-l-4 border-violet-600 pl-4">
           <dt className="text-body-sm font-semibold">Candidate&apos;s answer</dt>
           <dd className="whitespace-pre-line break-words">
             <Said item={item} text={item.answer} />
@@ -725,7 +724,7 @@ function Navigator({ report, inDialog }: { report: VHintReport; inDialog: boolea
                 className={cn(
                   "-ml-px flex items-center justify-between gap-2 border-l-2 border-transparent py-2 pl-3 pr-2 text-body-sm hover:border-ink",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                  current === stop.id && "border-teal-600 font-semibold"
+                  current === stop.id && "border-violet-600 font-semibold"
                 )}
               >
                 {stop.label}

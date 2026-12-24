@@ -213,7 +213,7 @@ export function ProjectEvidencePanel({ candidateId }: { candidateId: string }) {
             {project.evidence_strength ? (
               <Badge
                 variant="outline"
-                className="border-teal-600/40 text-teal-700 dark:text-teal-300"
+                className="border-violet-200 text-violet-700"
               >
                 {project.evidence_strength} evidence
               </Badge>

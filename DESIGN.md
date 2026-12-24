@@ -1,141 +1,119 @@
 # Vivekium design system
 
-**Status:** current. **Reviewed:** 2026-10-17 against the owner-supplied Vivekium HTML palette, `frontend/app/globals.css`, `frontend/tailwind.config.ts` and the shared brand assets.
+**Status:** current. Built, release pending (register W-102). **Reviewed:** 2026-12-24 against the owner's [website brief](docs/product/website-brief-2026-12-24.md), `frontend/app/globals.css`, `frontend/tailwind.config.ts` and `frontend/app/layout.tsx`.
 
-This is the visual contract for the public site and every product portal. It is
-current-state documentation only. Superseded palettes, logos and typography
-experiments are recorded in [docs/history/SUPERSEDED.md](docs/history/SUPERSEDED.md).
+This is the visual contract for the public site, every product portal, admin,
+the demo, sign-in, registration, emails and the share image. It is
+current-state documentation only. Retired palettes, marks and typefaces are
+recorded in [docs/history/](docs/history/2026-12-24-navy-theme-and-old-public-site.md).
 
 ## 1. Direction
 
-Vivekium is calm, evidence-led enterprise software. The interface uses warm
-paper, dark navy structure and restrained teal evidence accents. Information
-hierarchy comes from spacing, type and borders, not decorative effects.
+Vivekium is calm, evidence-led enterprise software. White surfaces, violet
+actions and ink structure; hierarchy comes from spacing, type and borders.
 
 The system rejects:
 
-- purple, violet and indigo;
+- navy, green and cream as brand colours, and any serif face;
 - multicolour gradients and glowing colour fields;
 - decoration that competes with candidate evidence;
-- excessive rounding, floating card stacks and heavy shadows;
+- heavy shadows and floating card stacks;
 - colour as the only carrier of status.
 
-## 2. Reference palette
+## 2. Palette
 
-The owner-supplied 2026-10-17 HTML reference defines these exact light-theme
-anchors. The HSL values in `frontend/app/globals.css` must resolve to these
-hex values.
+The tokens in `frontend/app/globals.css` resolve to these anchors. Never
+hardcode a hex in a component: the tokens carry the dark theme.
 
-| Role | CSS token | Hex | Use |
+| Name | Token | Hex | Use |
 |---|---|---|---|
-| Paper | `--canvas` | `#F6F2EB` | Page background |
-| Card | `--surface` | `#FFFCF7` | Cards, popovers, sheets |
-| Ink | `--ink`, `--navy-600` | `#1B2B4B` | Primary text, structure, primary actions |
-| Soft ink | `--ink-soft` | `#24344F` | Hover and secondary structure |
-| Muted ink | `--muted-ink` | `#5B6578` | Supporting text |
-| Line | `--border-token` | `#DDD6CB` | Dividers and passive borders |
-| Evidence teal | `--teal-600` | `#0F6B5C` | Evidence, citations, the logo centre |
-| High evidence | `--rating-1-bg` | `#DCEFE6` | Strong positive evidence surface |
-| Matching evidence | `--rating-2-bg` | `#E7EFE6` | Positive evidence surface |
-| Moderate evidence | `--rating-3-bg` | `#F3EAD3` | Qualified evidence surface |
-| Neutral surface | `--muted` | `#EDE7E0` | Quiet controls and disabled context |
-
-White is permitted for control interiors and text on dark ink. Red, amber and
-green remain available only for destructive, warning and operational states.
-They are not brand colours.
+| Violet | `violet-600` | `#7F43EC` | Buttons, links, icons, highlighted card |
+| Deep violet | `violet-700` | `#5A25C4` | Button hover, "Very High" chip |
+| Mid violet | `violet-200` | `#BFA0F7` | "High" chip, borders |
+| Light violet | `violet-100` | `#E6DAFF` | "Medium" chip, slanted shapes |
+| Pale violet | `violet-50` | `#F5F0FF` | Alternate section, subtle fill, selected row |
+| Ink | `--ink`, `violet-900` | `#060E36` | Headings, dark sections, footer |
+| Text | `--muted-ink` | `#434A68` | Paragraphs |
+| White | `--surface` | `#FFFFFF` | Cards and the public page |
+| Product canvas | `--canvas` | `#F7F5FC` | The product's page behind cards |
+| Line | `--border-token` | `#E3E4EE` | Dividers and passive borders |
+| Soft teal | `teal-50`, `teal-700` | `#DDF5F1`, `#07564F` | Only the "Confirmed" label |
 
 ### Semantic rules
 
-- Navy is structure: navigation, primary actions, headings and frames.
-- Teal is evidence: verified facts, citations and the central evidence point.
-- Warm paper is the default field. Pure white never replaces the page canvas.
-- Muted text uses `#5B6578`; it must still pass WCAG AA on its surface.
-- Interactive boundaries may use a darker palette token when `#DDD6CB` would
-  fall below WCAG 1.4.11. This is an accessibility adaptation, not a new hue.
+- `brand-*` is an alias of `violet-*`.
+- Teal marks what a third party confirmed and nothing else.
+- Rating chips, strongest first: Very High deep violet with white text, High
+  mid violet with ink text, Medium light violet with ink text, Low white with
+  an ink border. The word is always printed. Never green, never red.
+- Red and amber serve destructive, warning and operational states only.
+- A control's idle boundary uses `--field-border`, which reaches WCAG 1.4.11.
 
-The optional dark theme is a black field, not a navy inversion. The page is
-`#000000`. Cards, menus and the sidebar use a near-black neutral surface so
-layers stay separable. Text is `#FFFFFF`. Primary buttons are `#FFFFFF` with
-black labels. Secondary actions keep a black fill, white text and a visible
-border. Teal remains evidence. The code editor keeps a navy keyword and a teal
-literal so syntax stays readable; that blue is not page chrome. Light mode is
-the reference presentation and keeps navy as structure.
+### Dark theme
 
-The public landing pages use light and dark bands. A dark band (`.band-dark`
-in `frontend/app/globals.css`) re-points the same tokens as the footer: navy
-with cream text in light mode, near black with white text in dark mode (V-35).
+Page `#060E36`, cards `#101942`, headings white, text `#C9CCDF`, links and
+icons `#BFA0F7`. Buttons stay violet with white labels. A dark band
+(`.band-dark`) re-points the same tokens inside a light page.
 
-The public site is a calm enterprise marketing site (owner, 2026-12-21):
+### Public site
 
-- Every page has one h1. A section is a heading, a real explanatory paragraph
-  that runs the full container width, then one component chosen for its
-  content: a comparison table, a step explorer for a sequence, a diagram, a
-  ruled list with one line icon to a point, a form.
-  Never three equal cards with a title and two lines.
-- No kicker or eyebrow label above any heading (`type-eyebrow` is not used on
-  public pages), no heading ends with a full stop, and no dot separators
-  inside headings. Dot separators belong only in metadata lines.
-- The home hero is the promise and two actions beside one large drawing: the
-  brand mark's own idea, four dimensions around a teal core (`HeroArt` in
-  `components/landing/visuals.tsx`). It holds no words and does not move.
-- Every visual on the public site is HTML or inline SVG in the tokens above,
-  with its words as real text: 1.5px lines, solid ink for weight, teal for the
-  evidence point and the path to it. The three additional decision insights
-  always stand in a dashed frame, apart from the four core parameters.
-- Comparison tables (`components/landing/compare-table.tsx`) have two equal
-  columns, wrap text inside cells and stack each row below 768 px.
+- Seven pages, described in [docs/product/LANDING_PAGE.md](docs/product/LANDING_PAGE.md),
+  built from `frontend/components/site/`.
+- The owner's text is used word for word; text that does not fit changes the
+  layout, not the words.
+- Page text is real text, never a picture of text.
+- Drawings are one library, `frontend/components/illustrations/`: realistic
+  human silhouettes in detailed scenes, inline SVG in the brand tokens, with
+  the brief's alt text as the accessible name.
 
 ## 3. Brand mark
 
-The Vivekium mark is four navy directional chevrons around one teal evidence
-point. The shared vector geometry is used in the header lockup, browser icon,
-Apple touch icon and social card. Do not embed the supplied raster references
-in the product and do not restore their purple centre.
-
-The wordmark reads `Vivekium` in Fraunces, and both i dots are drawn in the
-same teal as the evidence point at the centre of the mark (owner,
-2026-12-21; `Wordmark` in `components/brand/logo.tsx`). Product-facing copy must not use ReadyPick as a
-brand name. Infrastructure identifiers may retain the legacy name until they
-are migrated independently.
+The owner's violet logo and icon (`frontend/public/brand/`) serve the
+navigation, footer, sign-in, registration, emails, browser and app icons, and
+the share image. On a dark area the logo sits on a white panel. Product-facing
+copy must not use ReadyPick as a brand name.
 
 ## 4. Typography
 
-Typography is unchanged by the 2026-10-17 palette ruling.
-
 | Role | Face | Use |
 |---|---|---|
-| Heading and wordmark | Fraunces | Semantic `h1` to `h6`, display titles, section titles, wordmark |
-| Body and interface | Outfit | Navigation, controls, prose, forms, tables, metadata |
+| Heading | Outfit | Every `h1` to `h6`, display and section titles |
+| Body and interface | Figtree | Navigation, controls, prose, forms, tables, reports |
 | Reference | Geist Mono | Codes, identifiers, filenames, URLs and code |
 
-Fonts are self-hosted through `next/font`. No runtime font CDN is allowed.
-Use semantic type roles from `frontend/tailwind.config.ts` and
-`frontend/app/globals.css`; do not invent component-local font sizes.
+No serif. Public page headline about 64px on desktop and 42px on a phone,
+section heading 42px and 31px, body 18px. Fonts are self-hosted through
+`next/font`; no runtime font CDN. Use the semantic type roles in
+`frontend/tailwind.config.ts` and `frontend/app/globals.css`.
+
+Headings carry no full stop and no comma, and no em dash anywhere (owner,
+2026-12-24). A heading with two sentences or a clause break sets each part on
+its own line (`Lines` in `frontend/components/site/primitives.tsx`); a hero's
+second line may take the violet accent. Question marks stay. An eyebrow is
+used at most once per page, and only where the copy has one.
 
 ## 5. Shape, depth and spacing
 
-- Controls use the shared radius scale, normally 4 to 8 pixels.
-- Large cards may use 12 pixels. Pills are reserved for compact status chips.
+- Buttons and fields have 12px corners (`rounded-xl`), cards 20px
+  (`rounded-2xl`). Chips are pills.
 - Cards use `--surface`, one quiet border and little or no shadow.
-- Elevation comes from surface contrast before shadow.
-- Spacing follows the Tailwind scale. Product surfaces stay denser than the
-  public site because recruiters scan; candidate assessment surfaces stay calm
-  and mobile-first because candidates read and answer.
+- Public content is 1200px wide with 88px above and below a section.
+- Product surfaces stay denser than the public site because recruiters scan;
+  candidate assessment surfaces stay calm and mobile-first because candidates
+  read and answer.
 
 ## 6. Components
 
 ### Buttons
 
-Primary buttons use navy with white text in light mode, and white with black
-text in dark mode. Secondary buttons use a warm surface, navy text and a
-visible border in light mode; in dark mode they use a black fill, white text
-and a visible border. Teal is not a generic call-to-action colour.
+Primary buttons are violet with white labels and deep violet on hover, in both
+themes. Secondary buttons use a surface fill, ink text and a visible border.
 Every state keeps a visible focus ring and a minimum 44 pixel touch target where
 the surrounding layout permits it.
 
 ### Fields
 
-Fields use a warm or white interior with an explicit boundary. Idle, hover,
+Fields use a white or card-surface interior with an explicit boundary. Idle, hover,
 focus, error and disabled states must remain distinguishable without relying on
 placeholder text. Labels are always visible.
 
@@ -147,8 +125,7 @@ mobile layouts expose the same information without horizontal page overflow.
 
 ### Evidence and status
 
-Evidence surfaces use the high, matching and moderate fills from the reference
-palette. Each state also carries text or an icon. Destructive and warning
+Evidence surfaces use the rating fills of section 2. Each state also carries text or an icon. Destructive and warning
 states use their semantic ramps and never masquerade as evidence grades.
 
 ### Waiting and failure
@@ -167,7 +144,7 @@ is served complete.
 
 Settings in every portal and the public footer offer System, Light and Dark
 (W-73). Settings use `ThemePicker`: the heading "Theme" and nothing else, beside
-three 120 by 90 miniature windows, the selected one with a 3px teal outline. The
+three 120 by 90 miniature windows, the selected one with a 3px violet outline. The
 miniatures keep fixed colours in either theme. System follows the device live;
 with nothing stored the product is light. The choice never sits in a navigation
 bar.
@@ -177,8 +154,7 @@ bar.
 Terms, privacy and consent content in the portals uses
 `components/legal/legal-card.tsx` (W-75; adapted from Uiverse.io, Admin12121,
 MIT): at most 500px by 400px, a document icon and title, a scrolling body the
-keyboard can reach, and a ruled footer under a 50px fade. The accent is navy,
-white in dark mode. Its 16px radius and deeper shadow are an owner-approved
+keyboard can reach, and a ruled footer under a 50px fade. The accent is violet. Its 16px radius and deeper shadow are an owner-approved
 exception to section 5. A read-only document has Close and no footer; Accept or
 Decline appears only where the answer is recorded. Below 600px a consent card
 takes its natural height, and the assessment consent card does so at every
@@ -186,7 +162,8 @@ width, so nothing the tick covers sits under a scroll. The text comes only from 
 
 ## 7. Layout and responsive behaviour
 
-- Public pages use a maximum readable content width and generous section gaps.
+- Public pages use the 1200px container; on a phone every group of cards is one
+  column and a wide table scrolls inside its own box.
 - Product pages prioritise the current task and the next permitted action.
 - Candidate assessment is one-column and mobile-first.
 - Recruiter tables may become stacked records on narrow screens, but no field
@@ -204,13 +181,11 @@ width, so nothing the tick covers sits under a scroll. The text comes only from 
 ## 8. Motion and interaction
 
 Motion explains state change. Use short opacity, colour and small positional
-transitions. Nothing enters on load or on scroll (U-01); the public site's
-kite chart is drawn in its final state (V-37). Two owner-approved exceptions
-loop: the Vivekium AI mark while it works (U-07) and the page loader (W-74).
-Both stop under reduced motion. The home page's cover drawing and its pointer shift are withdrawn
-(owner, 2026-12-21, replacing U-11). On the public site, motion is limited to
-choosing a step or a part of the sample report, opening a menu, and hover. Otherwise avoid decorative
-looping motion, spring overshoot, parallax and large transforms. Respect
+transitions. Nothing enters on load or on scroll (U-01). Two owner-approved
+exceptions loop: the Vivekium AI mark while it works (U-07) and the page loader
+(W-74). Both stop under reduced motion. On the public site, motion is limited to
+tabs, open and close, menus and hover. Otherwise avoid decorative looping
+motion, spring overshoot, parallax and large transforms. Respect
 `prefers-reduced-motion`.
 
 Keyboard focus is visible on every interactive element. Dialogs restore focus,
@@ -228,6 +203,6 @@ Before release:
 1. Run `npm run contrast` in `frontend/`.
 2. Run the frontend test suite and production build.
 3. Inspect public and authenticated surfaces at mobile and desktop widths.
-4. Confirm the rendered logo, browser icon and social card use navy and teal.
-5. Search production source for retired purple literals and product-facing
-   ReadyPick copy.
+4. Confirm the rendered logo, browser icon and social card use the violet artwork.
+5. Search production source for retired navy, green and cream literals, serif
+   faces and product-facing ReadyPick copy.

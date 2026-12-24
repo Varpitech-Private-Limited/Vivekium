@@ -2,107 +2,54 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ===========================================================================
-   Vivekium design tokens (implementation baseline, 2026-07-28)
-   ---------------------------------------------------------------------------
-   The light/dark toggle is a pure CSS variable swap (claude.md §4 Styling).
-   No component ever branches on theme.
-
-   Two families live here:
-
-   1. The BRAND family, NAVY and TEAL, sampled by weighted centroid from
-      `logo300.jpeg`. Navy is STRUCTURE (primary actions, active navigation,
-      focus rings, the frame); teal is EVIDENCE (what is corroborated, what is
-      cited). It is NOT a wash over every surface; the app shell stays quiet.
-      It replaced an indigo-violet ramp, which is the exact palette Impeccable
-      flags as a generated-interface tell. See DESIGN.md §2.
-   2. The shadcn semantic family (background/foreground/card/...), kept so every
-      existing primitive keeps working. `--primary` is now the brand colour.
-
-   TEXT IS NEVER GREY (client decision, 2026-07-27). Every text token, including
-   `muted-foreground` which shadcn uses for descriptions, hints and table
-   headers, resolves to pure black in the light theme and pure white in the
-   dark theme. Grey survives ONLY on non-text surfaces: borders, input outlines
-   and muted BACKGROUNDS. `::placeholder` is the single documented exception.
-
-   All colour values are stored as bare HSL triples so Tailwind can compose
-   them with an alpha channel (`bg-navy-600/10`).
-   =========================================================================== */
-
+/* Vivekium design tokens. See DESIGN.md section 2 and register W-102. */
 @layer base {
   :root {
-    /* --- brand ramp: NAVY + TEAL ---------------------------------------
-       SAMPLED, NOT CHOSEN. Both hexes are the weighted centroid of their
-       colour cluster in `logo300.jpeg` (navy over 102,974 px, teal over
-       48,891 px), which lands inside the +/-2 per channel spec-doc5 §C.1
-       states. A single-pixel read would have been compression noise.
+    /* --- brand ramp: VIOLET (owner brief, 2026-12-24, W-102) --------------
+       Violet replaces navy, green and cream everywhere. The anchors are the
+       brief's own hexes; the steps between them are interpolated on the same
+       hue so a hover never changes colour family.
+         50  #F5F0FF pale violet: alternate section, subtle fill, selected row
+         100 #E6DAFF light violet: "Medium" chip, slanted shapes
+         200 #BFA0F7 mid violet: "High" chip, borders, focus outline
+         400 #9B6BF2 focus ring
+         600 #7F43EC violet: buttons, links, icons, highlighted card (5.4:1 on white)
+         700 #5A25C4 deep violet: hover, pressed, "Very High" chip
+         900 #060E36 ink: headings, dark sections, footer */
+    --violet-50: 260 100% 97.1%;
+    --violet-100: 259.5 100% 92.7%;
+    --violet-200: 261.4 84.5% 79.8%;
+    --violet-300: 261.5 82.2% 71.4%;
+    --violet-400: 261.3 83.9% 68.4%;
+    --violet-500: 260.2 71.1% 52.5%;
+    --violet-600: 261.3 81.6% 59.4%;
+    --violet-700: 260 68.2% 45.7%;
+    --violet-800: 252.8 48.8% 32.2%;
+    --violet-900: 230 80% 11.8%;
 
-       This replaces the retired violet system rather than merely refreshing
-       it. The interface now stays inside the supplied navy, teal and warm
-       paper direction at every product touchpoint.
-
-       NAVY IS STRUCTURE, TEAL IS EVIDENCE. Navy carries primary actions,
-       navigation and the frame. Teal carries what is corroborated and what is
-       cited -- it is the one colour in the system with a meaning, and spending
-       it on a button would waste it on the element that needs none.
-
-       Stored as bare HSL triples so Tailwind can compose an alpha channel
-       (`bg-navy-600/10`). */
-    /* Anchors per Master Implementation Directive Part 1 §3: navy #0A2540,
-       teal #0D9488. The ramp keeps its role structure; only the anchor hue
-       and saturation moved (213→210 / 98%→73% navy, 181→175 / 100%→84% teal). */
-    --navy-50: 38.18 37.93% 94.31%; /* #F6F2EB  warm paper */
-    --navy-100: 37.5 100% 98.43%; /* #FFFCF7  warm card */
-    --navy-200: 36.67 20.93% 83.14%; /* #DDD6CB  border tint */
-    --navy-400: 217.67 37.39% 22.55%; /* #24344F  focus and hover */
-    --navy-500: 217.67 37.39% 22.55%; /* #24344F  hover on primary */
-    --navy-600: 220 47.06% 20%; /* #1B2B4B  primary ink */
-    --navy-700: 220 47.06% 16%; /* pressed */
-    --navy-900: 220 55% 8%; /* dark canvas */
-
-    /* THE BRAND TEAL FAILS AA FOR BODY TEXT ON WHITE. #00888A measures
-       4.30:1, below the 4.5:1 WCAG AA requires for normal text. That is a
-       measured property of the brand colour, not a preference, and it is the
-       mistake a designer reaches for first -- teal labels on a white card.
-
-       So: teal-600 is a FILL, a RULE and an ICON colour. TEAL TEXT ON WHITE
-       IS teal-700 (5.99:1). `scripts/check-contrast.mjs` computes both from
-       these triples and fails the build rather than trusting memory. */
-    --teal-50: 151.58 37.25% 90%; /* #DCEFE6  high matching fill */
-    --teal-100: 113.33 21.95% 91.96%; /* #E7EFE6  matching fill */
-    --teal-400: 170.22 55% 45%; /* dark-theme accent */
-    --teal-500: 170.22 65% 33%; /* large text only */
-    --teal-600: 170.22 75.41% 23.92%; /* #0F6B5C  accent */
-    --teal-700: 170.22 76% 19%; /* accessible teal text */
-    --teal-900: 170.22 76% 11%; /* dark-theme teal text */
+    /* TEAL IS ONLY "CONFIRMED" (brief): #DDF5F1 fill with #07564F text. It
+       marks what a third party confirmed and nothing else. teal-700 is the
+       text step (8.9:1 on its own fill). */
+    --teal-50: 170 54.5% 91.4%;
+    --teal-100: 170 54.5% 91.4%;
+    --teal-400: 172.1 49.1% 57.6%;
+    --teal-500: 174.6 83.5% 26.1%;
+    --teal-600: 174.6 83.5% 26.1%;
+    --teal-700: 174.7 84.9% 18.2%;
+    --teal-900: 174.7 84.9% 18.2%;
 
     /* --- surfaces and ink ------------------------------------------------ */
-    /* Ink carries a trace of the navy hue rather than being pure neutral, so
-       black text on a navy-tinted canvas does not read as two unrelated
-       greys. It is still functionally black: 19.6:1 on the canvas. */
-    --ink: 220 47.06% 20%; /* #1B2B4B  primary text */
-    --ink-soft: 217.67 37.39% 22.55%; /* #24344F */
-    --muted-ink: 219.31 13.74% 41.37%; /* #5B6578 */
-    --surface: 37.5 100% 98.43%; /* #FFFCF7  cards */
-    --canvas: 38.18 37.93% 94.31%; /* #F6F2EB  page background */
-    --border-token: 36.67 20.93% 83.14%; /* #DDD6CB */
+    --ink: 230 80% 11.8%; /* #060E36 headings and primary text */
+    --ink-soft: 228.6 21.6% 33.5%; /* #434A68 */
+    --muted-ink: 228.6 21.6% 33.5%; /* #434A68 paragraphs, 8.9:1 on white */
+    --surface: 0 0% 100%; /* #FFFFFF cards and the public page */
+    --canvas: 257.1 53.8% 97.5%; /* #F7F5FC the product's page behind cards */
+    --border-token: 234.5 24.4% 91.2%; /* #E3E4EE */
 
-    /* --- interactive field affordance (2026-08-11) ------------------------
-       A dropdown, a text input and a toggle used to carry `--border-token`,
-       the same near-white hairline as a divider, so on a white card they read
-       as decoration rather than as something you can click. That hairline is
-       ~1.2:1 against the surface: below the 3:1 WCAG 1.4.11 asks of a control
-       boundary, which is the measurable form of "you cannot see the field".
-
-       These two tokens are the fix, and they are TOKENS rather than a class on
-       each primitive for the same reason `--muted-foreground` is: the shadcn
-       generated files are not hand-edited, so the only place a rule can be
-       applied once and hold everywhere is the variable they already read.
-
-       Both are verified by `scripts/check-contrast.mjs`, which computes the
-       ratio from these exact triples. Do not adjust either by eye. */
-    --field-border: 219.31 13.74% 41.37%; /* accessible idle boundary */
-    --field-border-hover: 220 47.06% 20%; /* hover and open */
+    /* A control's idle boundary must reach 3:1 (WCAG 1.4.11), which the
+       hairline does not. scripts/check-contrast.mjs measures both. */
+    --field-border: 229.7 12.4% 54.3%; /* #7C8199, 3.9:1 on white */
+    --field-border-hover: 261.3 81.6% 59.4%; /* violet on hover and open */
 
     /* --- shadcn semantic aliases ----------------------------------------- */
     --background: var(--canvas);
@@ -111,130 +58,110 @@
     --card-foreground: var(--ink);
     --popover: var(--surface);
     --popover-foreground: var(--ink);
-    --primary: var(--navy-600);
+    --primary: var(--violet-600);
     --primary-foreground: 0 0% 100%;
-    --secondary: 32.31 26.53% 90.39%;
+    --secondary: var(--violet-50);
     --secondary-foreground: var(--ink);
-    /* --muted stays a light SURFACE; --muted-foreground is text, so it is ink. */
-    --muted: 32.31 26.53% 90.39%;
+    --muted: var(--violet-50);
     --muted-foreground: var(--muted-ink);
-    /* Teal, because accent means EVIDENCE in this system. */
-    --accent: var(--teal-50);
-    --accent-foreground: var(--teal-900);
+    --accent: var(--violet-50);
+    --accent-foreground: var(--ink);
     --destructive: 357 68% 42%;
     --destructive-foreground: 0 0% 100%;
     --border: var(--border-token);
-    /* `--input` is what every field primitive resolves `border-input` to, so
-       pointing it at the field token is the whole of the "fields are visible
-       at rest" change. `--border` stays the neutral hairline: a divider is not
-       a control and tinting it would make the affordance meaningless. */
     --input: var(--field-border);
-    --ring: var(--navy-400);
-    /* ZERO. Master directive Part 1 §7: sharp rectangular geometry, no
-       rounded cards, no pills. The Tailwind radius scale reads this token. */
-    --radius: 0.5rem;
+    --ring: var(--violet-400);
+    --radius: 0.75rem; /* buttons 12px; cards take rounded-2xl, 20px */
     /* Held for review. Not destructive: a flag is not a rejection. */
     --warning: 40 100% 27%;
     --warning-foreground: 0 0% 100%;
 
-    /* --- rating ramp (five word labels, one shared ramp) ------------------ */
-    --rating-1-fg: 142 72% 20%; /* #166534  Very High / Highly Matching */
-    --rating-1-bg: 151.58 37.25% 90%; /* #DCEFE6 */
-    --rating-2-fg: 142 69% 27%; /* High / Matching; 4.5:1+ on the warm green surface */
-    --rating-2-bg: 113.33 21.95% 91.96%; /* #E7EFE6 */
-    /* Darkened from 33% on 2026-08-29. At 33% this paints 3.71:1 on its
-       own --rating-3-bg, which is below WCAG 1.4.3's 4.5 for text, and
-       it is a TEXT token: it is the ink of the Partly Matching
-       badge and of the Candidate Dashboard's Consider with
-       Reservations band. 28% paints 4.88:1 on the same background and
-       is otherwise the same hue. Found by
-       components/candidate-dashboard/contrast.test.ts, which asserts
-       the composed pair rather than the token against white, and now
-       keeps it from drifting back. */
-    --rating-3-fg: 42 95% 28%; /* #8F6A05  Medium / Moderate */
-    --rating-3-bg: 43.13 57.14% 89.02%; /* #F3EAD3 */
-    --rating-4-fg: 21 90% 40%; /* #C2410C  Low / Low */
-    --rating-4-bg: 33 100% 92%; /* #FFEDD5 */
-    --rating-5-fg: 0 74% 42%; /* #B91C1C  Developing / No Matching */
-    --rating-5-bg: 0 93% 94%; /* #FEE2E2 */
+    /* --- rating ramp: the brief's word labels, strongest first -----------
+       1 Very High: deep violet, white text (7.6:1)
+       2 High: mid violet, ink text (10.4:1)
+       3 Medium: light violet, ink text (15.6:1)
+       4 Low: white with an ink border, ink text
+       5 the weakest word: a neutral fill, ink text. Never green, never red:
+         a grade is a reading, not an alarm. The word is always printed. */
+    --rating-1-fg: 0 0% 100%;
+    --rating-1-bg: 260 68.2% 45.7%;
+    --rating-2-fg: 230 80% 11.8%;
+    --rating-2-bg: 261.4 84.5% 79.8%;
+    --rating-3-fg: 230 80% 11.8%;
+    --rating-3-bg: 259.5 100% 92.7%;
+    --rating-4-fg: 230 80% 11.8%;
+    --rating-4-bg: 0 0% 100%;
+    --rating-5-fg: 230 80% 11.8%;
+    --rating-5-bg: 228 21.7% 95.5%;
   }
 
   .dark {
-    /* BLACK FIELD, WHITE TYPE, WHITE PRIMARY ACTIONS.
-       The page is #000000. Cards, menus and the sidebar sit one step up
-       (#0F0F0F to #171717) so a surface is still black and still separable.
-       Text is #FFFFFF, including descriptions. Grey is a border or a field
-       outline, never a word. Primary buttons are #FFFFFF with black labels.
-       The pressed state is a slightly dimmer white, set in the utilities
-       layer, because the button component hardcodes a white label.
-       Teal stays evidence. The code editor keeps a navy keyword and a teal
-       literal so syntax stays readable; those two tokens are not page chrome.
-       Light mode is unchanged. */
+    /* DARK THEME (brief): background #060E36, cards #101942, headings white,
+       text #C9CCDF, links and icons #BFA0F7. Buttons stay violet with white
+       labels (5.4:1). */
     color-scheme: dark;
 
-    --navy-50: 0 0% 12%; /* #1F1F1F quiet fill, selected row */
-    --navy-100: 0 0% 18%; /* #2E2E2E selection and raised wash */
-    --navy-200: 0 0% 32%; /* #525252 structural border, not text */
-    --navy-400: 210 45% 74%; /* editor keywords; hue stays navy */
-    --navy-500: 210 30% 82%; /* editor numbers */
-    --navy-600: 0 0% 100%; /* #FFFFFF primary button */
-    --navy-700: 0 0% 100%; /* #FFFFFF so text-brand-700 stays white */
-    --navy-900: 0 0% 0%; /* #000000 */
+    --violet-50: 231.4 51.9% 21.2%; /* #1A2252 quiet fill, selected row */
+    --violet-100: 231 41.7% 28.2%; /* #2A3366 raised wash */
+    --violet-200: 232.1 43.6% 30.6%; /* #2C3570 structural border */
+    --violet-300: 261.4 84.5% 79.8%;
+    --violet-400: 261.4 84.5% 79.8%; /* #BFA0F7 focus ring */
+    --violet-500: 261.3 83.9% 68.4%;
+    --violet-600: 261.3 81.6% 59.4%; /* #7F43EC buttons */
+    --violet-700: 261.3 83.9% 68.4%; /* hover lifts, not sinks, on ink */
+    --violet-800: 261.4 84.5% 79.8%;
+    --violet-900: 230 80% 11.8%;
 
-    --teal-50: 175 55% 13%;
-    --teal-100: 175 50% 18%;
-    --teal-400: 175 84% 40%; /* the dark-theme accent */
-    --teal-500: 175 70% 55%;
-    --teal-600: 175 70% 62%; /* teal text on the black card */
-    --teal-700: 175 70% 68%;
-    --teal-900: 175 60% 88%;
+    --teal-50: 174.7 84.9% 18.2%;
+    --teal-100: 174.7 84.9% 18.2%;
+    --teal-400: 172.1 49.1% 57.6%;
+    --teal-500: 172.1 49.1% 57.6%;
+    --teal-600: 172.1 49.1% 57.6%;
+    --teal-700: 170 54.5% 91.4%;
+    --teal-900: 170 54.5% 91.4%;
 
-    --ink: 0 0% 100%; /* #FFFFFF */
-    --ink-soft: 0 0% 100%;
-    --muted-ink: 0 0% 100%;
-    --surface: 0 0% 6%; /* #0F0F0F cards and sidebar */
-    --canvas: 0 0% 0%; /* #000000 page */
-    --border-token: 0 0% 22%; /* #383838 */
+    --ink: 0 0% 100%; /* headings */
+    --ink-soft: 231.8 25.6% 83.1%;
+    --muted-ink: 231.8 25.6% 83.1%; /* #C9CCDF text */
+    --surface: 229.2 61% 16.1%; /* #101942 cards */
+    --canvas: 230 80% 11.8%; /* #060E36 page */
+    --border-token: 232.1 43.6% 30.6%; /* #2C3570 */
 
-    /* The field border is lighter than the black surface it sits on.
-       Same 3:1 bar, same script checks it. */
-    --field-border: 0 0% 58%;
-    --field-border-hover: 0 0% 100%;
+    --field-border: 230 22.8% 63.9%; /* #8E95B8, 5.7:1 on the card */
+    --field-border-hover: 261.4 84.5% 79.8%;
 
     --background: var(--canvas);
     --foreground: var(--ink);
     --card: var(--surface);
     --card-foreground: var(--ink);
-    --popover: 0 0% 9%; /* #171717 */
+    --popover: 230.8 68.4% 14.9%; /* #0C1440 */
     --popover-foreground: var(--ink);
-    --primary: 0 0% 100%;
-    --primary-foreground: 0 0% 0%;
-    --secondary: 0 0% 12%;
-    --secondary-foreground: 0 0% 100%;
-    --muted: 0 0% 12%;
-    --muted-foreground: 0 0% 100%;
-    --accent: var(--teal-100);
-    --accent-foreground: 0 0% 100%;
+    --primary: var(--violet-600);
+    --primary-foreground: 0 0% 100%;
+    --secondary: var(--violet-50);
+    --secondary-foreground: var(--ink);
+    --muted: var(--violet-50);
+    --muted-foreground: var(--muted-ink);
+    --accent: var(--violet-50);
+    --accent-foreground: var(--ink);
     --destructive: 357 90% 77%;
-    --destructive-foreground: 0 0% 0%;
+    --destructive-foreground: 230 80% 11.8%;
     --border: var(--border-token);
     --input: var(--field-border);
-    --ring: 0 0% 100%;
+    --ring: var(--violet-400);
     --warning: 40 82% 69%;
-    --warning-foreground: 0 0% 0%;
+    --warning-foreground: 230 80% 11.8%;
 
-    /* The rating ramp keeps its hue in dark mode but swaps fg/bg roles so the
-       chip stays legible on a near-black card. */
-    --rating-1-fg: 141 78% 78%;
-    --rating-1-bg: 142 72% 14%;
-    --rating-2-fg: 141 66% 74%;
-    --rating-2-bg: 142 60% 13%;
-    --rating-3-fg: 48 92% 76%;
-    --rating-3-bg: 42 88% 15%;
-    --rating-4-fg: 33 96% 76%;
-    --rating-4-bg: 21 82% 16%;
-    --rating-5-fg: 0 90% 80%;
-    --rating-5-bg: 0 66% 17%;
+    --rating-1-fg: 0 0% 100%;
+    --rating-1-bg: 261.3 81.6% 59.4%;
+    --rating-2-fg: 230 80% 11.8%;
+    --rating-2-bg: 261.4 84.5% 79.8%;
+    --rating-3-fg: 230 80% 11.8%;
+    --rating-3-bg: 259.5 100% 92.7%;
+    --rating-4-fg: 0 0% 100%;
+    --rating-4-bg: 229.2 61% 16.1%;
+    --rating-5-fg: 231.8 25.6% 83.1%;
+    --rating-5-bg: 231.4 51.9% 21.2%;
   }
 }
 
@@ -246,6 +173,8 @@
   html {
     /* No page ever scrolls horizontally. */
     overflow-x: hidden;
+    /* An anchor such as /company#contact lands below the sticky site header. */
+    scroll-padding-top: 6rem;
   }
 
   /* On the demo host the demo's strip is part of the window's bottom edge:
@@ -369,19 +298,17 @@
 
   /* --- marketing roles: the public site only ---------------------------- */
 
-  /* The hero headline of a marketing page, in Fraunces. One per page at
-     most, and never inside the product. 40px on a phone, 52 from `sm`, 64
-     from `lg`. The measure keeps a long promise to three or four lines
-     instead of letting it run the width of its column. */
+  /* A page headline, in Outfit: one per page, never inside the product.
+     42px on a phone, 52 from `sm`, 64 from `lg` (brief). */
   .type-display {
     @apply font-display text-display-sm sm:text-display-md lg:text-display;
     text-wrap: balance;
   }
 
-  /* A landing section's h2, or the h1 of a plain public page. Fraunces.
-     32 / 40 / 48px. */
+  /* A section heading, or the h1 of a plain public page. Outfit.
+     31 / 36 / 42px (brief). */
   .type-section-title {
-    @apply font-editorial text-section-sm sm:text-section-md lg:text-section;
+    @apply font-display text-section-sm sm:text-section-md lg:text-section;
     text-wrap: pretty;
   }
 
@@ -423,46 +350,22 @@
     text-wrap: pretty;
   }
 
-  /* Brand gradient, for the one accented phrase in a hero headline.
-     SINGLE HUE. DESIGN.md §2 rule 2 forbids a gradient between two hues --
-     navy-to-teal would be exactly the blue-to-something shape being removed,
-     just in the brand's own colours. This ramps navy through its own
-     lightness, which reads as depth rather than as decoration. */
+  /* The one accented phrase in a hero headline: violet, one hue. */
   .text-gradient-brand {
-    background-image: linear-gradient(
-      100deg,
-      hsl(var(--navy-600)),
-      hsl(var(--navy-400)) 55%,
-      hsl(var(--navy-700))
-    );
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: hsl(var(--violet-600));
   }
-
-  /* One hue in the dark theme too. The light gradient walks the navy ramp;
-     that ramp is white here, except the editor keyword, so the phrase stays
-     white rather than picking up that blue. */
   .dark .text-gradient-brand {
-    background-image: linear-gradient(100deg, #ffffff, #d4d4d4 55%, #ffffff);
+    color: hsl(var(--violet-300));
   }
 
-  /* Primary fills are white. `text-white` is hardcoded on those fills in the
-     button, the badge and the nav, which would vanish on a white control.
-     Black labels keep the control readable. Pressed fills step down to
-     #E6E6E6 without turning the label grey. */
-  .dark .bg-brand-600,
-  .dark .bg-navy-600,
-  .dark .bg-brand-700,
-  .dark .bg-navy-700,
-  .dark .bg-primary {
-    color: #000000;
-  }
-
-  .dark .bg-brand-600:hover,
-  .dark .bg-navy-600:hover,
-  .dark .bg-primary:hover {
-    background-color: #e6e6e6;
+  /* Violet TEXT on the ink field must be the mid violet (#BFA0F7, 9.6:1):
+     the button violet measures 3.5:1 there. Fills keep the button violet. */
+  .dark .text-violet-600,
+  .dark .text-brand-600,
+  .dark .text-primary,
+  .dark .text-violet-700,
+  .dark .text-brand-700 {
+    color: hsl(var(--violet-300));
   }
 }
 
@@ -538,16 +441,16 @@
     border-radius: 9999px;
     background: radial-gradient(
       circle at 34% 30%,
-      hsl(var(--teal-50)) 0%,
-      hsl(var(--teal-400)) 24%,
-      hsl(var(--teal-600)) 58%,
-      hsl(var(--teal-900)) 100%
+      hsl(var(--violet-50)) 0%,
+      hsl(var(--violet-400)) 24%,
+      hsl(var(--violet-600)) 58%,
+      hsl(var(--violet-800)) 100%
     );
-    box-shadow: 0 0 0.45em hsl(var(--teal-400) / 0.55);
+    box-shadow: 0 0 0.45em hsl(var(--violet-400) / 0.55);
     animation: vk-ai-breathe 1.1s ease-in-out infinite alternate;
   }
   .dark .vk-ai-ball {
-    background: radial-gradient(circle at 34% 30%, #ffffff 0%, hsl(var(--teal-600)) 40%, hsl(var(--teal-100)) 100%);
+    background: radial-gradient(circle at 34% 30%, #ffffff 0%, hsl(var(--violet-600)) 40%, hsl(var(--violet-300)) 100%);
   }
   @keyframes vk-ai-breathe {
     from {
@@ -617,71 +520,43 @@
   .chat-surface {
     border: 1px solid hsl(var(--field-border) / 0.55);
     background: hsl(var(--surface));
-    box-shadow: 0 12px 40px -20px hsl(var(--navy-900) / 0.28);
+    box-shadow: 0 12px 40px -20px hsl(var(--violet-900) / 0.28);
     transition:
       border-color 150ms,
       box-shadow 150ms;
   }
   .chat-surface:focus-within {
     border-color: hsl(var(--field-border-hover));
-    box-shadow: 0 16px 48px -20px hsl(var(--navy-900) / 0.4);
+    box-shadow: 0 16px 48px -20px hsl(var(--violet-900) / 0.4);
   }
 
-  /* --- footer: ink field, cream type, the same tokens re-pointed ---------- */
-  .footer-ink {
-    --ink: 37.5 100% 98.43%;
-    --muted-ink: 38 28% 84%;
-    --border-token: 217 32% 34%;
-    /* The shadcn aliases resolve where they are declared, so re-point them
-       here as well as the tokens they read. */
-    --foreground: var(--ink);
-    --muted-foreground: var(--muted-ink);
-    --border: var(--border-token);
-    --teal-600: 170 60% 52%;
-    --teal-700: 170 60% 62%;
-    --ring: 37.5 100% 98.43%;
-    background: hsl(220 52% 11%);
-    color: hsl(var(--ink));
-  }
-  .dark .footer-ink {
-    --muted-ink: 0 0% 100%;
-    --border-token: 0 0% 22%;
-    background: hsl(0 0% 3%);
-  }
-
-  /* --- landing dark bands: the footer's ink field, with a card surface ----
-     The landing page alternates light and dark bands (LANDING_PAGE.md
-     section 4). A dark band re-points the same tokens as the footer, so
-     everything inside it reads `text-ink`, `bg-surface` and `border-border`
-     as usual. Navy in light, near black in dark (V-35). */
+  /* --- the ink field: footer and dark landing bands -----------------------
+     The same tokens re-pointed, so everything inside reads text-ink,
+     bg-surface and border-border as usual (brief: ink #060E36, text
+     #C9CCDF, cards #101942, links #BFA0F7). Identical in both themes. */
+  .footer-ink,
   .band-dark {
-    --ink: 37.5 100% 98.43%;
-    --muted-ink: 38 28% 84%;
-    --border-token: 217 32% 34%;
-    --surface: 220 42% 16%;
-    --band: 220 52% 11%;
-    --foreground: var(--ink);
+    --ink: 0 0% 100%;
+    --muted-ink: 231.8 25.6% 83.1%;
     --muted-foreground: var(--muted-ink);
+    --border-token: 232.1 43.6% 30.6%;
+    --surface: 229.2 61% 16.1%;
+    --band: 230 80% 11.8%;
+    --foreground: var(--ink);
     --border: var(--border-token);
-    --teal-600: 170 60% 52%;
-    --teal-700: 170 60% 62%;
-    --ring: 37.5 100% 98.43%;
+    --violet-700: 261.4 84.5% 79.8%;
+    --ring: 261.4 84.5% 79.8%;
     background: hsl(var(--band));
-    color: hsl(var(--ink));
+    color: hsl(var(--muted-ink));
   }
-  .dark .band-dark {
-    --muted-ink: 0 0% 100%;
-    --border-token: 0 0% 22%;
-    --surface: 0 0% 11%;
-    --band: 0 0% 6%;
-  }
-  /* The one solid action inside a dark band: cream on navy, white on black. */
+  /* The one solid action inside a dark band: the violet button. */
   .band-cta {
-    background: hsl(var(--ink));
-    color: hsl(var(--band));
+    background: hsl(var(--violet-600));
+    color: #ffffff;
   }
   .band-cta:hover {
-    background: hsl(var(--ink) / 0.9);
+    background: hsl(var(--violet-700));
+    color: hsl(var(--violet-900));
   }
 }
 
@@ -715,7 +590,23 @@ button.shadow-brand:enabled:hover {
   }
 }
 
-/* The sign-in drawing turns monochrome on the black dark theme. */
-.dark .auth-art {
-  filter: grayscale(1) invert(1);
+
+/* --- the public site's slanted opening (brief): white, then two violet slabs.
+   Hard stops, so it reads as cut paper rather than as a gradient. One flat
+   pale field on a phone, where a slab would sit behind the text. */
+@layer components {
+  .site-slant {
+    background: hsl(var(--violet-50));
+  }
+  @media (min-width: 861px) {
+    .site-slant {
+      background: linear-gradient(
+        100deg,
+        hsl(var(--surface)) 52%,
+        hsl(var(--violet-50)) 52.1%,
+        hsl(var(--violet-50)) 78%,
+        hsl(var(--violet-100)) 78.1%
+      );
+    }
+  }
 }

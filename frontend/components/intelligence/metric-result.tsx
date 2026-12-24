@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 export function StatusWord({ status, className }: { status: MetricCard["status"]; className?: string }) {
   return (
-    <span className={cn("inline-block border px-2 py-0.5 text-xs font-semibold", status === "available" ? "border-teal-700 text-teal-700" : "border-field text-foreground", className)}>
+    <span className={cn("inline-block border px-2 py-0.5 text-xs font-semibold", status === "available" ? "border-violet-600 text-violet-600" : "border-field text-foreground", className)}>
       {STATUS_LABEL[status]}
     </span>
   );

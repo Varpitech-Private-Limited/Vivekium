@@ -502,7 +502,7 @@ export const VoiceAnswer = React.forwardRef<VoiceAnswerHandle, Props>(function V
         <p className="type-eyebrow">
           Your spoken answer, as transcribed
         </p>
-        <blockquote className="whitespace-pre-wrap border-l-2 border-teal-600 bg-surface p-4 text-sm leading-7">
+        <blockquote className="whitespace-pre-wrap border-l-2 border-violet-600 bg-surface p-4 text-sm leading-7">
           {voice.transcript}
         </blockquote>
         <p className="flex items-center gap-2 text-xs" role="status">

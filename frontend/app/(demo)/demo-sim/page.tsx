@@ -6,6 +6,7 @@ import { Building2, Mail, UserRound, type LucideIcon } from "lucide-react";
 
 import { Logo } from "@/components/brand";
 import { LoadingCards, MAIN_CONTENT_ID, SkipToContent } from "@/components/page-primitives";
+import { IconTile } from "@/components/site/primitives";
 import { Button } from "@/components/ui/button";
 import { update, useDemo, useLoaded } from "@/lib/demo-sim/store";
 import type { Persona, Portal } from "@/lib/demo-sim/types";
@@ -34,58 +35,73 @@ export default function DemoHub() {
   return (
     <>
       <SkipToContent />
-      <main id={MAIN_CONTENT_ID} tabIndex={-1} className="mx-auto max-w-6xl px-4 py-10 outline-none sm:px-6 lg:py-16">
-        <Logo height={38} />
-        <h1 className="mt-8 type-section-title">Try Vivekium as anyone in the story</h1>
-        <p className="mt-4 type-lead">
-          Choose a portal and a person. Everything works, and the people, companies and emails are all invented. What
-          you add stays in this browser. If you add a public GitHub link, your browser asks GitHub for that repository.
-        </p>
-
-        {loaded ? (
-          <div className="mt-10 divide-y divide-border rounded-xl border border-border bg-surface">
-            {PORTALS.map(({ portal, title, about, icon: Icon }) => (
-              <section key={portal} aria-labelledby={`portal-${portal}`} className="grid gap-5 p-5 sm:p-7 lg:grid-cols-[18rem_minmax(0,1fr)]">
-                <div>
-                  <h2 id={`portal-${portal}`} className="flex items-center gap-2.5 text-subheading font-semibold">
-                    <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                    {title}
-                  </h2>
-                  <p className="mt-2 text-sm">{about}</p>
-                </div>
-                <ul className="grid gap-3 sm:grid-cols-2">
-                  {state.personas
-                    .filter((persona) => persona.portal === portal)
-                    .map((persona) => (
-                      <li key={persona.id}>
-                        <button
-                          type="button"
-                          onClick={() => enter(persona)}
-                          className="flex h-full w-full flex-col justify-start rounded-lg border border-input p-4 text-left text-sm transition-colors hover:border-field-hover hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <span className="block font-semibold">{persona.role}</span>
-                          <span className="block">{persona.name}</span>
-                          <span className="mt-2 block">{persona.about}</span>
-                        </button>
-                      </li>
-                    ))}
-                </ul>
-              </section>
-            ))}
+      <main id={MAIN_CONTENT_ID} tabIndex={-1} className="outline-none">
+        {/* The website's rhythm: a white opening, then a pale violet section of 20px cards. */}
+        <div className="bg-surface">
+          <div className="mx-auto max-w-[1248px] px-6 py-10 lg:py-16">
+            <Logo height={38} />
+            <h1 className="mt-8 type-section-title text-ink">Try Vivekium as anyone in the story</h1>
+            <p className="mt-4 max-w-3xl type-lead text-muted-foreground">
+              Choose a portal and a person. Everything works, and the people, companies and emails are all invented. What
+              you add stays in this browser. If you add a public GitHub link, your browser asks GitHub for that repository.
+            </p>
           </div>
-        ) : (
-          <LoadingCards count={2} className="mt-10" label="Loading portals" />
-        )}
+        </div>
 
-        <div className="mt-8 flex flex-wrap gap-3">
-          <Button asChild variant="outline">
-            <Link href="/demo-sim/emails">
-              <Mail aria-hidden="true" /> See every email
-            </Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link href="/register">Start as a new candidate</Link>
-          </Button>
+        <div className="bg-violet-50">
+          <div className="mx-auto max-w-[1248px] px-6 py-10 lg:py-14">
+            {loaded ? (
+              <div className="grid gap-6">
+                {PORTALS.map(({ portal, title, about, icon: Icon }) => (
+                  <section
+                    key={portal}
+                    aria-labelledby={`portal-${portal}`}
+                    className="grid gap-5 rounded-2xl border border-border bg-surface p-5 sm:p-7 lg:grid-cols-[18rem_minmax(0,1fr)]"
+                  >
+                    <div>
+                      <IconTile>
+                        <Icon />
+                      </IconTile>
+                      <h2 id={`portal-${portal}`} className="mt-4 text-subheading font-semibold text-ink">
+                        {title}
+                      </h2>
+                      <p className="mt-2 text-sm text-muted-foreground">{about}</p>
+                    </div>
+                    <ul className="grid gap-3 sm:grid-cols-2">
+                      {state.personas
+                        .filter((persona) => persona.portal === portal)
+                        .map((persona) => (
+                          <li key={persona.id}>
+                            <button
+                              type="button"
+                              onClick={() => enter(persona)}
+                              className="flex h-full w-full flex-col justify-start rounded-xl border border-input bg-surface p-4 text-left text-sm text-muted-foreground transition-colors hover:border-violet-600 hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <span className="block font-display text-base font-semibold text-violet-600">{persona.role}</span>
+                              <span className="block font-semibold text-ink">{persona.name}</span>
+                              <span className="mt-2 block">{persona.about}</span>
+                            </button>
+                          </li>
+                        ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            ) : (
+              <LoadingCards count={2} label="Loading portals" />
+            )}
+
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Button asChild variant="outline">
+                <Link href="/demo-sim/emails">
+                  <Mail aria-hidden="true" /> See every email
+                </Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href="/register">Start as a new candidate</Link>
+              </Button>
+            </div>
+          </div>
         </div>
       </main>
     </>

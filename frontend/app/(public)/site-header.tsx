@@ -3,147 +3,120 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, Menu, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 
 import { Logo } from "@/components/brand";
-import { BookDemoButton } from "@/components/landing/book-demo-button";
+import { BOOK_DEMO, LOGIN, NAV } from "@/components/site/chrome/nav";
+import { ButtonLink } from "@/components/site/primitives";
 import { cn } from "@/lib/utils";
 
-import { GROUPS, HOME } from "./site-nav";
+const FOCUS =
+  "rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
-const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-const TOP =
-  "flex h-10 cursor-pointer list-none items-center gap-1.5 rounded-lg px-4 font-medium text-ink hover:bg-secondary [&::-webkit-details-marker]:hidden";
-const CURRENT = "underline decoration-teal-600 decoration-2 underline-offset-8";
+const LINK =
+  "whitespace-nowrap text-site-md font-medium text-ink transition-colors hover:text-violet-600 motion-reduce:transition-none max-[1140px]:block max-[1140px]:rounded-none max-[1140px]:border-t max-[1140px]:border-border max-[1140px]:px-1 max-[1140px]:py-3";
+
+const isCurrent = (pathname: string, href: string) =>
+  href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 
 /**
- * Public site header: Home, three menus and Book Demo, in a bar that spans the page and
- * gains its surface once the page has scrolled. The menus are native
- * disclosures, so they open from the keyboard and without JavaScript; the
- * script below only closes them.
+ * Public site header (owner brief 2026-12-24): logo, six links, Login and
+ * Book Demo, sticky at the top. Below 1141px the links fold into one list
+ * behind a Menu button that Escape closes, returning focus to the button.
  */
 export function SiteHeader() {
+  const pathname = usePathname() ?? "/";
+  const [open, setOpen] = React.useState(false);
   const [scrolled, setScrolled] = React.useState(false);
-  const header = React.useRef<HTMLElement>(null);
-  const pathname = usePathname();
-
-  const closeMenus = React.useCallback((except?: Node | null) => {
-    header.current?.querySelectorAll<HTMLDetailsElement>("details[open]").forEach((menu) => {
-      if (!except || !menu.contains(except)) menu.open = false;
-    });
-  }, []);
+  const button = React.useRef<HTMLButtonElement>(null);
+  const nav = React.useRef<HTMLElement>(null);
 
   React.useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
-    const onPointer = (event: PointerEvent) => closeMenus(event.target as Node);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    document.addEventListener("pointerdown", onPointer);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      document.removeEventListener("pointerdown", onPointer);
-    };
-  }, [closeMenus]);
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key !== "Escape") return;
-    const open = (event.target as HTMLElement).closest<HTMLDetailsElement>("details[open]");
-    closeMenus();
-    open?.querySelector("summary")?.focus();
+  React.useEffect(() => setOpen(false), [pathname]);
+
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    // The list sits before the button in the source; move into it on open.
+    if (next) requestAnimationFrame(() => nav.current?.querySelector("a")?.focus());
   };
 
-  const link = (href: string, label: string, className: string) => (
-    <Link
-      href={href}
-      onClick={() => closeMenus()}
-      aria-current={pathname === href ? "page" : undefined}
-      className={cn(className, FOCUS, pathname === href && CURRENT)}
-    >
-      {label}
-    </Link>
-  );
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key !== "Escape" || !open) return;
+    setOpen(false);
+    button.current?.focus();
+  };
+
+  const link = ({ href, label }: { href: string; label: string }) => {
+    const current = isCurrent(pathname, href);
+    return (
+      <Link
+        key={href}
+        href={href}
+        onClick={() => setOpen(false)}
+        aria-current={current ? "page" : undefined}
+        className={cn(LINK, FOCUS, current && "text-violet-600")}
+      >
+        {label}
+      </Link>
+    );
+  };
 
   return (
     <header
-      ref={header}
       onKeyDown={onKeyDown}
       className={cn(
-        "fixed inset-x-0 top-0 z-50 w-full border-b transition-[background-color,border-color,box-shadow] duration-200 motion-reduce:transition-none has-[[data-mobile-menu][open]]:bg-surface",
-        scrolled
-          ? "border-border bg-surface shadow-[0_14px_40px_-22px_hsl(var(--navy-900)/0.35)]"
-          : "border-transparent bg-canvas",
+        "sticky top-0 z-50 w-full border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/85 transition-shadow duration-200 motion-reduce:transition-none",
+        scrolled && "shadow-[0_14px_40px_-24px_hsl(var(--violet-900)/0.35)]",
       )}
     >
-      <div className="flex h-16 w-full items-center justify-between gap-2 px-3 sm:gap-4 sm:px-5">
-        <Logo variant="full" height={34} href="/" priority className="origin-left max-[400px]:-mr-7 max-[400px]:scale-[0.82] max-[340px]:-mr-12 max-[340px]:scale-[0.7]" />
+      <div className="mx-auto flex w-full max-w-[1248px] flex-wrap items-center gap-x-3.5 gap-y-2 px-4 py-3 sm:px-6 min-[1141px]:h-[82px] min-[1141px]:flex-nowrap min-[1141px]:gap-[26px] min-[1141px]:py-0">
+        <span className="mr-auto flex min-w-0 shrink items-center">
+          <Logo variant="full" height={34} href="/" priority />
+        </span>
 
-        <div className="flex items-center gap-2 sm:gap-3">
-        <nav aria-label="Site sections" className="hidden items-center gap-1 md:flex">
-          {link(HOME.href, HOME.label, TOP)}
-          {GROUPS.map((menu) => (
-            <details
-              key={menu.title}
-              name="site-menu"
-              className="group relative"
-              onBlur={(event) => {
-                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
-                  event.currentTarget.open = false;
-                }
-              }}
-            >
-              <summary
-                className={cn(TOP, FOCUS, menu.links.some(({ href }) => href === pathname) && CURRENT)}
-              >
-                {menu.title}
-                <ChevronDown
-                  aria-hidden="true"
-                  className="h-4 w-4 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none"
-                />
-              </summary>
-              <ul className="absolute right-0 top-full mt-2 grid w-60 gap-0.5 rounded-xl border border-border bg-surface p-2 shadow-[0_24px_60px_-30px_hsl(var(--navy-900)/0.45)]">
-                {menu.links.map(({ href, label }) => (
-                  <li key={href}>
-                    {link(href, label, "flex min-h-11 items-center rounded-lg px-3 text-ink hover:bg-secondary")}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ))}
+        <nav
+          ref={nav}
+          id="site-menu"
+          aria-label="Main"
+          className={cn(
+            open ? "flex" : "hidden",
+            "min-[1141px]:flex min-[1141px]:items-center min-[1141px]:gap-[26px]",
+            "max-[1140px]:order-last max-[1140px]:w-full max-[1140px]:flex-col max-[1140px]:pb-1",
+          )}
+        >
+          {NAV.map(link)}
+          {link(LOGIN)}
         </nav>
 
-        <BookDemoButton />
+        <ButtonLink
+          href={BOOK_DEMO.href}
+          className="shrink-0 max-[860px]:min-h-[44px] max-[860px]:px-4 max-[860px]:py-2 max-[860px]:text-site-sm"
+        >
+          {BOOK_DEMO.label}
+        </ButtonLink>
 
-        <details data-mobile-menu className="group md:hidden">
-          <summary
-            className={cn(
-              "flex h-11 w-11 cursor-pointer list-none items-center justify-center rounded-xl border border-border bg-surface [&::-webkit-details-marker]:hidden",
-              FOCUS,
-            )}
-          >
-            <span className="sr-only">Menu</span>
-            <Menu className="h-5 w-5 group-open:hidden" aria-hidden="true" />
-            <X className="hidden h-5 w-5 group-open:block" aria-hidden="true" />
-          </summary>
-          <nav
-            aria-label="Site sections"
-            className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto border-y border-border bg-surface px-5 py-4 shadow-[0_24px_40px_-24px_hsl(var(--navy-900)/0.45)]"
-          >
-            {link(HOME.href, HOME.label, "flex min-h-11 items-center rounded-lg px-3 font-medium text-ink hover:bg-secondary")}
-            {GROUPS.map((menu) => (
-              <div key={menu.title} className="mt-3 border-t border-border pt-3">
-                <p className="px-3 text-sm font-semibold text-ink">{menu.title}</p>
-                <ul>
-                  {menu.links.map(({ href, label }) => (
-                    <li key={href}>
-                      {link(href, label, "flex min-h-11 items-center rounded-lg px-3 text-ink hover:bg-secondary")}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </nav>
-        </details>
-        </div>
+        <button
+          ref={button}
+          type="button"
+          aria-controls="site-menu"
+          aria-expanded={open}
+          onClick={toggle}
+          className={cn(
+            "flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border border-violet-200 bg-surface px-3 font-semibold text-ink transition-colors hover:border-violet-600 motion-reduce:transition-none min-[1141px]:hidden",
+            FOCUS,
+            "rounded-xl",
+          )}
+        >
+          {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
+          <span className="max-[419px]:sr-only">Menu</span>
+        </button>
       </div>
     </header>
   );

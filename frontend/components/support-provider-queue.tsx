@@ -232,8 +232,8 @@ export function SupportProviderQueue() {
                       className={cn(
                         "w-full rounded-lg border p-3 text-left transition",
                         thread.id === selectedId
-                          ? "border-navy-600 bg-navy-50"
-                          : "border-navy-200 hover:border-navy-600",
+                          ? "border-violet-600 bg-violet-50"
+                          : "border-violet-200 hover:border-violet-600",
                       )}
                     >
                       <span className="block truncate text-sm font-medium text-ink">
@@ -318,7 +318,7 @@ export function SupportProviderQueue() {
             </CardContent>
           ) : (
             <CardContent className="flex min-h-[18rem] flex-col items-center justify-center gap-3 text-center">
-              <Inbox className="h-8 w-8 text-navy-600" aria-hidden="true" />
+              <Inbox className="h-8 w-8 text-violet-600" aria-hidden="true" />
               <p className="text-sm text-ink">
                 Choose a conversation to read and answer it.
               </p>

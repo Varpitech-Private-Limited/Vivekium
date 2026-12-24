@@ -1,12 +1,7 @@
 import type { Metadata } from "next";
 
-import { SiteJsonLd } from "@/components/site-json-ld";
-import {
-  LANDING_TITLE,
-  SHARE_CARD,
-  SITE_DESCRIPTION,
-  SITE_NAME,
-} from "@/lib/site";
+import { HOME_DESCRIPTION, HOME_TITLE } from "@/components/site/home/content";
+import { SHARE_CARD, SITE_NAME } from "@/lib/site";
 
 import { LandingPage } from "./(public)/landing-page";
 
@@ -29,13 +24,12 @@ import { LandingPage } from "./(public)/landing-page";
  * `openGraph` and `twitter` are stated in full, image included, for the reason
  * `lib/site.ts` records: Next replaces a parent's Open Graph object rather than
  * merging into it, so a page that restates the object without its image ships
- * a card with no picture. The title, description and card are the same
- * constants the root layout serves, so the home page and the site default
- * cannot describe the product two ways.
+ * a card with no picture. The title and description are the owner brief's
+ * (2026-12-24, "Search files"), kept beside the page's own words.
  */
 export const metadata: Metadata = {
-  title: LANDING_TITLE,
-  description: SITE_DESCRIPTION,
+  title: HOME_TITLE,
+  description: HOME_DESCRIPTION,
   // Relative, resolved against `metadataBase` in the root layout. Stating it is
   // what stops a trailing slash, a query string or a preview host from
   // becoming a second URL for the same page.
@@ -44,27 +38,19 @@ export const metadata: Metadata = {
     type: "website",
     siteName: SITE_NAME,
     url: "/",
-    title: LANDING_TITLE,
-    description: SITE_DESCRIPTION,
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
     images: [SHARE_CARD],
   },
   twitter: {
     card: "summary_large_image",
-    title: LANDING_TITLE,
-    description: SITE_DESCRIPTION,
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
     images: [SHARE_CARD],
   },
 };
 
 export default function RootPage() {
-  // Site-level structured data belongs on the home page: it is the page a
-  // crawler reaches first. `app/(public)/layout.tsx` carries it for every
-  // other public page, and this route does not use that layout, so nothing
-  // renders it twice.
-  return (
-    <>
-      <SiteJsonLd />
-      <LandingPage />
-    </>
-  );
+  // Site-level structured data comes with the public frame LandingPage wears.
+  return <LandingPage />;
 }

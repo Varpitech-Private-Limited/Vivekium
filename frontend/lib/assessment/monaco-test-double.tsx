@@ -62,18 +62,15 @@ export const monacoDouble: MonacoDoubleState = {
  * behaviour in a browser whose tokens have gone missing.
  */
 const LIGHT_TOKENS: Record<string, string> = {
-  ink: "212 55% 7%",
+  ink: "230 80% 11.8%",
   surface: "0 0% 100%",
-  muted: "212 40% 96%",
-  "border-token": "212 33% 92%",
-  "navy-50": "210 58% 96%",
-  "navy-100": "210 58% 90%",
-  "navy-400": "210 80% 38%",
-  "navy-500": "210 75% 26%",
-  "teal-100": "175 60% 88%",
-  "teal-600": "175 84% 32%",
-  "teal-700": "175 84% 23%",
-  "teal-900": "175 84% 11%",
+  "border-token": "234.5 24.4% 91.2%",
+  "violet-50": "260 100% 97.1%",
+  "violet-100": "259.5 100% 92.7%",
+  "violet-400": "261.3 83.9% 68.4%",
+  "violet-700": "260 68.2% 45.7%",
+  "violet-800": "252.8 48.8% 32.2%",
+  "teal-700": "174.7 84.9% 18.2%",
 };
 
 export function installThemeTokens(): void {

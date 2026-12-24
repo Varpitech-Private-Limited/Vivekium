@@ -34,6 +34,16 @@ export const TYPE_ROLES = [
   "lead",
   "lead-sm",
   "prose-lg",
+  "site-sm",
+  "site-md",
+  "site-lg",
+  "card-title",
+  "leader-name",
+  "subline",
+  "price",
+  "step-number",
+  "stat",
+  "stat-lg",
 ] as const;
 
 const twMerge = extendTailwindMerge({

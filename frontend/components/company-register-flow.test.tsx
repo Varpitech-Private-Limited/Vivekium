@@ -77,6 +77,21 @@ function posted(): string[] {
 }
 
 describe("register your company", () => {
+  it("says the team comes after your first payment, and marks every field required", async () => {
+    serve();
+    render(<CompanyRegisterFlow />);
+    expect(
+      await screen.findByText(/can invite your team after your first payment\./)
+    ).toBeTruthy();
+    expect(screen.queryByText(/first monthly payment/)).toBeNull();
+    expect(screen.getByText("Fields marked * are required.")).toBeTruthy();
+    for (const name of ["First name", "Last name", "Company email", "Mobile number", "Company name", "Industry"]) {
+      const field = screen.getByLabelText(name);
+      expect(field.getAttribute("aria-required"), name).toBe("true");
+      expect(document.querySelector(`label[for="${field.id}"]`)?.className, name).toContain("after:content-['*']");
+    }
+  });
+
   it("sends the details with no security check and offers no Google", async () => {
     serve();
     render(<CompanyRegisterFlow />);

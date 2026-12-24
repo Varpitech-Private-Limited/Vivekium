@@ -1,9 +1,9 @@
 /**
  * The type system's faces, and where each is allowed (DESIGN.md section 3).
  *
- * Outfit is the working face, Fraunces the heading and brand face, and Geist
- * Mono the reference face. The rules below are the ones that erode one
- * call site at a time: a display face creeping onto a dashboard heading, a
+ * Figtree is the text face, Outfit the heading and brand face, and Geist
+ * Mono the reference face; there is no serif. The rules below are the ones
+ * that erode one call site at a time: a display face creeping onto a dashboard heading, a
  * retired face left imported, a reference role that stops being monospace,
  * or a component inventing its own pixel size instead of using a role.
  */
@@ -40,12 +40,18 @@ describe("the faces", () => {
     }
   });
 
-  it("the root layout binds Outfit, Fraunces and Geist Mono", () => {
+  it("the root layout binds Figtree, Outfit and Geist Mono", () => {
     const layout = read(join(ROOT, "app/layout.tsx"));
+    expect(layout).toMatch(/Figtree\(/);
     expect(layout).toMatch(/Outfit\(/);
-    expect(layout).toMatch(/Fraunces\(/);
     expect(layout).toMatch(/Geist_Mono\(/);
-    expect(layout).not.toMatch(/DM_Serif_Display|Mona_Sans|Hubot_Sans/);
+    expect(layout).not.toMatch(/Fraunces|DM_Serif_Display|Mona_Sans|Hubot_Sans/);
+  });
+
+  it("no serif face or editorial family survives", () => {
+    for (const file of FILES) {
+      expect(read(file), rel(file)).not.toMatch(/font-editorial|Fraunces\(/);
+    }
   });
 
   it("no face is fetched from a CDN at runtime", () => {
@@ -55,18 +61,23 @@ describe("the faces", () => {
   });
 });
 
-describe("Fraunces is the single heading and brand face", () => {
+describe("Outfit is the single heading and brand face", () => {
   it("has no route-local font loader", () => {
     for (const file of FILES) {
       expect(read(file), rel(file)).not.toMatch(/from "@\/app\/display-font"/);
     }
   });
 
-  it("applies to semantic headings and the wordmark", () => {
+  it("applies to semantic headings", () => {
     const css = read(join(ROOT, "app/globals.css"));
-    const logo = read(join(ROOT, "components/brand/logo.tsx"));
     expect(css).toMatch(/h1,[\s\S]*h6\s*\{[\s\S]*font-display/);
-    expect(logo).toMatch(/font-display/);
+  });
+
+  // W-102 (2026-12-24): the wordmark is drawn as vector paths, not set in a face.
+  it("draws the wordmark rather than setting it in a face", () => {
+    const logo = read(join(ROOT, "components/brand/logo.tsx"));
+    expect(logo).toMatch(/<path\b/);
+    expect(logo).not.toMatch(/<text\b|font-(display|editorial|serif)/);
   });
 });
 
@@ -81,14 +92,10 @@ describe("the component roles", () => {
 
   it("title roles use the display face and prose roles do not", () => {
     expect(rule("type-display")).toMatch(/font-display/);
-    expect(rule("type-section-title")).toMatch(/font-editorial/);
+    expect(rule("type-section-title")).toMatch(/font-display/);
     for (const name of ["type-lead", "type-prose-lg", "type-eyebrow"]) {
       expect(rule(name), name).not.toMatch(/font-display/);
     }
-  });
-
-  it("the section-title role uses the editorial face", () => {
-    expect(rule("type-section-title")).toMatch(/font-editorial/);
   });
 
   it("running text runs the full container width (owner, W-70)", () => {

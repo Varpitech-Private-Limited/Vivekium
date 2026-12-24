@@ -77,7 +77,7 @@ function MeetingLink({ booking }: { booking: Booking }) {
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="font-medium text-teal-700 underline underline-offset-2"
+      className="font-medium text-violet-700 underline underline-offset-2"
     >
       Open meeting<span className="sr-only"> for {who(booking)} (opens in a new tab)</span>
     </a>

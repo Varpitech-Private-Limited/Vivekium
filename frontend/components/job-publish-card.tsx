@@ -211,7 +211,7 @@ export function JobPublishCard({
                 return (
                   <li key={item.key} className="flex items-center gap-2">
                     {done ? (
-                      <Check className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
+                      <Check className="h-4 w-4 shrink-0 text-violet-700" aria-hidden="true" />
                     ) : (
                       <CircleDashed className="h-4 w-4 shrink-0" aria-hidden="true" />
                     )}

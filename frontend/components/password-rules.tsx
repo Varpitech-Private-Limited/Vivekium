@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
  * The password requirement checklist, shared by Create account and Join a team
  * so both screens state the same rules in the same words.
  *
- * A met rule is a filled tick in the top-band green from the rating ramp; an
+ * A met rule is a filled tick in the top band (violet) of the rating ramp; an
  * unmet one is an empty outline. The difference is shape and weight, never a
  * dimmed grey label, and each item carries a screen-reader suffix so the state
  * is not colour-only.

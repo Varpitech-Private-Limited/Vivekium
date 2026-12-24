@@ -171,7 +171,13 @@ const nextConfig = {
   async redirects() {
     return [
       { source: "/about", destination: "/company", permanent: true },
-      { source: "/pricing", destination: "/investment", permanent: true },
+      // Owner brief 2026-12-24. Redirects run before proxy.ts, on every host.
+      { source: "/investment", destination: "/pricing", permanent: true },
+      { source: "/contact", destination: "/company#contact", permanent: true },
+      { source: "/faq", destination: "/#faq", permanent: true },
+      // Hidden for now, temporary so they can come back; their pages stay in app/(public).
+      { source: "/insights", destination: "/", permanent: false },
+      { source: "/clients", destination: "/", permanent: false },
       // Retired 2026-12-19 (docs/DECISIONS.md F-11): stale and internal.
       { source: "/docs", destination: "/why", permanent: false },
       // The workspace opens on Jobs. Not `redirect()` in a page: on a client

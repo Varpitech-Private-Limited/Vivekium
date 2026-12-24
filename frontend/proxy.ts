@@ -54,17 +54,28 @@ function notFound(request: NextRequest): NextResponse {
   return NextResponse.rewrite(url, { status: 404 });
 }
 
-/** What the business site serves itself: marketing pages and the sign-in forms. */
-const SITE_PATHS = [
-  "/login",
-  "/company/login",
-  "/insights",
-  "/privacy",
-  "/terms",
-  "/employers",
+/**
+ * The signed-in areas: a signed-out visitor is sent to sign in. The last two
+ * are public/ folders that only the assessment loads.
+ */
+const SIGNED_IN = ["/org", "/portal", "/monaco", "/proctoring"];
+/**
+ * What only the product host serves: the signed-in areas and the pages a
+ * person reaches from a link or a sign-up. The business site sends these on to
+ * app.vivekium.com and answers everything else itself (a marketing page, the
+ * sign-in forms or the 404), so a mistyped address there is not bounced to
+ * the product host and then to a sign-in form.
+ */
+const PRODUCT_PATHS = [
+  ...SIGNED_IN,
+  "/register",
+  "/company/register",
+  "/join",
+  "/apply",
+  "/verify-employment",
+  "/keep-profile",
+  "/assessments/invite",
 ];
-/** Exact paths: /company is marketing, /company/register belongs to the product host. */
-const SITE_PAGES = ["/", "/why", "/report", "/humalligence", "/clients", "/company", "/investment", "/demo", "/demo/slots"];
 const SIGN_IN_PATHS = ["/login", "/company/login"];
 
 const under = (pathname: string, prefixes: string[]) =>
@@ -77,7 +88,7 @@ const under = (pathname: string, prefixes: string[]) =>
 function otherHost(request: NextRequest): string | null {
   const host = viewerHost(request);
   const { pathname, search } = request.nextUrl;
-  if (host === new URL(SITE_URL).host && !SITE_PAGES.includes(pathname) && !under(pathname, SITE_PATHS)) {
+  if (host === new URL(SITE_URL).host && under(pathname, PRODUCT_PATHS)) {
     return APP_URL + pathname + search;
   }
   if (host === new URL(APP_URL).host && under(pathname, SIGN_IN_PATHS)) {
@@ -166,10 +177,9 @@ const PUBLIC_PREFIXES = [
   "/register", // candidate self sign-up (register first, log in later)
   "/why", // the public case for Vivekium
   "/report", // the public V-HINT Analysis page
-  "/humalligence", // the public Humalligence page
-  "/clients", // the public clients page
+  "/humalligence", // the public Humalligence Lab page
   "/company", // the public company page; also covers /company/login and /company/register, which stay listed above
-  "/investment", // the public plans page
+  "/pricing", // the public plans page (/investment redirects here in next.config.js)
   "/demo", // the public book-a-demo page
   // THE REST OF THE PUBLIC SITE, WHICH WAS BEING REDIRECTED TO SIGN-IN.
   //
@@ -177,19 +187,14 @@ const PUBLIC_PREFIXES = [
   // were missing from it, so a signed-out visitor asking for any of them got a
   // 307 to /login. Two consequences, and the second is the serious one:
   //
-  //  * The site footer links to /insights on every public page, so
-  //    the marketing site dead-ended at a sign-in form.
+  //  * The site footer linked to public pages, so the marketing site
+  //    dead-ended at a sign-in form.
   //  * /privacy and /terms are LEGAL pages. A privacy policy nobody can read
   //    without an account is not a published privacy policy.
   //
-  // It was also about to get worse rather than better: `app/robots.ts` now
-  // allows all five and `app/sitemap.ts` lists them, so a crawler following the
-  // sitemap would have been handed a redirect to a login form for every URL it
-  // had just been invited to index.
-  //
   // Found by probing the deployed site. Every route below was checked to exist
-  // under `app/(public)/`.
-  "/insights",
+  // under `app/(public)/`. (/insights and /clients are hidden: next.config.js
+  // redirects them to Home before this proxy runs.)
   "/privacy",
   "/terms",
   "/employers", // the public employer directory and each employer page
@@ -272,7 +277,7 @@ function portalFromCookies(request: NextRequest): string | undefined {
 }
 
 /** Generated files that every public host serves without a session. */
-const GENERATED_FILES = ["/robots.txt", "/sitemap.xml", "/llms.txt", "/opengraph-image"];
+const GENERATED_FILES = ["/robots.txt", "/sitemap.xml", "/llms.txt"];
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -318,9 +323,15 @@ export function proxy(request: NextRequest) {
   if (isPublic) {
     return NextResponse.next();
   }
+  // Next's own development endpoints (overlay, hot reload).
+  if (pathname.startsWith("/_next/") || pathname.startsWith("/__nextjs")) return NextResponse.next();
 
-  // /org and /portal require an auth cookie. This is a deny-by-default list:
-  // everything the matcher sees that is not in PUBLIC_PREFIXES needs a session.
+  // Deny by default: an address that is neither public nor a signed-in area
+  // is not a page, and gets the 404 rather than a sign-in form (owner brief
+  // 2026-12-24: an unknown address used to open Login).
+  if (!under(pathname, SIGNED_IN)) return notFound(request);
+
+  // The signed-in areas require an auth cookie.
   if (!hasSession(request)) {
     // A company page sends a signed-out visitor to the COMPANY sign-in page,
     // because a company account cannot sign in on the candidate one.
@@ -337,51 +348,31 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // `robots.txt`, `sitemap.xml` and `opengraph-image` are EXCLUDED, and this
-    // was found in production rather than in a test. They are GENERATED routes
+    // `robots.txt`, `sitemap.xml` and `llms.txt` are EXCLUDED, and this was
+    // found in production rather than in a test. They are GENERATED routes
     // rather than files under `public/`, so they fall inside the matcher, and
-    // this middleware is deny-by-default: anything outside PUBLIC_PREFIXES
-    // without a session is redirected to /login. Every one of them therefore
-    // answered a crawler with a 307 to the sign-in page.
+    // this proxy is deny-by-default. Each one once answered a crawler with a
+    // 307 to the sign-in page, so the disallow rules protecting /org, /portal
+    // and the tokenised links were never delivered to anybody.
     //
-    // That is worse than not shipping them at all. `robots.txt` is the one file
-    // whose entire job is to be read by something that has no session and never
-    // will, so the disallow rules protecting /org, /portal and the
-    // tokenised links were never delivered to anybody.
-    // All app routes except static assets and Next internals.
-    //
-    // `api` is excluded deliberately. Those paths are not pages: they are the
-    // same-origin proxy to the backend (next.config.js rewrites), and the
-    // backend is the only thing that can validate a token. Letting the
-    // deny-by-default branch below see them would answer an unauthenticated
-    // API call with a 307 to /login, so the browser would receive an HTML
-    // redirect where it expected JSON and every 401-triggered silent refresh
-    // would break instead of refreshing.
-    //
-    // `llms.txt` is excluded for exactly the same reason and was added with
-    // the same care: it is a generated route, so it sits inside the matcher,
-    // and a file whose only reader is an unauthenticated agent must never be
-    // answered with a redirect to a sign-in form.
+    // `api` is excluded deliberately. Those paths are the same-origin proxy to
+    // the backend, the only thing that can validate a token; an unauthenticated
+    // API call must get JSON, not an HTML redirect, or every 401-triggered
+    // silent refresh breaks.
     //
     // `__/auth` and `__/firebase` are the Firebase Auth helper endpoints,
     // proxied to <project>.firebaseapp.com by the rewrites in next.config.js
-    // so the sign-in popup can run on this origin. They are loaded by a
-    // browser that BY DEFINITION has no session yet; answering them with a
-    // 307 to /login would break every sign-in the moment the auth domain
-    // moves to this host.
-    // `icon` and `apple-icon` joined this list on 2026-09-20 with the icons
-    // themselves. They are GENERATED routes (`app/icon.tsx`,
-    // `app/apple-icon.tsx`), so they carry no file extension and the
-    // extension clause below does not cover them, exactly like
-    // `opengraph-image`. A browser requests a favicon with no session on the
-    // very first paint, so without this every tab icon would 307 to /login
-    // and render nothing. That is not hypothetical: `robots.txt`,
-    // `sitemap.xml` and `opengraph-image` all shipped broken this precise way
-    // while every local test passed.
-    "/((?!api|__/auth|__/firebase|_next/static|_next/image|favicon.ico|icon|apple-icon|robots.txt|sitemap.xml|llms.txt|opengraph-image|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // and loaded by a browser that BY DEFINITION has no session yet.
+    //
+    // The icons and the share card are static files with an extension
+    // (app/icon1.png .. icon3.png, app/apple-icon.png, app/opengraph-image.png,
+    // public/brand/), so the extension clause covers them. A new GENERATED
+    // route with no extension must be named here, or its first signed-out
+    // reader gets the 404.
+    "/((?!api|__/auth|__/firebase|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|llms.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
     // The generated files again, on their own rule: the public hosts let them
     // through untouched (GENERATED_FILES) and the staff host has none.
-    "/(robots.txt|sitemap.xml|llms.txt|opengraph-image)",
+    "/(robots.txt|sitemap.xml|llms.txt)",
     // Paths the rule above leaves alone, seen only on the demo host so that the
     // demo can refuse them. Other hosts never enter the proxy for these.
     {
