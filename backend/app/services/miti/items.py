@@ -152,9 +152,10 @@ NOT_ASSESSED_REASON = interview.NOT_ASSESSED_REASON
 #: W-54). It places a score inside the band the answer earned, never the band.
 LEADERSHIP_KEY = "what_this_company_needs"
 
-#: `failure` words for the two non-exception reasons an item is not assessed.
+#: `failure` words for the non-exception reasons an item is not assessed.
 FAILURE_EVALUATION_DEGRADED = "evaluation_degraded"
 FAILURE_NO_QUESTION = "no_question_issued"
+FAILURE_NEEDS_REVIEW = "needs_review"
 
 #: The judgement standard for a Behavioural skill. It is NOT a per-question
 #: rubric and must not be mistaken for one: it describes what a credible
@@ -458,6 +459,14 @@ async def _interview_item(
     weight = _question_weight(question)
     main, extra = (list(answers) + ["", ""])[:2]
     said = " ".join(text for text in (main, extra) if text)
+    held = getattr(record, "answer_json", None) or {}
+    if held.get(interview.NEEDS_REVIEW) == interview.REVIEW_NOT_ASSESSED:
+        # The answer may carry an instruction nothing could remove: no model reads it.
+        _log_not_assessed(context, skill, question.id, FAILURE_NEEDS_REVIEW)
+        _store_word(record, None, NOT_ASSESSED_REASON)
+        return ItemEvaluation(
+            question.id, ANSWER_NOT_ASSESSED, None, weight, METHOD_RUBRIC, FAILURE_NEEDS_REVIEW
+        ), said
     if not answer_quality.assess(said).substantive:
         _store_word(record, rating.GRADE_NOT, UNANSWERED_REASON)
         return ItemEvaluation(question.id, ANSWER_UNANSWERED, UNANSWERED_SCORE, weight, METHOD_UNANSWERED), None

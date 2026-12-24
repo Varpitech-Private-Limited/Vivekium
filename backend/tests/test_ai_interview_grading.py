@@ -518,3 +518,22 @@ def test_the_report_refuses_a_transcript_reason_that_states_a_score() -> None:
     block["sections"][0]["items"][0]["answer"] = "I scored eighty out of a hundred in the audit."
     block["sections"][0]["items"][0]["reason"] = "It names the trade-off."
     assert not [p for p in text_rules.report_defects(payload) if p.startswith("transcript.")]
+
+
+async def test_an_answer_marked_not_assessed_for_review_is_never_read_by_a_model() -> None:
+    skill = _skill()
+    record = _record("I designed the retry queue and measured the drop in failed orders each week.")
+    record.answer_json[interview.NEEDS_REVIEW] = interview.REVIEW_NOT_ASSESSED
+    judge = _Judge()
+    grade = await _grade(skill, [_question(skill)], [record], judge)
+    assert judge.calls == [] and grade.status == ANSWER_NOT_ASSESSED and grade.score is None
+    assert record.ai_evaluation_json == {"grade_word": None, "reason": interview.NOT_ASSESSED_REASON}
+
+
+async def test_an_answer_with_its_span_removed_is_graded_on_what_remains() -> None:
+    skill = _skill()
+    record = _record("I designed the retry queue and measured the drop in failed orders. [content removed]")
+    record.answer_json[interview.NEEDS_REVIEW] = interview.REVIEW_SPAN_REMOVED
+    judge = _Judge()
+    grade = await _grade(skill, [_question(skill)], [record], judge)
+    assert grade.status == ANSWER_GRADED and judge.payloads()[0]["answer"].endswith("[content removed]")

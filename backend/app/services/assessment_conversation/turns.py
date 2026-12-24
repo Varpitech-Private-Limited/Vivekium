@@ -67,6 +67,7 @@ from app.services import (
 from app.services.assessment_conversation import clock as interview_clock
 from app.services.assessment_conversation import followup, generation, pauses, restart
 from app.services.leadership import context as leadership_context
+from app.services.miti import interview as miti_interview
 from app.services.proctoring import gate as proctoring_gate
 from app.services.projects import gate as project_gate
 from app.workers.dispatch import dispatch_after_commit
@@ -564,27 +565,52 @@ def _record_degradation(iv: Interview, reason: str) -> None:
     )
 
 
+@dataclass(frozen=True)
+class Judged:
+    """What the classifier made of one answer."""
+
+    #: A confirmed violation (the guard flagged it and the model agreed), or None.
+    violation: str | None = None
+    off_topic: bool = False
+    #: `miti.interview.NEEDS_REVIEW`: the model alone read an injection attempt.
+    review: str | None = None
+    #: The text every later model reads: the guard's, less the model's span.
+    model_text: str = ""
+
+
 async def _judge(
     iv: Interview, question: CandidateQuestion, guard: conversation_guardrails.GuardResult,
     *, extra: bool, words: int,
-) -> tuple[str | None, bool]:
-    """(confirmed violation or None, off topic). The model is asked only when a
-    guard flag needs confirming, or a long main answer may be off topic. It
-    reads the neutralised text and no transcript (the transcript keeps the
-    original words). A model failure confirms nothing and counts as relevant."""
+) -> Judged:
+    """The model is asked only when a guard flag needs confirming, or a long
+    main answer may be off topic. It reads the neutralised text and no
+    transcript (the transcript keeps the original words). A model failure
+    confirms nothing and counts as relevant.
+
+    An `injection` the guard did not flag is a suspicion, not a violation: no
+    warning and no conduct penalty. The answer is marked for review, and the
+    model's span is removed from what is graded; with no span found in the
+    text, the question is graded Not assessed."""
     flag = guard.flag
+    plain = Judged(model_text=guard.model_text)
     if flag is None and (extra or words < followup.FOLLOW_UP_WORDS):
-        return None, False
+        return plain
     verdict = await answer_classification.classify(
         session=iv.session, question=question.prompt, answer=guard.model_text,
         transcript=None, flag=flag,
     )
     if verdict.degraded:
         _record_degradation(iv, verdict.reason)
-        return None, False
+        return plain
     if flag is not None and verdict.label == flag:
-        return flag, False
-    return None, verdict.label in ("off_topic", "gibberish", "empty")
+        return Judged(violation=flag, model_text=guard.model_text)
+    if verdict.label == followup.LABEL_INJECTION:
+        span = verdict.span
+        if span and span in guard.model_text:
+            removed = guard.model_text.replace(span, conversation_guardrails.NEUTRALISED)
+            return Judged(review=miti_interview.REVIEW_SPAN_REMOVED, model_text=removed)
+        return Judged(review=miti_interview.REVIEW_NOT_ASSESSED, model_text=guard.model_text)
+    return Judged(off_topic=verdict.label in ("off_topic", "gibberish", "empty"), model_text=guard.model_text)
 
 
 def answer_label(violation: str | None, *, words: int, off_topic: bool) -> str:
@@ -636,9 +662,13 @@ async def _record_behaviour(
         )
 
 
+#: A later turn never lowers the review an earlier one asked for.
+_REVIEW_RANK = {None: 0, miti_interview.REVIEW_SPAN_REMOVED: 1, miti_interview.REVIEW_NOT_ASSESSED: 2}
+
+
 async def _store_answer(
     iv: Interview, question: CandidateQuestion, message: AssessmentMessage,
-    model_text: str, *, extra_kind: str | None, input_kind: str,
+    model_text: str, *, extra_kind: str | None, input_kind: str, review: str | None = None,
 ) -> None:
     """One `assessment_answers` row per main question; the extra turn revises it."""
     spent = await _spent_on_screen(iv)
@@ -657,7 +687,10 @@ async def _store_answer(
             question_id=question.id,
             message_id=message.id,
             question_type=question.question_type,
-            answer_json={"main": model_text, "input": input_kind},
+            answer_json={
+                "main": model_text, "input": input_kind,
+                **({miti_interview.NEEDS_REVIEW: review} if review else {}),
+            },
             started_at=iv.conversation.prompt_shown_at,
             submitted_at=iv.now,
             time_spent_seconds=spent,
@@ -667,6 +700,8 @@ async def _store_answer(
         held = dict(row.answer_json or {})
         merged = held.get("input") if held.get("input") == input_kind else "mixed"
         row.answer_json = {**held, "extra": model_text, "extra_kind": extra_kind, "input": merged}
+        if _REVIEW_RANK[review] > _REVIEW_RANK[held.get(miti_interview.NEEDS_REVIEW)]:
+            row.answer_json[miti_interview.NEEDS_REVIEW] = review
         row.revision_count += 1
         row.submitted_at = iv.now
         row.time_spent_seconds = (row.time_spent_seconds or 0) + spent
@@ -708,13 +743,15 @@ async def respond(
     extra_kind = conversation.pending_kind
     words = followup.word_count(text)
     guard = conversation_guardrails.inspect_answer(text)
-    violation, off_topic = await _judge(iv, question, guard, extra=extra_kind is not None, words=words)
+    judged = await _judge(iv, question, guard, extra=extra_kind is not None, words=words)
+    violation, off_topic = judged.violation, judged.off_topic
     label = answer_label(violation, words=words, off_topic=off_topic)
     # The transcript keeps the words, abuse and injection included, with any
     # credential redacted; every model reads `guard.model_text` instead.
     message = await _say(iv, KIND_ANSWER, guard.transcript_text, str(question.id), label=label)
     await _store_answer(
-        iv, question, message, guard.model_text, extra_kind=extra_kind, input_kind=input_kind
+        iv, question, message, judged.model_text, extra_kind=extra_kind, input_kind=input_kind,
+        review=judged.review,
     )
     if input_kind != "voice":
         # Spoken words never feed the fast typing or quick answer rules. A

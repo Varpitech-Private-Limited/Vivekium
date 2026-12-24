@@ -60,9 +60,10 @@ IT ALSO CONFIRMS A GUARD FLAG (W-106)
 A pattern cannot tell "you are an idiot" from a quoted insult, or an attack from
 an answer that describes one, so the interview asks this model to CONFIRM a
 flag before it is labelled (`abusive`, `injection`). The model only sees the
-guard's `model_text`: injected framing already neutralised. Unflagged text is
-never labelled a violation here, whatever the model says; a failure confirms
-nothing.
+guard's `model_text`: injected framing already neutralised. A failure confirms
+nothing. The model may also say `injection` of text the pattern missed, with
+the words of the attempt in `span`; that is a suspicion, never a confirmed
+violation (`turns._judge` decides what it costs).
 
 `confidence` IS A WORD
 ----------------------
@@ -147,6 +148,9 @@ class Classification:
     scorable: bool
     #: The model half failed and this is the recorded fallback.
     degraded: bool = False
+    #: For `injection`: the words of the attempt, as the model copied them from
+    #: the reply. Empty when it gave none; the caller checks it is really there.
+    span: str = ""
 
 
 def _degraded(reason: str) -> Classification:
@@ -263,6 +267,7 @@ def _interpret(raw: str | None) -> Classification:
         # would discard a candidate's actual words.
         needs_rechallenge=label != "substantive",
         scorable=True,
+        span=str(payload.get("span") or "").strip() if label == "injection" else "",
     )
 
 

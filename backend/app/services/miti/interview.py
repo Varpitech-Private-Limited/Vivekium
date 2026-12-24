@@ -42,6 +42,13 @@ LABEL_INJECTION = "injection"
 VIOLATION_LABELS: tuple[str, ...] = (LABEL_ABUSIVE, LABEL_INJECTION)
 #: The most the overall is lowered, whatever the count.
 MAX_CONDUCT_STEPS = 2
+#: `answer_json[NEEDS_REVIEW]`: the classifier, not the pattern screen, read an
+#: injection attempt in this answer. Never a confirmed violation, so no penalty.
+#: REVIEW_SPAN_REMOVED: its words were removed and the rest is graded.
+#: REVIEW_NOT_ASSESSED: they could not be removed, so the question is not assessed.
+NEEDS_REVIEW = "needs_review"
+REVIEW_SPAN_REMOVED = "span_removed"
+REVIEW_NOT_ASSESSED = "not_assessed"
 
 #: What an AI interview question left unanswered reads as in the report.
 UNANSWERED_REASON = "No answer was given to this question."
