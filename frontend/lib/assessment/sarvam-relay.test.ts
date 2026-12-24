@@ -52,6 +52,10 @@ describe("chunks", () => {
     expect(chunks.map((c) => c.length)).toEqual([8000, 8000, 6400]);
     chunker.flush();
     expect(chunks).toHaveLength(3);
+    // A tail under 10 ms is dropped: the server takes no smaller chunk.
+    chunker.push(new Uint8Array(318));
+    chunker.flush();
+    expect(chunks).toHaveLength(3);
   });
 });
 
@@ -72,6 +76,7 @@ function harness() {
   let openEvents: () => Promise<Response> = async () =>
     new Response(new ReadableStream<Uint8Array>({ start: (c) => void (events = c) }), { status: 200 });
   const posts: Array<{ seq: number; bytes: number; end: boolean }> = [];
+  const opened: Array<{ url: string; token: string }> = [];
   let postAnswer: () => Promise<Response> = async () => new Response(null, { status: 204 });
   const env: RelayEnv = {
     getUserMedia: async () => stream,
@@ -81,7 +86,10 @@ function harness() {
       throw new Error("the relay opens no socket in the browser");
     },
     now: () => now,
-    openEvents: () => openEvents(),
+    openEvents: (url, token) => {
+      opened.push({ url, token });
+      return openEvents();
+    },
     postChunk: (_url, seq, body, end) => {
       posts.push({ seq, bytes: body.length, end });
       return postAnswer();
@@ -91,6 +99,7 @@ function harness() {
   const ends: TranscribeEnd[] = [];
   return {
     posts,
+    opened,
     results,
     ends,
     setEvents: (fn: () => Promise<Response>) => (openEvents = fn),
@@ -107,7 +116,8 @@ function harness() {
         {
           provider: "sarvam",
           session_id: "s1",
-          events_url: "/api/voice-relay/sessions/s1/events?token=t",
+          events_url: "/api/voice-relay/sessions/s1/events",
+          events_token: "single-use-token-value",
           audio_url: "/api/v2/assessments/conversations/c1/voice/sessions/s1/audio",
           max_seconds: 300,
           sample_rate: 16000,
@@ -129,6 +139,10 @@ describe("a relay session", () => {
     const session = await h.start();
     for (let i = 0; i < 6; i += 1) h.chunk();
     await flush();
+    // The token goes in a header, never in the URL.
+    expect(h.opened).toEqual([
+      { url: "/api/voice-relay/sessions/s1/events", token: "single-use-token-value" },
+    ]);
     h.line({ type: "partial", text: "we moved" });
     h.line({ type: "final", text: "We moved the queue." });
     h.line({ type: "ping" });

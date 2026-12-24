@@ -584,7 +584,8 @@ describe("the mic", () => {
   const SARVAM = {
     provider: "sarvam",
     session_id: "s1",
-    events_url: "/api/voice-relay/sessions/s1/events?token=t",
+    events_url: "/api/voice-relay/sessions/s1/events",
+    events_token: "single-use-token-value",
     audio_url: "/api/v2/assessments/conversations/conv-1/voice/sessions/s1/audio",
     max_seconds: 300,
     sample_rate: 16000,

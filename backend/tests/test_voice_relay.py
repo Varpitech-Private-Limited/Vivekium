@@ -43,11 +43,15 @@ _SERVER_LOG = logging.Logger("fake_sarvam", level=logging.CRITICAL + 1)
 
 @pytest.fixture(autouse=True)
 async def _clean_cooldown() -> AsyncIterator[None]:
-    for key in (voice_relay._FAILURES_KEY, voice_relay._COOLDOWN_KEY):  # noqa: SLF001
-        await kv.delete(key)
+    async def clean() -> None:
+        window = voice_relay._window()  # noqa: SLF001
+        await kv.delete(voice_relay._COOLDOWN_KEY)  # noqa: SLF001
+        await kv.delete(f"voice-relay:failures:{window}")
+        await kv.delete_prefix(f"voice-relay:failed:{window}", "")
+
+    await clean()
     yield
-    for key in (voice_relay._FAILURES_KEY, voice_relay._COOLDOWN_KEY):  # noqa: SLF001
-        await kv.delete(key)
+    await clean()
 
 
 @pytest.fixture
@@ -143,10 +147,47 @@ async def test_chunk_caps_are_enforced() -> None:
         await _post(relay, conversation, user, 1, _pcm(1), end=True)
     with pytest.raises(voice_relay.ChunkRefused):
         await _post(relay, conversation, user, 1, b"")
+    with pytest.raises(voice_relay.ChunkRefused):
+        await _post(relay, conversation, user, 1, b"x" * (voice_relay.MIN_CHUNK_BYTES - 2))
+    with pytest.raises(voice_relay.ChunkRefused):
+        await _post(relay, conversation, user, 1, b"x" * 801)  # half a sample
+    await _post(relay, conversation, user, 1, b"x" * voice_relay.MIN_CHUNK_BYTES)
+    await _post(relay, conversation, user, 2, end=True)
     await voice_relay.close_session(relay.session_id)
     with pytest.raises(voice_relay.SessionNotFound):
         await _post(relay, conversation, user, 1, _pcm(1))
     assert await kv.items_after(voice_relay._audio_pk(relay.session_id), "", 5) == []  # noqa: SLF001
+
+
+async def test_a_new_grant_closes_the_candidates_previous_session() -> None:
+    conversation, user = uuid.uuid4(), uuid.uuid4()
+    first, first_token = await voice_relay.create_session(conversation, user, 3, 30)
+    other, other_token = await voice_relay.create_session(conversation, uuid.uuid4(), 3, 30)
+    second, second_token = await voice_relay.create_session(conversation, user, 3, 30)
+    with pytest.raises(voice_relay.SessionNotFound):
+        await _post(first, conversation, user, 0, _pcm(0))
+    assert await voice_relay.claim(first.session_id, first_token) is None
+    await _post(second, conversation, user, 0, _pcm(0))
+    assert await voice_relay.claim(second.session_id, second_token) == second
+    # Another candidate's session on the same conversation is untouched.
+    assert await voice_relay.claim(other.session_id, other_token) == other
+
+
+async def test_a_running_relay_stops_when_a_newer_grant_supersedes_it(monkeypatch, fast) -> None:
+    monkeypatch.setattr(voice_relay, "SESSION_CHECK_SECONDS", 0.1)
+    server = await _fake_sarvam(_quiet, monkeypatch, {})
+    try:
+        relay, token, conversation, user = await _session()
+        claimed = await voice_relay.claim(relay.session_id, token)
+
+        async def supersede() -> None:
+            await asyncio.sleep(0.3)
+            await voice_relay.create_session(conversation, user, 3, 30)
+
+        lines, _ = await asyncio.wait_for(asyncio.gather(_lines(claimed), supersede()), 5)
+    finally:
+        server.close()
+    assert lines[-1] == {"type": "end", "reason": "superseded"}
 
 
 # ------------------------------------------------------------------ the routes
@@ -218,14 +259,16 @@ async def test_the_events_route_claims_once_and_streams_ndjson(http, monkeypatch
         await _post(relay, conversation, user, 0, _pcm(0))
         await _post(relay, conversation, user, 1, end=True)
         url = f"/api/voice-relay/sessions/{relay.session_id}/events"
-        response = await client.get(url, params={"token": token})
+        # The token travels in a header, never the query string.
+        assert (await client.get(url, params={"token": token})).status_code == 422
+        response = await client.get(url, headers={"X-Voice-Token": token})
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("application/x-ndjson")
         lines = [json.loads(line) for line in response.text.splitlines()]
         assert {"type": "final", "text": "hello"} in lines
         assert lines[-1] == {"type": "end", "reason": "end"}
         assert TEST_KEY not in response.text
-        assert (await client.get(url, params={"token": token})).status_code == 404
+        assert (await client.get(url, headers={"X-Voice-Token": token})).status_code == 404
     finally:
         server.close()
 
@@ -397,15 +440,45 @@ async def test_the_relay_stops_after_no_audio_and_pings_meanwhile(monkeypatch, f
 # ------------------------------------------------------------------- cool-down
 
 
-async def test_three_relay_failures_put_sarvam_in_cooldown(monkeypatch) -> None:
+async def test_three_different_candidates_failing_put_sarvam_in_cooldown(monkeypatch) -> None:
     _use_provider(monkeypatch, "ws://127.0.0.1:9/ws")
     assert await voice_relay.pick_provider(None) == "sarvam"
     assert await voice_relay.pick_provider("transcribe") == "transcribe"
-    for _ in range(voice_relay.FAILURE_LIMIT - 1):
-        await voice_relay.record_failure("quota")
+    users = [str(uuid.uuid4()) for _ in range(voice_relay.FAILURE_LIMIT)]
+    for user in users[:-1]:
+        await voice_relay.record_failure("quota", user)
     assert await voice_relay.pick_provider(None) == "sarvam"
-    await voice_relay.record_failure("quota")
+    await voice_relay.record_failure("provider_internal", users[-1])
     assert await voice_relay.pick_provider(None) == "transcribe"
+
+
+async def test_one_candidate_cannot_trip_the_cooldown(monkeypatch) -> None:
+    _use_provider(monkeypatch, "ws://127.0.0.1:9/ws")
+    user = str(uuid.uuid4())
+    for reason in ("quota", "auth", "connect_failed", "provider_internal", "quota"):
+        await voice_relay.record_failure(reason, user)
+    assert await voice_relay.pick_provider(None) == "sarvam"
+
+
+async def test_failures_a_candidate_can_cause_never_count(monkeypatch) -> None:
+    _use_provider(monkeypatch, "ws://127.0.0.1:9/ws")
+    for reason in (
+        "provider_invalid_request", "provider_chunk_too_large", "no_audio",
+        "connection_lost", "provider_closed", "bad_message", "store_unavailable", "relay_error",
+    ):
+        for _ in range(voice_relay.FAILURE_LIMIT):
+            await voice_relay.record_failure(reason, str(uuid.uuid4()))
+    assert await voice_relay.pick_provider(None) == "sarvam"
+
+
+async def test_a_refused_key_message_is_an_auth_failure(monkeypatch, fast) -> None:
+    async def handler(ws: ServerConnection) -> None:
+        await ws.recv()
+        await ws.send(json.dumps({"event": "error", "code": "invalid_subscription_key", "is_fatal": False}))
+        await ws.wait_closed()
+
+    lines = await _run_against(handler, monkeypatch)
+    assert lines[-1] == {"type": "error", "fallback": True, "reason": "auth"}
 
 
 async def test_no_key_means_transcribe(monkeypatch) -> None:

@@ -2,14 +2,15 @@
 
 * `relay_router`, mounted at `VOICE_RELAY_PATH`: the NDJSON events of one relay
   session. CloudFront sends this path to the voice-relay function (response
-  streaming); it is authorised by the session's single-use token alone.
+  streaming); it is authorised by the session's single-use token alone, sent
+  in the `X-Voice-Token` header.
 * `router`, mounted with the assessment routes: the candidate's audio chunks.
   Only the candidate the session was issued to, on that conversation, may post;
   anyone else, any other tenant included, gets 404.
 """
 import uuid
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import CurrentUser, get_current_candidate
@@ -26,7 +27,9 @@ TOO_LARGE_DETAIL = "Audio chunk too large"
 
 @relay_router.get("/sessions/{session_id}/events")
 async def relay_events(
-    session_id: uuid.UUID, token: str = Query(min_length=16, max_length=128)
+    session_id: uuid.UUID,
+    # A header, never the query string, so no access log holds it.
+    token: str = Header(alias="X-Voice-Token", min_length=16, max_length=128),
 ) -> StreamingResponse:
     try:
         relay = await voice_relay.claim(session_id.hex, token)

@@ -196,6 +196,8 @@ export interface SarvamStreamOut {
   provider: "sarvam";
   session_id: string;
   events_url: string;
+  /** Single-use; sent as the `X-Voice-Token` header, never in a URL. */
+  events_token: string;
   audio_url: string;
   max_seconds: number;
   sample_rate: number;

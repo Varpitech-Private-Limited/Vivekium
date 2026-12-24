@@ -2,8 +2,9 @@
 // section 7.1), the primary provider.
 //
 // The Sarvam key never reaches the browser, so the browser talks only to its
-// own origin: it reads NDJSON events from `events_url` with a streaming fetch
-// and posts 250 ms PCM16 chunks to `audio_url` in order, each with its
+// own origin: it reads NDJSON events from `events_url` with a streaming fetch,
+// sending the session's single-use `events_token` in the `X-Voice-Token`
+// header (never in the URL, so no access log holds it), and posts 250 ms PCM16 chunks to `audio_url` in order, each with its
 // `X-Chunk-Seq`. The last post carries `X-Chunk-End: 1` and no audio.
 //
 // The session ends with `onEnd` exactly as a Transcribe session does. A
@@ -34,11 +35,14 @@ export const EVENTS_OPEN_MS = 5_000;
 export const EVENTS_STALL_MS = 15_000;
 /** 250 ms of 16 kHz PCM16 mono. */
 export const RELAY_CHUNK_BYTES = 8_000;
+/** 10 ms of PCM16: the server takes no smaller chunk, so a shorter tail is dropped. */
+export const MIN_CHUNK_BYTES = 320;
 
 export interface RelayTarget {
   provider: "sarvam";
   session_id: string;
   events_url: string;
+  events_token: string;
   audio_url: string;
   max_seconds: number;
   sample_rate: number;
@@ -51,13 +55,14 @@ export type RelayLine =
   | { type: "error"; fallback: boolean; reason: string };
 
 export interface RelayEnv extends TranscribeEnv {
-  openEvents(url: string, signal: AbortSignal): Promise<Response>;
+  openEvents(url: string, token: string, signal: AbortSignal): Promise<Response>;
   postChunk(url: string, seq: number, body: Uint8Array, end: boolean): Promise<Response>;
 }
 
 export const BROWSER_RELAY_ENV: RelayEnv = {
   ...BROWSER_ENV,
-  openEvents: (url, signal) => apiFetch(url, { method: "GET", signal }),
+  openEvents: (url, token, signal) =>
+    apiFetch(url, { method: "GET", headers: { "X-Voice-Token": token }, signal }),
   postChunk: (url, seq, body, end) =>
     apiFetch(url, {
       method: "POST",
@@ -89,7 +94,8 @@ export function createLineReader(onLine: (line: RelayLine) => void) {
   };
 }
 
-/** Collects PCM into chunks of exactly `size` bytes; `flush` hands over the rest. */
+/** Collects PCM into chunks of exactly `size` bytes; `flush` hands over the
+ *  rest when it is at least MIN_CHUNK_BYTES. */
 export function createChunker(size: number, onChunk: (chunk: Uint8Array) => void) {
   let pending = new Uint8Array(size);
   let filled = 0;
@@ -109,7 +115,7 @@ export function createChunker(size: number, onChunk: (chunk: Uint8Array) => void
       }
     },
     flush(): void {
-      if (filled > 0) onChunk(pending.slice(0, filled));
+      if (filled >= MIN_CHUNK_BYTES) onChunk(pending.slice(0, filled));
       filled = 0;
     },
   };
@@ -212,7 +218,7 @@ export async function startRelay(
     const openTimer = setTimeout(() => end(failed("events_timeout", true)), EVENTS_OPEN_MS);
     let response: Response;
     try {
-      response = await env.openEvents(target.events_url, controller.signal);
+      response = await env.openEvents(target.events_url, target.events_token, controller.signal);
     } catch {
       end(failed("events_network", true));
       return;
