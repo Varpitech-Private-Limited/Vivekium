@@ -147,6 +147,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md](verification/STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md) | Staff host, two-way sign-in, demo scope and the candidates page: release and live check, 2026-12-23 |
 | [DEMO_WALK_2026-12-23.md](verification/DEMO_WALK_2026-12-23.md) | Every page and control of the demo walked in CI as every sample person: 0 faults |
 | [ASSESSMENT_RELEASE_2026-12-24.md](verification/ASSESSMENT_RELEASE_2026-12-24.md) | The 30 question paper, readiness, projects, V-HINT report 4.0 and the demo (W-89 to W-99): release and live check, 2026-12-24 |
+| [SITE_REWORK_RELEASE_2026-12-24.md](verification/SITE_REWORK_RELEASE_2026-12-24.md) | The website rework, light only and violet as accent (W-102 to W-105): release and live check, 2026-12-24 |
 | [DEMO_DATA_RELEASE_2026-12-24.md](verification/DEMO_DATA_RELEASE_2026-12-24.md) | The demo's sample names and the jobs across industries (W-101): release and live check, 2026-12-24 |
 | [OWNER_SPECS_RELEASE_2026-12-22.md](verification/OWNER_SPECS_RELEASE_2026-12-22.md) | The release of job access, the Intelligence Dashboard and the owner's website text |
 | [OPTIMISATION_2026-12-22.md](verification/OPTIMISATION_2026-12-22.md) | Local before and after measurements of the 2026-12-22 performance and reliability change: defects fixed, query growth, read latency, first-load scripts, suites |

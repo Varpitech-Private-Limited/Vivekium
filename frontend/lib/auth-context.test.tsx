@@ -111,6 +111,25 @@ describe("first /auth/me", () => {
     );
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/login?next=%2Forg%2Fjobs"));
   });
+
+  it("leaves the 404 page alone on a 401", async () => {
+    api.apiGet.mockRejectedValue(new ApiError(401, null));
+    const marker = document.createElement("div");
+    marker.setAttribute("data-not-found", "");
+    document.body.appendChild(marker);
+    try {
+      render(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>,
+      );
+      await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
+      await act(async () => {});
+      expect(replace).not.toHaveBeenCalled();
+    } finally {
+      marker.remove();
+    }
+  });
 });
 
 describe("logout", () => {

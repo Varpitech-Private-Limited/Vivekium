@@ -1,7 +1,7 @@
 # Landing page (vivekium.com)
 
-**Status:** current. Built, release pending (register W-102); production still serves the site of 2026-12-22.
-**Source:** the owner's [website build brief of 2026-12-24](website-brief-2026-12-24.md). Its "Final text" is used word for word and it replaces all earlier website text. Look: [../../DESIGN.md](../../DESIGN.md).
+**Status:** current. Released 2026-12-24 (register W-102 to W-105, [evidence](../verification/SITE_REWORK_RELEASE_2026-12-24.md)).
+**Source:** the owner's [website build brief of 2026-12-24](website-brief-2026-12-24.md). The pages copy the owner's HTML preview of the same day word for word, except that headings carry no full stop or comma (W-103). Look: [../../DESIGN.md](../../DESIGN.md).
 **Precedence:** the later dated owner statement wins.
 
 ## 1. What the site must do
