@@ -197,6 +197,12 @@ RIVAL_RESUME_LINES = (
 )
 RIVAL_RESUME_FILENAME = "arjun-rao-resume.docx"
 
+#: The interview takes desktop Chrome or Edge only; this is the browser the
+#: journey's client says it is.
+DESKTOP_CHROME = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 #: The main questions of an Entry Level interview.
 QUESTIONS = 25
 

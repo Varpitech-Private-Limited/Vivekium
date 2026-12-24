@@ -596,7 +596,7 @@ def test_the_golden_journey(by_candidate: bool) -> None:
             department=world.id("department"),
         )
         with (
-            TestClient(app) as http,
+            TestClient(app, headers={"user-agent": journey.DESKTOP_CHROME}) as http,
             model.installed(),
             journey.deployment(),
             journey.digest_lines() as digests,

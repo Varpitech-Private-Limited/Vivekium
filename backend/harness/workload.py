@@ -58,6 +58,7 @@ from app.main import app
 from app.models.enums import Role
 from app.services import application_validation
 from harness.context import CLIENT_GUARD, Observation, ScenarioContext
+from harness.golden_journey import DESKTOP_CHROME
 from harness.world import World, session_factory
 
 __all__ = ["Application", "WorkloadError", "registered", "run_step"]
@@ -210,7 +211,7 @@ class Application:
         app.dependency_overrides[get_candidate_db] = _candidate_db
         app.dependency_overrides[get_superadmin_db] = _superadmin_db
         CLIENT_GUARD.__enter__()
-        self._client = TestClient(app)
+        self._client = TestClient(app, headers={"user-agent": DESKTOP_CHROME})
         self._client.__enter__()
         return self
 
