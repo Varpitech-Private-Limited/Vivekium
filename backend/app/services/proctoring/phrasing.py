@@ -776,9 +776,11 @@ def candidate_rules(config: ProctoringConfig) -> list[str]:
     return [
         (
             "Vivekium AI interviews you in text. You may type or use the "
-            "microphone: your speech is turned into text as you speak, and "
-            "your voice is not stored. No camera is used and the session is "
-            "not recorded."
+            "microphone: your speech is sent to Vivekium's speech recognition "
+            "providers (Sarvam AI in India, and Amazon Web Services as a "
+            "backup) to be turned into text as you speak, and Vivekium does "
+            "not store your voice. No camera is used and the session is not "
+            "recorded."
         ),
         (
             "Use Chrome or Microsoft Edge on a desktop or laptop computer, and "

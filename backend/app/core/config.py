@@ -699,7 +699,7 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-25.1"
+    assessment_consent_version: str = "2026-12-25.2"
     assessment_privacy_policy_version: str = "2026-12-25"
     assessment_terms_version: str = "2026-12-25"
     #: The full assessment terms of the AI interview (W-106), one statement on
@@ -710,7 +710,9 @@ class Settings(BaseSettings):
     #: `assessment_consent_version`. Draft terms, flagged for legal review.
     assessment_consent_text: str = (
         "Vivekium AI will interview you in text. You may type or use the microphone.\n"
-        "Your speech is converted to text as you speak. Your voice is not stored. No video is taken.\n"
+        "Your speech is sent to Vivekium's speech recognition providers (Sarvam AI in India, and "
+        "Amazon Web Services as a backup) to be turned into text as you speak. Vivekium does not "
+        "store your voice. No video is taken.\n"
         "We collect your answers, Join and Stay details, timings and browser activity such as "
         "leaving fullscreen, switching tabs and attempts to copy or paste.\n"
         "AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for "
