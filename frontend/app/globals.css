@@ -52,7 +52,7 @@
     /* A control's idle boundary must reach 3:1 (WCAG 1.4.11), which the
        hairline does not. scripts/check-contrast.mjs measures both. */
     --field-border: 229.7 12.4% 54.3%; /* #7C8199, 3.9:1 on white */
-    --field-border-hover: var(--ink); /* ink on hover and open */
+    --field-border-hover: 230 80% 11.8%; /* #060E36 ink on hover and open */
 
     /* --- shadcn semantic aliases ----------------------------------------- */
     --background: var(--canvas);
