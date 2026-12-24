@@ -1,5 +1,5 @@
 // The names taken out of the demo's sample data on the founder's instruction
-// (register W-100, 2026-12-24) stay out: in the seed every visitor starts with,
+// (register W-101, 2026-12-24) stay out: in the seed every visitor starts with,
 // and in the written papers and analyses.
 import { describe, expect, it } from "vitest";
 import { DEMO_PAPERS } from "@/lib/demo-backend/content/papers";
