@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { CompanyPage as CompanyContent } from "@/components/site/company/company-page";
+import { CompanyPage } from "@/components/site/v/company";
 import { publicPageMetadata } from "@/lib/site";
 
 export const metadata: Metadata = publicPageMetadata({
@@ -9,10 +9,10 @@ export const metadata: Metadata = publicPageMetadata({
   description: "Meet the team behind Vivekium and Humalligence Lab.",
 });
 
-export default function CompanyPage() {
+export default function Page() {
   return (
     <main id="main">
-      <CompanyContent />
+      <CompanyPage />
     </main>
   );
 }

@@ -449,7 +449,7 @@ function ApplicationsView() {
             if (rows.length === 0) return null;
             return (
               <section key={stage} aria-label={stage}>
-                <h2 className="type-eyebrow text-brand-600">{stage}</h2>
+                <h2 className="type-eyebrow text-ink">{stage}</h2>
                 <p className="mb-4 mt-1.5 text-sm">{STAGE_BLURBS[stage]}</p>
                 <div className="grid gap-4 lg:grid-cols-2">
                   {rows.map((application) => (

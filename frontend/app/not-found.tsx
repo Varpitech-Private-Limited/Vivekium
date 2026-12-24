@@ -1,9 +1,10 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 
-import { ButtonLink, Buttons, Container, Lead, PageHeadline, Section } from "@/components/site/primitives";
+import { SiteFooter } from "@/components/site/v/footer";
+import { SiteHeader } from "@/components/site/v/header";
 
-import { SiteFooter } from "./(public)/site-footer";
-import { SiteHeader } from "./(public)/site-header";
+import "./(public)/site.css";
 
 /**
  * The 404, for every unknown address on every host (owner brief 2026-12-24:
@@ -23,21 +24,23 @@ export const metadata: Metadata = {
 
 export default function NotFound() {
   return (
-    <div className="flex min-h-screen flex-col overflow-x-clip bg-canvas text-ink">
+    <div className="site-light flex min-h-screen flex-col overflow-x-clip bg-white text-ink">
       <SiteHeader />
-      <main id="main" className="flex-1 pt-16">
-        <Section tone="slant">
-          <Container className="max-w-3xl text-center">
-            <PageHeadline>We could not find that page</PageHeadline>
-            <Lead className="mt-5">It may have moved. These links will help.</Lead>
-            <Buttons className="mt-8 justify-center">
-              <ButtonLink href="/">Home</ButtonLink>
-              <ButtonLink href="/company#contact" variant="outline">
+      <main id="main" className="vs flex-1">
+        <section className="sec sl">
+          <div className="w st">
+            <h1>We could not find that page</h1>
+            <p className="lead">It may have moved. These links will help.</p>
+            <div className="btns">
+              <Link className="btn" href="/">
+                Home
+              </Link>
+              <Link className="btn o" href="/company#contact">
                 Contact
-              </ButtonLink>
-            </Buttons>
-          </Container>
-        </Section>
+              </Link>
+            </div>
+          </div>
+        </section>
       </main>
       <SiteFooter />
     </div>

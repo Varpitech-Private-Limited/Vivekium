@@ -375,7 +375,7 @@ export function AppShell({
                 className="mt-4 flex items-center gap-2.5"
                 data-active-workspace={user?.workspace_name}
               >
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-violet-50 text-violet-700">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-secondary text-violet-700">
                   <Building2 className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">

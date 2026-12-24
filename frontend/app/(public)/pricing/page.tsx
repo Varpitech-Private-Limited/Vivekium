@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { PricingPage } from "@/components/site/pricing/pricing-page";
+import { PricingPage } from "@/components/site/v/pricing";
 import { publicPageMetadata } from "@/lib/site";
 
 export const metadata: Metadata = publicPageMetadata({

@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 export function EmailPreview({ email }: { email: DemoEmail }) {
   const body = renderEmail(email);
   return (
-    <article className="rounded-2xl border border-border bg-violet-50 p-4 sm:p-8" aria-label={body.subject}>
+    <article className="rounded-2xl border border-border bg-secondary p-4 sm:p-8" aria-label={body.subject}>
       <dl className="mx-auto max-w-xl space-y-1 pb-5 text-sm">
         <div><dt className="inline font-semibold">From: </dt><dd className="inline">{email.from}</dd></div>
         <div><dt className="inline font-semibold">To: </dt><dd className="inline break-all">{email.toName}, {email.to}</dd></div>

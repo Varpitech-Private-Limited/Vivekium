@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 //
-// Every place a signed-in person picks a theme shows the one ThemePicker under
-// a single "Theme" heading: no "Appearance", no "Dark mode" switch.
+// The platform is light only (owner 2026-12-24): no Settings page offers a
+// theme, and no source file can put the page into dark mode.
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,7 +18,6 @@ vi.mock("@/components/app-shell", () => ({ PageHeader: ({ title }: { title: stri
 vi.mock("@/components/change-password", () => ({ ChangePasswordCard: () => null }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
-import { ThemeProvider } from "@/lib/theme-provider";
 import { BDSettingsPage } from "./bd/settings";
 import { SettingsPage } from "./settings-page";
 
@@ -36,12 +37,25 @@ const pages = [
 ] as const;
 
 describe.each(pages)("%s", (_name, page) => {
-  it("has one Theme heading with a labelled radiogroup and no old toggle", async () => {
-    const { container } = render(<ThemeProvider>{page()}</ThemeProvider>);
-    await waitFor(() => expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeTruthy());
-    expect(screen.getAllByRole("heading", { name: "Theme" })).toHaveLength(1);
-    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["System", "Light", "Dark"]);
-    expect(container.textContent).not.toMatch(/Appearance|Dark mode|Switch between/);
-    expect(screen.queryByRole("switch")).toBeNull();
+  it("offers no theme choice", async () => {
+    const { container } = render(page());
+    await waitFor(() => expect(container.textContent).toContain("asha@acme.example"));
+    expect(screen.queryByRole("radiogroup", { name: "Theme" })).toBeNull();
+    expect(container.textContent).not.toMatch(/Theme|Appearance|Dark mode/);
   });
+});
+
+function sources(dir: string): string[] {
+  return readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    if (statSync(p).isDirectory()) return n === "node_modules" || n.startsWith(".") ? [] : sources(p);
+    return /\.tsx?$/.test(n) && !/\.test\.tsx?$/.test(n) ? [p] : [];
+  });
+}
+
+it("no source file switches the page to dark mode", () => {
+  const files = ["app", "components", "lib"].flatMap((d) => sources(join(process.cwd(), d)));
+  expect(files.length).toBeGreaterThan(100); // floor: the sweep really read the tree
+  const hits = files.filter((p) => /classList\.(add|toggle)\(\s*["']dark|theme-provider|ThemePicker|prefers-color-scheme/.test(readFileSync(p, "utf8")));
+  expect(hits).toEqual([]);
 });

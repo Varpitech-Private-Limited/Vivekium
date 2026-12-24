@@ -42,8 +42,8 @@ import { LandingPage } from "@/app/(public)/landing-page";
 import PublicLayout from "@/app/(public)/layout";
 import PricingPage from "@/app/(public)/pricing/page";
 import ReportPage from "@/app/(public)/report/page";
-import { SiteFooter } from "@/app/(public)/site-footer";
-import { SiteHeader } from "@/app/(public)/site-header";
+import { SiteFooter } from "@/components/site/v/footer";
+import { SiteHeader } from "@/components/site/v/header";
 import WhyPage from "@/app/(public)/why/page";
 import NotFound from "@/app/not-found";
 
@@ -213,7 +213,8 @@ describe("the public site's links", () => {
   it("names no retired product", () => {
     for (const path of Object.keys(PAGES)) {
       const view = render(PAGES[path]());
-      expect(document.body.textContent, path).toMatch(/Vivekium/);
+      const alts = [...document.querySelectorAll("img[alt]")].map((i) => i.getAttribute("alt")).join(" ");
+      expect(document.body.textContent + alts, path).toMatch(/Vivekium/);
       expect(document.body.textContent, path).not.toMatch(/ReadyPick|HanuLisa/i);
       view.unmount();
     }
@@ -229,7 +230,6 @@ describe("the header and footer", () => {
   it("header has exactly the brief's links", () => {
     const { container } = render(createElement(SiteHeader));
     expect(labelled(container)).toEqual([
-      ["Vivekium", "/"],
       ["Home", "/"],
       ["Why and How", "/why"],
       ["V-HINT Analysis", "/report"],
@@ -243,7 +243,8 @@ describe("the header and footer", () => {
 
   it("footer has the brief's three columns", () => {
     const { container } = render(createElement(SiteFooter));
-    const column = (name: string) => labelled(within(container).getByRole("navigation", { name }));
+    // The preview's footer columns: a bold heading, then its links.
+    const column = (name: string) => labelled([...container.querySelectorAll("footer b")].find((b) => b.textContent === name)!.parentElement as HTMLElement);
     expect(column("Product")).toEqual([
       ["Why and How", "/why"],
       ["V-HINT Analysis", "/report"],

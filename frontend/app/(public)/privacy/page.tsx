@@ -24,7 +24,7 @@ export default function PrivacyPage() {
         <LegalSections document={PRIVACY_POLICY} />
       </div>
       <p className="mt-12 border-t border-border pt-6 text-sm">
-        Also read our <Link className="font-semibold text-brand-600 underline" href="/terms">Terms & Conditions</Link>.
+        Also read our <Link className="font-semibold text-violet-600 underline" href="/terms">Terms & Conditions</Link>.
       </p>
     </main>
   );

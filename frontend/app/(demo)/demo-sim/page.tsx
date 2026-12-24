@@ -48,7 +48,7 @@ export default function DemoHub() {
           </div>
         </div>
 
-        <div className="bg-violet-50">
+        <div className="bg-secondary">
           <div className="mx-auto max-w-[1248px] px-6 py-10 lg:py-14">
             {loaded ? (
               <div className="grid gap-6">
@@ -75,7 +75,7 @@ export default function DemoHub() {
                             <button
                               type="button"
                               onClick={() => enter(persona)}
-                              className="flex h-full w-full flex-col justify-start rounded-xl border border-input bg-surface p-4 text-left text-sm text-muted-foreground transition-colors hover:border-violet-600 hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              className="flex h-full w-full flex-col justify-start rounded-xl border border-input bg-surface p-4 text-left text-sm text-muted-foreground transition-colors hover:border-violet-600 hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <span className="block font-display text-base font-semibold text-violet-600">{persona.role}</span>
                               <span className="block font-semibold text-ink">{persona.name}</span>

@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 
 import { istDay } from "@/components/calendar/ist-days";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useTheme } from "@/lib/theme-provider";
 import { cn } from "@/lib/utils";
 
 export const CAL_URL = "https://cal.com/manjunath-madugula-vivekium/30min";
@@ -35,8 +34,8 @@ export function prefill(details: DemoDetails): Record<string, string> {
   };
 }
 
-function frameUrl(slot: string | null, details: DemoDetails | null, theme: "light" | "dark") {
-  const query = new URLSearchParams({ layout: "month_view", theme, "cal.tz": "Asia/Kolkata" });
+function frameUrl(slot: string | null, details: DemoDetails | null) {
+  const query = new URLSearchParams({ layout: "month_view", theme: "light", "cal.tz": "Asia/Kolkata" });
   if (slot) {
     const day = istDay(Date.parse(slot));
     query.set("month", day.slice(0, 7));
@@ -54,9 +53,8 @@ function frameUrl(slot: string | null, details: DemoDetails | null, theme: "ligh
  * for a new slot.
  */
 export function DemoEmbed({ slot, details = null }: { slot: string | null; details?: DemoDetails | null }) {
-  const { theme } = useTheme();
   // Fixed on mount: a new address would reload the page and lose a half-filled form.
-  const [src] = useState(() => frameUrl(slot, details, theme));
+  const [src] = useState(() => frameUrl(slot, details));
   const [state, setState] = useState<"loading" | "ready" | "late">("loading");
 
   useEffect(() => {

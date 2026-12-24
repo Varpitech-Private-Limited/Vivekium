@@ -313,7 +313,7 @@ function Outcome({
       role="status"
       className="flex flex-col items-center rounded-xl border border-border p-6 text-center"
     >
-      <CheckCircle2 className="h-7 w-7 text-brand-600" aria-hidden="true" />
+      <CheckCircle2 className="h-7 w-7 text-violet-600" aria-hidden="true" />
       <h3 className="mt-3 text-subheading font-semibold">{title}</h3>
       <p className="mt-2 max-w-md text-pretty text-sm">{body}</p>
       <Button asChild className="mt-5">

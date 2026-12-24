@@ -91,7 +91,7 @@ function experienceBand(job: PublicJob): string | null {
 }
 
 const SECTION_HEADING =
-  "type-eyebrow text-brand-600";
+  "type-eyebrow text-violet-600";
 
 function unwrapJob(res: unknown): PublicJob | null {
   if (!res || typeof res !== "object") return null;
@@ -210,7 +210,7 @@ function JdBlock({ title, value }: { title: string; value: unknown }) {
           {lines[0]}
         </p>
       ) : (
-        <ul className="list-disc space-y-1.5 pl-5 text-sm leading-7 marker:text-brand-600">
+        <ul className="list-disc space-y-1.5 pl-5 text-sm leading-7 marker:text-violet-600">
           {lines.map((line, i) => (
             <li key={`${title}-${i}`}>{line}</li>
           ))}
@@ -410,7 +410,7 @@ export default function PublicApplyPage() {
                     )}
                     {!jdMarkdown && asLines(jd.skills).length > 0 ? (
                       <section className="space-y-2">
-                        <h3 className="type-eyebrow text-brand-600">
+                        <h3 className="type-eyebrow text-ink">
                           Skills
                         </h3>
                         <div className="flex flex-wrap gap-1.5">

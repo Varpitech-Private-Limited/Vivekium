@@ -62,13 +62,16 @@ const config: Config = {
           DEFAULT: "hsl(var(--teal-600) / <alpha-value>)",
         },
 
-        // --- brand-* : alias onto violet for existing call sites ------------
+        // --- brand-* : the product's fills and borders, in ink and grey -------
+        // Owner 2026-12-24: violet is about a quarter of the product; solid
+        // fills, selected states and pale surfaces are ink, white and grey.
+        // Violet text stays violet (text-violet-*).
         brand: {
-          100: "hsl(var(--violet-50) / <alpha-value>)",
+          100: "hsl(var(--neutral-fill) / <alpha-value>)",
           500: "hsl(var(--violet-400) / <alpha-value>)",
-          600: "hsl(var(--violet-600) / <alpha-value>)",
-          700: "hsl(var(--violet-700) / <alpha-value>)",
-          DEFAULT: "hsl(var(--violet-600) / <alpha-value>)",
+          600: "hsl(var(--ink) / <alpha-value>)",
+          700: "hsl(var(--ink-hover) / <alpha-value>)",
+          DEFAULT: "hsl(var(--ink) / <alpha-value>)",
         },
 
         // --- held for review ----------------------------------------------

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { HOME_DESCRIPTION, HOME_TITLE } from "@/components/site/home/content";
+import { HOME_DESCRIPTION, HOME_TITLE } from "@/components/site/v/content";
 import { SHARE_CARD, SITE_NAME } from "@/lib/site";
 
 import { LandingPage } from "./(public)/landing-page";

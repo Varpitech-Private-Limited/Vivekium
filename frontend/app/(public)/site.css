@@ -1,0 +1,127 @@
+/* Verbatim from the owner's Vivekium Website Preview (2026-12-24), scoped to .vs. Do not restyle by hand. */
+.vs{--violet:#7F43EC;--deep:#5A25C4;--mid:#BFA0F7;--light:#E6DAFF;--pale:#F5F0FF;--ink:#060E36;--text:#434A68;--line:#E3E4EE;--white:#fff;--teal:#07564F;--tealbg:#DDF5F1}
+.vs,.vs *{box-sizing:border-box}
+.vs{scroll-behavior:smooth}
+.vs{margin:0;background:var(--white);color:var(--text);font:18px/1.6 var(--font-sans),Arial,sans-serif}
+.vs h1,.vs h2,.vs h3{font-family:var(--font-display),Arial,sans-serif;color:var(--ink);margin:0;text-wrap:balance;letter-spacing:-.02em}
+.vs h1{font-size:64px;line-height:1.05;font-weight:700}
+.vs h2{font-size:42px;line-height:1.14;font-weight:650}
+.vs h3{font-size:23px;line-height:1.25;font-weight:600;letter-spacing:-.01em}
+.vs p{margin:0}
+.vs a{color:var(--violet)}
+.vs .w{max-width:1200px;margin:0 auto;padding:0 24px}
+.vs .sec{padding:88px 0}
+.vs .pale{background:var(--pale)}
+.vs .ink{background:var(--ink);color:#D9DBEA}
+.vs .ink h2,.vs .ink h3{color:#fff}
+.vs .nav{border-bottom:1px solid var(--line);background:#fff}
+.vs .nav .w{display:flex;align-items:center;gap:30px;height:82px}
+.vs .nav img{height:42px;margin-right:auto}
+.vs .nav a{color:var(--ink);text-decoration:none;font-weight:550;font-size:16.5px;white-space:nowrap}
+.vs .nav a.on{color:var(--violet)}
+.vs .btn{display:inline-block;background:var(--violet);color:#fff!important;border:2px solid var(--violet);border-radius:12px;padding:13px 24px;font-weight:650;text-decoration:none;font-size:17px;line-height:1.3;text-align:center}
+.vs .btn.o{background:#fff;color:var(--deep)!important;border-color:var(--mid)}
+.vs .btns{display:flex;gap:14px;flex-wrap:wrap}
+.vs .st{display:flex;flex-direction:column;gap:20px}
+.vs .g2{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center}
+.vs .g3{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.vs .g4{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.vs .g5{display:grid;grid-template-columns:repeat(5,1fr);gap:18px}
+.vs .eye{color:var(--violet);font-weight:700;font-size:18px}
+.vs .lead{font-size:21px;line-height:1.5}
+.vs .sub{font-family:var(--font-display),Arial,sans-serif;font-size:30px;line-height:1.25;color:var(--violet);font-weight:600}
+.vs .card{border:1px solid var(--line);border-radius:20px;padding:26px;background:#fff;display:flex;flex-direction:column;gap:10px}
+.vs .ico{width:52px;height:52px;border-radius:15px;background:var(--pale);color:var(--violet);display:flex;align-items:center;justify-content:center;flex:none}
+.vs .pale .card .ico{background:var(--pale)}
+.vs .n{font:700 40px/1 var(--font-display),Arial,sans-serif;color:var(--violet)}
+.vs .big{font:700 84px/1 var(--font-display),Arial,sans-serif;color:var(--violet);letter-spacing:-.03em}
+.vs .note{font-size:16px;line-height:1.5}
+.vs .g{display:inline-block;font-size:14px;font-weight:700;line-height:1;padding:8px 13px;border-radius:99px;white-space:nowrap}
+.vs .vh{background:var(--deep);color:#fff}
+.vs .hi{background:var(--mid);color:var(--ink)}
+.vs .me{background:var(--light);color:var(--ink)}
+.vs .lo{background:#fff;color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.vs .ok{background:var(--tealbg);color:var(--teal)}
+.vs .rep{background:#fff;border:1px solid #D9D5EA;border-radius:24px;overflow:hidden;box-shadow:0 26px 60px rgba(60,30,140,.16);color:var(--text)}
+.vs .rep .bar{background:#F3F1FA;padding:15px 24px;display:flex;align-items:center;gap:10px;font-size:15px}
+.vs .rep .bar img{height:24px}
+.vs .rep .bar b{color:var(--ink);margin-right:auto;font-size:17px}
+.vs .rep .bd{padding:22px 24px;display:flex;flex-direction:column;gap:14px}
+.vs .rw{display:flex;justify-content:space-between;align-items:center;gap:14px;border-bottom:1px solid #ECECF4;padding:9px 0;font-size:16.5px;color:var(--ink)}
+.vs .ov{background:var(--pale);border-radius:16px;padding:18px 20px;font-size:16px;line-height:1.5}
+.vs table{border-collapse:collapse;width:100%;font-size:17px}
+.vs th{font-family:var(--font-display),Arial,sans-serif;color:var(--ink);text-align:left;font-size:18px;border-bottom:2px solid var(--ink);padding:12px 16px}
+.vs td{border-bottom:1px solid var(--line);padding:15px 16px;vertical-align:top}
+.vs td:first-child{color:var(--ink);font-weight:650}
+.vs td.v{background:var(--pale);color:var(--ink)}
+.vs details{border-bottom:1px solid var(--line);padding:18px 0}
+.vs summary{font:600 21px/1.35 var(--font-display),Arial,sans-serif;color:var(--ink);cursor:pointer}
+.vs details p{padding-top:10px;max-width:880px}
+.vs .foot{background:var(--ink);color:#C9CCDF;padding:56px 0;font-size:16px}
+.vs .foot .w{display:grid;grid-template-columns:1.7fr 1fr 1fr 1fr;gap:36px}
+.vs .foot a{color:#fff;text-decoration:none;display:block;padding:4px 0}
+.vs .foot b{color:#fff;font-family:var(--font-display),Arial,sans-serif}
+.vs .lp{background:#fff;border-radius:14px;padding:12px 16px;display:inline-block;margin-bottom:14px}
+.vs .lp img{height:40px;display:block}
+.vs .sl{background:linear-gradient(100deg,#fff 52%,var(--pale) 52.1%,var(--pale) 78%,var(--light) 78.1%)}
+.vs .tabs{display:flex;gap:10px;flex-wrap:wrap}
+.vs .tab{border:1px solid var(--mid);border-radius:99px;padding:10px 20px;font-weight:600;color:var(--ink)}
+.vs .tab.on{background:var(--violet);color:#fff;border-color:var(--violet)}
+.vs .vv{background:var(--violet);border-color:var(--violet);color:#F1EAFF}
+.vs .vv h3,.vs .vv b{color:#fff}
+.vs ul{margin:0;padding-left:22px}
+.vs .rolegrid{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:22px}
+.vs .rolegrid .lead{font-size:18px}
+.vs li{margin:6px 0}
+@media(max-width:860px){.vs h1{font-size:42px}.vs h2{font-size:31px}.vs .sec{padding:56px 0}.vs .g2,.vs .g3,.vs .g4,.vs .g5,.vs .foot .w{grid-template-columns:1fr;gap:22px}.vs .nav .w{height:68px}.vs .nav .w a:not(.btn){display:none}.vs .nav .btn{padding:10px 16px;font-size:15px}.vs .nav img{height:34px}.vs .big{font-size:62px}.vs .sl{background:var(--pale)}.vs .tb{overflow-x:auto}.vs .tb table{min-width:640px}.vs .sub{font-size:25px}.vs .rolegrid{grid-template-columns:1fr}}
+@media(max-width:860px){.vs .ld,.vs .two{grid-template-columns:1fr!important}}
+.vs{color-scheme:light}
+.vs{padding:0}
+.vs [hidden]{display:none!important}
+.vs .w{padding-left:max(24px,env(safe-area-inset-left,0px));padding-right:max(24px,env(safe-area-inset-right,0px))}
+.vs .nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:9}
+.vs .menu{display:none;border:1px solid var(--mid);background:#fff;border-radius:12px;padding:10px 14px;color:var(--ink);font:600 16px var(--font-sans),Arial,sans-serif;cursor:pointer}
+.vs button.tab{background:#fff;font:600 17px var(--font-sans),Arial,sans-serif;cursor:pointer}
+.vs button.tab.on{background:var(--violet);color:#fff}
+.vs a:focus-visible,.vs button:focus-visible,.vs summary:focus-visible,.vs input:focus-visible{outline:3px solid var(--mid);outline-offset:3px;border-radius:8px}
+.vs .btn{transition:background .15s}
+.vs .btn:hover{background:var(--deep);border-color:var(--deep)}
+.vs .btn.o:hover{background:var(--pale);border-color:var(--violet)}
+.vs button.rw{width:100%;background:none;border:0;border-bottom:1px solid #ECECF4;font:inherit;font-size:16.5px;text-align:left;cursor:pointer}
+.vs button.rw:hover{background:var(--pale)}
+.vs button.rw[aria-pressed=true]{background:var(--pale);box-shadow:inset 3px 0 0 var(--violet);padding-left:10px}
+.vs input{width:100%;height:46px;border:1px solid #C9CCDF;border-radius:10px;padding:0 14px;font:inherit;color:var(--ink);background:#fff;margin-top:4px}
+.vs #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:13px 20px;font-size:16px;max-width:min(90vw,460px);z-index:20;text-align:center}
+.vs .g2>*,.vs .g3>*,.vs .g4>*,.vs .g5>*{min-width:0}
+@media(max-width:1140px){.vs .rolegrid{grid-template-columns:1fr 1fr}.vs #roleart{grid-column:1/-1;max-height:360px;overflow:hidden;border-radius:16px}.vs .nav .w{flex-wrap:wrap;height:auto;padding-top:14px;padding-bottom:14px;gap:14px}.vs .nav .lk{display:none;width:100%;order:9;flex-direction:column;gap:0}.vs .nav .lk.open{display:flex}.vs .nav .lk a,.vs .nav .w .lk a:not(.btn){display:block;padding:12px 4px;border-top:1px solid var(--line)}.vs .menu{display:block}.vs .g5{grid-template-columns:repeat(3,1fr)}.vs .g4{grid-template-columns:repeat(2,1fr)}.vs h1{font-size:52px}.vs h2{font-size:36px}}
+@media(max-width:860px){.vs .rolegrid{grid-template-columns:1fr}.vs .g4,.vs .g5{grid-template-columns:1fr}.vs h1{font-size:42px}.vs h2{font-size:31px}}
+@media(min-width:1141px){.vs .nav .lk{display:flex;gap:26px;align-items:center}}
+@media(prefers-reduced-motion:reduce){.vs{scroll-behavior:auto}.vs,.vs *{transition:none!important}}
+/* What the preview got from the browser's own defaults, which Tailwind's reset removes. */
+.vs a{text-decoration:underline}
+.vs ul{list-style:disc}
+.vs summary{display:list-item}
+.vs button.btn{cursor:pointer;font-family:inherit}
+.vs input{font-family:inherit}
+/* The header wrapper is what sticks; the preview's sticky header has no wrapper. */
+.vs-head{position:sticky;top:0;z-index:40}
+/* Owner 2026-12-24: half the purple. Large areas go black, white and grey;
+   violet stays on the accents (eyebrows, sublines, numbers, icons, links,
+   the active menu link, the highlighted card, the grade labels). */
+.vs{--pale:#F4F4F6;--light:#E9E9EC}
+.vs .btn{background:var(--ink);border-color:var(--ink)}
+.vs .btn:hover{background:#2A2B33;border-color:#2A2B33}
+.vs .btn.o{background:#fff;color:var(--ink)!important;border-color:#C9CAD0}
+.vs .btn.o:hover{background:var(--pale);border-color:var(--ink)}
+.vs .tab{border-color:#C9CAD0}
+.vs .tab.on,.vs button.tab.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.vs .menu{border-color:#C9CAD0}
+.vs .ico{color:var(--violet)}
+.vs .rep{border-color:var(--line);box-shadow:0 26px 60px rgba(6,14,54,.12)}
+.vs .rep .bar{background:var(--pale)}
+/* Owner 2026-12-24: the slanted background stripes keep their violet tints. */
+.vs .sl{background:linear-gradient(100deg,#fff 52%,#F5F0FF 52.1%,#F5F0FF 78%,#E6DAFF 78.1%)}
+@media(max-width:860px){.vs .sl{background:#F5F0FF}}
+/* Owner 2026-12-24: on a laptop the seven control cards sit four over three,
+   the three spread across the width, every card as tall as the tallest. */
+@media(min-width:1141px){.vs .ctl{grid-template-columns:repeat(12,1fr);grid-auto-rows:1fr}.vs .ctl>:nth-child(-n+4){grid-column:span 3}.vs .ctl>:nth-child(n+5){grid-column:span 4}}

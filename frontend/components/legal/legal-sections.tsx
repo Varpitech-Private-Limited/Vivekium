@@ -9,7 +9,7 @@ function WithContact({ text }: { text: string }) {
   return text.split(CONTACT_EMAIL).map((part, index) => (
     <React.Fragment key={index}>
       {index > 0 ? (
-        <a className="font-semibold text-brand-600 underline underline-offset-4" href={`mailto:${CONTACT_EMAIL}`}>
+        <a className="font-semibold text-violet-600 underline underline-offset-4" href={`mailto:${CONTACT_EMAIL}`}>
           {CONTACT_EMAIL}
         </a>
       ) : null}

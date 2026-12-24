@@ -4,8 +4,6 @@ import { Figtree, Geist_Mono, Outfit } from "next/font/google";
 import "./globals.css";
 import { ChunkRecovery } from "@/components/chunk-recovery";
 import { SessionProvider } from "@/components/session-provider";
-import { ThemeProvider } from "@/lib/theme-provider";
-import { THEME_INIT_SCRIPT } from "@/lib/theme-storage";
 import { ToastProvider } from "@/components/ui/toast";
 import {
   LANDING_TITLE,
@@ -83,11 +81,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    // The browser chrome matches the page: white, or ink in the dark theme.
-    { media: "(prefers-color-scheme: light)", color: "#FFFFFF" },
-    { media: "(prefers-color-scheme: dark)", color: "#060E36" },
-  ],
+  // Light only (owner 2026-12-24): the browser chrome is always white.
+  themeColor: "#FFFFFF",
   width: "device-width",
   initialScale: 1,
 };
@@ -101,20 +96,13 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${sans.variable} ${heading.variable} ${mono.variable}`}
-      suppressHydrationWarning
     >
-      <head>
-        {/* Sets the dark class before first paint; the class is the one hydration difference. */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-      </head>
       <body className="min-h-screen font-sans antialiased">
         {/* Recovers a tab whose chunks were invalidated by a server restart. */}
         <ChunkRecovery />
-        <ThemeProvider>
-          <SessionProvider>
-            <ToastProvider>{children}</ToastProvider>
-          </SessionProvider>
-        </ThemeProvider>
+        <SessionProvider>
+          <ToastProvider>{children}</ToastProvider>
+        </SessionProvider>
       </body>
     </html>
   );
