@@ -1,6 +1,8 @@
 # Assessment runbook
 
-**Status:** current. **Reviewed:** 2026-12-24 against `backend/app/workers/` (`runtime.py`, `tasks_questions.py`, `tasks_paper.py`, `tasks.py`, `tasks_health.py`), `backend/app/api/vhint.py`, migrations 0165 to 0168, `infra/modules/observability/` and `.github/workflows/ai-check.yml`. The assessment itself: [ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md). The job ledger and queues: [BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md). Other alarms: [ALARM_RUNBOOK.md](ALARM_RUNBOOK.md). Account, region and profile: [DEPLOY_AWS.md](DEPLOY_AWS.md).
+**Status:** current. **Reviewed:** 2026-12-24 against `backend/app/workers/` (`runtime.py`, `tasks_questions.py`, `tasks_paper.py`, `tasks.py`, `tasks_health.py`), `backend/app/api/vhint.py`, migrations 0165 to 0168, `infra/modules/observability/` and `.github/workflows/ai-check.yml`. The assessment itself: [ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md). The job ledger and queues: [BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md). Other alarms: [ALARM_RUNBOOK.md](ALARM_RUNBOOK.md). Account, region and profile: [DEPLOY_AWS.md](DEPLOY_AWS.md). Voice streaming: [TRANSCRIBE_STREAMING.md](TRANSCRIBE_STREAMING.md).
+
+**W-106 (built, release pending).** This page describes the paper that production runs until the AI interview ships. The release replaces the paper's tasks (`review_paper_coding`, the paper sweep and its alarm, migrations 0165 to 0168 as the rollback boundary) with the interview's (`pickready.write_interview_question`, the generation pause, the restart); the rows below are updated in the release that ships it, against the merged code.
 
 Every command below is run by the owner with the `vivekium-admin` profile in `ap-south-1`. Log lines carry ids only (application `link_id`, `conversation_id`, `project_id`, `run_id`), never a name, an answer or a grade; to learn who an id is, read the row in the product, not the log.
 

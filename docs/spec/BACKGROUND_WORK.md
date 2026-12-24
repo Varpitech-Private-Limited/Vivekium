@@ -56,10 +56,10 @@ An unreachable endpoint with no timeout does not fail, it hangs, which silently 
 
 | Queue | Holds | Consumed by |
 |---|---|---|
-| `waiting-person` | Work a person watches: security codes, project reading, writing the assessment paper, skills drafts, leadership drafts; voice transcription for an assessment started before the paper | `worker` (120 s) |
+| `waiting-person` | Work a person watches: security codes, project reading, writing the interview questions (at invite, and one ahead during the interview, W-106), skills drafts, leadership drafts | `worker` (120 s) |
 | `mail` | Every outbound message | `worker` (120 s) |
-| `scoring` | The review of code answers, assessment scoring, the proctoring report, the V-HINT Analysis; coding submissions of an assessment started before the paper | `worker-long` (900 s) |
-| `bulk` | Matching, profile scoring, resume parsing, indexing, BGV replies, video processing | `worker-long` (900 s) |
+| `scoring` | Assessment scoring, the proctoring report, the V-HINT Analysis | `worker-long` (900 s) |
+| `bulk` | Matching, profile scoring, resume parsing, indexing, BGV replies | `worker-long` (900 s) |
 | `data-duties` | Erasure, maintenance and every timed sweep (the schedules send here) | `worker-long` (900 s) |
 
 Each queue has its own concurrency cap and dead-letter queue (`infra/modules/queues`, five receives), and an alarm on each dead-letter queue. `tests/test_task_registry.py` pins the queue of every task, requires every scheduled sweep on `data-duties`, and checks the names against Terraform. An SQS event source refuses a function whose timeout exceeds the queue's visibility timeout, so short queues go to `worker` and long ones to `worker-long`; `tests/test_foundation_terraform.py` checks the pairing.
@@ -104,7 +104,7 @@ The job description is a draft a recruiter is waiting for, so the API function w
 `app/workers/schedule.py` is the source of truth (rebuild task 3.8, CLOUD_WORKLOADS group 4). Two shapes, both sending the dispatch payload to the data-duties queue; giving the scheduler its own entry point would let it fire something the registry does not have:
 
 - **Nightly.** Every sweep in `SCHEDULE` runs once a night at 02:00 India time, except `sweep_background_jobs`, which runs hourly from 08:00 to 21:00 India time (`WORKING_HOURS_EXPRESSION`, owner decision W-38). `infra/modules/schedules` has one rule per entry, and `backend/tests/test_schedule_parity.py` reads both, fails on drift, and refuses any other rule more frequent than nightly.
-- **One-time.** Work due at a known moment calls `schedule_once_after_commit(session, task, at)`. After the commit it creates an EventBridge Scheduler one-time schedule in the module's group, firing one minute after `at` and deleted after it fires. Set today when a skills draft lands (`remind_unsaved_skills`), a device pause opens or a proctoring report run fails (`reconcile_proctoring_sessions`), a V-HINT Analysis run first fails (`release_held_assessments`, 30 minutes later), a recording opens (`reconcile_assessment_recordings`) and a paper starts (`reconcile_assessment_papers`, at its deadline). Under `local` it is a timer thread; under `record` it is remembered for tests. A failure after the commit is logged at ERROR; the nightly rule is the check behind it.
+- **One-time.** Work due at a known moment calls `schedule_once_after_commit(session, task, at)`. After the commit it creates an EventBridge Scheduler one-time schedule in the module's group, firing one minute after `at` and deleted after it fires. Set when a skills draft lands (`remind_unsaved_skills`), a proctoring report run fails (`reconcile_proctoring_sessions`), a V-HINT Analysis run first fails (`release_held_assessments`, 30 minutes later) and an assessment starts (a check at its deadline). With W-106 (built, release pending) the device pause and the recording no longer set one. Under `local` it is a timer thread; under `record` it is remembered for tests. A failure after the commit is logged at ERROR; the nightly rule is the check behind it.
 
 The two halves fail differently:
 

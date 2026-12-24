@@ -64,7 +64,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [EMAIL_DELIVERY.md](architecture/EMAIL_DELIVERY.md) | Platform email: providers, senders, retries, bounces, SES status |
 | [AI_DESIGN.md](architecture/AI_DESIGN.md) | New models, approved AI fixes and principles; decided, pending |
 | [AI_RUNTIME.md](architecture/AI_RUNTIME.md) | The AI runtime as built: retrieval, tool layer, scoring lock, evaluation, and what is not built |
-| [ASSESSMENT_PAPER_DESIGN.md](architecture/ASSESSMENT_PAPER_DESIGN.md) | The shared contracts of the paper, evaluation cycles and report 4.0 |
+| [AI_INTERVIEW_DESIGN.md](architecture/AI_INTERVIEW_DESIGN.md) | The Vivekium AI interview: slot plan, turns and guardrails, the API, grading, voice, restart (W-106, built, release pending) |
 | [JOB_ACCESS_AND_INTELLIGENCE.md](architecture/JOB_ACCESS_AND_INTELLIGENCE.md) | Job teams, access and the Intelligence Dashboard: the contracts |
 | [sign-in-across-hosts.md](architecture/sign-in-across-hosts.md) | Sign-in on `vivekium.com`, product on `app.vivekium.com`, staff on `admin.vivekium.com` only: how the session crosses (V-51, W-97) |
 | [adr/](architecture/adr/) | Architecture decision records |
@@ -80,11 +80,8 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [BILLING.md](spec/BILLING.md) | Plans, the 30 day Trial bought once per company, the GST tax invoice and its settings |
 | [HIRING_WORKFLOW.md](spec/HIRING_WORKFLOW.md) | The candidate and client journeys and the eight gates |
 | [JOB_SETUP_FLOW.md](spec/JOB_SETUP_FLOW.md) | JD, Skills, Save Skills, the Final Job Posting, publish, the freeze; section 7 is the decided approval flow |
-| [ASSESSMENT_FLOW.md](spec/ASSESSMENT_FLOW.md) | Invitation to V-HINT Analysis: the 30 question paper, preparation, the start, the clock, grading, consent, the API |
-| [ASSESSMENT_QUESTION_FORMATS.md](spec/ASSESSMENT_QUESTION_FORMATS.md) | The three kinds of question, their points and the candidate boundary |
-| [CODING_ASSESSMENT.md](spec/CODING_ASSESSMENT.md) | Code answers: typed, reviewed and never run |
-| [PROCTORING.md](spec/PROCTORING.md) | Mandatory monitoring, browser only: principles, paths including the device pause, the report, retention |
-| [SESSION_RECORDING.md](spec/SESSION_RECORDING.md) | Assessment video: compressed storage, on-demand viewing, who may see it |
+| [ASSESSMENT_FLOW.md](spec/ASSESSMENT_FLOW.md) | Invitation to V-HINT Analysis: the AI interview, its questions, turns, clock, voice, consent, grading, restart and the API |
+| [PROCTORING.md](spec/PROCTORING.md) | Mandatory monitoring, browser only, no camera: principles, paths, conduct events, the report, stored recordings |
 | [RETRIEVAL.md](spec/RETRIEVAL.md) | Candidate Retrieval (Yukti) and Evidence RAG: ownership and boundaries |
 | [CANDIDATE_COMMUNICATIONS.md](spec/CANDIDATE_COMMUNICATIONS.md) | Candidate identity, the idle rule, the application form, messages, the one email writer |
 | [CANDIDATE_DASHBOARD_SPECIFICATION.md](spec/CANDIDATE_DASHBOARD_SPECIFICATION.md) | The candidate list surface (owner-filed, rank 4) |
@@ -93,7 +90,6 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [BACKGROUND_WORK.md](spec/BACKGROUND_WORK.md) | Dispatch, routing, retries and schedules |
 | [HARNESS.md](spec/HARNESS.md) | RPN-HARNESS-001: scenarios, fault injection, replay, baselines |
 | [ARCHITECTURE.md](spec/ARCHITECTURE.md) | Normative architecture decisions (AD-1: the database is authoritative) |
-| [ASSESSMENT_PAPER_CHECKLIST.md](spec/ASSESSMENT_PAPER_CHECKLIST.md) | The owner's checklist of 2026-12-23 for the paper, readiness, projects, the report, the staff host and the demo; each line is ticked with its proof |
 | [V_HINT_ANALYSIS.md](spec/V_HINT_ANALYSIS.md) | The V-HINT Analysis, report 4.0: order, grades, how it is written, consent and access, Join and Stay |
 
 ### `engineering/`: how to change the code
@@ -119,6 +115,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 |---|---|
 | [HOW_A_CHANGE_REACHES_PRODUCTION.md](architecture/HOW_A_CHANGE_REACHES_PRODUCTION.md) | One page, with a diagram: from a commit to production and back |
 | [ALARM_RUNBOOK.md](operations/ALARM_RUNBOOK.md) | What each production alarm means, the first check and how to stop the harm |
+| [TRANSCRIBE_STREAMING.md](operations/TRANSCRIBE_STREAMING.md) | Voice streaming: what runs, the quota and its increase request, the `voice_stream_limit_hit` alarm, the budget alert, the AI services opt-out policy |
 | [ASSESSMENT_RUNBOOK.md](operations/ASSESSMENT_RUNBOOK.md) | The assessment's background work: each failure in the logs, its alarms, dead-letter queues and re-drive, the paper sweep, the AI check, rollback and migrations 0165 to 0168 |
 | [DEPLOY_AWS.md](operations/DEPLOY_AWS.md) | Releasing to production: the release workflow step by step, the other workflows, rollback, secrets |
 | [EMAIL_DELIVERY.md](operations/EMAIL_DELIVERY.md) | Google Admin setup, release, rollback and troubleshooting of platform email |

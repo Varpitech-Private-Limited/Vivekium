@@ -1,24 +1,24 @@
 # Legal pages: the published text and its open points
 
-**Status:** the owner's text of 2026-12-21 is published since 2026-12-22 ([record](../verification/OWNER_SPECS_RELEASE_2026-12-22.md)). No lawyer's review of it is recorded (OPEN O-L1). The additions in section 5 are released with W-88 on the owner's instruction of 2026-12-22; the lawyer has not reviewed them either.
+**Status:** the owner's text of 2026-12-21 is published since 2026-12-22 ([record](../verification/OWNER_SPECS_RELEASE_2026-12-22.md)). No lawyer's review of it is recorded (OPEN O-L1). The additions in section 5 are released with W-88 on the owner's instruction of 2026-12-22; the lawyer has not reviewed them either. The assessment terms of W-106 (section 8) are built, release pending, and need legal review.
 **Rule:** later owner statements win. This text replaces the draft set of 5 November 2026 and the rulings listed in section 3.
 
 ## 1. Where the text lives
 
 - One source, `frontend/lib/legal/documents.ts`: the Privacy Policy (15 sections, with the Cancellation and Refund Policy as section 14) and the Terms & Conditions (23 sections). The owner's text of 21 December 2026 is kept word for word, checked by `website-copy.test.tsx`; section 5 lists what the 2026-12-22 text adds and section 6 what the 2026-12-24 text changes (section 7: the website brief's edits).
 - `/privacy` and `/terms` render it, and so does the card the portals open (`components/legal/`). `legal.test.tsx` checks that both read the same, that sections are numbered in order and that each page's contents list links to them.
-- The assessment consent sentence names "Terms of Service" and "Privacy Policy". Those names open the card; the Terms page itself is headed "Terms & Conditions".
+- The assessment consent checkbox names "Terms of Service" and "Privacy Policy". Those names open the card; the Terms page itself is headed "Terms & Conditions". Since W-106 the full assessment terms sit above it in a scroll box (section 8).
 
 ## 2. Versions
 
-A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Current: privacy `2026-12-24`, terms `2026-12-24`. `consent_version` (`assessment_consent_version`) names the sentence and the statements shown beside it: `2026-12-24.1`; `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
+A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Released: privacy `2026-12-24`, terms `2026-12-24`, consent `2026-12-24.1`; W-106 moves all three in its release (the values are in `backend/app/core/config.py`). `consent_version` (`assessment_consent_version`) names the checkbox and the terms shown above it; `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
 
 ## 3. What the new text changes, for the owner and the lawyer
 
 | Subject | Earlier | Now |
 |---|---|---|
-| Employer's download of a candidate's reports | The Terms said the employer may view and download them for that job only, that the candidate can withdraw consent, and that reports and recording are removed when the job closes | Not stated in the Terms. The consent screen states the download rule beside the one tick, in the wording approved on 2026-12-16 (W-51), so the recorded consent rests on what the candidate was shown. Withdrawal stays on the candidate's page |
-| Recording | Terms: camera, microphone, transcription with only the text kept, blocked paste | Terms: stated in section 6 since 2026-12-22 (section 5 below). The consent screen states the recording, who can view it and the transcription; the rules screen after it states the recording and the paste rule |
+| Employer's download of a candidate's reports | The Terms said the employer may view and download them for that job only, that the candidate can withdraw consent, and that reports and recording are removed when the job closes | Not stated in the Terms. The consent screen states the download rule beside the one tick, in the wording approved on 2026-12-16 (W-51), so the recorded consent rests on what the candidate was shown. Withdrawal is through Vivekium support since W-106; there is no control on the candidate's page |
+| Recording | Terms: camera, microphone, transcription with only the text kept, blocked paste | Terms: stated in section 6 since 2026-12-22 (section 5 below). Since W-106 there is no recording and no camera; speech is turned into text as it is spoken and the voice is not stored (section 8) |
 | Refunds | V-24: pro-rata for unused reports, no 7-day clause | Request within 7 days of payment, with deductions; paid within 10 working days |
 | Cancellation | At any time, ending at the paid period | May not be available after activation, provisioning or delivery |
 | Plan terms | Rollover, Trial and renewal written in the Terms | The Terms point to the Plans & Pricing page |
@@ -63,7 +63,7 @@ Terms sections 6 and 10 change, and the Plans & Pricing page with section 10. Th
 | "If a candidate does not open an assessment, or leaves it and does not return, no V-HINT Analysis is prepared from it." | "If a candidate does not open an assessment, no V-HINT Analysis is prepared from it. If a candidate leaves an assessment and does not return, a V-HINT Analysis may be prepared from the answers already given." |
 | Section 10 and the Plans & Pricing page: "the last question has been answered or its time has run out" | "the candidate has submitted it or its time has run out" |
 
-**Why section 10 changes.** A report is charged when a paper is handed in, by the candidate or by the clock, and never when monitoring ended the session (`services/assessment_paper/delivery.finish`; `test_the_candidate_submits_once_and_the_choices_are_scored`, `test_a_session_proctoring_ended_closes_the_paper`). The billing page already said so.
+**Why section 10 changed.** A report was charged when a paper was handed in, by the candidate or by the clock, and never when monitoring ended the session. Since W-106 a report is charged once when the interview completes ([../spec/BILLING.md](../spec/BILLING.md)).
 
 **The Privacy Policy does not change.** Section 7 says an Analysis "the candidate has allowed the employer to download" can still be downloaded after the job closes. That stays true: the consent of W-96 names downloading, and a withdrawal closes it.
 
@@ -81,6 +81,26 @@ In a separate commit for the company's lawyer, who has not reviewed it (O-L1); r
 | Terms 10 | Adds after the unfinished-assessment sentence that this includes one ended by a camera or microphone stop |
 | Both | Effective date is the day the change goes live |
 
-## 8. What none of these changes touch
+## 8. The assessment terms of W-106 (the AI interview)
+
+**Status:** built, release pending. **Legal review:** needed. The owner's specification of 2026-12-24 (section 9) gives this as draft text and asks for it to be flagged for legal review; no review is recorded (O-L1). The candidate reads it in a scroll box on the consent screen, then ticks one checkbox, which unlocks at the end of the box:
+
+"I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers."
+
+The draft terms, each item needing the lawyer's review:
+
+1. Vivekium AI will interview you in text. You may type or use the microphone.
+2. Your speech is converted to text as you speak. Your voice is not stored. No video is taken.
+3. We collect your answers, Join and Stay details, timings and browser activity such as leaving fullscreen, switching tabs and attempts to copy or paste.
+4. AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for this job. It can contain errors and supports a human decision.
+5. The hiring team for this job may view and download your report and transcript.
+6. Abuse or attempts to manipulate the AI are recorded and lower your result.
+7. Do not copy, paste, leave fullscreen or open other tabs.
+8. Once given, consent cannot be withdrawn from this screen or your account. To withdraw it, contact Vivekium support at the address in the Privacy Policy (`contact@vivekium.com`). Withdrawal does not undo processing already done.
+9. Data is kept and deleted as the Privacy Policy describes.
+
+**The public pages must agree** (`frontend/lib/legal/documents.ts`, built in the same change): Terms 6 and 10 no longer speak of a session recording, a camera or microphone stop, or spoken answers kept as recordings, and the existing contact-based withdrawal line stays. Each changed sentence also needs the lawyer's review.
+
+## 9. What none of these changes touch
 
 No price, refund term or commercial term changes. Removal of inactive profiles is off (`consent_auto_deletion_enabled`), so the policy does not promise it.

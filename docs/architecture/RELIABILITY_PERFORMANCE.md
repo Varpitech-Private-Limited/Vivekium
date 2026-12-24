@@ -11,7 +11,7 @@ The product must not crash, and must not be unreasonably slow while its services
 | Measure | Target while awake |
 |---|---|
 | Ordinary signed-in request, without a model call | 95 in 100 under 1 second |
-| Next assessment question | 95 in 100 within 5 seconds (a paper serves a question already written) |
+| Next assessment question | 95 in 100 within 5 seconds (questions are written one ahead; a wait for one is a generation pause that the clock does not count, W-106) |
 | Server errors under the planned load | Under 1 in 100 |
 | Answers, submissions, uploads, payment events | None lost |
 | Planned load | 100 people using the product, 25 of them assessing |
