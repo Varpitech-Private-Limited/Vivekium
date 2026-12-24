@@ -9,7 +9,8 @@ Four layers:
   three routes all gated on `view_review_screen`, the dashboard queries read
   the recording through a lateral join in the one statement (no N+1, no S3);
 * the ROUTES, against the migrated test database (skip cleanly without it):
-  metadata states for ready / processing / failed / conversational-no-video,
+  metadata states for ready / failed / conversational-no-video / an AI
+  interview that left a recording from before its restart,
   the preview URL plus its audit row, the download consent gate in both
   directions, the cross-tenant 404, and the HIRING TEAM scope (2026-09-24):
   a Recruiter not assigned to the job is refused while an HR Manager, who
@@ -36,19 +37,15 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
 
 def test_every_lifecycle_status_maps_to_exactly_one_dashboard_word() -> None:
-    """The whole machine, not a sample: a status added to the lifecycle must
-    land in a word here or the dashboard renders a blank cell nobody notices."""
+    """The whole machine, not a sample. Nothing processes a recording since
+    W-106, so every status but `ready` reads Failed: it will never finish."""
     for status in lifecycle.STATUSES:
         word = video_access.video_status_word(status)
-        assert word in (
-            video_access.VIDEO_READY,
-            video_access.VIDEO_PROCESSING,
-            video_access.VIDEO_FAILED,
-        ), status
+        expected = (
+            video_access.VIDEO_READY if status == lifecycle.READY else video_access.VIDEO_FAILED
+        )
+        assert word == expected, status
         assert word in video_access.VIDEO_STATUS_DETAIL
-    assert video_access.video_status_word(lifecycle.READY) == video_access.VIDEO_READY
-    for status in lifecycle.FAILURE_STATUSES:
-        assert video_access.video_status_word(status) == video_access.VIDEO_FAILED
     assert video_access.video_status_word(None) == video_access.VIDEO_NONE
 
 
@@ -155,26 +152,6 @@ def test_deleted_media_is_not_servable_however_ready_the_row_looks() -> None:
     )
 
 
-def test_can_retry_mirrors_the_lifecycles_own_retryable_set() -> None:
-    """The UI must never offer a retry the endpoint would 409. Swept over the
-    whole machine so a new failure state cannot silently diverge."""
-
-    class _Rec:
-        status = None
-        media_deleted_at = None
-
-    rec = _Rec()
-    for status in lifecycle.STATUSES:
-        rec.status = status
-        rec.media_deleted_at = None
-        assert video_access.can_retry(rec) == (
-            status in lifecycle.RETRYABLE_FAILURES
-        ), status
-        rec.media_deleted_at = datetime.now(timezone.utc)
-        assert not video_access.can_retry(rec), status
-    assert not video_access.can_retry(None)
-
-
 # ── The shapes (structural) ──────────────────────────────────────────────────
 
 
@@ -270,6 +247,7 @@ async def _seed(
     *,
     mode: str = "video_interview",
     recording_status: str | None = None,
+    composition: dict | None = None,
     download_consent: bool | None = None,
     assigned: bool = True,
 ) -> None:
@@ -278,7 +256,6 @@ async def _seed(
     from app.models.assessment import AssessmentConversation
     from app.models.candidate import JobCandidateLink
     from app.models.dual_mode import VideoRecording
-    from app.services.video import keys
 
     now = datetime.now(timezone.utc)
     async with factory() as s:
@@ -332,7 +309,7 @@ async def _seed(
                     id=fx.conv_id, tenant_id=fx.tenant_id, job_id=fx.job_id,
                     job_candidate_link_id=fx.link_id, grade="non_managerial",
                     status="active", next_question_index=0, mode=mode,
-                    started_at=now,
+                    started_at=now, composition_json=composition,
                 ))
                 await s.flush()
                 if recording_status is not None:
@@ -349,8 +326,8 @@ async def _seed(
                         # builder for it survives, the stored key is the record.
                         s3_raw_key=(f"assessment-raw/{fx.conv_id}/"
                                     f"{fx.recording_id}/raw.webm"),
-                        s3_compressed_key=keys.compressed_key(fx.conv_id,
-                                                              fx.recording_id),
+                        s3_compressed_key=(f"assessment-compressed/{fx.conv_id}/"
+                                           f"{fx.recording_id}/assessment.mp4"),
                         raw_deleted=ready,
                         started_at=now,
                     ))
@@ -415,24 +392,37 @@ async def test_metadata_states_across_the_lifecycle() -> None:
         await _cleanup(factory, fx)
 
         # A row written by the deleted video-interview mode, mid-pipeline:
-        # it still reads, labelled for what it was. Processing, nothing
-        # offered yet.
+        # it still reads, labelled for what it was. Nothing processes it any
+        # more (W-106), so it is Failed, stalled, and nothing is offered.
         fx = _Fx()
         await _seed(factory, fx, recording_status=lifecycle.COMPRESSING)
         out = await _metadata(fx, factory)
         assert out.assessment_mode_label == "Video interview"
-        assert out.video_status == "Processing"
+        assert out.video_status == "Failed"
+        assert out.video_stage == video_access.STAGE_STALLED
         assert not out.preview_available and not out.download_available
         assert not out.can_retry
         await _cleanup(factory, fx)
 
-        # Failed: Failed, retryable, still nothing to play.
+        # Failed: Failed, never retryable (the retry route is gone), nothing to play.
         fx = _Fx()
         await _seed(factory, fx, recording_status=lifecycle.COMPRESSION_FAILED)
         out = await _metadata(fx, factory)
         assert out.video_status == "Failed"
-        assert out.can_retry
+        assert not out.can_retry
         assert not out.preview_available
+        await _cleanup(factory, fx)
+
+        # An AI interview records no video. A recording an earlier assessment
+        # left on the same conversation before its restart is not its video.
+        fx = _Fx()
+        await _seed(factory, fx, mode="conversational", recording_status=lifecycle.READY,
+                    download_consent=True, composition={"format": "ai_interview_v1"})
+        out = await _metadata(fx, factory)
+        assert out.video_status == "No recording"
+        assert out.recording_id is None
+        assert out.video_stage == video_access.STAGE_MISSING
+        assert not out.preview_available and not out.download_available
         await _cleanup(factory, fx)
 
         # Ready with consent: everything available, media facts present.
@@ -533,7 +523,7 @@ async def test_preview_returns_a_time_limited_url_and_writes_the_audit_row(
 
 
 @pytest.mark.asyncio
-async def test_preview_refuses_while_processing() -> None:
+async def test_preview_refuses_a_recording_that_never_finished() -> None:
     from fastapi import HTTPException
 
     from app.api import videos as mod
@@ -631,11 +621,12 @@ async def test_download_succeeds_with_consent_and_audits(monkeypatch) -> None:
 @pytest.mark.parametrize(
     ("recording_status", "deleted", "session", "word", "detail"),
     [
-        (None, False, "active", "No recording", video_access.VIDEO_NOT_TAKEN_DETAIL),
+        (None, False, "active", "No recording",
+         "No video was recorded for this assessment."),
         (None, False, "completed", "No recording",
          "No video was recorded for this assessment."),
-        (lifecycle.COMPRESSING, False, "completed", "Processing",
-         "The recording is still being processed. Check back shortly."),
+        (lifecycle.COMPRESSING, False, "completed", "Failed",
+         "Processing this recording did not complete, so it cannot be played."),
         (lifecycle.READY, False, "completed", "Ready",
          "The assessment video is ready to preview."),
         (lifecycle.READY, True, "completed", "No recording",
@@ -832,38 +823,24 @@ def test_every_lifecycle_status_has_a_stage_and_a_sentence() -> None:
     for status in lifecycle.STATUSES:
         stage, _ = video_access.video_stage(_row(status))
         assert stage in (
-            video_access.STAGE_RECORDING, video_access.STAGE_UPLOADED,
-            video_access.STAGE_COMPRESSING, video_access.STAGE_STORING,
-            video_access.STAGE_READY, video_access.STAGE_FAILED,
+            video_access.STAGE_READY, video_access.STAGE_FAILED, video_access.STAGE_STALLED,
         ), status
         assert video_access.STAGE_DETAIL[stage]
 
 
-def test_stages_name_what_the_pipeline_is_doing() -> None:
+def test_stages_say_whether_the_recording_can_ever_be_played() -> None:
+    """Nothing processes a recording since W-106: one caught mid-pipeline is
+    stalled for good, however recently it last reported."""
     assert video_access.video_stage(None)[0] == video_access.STAGE_MISSING
     deleted = _row(lifecycle.READY, media_deleted_at=datetime.now(timezone.utc))
     assert video_access.video_stage(deleted)[0] == video_access.STAGE_MISSING
-    assert video_access.video_stage(_row(lifecycle.UPLOADED))[0] == video_access.STAGE_UPLOADED
-    assert video_access.video_stage(_row(lifecycle.COMPRESSING))[0] == video_access.STAGE_COMPRESSING
-    assert video_access.video_stage(_row(lifecycle.STORING))[0] == video_access.STAGE_STORING
+    for working in (lifecycle.RECORDING, lifecycle.UPLOADED, lifecycle.COMPRESSING,
+                    lifecycle.STORING):
+        stage = video_access.video_stage(_row(working, started_ago_minutes=1))[0]
+        assert stage == video_access.STAGE_STALLED, working
     assert video_access.video_stage(_row(lifecycle.READY))[0] == video_access.STAGE_READY
     for failure in lifecycle.FAILURE_STATUSES:
         assert video_access.video_stage(_row(failure))[0] == video_access.STAGE_FAILED
-
-
-def test_a_run_past_its_bounds_reads_stalled_not_in_progress() -> None:
-    from app.services import assessment_media_retention as retention
-
-    long_ago = int(retention.processing_stall_after().total_seconds() // 60) + 5
-    assert video_access.video_stage(
-        _row(lifecycle.COMPRESSING, started_ago_minutes=long_ago)
-    )[0] == video_access.STAGE_STALLED
-    assert video_access.video_stage(
-        _row(lifecycle.UPLOADED, started_ago_minutes=24 * 60)
-    )[0] == video_access.STAGE_STALLED
-    assert video_access.video_stage(
-        _row(lifecycle.UPLOADED, started_ago_minutes=1)
-    )[0] == video_access.STAGE_UPLOADED
 
 
 async def _expect_409(coro, expected_detail: str) -> None:

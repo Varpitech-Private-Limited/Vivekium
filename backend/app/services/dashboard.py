@@ -755,7 +755,7 @@ _UNDER_REVIEW_SQL = """
 #: dashboard/video spec §3-5). METADATA ONLY: rows, never S3, never media
 #: work, fetched inside the same single statement as everything else so the
 #: page stays one query with no per-row read.
-_ASSESSMENT_VIDEO_JOINS = """
+_ASSESSMENT_VIDEO_JOINS = f"""
     LEFT JOIN LATERAL (
         SELECT ac.mode, ac.status, ac.submit_reason
         FROM assessment_conversations ac
@@ -767,6 +767,7 @@ _ASSESSMENT_VIDEO_JOINS = """
         SELECT vr.status, vr.media_deleted_at
         FROM video_recordings vr
         WHERE vr.job_candidate_link_id = link.id
+          AND {video_access.RECORDING_BEFORE_INTERVIEW_SQL}
         ORDER BY vr.created_at DESC, vr.id DESC
         LIMIT 1
     ) vid ON true
@@ -997,7 +998,6 @@ async def candidates_page(
                     -- spec §3-5): presence facts the assembly turns into the
                     -- availability WORDS. No media, no S3, same statement.
                     conv.mode              AS assessment_mode,
-                    conv.status            AS conversation_status,
                     vid.status             AS video_recording_status,
                     vid.media_deleted_at   AS video_media_deleted_at,
                     {report_access.CONSENT_COLUMNS},
@@ -1151,7 +1151,6 @@ def assemble_row(row: Mapping[str, Any]) -> DashboardRow:
         video_status=video_access.video_words(
             row.get("video_recording_status"),
             media_deleted=row.get("video_media_deleted_at") is not None,
-            conversation_status=row.get("conversation_status"),
             withheld=shared.watch[1] if shared.watch else None,
         )[0],
     )

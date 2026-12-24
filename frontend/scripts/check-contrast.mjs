@@ -129,11 +129,6 @@ for (const [name, t] of [[":root", light], [".dark", dark]]) {
   for (const step of [1, 2, 3, 4, 5]) {
     assertRatio(`${name} rating-${step} chip text on its fill`, t[`rating-${step}-fg`], t[`rating-${step}-bg`], TEXT);
   }
-
-  // The code editor (lib/assessment/monaco-theme.ts) draws these on the surface.
-  assertRatio(`${name} editor keyword violet-700 vs surface`, t["violet-700"], surface, TEXT);
-  assertRatio(`${name} editor number violet-800 vs surface`, t["violet-800"], surface, TEXT);
-  assertRatio(`${name} editor string teal-700 vs surface`, t["teal-700"], surface, TEXT);
 }
 
 const width = Math.max(...rows.map((row) => row.label.length));

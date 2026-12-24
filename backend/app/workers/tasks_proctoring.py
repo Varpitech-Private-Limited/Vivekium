@@ -147,26 +147,19 @@ def reconcile_proctoring_sessions():
 
     Also run once when a device pause opens and when a report run fails.
 
-    Four states, and only four:
+    Three states, and only three:
 
     1. The conversation completed but the session is still active. The report
        task was enqueued and lost (broker hiccup, worker restart). Re-enqueue
        it; it closes the session itself.
-    2. A camera or microphone pause ran past its grace and no request came
-       back to settle it: the candidate closed the tab while paused. The
-       session ends exactly as a live request would have ended it
-       (`ingestion.enforce_pause`, `DEVICE_RECOVERY_TIMED_OUT`, a technical
-       failure), and that path orders the V-HINT Analysis after this commit.
-       Checked BEFORE abandonment: the rules the candidate was shown ended it
-       two minutes into the pause, not hours later.
-    3. The conversation never completed and the session has heard nothing for
+    2. The conversation never completed and the session has heard nothing for
        `credit_reconciliation.SETTLE_AFTER_HOURS`. The candidate closed the
        tab and did not return. The session is ended as `abandoned` and its
        report is enqueued. The clock is deliberately the credit reconciler's,
        so an assessment is never "abandoned" for proctoring while still
        "open" for billing, or the reverse.
 
-    4. The session ENDED (completed, terminated, abandoned or a technical
+    3. The session ENDED (completed, terminated, abandoned or a technical
        failure) more than `proctoring_report_overdue_minutes` ago and has no
        report: the report task was lost or failed after its retries. It is
        dispatched again. `report.generate` is idempotent and its insert is
@@ -202,7 +195,6 @@ def reconcile_proctoring_sessions():
                 )
             ).scalars().all()
             completed = 0
-            timed_out = 0
             abandoned = 0
             for ps in rows:
                 conversation = await session.get(AssessmentConversation, ps.conversation_id)
@@ -214,9 +206,6 @@ def reconcile_proctoring_sessions():
                         args=[str(ps.job_candidate_link_id)],
                     )
                     completed += 1
-                    continue
-                if await proctoring_ingestion.enforce_pause(session, ps, now=now) is not None:
-                    timed_out += 1
                     continue
                 last_heard = ps.last_heartbeat_at or ps.started_at or ps.consented_at
                 if last_heard >= cutoff:
@@ -256,10 +245,10 @@ def reconcile_proctoring_sessions():
                     session, "pickready.generate_proctoring_report", args=[str(link_id)]
                 )
             await session.commit()
-            if completed or timed_out or abandoned or unreported:
+            if completed or abandoned or unreported:
                 logger.info(
-                    "proctoring.reconciled completed_requeued=%d pause_timed_out=%d "
+                    "proctoring.reconciled completed_requeued=%d "
                     "abandoned=%d report_redispatched=%d",
-                    completed, timed_out, abandoned, len(unreported),
+                    completed, abandoned, len(unreported),
                 )
     _run(_task())

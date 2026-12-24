@@ -50,8 +50,7 @@ import { installLockdown, type BlockedAction, type BlockedVia, type LockdownHand
 /**
  * The hooks a field receives. `onBlockedAction` takes the kind of attempt the
  * field caught, so the session's event names it (the report itemises paste
- * attempts). The kind is REQUIRED: the CodeMirror editor that could not name
- * it is gone, and the Monaco editor names every attempt it refuses.
+ * attempts). The kind is REQUIRED so every refused attempt is named.
  */
 export type SessionFieldHooks = ProctoringFieldHooks;
 

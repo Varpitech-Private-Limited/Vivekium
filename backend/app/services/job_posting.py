@@ -272,7 +272,7 @@ def can_edit_application(
     job off every board. It does not evict the candidates already in the
     pipeline, and this predicate is what lets one of them correct an
     application the team is still reading. It says nothing about starting an
-    assessment: `assessment_paper.delivery.require_open_job` refuses that on a
+    assessment: `assessment_conversation.turns.require_open_job` refuses that on a
     closed job, and lets one that was already started be finished.
 
     Editable while the job is ACTIVE (the application is still open) and

@@ -12,8 +12,10 @@ upload is still open. The segment rows cascade with the candidate, so an
 erasure that did not name them first left the files where nothing could find
 them again.
 
-A job that stops before the assessment was started takes no more video, and
-what was stored goes at once, when the job is archived as well (O-C1).
+What was stored for an assessment not yet started goes at once when its job
+stops, when the job is archived as well (O-C1). No session is recorded since
+W-106, so each recording here is inserted as rows, the way one stored before
+it reads.
 """
 from __future__ import annotations
 
@@ -22,43 +24,53 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import text
 
 from tests import fake_s3
-from tests.recording_world import (
-    World,
-    candidate,
-    cleanup,
-    factory_or_skip,
-    resolve_ownership,
-    seed,
-)
+from tests.recording_world import World, candidate, cleanup, factory_or_skip, seed
 from tests.test_account_deletion import _redis_or_skip
-from tests.test_recording_segments import FULL, _open, _part
 
 
 async def _record(factory, monkeypatch, store, world: World) -> None:
     """One stored recording: its MP4, one uploaded segment, one still open."""
+    import uuid
+
     from app.core.db import superadmin_scope
-    from app.models.dual_mode import VideoRecording, VideoRecordingSegment
-    from app.services.video import recordings
+    from app.models.dual_mode import (
+        SEGMENT_COMPLETED,
+        SEGMENT_OPEN,
+        VideoRecording,
+        VideoRecordingSegment,
+    )
 
     await seed(factory, world)
-    resolve_ownership(monkeypatch, world)
-    started, segment = await _open(factory, world)
-    await _part(factory, world, segment.segment_id, 1, FULL)
+    recording_id = uuid.uuid4()
+    compressed = f"assessment-compressed/{world.conv_id}/{recording_id}/assessment.mp4"
+    done = f"assessment-raw/{world.conv_id}/{recording_id}/seg-0000.webm"
+    still_open = f"assessment-raw/{world.conv_id}/{recording_id}/seg-0001.webm"
+    store.objects[compressed] = b"mp4"
+    store.objects[done] = b"raw"
+    upload_id = f"upload-{recording_id}"
+    store.uploads[upload_id] = {"key": still_open, "parts": {}}
     async with factory() as s:
         async with s.begin():
             async with superadmin_scope(s):
-                row = await s.get(VideoRecordingSegment, segment.segment_id)
-                await recordings.complete_segment(s, row)
-                recording = await s.get(VideoRecording, started.recording_id)
-                recording.s3_compressed_key = f"assessment-video/{world.conv_id}.mp4"
-                store.objects[recording.s3_compressed_key] = b"mp4"
-    _, still_open = await _open(factory, world)
-    assert still_open.segment_id != segment.segment_id
-    await _part(factory, world, still_open.segment_id, 1, FULL)
+                s.add(VideoRecording(
+                    id=recording_id, tenant_id=world.tenant_id,
+                    conversation_id=world.conv_id, candidate_id=world.cand_id,
+                    job_candidate_link_id=world.link_id, status="ready",
+                    stored_format="mp4", s3_compressed_key=compressed,
+                ))
+                await s.flush()
+                s.add(VideoRecordingSegment(
+                    tenant_id=world.tenant_id, recording_id=recording_id, ordinal=0,
+                    s3_key=done, multipart_upload_id="upload-done",
+                    status=SEGMENT_COMPLETED,
+                ))
+                s.add(VideoRecordingSegment(
+                    tenant_id=world.tenant_id, recording_id=recording_id, ordinal=1,
+                    s3_key=still_open, multipart_upload_id=upload_id, status=SEGMENT_OPEN,
+                ))
 
 
 def _held(store, world: World) -> tuple[int, int]:
@@ -244,66 +256,15 @@ async def _stop_job(monkeypatch, world: World, how: str) -> None:
     await _with_factory(_go)
 
 
-async def _refusals(world: World) -> dict[str, tuple[int, str]]:
-    """What each recording route answers this candidate now."""
-    from app.api import assessment_recording as routes
-    from app.core.db import superadmin_scope
-    from app.models.dual_mode import VideoRecordingSegment
-    from app.schemas.videos import PartLinkIn, SegmentOpenIn
-    from app.services.video import recordings
-    from sqlalchemy import select
-
-    answers: dict[str, tuple[int, str]] = {}
-
-    async def _go(factory):
-        async with factory() as s:
-            async with superadmin_scope(s):
-                segment_id = await s.scalar(
-                    select(VideoRecordingSegment.id)
-                    .where(VideoRecordingSegment.recording_id == (
-                        await recordings.latest_recording(s, world.conv_id)).id)
-                    .order_by(VideoRecordingSegment.ordinal.desc()).limit(1)
-                )
-        me = candidate(world)
-        calls = {
-            "segment": lambda s: routes.open_recording_segment(
-                world.conv_id, SegmentOpenIn(source_format="video/webm"), user=me, session=s),
-            "part": lambda s: routes.sign_recording_part(
-                world.conv_id, segment_id, 2, PartLinkIn(size_bytes=len(FULL), final=False),
-                user=me, session=s),
-            "complete": lambda s: routes.complete_recording_segment(
-                world.conv_id, segment_id, user=me, session=s),
-            "finalize": lambda s: routes.finalize_recording(world.conv_id, user=me, session=s),
-        }
-        for name, call in calls.items():
-            async with factory() as s:
-                async with superadmin_scope(s):
-                    try:
-                        await call(s)
-                    except HTTPException as exc:
-                        answers[name] = (exc.status_code, exc.detail)
-                    else:
-                        answers[name] = (200, "")
-                    await s.rollback()
-
-    await _with_factory(_go)
-    return answers
-
-
 @pytest.mark.parametrize("how", ["closed", "archived"])
-def test_a_job_that_stops_before_the_start_takes_and_keeps_no_video(monkeypatch, how) -> None:
-    from app.services.assessment_paper.delivery import JOB_CLOSED_DETAIL
+def test_a_job_that_stops_before_the_start_keeps_no_video(monkeypatch, how) -> None:
     from app.workers import schedule, tasks_media
 
     monkeypatch.setenv("TASK_DISPATCH_BACKEND", "record")
     store, subject, other = _prepared(monkeypatch)
-    resolve_ownership(monkeypatch, subject)
     schedule.clear_recorded()
     try:
         asyncio.run(_stop_job(monkeypatch, subject, how))
-        assert asyncio.run(_refusals(subject)) == dict.fromkeys(
-            ("segment", "part", "complete", "finalize"), (409, JOB_CLOSED_DETAIL)
-        )
         assert "pickready.purge_assessment_media" in {
             row.task for row in schedule.recorded()
         }
@@ -314,17 +275,15 @@ def test_a_job_that_stops_before_the_start_takes_and_keeps_no_video(monkeypatch,
         _clean(subject, other)
 
 
-def test_a_started_assessment_keeps_recording_when_its_job_is_archived(monkeypatch) -> None:
+def test_a_started_assessment_keeps_its_video_when_its_job_is_archived(monkeypatch) -> None:
     from app.workers import tasks_media
 
     monkeypatch.setenv("TASK_DISPATCH_BACKEND", "record")
     store, subject, other = _prepared(monkeypatch)
-    resolve_ownership(monkeypatch, subject)
     _execute("UPDATE assessment_conversations SET started_at = now() WHERE id = :c",
              c=str(subject.conv_id))
     try:
         asyncio.run(_stop_job(monkeypatch, subject, "archived"))
-        assert {code for code, _ in asyncio.run(_refusals(subject)).values()} == {200}
         held = _held(store, subject)
         assert held[0] >= 2
         tasks_media.purge_assessment_media()
@@ -350,105 +309,28 @@ def test_a_finished_assessment_without_a_start_time_keeps_its_video(monkeypatch)
         _clean(subject, other)
 
 
-def test_a_restored_job_records_afresh_after_the_discard(monkeypatch) -> None:
-    """The discarded recording is never written to again: its media is marked
-    deleted, so no sweep would look at anything added to it."""
-    from app.workers import tasks_media
-
-    monkeypatch.setenv("TASK_DISPATCH_BACKEND", "record")
-    store, subject, other = _prepared(monkeypatch)
-    resolve_ownership(monkeypatch, subject)
-    try:
-        asyncio.run(_stop_job(monkeypatch, subject, "archived"))
-        tasks_media.purge_assessment_media()
-        _execute("UPDATE jobs SET archived_at = NULL WHERE id = :j", j=str(subject.job_id))
-        # A tab still open is refused until the session's recording is started again.
-        assert {code for code, _ in asyncio.run(_refusals(subject)).values()} == {409}
-        assert _held(store, subject) == (0, 0)
-
-        async def _again(factory):
-            started, segment = await _open(factory, subject)
-            assert segment.recording_id == started.recording_id
-            assert segment.ordinal == 0
-            await _part(factory, subject, segment.segment_id, 1, FULL)
-
-        asyncio.run(_with_factory(_again))
-        assert _held(store, subject) == (0, 1)
-        asyncio.run(_stop_job(monkeypatch, subject, "closed"))
-        tasks_media.purge_assessment_media()
-        assert _held(store, subject) == (0, 0)
-    finally:
-        _clean(subject, other)
-
-
-def test_a_request_that_read_the_recording_before_its_deletion_is_refused(monkeypatch) -> None:
-    """Each request holds the row as it was; the deletion commits; the request goes on."""
-    from sqlalchemy import select
-
-    from app.core.db import superadmin_scope
-    from app.models.dual_mode import VideoRecordingSegment
-    from app.services import assessment_media_retention
-    from app.services.video import recordings
-
-    store, subject, other = _prepared(monkeypatch)
-
-    async def _go(factory):
-        requests = {
-            "segment": lambda s, row, seg: recordings.open_segment(s, row, source_format="video/webm"),
-            "part": lambda s, row, seg: recordings.sign_part(
-                s, row, seg, part_number=2, size=len(FULL), final=False),
-            "finalize": lambda s, row, seg: recordings.finalize_recording(s, row),
-        }
-        early = []
-        for call in requests.values():
-            s = factory()
-            async with superadmin_scope(s):
-                row = await recordings.active_recording(s, subject.conv_id)
-                seg = (await s.execute(
-                    select(VideoRecordingSegment)
-                    .where(VideoRecordingSegment.recording_id == row.id)
-                    .order_by(VideoRecordingSegment.ordinal.desc()).limit(1)
-                )).scalar_one()
-            early.append((s, row, seg, call))
-        try:
-            async with factory() as s:
-                async with s.begin():
-                    async with superadmin_scope(s):
-                        await assessment_media_retention.delete_media_for_recording(
-                            s, await recordings.active_recording(s, subject.conv_id))
-            for s, row, seg, call in early:
-                assert row.media_deleted_at is None
-                async with superadmin_scope(s):
-                    with pytest.raises(recordings.RecordingRefused, match="was removed"):
-                        await call(s, row, seg)
-                    await s.rollback()  # as a refused request does; it frees the row
-        finally:
-            for s, *_ in early:
-                await s.close()
-
-    try:
-        asyncio.run(_with_factory(_go))
-        assert _held(store, subject) == (0, 0)
-    finally:
-        _clean(subject, other)
-
-
-def test_the_deletion_waits_for_a_segment_that_is_being_opened(monkeypatch) -> None:
+def test_the_deletion_waits_for_a_request_holding_the_recording(monkeypatch) -> None:
     """It takes the row lock before it lists the segments. The lock timeout
     shows that it waits, and the store shows that it had touched nothing."""
+    from sqlalchemy import select
     from sqlalchemy.exc import DBAPIError
 
     from app.core.db import superadmin_scope
+    from app.models.dual_mode import VideoRecording
     from app.services import assessment_media_retention
-    from app.services.video import recordings
 
     store, subject, other = _prepared(monkeypatch)
+
+    async def _row(s):
+        return (await s.execute(
+            select(VideoRecording).where(VideoRecording.conversation_id == subject.conv_id)
+        )).scalar_one()
 
     async def _delete(factory, *, timeout: str):
         async with factory() as s:
             async with s.begin():
                 async with superadmin_scope(s):
-                    row = await recordings.active_recording(s, subject.conv_id)
+                    row = await _row(s)
                     await s.execute(text(f"SET LOCAL lock_timeout = '{timeout}'"))
                     await assessment_media_retention.delete_media_for_recording(s, row)
 
@@ -456,11 +338,10 @@ def test_the_deletion_waits_for_a_segment_that_is_being_opened(monkeypatch) -> N
         async with factory() as s:
             async with s.begin():
                 async with superadmin_scope(s):
-                    row = await recordings.active_recording(s, subject.conv_id)
-                    await recordings.open_segment(s, row, source_format="video/webm")
+                    await s.refresh(await _row(s), with_for_update=True)
                     with pytest.raises(DBAPIError, match="lock timeout"):
                         await _delete(factory, timeout="100ms")
-                    assert _held(store, subject) == (2, 2)
+                    assert _held(store, subject) == (2, 1)
         await _delete(factory, timeout="10s")
 
     try:

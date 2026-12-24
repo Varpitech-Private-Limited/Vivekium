@@ -292,7 +292,7 @@ _FACTS = re.compile(
     r"|^(?:joining|stay)\.(?:signals|unknowns)\b"
     # The employer's own words for a skill or an outcome, and the lines that
     # quote them. What a model wrote in those lines was checked as a finding.
-    r"|\.(?:name|label|coverage|must_have_note)$"
+    r"|\.(?:name|label|coverage|must_have_note|conduct_note)$"
     r"|^parameters\[\d+\]\.(?:aligned|partial|gaps|contradictions)\["
 )
 _ITEM_NUMBER = re.compile(r"^transcript\.sections\[\d+\]\.items\[\d+\]\.number$")

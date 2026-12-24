@@ -58,7 +58,6 @@ from tests import comms_world
 #: The tasks this release converted. Pinned by name so a conversion is a
 #: reviewed change to this set, and so a revert to bypass is visible here.
 CONVERTED = {
-    "pickready.review_paper_coding",
     # Proven by `test_evaluation_readiness.py`, two companies.
     "pickready.start_waiting_matching",
     "pickready.send_lifecycle_email",
@@ -74,8 +73,6 @@ CONVERTED = {
     "pickready.release_check",
     # Q-25: proven at the end of this file, two tenants each.
     "pickready.draft_job_skills",
-    "pickready.transcribe_voice_answer",
-    "pickready.process_assessment_video",
 }
 
 _TENANT_OPENERS = {"tenant_worker_session", "_tenant_worker_session"}
@@ -500,141 +497,3 @@ async def test_the_skills_draft_writes_only_its_own_tenant(monkeypatch) -> None:
 
 async def test_a_missing_job_is_a_quiet_no_op_exactly_as_before() -> None:
     assert await asyncio.to_thread(tasks.draft_job_skills, str(uuid.uuid4())) is None
-
-
-async def _voice_answer(world) -> uuid.UUID:
-    from datetime import datetime, timezone
-
-    from app.models.assessment_pause import PAUSE_TRANSCRIPTION
-    from app.models.voice import VOICE_UPLOADED, VoiceAnswer
-    from app.services.assessment_conversation import pauses
-
-    now, voice_id = datetime.now(timezone.utc), uuid.uuid4()
-    async with worker_session() as session:
-        session.add(
-            VoiceAnswer(
-                id=voice_id, tenant_id=world.tenant, conversation_id=world.conversation,
-                question_id=world.questions[0], turn_seq=1, status=VOICE_UPLOADED,
-                s3_key=f"voice-answers/{voice_id}.webm", capture_started_at=now, uploaded_at=now,
-            )
-        )
-        await session.flush()
-        await pauses.open_pause(
-            session, world.conversation, PAUSE_TRANSCRIPTION, at=now, ref_id=voice_id,
-            max_seconds=600,
-        )
-        await session.commit()
-    return voice_id
-
-
-async def _voice_state(voice_id) -> dict:
-    (row,) = await comms_world.rows(
-        comms_world.factory(),
-        "SELECT v.status, v.transcript_text, v.audio_deleted_at IS NOT NULL AS audio_gone, "
-        "(SELECT count(*) FROM assessment_pauses p WHERE p.ref_id = v.id "
-        "  AND p.ended_at IS NULL) AS open_pauses FROM voice_answers v WHERE v.id = :v",
-        {"v": voice_id},
-    )
-    return dict(row)
-
-
-async def test_a_transcription_writes_only_its_own_tenant(monkeypatch) -> None:
-    from app.services.video import transcribe, voice
-    from app.workers import tasks_voice
-    from tests import conversation_world as cw
-    from tests.candidate_session import close_candidate_session, create_candidate_session
-
-    heard: list[str] = []
-
-    def _run(**kwargs):
-        heard.append(kwargs["audio_key"])
-        if len(heard) == 2:
-            raise transcribe.TranscriptionError("the job failed")
-        return {"results": {"transcripts": [{"transcript": "I reconciled it."}]}}
-
-    monkeypatch.setattr(transcribe, "run_transcription", _run)
-    monkeypatch.setattr(voice, "delete_verified", lambda _key: True)
-    factory = cw.sessions()
-    people = [await create_candidate_session(factory) for _ in range(3)]
-    worlds = [
-        await cw.seed(factory, candidate_id=p.candidate_id, started=True, open_turn=True)
-        for p in people
-    ]
-    try:
-        spoken, failing, other = [await _voice_answer(w) for w in worlds]
-        waiting = await _voice_state(other)
-        await asyncio.to_thread(tasks_voice.transcribe_voice_answer, str(spoken))
-        await asyncio.to_thread(tasks_voice.transcribe_voice_answer, str(failing))
-        assert await _voice_state(spoken) == {
-            "status": "transcribed", "transcript_text": "I reconciled it.",
-            "audio_gone": True, "open_pauses": 0,
-        }
-        # The failure path writes too: the capped pause the candidate reads in.
-        assert await _voice_state(failing) == {
-            "status": "failed", "transcript_text": None, "audio_gone": True, "open_pauses": 1,
-        }
-        assert await _voice_state(other) == waiting
-
-        _resolves_to(monkeypatch, tasks_voice, worlds[0].tenant)
-        with pytest.raises(ValueError, match="not found"):
-            await asyncio.to_thread(tasks_voice.transcribe_voice_answer, str(other))
-        assert await _voice_state(other) == waiting
-        assert len(heard) == 2, "another tenant's audio was sent for transcription"
-    finally:
-        for world, person in zip(worlds, people):
-            await cw.cleanup(factory, world)
-            await close_candidate_session(factory, person)
-
-
-async def _recording_state(recording_id) -> dict:
-    (row,) = await comms_world.rows(
-        comms_world.factory(),
-        "SELECT r.status, r.raw_deleted, r.s3_compressed_key IS NOT NULL AS stored, "
-        "(SELECT count(*) FROM video_recording_segments s WHERE s.recording_id = r.id "
-        "  AND s.raw_deleted_at IS NOT NULL) AS raw_gone FROM video_recordings r WHERE r.id = :r",
-        {"r": recording_id},
-    )
-    return dict(row)
-
-
-async def test_a_recording_is_processed_only_in_its_own_tenant(monkeypatch) -> None:
-    from app.workers import tasks_media
-    from tests import fake_s3, recording_world
-    from tests.test_recording_processing import _finalized_two_segments, _stub_media_tools
-
-    store = fake_s3.install(monkeypatch)
-    _stub_media_tools(monkeypatch)
-    engine, factory = await recording_world.factory_or_skip()
-    a, b = recording_world.World(), recording_world.World()
-    try:
-        ids = []
-        for world in (a, b):
-            await recording_world.seed(factory, world)
-            ids.append(await _finalized_two_segments(factory, world, monkeypatch))
-        waiting = await _recording_state(ids[1])
-        assert waiting["status"] == "uploaded"
-        await asyncio.to_thread(tasks_media.process_assessment_video, str(ids[0]))
-        assert await _recording_state(ids[0]) == {
-            "status": "ready", "raw_deleted": True, "stored": True, "raw_gone": 2,
-        }
-        assert await _recording_state(ids[1]) == waiting
-
-        held = set(store.objects)
-        _resolves_to(monkeypatch, tasks_media, a.tenant_id)
-        with pytest.raises(ValueError, match="not found"):
-            await asyncio.to_thread(tasks_media.process_assessment_video, str(ids[1]))
-        assert await _recording_state(ids[1]) == waiting
-        assert set(store.objects) == held
-    finally:
-        await recording_world.cleanup(factory, a)
-        await recording_world.cleanup(factory, b)
-        await engine.dispose()
-
-
-async def test_a_missing_voice_answer_or_recording_is_an_error_exactly_as_before() -> None:
-    from app.workers import tasks_media, tasks_voice
-
-    with pytest.raises(ValueError, match="voice answer .* not found"):
-        await asyncio.to_thread(tasks_voice.transcribe_voice_answer, str(uuid.uuid4()))
-    with pytest.raises(ValueError, match="Video recording .* not found"):
-        await asyncio.to_thread(tasks_media.process_assessment_video, str(uuid.uuid4()))

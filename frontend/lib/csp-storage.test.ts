@@ -47,3 +47,35 @@ describe("CSP and the demo's GitHub reading", () => {
     for (const { host, value } of policies) if (!host) expect(value).not.toMatch(/api\.github\.com|raw\.githubusercontent/);
   });
 });
+
+describe("CSP and the spoken-answer stream", () => {
+  const voice = "wss://transcribestreaming.ap-south-1.amazonaws.com:8443";
+  const load = async () => {
+    const { default: config } = await import("../next.config.js");
+    const rules: Array<{ source: string; has?: unknown; headers: Array<{ key: string; value: string }> }> =
+      await config.headers!();
+    const header = (rule: (typeof rules)[number], key: string) => rule.headers.find((h) => h.key === key)?.value;
+    const product = rules.find((rule) => rule.source === "/:path*" && !rule.has)!;
+    return { rules, header, product };
+  };
+
+  it("lets the product connect to Amazon Transcribe streaming", async () => {
+    const { header, product } = await load();
+    const connect = header(product, "Content-Security-Policy")!.split("; ").find((d) => d.startsWith("connect-src "))!;
+    expect(connect.split(" ")).toContain(voice);
+  });
+
+  it("keeps the stream out of every demo policy", async () => {
+    const { rules, header, product } = await load();
+    const demos = rules.filter((rule) => rule !== product).map((rule) => header(rule, "Content-Security-Policy")).filter(Boolean);
+    expect(demos.length).toBeGreaterThan(0);
+    for (const policy of demos) expect(policy).not.toContain("transcribestreaming");
+  });
+
+  it("turns the camera off and leaves the microphone to this origin", async () => {
+    const { header, product } = await load();
+    const permissions = header(product, "Permissions-Policy")!.split(", ");
+    expect(permissions).toContain("camera=()");
+    expect(permissions).toContain("microphone=(self)");
+  });
+});

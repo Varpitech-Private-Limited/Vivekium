@@ -74,14 +74,14 @@ QUESTION = "Tell me about a time you tuned Kafka consumer lag in production."
 # ── The public shape other code imports ─────────────────────────────────────
 
 
-def test_labels_include_shallow_as_a_distinct_relevance_failure() -> None:
+def test_the_labels_are_the_interviews_words() -> None:
     assert LABELS == (
         "substantive",
         "empty",
         "gibberish",
         "off_topic",
-        "shallow",
-        "evasive",
+        "abusive",
+        "injection",
     )
 
 
@@ -199,35 +199,6 @@ async def test_off_topic_is_flagged_but_still_scorable(
     assert result.needs_rechallenge is True
     # Real text stays scorable: marking it unanswered would reach a low grade by
     # a dishonest route and would discard what the candidate actually wrote.
-    assert result.scorable is True
-
-
-@pytest.mark.asyncio
-async def test_evasive_is_flagged_but_still_scorable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        answer_classification.llm_router,
-        "invoke_llm",
-        _returns(
-            {
-                "label": "evasive",
-                "confidence": "medium",
-                "reason": "generalities about teamwork, no specific instance",
-            }
-        ),
-    )
-    result = await classify(
-        session=None,
-        question=QUESTION,
-        answer=(
-            "I always believe performance work should be data driven and that "
-            "the team should own its own reliability outcomes collectively."
-        ),
-        transcript=None,
-    )
-    assert result.label == "evasive"
-    assert result.needs_rechallenge is True
     assert result.scorable is True
 
 
@@ -370,7 +341,7 @@ async def test_a_non_word_confidence_is_downgraded_not_discarded(
         answer_classification.llm_router,
         "invoke_llm",
         _returns(
-            {"label": "evasive", "confidence": confidence, "reason": "generalities"}
+            {"label": "off_topic", "confidence": confidence, "reason": "another question"}
         ),
     )
     result = await classify(
@@ -379,7 +350,7 @@ async def test_a_non_word_confidence_is_downgraded_not_discarded(
         answer="Performance work should always be driven by good data.",
         transcript=None,
     )
-    assert result.label == "evasive"
+    assert result.label == "off_topic"
     assert result.confidence == "low"
     assert isinstance(result.confidence, str)
 

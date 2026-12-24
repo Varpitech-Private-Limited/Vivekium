@@ -17,8 +17,8 @@ the plan works against this module unchanged.
 
 WHO CALLS WHAT (PLAN-p3 3.4 and 3.7)
 ------------------------------------
-Proctoring opens and closes `device_loss` pauses when a camera or microphone
-stops and comes back (`services/proctoring/device_pause.py`), and `warning`
+`device_loss` pauses belong to sessions before W-106 (no device pause since);
+proctoring opens and closes `warning`
 pauses while a blocking warning is on the candidate's screen. The voice answer
 route opens and closes `transcription` pauses. The turn timer only READS, via
 `pauses_for_turn`, and subtracts the union of what it gets back.
@@ -65,6 +65,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.assessment import AssessmentConversation
 from app.models.assessment_pause import (
     PAUSE_DEVICE_LOSS,
+    PAUSE_GENERATION,
     PAUSE_REASONS,
     PAUSE_TRANSCRIPTION,
     PAUSE_WARNING,
@@ -73,6 +74,7 @@ from app.models.assessment_pause import (
 
 __all__ = [
     "PAUSE_DEVICE_LOSS",
+    "PAUSE_GENERATION",
     "PAUSE_TRANSCRIPTION",
     "PAUSE_WARNING",
     "PAUSE_REASONS",

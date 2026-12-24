@@ -151,3 +151,6 @@ class AssessmentInputs:
     subject_names: tuple[str, ...] = ()
     #: The Validation section, the application's fields VERBATIM, unrated.
     validation: Mapping[str, Any] = field(default_factory=dict)
+    #: Grade words the overall is lowered for confirmed abuse or injection in an
+    #: AI interview (`miti.interview.Conduct.steps`). 0 for every other format.
+    conduct_steps: int = 0

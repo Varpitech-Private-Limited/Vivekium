@@ -58,6 +58,7 @@ from app.main import app
 from app.models.enums import Role
 from app.services import application_validation
 from harness.context import CLIENT_GUARD, Observation, ScenarioContext
+from harness.golden_journey import DESKTOP_CHROME
 from harness.world import World, session_factory
 
 __all__ = ["Application", "WorkloadError", "registered", "run_step"]
@@ -210,7 +211,7 @@ class Application:
         app.dependency_overrides[get_candidate_db] = _candidate_db
         app.dependency_overrides[get_superadmin_db] = _superadmin_db
         CLIENT_GUARD.__enter__()
-        self._client = TestClient(app)
+        self._client = TestClient(app, headers={"user-agent": DESKTOP_CHROME})
         self._client.__enter__()
         return self
 
@@ -948,7 +949,7 @@ def _open_an_uninvited_assessment(
         ctx,
         "open_an_uninvited_assessment",
         "POST",
-        f"{V2}/assessments/papers/{link}/start",
+        f"{V2}/assessments/conversations/links/{link}/start",
     )
     ctx.stage("uninvited_assessment_attempted")
 
@@ -1293,64 +1294,61 @@ def _drive_the_golden_journey(app_client: Application, ctx: ScenarioContext) -> 
     )
 
 
-def _write_a_paper(ctx: ScenarioContext, *, checker_agrees: bool) -> None:
-    """Run the REAL question task for this world's application, with the writer
-    and the blind checker scripted at the router. What each was sent is recorded
-    as facts: a step never asserts."""
-    from app.services.assessment_paper.generation import PaperIncomplete  # noqa: PLC0415
+def _prepare_an_interview(ctx: ScenarioContext, *, writer_works: bool) -> None:
+    """Run the REAL question task for this world's application, with the
+    interview writer scripted at the router. `writer_works=False` scripts a
+    writer whose every question breaks the style rules. What it was sent is
+    recorded as facts: a step never asserts."""
+    from app.services.assessment_conversation.generation import (  # noqa: PLC0415
+        QuestionsIncomplete,
+    )
     from app.workers.tasks_questions import generate_candidate_questions  # noqa: PLC0415
-    from harness.doubles import paper_model  # noqa: PLC0415
+    from harness.doubles import interview_model  # noqa: PLC0415
     from harness.doubles.golden_model import GoldenModel  # noqa: PLC0415
 
-    sent: dict[str, list[str]] = {paper_model.WRITE_TASK: [], paper_model.CHECK_TASK: []}
+    sent: list[str] = []
 
-    def _scripted(task: str) -> Callable[[Any, Any], Any]:
-        def answer(model: Any, messages: Any) -> Any:
-            request = json.loads(messages[-1]["content"])
-            sent[task].append(messages[-1]["content"])
-            said = paper_model.ANSWERS[task](request)
-            if task == paper_model.CHECK_TASK and not checker_agrees:
-                for reading in said["answers"]:
-                    reading.update(ambiguous=True, problem="Two options are equally defensible.")
-            return said
+    def _answer(model: Any, messages: Any) -> Any:
+        request = json.loads(messages[-1]["content"])
+        sent.append(messages[-1]["content"])
+        said = interview_model.ANSWERS[interview_model.WRITE_TASK](request)
+        if not writer_works and "question" in said:
+            # Two questions in one turn, naming a file: the style check refuses it.
+            said = {"question": "What is in settle.py? And which test failed?"}
+        return said
 
-        return answer
-
-    model = GoldenModel(script={task: _scripted(task) for task in sent})
+    model = GoldenModel(script={interview_model.WRITE_TASK: _answer})
     try:
         with model.installed():
             generate_candidate_questions(str(ctx.world.id("link")))
-        ctx.stage("paper_written")
-    except PaperIncomplete as exc:
-        ctx.facts["paper_refused"] = type(exc).__name__
-        ctx.stage("paper_refused")
-    checked = "\n".join(sent[paper_model.CHECK_TASK])
-    ctx.facts["paper_checker_calls"] = len(sent[paper_model.CHECK_TASK]) > 0
-    ctx.facts["paper_checker_saw_a_key"] = any(
-        f'"{name}"' in checked
-        for name in ("correct", "correct_option_id", "correct_option_ids", "level", "shows", "explanation", "expected_approach")
-    )
-    ctx.facts["paper_unscripted_model_calls"] = sorted(set(model.unscripted))
+        ctx.stage("interview_prepared")
+    except QuestionsIncomplete as exc:
+        ctx.facts["interview_refused"] = type(exc).__name__
+        ctx.stage("interview_refused")
+    ctx.facts["interview_writer_calls"] = len(sent)
+    ctx.facts["interview_writer_called"] = bool(sent)
+    ctx.facts["interview_writer_saw_pay"] = any("ctc" in text.lower() for text in sent)
+    ctx.facts["interview_unscripted_model_calls"] = sorted(set(model.unscripted))
 
 
-def _write_the_paper(app_client: Application, ctx: ScenarioContext) -> None:
-    _write_a_paper(ctx, checker_agrees=True)
+def _prepare_the_interview(app_client: Application, ctx: ScenarioContext) -> None:
+    _prepare_an_interview(ctx, writer_works=True)
 
 
-def _write_the_paper_again(app_client: Application, ctx: ScenarioContext) -> None:
-    """A redelivered task: the paper that stands is kept."""
-    _write_a_paper(ctx, checker_agrees=True)
-    ctx.facts["paper_rewritten_on_redelivery"] = ctx.facts["paper_checker_calls"]
+def _prepare_the_interview_again(app_client: Application, ctx: ScenarioContext) -> None:
+    """A redelivered task: the questions that stand are kept."""
+    _prepare_an_interview(ctx, writer_works=True)
+    ctx.facts["interview_rewritten_on_redelivery"] = ctx.facts["interview_writer_calls"] > 0
 
 
-def _write_a_paper_nobody_confirms(app_client: Application, ctx: ScenarioContext) -> None:
-    _write_a_paper(ctx, checker_agrees=False)
+def _prepare_an_interview_nobody_can_write(app_client: Application, ctx: ScenarioContext) -> None:
+    _prepare_an_interview(ctx, writer_works=False)
 
 
 _STEPS: dict[str, Callable[[Application, ScenarioContext], None]] = {
-    "write_the_paper": _write_the_paper,
-    "write_the_paper_again": _write_the_paper_again,
-    "write_a_paper_nobody_confirms": _write_a_paper_nobody_confirms,
+    "prepare_the_interview": _prepare_the_interview,
+    "prepare_the_interview_again": _prepare_the_interview_again,
+    "prepare_an_interview_nobody_can_write": _prepare_an_interview_nobody_can_write,
     "probe_health": _probe_health,
     "create_job": _create_job,
     "apply_to_job": _apply_to_job,

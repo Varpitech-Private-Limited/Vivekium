@@ -38,7 +38,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
-from harness.doubles import paper_model
+from harness.doubles import interview_model
 from harness.doubles.vhint_model import Model as VHintModel
 
 __all__ = ["GoldenModel", "UnscriptedTask"]
@@ -186,8 +186,8 @@ def _yukti(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
 
 # ── Question writing ─────────────────────────────────────────────────────────
 
-def _paper(answer: Callable[[Mapping[str, Any]], Any]) -> Answer:
-    """The assessment paper's writer and its blind checker (`paper_model`)."""
+def _interview(answer: Callable[[Mapping[str, Any]], Any]) -> Answer:
+    """The interview's question writer (`interview_model`)."""
     return lambda model, messages: answer(_user_payload(messages))
 
 
@@ -314,7 +314,11 @@ def _answer_evaluation(model: "GoldenModel", messages: Sequence[Mapping[str, Any
     if not isinstance(request, Mapping) or not str(request.get("answer") or "").strip():
         raise UnscriptedTask("answer_evaluation was asked about no answer")
     if "question" in request:
-        return {"score": JUDGED_SCORE, "band": "90_100"}
+        # An interview question's grade carries its short reason (W-106).
+        return {
+            "score": JUDGED_SCORE, "band": "90_100",
+            "reason": "Names the decision, the reason for it and what changed afterwards.",
+        }
     words = str(request["answer"]).split()
     return {
         "score": JUDGED_SCORE,
@@ -409,7 +413,7 @@ SCRIPT: dict[str, Answer] = {
     "assessment_context": _assessment_context,
     "yukti_matching": _yukti,
     "extraction": _extraction,
-    **{task: _paper(answer) for task, answer in paper_model.ANSWERS.items()},
+    **{task: _interview(answer) for task, answer in interview_model.ANSWERS.items()},
     "coding_quality_review": _coding_review,
     "conversation_turn": _conversation_turn,
     "answer_evaluation": _answer_evaluation,

@@ -33,9 +33,6 @@ class ProctoringConfig:
     heartbeat_interval_seconds: int
     heartbeat_gap_seconds: int
     integrity_failure_termination_seconds: int
-    device_max_pauses: int
-    device_grace_seconds: int
-    device_glitch_seconds: int
     baseline_answers: int
     fast_entry_multiplier: float
     fast_entry_sustained_seconds: int
@@ -67,12 +64,6 @@ CLIENT_FIELDS: tuple[str, ...] = (
     "display_check_interval_seconds",
     "heartbeat_interval_seconds",
     "integrity_failure_termination_seconds",
-    # The browser holds a camera or microphone loss back for the glitch window
-    # before reporting it. The grace and the pause allowance are deliberately
-    # NOT client fields: the browser decides neither, and reads both from the
-    # server's `pause` state on every ingest and heartbeat response
-    # (`schemas.proctoring.PauseOut`), with the grace as a server deadline.
-    "device_glitch_seconds",
     "mouse_sample_hz",
     "max_keystroke_samples",
     "event_batch_max",

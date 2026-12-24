@@ -7,15 +7,13 @@ consent controls be preserved for the media now being stored.
 
 `tests/test_proctoring_no_media.py` guards the BOUNDARY (who may write media,
 what may leave the backend). This file guards the LIFECYCLE: that a
-proctored-session recording takes the storage half of the pipeline and not the
-scoring half, that a deletion is confirmed rather than assumed, and that the
-retention sweep converges instead of enumerating the same rows for ever.
+deletion is confirmed rather than assumed, and that the retention sweep
+converges instead of enumerating the same rows for ever. No session is recorded
+since W-106; these rules govern the recordings stored before it.
 
 These are pure-function and source tests on purpose. The database-backed
-behaviour is covered by `tests/test_recording_segments.py` and
-`tests/test_media_retention_d4.py`, which drive the real tables; what is
-asserted here is the set of decisions a future change is most likely to break
-without any test noticing.
+behaviour is covered by `tests/test_recordings_are_erased.py` and
+`tests/test_media_retention_d4.py`, which drive the real tables.
 """
 from __future__ import annotations
 
@@ -34,7 +32,6 @@ from app.models.dual_mode import (
     VideoRecording,
 )
 from app.services import assessment_media_retention as media_retention
-from app.services.video import keys, lifecycle
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 APP = BACKEND / "app"
@@ -72,69 +69,6 @@ def test_the_check_constraint_matches_the_python_vocabulary() -> None:
     assert "KINDS = " in migration
     for kind in RECORDING_KINDS:
         assert f'"{kind}"' in migration
-
-
-def test_nothing_in_the_pipeline_can_reach_a_scorer() -> None:
-    """THE ENFORCEMENT OF P3 IS A MISSING STEP, not a flag. The deleted
-    interview half extracted audio, transcribed it, segmented it and wrote it
-    into the records the scorers read, then completed the assessment. None of
-    those steps exists in the pipeline any more, defined or called, so there
-    is no code path from a stored recording to a grade."""
-    source = (APP / "services" / "video" / "processing.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    defined = {
-        node.name for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-    }
-    called = {
-        node.func.id for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-    } | {
-        node.func.attr for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-    }
-    for banned in (
-        "run_transcription",
-        "segment_transcript",
-        "write_transcript_records",
-        "complete_assessment",
-        "extract_audio",
-    ):
-        assert banned not in defined | called, (
-            f"the recording pipeline names {banned}(). That step feeds the "
-            "records a scorer reads, and a monitoring recording must not."
-        )
-
-
-def test_one_task_one_path_and_no_branch_on_the_kind() -> None:
-    """With one kind written there is one path, and the pipeline must not
-    grow a branch on `kind` that a future second kind could fall through."""
-    source = (APP / "services" / "video" / "processing.py").read_text(encoding="utf-8")
-    assert "recording.kind" not in source
-    tasks = "\n".join(
-        module.read_text(encoding="utf-8")
-        for module in sorted((APP / "workers").glob("tasks*.py"))
-    )
-    assert "pickready.process_assessment_video" in tasks
-    assert "process_proctored_session" not in tasks
-
-
-# ── Keys carry ids only, for both kinds ──────────────────────────────────────
-
-
-def test_the_object_key_still_carries_nothing_but_ids() -> None:
-    """The proctored recording reuses the one key builder, so the no-PII rule
-    it already enforced now covers the new artifact for free."""
-    conversation_id = uuid.uuid4()
-    recording_id = uuid.uuid4()
-    for key in (
-        keys.segment_key(conversation_id, recording_id, 0, "video/webm"),
-        keys.compressed_key(conversation_id, recording_id),
-    ):
-        assert str(conversation_id) in key
-        assert str(recording_id) in key
-        assert "@" not in key
-        assert ".." not in key
 
 
 # ── The deletion lifecycle ───────────────────────────────────────────────────
@@ -284,29 +218,6 @@ def test_the_retention_query_reads_both_stored_dates_and_skips_deleted_rows() ->
     assert "retention_days" not in source[source.index("async def due_recordings"):]
 
 
-def test_the_stored_at_stamp_is_the_verified_store() -> None:
-    """`stored_at` is stamped where the compressed object was HEAD-confirmed,
-    and nowhere else. Stamping it at upload would claim stored media that
-    might never have been stored at all."""
-    source = (APP / "services" / "video" / "processing.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    stamped = [
-        node for node in ast.walk(tree)
-        if isinstance(node, ast.Assign)
-        and any(
-            isinstance(target, ast.Attribute) and target.attr == "stored_at"
-            for target in node.targets
-        )
-    ]
-    assert len(stamped) == 1, "stored_at is stamped more than once"
-    function = next(
-        node for node in ast.walk(tree)
-        if isinstance(node, ast.AsyncFunctionDef) and node.name == "process_recording"
-    )
-    body = ast.unparse(function)
-    assert body.index("head_size(") < body.index("stored_at =")
-
-
 # ── The erasure and job-closure hooks ────────────────────────────────────────
 
 
@@ -404,35 +315,3 @@ def test_every_media_route_is_behind_the_review_capability() -> None:
         wanted = "DOWNLOAD_REPORTS" if "download" in route.name else "VIEW_DETAILED_ANALYSIS"
         assert f"require_capability(caps.{wanted})" in text, route.name
         assert "get_tenant_db" in text, route.name
-
-
-def test_the_proctored_recording_start_is_gated_by_the_proctoring_gate() -> None:
-    """Media is captured during a proctored assessment and at no other time,
-    so a session that may not proceed may not be recorded. And there is no
-    enable flag next to it: P4 was re-affirmed by the same ruling."""
-    # The recording routes were carved out of `api/assessments.py` on
-    # 2026-09-24 (PLAN-p3 WP0), and the report routes moved to
-    # `api/assessment_reports.py` (PLAN-p5 WP5-F); the flag sweep covers all three.
-    source = "\n".join(
-        (APP / "api" / name).read_text(encoding="utf-8")
-        for name in (
-            "assessment_reports.py",
-            "assessment_conversation.py",
-            "assessment_recording.py",
-        )
-    )
-    tree = ast.parse(
-        (APP / "api" / "assessment_recording.py").read_text(encoding="utf-8")
-    )
-    function = next(
-        node for node in ast.walk(tree)
-        if isinstance(node, ast.AsyncFunctionDef) and node.name == "start_session_media"
-    )
-    body = ast.unparse(function)
-    assert "proctoring_gate.require_active" in body
-    assert "assessment_consent.require_consent" in body
-    for banned in ("proctoring_enabled", "media_enabled", "recording_enabled"):
-        assert banned not in source, (
-            f"{banned} appears in the assessment routes. Proctoring is "
-            "mandatory and media storage is required; neither is a flag."
-        )

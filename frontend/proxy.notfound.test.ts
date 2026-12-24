@@ -44,7 +44,7 @@ describe("the private areas", () => {
   });
 
   it("open with a session", () => {
-    for (const path of ["/org/jobs", "/portal", "/monaco/vs/loader.js"]) {
+    for (const path of ["/org/jobs", "/portal", "/pcm-worklet.js"]) {
       expect(go("app.vivekium.com", path, session).headers.get("x-middleware-next"), path).toBe("1");
     }
   });
@@ -96,7 +96,7 @@ describe("no real route is answered with the 404", () => {
 
   it("finds the routes and the files", () => {
     expect(topLevelRoutes()).toEqual(expect.arrayContaining(["org", "portal", "why", "pricing", "assessments"]));
-    // A clean checkout has only the tracked files; `public/monaco` is copied in by predev and prebuild.
+    // A clean checkout has only the tracked files.
     expect(proxiedPublicFiles().length).toBeGreaterThanOrEqual(2);
   });
 

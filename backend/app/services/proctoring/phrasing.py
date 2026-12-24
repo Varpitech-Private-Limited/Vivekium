@@ -43,7 +43,6 @@ __all__ = [
     "outcome_sentence",
     "warning_message",
     "termination_message",
-    "pause_message",
     "pause_summary",
     "candidate_rules",
     "blocked_kind",
@@ -244,10 +243,10 @@ _FINDINGS: dict[str, str] = {
         "The camera was covered for {duration}, and the assessment was "
         "ended."
     ),
-    # The four losses PAUSE the assessment (catalog Path P, 2026-09-24). The
-    # sentence says what stopped and how often; whether each pause was
-    # recovered is the pause sentence's job (`pause_summary`), so a loss is
-    # never described as having ended the assessment when it did not.
+    # The four losses paused the assessment before W-106. The sentence says
+    # what stopped and how often; whether each pause was recovered is the
+    # pause sentence's job (`pause_summary`), so a loss is never described as
+    # having ended the assessment when it did not.
     "CAMERA_PERMISSION_LOST": (
         "Camera access was switched off {times} during the assessment."
     ),
@@ -310,6 +309,18 @@ _FINDINGS: dict[str, str] = {
         "camera can see. This is context about the room, not about the candidate."
     ),
     "BLOCKED_ACTION_ATTEMPTED": BLOCKED_ACTIONS_NOTE,
+    "KEYBOARD_SHORTCUT_BLOCKED": (
+        "A keyboard shortcut the page blocks was pressed {times}."
+    ),
+    "ABUSIVE_INPUT": (
+        "{answers} abusive. The interviewer warned the candidate and moved to "
+        "the next question."
+    ),
+    "PROMPT_INJECTION_ATTEMPT": (
+        "{answers} an attempt to change the interviewer's instructions or to "
+        "get the scoring guide. The interviewer warned the candidate and moved "
+        "to the next question."
+    ),
     "FAST_TEXT_ENTRY": (
         "{answers} entered faster than a person can usually type, or far faster "
         "than the candidate's own typing elsewhere in the assessment. This can "
@@ -421,6 +432,9 @@ _ACTIVITY: dict[str, str] = {
     "SESSION_QUALITY_DEGRADED": "Monitoring ran at a reduced rate",
     "LOW_LIGHT": "Lighting was poor",
     "BLOCKED_ACTION_ATTEMPTED": "A blocked action was attempted",
+    "KEYBOARD_SHORTCUT_BLOCKED": "A blocked keyboard shortcut was pressed",
+    "ABUSIVE_INPUT": "An answer was abusive",
+    "PROMPT_INJECTION_ATTEMPT": "An answer tried to change the interviewer's instructions",
     "FAST_TEXT_ENTRY": "An answer was entered much faster than typing usually is",
     "QUICK_ANSWER_AFTER_GAP": "An answer was typed very quickly after a long stretch with no typing",
     "RECRUITER_CONTINUED": "The hiring team chose to continue the assessment",
@@ -637,12 +651,12 @@ def outcome_sentence(
 
 _WARNINGS: dict[str, tuple[str, str]] = {
     "FULLSCREEN_EXITED": (
-        "The assessment left fullscreen",
-        "return to fullscreen and stay there",
+        "The interview left fullscreen. Other tabs or windows are not allowed",
+        "return to fullscreen to continue",
     ),
     "WINDOW_FOCUS_LOST": (
-        "You left the assessment window",
-        "keep this window in front until you finish",
+        "Other tabs or windows are not allowed",
+        "return to this window and to fullscreen to continue",
     ),
     "BLOCKED_ACTION_ATTEMPTED": (
         "Copying and pasting are blocked in this assessment",
@@ -745,133 +759,54 @@ def termination_message(reason_code: str, *, outcome: str) -> str:
     return _TERMINATIONS[reason_code] + _TERMINATION_TAIL
 
 
-# ── Candidate-facing: the device pause (master prompt, Phase 3) ──────────────
-
-_DEVICE_NAME: dict[str, str] = {
-    "CAMERA_PERMISSION_LOST": "camera",
-    "CAMERA_STREAM_FAILED": "camera",
-    "MIC_PERMISSION_LOST": "microphone",
-    "MIC_STREAM_FAILED": "microphone",
-}
-_DEVICE_FIX: dict[str, str] = {
-    "CAMERA_PERMISSION_LOST": "allow camera access for this page again in your browser",
-    "CAMERA_STREAM_FAILED": (
-        "check that your camera is connected and that no other application is using it"
-    ),
-    "MIC_PERMISSION_LOST": "allow microphone access for this page again in your browser",
-    "MIC_STREAM_FAILED": (
-        "check that your microphone is connected and that no other application is using it"
-    ),
-}
-_ANY_DEVICE_FIX = (
-    "check that your camera and microphone are connected and allowed for this "
-    "page in your browser"
-)
+# ── Candidate-facing: the rules before the interview (W-106) ─────────────────
 
 
-def pause_message(
-    opened_by: str | None, *, pauses_used: int, max_pauses: int, grace_seconds: int
-) -> str:
-    """What the candidate reads while the assessment is paused.
-
-    Names the device and what to do, gives the time allowed in words (the
-    screen shows the countdown beside it), and says plainly what the next stop
-    will mean, because the candidate was told the rule before starting and
-    must not learn it for the first time at the moment it ends their session.
-    """
-    device = _DEVICE_NAME.get(opened_by or "", "camera or microphone")
-    fix = _DEVICE_FIX.get(opened_by or "", _ANY_DEVICE_FIX)
-    window = duration_phrase(grace_seconds * _MS_PER_SECOND)
-    remaining = max_pauses - pauses_used
-    if remaining <= 0:
-        tail = (
-            "This is the last pause allowed: if your camera or microphone stops "
-            "again, the assessment will end."
-        )
-    elif remaining == 1:
-        tail = (
-            "One more pause is allowed after this one. After that, the "
-            "assessment will end if your camera or microphone stops again."
-        )
-    else:
-        tail = (
-            f"{number_word(remaining).capitalize()} more pauses are allowed after "
-            "this one."
-        )
-    return (
-        f"Your {device} has stopped, so the assessment is paused and its clock "
-        f"has stopped. You have {window} to fix it: {fix}. {tail} Your answers "
-        "so far are saved."
-    )
-
-
-_PAPER_RULES = (
-    "The paper has 30 questions, shown one at a time. You can mark a question "
-    "for later and come back to it. Only marked questions open again. An answer "
-    "you submit is final.",
-    "One clock of 60 minutes covers the whole paper, measured by our server. "
-    "It keeps running if you lose your internet connection. When the time runs "
-    "out, your paper is handed in with the answers you have chosen.",
-)
-_CONVERSATION_RULES = (
-    "Questions come one at a time in a fixed order. You cannot skip a question "
-    "or change an answer once you submit it.",
-    "Each question has its own time limit, measured by our server. When the "
-    "time runs out, whatever you have written is submitted.",
-)
-
-
-def candidate_rules(config: ProctoringConfig, *, paper: bool = True) -> list[str]:
-    """The monitoring rules, read to the candidate before they start.
+def candidate_rules(config: ProctoringConfig) -> list[str]:
+    """The rules, read to the candidate before they start.
 
     Composed from the SAME configuration the server enforces, so the screen
-    can never describe a rule the pipeline is not applying: change the grace
-    or the pause count and this text changes with it. Served by
+    can never describe a rule the pipeline is not applying. Served by
     `GET /proctoring/config`; the consent screen renders it and words nothing
-    itself. `paper=False` is the assessment that existed before the paper, for
-    a candidate finishing one (W-91).
+    itself. It never claims that a shortcut the operating system handles
+    (switching windows, the Windows key, Ctrl+Alt+Del) is blocked, because a
+    web page cannot block those.
     """
-    grace = duration_phrase(config.device_grace_seconds * _MS_PER_SECOND)
     warnings = number_word(config.max_warnings)
-    if config.device_max_pauses > 0:
-        pause_rule = (
-            "If your camera or microphone stops, the assessment pauses, its "
-            f"clock stops, and you have {grace} to fix it. This can happen at "
-            f"most {count_word(config.device_max_pauses)}. A further stop, or "
-            f"not fixing it within {grace}, ends the assessment."
-        )
-    else:
-        pause_rule = (
-            "If your camera or microphone stops, the assessment ends, so check "
-            "both before you start."
-        )
-    rules = [
+    return [
         (
-            "Your camera and microphone record the session for the hiring team "
-            "and must stay on for the whole assessment. Nothing is judged from "
-            "the picture or the sound."
+            "Vivekium AI interviews you in text. You may type or use the "
+            "microphone: your speech is turned into text as you speak, and "
+            "your voice is not stored. No camera is used and the session is "
+            "not recorded."
         ),
         (
-            "Stay in fullscreen and keep this window in front until you finish. "
-            "Each of these counts as one attempt to break the rules: leaving "
-            "fullscreen, switching tab or leaving the window, trying to copy or "
-            "paste, typing far faster than you did earlier, and entering an "
-            f"answer very quickly after a long pause. You are warned for the "
-            f"first {warnings}. The assessment is never stopped for them: you "
-            "can always finish, and every attempt is recorded for the hiring team."
+            "Use Chrome or Microsoft Edge on a desktop or laptop computer, and "
+            "stay in fullscreen until you finish. Other tabs or windows are "
+            "not allowed."
         ),
-        pause_rule,
+        (
+            "Copying, cutting, pasting, dragging text, right-click and the "
+            "keyboard shortcuts the page can catch are blocked."
+        ),
+        (
+            "Leaving fullscreen, switching tab or leaving the window, trying to "
+            "copy or paste, typing far faster than you did earlier, and "
+            "entering an answer very quickly after a long pause are each "
+            f"recorded for the hiring team. You are warned for the first "
+            f"{warnings}. None of them ever ends the interview."
+        ),
+        (
+            "Abuse or attempts to manipulate the AI are recorded and lower "
+            "your result."
+        ),
+        (
+            "Questions come one at a time. An answer you send is final, and "
+            "you cannot go back. One clock covers the whole interview, "
+            "measured by our server; time spent waiting for the next question "
+            "to be prepared does not count."
+        ),
     ]
-    rules.extend(
-        [
-            (
-                "Copying, cutting, pasting and dragging text are blocked, and "
-                "every attempt is noted in the report."
-            ),
-            *(_PAPER_RULES if paper else _CONVERSATION_RULES),
-        ]
-    )
-    return rules
 
 
 # ── The state of the Proctoring Report in the V-HINT Analysis ───────────────────

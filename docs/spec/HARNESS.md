@@ -286,14 +286,15 @@ database, a migration and several minutes have been spent.
 **The real models are checked on the live worker, after a release.** The harness
 scripts its models, and the keys exist only in production. So `ai-check.yml`
 sends `pickready.ai_release_check` to the live `worker-long`, one message for each
-part of `app/scripts/release_samples.PARTS`: interview questions written for an
-early and a senior job level (W-106, built, release pending; the paper and coding
-review parts went with the paper), a project summary and a V-HINT narrative. Every input is invented and nothing is stored. The log shows
+part of `app/scripts/release_samples.PARTS`: the interview questions for a junior IT
+role, a junior role outside IT and a manager, three coding reviews (a good
+answer, a weak one and one that addresses its reviewer), a project summary and a
+V-HINT narrative. Every input is invented and nothing is stored. The log shows
 the part, the names of the checks and the seconds, never what was written: it is
 public. `release.yml` calls it when the code that writes these, a prompt or the
 model routing changed since the last release; it undoes nothing, and is red when a
-check fails. Start it by hand to try again. To read whole sets of questions, an
-operator runs the sample script in `app/scripts/`.
+check fails. Start it by hand to try again. To read whole interviews with their
+hidden rubrics, an operator runs `python -m app.scripts.sample_interviews`.
 
 **`performance` runs only on a `workflow_dispatch`.** Its regression signal is
 the baseline comparison of `duration_seconds`, not a ceiling inside a scenario:

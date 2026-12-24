@@ -111,28 +111,9 @@ def test_the_pending_list_only_shrinks() -> None:
     assert not stale, stale
 
 
-def test_the_recording_routes_are_the_session_recording_only() -> None:
-    """The recording module serves the proctored session's recording and the
-    staff retry, and nothing that selects, marks or transcribes a mode."""
-    from app.api import assessment_recording
-
-    paths = sorted(route.path for route in assessment_recording.router.routes)
-    assert paths == sorted(
-        [
-            "/conversations/links/{link_id}/session-media/start",
-            "/conversations/{conversation_id}/recording/segments",
-            "/conversations/{conversation_id}/recording/segments/{segment_id}/parts/{part_number}",
-            "/conversations/{conversation_id}/recording/segments/{segment_id}/complete",
-            "/conversations/{conversation_id}/recording/finalize",
-            "/conversations/{conversation_id}/recording/status",
-            "/videos/recordings/{recording_id}/retry",
-        ]
-    )
-
-
 def test_nothing_writes_a_mode_outside_the_pending_files() -> None:
     """The one value any module assigns to `<conversation>.mode` is the
-    assessment paper's, so the deleted mode cannot be selected again."""
+    interview's (W-106), so the deleted mode cannot be selected again."""
     offenders: list[str] = []
     for path in (BACKEND / "app").rglob("*.py"):
         rel = path.relative_to(REPO).as_posix()
@@ -141,7 +122,7 @@ def test_nothing_writes_a_mode_outside_the_pending_files() -> None:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-                if isinstance(node.value, ast.Name) and node.value.id == "MODE_PAPER":
+                if isinstance(node.value, ast.Name) and node.value.id == "MODE_CONVERSATIONAL":
                     continue
                 targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                 for target in targets:

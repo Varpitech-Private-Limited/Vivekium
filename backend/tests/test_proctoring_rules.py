@@ -91,41 +91,21 @@ def test_an_unrecovered_integrity_failure_terminates() -> None:
 
 
 @pytest.mark.parametrize(
-    ("loss", "interruption"),
+    "loss",
     [
-        ("CAMERA_STREAM_FAILED", "CAMERA_STREAM_INTERRUPTED"),
-        ("CAMERA_PERMISSION_LOST", "CAMERA_STREAM_INTERRUPTED"),
-        ("MIC_STREAM_FAILED", "MIC_STREAM_INTERRUPTED"),
-        ("MIC_PERMISSION_LOST", "MIC_STREAM_INTERRUPTED"),
+        "CAMERA_STREAM_FAILED", "CAMERA_PERMISSION_LOST", "MIC_STREAM_FAILED",
+        "MIC_PERMISSION_LOST", "CAMERA_STREAM_INTERRUPTED", "MIC_STREAM_INTERRUPTED",
+        "DEVICE_RECOVERED",
     ],
 )
-def test_a_device_loss_under_the_glitch_window_is_an_interruption(
-    loss: str, interruption: str
-) -> None:
-    """A flicker is logged against the device that flickered and pauses
-    nothing; the report still says it happened."""
-    result = ingestion.classify(_event(loss, CONFIG.device_glitch_seconds * MS - 1), CONFIG)
-    assert result.event_type == interruption
-    assert result.path == catalog.PATH_C
-    assert result.note == {ingestion.NOTE_DOWNGRADED_FROM: loss}
-
-
-@pytest.mark.parametrize("loss", sorted(catalog.PAUSING))
-def test_a_device_loss_at_the_glitch_boundary_pauses(loss: str) -> None:
-    """The boundary belongs to the rule, and the rule is a PAUSE now, never
-    the immediate termination it was before 2026-09-24."""
-    result = ingestion.classify(_event(loss, CONFIG.device_glitch_seconds * MS), CONFIG)
-    assert result.event_type == loss
-    assert result.path == catalog.PATH_P
-
-
-@pytest.mark.parametrize("loss", sorted(catalog.PAUSING))
-def test_an_untimed_device_loss_pauses_rather_than_terminating(loss: str) -> None:
-    """A loss the browser reports while it is still happening carries no
-    duration. It pauses: no camera or microphone loss is Path A any more."""
-    result = ingestion.classify(_event(loss), CONFIG)
-    assert result.path == catalog.PATH_P
-    assert loss not in catalog.TERMINATING
+def test_a_device_event_is_refused_from_a_browser_and_pauses_nothing(loss: str) -> None:
+    """No device pause since W-106: a camera or microphone event is a
+    server-only Path C entry kept for earlier reports, and a browser that
+    sends one is refused at the schema."""
+    assert catalog.spec_for(loss).path == catalog.PATH_C
+    assert loss not in catalog.CLIENT_EMITTABLE
+    with pytest.raises(ValueError, match="not an event a client may emit"):
+        _event(loss)
 
 
 def test_a_browser_cannot_escalate_by_claiming_a_longer_duration() -> None:

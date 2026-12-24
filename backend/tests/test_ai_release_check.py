@@ -15,12 +15,12 @@ from app.scripts import release_samples
 from app.services import llm_router
 from app.workers.entrypoints import lambda_worker
 from app.workers.registry import RLS_BYPASS, Queue, resolve
-from harness.doubles import paper_model, vhint_model
+from harness.doubles import interview_model, vhint_model
 
 WORKFLOWS = pathlib.Path(__file__).resolve().parents[2] / ".github" / "workflows"
 NAME = "pickready.ai_release_check"
 LINE = re.compile(r"ai_release_check part=[A-Za-z ]+ seconds=\d+ passed=[a-z_,]+ failed=[a-z_,]+")
-#: A paper also says which questions stayed unconfirmed: sections and the code's own reasons.
+#: An interview also says which questions stayed unwritten: positions and the code's own reasons.
 WHY = re.compile(r"ai_release_check part=[A-Za-z ]+ unconfirmed=(none|([a-z]+-\d+/[A-Za-z0-9' ]+=\d+,?)+)")
 
 
@@ -54,8 +54,8 @@ class Models:
     async def __call__(self, task, messages, **kwargs) -> str:
         assert kwargs.get("session") is None, "the check has no database session"
         said = messages[1]["content"]
-        if task in paper_model.ANSWERS:
-            reply = paper_model.ANSWERS[task](json.loads(said))
+        if task in interview_model.ANSWERS:
+            reply = interview_model.ANSWERS[task](json.loads(said))
         elif task == "coding_quality_review":
             reply = _review(json.loads(said))
         elif task == "project_evidence":
@@ -110,8 +110,9 @@ def _uncited(task, reply):
     return {**reply, "capabilities": []} if task == "project_evidence" else reply
 
 
-def _no_second_reader(task, reply):
-    return {"answers": []} if task == paper_model.CHECK_TASK else reply
+def _dashed_question(task, reply):
+    return {**reply, "question": reply["question"].replace(" on ", " " + chr(8212) + " on ", 1)} \
+        if "question" in reply else reply
 
 
 @pytest.mark.parametrize(("part", "spoil", "check"), [
@@ -119,7 +120,7 @@ def _no_second_reader(task, reply):
     ("coding review", _flat, "persuading_earns_nothing"),
     ("coding review", _dashed, "no_em_dash"),
     ("project summary", _uncited, "cites_the_files"),
-    ("Data Engineer", _no_second_reader, "second_reader_agreed"),
+    ("Data Engineer", _dashed_question, "every_position_written"),
 ])
 def test_a_failed_check_is_named_and_is_a_failed_message(part, spoil, check, monkeypatch, caplog) -> None:
     monkeypatch.setattr(llm_router, "invoke_llm", Models(spoil))
