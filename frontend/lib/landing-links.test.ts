@@ -200,7 +200,9 @@ describe("the public site's links", () => {
     expect(mail.length).toBeGreaterThan(0);
     expect(mail.filter(({ target }) => !/^mailto:contact@vivekium\.com(\?|$)/.test(target))).toEqual([]);
 
-    const linkedin = new Set(all.map(({ target }) => target).filter((t) => t.includes("linkedin.com")));
+    const linkedin = new Set(
+      all.map(({ target }) => target).filter((t) => /^https?:\/\/([a-z0-9-]+\.)*linkedin\.com(\/|$)/i.test(t)),
+    );
     expect([...linkedin].sort()).toEqual(LINKEDIN);
 
     const external = all.filter(({ target }) => /^[a-z]+:/i.test(target) && !/^(mailto|tel):/.test(target));
