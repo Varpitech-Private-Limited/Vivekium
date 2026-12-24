@@ -50,6 +50,9 @@ ALLOWED_PHRASES = (
     "can be guaranteed to be completely secure",
     "they are not guarantees, certifications",
     "do not guarantee uninterrupted",
+    # The founder's website brief, word for word (W-102, Humalligence Lab page).
+    "design a right and genuine solution",
+    "We build only where there is a genuine need",
 )
 
 
