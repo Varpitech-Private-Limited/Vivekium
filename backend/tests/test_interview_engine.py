@@ -456,23 +456,28 @@ BEHAVIOUR = {"keydown_offsets_ms": [100, 220, 360], "focus_ms": 4000}
 
 
 @pytest.mark.parametrize(
-    ("claimed", "issued", "stored", "typing_checked"),
+    ("claimed", "issued", "spoken", "stored", "typing_checked"),
     [
-        ("voice", False, "typed", True),   # a forged flag gets the typed rules
-        ("voice", True, "voice", False),
-        ("mixed", True, "mixed", True),    # mixed still checks its keystrokes
-        ("mixed", False, "typed", True),
+        ("voice", False, False, "typed", True),   # a forged flag gets the typed rules
+        ("voice", True, True, "voice", False),
+        ("voice", True, False, "mixed", True),    # a stream never used is no voice
+        ("mixed", True, True, "mixed", True),     # mixed still checks its keystrokes
+        ("mixed", False, False, "typed", True),
     ],
 )
 async def test_the_input_flag_is_checked_against_the_issued_stream(
-    candidate, world, verdicts, behaviour_calls, monkeypatch, claimed, issued, stored, typing_checked
+    candidate, world, verdicts, behaviour_calls, monkeypatch, claimed, issued, spoken, stored, typing_checked
 ) -> None:
     from app.services import voice_stream
 
     async def _issued(conversation_id, turn_seq):
         return issued
 
+    async def _spoken(conversation_id, turn_seq):
+        return spoken
+
     monkeypatch.setattr(voice_stream, "was_issued_for_turn", _issued)
+    monkeypatch.setattr(voice_stream, "was_spoken_for_turn", _spoken)
     with iw.client(candidate) as http:
         tab = iw.Tab(http, world)
         iw.ok(tab.start())

@@ -713,15 +713,19 @@ async def effective_input(
 ) -> str:
     """How the answer was made, as far as the server can tell. The client's
     `voice` or `mixed` is believed only when a voice stream was issued for this
-    very turn (`voice_stream`); otherwise the answer is `typed`."""
+    very turn (`voice_stream`); otherwise the answer is `typed`. A `voice`
+    answer whose stream was never used is `mixed`, so its typing is checked."""
     from app.services import voice_stream  # noqa: PLC0415 -- the voice module reads the engine
 
     if claimed not in INPUTS:
         raise ValueError(f"{claimed!r} is not an answer input")
     if claimed == "typed":
         return claimed
-    issued = await voice_stream.was_issued_for_turn(conversation.id, turn_seq)
-    return claimed if issued else "typed"
+    if not await voice_stream.was_issued_for_turn(conversation.id, turn_seq):
+        return "typed"
+    if claimed == "voice" and not await voice_stream.was_spoken_for_turn(conversation.id, turn_seq):
+        return "mixed"
+    return claimed
 
 
 async def respond(

@@ -79,6 +79,9 @@ _PREFIX = "voice-relay"
 _META = "meta"
 _TOKEN = "token"
 _COOLDOWN_KEY = f"{_PREFIX}:cooldown"
+#: How long the record that a turn's audio was forwarded is kept: as long as
+#: the interview's voice counters (`voice_stream`).
+USED_TTL_SECONDS = 2 * 3600
 
 
 class SessionNotFound(Exception):
@@ -119,6 +122,11 @@ def _open_pk(conversation_id: str, user_id: str) -> str:
 
 def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def used_key(conversation_id: str, turn_seq: int) -> str:
+    """Set once the relay forwarded audio for this turn (`voice_stream.was_spoken_for_turn`)."""
+    return f"voice:used:{conversation_id}:{turn_seq}"
 
 
 def max_chunks(max_seconds: int) -> int:
@@ -371,6 +379,8 @@ async def _pump(ws: ClientConnection, relay: RelaySession) -> str:
             if value == END_MARKER:
                 return "end"
             await ws.send(json.dumps({"event": "audio_input", "audio": value}))
+            if expected == 1:
+                await kv.set(used_key(relay.conversation_id, relay.turn_seq), "1", USED_TTL_SECONDS)
             last_audio = loop.time()
         await asyncio.sleep(POLL_SECONDS)
 

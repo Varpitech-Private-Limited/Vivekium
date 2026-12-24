@@ -486,3 +486,26 @@ async def test_the_route_picks_transcribe_while_sarvam_cools_down(candidate, sar
             assert out.json()["provider"] == "transcribe"
     finally:
         await cw.cleanup(factory, world)
+
+
+async def test_a_spoken_answer_is_believed_only_for_a_used_stream(sarvam) -> None:
+    from app.services import voice_relay
+
+    sarvam_turn, transcribe_turn = uuid.uuid4(), uuid.uuid4()
+    await voice_stream.issue_sarvam(sarvam_turn, uuid.uuid4(), 1)
+    assert await voice_stream.was_issued_for_turn(sarvam_turn, 1)
+    assert not await voice_stream.was_spoken_for_turn(sarvam_turn, 1), "issued, never used"
+    await kv.set(voice_relay.used_key(str(sarvam_turn), 1), "1", 60)
+    assert await voice_stream.was_spoken_for_turn(sarvam_turn, 1)
+    assert not await voice_stream.was_spoken_for_turn(sarvam_turn, 2)
+    # Transcribe use is not visible to the server: its grant is believed.
+    await voice_stream.issue_transcribe(transcribe_turn, TENANT, 1)
+    assert await voice_stream.was_spoken_for_turn(transcribe_turn, 1)
+
+
+async def test_the_use_record_fails_closed_to_checked_typing(monkeypatch) -> None:
+    async def _down(*args, **kwargs):
+        raise kv.KvUnavailable("test")
+
+    monkeypatch.setattr(kv, "get", _down)
+    assert await voice_stream.was_spoken_for_turn(uuid.uuid4(), 1) is False

@@ -41,8 +41,11 @@ provider, with direct Transcribe only the fallback (register W-107).
 
 THE SERVER DECIDES WHETHER AN ANSWER WAS SPOKEN. Each issue is recorded
 against the conversation's turn (`was_issued_for_turn`), so `respond` treats an
-answer as voice only when a stream was issued for that very turn, never because
-the client says so. Voice text never feeds the fast typing rules.
+answer as spoken only when a stream was issued for that very turn, never
+because the client says so. A whole answer is `voice` only when the stream was
+used (`was_spoken_for_turn`): the relay forwarded Sarvam audio for the turn, or
+a Transcribe URL was granted for it, since Transcribe use is not visible here.
+Voice text never feeds the fast typing rules.
 """
 from __future__ import annotations
 
@@ -141,6 +144,7 @@ def presign(region: str, language_code: str, expires: int) -> str:
 
 
 def _turn_key(conversation_id: uuid.UUID) -> str:
+    """Per turn: the provider of the latest grant, `sarvam` or `transcribe`."""
     return f"voice:issued:{conversation_id}"
 
 
@@ -219,7 +223,7 @@ async def _count(
         await _give_back(tenant_key, now)
         await _give_back(_ACCOUNT_KEY, now)
         return refused
-    await kv.set(_turn_key(conversation_id), "1", _COUNTER_TTL_SECONDS, sk=str(turn_seq))
+    await kv.set(_turn_key(conversation_id), "transcribe", _COUNTER_TTL_SECONDS, sk=str(turn_seq))
     return None
 
 
@@ -283,7 +287,7 @@ async def issue_sarvam(
             relay, token = await voice_relay.create_session(
                 conversation_id, user_id, turn_seq, settings.voice_stream_max_seconds
             )
-            await kv.set(_turn_key(conversation_id), "1", _COUNTER_TTL_SECONDS, sk=str(turn_seq))
+            await kv.set(_turn_key(conversation_id), "sarvam", _COUNTER_TTL_SECONDS, sk=str(turn_seq))
             await kv.set(_fallback_key(conversation_id), str(turn_seq), FALLBACK_GRACE_SECONDS)
     except kv.KvUnavailable as exc:
         logger.warning(
@@ -317,6 +321,22 @@ async def was_issued_for_turn(conversation_id: uuid.UUID, turn_seq: int) -> bool
     except kv.KvUnavailable as exc:
         logger.warning(
             "voice_stream.turn_unknown conversation_id=%s turn_seq=%d err=%s",
+            conversation_id, turn_seq, type(exc).__name__,
+        )
+        return False
+
+
+async def was_spoken_for_turn(conversation_id: uuid.UUID, turn_seq: int) -> bool:
+    """Whether a spoken answer can be believed on this turn: the relay
+    forwarded Sarvam audio for it, or a Transcribe URL was granted for it.
+    False, logged, when the store cannot answer: the typing checks then run."""
+    try:
+        if await kv.get(_turn_key(conversation_id), sk=str(turn_seq)) == "transcribe":
+            return True
+        return await kv.get(voice_relay.used_key(str(conversation_id), turn_seq)) is not None
+    except kv.KvUnavailable as exc:
+        logger.warning(
+            "voice_stream.use_unknown conversation_id=%s turn_seq=%d err=%s",
             conversation_id, turn_seq, type(exc).__name__,
         )
         return False

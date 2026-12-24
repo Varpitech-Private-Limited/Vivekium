@@ -534,3 +534,70 @@ async def test_a_refused_key_message_is_an_auth_failure(monkeypatch, fast) -> No
 async def test_no_key_means_transcribe(monkeypatch) -> None:
     _use_provider(monkeypatch, "ws://127.0.0.1:9/ws", key="")
     assert await voice_relay.pick_provider(None) == "transcribe"
+
+
+# ------------------------------------------------------- use and rate limits
+
+
+@pytest.mark.parametrize("chunks", [0, 2])
+async def test_the_relay_records_that_a_turn_s_audio_was_forwarded(monkeypatch, fast, chunks) -> None:
+    async def handler(ws: ServerConnection) -> None:
+        async for raw in ws:
+            if json.loads(raw)["event"] == "end":
+                await ws.send(json.dumps({"event": "session.end"}))
+                return
+
+    server = await _fake_sarvam(handler, monkeypatch, {})
+    try:
+        relay, token, conversation, user = await _session()
+        for seq in range(chunks):
+            await _post(relay, conversation, user, seq, _pcm(seq))
+        await _post(relay, conversation, user, chunks, end=True)
+        await _lines(await voice_relay.claim(relay.session_id, token))
+    finally:
+        server.close()
+    used = await kv.get(voice_relay.used_key(str(conversation), 3))
+    assert (used is not None) is bool(chunks)
+
+
+@pytest.fixture
+def frozen_clock(monkeypatch):
+    """One window for the whole test: the clock stands still (tokens stay valid)."""
+    import time
+
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+
+
+async def test_the_events_route_is_limited_per_address_before_any_claim(http, monkeypatch, frozen_clock) -> None:
+    from app.api import voice_relay as relay_api
+
+    claims: list[str] = []
+
+    async def _claim(session_id, token):
+        claims.append(session_id)
+        return None
+
+    monkeypatch.setattr(voice_relay, "claim", _claim)
+    address = f"203.0.113.{uuid.uuid4().int % 250}"
+    url = f"/api/voice-relay/sessions/{uuid.uuid4().hex}/events"
+    headers = {"X-Voice-Token": "t" * 32, "CloudFront-Viewer-Address": f"{address}:443"}
+    codes = [(await http.get(url, headers=headers)).status_code for _ in range(relay_api.EVENTS_PER_MINUTE + 1)]
+    assert codes == [404] * relay_api.EVENTS_PER_MINUTE + [429]
+    assert len(claims) == relay_api.EVENTS_PER_MINUTE, "the refused request claimed nothing"
+
+
+async def test_the_audio_route_is_limited_per_candidate(http, two_candidates, frozen_clock) -> None:
+    from app.api import voice_relay as relay_api
+
+    owner, _ = two_candidates
+    conversation = uuid.uuid4()
+    relay, _ = await voice_relay.create_session(conversation, owner.user_id, 3, 30)
+    for name, value in owner.cookies().items():
+        http.cookies.set(name, value)
+    codes = [
+        (await http.post(_audio_url(conversation, relay), content=_pcm(seq),
+                         headers={"X-Chunk-Seq": str(seq), "Content-Type": "application/octet-stream"})).status_code
+        for seq in range(relay_api.AUDIO_PER_SECOND + 1)
+    ]
+    assert codes == [204] * relay_api.AUDIO_PER_SECOND + [429]
