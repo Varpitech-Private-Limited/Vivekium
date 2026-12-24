@@ -31,7 +31,7 @@ restored.
 
 TWO ENDINGS
 -----------
-The candidate answers the last question, or leaves half way and the clock ends it
+The candidate answers the last question, or leaves it and the clock ends the interview
 (`expire`): the browser is gone, so the sweep the start scheduled closes it.
 Everything after that is one path.
 
@@ -492,10 +492,10 @@ def _answer_for(number: int) -> str:
 
 
 def _interview(client: Client, state: JourneyState, view: dict[str, Any], *, finish: bool) -> None:
-    """Answer the interview in order. `finish=False` stops half way, so the
-    clock ends it."""
+    """Answer the interview in order. `finish=False` leaves the last question
+    unanswered, so the clock ends it."""
     url = f"{ASSESS}/conversations/{view['conversation_id']}/respond"
-    last = QUESTIONS if finish else QUESTIONS // 2
+    last = QUESTIONS if finish else QUESTIONS - 1
     for number in range(1, last + 1):
         if view["waiting"]:
             # The question was not written yet: the worker writes it, and the
@@ -531,7 +531,7 @@ def drive(
     """The journey, from an empty funded tenant to the recruiter reading words.
 
     `expire` moves the interview past its deadline: given, the candidate
-    leaves half way and the clock ends it."""
+    leaves the last question unanswered and the clock ends it."""
     # ── Leadership Intelligence: the CEO and the department's head save ───
     client.as_leader("ceo")
     status, body = client.call(
