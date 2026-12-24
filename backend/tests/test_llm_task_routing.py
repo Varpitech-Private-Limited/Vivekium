@@ -141,8 +141,7 @@ SPEC_B3_ASSIGNMENT = {
     "fill_blank_equivalence": llm_providers.MODEL_LUNA,
     # The assessment paper (W-89): written, then answered blind by a second
     # call. Both reason, so both sit on the reasoning tier.
-    "assessment_paper_writing": llm_providers.MODEL_TERRA,
-    "assessment_paper_check": llm_providers.MODEL_TERRA,
+    "interview_question_writing": llm_providers.MODEL_TERRA,
     # The paper's coding review (W-89) judges against reviewer notes, so it
     # sits on the reasoning tier with `answer_evaluation`.
     "coding_quality_review": llm_providers.MODEL_TERRA,

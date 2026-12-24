@@ -94,6 +94,7 @@ def reconcile_assessment_papers():
     return _run(_task())
 
 
+# shortcut: kept only to drain reviews owed by completed papers; remove once none is owed (REVIEW_MAX_WAIT 48h after release)
 @task(
     name="pickready.review_paper_coding",
     queue=Queue.SCORING,
