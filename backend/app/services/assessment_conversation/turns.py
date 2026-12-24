@@ -546,7 +546,8 @@ async def _spent_on_screen(iv: Interview) -> int:
     if shown is None:
         return 0
     stopped = pauses.paused_seconds(
-        await pauses.pauses_for_turn(iv.session, iv.conversation.id, since=shown),
+        [item for item in await pauses.pauses_for_turn(iv.session, iv.conversation.id, since=shown)
+         if item.reason in interview_clock.COUNTED],
         start=shown, end=iv.now,
     )
     return round(max(0.0, (iv.now - shown).total_seconds() - stopped))

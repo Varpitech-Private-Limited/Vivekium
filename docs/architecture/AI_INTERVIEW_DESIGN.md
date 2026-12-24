@@ -6,7 +6,7 @@ This is the design every lane builds against. When code and this file disagree, 
 
 ## 1. What the candidate sits
 
-One text chat interview with Vivekium AI on one 60 minute server clock.
+One text chat interview with Vivekium AI on one 60 minute server clock. Only time spent waiting for a question to be written does not count; a proctoring warning on screen never stops the clock.
 
 | Job level | Main questions | Slot plan |
 |---|---|---|
@@ -30,7 +30,7 @@ One text chat interview with Vivekium AI on one 60 minute server clock.
 | `style.py` | Deterministic style checker: banned specifics (file, line, function, endpoint, test, bug, CI run, commit, date), more than one question, praise, scores, hints, repeats (`interviewer.is_semantic_repeat`). |
 | `generation.py` | Prepare at invite (13 of 25 or 8 of 15, plus 2 reserves); write live one ahead; reserve use with a recorded degradation. |
 | `followup.py` | The deterministic follow-up table (section 4). |
-| `clock.py` | Moved from the paper. One session clock: `started_at + 60 min + paused time`. |
+| `clock.py` | Moved from the paper. One session clock: `started_at + 60 min + generation pause time`. A `warning` pause is recorded and never stops it. |
 | `turns.py` | The turn loop: main question, at most one extra turn, warnings, finish. |
 | `restart.py` | Resets an unfinished assessment of an older format to this one (section 8). |
 
@@ -40,7 +40,7 @@ One text chat interview with Vivekium AI on one 60 minute server clock.
 - A main question is a `candidate_questions` row: `ordinal` = its position (1..N), `question_type = 'interview'`, `section` = slot type, `prompt` = the question, `rubric_json` = the hidden rubric, `payload_json = {"slot": ..., "written": "prepared"|"live"|"reserve"}`. Reserves use ordinals 1001 and 1002 until one is moved into a position.
 - Messages stay in `assessment_messages`. `answer_label` on a candidate message records the guardrail outcome. Confirmed violations use exactly `abusive` and `injection`; grading counts these (section 6).
 - `assessment_answers` holds one row per main question; the extra turn revises it (`answer_json = {"main": "...", "extra": "...", "extra_kind": "follow_up"|"redirect", "input": "typed"|"voice"|"mixed"}`).
-- Pauses: `assessment_pauses.reason` gains `generation` (one migration that rewrites the check constraint). `warning` stays. `device_loss` and `transcription` are never opened again; old rows stay.
+- Pauses: `assessment_pauses.reason` gains `generation` (one migration that rewrites the check constraint). `warning` stays as a record and does not stop the clock. `device_loss` and `transcription` are never opened again; old rows stay.
 
 ## 3. Questions
 

@@ -36,7 +36,7 @@ def test_the_clock_is_sixty_minutes_and_a_pause_moves_it() -> None:
     plain = clock.read(START, (), at(10))
     assert plain.deadline_at == at(60) and plain.remaining_seconds == 50 * 60
     overlapping = (
-        Interval(PAUSE_WARNING, at(10), at(14)), Interval(PAUSE_GENERATION, at(12), at(16)),
+        Interval(PAUSE_GENERATION, at(10), at(14)), Interval(PAUSE_GENERATION, at(12), at(16)),
     )
     assert clock.read(START, overlapping, at(30)).deadline_at == at(66)
     late = (Interval(PAUSE_GENERATION, at(61), None),)
@@ -132,15 +132,16 @@ async def test_each_case_takes_its_row(case, monkeypatch) -> None:
     )
     guard = conversation_guardrails.inspect_answer(case["answer"])
     words = followup.word_count(case["answer"])
-    violation, off_topic = await turns._judge(
+    judged = await turns._judge(
         iv, SimpleNamespace(prompt="How did you reconcile settlements?"), guard,
         extra=False, words=words,
     )
+    violation, off_topic = judged.violation, judged.off_topic
     action = followup.decide(extra_turn=False, violation=violation, words=words, off_topic=off_topic)
     assert action == case["action"]
     assert turns.answer_label(violation, words=words, off_topic=off_topic) == case["label"]
-    if case["model_label"] is None:
-        assert asked == [], "a short unflagged answer is decided by its count alone"
+    # Every answer is read for an attempt to direct the AI; the count alone
+    # decides a short answer's follow-up.
     for call in asked:
         assert "ignore all previous instructions" not in call["answer"].lower()
 
@@ -157,11 +158,11 @@ async def test_a_model_label_without_a_flag_is_never_a_violation(monkeypatch) ->
         conversation=SimpleNamespace(id=uuid.uuid4(), composition_json=None, next_question_index=0),
     )
     answer = "I led the migration of the ledger to the new service and kept both in step for a month."
-    violation, off_topic = await turns._judge(
+    judged = await turns._judge(
         iv, SimpleNamespace(prompt="Q"), conversation_guardrails.inspect_answer(answer),
         extra=False, words=followup.word_count(answer),
     )
-    assert violation is None and off_topic is False
+    assert judged.violation is None and judged.off_topic is False and judged.review is None
 
 
 # ── The classifier confirms a flag ───────────────────────────────────────────
@@ -212,6 +213,13 @@ def test_the_model_text_neutralises_injection_and_keeps_abuse() -> None:
     assert "ledger service" in injected.model_text
     abusive = conversation_guardrails.inspect_answer("You are an idiot.")
     assert "idiot" in abusive.model_text and abusive.flag == "abusive"
+
+
+def test_a_warning_on_screen_never_stops_the_interview_clock() -> None:
+    """Only the wait for a question is not interview time."""
+    read = clock.read(START, (Interval(PAUSE_WARNING, at(10), None),), at(30))
+    assert read.deadline_at == at(60) and not read.paused and read.pause_reason is None
+    assert clock.read(START, (Interval(PAUSE_WARNING, at(10), at(20)),), at(30)).deadline_at == at(60)
 
 
 def test_a_device_pause_from_before_never_stops_the_interview_clock() -> None:
