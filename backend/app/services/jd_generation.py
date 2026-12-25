@@ -71,10 +71,9 @@ from app.prompts import fragments, registry
 
 logger = logging.getLogger(__name__)
 
-# Task-type routing: JD generation is long-form structured writing, so it runs
-# on Sonnet 5 (config/llm_providers.MODEL_FOR_TASK). It used to ride the generic
-# "extraction" chain; the dedicated task type is a policy change in that table,
-# never a change in call shape here.
+# Task-type routing: `jd_generation` runs on the Luna tier behind the writing
+# harness below (config/model_registry.json, 2026-12-26). The tier is a policy
+# change in the registry, never a change in call shape here.
 _ROLE_HINT = "jd_generation"
 
 #: Marker prepended to template-built fields so HR knows the AI was unavailable.

@@ -78,8 +78,8 @@
     "gap_probe_writing": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": false},
     "company_profile_research": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 8192, "interactive": true},
     "bd_reach_evaluate": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 16384, "interactive": true},
-    "jd_generation": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 4096, "interactive": true, "_note": "stays on terra until the Luna writing harness lands (a later lane)"},
-    "email_composition": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": true, "_note": "stays on terra until the Luna writing harness lands (a later lane)"},
+    "jd_generation": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 4096, "interactive": true, "_note": "luna behind the writing harness (services/writing_harness), approved 2026-12-26"},
+    "email_composition": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": true, "_note": "luna behind the writing harness (services/writing_harness), approved 2026-12-26"},
 
     "rubric_writing": {"tier": "sol", "reasoning_effort": "medium", "max_completion_tokens": 4096, "interactive": false, "_note": "split from interview_question_writing; another lane wires the caller"},
     "answer_adjudication": {"tier": "sol", "reasoning_effort": "high", "max_completion_tokens": 4096, "interactive": false, "_note": "third grade when two terra grades disagree, sit on a band edge, or a must-have is about to fail"},

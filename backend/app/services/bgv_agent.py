@@ -51,8 +51,9 @@ from app.services import (
 )
 
 #: Reused, not invented. Composing an email is what `email_composition` is, and
-#: its routing policy (Terra, 15s per attempt, 30s total) already exists. A new
-#: task type for the same act would be a second answer to one question.
+#: its routing policy (Luna behind the writing harness since 2026-12-26, 15s
+#: per attempt, 30s total) already exists. A new task type for the same act
+#: would be a second answer to one question.
 TASK_TYPE = "email_composition"
 
 PROMPT_NAME = "bgv_verification_request"
