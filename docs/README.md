@@ -128,6 +128,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [BGV_LEGACY_DOCUMENTS.md](operations/BGV_LEGACY_DOCUMENTS.md) | Candidate verification-document upload is retired; retention and erasure plan for the legacy files (purge decided, pending) |
 | [LEGACY_TABLES.md](operations/LEGACY_TABLES.md) | Every table and column dropped or kept as history, with the reason |
 | [EVALUATION.md](operations/EVALUATION.md) | The evaluation sets, the solo labelling tool, `scripts/eval.sh`, the release gate and the AI health, drift and calibration reports |
+| [HUMALLIGENCE_RUNBOOK.md](operations/HUMALLIGENCE_RUNBOOK.md) | Humalligence (H-01 to H-04): how to label, evaluate, read the AI health report, flip each setting and roll back |
 | [SKIPS.md](operations/SKIPS.md) | The declared skip inventory, enforced by a test |
 | [development-storage-policy.md](engineering/development-storage-policy.md) | Permanent workspace hygiene policy |
 

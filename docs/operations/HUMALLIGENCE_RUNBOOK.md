@@ -1,0 +1,69 @@
+# Humalligence runbook
+
+**Status:** current for branch `feat/humalligence` (built 2026-12-26, not released). Decisions: register rows H-01 to H-04 (approved by Saravan, developer, 2026-12-26). Every new behaviour is a setting; the merge into `main` is the release gate.
+
+What Humalligence adds: a measured grade. The engineering checks (schema, grounding, style) already existed; what was missing was any way to say whether a grade agrees with a trained person. This runbook covers how to label, evaluate, read the health report, flip each setting and roll back.
+
+## 1. Label (the only source of truth)
+
+No model output is ever a label. Only rows Saravan fills by hand become `source: human`, `human_verified: true`.
+
+1. Export the first batch (60 cases covering every level, bucket and typed or spoken cell):
+   `cd backend && python -m app.scripts.label_sheet export --out labels_batch1.csv`
+2. Fill the `GRADE` column (and criteria marks if shown) in a spreadsheet. The sheet never shows a model grade. Cells that a spreadsheet could run as a formula carry a leading apostrophe; leave it.
+3. Import: `python -m app.scripts.label_sheet import --sheet labels_batch1.csv --labeller saravan`
+4. Self-consistency: a week later, `python -m app.scripts.label_sheet reask --count 20 --out reask.csv` (shuffled, blind), fill it, import it, and read the self-consistency report. That number is the noise floor the release gate uses.
+5. Weekly: `python -m app.scripts.review_sheet` turns reviewer disagreements and uncertain grades into a new sheet; labelled rows are anonymised into the dataset.
+
+Exact flags: run each script with `--help`. Detail: [EVALUATION.md](EVALUATION.md).
+
+## 2. Evaluate
+
+| Command | What it does | Cost |
+|---|---|---|
+| `./scripts/eval.sh` | Offline: dataset load, metrics self-test, release gate with fakes (attack suite, schema, grounding, self-agreement). Runs in CI. | none |
+| `./scripts/eval.sh --live --cap 10` | Adds a live grader run under the USD cap and writes `docs/verification/EVAL_<date>.md`. Needs `EVAL_LIVE_GRADER` and `EVAL_LIVE_PRICES`. | up to the cap |
+| `python -m app.scripts.live_model_smoke --confirm --cap-usd 1` | Proves the vendor accepts every strict schema and reasoning effort. Synthetic prompts. | about USD 0.002 |
+| `python -m app.evaluation.attacks.runner` (live mode) | Attack success rate per prompt builder. | capped |
+| `python -m app.scripts.yukti_invariance` | Verdict flips when names, gendered terms, college, employer change. | capped |
+| `python -m app.scripts.compare_rerankers` / `compare_embeddings` | rerank-3 versus rerank-2.5 versus lexical; voyage-4 versus voyage-4-large and voyage-context-4, on the retrieval golden set. | small |
+| `eval_live --compare` | Luna, Terra and Sol on the same cases; indicative only until human labels exist. | capped |
+
+Until human labels exist the gate prints "accuracy is unmeasured: no human labels". That line is the truth, not a failure to fix.
+
+## 3. Read the health report
+
+`cd backend && python -m app.scripts.ai_health_report` reads `agent_execution_traces` (one row per model call when `AI_CALL_TRACES` is on) plus the grade tables, and prints: not-assessed rate, schema and validator failures, truncation, refusals, grade-word distribution, repeat disagreement, injection flags, cost per candidate and per task. A breached threshold also logs `ai.health metric=... value=... threshold=...`, which a CloudWatch alarm watches ([ALARM_RUNBOOK.md](ALARM_RUNBOOK.md)). The weekly drift check logs `ai.drift agreement=...`; record its reference run first with `python -m app.scripts.drift_check --record`.
+
+## 4. Settings: what each does, how to flip, how to roll back
+
+Every row is an environment setting in `backend/app/core/config.py` and `.env.example`. Flip one at a time, watch the health report and alarms for a day, then the next. Roll back by setting it back and redeploying (or `rollback.yml`); no setting below needs a migration to roll back.
+
+| Setting | Default on branch | What on means | Before turning on |
+|---|---|---|---|
+| `LLM_STRICT_JSON_SCHEMA` | see `.env.example` | JSON calls send a strict `json_schema` | Live smoke passed 2026-12-26 |
+| `LLM_REASONING_EFFORT` | see `.env.example` | each task sends its registry effort | Live smoke passed for Luna and Terra; Sol and Astra unverified |
+| `AI_CALL_TRACES` | false | one trace row per model call, no content | Watch write latency; the budget needs it |
+| `AI_DAILY_BUDGET_USD_PER_COMPANY` | 20.0 | over it, background AI work waits for India midnight; a live interview turn and finished-assessment scoring continue with an alert | Needs `AI_CALL_TRACES` |
+| `OPENAI_GPT_SOL` | empty | enables the Sol tier (rubric writing, third grade) | Set the key in SSM; run the live smoke |
+| `EMBEDDING_PROVENANCE_FILTER` | false | semantic reads skip vectors of another model | Only after `scripts/reembed.py` stamps every vector |
+| `RETRIEVAL_RERANK_MODEL` | rerank-2.5 | rerank-3 | Run `compare_rerankers`; rerank-2.5 deprecates 2027-06-01 |
+| `YUKTI_WHOLE_RESUME_PASSAGES` | false | long resumes read as per-skill passages from the whole text | Invariance and eval run |
+| `YUKTI_REREAD` | false | borderline verdicts read twice more, majority wins | Costs up to 3x on those resumes |
+| `YUKTI_NEUTRALISE_GENDERED_TERMS` | false | gendered words scrubbed before the judge | Invariance run |
+| `EMBEDDING_DOCUMENT_MODEL`, `EMBEDDING_QUERY_MODEL`, `EMBEDDING_CONTEXTUALIZED` | voyage-4, voyage-4, false | alternative embeddings | Needs a full production re-embed |
+| `CALIBRATION_OUTCOME_RECORDS` | false | outcome records on shortlist, interview, offer, join, reject | Consent and erasure paths are covered |
+| `DURABLE_SCORING_PIPELINE` | false | checkpointed scoring; sweep re-runs go to the bulk queue | none |
+| `AI_DRIFT_CHECK_ENABLED` | false | weekly drift re-grade | Record a reference run first |
+| `EVAL_LIVE_USD_CAP`, `EVAL_LIVE_GRADER`, `EVAL_LIVE_PRICES` | 10, empty, empty | live evaluation wiring | none |
+| Grading and interview settings | false | see section 5 | Live smoke of grading, then human labels |
+
+Infrastructure: the WAF is built and off (`enable_waf=false`) because register row W-34 says "No WAF"; turning it on needs a new owner decision and `wafv2:*` on the release role. The AI alarms are not gated and are created at the next release.
+
+## 5. Grading and interview settings
+
+Filled in when the grading lane merges: the criterion rubric switch, cascade, separation check, calibration anchors, concurrency, abstention, live angle, content-aware probe, uncertain voice spans, assisted-answer signals, question streaming. All default off. A rubric change applies to new jobs only: each job pins its rubric format.
+
+## 6. Roll back the whole build
+
+The branch adds migrations `0171_model_call_traces` (nullable columns and an index) and `0172_outcome_records` (outcome columns, `scoring_checkpoints`). Turning every setting off restores today's behaviour without a downgrade. `0172`'s downgrade refuses while new rows exist; do not downgrade production.
