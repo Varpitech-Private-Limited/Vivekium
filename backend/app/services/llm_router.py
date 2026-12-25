@@ -779,6 +779,14 @@ def classify_failure(exc: Exception) -> str:
     return kind
 
 
+def _known_unbilled(exc: BaseException) -> bool:
+    """True when a failed attempt cannot have been billed: an HTTP error
+    status from the vendor, or a connect failure before anything was sent."""
+    if isinstance(exc, Exception) and status_of(exc) is not None:
+        return True
+    return isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+
+
 def retry_after_seconds(exc: Exception) -> float | None:
     """The vendor's own `retry-after`, when it sent one.
 
@@ -1191,6 +1199,7 @@ OUTCOME_UNAVAILABLE = "unavailable"
 OUTCOME_COST_REFUSED = "cost_refused"
 OUTCOME_BUDGET_DEFERRED = "budget_deferred"
 OUTCOME_ERROR = "error"
+OUTCOME_CANCELLED = "cancelled"
 
 
 @dataclass
@@ -1384,6 +1393,11 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
         await asyncio.sleep(delay)
 
     outgoing = _outgoing_messages(ctx)
+    # Reserve this attempt's worst case before the request leaves: a call
+    # cancelled in flight may still be billed, so it is charged that, and a
+    # response replaces it with what was measured (review follow-up 2).
+    reserve = _worst_case_cost_usd(ctx.model, outgoing, ctx.max_tokens)
+    ctx.record.cost_usd = ctx.spent_usd + reserve
     started = time.monotonic()
     try:
         raw = await _call_openai(
@@ -1406,6 +1420,14 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
         # next attempt should send something different.
         kind = classify_failure(exc)
         ctx.record.failure = kind
+        # Released only when the request is known not billed: the vendor
+        # answered with an error status, or the connection failed before the
+        # request was sent. A read timeout, a broken stream, or a 200 whose
+        # body could not be read may have been billed, so the worst case is
+        # charged (and counts against the cost ceiling of any retry).
+        if not _known_unbilled(exc):
+            ctx.spent_usd += reserve
+        ctx.record.cost_usd = ctx.spent_usd
         recovery = recovery_for(kind)
         retryable = recovery.retry
         status = status_of(exc)
@@ -1565,6 +1587,7 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
         if result.had_usage
         else _worst_case_cost_usd(ctx.model, outgoing, ctx.max_tokens)
     )
+    ctx.record.cost_usd = ctx.spent_usd
     logger.info(
         "llm_router.ok task=%s model=%s key=%s attempt=%d latency_ms=%.0f "
         "in=%d out=%d cached_in=%s priced=%s",
@@ -1837,16 +1860,27 @@ async def invoke_llm(
                 task_type, messages, response_format_json, timeout, total_budget,
                 validate, model=model, shape=shape, record=record,
             )
-    except Exception as exc:
-        await _trace_call(
+    except BaseException as exc:
+        # BaseException: a caller's `wait_for` cancelling a billed call is
+        # still one call to trace and to count (review M3). The cancelled path
+        # only starts the write; it never awaits.
+        call = _trace_record(
             task_type, model, shape, record, started, prompt_version, _outcome_of(exc, record)
         )
+        if isinstance(exc, asyncio.CancelledError):
+            call_trace.submit_model_call(call)
+        else:
+            await call_trace.await_model_call(call)
         raise
-    await _trace_call(task_type, model, shape, record, started, prompt_version, OUTCOME_OK)
+    await call_trace.await_model_call(
+        _trace_record(task_type, model, shape, record, started, prompt_version, OUTCOME_OK)
+    )
     return text
 
 
-def _outcome_of(exc: Exception, record: _CallRecord) -> str:
+def _outcome_of(exc: BaseException, record: _CallRecord) -> str:
+    if isinstance(exc, asyncio.CancelledError):
+        return OUTCOME_CANCELLED
     if isinstance(exc, SpendCapDeferred):
         return OUTCOME_BUDGET_DEFERRED
     if isinstance(exc, ModelRefusal):
@@ -1860,7 +1894,7 @@ def _outcome_of(exc: Exception, record: _CallRecord) -> str:
     return OUTCOME_ERROR
 
 
-async def _trace_call(
+def _trace_record(
     task_type: str,
     model: str,
     shape: RequestShape,
@@ -1868,29 +1902,28 @@ async def _trace_call(
     started: float,
     prompt_version: str | None,
     outcome: str,
-) -> None:
-    """One trace per logical call, written after it ended. Never raises."""
+) -> call_trace.ModelCall:
+    """One logical call's trace, after it ended, with its spend counted."""
     from app.core.db import current_tenant_id  # noqa: PLC0415 -- import cycle
     from app.services import ai_caps  # noqa: PLC0415 -- import cycle
 
     ai_caps.note_spend(current_tenant_id(), record.cost_usd)
-    await call_trace.record_model_call(
-        call_trace.ModelCall(
-            task_type=task_type,
-            model_id=model,
-            model_tier=tier_of_model(model),
-            outcome_class=outcome,
-            duration_ms=int((time.monotonic() - started) * 1000),
-            tenant_id=current_tenant_id(),
-            prompt_version=prompt_version,
-            input_tokens=record.input_tokens,
-            cached_input_tokens=record.cached_input_tokens,
-            output_tokens=record.output_tokens,
-            reasoning_effort=shape.reasoning_effort,
-            attempts=max(record.attempts, 1),
-            cost_usd=record.cost_usd,
-            schema_mode=shape.schema_mode,
-        )
+    return call_trace.ModelCall(
+        task_type=task_type,
+        model_id=model,
+        model_tier=tier_of_model(model),
+        outcome_class=outcome,
+        duration_ms=int((time.monotonic() - started) * 1000),
+        tenant_id=current_tenant_id(),
+        link_id=call_trace.current_link_id(),
+        prompt_version=prompt_version,
+        input_tokens=record.input_tokens,
+        cached_input_tokens=record.cached_input_tokens,
+        output_tokens=record.output_tokens,
+        reasoning_effort=shape.reasoning_effort,
+        attempts=max(record.attempts, 1),
+        cost_usd=record.cost_usd,
+        schema_mode=shape.schema_mode,
     )
 
 

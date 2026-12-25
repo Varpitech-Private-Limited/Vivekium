@@ -341,6 +341,8 @@ async def judge_batch(
         raw = await llm_router.chat_completion(
             config.TASK_TYPE, messages, response_format_json=True, session=db
         )
+    except llm_router.SpendCapDeferred:
+        raise  # the runtime defers the job to midnight (review M2)
     except llm_router.LLMUnavailableError as exc:
         logger.warning(
             "yukti.judge_unavailable job_id=%s candidates=%d err=%s",
@@ -364,6 +366,8 @@ async def judge_batch(
         raw_retry = await llm_router.chat_completion(
             config.TASK_TYPE, retry_messages, response_format_json=True, session=db
         )
+    except llm_router.SpendCapDeferred:
+        raise  # the runtime defers the job to midnight (review M2)
     except llm_router.LLMUnavailableError as exc:
         logger.warning(
             "yukti.judge_unavailable_on_retry job_id=%s candidates=%d err=%s",

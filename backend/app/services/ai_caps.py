@@ -40,6 +40,7 @@ need limiting on their own.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import contextvars
 import logging
@@ -206,6 +207,23 @@ SCORING_TASK_TYPES: frozenset[str] = frozenset(
     }
 )
 
+#: Worker jobs that score or report on an assessment the candidate finished.
+#: Every model and embedding call inside one is exempt from the budget, the
+#: transcript's indexing and context prefixes included (W-34).
+SCORING_JOB_KINDS: frozenset[str] = frozenset(
+    {
+        "pickready.run_functional_assessment",
+        "pickready.generate_vhint_analysis",
+        "pickready.generate_proctoring_report",
+    }
+)
+
+#: The `background_jobs.resource_type` of a job on one application.
+LINK_RESOURCE = "job_candidate_link"
+
+#: The most a spend reading may take before it counts as nothing spent.
+SPEND_READ_SECONDS = 2.0
+
 #: How long one process trusts its reading of a company's spend today.
 SPEND_CACHE_SECONDS = 60.0
 
@@ -264,8 +282,11 @@ async def spend_today_usd(
 
     Read through `session` when given (the ledger's bypass session names the
     tenant explicitly), otherwise through the trace module's own short session
-    under `tenant_scope`. A failed read is logged and counts as nothing spent:
-    the budget must not become an outage.
+    under `tenant_scope`. A failed or slow read falls back to this process's
+    last reading for the same company and India day, however old (spend only
+    grows within a day), and only with no reading at all counts as nothing
+    spent; either way the degradation is logged. The budget must not become
+    an outage, and it must not open up on a database blip either.
     """
     from app.core.db import tenant_scope  # noqa: PLC0415 -- import cycle
     from app.services.observability import trace  # noqa: PLC0415
@@ -280,13 +301,21 @@ async def spend_today_usd(
         if session is not None:
             usd = float((await session.execute(_SPEND_SQL, params)).scalar_one())
         else:
-            async with trace._trace_sessions()() as own:
-                async with own.begin():
-                    async with tenant_scope(own, tenant_id):
-                        usd = float((await own.execute(_SPEND_SQL, params)).scalar_one())
+            async def _read() -> float:
+                async with trace._trace_sessions()() as own:
+                    async with own.begin():
+                        async with tenant_scope(own, tenant_id):
+                            return float((await own.execute(_SPEND_SQL, params)).scalar_one())
+
+            # Bounded: this runs inside the caller's own deadline (review M3).
+            usd = await asyncio.wait_for(_read(), SPEND_READ_SECONDS)
     except Exception as exc:  # noqa: BLE001 -- a budget read must not fail the work
-        logger.warning("ai.spend_read_failed tenant=%s err=%s", tenant_id, type(exc).__name__)
-        return 0.0
+        fallback = cached[1] if cached is not None else 0.0
+        logger.warning(
+            "ai.spend_read_failed tenant=%s err=%s using=%s usd=%.4f",
+            tenant_id, type(exc).__name__, "stale" if cached is not None else "none", fallback,
+        )
+        return fallback
     _spend_cache[key] = (clock.monotonic(), usd)
     return usd
 
@@ -333,7 +362,8 @@ async def check_spend(task_type: str, worst_case_usd: float, *, background_only:
     spent = await spend_today_usd(tenant_id)
     if spent + worst_case_usd <= budget:
         return
-    if _live_turn.get() or is_interactive(task_type) or task_type in SCORING_TASK_TYPES:
+    scoring_job = job is not None and job.kind in SCORING_JOB_KINDS
+    if _live_turn.get() or is_interactive(task_type) or task_type in SCORING_TASK_TYPES or scoring_job:
         logger.warning(
             "ai.spend_cap_exceeded_live tenant=%s task=%s spent_usd=%.4f budget_usd=%.2f",
             tenant_id, task_type, spent, budget,
@@ -344,6 +374,29 @@ async def check_spend(task_type: str, worst_case_usd: float, *, background_only:
         f"deferred to midnight India time",
         tenant_id=tenant_id,
     )
+
+
+async def job_attribution(
+    session: AsyncSession, run_id: str
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    """(company, application) a tracked job's model calls are attributed to,
+    from its own row: a bypass task has no `tenant_scope` to say so."""
+    row = (
+        await session.execute(
+            text("SELECT tenant_id, resource_type, resource_id FROM background_jobs WHERE id = :id"),
+            {"id": str(run_id)},
+        )
+    ).first()
+    if row is None:
+        return None, None
+    tenant = row.tenant_id if row.tenant_id not in (None, uuid.UUID(int=0)) else None
+    link = None
+    if row.resource_type == LINK_RESOURCE and row.resource_id:
+        try:
+            link = uuid.UUID(str(row.resource_id))
+        except ValueError:
+            link = None
+    return tenant, link
 
 
 async def defer_for_spend(session: AsyncSession, run_id: str) -> str:

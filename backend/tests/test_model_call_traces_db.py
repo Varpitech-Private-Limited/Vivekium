@@ -22,6 +22,7 @@ from app.services.llm_router import _RouterKey
 from app.services.observability import trace
 
 SECRET = "CANDIDATE-SAID-OKAPI-77"
+LINK = uuid.uuid4()
 
 
 def _run(coro):
@@ -89,12 +90,13 @@ async def _rows(tenant: uuid.UUID) -> list[dict]:
 def test_one_row_per_model_call_with_no_content() -> None:
     async def go() -> tuple[uuid.UUID, list[dict]]:
         tenant = await _tenant()
-        with tenant_attribution(tenant):
+        with tenant_attribution(tenant), trace.link_attribution(LINK):
             for _ in range(2):
                 await llm_router.invoke_llm(
                     "remark_writing", [{"role": "user", "content": SECRET}],
                     prompt_version="remark.v3",
                 )
+        await trace.drain()
         return tenant, await _rows(tenant)
 
     tenant, rows = _run(go())
@@ -108,6 +110,7 @@ def test_one_row_per_model_call_with_no_content() -> None:
     assert row["retries"] == 0
     assert row["prompt_version"] == "remark.v3"
     assert row["schema_mode"] == "text"
+    assert row["link_id"] == LINK
     assert float(row["cost_usd"]) > 0
     # No message content, in any column.
     assert all(SECRET not in str(value) for r in rows for value in r.values())
@@ -133,6 +136,7 @@ def test_a_failing_trace_write_leaves_the_call_and_the_callers_transaction_alone
                 await trace.persist(session, trace.RequestTrace(
                     agent_type="caller", task_type="after", request_id=marker,
                 ))
+            await trace.drain()
         async with _sessions()() as second:
             count = (
                 await second.execute(

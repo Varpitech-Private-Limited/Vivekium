@@ -63,8 +63,9 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.services.delivery_errors import TransientDeliveryError
-from app.core.db import new_engine
+from app.core.db import new_engine, tenant_attribution
 from app.services import agent_loop, ai_caps
+from app.services.observability import trace
 from app.workers import jobs, status
 from app.workers.registry import TaskSpec, resolve
 
@@ -366,7 +367,15 @@ def _run(coro):
     functions by design, so the API process never has to import what a worker
     imports, and a loop that outlived one run would carry its engine with it.
     """
-    return asyncio.run(coro)
+    async def _drained() -> Any:
+        try:
+            return await coro
+        finally:
+            # Model-call traces are written in the background; finish them
+            # before the loop closes (review M3).
+            await trace.drain()
+
+    return asyncio.run(_drained())
 
 
 # -- Execution ---------------------------------------------------------------
@@ -489,8 +498,12 @@ def run_task(
     job = ai_caps.current_job.set(
         ai_caps.RunningJob(run_id=run_id, kind=name, admitted=admitted) if tracked else None
     )
+    # A bypass task has no tenant_scope: its calls are the job's company's and,
+    # for a job on one application, that application's (review M1, E3).
+    attribution = (_ledger(ai_caps.job_attribution, run_id) if tracked else None) or (None, None)
     try:
-        return _execute(spec, name, run_id, args, kwargs, cap, remaining_seconds, tracked)
+        with tenant_attribution(attribution[0]), trace.link_attribution(attribution[1]):
+            return _execute(spec, name, run_id, args, kwargs, cap, remaining_seconds, tracked)
     finally:
         ai_caps.current_job.reset(job)
         agent_loop.platform_remaining.reset(budget)

@@ -74,7 +74,7 @@ from app.config import llm_providers
 from app.core.config import get_settings
 from app.prompts import fragments, registry
 from app.services import compensation_guard, conversation_guardrails
-from app.services.llm_router import LLMUnavailableError, invoke_llm
+from app.services.llm_router import LLMUnavailableError, SpendCapDeferred, invoke_llm
 from app.services.rag.context import CHARS_PER_TOKEN
 
 logger = logging.getLogger(__name__)
@@ -279,6 +279,8 @@ async def _generate_one(
     ]
     try:
         raw = await invoke_llm(TASK_TYPE, messages)
+    except SpendCapDeferred:
+        raise  # the runtime defers the indexing job to midnight (review M2)
     except LLMUnavailableError as exc:
         # Counted, not raised. A provider outage during indexing must not lose
         # the chunk's text: `index_document` already writes a chunk with a NULL

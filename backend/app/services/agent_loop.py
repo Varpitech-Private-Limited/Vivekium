@@ -96,6 +96,12 @@ def json_object(raw: object) -> dict[str, Any]:
     return parsed
 
 
+def _is_spend_deferral(exc: BaseException) -> bool:
+    from app.services.llm_router import SpendCapDeferred  # noqa: PLC0415 -- import cycle
+
+    return isinstance(exc, SpendCapDeferred)
+
+
 def _attempt_failures() -> tuple[type[BaseException], ...]:
     """What one attempt may fail with and still be a degradation (AI-12): the
     router's outage; an I/O failure (OSError, which a timeout and a refused
@@ -379,6 +385,10 @@ async def _run_loop_inner(
                 execute(reflection), remaining() if remaining is not None else None
             )
         except _attempt_failures() as exc:
+            # The company's daily AI budget is not a failed attempt: the
+            # worker runtime defers the job to midnight (review M2).
+            if _is_spend_deferral(exc):
+                raise
             # Identical in effect to a failed critique. A provider outage, a
             # timeout, a malformed JSON body, a response that was not JSON at
             # all and a parse that refused it (ValueError, which JSONDecodeError

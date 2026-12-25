@@ -261,3 +261,28 @@ async def test_a_running_job_the_router_stopped_is_deferred_not_failed(world, bu
     row = await _row(factory, run_id)
     assert row.state == "queued" and row.failure_class == jobs.DEFERRED_DAILY_CAP
     assert jobs.decide(row, row.next_retry_at).action == "redrive"
+
+
+async def test_a_jobs_calls_are_attributed_from_its_own_row(world) -> None:
+    """Review M1, E3: a bypass task has no tenant_scope, so the company and
+    the application come from the background_jobs row."""
+    factory, tenant = world
+    link = uuid.uuid4()
+    on_link, plain = uuid.uuid4(), uuid.uuid4()
+    async with factory() as s:
+        async with s.begin():
+            async with superadmin_scope(s):
+                for run_id, kind, rtype, rid in (
+                    (on_link, "pickready.run_functional_assessment", "job_candidate_link", str(link)),
+                    (plain, KIND, "job", str(uuid.uuid4())),
+                ):
+                    s.add(BackgroundJob(
+                        id=run_id, tenant_id=tenant, kind=kind, route="lambda",
+                        payload={"args": [], "kwargs": {}}, state="running",
+                        resource_type=rtype, resource_id=rid, attempts=1, dispatch_attempts=1,
+                    ))
+    async with factory() as s:
+        async with superadmin_scope(s):
+            assert await ai_caps.job_attribution(s, str(on_link)) == (tenant, link)
+            assert await ai_caps.job_attribution(s, str(plain)) == (tenant, None)
+            assert await ai_caps.job_attribution(s, str(uuid.uuid4())) == (None, None)

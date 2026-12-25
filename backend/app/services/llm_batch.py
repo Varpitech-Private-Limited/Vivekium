@@ -30,6 +30,7 @@ from typing import Any, Protocol
 import httpx
 
 from app.config.llm_providers import (
+    cost_ceiling_for,
     estimate_cost_usd,
     max_tokens_for,
     model_for,
@@ -130,8 +131,36 @@ def build_file(requests: list[BatchRequest]) -> tuple[str, bytes, dict[str, llm_
     return model, ("\n".join(lines) + "\n").encode("utf-8"), shapes
 
 
+async def _check_affordable(model: str, requests: list[BatchRequest]) -> None:
+    """The live path's two cost checks, per request, before anything is sent
+    (review M4): the task's cost ceiling and the company's daily budget, both
+    against the request's worst case at the batch price."""
+    from app.core.db import tenant_attribution  # noqa: PLC0415 -- import cycle
+    from app.services import ai_caps, context_budget  # noqa: PLC0415
+
+    for request in requests:
+        prompt = "\n".join(str(m.get("content") or "") for m in request.messages)
+        worst = estimate_cost_usd(
+            model, context_budget.estimate_tokens(prompt), max_tokens_for(request.task_type),
+            batch=True,
+        )
+        ceiling = cost_ceiling_for(request.task_type)
+        if worst > ceiling:
+            llm_router._record_cost_refusal(
+                task_type=request.task_type, model=model, estimated_usd=worst,
+                ceiling_usd=ceiling, stage="before a batch upload",
+            )
+            raise llm_router.LLMUnavailableError(
+                f"batch request {request.custom_id} for task_type={request.task_type} could "
+                f"cost up to {worst:.4f} USD against a {ceiling:.4f} USD ceiling"
+            )
+        with tenant_attribution(request.tenant_id):
+            await ai_caps.check_spend(request.task_type, worst)
+
+
 async def submit(requests: list[BatchRequest], transport: BatchTransport) -> BatchJob:
     model, jsonl, shapes = build_file(requests)
+    await _check_affordable(model, requests)
     file_id = await transport.upload(model, jsonl)
     batch_id = await transport.create(model, file_id)
     logger.info("llm_batch.submitted batch=%s model=%s requests=%d", batch_id, model, len(requests))

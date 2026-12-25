@@ -150,18 +150,74 @@ def test_a_failing_trace_write_never_fails_the_call(monkeypatch, caplog) -> None
     monkeypatch.setattr(trace, "_trace_sessions", _down)
     _vendor(monkeypatch, _ok())
     caplog.set_level(logging.WARNING)
-    assert _invoke() == "fine"
+
+    async def go() -> str:
+        text = await llm_router.invoke_llm("remark_writing", [{"role": "user", "content": SECRET}])
+        await trace.drain()
+        return text
+
+    assert asyncio.run(go()) == "fine"
     assert any("ai.call_trace_failed" in r.getMessage() for r in caplog.records)
+
+
+def test_a_call_its_caller_cancelled_is_still_traced(monkeypatch) -> None:
+    """A `wait_for` around a billed call times out: the call is traced and
+    counted as cancelled, not lost (review M3)."""
+    seen: list[trace.ModelCall] = []
+    monkeypatch.setattr(trace, "submit_model_call", seen.append)
+
+    async def _slow(*_a, **_k):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(llm_router, "_call_openai", _slow)
+
+    async def go() -> None:
+        await asyncio.wait_for(
+            llm_router.invoke_llm("remark_writing", [{"role": "user", "content": "x"}]), 0.2
+        )
+
+    with pytest.raises(asyncio.TimeoutError):
+        asyncio.run(go())
+    assert [c.outcome_class for c in seen] == ["cancelled"]
+    # Charged its worst case: the request had left and may be billed.
+    assert seen[0].cost_usd > 0
+    assert seen[0].cost_usd == pytest.approx(
+        llm_router._worst_case_cost_usd(
+            llm_providers.MODEL_TERRA, [{"role": "user", "content": "x"}],
+            llm_providers.max_tokens_for("remark_writing"),
+        )
+    )
+
+
+def test_the_trace_write_is_outside_the_callers_deadline(monkeypatch) -> None:
+    """A slow trace connection must not cancel a call whose answer arrived."""
+    monkeypatch.setattr(get_settings(), "ai_call_traces", True)
+    _vendor(monkeypatch, _ok())
+    written: list[str] = []
+
+    async def _slow_write(call):
+        await asyncio.sleep(3.0)
+        written.append(call.task_type)
+        return True
+
+    monkeypatch.setattr(trace, "_write_model_call", _slow_write)
+
+    llm_router._graph()  # compiled once, so its import time is not in the deadline
+
+    async def go() -> str:
+        text = await asyncio.wait_for(
+            llm_router.invoke_llm("remark_writing", [{"role": "user", "content": "x"}]), 2.0
+        )
+        await trace.drain()
+        return text
+
+    assert asyncio.run(go()) == "fine"
+    assert written == ["remark_writing"]
 
 
 def test_prompt_version_and_effort_reach_the_trace(monkeypatch) -> None:
     seen: list[trace.ModelCall] = []
-
-    async def _capture(call: trace.ModelCall) -> bool:
-        seen.append(call)
-        return True
-
-    monkeypatch.setattr(trace, "record_model_call", _capture)
+    monkeypatch.setattr(trace, "submit_model_call", seen.append)
     monkeypatch.setattr(get_settings(), "llm_reasoning_effort", True)
     _vendor(monkeypatch, _ok())
     _invoke(prompt_version="remark.v3")
@@ -196,3 +252,108 @@ def test_an_embedding_call_is_traced_the_same_way(monkeypatch) -> None:
     assert (call.task_type, call.model_id, call.outcome_class) == ("embedding", "voyage-4", "ok")
     assert call.input_tokens == 14
     assert SECRET not in repr(call)
+
+
+def _slow_writes(monkeypatch, seconds: float) -> list[str]:
+    monkeypatch.setattr(get_settings(), "ai_call_traces", True)
+    written: list[str] = []
+
+    async def _write(call):
+        await asyncio.sleep(seconds)
+        written.append(call.task_type)
+        return True
+
+    monkeypatch.setattr(trace, "_write_model_call", _write)
+    return written
+
+
+def test_a_finished_calls_row_is_written_before_the_call_returns(monkeypatch) -> None:
+    """Durable on the normal path: awaited (under a shield), not left behind."""
+    written = _slow_writes(monkeypatch, 0.2)
+    _vendor(monkeypatch, _ok())
+    assert _invoke() == "fine"
+    assert written == ["remark_writing"]
+
+
+def test_a_worker_task_finishes_its_trace_writes_before_it_returns(monkeypatch) -> None:
+    """Past the call's own wait, the runtime drains before its loop closes."""
+    from app.workers import runtime
+
+    written = _slow_writes(monkeypatch, trace.TRACE_WAIT_SECONDS + 0.5)
+    _vendor(monkeypatch, _ok())
+
+    async def body() -> str:
+        return await llm_router.invoke_llm("remark_writing", [{"role": "user", "content": "x"}])
+
+    assert runtime._run(body()) == "fine"
+    assert written == ["remark_writing"]
+
+
+def test_a_request_finishes_its_trace_writes_before_its_last_byte(monkeypatch) -> None:
+    written = _slow_writes(monkeypatch, 0.3)
+    events: list[str] = []
+
+    async def app(scope, receive, send):
+        trace.submit_model_call(trace.ModelCall(
+            task_type="remark_writing", model_id="m", model_tier="terra",
+            outcome_class="ok", duration_ms=1,
+        ))
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok", "more_body": False})
+
+    async def send(message):
+        if message["type"] == "http.response.body":
+            events.append(f"body after {list(written)}")
+
+    async def receive():
+        return {"type": "http.request"}
+
+    asyncio.run(trace.TraceDrainMiddleware(app)({"type": "http"}, receive, send))
+    assert events == ["body after ['remark_writing']"]
+
+
+def _worst(task: str = "remark_writing") -> float:
+    return llm_router._worst_case_cost_usd(
+        llm_providers.MODEL_TERRA, [{"role": "user", "content": SECRET}],
+        llm_providers.max_tokens_for(task),
+    )
+
+
+def _failed_call(monkeypatch, failure: BaseException) -> trace.ModelCall:
+    """The trace of a call whose every attempt failed with `failure`."""
+    seen: list[trace.ModelCall] = []
+    monkeypatch.setattr(trace, "submit_model_call", seen.append)
+    monkeypatch.setattr(llm_router, "jittered_backoff_seconds", lambda *_: 0.0)
+    _vendor(monkeypatch, failure)
+    with pytest.raises(llm_router.LLMUnavailableError):
+        _invoke()
+    (call,) = seen
+    return call
+
+
+def _failed_cost(monkeypatch, failure: BaseException) -> float:
+    return _failed_call(monkeypatch, failure).cost_usd
+
+
+def test_a_read_timeout_is_charged_its_worst_case(monkeypatch) -> None:
+    """The request was sent; the answer may have been billed."""
+    request = httpx.Request("POST", llm_providers.OPENAI_CHAT_COMPLETIONS_URL)
+    call = _failed_call(monkeypatch, httpx.ReadTimeout("slow", request=request))
+    assert call.attempts >= 1
+    assert call.cost_usd == pytest.approx(_worst() * call.attempts)
+
+
+def test_a_connect_failure_and_an_error_status_are_not_charged(monkeypatch) -> None:
+    request = httpx.Request("POST", llm_providers.OPENAI_CHAT_COMPLETIONS_URL)
+    assert _failed_cost(monkeypatch, httpx.ConnectError("refused", request=request)) == 0.0
+    rate_limited = httpx.HTTPStatusError(
+        "429", request=request, response=httpx.Response(429, request=request)
+    )
+    assert _failed_cost(monkeypatch, rate_limited) == 0.0
+
+
+def test_a_200_whose_body_cannot_be_read_is_charged_its_worst_case(monkeypatch) -> None:
+    import json as _json
+
+    cost = _failed_cost(monkeypatch, _json.JSONDecodeError("bad", "{", 0))
+    assert cost == pytest.approx(_worst())
