@@ -994,6 +994,21 @@ class Settings(BaseSettings):
     # exponential backoff and jitter. Permanent failures never retry.
     delivery_max_retries: int = 3  # initial attempt + up to 3 retries
 
+    # Evaluation (Humalligence E5, O4; docs/operations/EVALUATION.md). Offline
+    # tools only: nothing on a request path reads these.
+    #: USD a `scripts/eval.sh --live` run may spend before it stops itself.
+    eval_live_usd_cap: float = Field(default=10.0, ge=0.0)
+    #: `module:factory` returning the live grader (the lead wires the router).
+    #: Empty: live mode refuses with a message.
+    eval_live_grader: str = ""
+    #: `module:attr` holding the USD per million token prices (the registry).
+    eval_live_prices: str = ""
+    #: The weekly drift check re-grades a fixed synthetic set with the live
+    #: models, so it is OFF until the lead turns it on.
+    ai_drift_check_enabled: bool = False
+    #: Agreement with the stored run below this logs `ai.drift`.
+    ai_drift_agreement_threshold: float = Field(default=0.9, ge=0.0, le=1.0)
+
     @model_validator(mode="after")
     def validate_platform_senders(self) -> "Settings":
         """Both platform From addresses are on the platform domain, or the

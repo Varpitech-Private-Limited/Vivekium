@@ -53,3 +53,14 @@ From `backend/`:
 | accuracy | Only once labels exist: weighted kappa against the labels fell by more than the noise (the wider of the bootstrap half-width and the labeller's own re-ask disagreement) |
 
 Until a person labels cases the accuracy line reads `accuracy is unmeasured: no human labels` and is not enforced; every other `unavailable` blocks. A green `--fake` run proves the gate, not the grades.
+
+## Running `scripts/eval.sh`
+
+| Command | Does |
+|---|---|
+| `./scripts/eval.sh` | Offline: the generated sets load and are reproducible, the metric and gate tests pass, the gate runs with the fake grader. No key, no network, no database |
+| `./scripts/eval.sh --live [--cap USD] [--tier T] [--limit N] [--repeats N]` | Also grades cases with the wired grader, stopping itself before the next call would cross the cap (`EVAL_LIVE_USD_CAP`, default 10) |
+
+Live mode needs `EVAL_LIVE_GRADER` (`module:factory`, `factory(tier)` returns a grader; the lead wires the product router) and `EVAL_LIVE_PRICES` (`module:attr`, USD per million tokens per tier, from the model registry). Without them it prints `live evaluation refused: ...` and makes no call. A live run writes a run file and appends to `docs/verification/EVAL_<date>.md`; neither holds any text a model wrote. Cost is token counts times the passed prices.
+
+The offline gate is BLOCKED until lane L2's attack suite lands (`attack suite not present`).
