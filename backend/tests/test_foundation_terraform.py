@@ -588,7 +588,22 @@ def test_the_release_role_cannot_hand_out_lasting_or_outside_access():
                    "PutBucketOwnershipControls"):
         assert f'"s3:{action}"' in data, action
     assert "vivekium-uploads-*" in data and "vivekium-media-*" in data
+    grants = deny("NoResourcePolicyGrants")
+    for action in ("dynamodb:PutResourcePolicy", "dynamodb:DeleteResourcePolicy", "secretsmanager:PutResourcePolicy",
+                   "secretsmanager:DeleteResourcePolicy", "sqs:AddPermission", "kms:PutKeyPolicy"):
+        assert f'"{action}"' in grants, action
+    assert 'resources = ["*"]' in grants and "condition" not in grants
+    key_grants = deny("NoDirectKeyGrants")
+    assert '"kms:CreateGrant"' in key_grants and 'test     = "BoolIfExists"' in key_grants
+    assert 'variable = "kms:GrantIsForAWSResource"' in key_grants and '["false"]' in key_grants
+    # The resources these would break are not in the modules today.
+    modules = "\n".join(_source(f) for f in _tf_files([MODULES, PRODUCTION]))
+    for kind in ("aws_dynamodb_resource_policy", "aws_secretsmanager_secret_policy", "aws_kms_grant", "aws_sqs_queue_permission"):
+        assert f'resource "{kind}"' not in modules, kind
     assert "APPLIED BY THE ADMINISTRATOR ONLY" in roles
+    # What IAM cannot condition on, the release plan guard refuses.
+    guard_plan = _source(REPO / "scripts" / "release" / "guard_plan.py")
+    assert "def access_violations(" in guard_plan and "access = access_violations(plan)" in guard_plan
 
 
 def test_guardduty_and_config_are_in_bootstrap_and_the_release_cannot_stop_them():

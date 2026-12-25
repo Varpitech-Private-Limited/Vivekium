@@ -208,3 +208,180 @@ def test_the_gate_refuses_no_reviewer_when_another_branch_may_deploy(tmp_path):
 def test_the_gate_still_accepts_a_required_reviewer(tmp_path):
     done = _run_gate(tmp_path, '{"protection_rules":[{"type":"required_reviewers","prevent_self_review":true}]}', "")
     assert done.returncode == 0 and "has a required reviewer" in done.stdout
+
+
+# ── The access checks (SECURITY_HARDENING_2026-12-25) ────────────────────────
+
+import json  # noqa: E402
+
+ACCOUNT, OTHER = "646145579297", "999988887777"
+DISTRIBUTION = f"arn:aws:cloudfront::{ACCOUNT}:distribution/E1ABCDEF"
+
+
+def _doc(*statements: dict) -> str:
+    return json.dumps({"Version": "2012-10-17", "Statement": list(statements)})
+
+
+def _allow(principal, action: str = "sts:AssumeRole") -> dict:
+    return {"Effect": "Allow", "Action": action, "Resource": "*", "Principal": principal}
+
+
+TLS_ONLY = {"Effect": "Deny", "Action": "s3:*", "Resource": "*", "Principal": "*",
+            "Condition": {"Bool": {"aws:SecureTransport": "false"}}}
+
+#: Every trust, resource policy and invoke permission in infra/modules today,
+#: rendered as aws_iam_policy_document renders them.
+CURRENT = {
+    "module.functions.aws_iam_role.this[\"api\"]": ("aws_iam_role", "assume_role_policy",
+                                                   _doc(_allow({"Service": "lambda.amazonaws.com"}))),
+    "module.edge.aws_iam_role.edge": ("aws_iam_role", "assume_role_policy", _doc(_allow(
+        {"Service": ["edgelambda.amazonaws.com", "lambda.amazonaws.com"]}))),
+    "module.nat.aws_iam_role.this": ("aws_iam_role", "assume_role_policy",
+                                    _doc(_allow({"Service": "ec2.amazonaws.com"}))),
+    "module.schedules.aws_iam_role.scheduler": ("aws_iam_role", "assume_role_policy", _doc(dict(
+        _allow({"Service": "scheduler.amazonaws.com"}),
+        Condition={"StringEquals": {"aws:SourceAccount": ACCOUNT}}))),
+    "module.webhooks.aws_iam_role.this": ("aws_iam_role", "assume_role_policy",
+                                         _doc(_allow({"Service": "lambda.amazonaws.com"}))),
+    "module.mail.aws_kms_key.events": ("aws_kms_key", "policy", _doc(
+        _allow({"AWS": f"arn:aws:iam::{ACCOUNT}:root"}, "kms:*"),
+        _allow({"Service": "ses.amazonaws.com"}, "kms:Decrypt"))),
+    "module.mail.aws_sns_topic_policy.events": ("aws_sns_topic_policy", "policy",
+                                               _doc(_allow({"Service": "ses.amazonaws.com"}, "sns:Publish"))),
+    "module.storage.aws_s3_bucket_policy.this[\"uploads\"]": ("aws_s3_bucket_policy", "policy", _doc(TLS_ONLY)),
+    "module.edge.aws_s3_bucket_policy.web_assets": ("aws_s3_bucket_policy", "policy", _doc(
+        TLS_ONLY, _allow({"Service": "cloudfront.amazonaws.com"}, "s3:GetObject"))),
+    "module.storage.aws_sqs_queue_policy.upload_events": ("aws_sqs_queue_policy", "policy",
+                                                         _doc(_allow({"Service": "events.amazonaws.com"}, "sqs:SendMessage"))),
+    "module.edge.aws_lambda_permission.invoke[\"api\"]": ("aws_lambda_permission", "source_arn", DISTRIBUTION),
+    "module.edge.aws_lambda_permission.invoke_url[\"api\"]": ("aws_lambda_permission", "source_arn", DISTRIBUTION),
+}
+
+
+def _access_plan(changes: dict, *, account: str | None = ACCOUNT, unknown: set[str] = frozenset(),
+                 configuration: dict | None = None) -> dict:
+    resources = [{"address": "module.functions.aws_cloudfront_distribution.this", "mode": "managed",
+                  "type": "aws_cloudfront_distribution", "values": {"arn": DISTRIBUTION}}]
+    if account:
+        resources.append({"address": "module.functions.data.aws_caller_identity.current", "mode": "data",
+                          "type": "aws_caller_identity", "values": {"account_id": account}})
+    plan = {
+        "prior_state": {"values": {"root_module": {"child_modules": [{"resources": resources}]}}},
+        "resource_changes": [
+            {"address": address, "type": type_, "change": {
+                "actions": ["create"],
+                "after": {} if address in unknown else {attribute: value},
+                "after_unknown": {attribute: True} if address in unknown else {},
+            }}
+            for address, (type_, attribute, value) in changes.items()
+        ],
+    }
+    if configuration is not None:
+        plan["configuration"] = configuration
+    return plan
+
+
+def _one(address: str, type_: str, attribute: str, value: str) -> dict:
+    return {address: (type_, attribute, value)}
+
+
+def test_every_access_grant_in_the_modules_today_passes():
+    assert guard_plan.access_violations(_access_plan(CURRENT)) == []
+
+
+def test_the_fixture_holds_every_grant_the_modules_declare():
+    """A new trust, resource policy or permission in infra/modules is added to
+    CURRENT, so the test above keeps proving the live plan passes."""
+    modules = pathlib.Path(__file__).resolve().parents[2] / "infra" / "modules"
+    source = "\n".join(p.read_text(encoding="utf-8") for p in sorted(modules.rglob("*.tf")))
+    import re
+
+    attributes = {"aws_iam_role": "assume_role_policy", "aws_lambda_permission": "source_arn", **guard_plan.RESOURCE_POLICIES}
+    for type_, attribute in attributes.items():
+        blocks = re.findall(rf'resource "{type_}" "[^"]+" \{{(.*?)\n\}}', source, re.S)
+        declared = sum(1 for block in blocks if re.search(rf"^  {attribute}\s+=", block, re.M))
+        fixture = len({a.split("[")[0] for a, (t, _, _) in CURRENT.items() if t == type_})
+        assert declared == fixture, (type_, declared, fixture)
+
+
+@pytest.mark.parametrize("principal", [
+    {"AWS": f"arn:aws:iam::{OTHER}:root"}, {"AWS": f"arn:aws:iam::{ACCOUNT}:root"},
+    {"AWS": "*"}, "*", {"Federated": f"arn:aws:iam::{ACCOUNT}:oidc-provider/token.actions.githubusercontent.com"},
+    {"Service": ["lambda.amazonaws.com"], "AWS": OTHER},
+])
+def test_a_role_trust_names_only_aws_services(principal):
+    plan = _access_plan(_one("module.x.aws_iam_role.r", "aws_iam_role", "assume_role_policy", _doc(_allow(principal))))
+    assert guard_plan.access_violations(plan)
+
+
+def test_not_principal_and_an_update_are_checked_too():
+    plan = _access_plan(_one("module.x.aws_iam_role.r", "aws_iam_role", "assume_role_policy",
+                             _doc({"Effect": "Allow", "Action": "sts:AssumeRole", "NotPrincipal": {"AWS": OTHER}})))
+    plan["resource_changes"][0]["change"]["actions"] = ["update"]
+    assert guard_plan.access_violations(plan)
+    plan["resource_changes"][0]["change"]["actions"] = ["delete"]
+    assert not guard_plan.access_violations(plan), "a deletion grants nothing"
+
+
+@pytest.mark.parametrize("type_", sorted(guard_plan.RESOURCE_POLICIES))
+def test_a_resource_policy_allows_only_services_and_this_account(type_):
+    address = f"module.x.{type_}.p"
+    for principal in ({"AWS": f"arn:aws:iam::{OTHER}:root"}, {"AWS": OTHER}, "*", {"AWS": "*"}):
+        plan = _access_plan(_one(address, type_, "policy", _doc(_allow(principal, "x:Get"))))
+        assert guard_plan.access_violations(plan), (type_, principal)
+    for principal in ({"AWS": f"arn:aws:iam::{ACCOUNT}:root"}, {"AWS": ACCOUNT}, {"Service": "sns.amazonaws.com"}):
+        assert not guard_plan.access_violations(_access_plan(_one(address, type_, "policy", _doc(_allow(principal, "x:Get")))))
+
+
+def test_without_this_account_in_the_plan_an_account_principal_is_refused():
+    plan = _access_plan(_one("module.x.aws_kms_key.k", "aws_kms_key", "policy",
+                             _doc(_allow({"AWS": f"arn:aws:iam::{ACCOUNT}:root"}, "kms:*"))), account=None)
+    found = guard_plan.access_violations(plan)
+    assert found and "could not be read from the plan" in found[0]
+
+
+@pytest.mark.parametrize(("source", "refused"), [
+    (DISTRIBUTION, False),
+    (f"arn:aws:scheduler:ap-south-1:{ACCOUNT}:schedule/default/nightly", False),
+    (f"arn:aws:sqs:ap-south-1:{ACCOUNT}:vivekium-mail", False),
+    (f"arn:aws:cloudfront::{OTHER}:distribution/EATTACKER", True),
+    (f"arn:aws:cloudfront::{ACCOUNT}:distribution/EOTHER", True),
+    (f"arn:aws:sqs:ap-south-1:{OTHER}:q", True),
+    (f"arn:aws:events:ap-south-1:{ACCOUNT}:rule/r", True),
+    (None, True),
+])
+def test_a_lambda_permission_comes_only_from_this_distribution_a_schedule_or_a_queue(source, refused):
+    plan = _access_plan(_one("module.x.aws_lambda_permission.p", "aws_lambda_permission", "source_arn", source))
+    assert bool(guard_plan.access_violations(plan)) is refused
+
+
+def _configuration(type_: str, attribute: str | None) -> dict:
+    expressions = {attribute: {"references": ["x"]}} if attribute else {}
+    return {"root_module": {"module_calls": {"x": {"module": {"resources": [
+        {"address": f"{type_}.p", "expressions": expressions}]}}}}}
+
+
+def test_an_unknown_value_is_refused_unless_the_provider_computes_it():
+    address = 'module.x.aws_sqs_queue.p["mail"]'
+    changes = _one(address, "aws_sqs_queue", "policy", "")
+    configured = _access_plan(changes, unknown={address}, configuration=_configuration("aws_sqs_queue", "policy"))
+    assert guard_plan.access_violations(configured)
+    computed = _access_plan(changes, unknown={address}, configuration=_configuration("aws_sqs_queue", None))
+    assert not guard_plan.access_violations(computed)
+    assert guard_plan.access_violations(_access_plan(changes, unknown={address})), "no configuration counts as set"
+    permission = "module.x.aws_lambda_permission.p"
+    plan = _access_plan(_one(permission, "aws_lambda_permission", "source_arn", ""), unknown={permission},
+                        configuration=_configuration("aws_lambda_permission", "source_arn"))
+    assert guard_plan.access_violations(plan)
+
+
+def test_main_fails_the_release_on_an_access_violation(tmp_path, monkeypatch, capsys):
+    import io
+
+    bad = _access_plan(_one("module.x.aws_iam_role.r", "aws_iam_role", "assume_role_policy",
+                            _doc(_allow({"AWS": f"arn:aws:iam::{OTHER}:root"}))))
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(bad)))
+    assert guard_plan.main(["guard_plan.py", str(tmp_path / "none.txt")]) == 1
+    assert "administrator profile" in capsys.readouterr().out
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(_access_plan(CURRENT))))
+    assert guard_plan.main(["guard_plan.py", str(tmp_path / "none.txt")]) == 0

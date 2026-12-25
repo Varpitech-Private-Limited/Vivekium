@@ -9,8 +9,11 @@
 # a change here takes effect when the owner runs `terraform apply` in
 # infra/bootstrap with the admin profile (docs/operations/DEPLOY_AWS.md).
 # The 2026-12-25 hardening (docs/operations/SECURITY_HARDENING_2026-12-25.md)
-# added NoTrustPolicyChanges, NoPublicFunctionUrls, OnlyCloudFrontMayInvoke and
-# DataBucketAccessIsNotAReleaseResource; it is in force only once applied.
+# added NoTrustPolicyChanges, NoPublicFunctionUrls, OnlyCloudFrontMayInvoke,
+# NoResourcePolicyGrants and DataBucketAccessIsNotAReleaseResource; they are in
+# force only once applied. What IAM cannot condition on (the principals inside
+# a new role's trust or a resource policy, the source of an invoke
+# permission) scripts/release/guard_plan.py refuses in every release plan.
 
 # ── Plan role ────────────────────────────────────────────────────────────────
 
@@ -416,7 +419,9 @@ data "aws_iam_policy_document" "release_guardrails" {
   # A trust document names who may become a role. A release that rewrote one
   # could hand a workload role (its secrets, buckets, database) to another
   # account for good. Trust documents change rarely; the administrator applies
-  # that change. (A new role's trust is set at CreateRole and is not covered.)
+  # that change. A NEW role's trust is set at CreateRole, which IAM cannot
+  # condition on its principals: guard_plan.py refuses any role whose trust
+  # names anything but an AWS service.
   statement {
     sid       = "NoTrustPolicyChanges"
     effect    = "Deny"
@@ -445,7 +450,9 @@ data "aws_iam_policy_document" "release_guardrails" {
 
   # The only resource-based permission on a function is CloudFront's
   # (infra/modules/edge/distribution.tf). Any other principal, another
-  # account or "*", is refused.
+  # account or "*", is refused. IAM has no condition key for the permission's
+  # SourceArn, so guard_plan.py checks that it is this distribution, a
+  # schedule or a queue of this account.
   statement {
     sid       = "OnlyCloudFrontMayInvoke"
     effect    = "Deny"
@@ -566,6 +573,40 @@ data "aws_iam_policy_document" "release_guardrails" {
     effect    = "Deny"
     actions   = ["guardduty:*", "config:*"]
     resources = ["*"]
+  }
+
+  # Resource policies are how another account is given a table, a secret, a
+  # queue or a key. None of these actions is used by infra/ today: queue and
+  # topic policies are set with SetQueueAttributes and SetTopicAttributes,
+  # the one key (infra/modules/mail) got its policy at CreateKey, and the
+  # policies that remain writable are checked by guard_plan.py.
+  statement {
+    sid    = "NoResourcePolicyGrants"
+    effect = "Deny"
+    actions = [
+      "dynamodb:DeleteResourcePolicy",
+      "dynamodb:PutResourcePolicy",
+      "kms:PutKeyPolicy",
+      "secretsmanager:DeleteResourcePolicy",
+      "secretsmanager:PutResourcePolicy",
+      "sqs:AddPermission",
+    ]
+    resources = ["*"]
+  }
+
+  # A grant hands a key's use to another principal. Lambda, RDS and EC2 create
+  # grants on the caller's behalf when they encrypt with a key; those carry
+  # kms:GrantIsForAWSResource and stay allowed. A grant made directly does not.
+  statement {
+    sid       = "NoDirectKeyGrants"
+    effect    = "Deny"
+    actions   = ["kms:CreateGrant"]
+    resources = ["*"]
+    condition {
+      test     = "BoolIfExists"
+      variable = "kms:GrantIsForAWSResource"
+      values   = ["false"]
+    }
   }
 
   # Who may read the data buckets is the bucket policy's to say. The release

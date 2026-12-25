@@ -72,7 +72,7 @@ merge -> prove this exact tree was tested (a record from a pull request run of c
 - **No percentage rollout.** With few users, a small share of traffic gives no useful signal. Testing the new version before any user reaches it does.
 - **Rollback** moves all five `live` pointers to a release chosen by name, in seconds, with the previous web assets still in place. A release that fails after `live` moved is rolled back by the workflow itself.
 - **Snapshots.** Aurora restores to any second of the last 7 days, so a snapshot is taken only when `backend/alembic/versions/` differs from the last release tag (or that cannot be told); the newest 10 `release-*` snapshots are kept (I-61).
-- **Destroy guard.** A plan that deletes or replaces the database, DNS zone or records, buckets, state table, queues, mail identity or distribution fails unless the exact address is in `infra/destroy-overrides.txt`, reviewed in the same pull request.
+- **Destroy guard.** A plan that deletes or replaces the database, DNS zone or records, buckets, state table, queues, mail identity or distribution fails unless the exact address is in `infra/destroy-overrides.txt`, reviewed in the same pull request. It also fails, with no override, if a role's trust names anything but an AWS service, if a key, queue, topic, bucket, secret, table or repository policy allows anyone but an AWS service or this account, or if a Lambda permission's source is not this distribution, a schedule or a queue of this account; such a change is applied from the administrator profile.
 - Queue workers follow the same alias, so web and workers never differ.
 - The video container uses the same Python image digest as the api and worker functions.
 
