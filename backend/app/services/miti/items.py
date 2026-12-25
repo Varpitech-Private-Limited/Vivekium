@@ -694,6 +694,11 @@ async def _rubric_judgement(
         return Graded(first, tuple(models), 0)
     spread = spread_of(grades)
     doubt = REVIEW_GRADE_SPREAD if must_have and spread >= 2 else None
+    if doubt is None and get_settings().grading_abstention:
+        from app.services.miti import abstention
+
+        # Inactive until human labels calibrate it (`abstention.current`).
+        doubt = abstention.ABSTAINED if abstention.current().doubtful(spread) else None
     return Graded(settle(grades), tuple(models), spread, doubt)
 
 

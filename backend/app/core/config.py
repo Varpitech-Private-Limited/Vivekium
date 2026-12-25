@@ -672,6 +672,10 @@ class Settings(BaseSettings):
     #: One grades them one at a time. Above one, the model calls run
     #: concurrently and every database read and write stays sequential.
     grading_concurrency: int = 1
+    #: Route a grade whose repeated grades sit too far apart to a person, at
+    #: a threshold calibrated on human labels (`miti.abstention`). Inactive,
+    #: and says so, until enough labels exist.
+    grading_abstention: bool = False
 
     # ── The interview clock (W-106) ──────────────────────────────────────────
     #

@@ -24,7 +24,7 @@ from app.services import rating
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["MAX_PER_BAND", "MAX_ANSWER_CHARS", "REASONING_SET", "from_cases", "load"]
+__all__ = ["MAX_PER_BAND", "MAX_ANSWER_CHARS", "REASONING_SET", "cases", "from_cases", "load"]
 
 #: The reasoning set's directory, one sub-directory per version.
 REASONING_SET = Path(__file__).resolve().parents[2] / "evaluation" / "datasets" / "reasoning"
@@ -50,15 +50,21 @@ def from_cases(cases: object) -> dict[str, tuple[str, ...]]:
 
 
 @lru_cache(maxsize=4)
-def load(root: Path = REASONING_SET) -> dict[str, tuple[str, ...]]:
-    """The anchors of the newest version of the set, or {} when there is no
-    set, no labelled case, or the file cannot be read (logged)."""
+def cases(root: Path = REASONING_SET) -> tuple[Mapping[str, object], ...]:
+    """The cases of the newest version of the set, or () when there is no set
+    or the file cannot be read (logged). Labelled or not: callers filter."""
     versions = sorted(p for p in root.glob("*/cases.json")) if root.is_dir() else []
     if not versions:
-        return {}
+        return ()
     try:
         body = json.loads(versions[-1].read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         logger.warning("miti.anchors_unreadable path=%s error=%s", versions[-1].name, type(exc).__name__)
-        return {}
-    return from_cases(body.get("cases") if isinstance(body, Mapping) else None)
+        return ()
+    found = body.get("cases") if isinstance(body, Mapping) else None
+    return tuple(case for case in found if isinstance(case, Mapping)) if isinstance(found, list) else ()
+
+
+def load(root: Path = REASONING_SET) -> dict[str, tuple[str, ...]]:
+    """The anchors of the newest version of the set; {} without labels."""
+    return from_cases(list(cases(root)))

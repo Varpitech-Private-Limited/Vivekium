@@ -15,12 +15,12 @@ from app.services.miti import anchors, items
 def _set(tmp_path, cases) -> object:
     (tmp_path / "2026.Q4.1").mkdir()
     (tmp_path / "2026.Q4.1" / "cases.json").write_text(json.dumps({"cases": cases}), encoding="utf-8")
-    anchors.load.cache_clear()
+    anchors.cases.cache_clear()
     return tmp_path
 
 
 def test_the_shipped_set_has_no_human_labels_so_there_are_no_anchors() -> None:
-    anchors.load.cache_clear()
+    anchors.cases.cache_clear()
     assert anchors.load() == {}
 
 
@@ -40,7 +40,7 @@ def test_only_human_verified_grade_labelled_answers_are_anchors(tmp_path) -> Non
 def test_an_unreadable_set_is_no_anchors_and_is_logged(tmp_path, caplog) -> None:
     (tmp_path / "v1").mkdir()
     (tmp_path / "v1" / "cases.json").write_text("{not json", encoding="utf-8")
-    anchors.load.cache_clear()
+    anchors.cases.cache_clear()
     with caplog.at_level("WARNING"):
         assert anchors.load(tmp_path) == {}
     assert any("miti.anchors_unreadable" in r.getMessage() for r in caplog.records)
