@@ -93,3 +93,27 @@ variable "alert_email" {
   description = "Receives the edge alarms; the email subscription must be confirmed once."
   type        = string
 }
+
+variable "enable_waf" {
+  description = "Put an AWS WAF web ACL on the distribution. Off: register W-34 (no WAF). Bills monthly; see waf.tf."
+  type        = bool
+  default     = false
+}
+
+variable "waf_rate_limits" {
+  description = "Requests per client IP per 5 minutes before the WAF answers 429."
+  type = object({
+    api      = number
+    auth     = number
+    resume   = number
+    ai_reach = number
+    turns    = number
+  })
+  default = {
+    api      = 3000
+    auth     = 200
+    resume   = 100
+    ai_reach = 100
+    turns    = 600
+  }
+}

@@ -68,3 +68,9 @@ variable "attach_domain_names" {
   type        = bool
   default     = true
 }
+
+variable "enable_waf" {
+  description = "AWS WAF on the distribution (register W-34 says no WAF; docs/operations/ALARM_RUNBOOK.md#waf)."
+  type        = bool
+  default     = false
+}

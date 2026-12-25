@@ -48,3 +48,15 @@ variable "scoring_log_group_name" {
   description = "Log group of the worker that runs assessment scoring (the scoring queue's consumer)."
   type        = string
 }
+
+variable "ai_calls_per_hour" {
+  description = "Alarm when more model calls than this are made in one hour."
+  type        = number
+  default     = 1000
+}
+
+variable "ai_injection_flags_per_hour" {
+  description = "Alarm when more candidate texts than this are flagged as instructions in one hour."
+  type        = number
+  default     = 10
+}

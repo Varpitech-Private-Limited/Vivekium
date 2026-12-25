@@ -173,6 +173,7 @@ module "edge" {
   firebase_auth_host              = var.firebase_auth_host
   permissions_boundary_arn        = local.workload_boundary_arn
   alert_email                     = var.alert_email
+  enable_waf                      = var.enable_waf
 }
 
 module "mail" {
