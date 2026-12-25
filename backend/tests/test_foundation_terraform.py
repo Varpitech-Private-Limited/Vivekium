@@ -218,11 +218,16 @@ def test_the_sarvam_relay_streams_from_the_api_image_behind_cloudfront():
     assert 'each.key == "voice-relay" ? data.aws_iam_policy_document.relay.json' in iam
     start = iam.index('data "aws_iam_policy_document" "relay"')
     narrow = iam[start: iam.index('data "aws_iam_policy_document"', start + 1)]
-    granted = set(re.findall(r'"((?:\w|-)+:\w+)"', narrow))
+    granted = set(re.findall(r'"((?:\w|-)+:\w+)"', "".join(re.findall(r"actions\s*=\s*\[(.*?)\]", narrow, re.S))))
     assert granted == {
         "ssm:GetParametersByPath", "dynamodb:DeleteItem", "dynamodb:GetItem",
         "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem",
     }, granted
+    # Its own parameter path and its own key namespaces, not the platform's.
+    assert "parameter${local.relay_parameter_path}" in narrow and "var.parameter_path" not in narrow
+    assert 'variable = "dynamodb:LeadingKeys"' in narrow and "values   = local.relay_key_prefixes" in narrow
+    assert "PARAMETER_PATH               = local.relay_parameter_path" in relay
+    assert "REQUIRE_JWT_SECRET" not in relay
     assert 'each.key == "api" ? data.aws_iam_policy_document.voice_stream.json' in iam
 
     edge = _source(MODULES / "edge" / "distribution.tf")
@@ -326,9 +331,49 @@ def test_the_nat_swaps_before_installing_and_a_new_script_means_a_new_instance()
 def test_the_parameter_path_is_granted_as_the_loader_asks_for_it():
     """The loader calls GetParametersByPath with the trailing slash."""
     iam = (REPO / "infra" / "modules" / "functions" / "iam.tf").read_text(encoding="utf-8")
-    assert iam.count('parameter${var.parameter_path}",') == iam.count('sid     = "OwnParameters"') == 3
+    assert iam.count('parameter${var.parameter_path}",') == 2  # api and workers, migrate
+    assert iam.count('parameter${local.relay_parameter_path}",') == 1
+    assert iam.count('sid     = "OwnParameters"') == 3
+    assert 'relay_parameter_path = "${var.parameter_path}voice-relay/"' in iam
     main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
     assert re.search(r'parameter_path\s+= "/vivekium/production/"', main)
+
+
+def test_no_function_may_read_its_parameter_path_recursively():
+    """The loader reads one level; a recursive read of /vivekium/production/
+    would return the webhooks' and the relay's parameters too."""
+    iam = _source(MODULES / "functions" / "iam.tf")
+    base = iam[iam.index('data "aws_iam_policy_document" "base"'): iam.index('data "aws_iam_policy_document" "data"')]
+    deny = re.search(r'sid\s*=\s*"NoRecursiveParameters"(.*?)\n  \}', base, re.S).group(1)
+    assert 'effect    = "Deny"' in deny and '"ssm:GetParametersByPath"' in deny
+    assert 'variable = "ssm:Recursive"' in deny and 'values   = ["true"]' in deny
+    config = _source(REPO / "backend" / "app" / "core" / "config.py")
+    assert "Path=path, WithDecryption=True, Recursive=False" in config
+
+
+def test_the_relay_key_prefixes_cover_every_key_the_relay_uses():
+    """dynamodb:LeadingKeys on the relay role: a new relay key outside these
+    prefixes would be refused live, so the prefixes are checked against the code."""
+    import fnmatch
+
+    from app.services import voice_relay
+
+    iam = _source(MODULES / "functions" / "iam.tf")
+    prefixes = re.findall(r'"([^"]+)"', re.search(r"relay_key_prefixes = \[(.*?)\]", iam).group(1))
+    keys = [
+        voice_relay._session_pk("s"), voice_relay._audio_pk("s"), voice_relay._open_pk("c", "u"),
+        voice_relay._COOLDOWN_KEY, f"{voice_relay._PREFIX}:failures:1", f"{voice_relay._PREFIX}:failed:1",
+        voice_relay.used_key("c", 1), voice_relay.failed_key("c", 1),
+        "ratelimit:voice_relay_events:ip:203.0.113.9",
+    ]
+    for key in keys:
+        assert any(fnmatch.fnmatchcase(key, p) for p in prefixes), key
+    assert not any(fnmatch.fnmatchcase("ratelimit:login:ip:203.0.113.9", p) for p in prefixes)
+    # The two strings the rate-limit key is built from.
+    assert '"voice_relay_events"' in _source(REPO / "backend" / "app" / "api" / "voice_relay.py")
+    assert 'f"ratelimit:{bucket}:{identifier}"' in _source(REPO / "backend" / "app" / "services" / "rate_limit.py")
+    relay_source = _source(REPO / "backend" / "app" / "services" / "voice_relay.py")
+    assert set(re.findall(r'f"(voice:\w+):', relay_source)) == {"voice:used", "voice:failed"}
 
 
 def test_every_queue_has_one_worker_whose_timeout_fits_it():

@@ -48,7 +48,7 @@ No other workflow reaches production. The pilot pipeline and its Terraform (`inf
 
 ## Secrets
 
-Application secrets are SecureString parameters under `/vivekium/production/` (webhooks: `/vivekium/production/webhooks/`), typed by the owner and read at cold start. Terraform never writes a value. Which are still missing on production is in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md).
+Application secrets are SecureString parameters under `/vivekium/production/` (webhooks: `/vivekium/production/webhooks/`; the voice relay: `/vivekium/production/voice-relay/`, which holds only its copy of `SARVAM_API_KEY`), typed by the owner and read at cold start, one level deep: no function may read its path recursively. A new Sarvam key is written to both `SARVAM_API_KEY` parameters. Terraform never writes a value. Which are still missing on production is in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md).
 
 The Cal.com webhook secret has its own script, `scripts/set-cal-webhook-secret.ps1`: it writes `CAL_WEBHOOK_SECRET` to the local `.env` and to Parameter Store without printing it. The api function reads it, so it is not under `webhooks/`. The webhook is `https://app.vivekium.com/api/v1/webhooks/cal`.
 
