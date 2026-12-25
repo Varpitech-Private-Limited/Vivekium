@@ -139,3 +139,22 @@ def _swallow(fn, *args):
         fn(*args)
     except ValueError:
         pass
+
+
+def test_a_one_megabyte_line_is_capped_and_parses_in_bounded_time(caplog):
+    """SVC-01 leftover: a single line has a ceiling, and passing it is logged
+    as a degradation rather than parsed in full."""
+    line = "a" * 1_000_000
+    document = "## Description\n" + line + "\n## Skills\n- Python\n"
+    with caplog.at_level("WARNING", logger="app.services.jd_generation"):
+        start = time.perf_counter()
+        parsed = jd_generation.parse_jd_markdown(document)
+        assert time.perf_counter() - start < BUDGET_SECONDS
+    assert parsed["description"] == "a" * jd_generation.MAX_JD_LINE_CHARS
+    assert parsed["skills"] == ["Python"]
+    assert "jd_generation.parse_line_capped" in caplog.text
+
+
+def test_a_normal_line_is_untouched_by_the_cap():
+    line = "b" * jd_generation.MAX_JD_LINE_CHARS
+    assert jd_generation.parse_jd_markdown("## Role\n" + line)["role"] == line

@@ -523,6 +523,13 @@ def _unfence(document: str) -> str:
     return body.strip()
 
 
+#: The longest line `parse_jd_markdown` reads (SVC-01). Parsing is linear, so
+#: this is a ceiling, not a speed fix: one pasted line of a megabyte stays
+#: bounded work on the event loop. A longer line is cut here and logged as a
+#: degradation; the stored document itself is never changed.
+MAX_JD_LINE_CHARS = 2_000
+
+
 def parse_jd_markdown(markdown: str) -> dict:
     """Split the unified document back into the `jd_json` section shape.
 
@@ -548,7 +555,11 @@ def parse_jd_markdown(markdown: str) -> dict:
 
     sections: dict[str, list[str]] = {}
     current: str | None = None
+    capped = 0
     for line in markdown.splitlines():
+        if len(line) > MAX_JD_LINE_CHARS:
+            line = line[:MAX_JD_LINE_CHARS]
+            capped += 1
         heading = _heading_text(line)
         if heading is not None:
             heading = heading.strip()
@@ -565,6 +576,11 @@ def parse_jd_markdown(markdown: str) -> dict:
             result[key] = _as_str_list(body) if key != "skills" else _as_skill_list(body)
         else:
             result[key] = body or None
+
+    if capped:
+        logger.warning(
+            "jd_generation.parse_line_capped lines=%d max_chars=%d", capped, MAX_JD_LINE_CHARS
+        )
 
     experience_body = "\n".join(sections.get("experience", [])).strip()
     result["experience_years"] = _as_opt_int(experience_body)
