@@ -130,6 +130,7 @@ Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate
 - Conduct penalty: each `abusive` or `injection` label lowers the overall grade one step, at most two, never below Not Matching. Ranking follows the lowered grade. The report says why in words. Computed in grading from `assessment_messages.answer_label`; no import of `services.proctoring`.
 - Report transcript item: `{position, question, extra_question?, answer, extra_answer?, grade_word, reason}`. No numbers.
 - Tab, fullscreen and clipboard events never change a grade.
+- Assisted-answer signals, setting `ASSIST_SIGNALS` (default off): per main answer, time from focus to the first key (typed only), its variance across the interview's answers, blocked pastes and the word overlap with the rubric's `what_good_looks_like`, logged as `interview_telemetry.assist` for operators. Internal telemetry only: stored nowhere a grade, a report or a response reads (a sweep test holds it), never shown, never a verdict; there is no "AI-written answer" judgement.
 - Reports already stored open unchanged.
 
 ## 7. Voice

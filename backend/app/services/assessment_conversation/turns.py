@@ -1068,6 +1068,16 @@ async def apply_answer(
         # mixed answer's behaviour covers only its typed characters, so those
         # are still checked.
         await _record_behaviour(iv, proctoring, question, behaviour, final_length=len(text))
+    if get_settings().assist_signals and extra_kind is None:
+        from app.services import interview_telemetry  # noqa: PLC0415
+
+        # Internal telemetry: never stored where a grade, a report or a
+        # response reads, never a verdict.
+        await interview_telemetry.record_assist(
+            conversation_id=conversation.id, position=iv.position,
+            behaviour=behaviour if taken.input_kind != "voice" else None,
+            answer=judged.model_text, rubric=question.rubric_json,
+        )
     action = followup.decide(
         extra_turn=extra_kind is not None, violation=violation, words=words, off_topic=off_topic,
         probe=judged.probe,

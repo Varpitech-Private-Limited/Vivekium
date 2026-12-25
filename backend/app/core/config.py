@@ -688,6 +688,11 @@ class Settings(BaseSettings):
     #: (`voice_relay`) and tell the grader those spans, as data, so they are
     #: read leniently. No model rewrites a transcript.
     voice_uncertain_spans: bool = False
+    #: Log assisted-answer signals per main answer (time to first key, its
+    #: variance, blocked pastes, overlap with the rubric's reference) for
+    #: operators (`interview_telemetry.record_assist`). Never a grade, never
+    #: shown, never a verdict.
+    assist_signals: bool = False
 
     # ── The interview clock (W-106) ──────────────────────────────────────────
     #
