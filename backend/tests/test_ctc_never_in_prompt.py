@@ -702,7 +702,7 @@ async def test_the_interview_writer_prompt_carries_no_compensation(monkeypatch) 
     _install(monkeypatch, router)
     for level in ("Junior", "CXO"):
         for slot in {s.slot: s for s in slots.plan_for(skills, level)}.values():
-            await writer.write(None, slot, job, personal, avoid=[RESUME_WITH_PAY], attempts=1)
+            await writer.write(None, slot, job, personal, avoid=[RESUME_WITH_PAY], related=[RESUME_WITH_PAY], attempts=1)
     _assert_no_pay(router)
     assert "Owned the Kafka ingestion pipeline" in router.text()
     rubric_calls = [m for m in router.sent if '"candidate"' not in m[1]["content"]]

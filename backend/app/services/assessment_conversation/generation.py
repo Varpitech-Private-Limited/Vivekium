@@ -162,7 +162,8 @@ async def prepare(session: AsyncSession, conversation: AssessmentConversation) -
         conversation.composition_json = record = {**record, "degradations": [*record["degradations"], *new]}
     conversation.questions_failed_at = None
     written = {row.ordinal: row for row in await _questions(session, link.id)}
-    avoid = [*await interview_inputs.seen_by(session, job, link), *(row.prompt for row in written.values())]
+    elsewhere = await interview_inputs.seen_by(session, job, link)
+    asked = [_asked(row) for row in written.values()]
     wanted = [s for s in _slots(conversation) if s.phase == PREPARED]
     wanted += [Slot.from_json(row) for row in record["reserves"]]
     missing: list[str] = []
@@ -175,7 +176,8 @@ async def prepare(session: AsyncSession, conversation: AssessmentConversation) -
             missing.append(f"{slot.position} {slot.slot}: the run ran out of time")
             continue
         result = await writer.write(
-            session, slot, inputs, personal, avoid=avoid, attempts=PREPARE_ATTEMPTS,
+            session, slot, inputs, personal, avoid=[*elsewhere, *(text for text, _, _ in asked)],
+            related=writer.nearby(slot, asked, elsewhere), attempts=PREPARE_ATTEMPTS,
             deadline=min(left, agent_loop.BACKGROUND_DEADLINE),
         )
         if result.degraded:
@@ -183,7 +185,7 @@ async def prepare(session: AsyncSession, conversation: AssessmentConversation) -
             continue
         kind = WRITTEN_RESERVE if slot.position in RESERVE_ORDINALS else WRITTEN_PREPARED
         _store(session, job, link, slot, result.value, kind)
-        avoid.append(result.value["question"])
+        asked.append((result.value["question"], slot.competency_id, slot.slot))
         await session.flush()
     if missing:
         # What was written stands for the next run, as each model call's own
@@ -226,11 +228,13 @@ async def write_live(
     personal = await interview_inputs.read_personal(
         session, job, link, [writer.skill_of(inputs, slot)], answers=await _earlier(session, conversation, position)
     )
-    asked = await _questions(session, link.id)
-    avoid = [*await interview_inputs.seen_by(session, job, link), *(row.prompt for row in asked)]
+    elsewhere = await interview_inputs.seen_by(session, job, link)
+    asked = [_asked(row) for row in await _questions(session, link.id)]
+    avoid = [*elsewhere, *(text for text, _, _ in asked)]
+    related = writer.nearby(slot, asked, elsewhere)
     began = time.monotonic()
     result = await writer.write(
-        session, slot, inputs, personal, avoid=avoid,
+        session, slot, inputs, personal, avoid=avoid, related=related,
         attempts=LIVE_ATTEMPTS, deadline=LIVE_DEADLINE,
     )
     without_answers = None
@@ -240,7 +244,7 @@ async def write_live(
             "at": datetime.now(timezone.utc).isoformat(),
         }
         result = await writer.write(
-            session, slot, inputs, dataclasses.replace(personal, earlier=()), avoid=avoid,
+            session, slot, inputs, dataclasses.replace(personal, earlier=()), avoid=avoid, related=related,
             # Inside the same live deadline: the worker's limit holds both.
             attempts=1, deadline=max(0.0, LIVE_DEADLINE - (time.monotonic() - began)),
         )
@@ -325,6 +329,11 @@ def _store(
     )
     session.add(row)
     return row
+
+
+def _asked(row: CandidateQuestion) -> tuple[str, str, str]:
+    """(question, competency id, slot kind), as `writer.nearby` reads it."""
+    return row.prompt, str(row.competency_id), row.section
 
 
 async def _questions(session: AsyncSession, link_id: uuid.UUID) -> list[CandidateQuestion]:

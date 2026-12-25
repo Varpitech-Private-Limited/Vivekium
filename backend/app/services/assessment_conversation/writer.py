@@ -11,6 +11,17 @@ repeat it, so it never reaches the text an answer is graded against; the
 rubric sets the standard for the slot and the skill, and the grader reads the
 question separately, as data.
 
+A rubric is a function of the job alone, so one written for a slot is stored
+under the job, its contract, its inputs, the slot kind, the skill, the angle,
+the prompt and the model (`rubric_key`) and reused for every candidate on that
+job; any change to one of them writes a new one.
+
+The question writer's request is ordered for the vendor's prompt cache: the
+job, then the candidate, then the slot, then what not to repeat, then the
+earlier answers. `do_not_repeat` lists this interview's questions on the same
+skill or of the same kind and the candidate's questions on other applications
+(`nearby`); the repeat check in code still reads every question.
+
 Every attempt is checked in code (`style.defects` for the question; the
 rubric's shape, `screen.steering`, numbers and grade words for the rubric); a
 failed check is a failed attempt, and its reasons are the next attempt's
@@ -22,13 +33,15 @@ transaction.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import logging
 import re
 import time
-from typing import Any, Sequence
+from typing import Any, Iterable, Sequence
 
 from app.config import llm_providers
+from app.core import cache
 from app.prompts import fragments, registry
 from app.services import agent_loop, compensation_guard, llm_router, rating
 from app.services.assessment_contract import ContractSkill
@@ -50,6 +63,9 @@ GOOD_LOOKS_LIKE = "what_good_looks_like"
 GRADES = rating.GRADES
 MAX_BAND_CHARS = 400
 AVOID_MAX = 40
+#: How long a stored rubric is kept. Its key changes with anything it was
+#: written from, so age alone never makes one wrong.
+RUBRIC_TTL_SECONDS = 30 * 24 * 3600
 
 #: What each kind of slot is for, as the writer reads it.
 FOCUS: dict[str, str] = {
@@ -124,16 +140,27 @@ def _runs(text: str) -> set[tuple[str, ...]]:
     return {tuple(words[at:at + SHARED_RUN]) for at in range(len(words) - SHARED_RUN + 1)}
 
 
+def nearby(slot: Slot, asked: Iterable[tuple[str, str, str]], elsewhere: Sequence[str]) -> list[str]:
+    """The questions the writer is told not to repeat: every one this
+    candidate reads on another application, and this interview's
+    (question, competency id, slot kind) on the same skill or of the same kind.
+    A question on another skill and of another kind is still refused by the
+    repeat check, which reads them all (`question_defects`)."""
+    return [*elsewhere, *(text for text, competency, kind in asked
+                          if competency == slot.competency_id or kind == slot.slot)]
+
+
 def request(
     slot: Slot, inputs: InterviewInputs, personal: PersonalContext, *,
     avoid: Sequence[str],
 ) -> dict[str, Any]:
-    """Exactly what the QUESTION writer is sent."""
+    """Exactly what the QUESTION writer is sent, in the order that keeps the
+    longest prefix the same from one call to the next."""
     asked: dict[str, Any] = {
         "job": inputs.for_writer(),
+        "candidate": personal.for_writer(),
         # The evidence line is the rubric's: a question is never written from it.
         "slot": {key: value for key, value in _slot(slot, inputs).items() if key != EVIDENCE},
-        "candidate": personal.for_writer(),
         "do_not_repeat": [compensation_guard.redact_text(text)[:300] for text in avoid][-AVOID_MAX:],
     }
     if earlier := personal.earlier_for_writer():
@@ -145,6 +172,30 @@ def rubric_request(slot: Slot, inputs: InterviewInputs) -> dict[str, Any]:
     """Exactly what the RUBRIC writer is sent: the job, the level, the slot kind
     and the skill. Never the question and never anything a candidate wrote."""
     return {"job": inputs.for_writer(), "level": inputs.level, "slot": _slot(slot, inputs)}
+
+
+def rubric_key(slot: Slot, inputs: InterviewInputs, system: str) -> str | None:
+    """Where this slot's rubric is stored for the job, or None when the job's
+    tenant is not known (nothing is then stored). Covers the job, its contract
+    digest, everything the rubric writer is sent (the job's inputs, the level,
+    the slot kind, the skill and the angle), the skill's id, the rendered
+    prompt and the model."""
+    if inputs.tenant_id is None:
+        return None
+    digest = hashlib.sha256(json.dumps({
+        "contract": inputs.contract.digest, "skill_id": slot.competency_id,
+        "prompt": registry.version(RUBRIC_PROMPT), "system": system,
+        "model": llm_providers.model_for(WRITE_TASK), "request": rubric_request(slot, inputs),
+    }, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return cache.key("interview_rubric", inputs.tenant_id, inputs.contract.job_id, digest)
+
+
+def _rubric_shaped(value: Any) -> bool:
+    return (
+        isinstance(value, dict) and set(value) == {GOOD_LOOKS_LIKE, "bands"}
+        and isinstance(value[GOOD_LOOKS_LIKE], str) and isinstance(value["bands"], dict)
+        and set(value["bands"]) == set(GRADES) and all(isinstance(text, str) for text in value["bands"].values())
+    )
 
 
 def _question_of(answer: Any) -> str:
@@ -228,7 +279,7 @@ async def _loop(name: str, execute: Any, check: Any, attempts: int, deadline: fl
 
 async def _question(
     session: Any, slot: Slot, inputs: InterviewInputs, personal: PersonalContext, *,
-    avoid: Sequence[str], attempts: int, deadline: float,
+    avoid: Sequence[str], related: Sequence[str], attempts: int, deadline: float,
 ) -> agent_loop.LoopResult:
     system = registry.render(
         PROMPT,
@@ -238,7 +289,7 @@ async def _question(
         no_evaluation=fragments.NO_EVALUATION,
         no_numbers=fragments.NO_NUMBERS_TO_A_CANDIDATE,
     )
-    payload = request(slot, inputs, personal, avoid=avoid)
+    payload = request(slot, inputs, personal, avoid=related)
     hidden = hidden_from_candidate(slot, inputs)
 
     async def execute(reflection: str) -> str:
@@ -256,6 +307,12 @@ async def _rubric(
 ) -> agent_loop.LoopResult:
     system = registry.render(RUBRIC_PROMPT, authority_text_is_data=fragments.AUTHORITY_TEXT_IS_DATA)
     payload = rubric_request(slot, inputs)
+    key = rubric_key(slot, inputs, system)
+    stored = await cache.get(key) if key else None
+    # A stored rubric passed these checks when it was written; it is checked
+    # again, so a stricter check never lets an older rubric through.
+    if _rubric_shaped(stored) and not rubric_defects(stored):
+        return agent_loop.LoopResult(value=stored)
 
     async def execute(reflection: str) -> dict[str, Any]:
         raw = await llm_router.invoke_llm(
@@ -264,19 +321,26 @@ async def _rubric(
         )
         return _rubric_of(json.loads(raw))
 
-    return await _loop("interview_rubric", execute, rubric_defects, attempts, deadline)
+    result = await _loop("interview_rubric", execute, rubric_defects, attempts, deadline)
+    if key and not result.degraded:
+        await cache.set(key, result.value, ttl=RUBRIC_TTL_SECONDS)
+    return result
 
 
 async def write(
     session: Any, slot: Slot, inputs: InterviewInputs, personal: PersonalContext, *,
-    avoid: Sequence[str], attempts: int = 2,
+    avoid: Sequence[str], related: Sequence[str], attempts: int = 2,
     deadline: float = agent_loop.BACKGROUND_DEADLINE,
 ) -> agent_loop.LoopResult[dict[str, Any] | None]:
     """{question, rubric} for this slot, or a degraded result with the reasons.
+    `avoid` is every question the check refuses a repeat of; `related` is what
+    the writer is shown (`nearby`).
     `attempts` is per call: 2 is the one retry the design allows a live write.
     The rubric call has what is left of `deadline` after the question."""
     began = time.monotonic()
-    asked = await _question(session, slot, inputs, personal, avoid=avoid, attempts=attempts, deadline=deadline)
+    asked = await _question(
+        session, slot, inputs, personal, avoid=avoid, related=related, attempts=attempts, deadline=deadline,
+    )
     result = asked
     if not asked.degraded:
         graded = await _rubric(
