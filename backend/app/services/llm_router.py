@@ -779,6 +779,14 @@ def classify_failure(exc: Exception) -> str:
     return kind
 
 
+def _known_unbilled(exc: BaseException) -> bool:
+    """True when a failed attempt cannot have been billed: an HTTP error
+    status from the vendor, or a connect failure before anything was sent."""
+    if isinstance(exc, Exception) and status_of(exc) is not None:
+        return True
+    return isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+
+
 def retry_after_seconds(exc: Exception) -> float | None:
     """The vendor's own `retry-after`, when it sent one.
 
@@ -1388,7 +1396,8 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
     # Reserve this attempt's worst case before the request leaves: a call
     # cancelled in flight may still be billed, so it is charged that, and a
     # response replaces it with what was measured (review follow-up 2).
-    ctx.record.cost_usd = ctx.spent_usd + _worst_case_cost_usd(ctx.model, outgoing, ctx.max_tokens)
+    reserve = _worst_case_cost_usd(ctx.model, outgoing, ctx.max_tokens)
+    ctx.record.cost_usd = ctx.spent_usd + reserve
     started = time.monotonic()
     try:
         raw = await _call_openai(
@@ -1411,8 +1420,13 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
         # next attempt should send something different.
         kind = classify_failure(exc)
         ctx.record.failure = kind
-        # The vendor answered with an error or never got the request: nothing
-        # measured to bill, so the reservation is released.
+        # Released only when the request is known not billed: the vendor
+        # answered with an error status, or the connection failed before the
+        # request was sent. A read timeout, a broken stream, or a 200 whose
+        # body could not be read may have been billed, so the worst case is
+        # charged (and counts against the cost ceiling of any retry).
+        if not _known_unbilled(exc):
+            ctx.spent_usd += reserve
         ctx.record.cost_usd = ctx.spent_usd
         recovery = recovery_for(kind)
         retryable = recovery.retry
