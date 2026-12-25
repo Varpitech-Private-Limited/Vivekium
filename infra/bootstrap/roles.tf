@@ -10,7 +10,8 @@
 # infra/bootstrap with the admin profile (docs/operations/DEPLOY_AWS.md).
 # The 2026-12-25 hardening (docs/operations/SECURITY_HARDENING_2026-12-25.md)
 # added NoTrustPolicyChanges, NoPublicFunctionUrls, OnlyCloudFrontMayInvoke,
-# NoResourcePolicyGrants and DataBucketAccessIsNotAReleaseResource; they are in
+# NoResourcePolicyGrants, NoDirectKeyGrants, NoAcls and
+# DataBucketAccessIsNotAReleaseResource; they are in
 # force only once applied. What IAM cannot condition on (the principals inside
 # a new role's trust or a resource policy, the source of an invoke
 # permission) scripts/release/guard_plan.py refuses in every release plan.
@@ -625,21 +626,28 @@ data "aws_iam_policy_document" "release_guardrails" {
     }
   }
 
+  # Every bucket is BucketOwnerEnforced, so no ACL is ever written; the web
+  # assets upload sends none. An ACL write is refused on every bucket.
+  statement {
+    sid       = "NoAcls"
+    effect    = "Deny"
+    actions   = ["s3:PutBucketAcl", "s3:PutObjectAcl"]
+    resources = ["*"]
+  }
+
   # Who may read the data buckets is the bucket policy's to say. The release
   # cannot read an object (NoObjectReadsOutsideDeployBuckets), so it must not
-  # be able to grant another principal that read either: the policy, the ACLs
-  # and the public access block of these buckets are administrator changes,
-  # as for the state bucket.
+  # be able to grant another principal that read either: the policy, the
+  # ownership setting and the public access block of these buckets are
+  # administrator changes, as for the state bucket.
   statement {
     sid    = "DataBucketAccessIsNotAReleaseResource"
     effect = "Deny"
     actions = [
       "s3:DeleteBucketPolicy",
-      "s3:PutBucketAcl",
       "s3:PutBucketOwnershipControls",
       "s3:PutBucketPolicy",
       "s3:PutBucketPublicAccessBlock",
-      "s3:PutObjectAcl",
     ]
     resources = [
       "arn:${local.partition}:s3:::vivekium-uploads-*",

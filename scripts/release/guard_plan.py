@@ -47,6 +47,7 @@ PROTECTED = {
 #: (aws_iam_role, aws_lambda_permission and aws_cloudwatch_event_permission
 #: are checked one by one in _grant_violation.)
 RESOURCE_POLICIES = {
+    "aws_api_gateway_rest_api": "policy",
     "aws_backup_vault_policy": "policy",
     "aws_cloudwatch_event_bus_policy": "policy",
     "aws_cloudwatch_log_destination_policy": "access_policy",
@@ -54,7 +55,11 @@ RESOURCE_POLICIES = {
     "aws_dynamodb_resource_policy": "policy",
     "aws_ecr_registry_policy": "policy",
     "aws_ecr_repository_policy": "policy",
+    "aws_kms_external_key": "policy",
     "aws_kms_key": "policy",
+    "aws_kms_replica_key": "policy",
+    "aws_s3_access_point": "policy",
+    "aws_s3_bucket": "policy",
     "aws_s3_bucket_policy": "policy",
     "aws_secretsmanager_secret_policy": "policy",
     "aws_ses_identity_policy": "policy",
@@ -81,6 +86,16 @@ NOT_GRANTS = {
     "aws_cloudfront_response_headers_policy": "the response headers",
     "aws_iam_role_policy": "an identity policy on our own role, capped by the permissions boundary",
 }
+
+#: Attributes that hold a grant on any resource type. One that is configured
+#: and unknown at plan time cannot be checked, so it is refused.
+POLICY_ATTRIBUTES = (
+    "access_control_policy", "access_policies", "access_policy", "acl", "grant",
+    "policy", "policy_document", "repository_policy", "resource_policy",
+)
+
+#: Object types whose `acl` would grant access (ACLs are off: BucketOwnerEnforced).
+OBJECT_ACLS = ("aws_s3_bucket", "aws_s3_bucket_object", "aws_s3_object")
 
 _GRANT_NAME = re.compile(r"_(policy|permission|acl|grant)$")
 _PRINCIPAL = re.compile(r'\\?"(Not)?Principal\\?"')
@@ -196,6 +211,38 @@ def _outside_principals(document: str, account: str | None, *, trust: bool) -> l
     return found
 
 
+def _has_unknown(value) -> bool:
+    if isinstance(value, dict):
+        return any(_has_unknown(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_has_unknown(v) for v in value)
+    return value is True
+
+
+def _acl_violation(plan: dict, type_: str, address: str, after: dict, unknown: dict) -> str | None:
+    """A bucket or object ACL other than `private`, a bucket `grant`, or an
+    ownership setting that turns ACLs back on. Only what the configuration
+    sets is checked: the provider reads a bucket's owner grant into state."""
+    if type_ == "aws_s3_bucket_ownership_controls":
+        if _has_unknown(unknown.get("rule")):
+            return f"set {address} object ownership, unknown at plan time"
+        owners = [rule.get("object_ownership") for rule in after.get("rule") or []]
+        if owners != ["BucketOwnerEnforced"]:
+            return f"set {address} object ownership to {owners or 'none'} (ACLs stay off: BucketOwnerEnforced)"
+        return None
+    for name in ("acl", "grant") if type_ == "aws_s3_bucket" else ("acl",):
+        if not _configured(plan, address, name):
+            continue
+        if _has_unknown(unknown.get(name)):
+            return f"set {address} {name}, unknown at plan time"
+        value = after.get(name)
+        if name == "acl" and value not in (None, "", "private"):
+            return f"set {address} acl {value} (ACLs are off: BucketOwnerEnforced)"
+        if name == "grant" and value:
+            return f"set {address} grant (ACLs are off: BucketOwnerEnforced)"
+    return None
+
+
 def _grant_violation(plan: dict, change: dict, account: str | None, distributions: set[str], accounts: set[str]) -> str | None:
     type_, address = change.get("type"), change["address"]
     body = change["change"]
@@ -204,6 +251,10 @@ def _grant_violation(plan: dict, change: dict, account: str | None, distribution
         return f"create {address}, {REFUSED[type_]}"
     if type_ in NOT_GRANTS:
         return None
+    if type_ in OBJECT_ACLS or type_ == "aws_s3_bucket_ownership_controls":
+        problem = _acl_violation(plan, type_, address, after, unknown)
+        if problem or type_ not in RESOURCE_POLICIES:
+            return problem
     if type_ == "aws_lambda_permission":
         if unknown.get("source_arn") and _configured(plan, address, "source_arn"):
             return f"add {address} whose source is unknown at plan time"
@@ -222,6 +273,9 @@ def _grant_violation(plan: dict, change: dict, account: str | None, distribution
     if attribute is None:
         if _GRANT_NAME.search(type_ or "") or _PRINCIPAL.search(json.dumps(after)):
             return f"create or change {address}, a {type_} that may grant access and is not on the reviewed lists in guard_plan.py"
+        for name in POLICY_ATTRIBUTES:
+            if _has_unknown(unknown.get(name)) and _configured(plan, address, name):
+                return f"set {address} {name}, unknown at plan time, on a {type_} not on the reviewed lists in guard_plan.py"
         return None
     if not _configured(plan, address, attribute):
         return None  # computed by the provider or set by its own *_policy resource, checked there

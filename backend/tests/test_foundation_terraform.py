@@ -584,9 +584,16 @@ def test_the_release_role_cannot_hand_out_lasting_or_outside_access():
     assert principals and set(principals) == {"cloudfront.amazonaws.com"}, principals
     assert edge.count('resource "aws_lambda_permission"') == 2
     data = deny("DataBucketAccessIsNotAReleaseResource")
-    for action in ("PutBucketPolicy", "DeleteBucketPolicy", "PutBucketAcl", "PutBucketPublicAccessBlock",
-                   "PutBucketOwnershipControls"):
+    for action in ("PutBucketPolicy", "DeleteBucketPolicy", "PutBucketPublicAccessBlock", "PutBucketOwnershipControls"):
         assert f'"s3:{action}"' in data, action
+    acls = deny("NoAcls")
+    assert '["s3:PutBucketAcl", "s3:PutObjectAcl"]' in acls and 'resources = ["*"]' in acls
+    # Nothing the release applies or runs writes an ACL.
+    for path in [*_tf_files([MODULES, PRODUCTION]), *(REPO / ".github" / "workflows").glob("*.yml"),
+                 *(REPO / "scripts" / "release").glob("*.sh"), REPO / "scripts" / "release" / "move_live.py"]:
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"\bacl\s*=|--acl\b|put-(bucket|object)-acl|access_control_policy", text), path
+        assert "object_ownership" not in text or 'object_ownership = "BucketOwnerEnforced"' in text, path
     assert "vivekium-uploads-*" in data and "vivekium-media-*" in data
     grants = deny("NoResourcePolicyGrants")
     for action in ("dynamodb:PutResourcePolicy", "dynamodb:DeleteResourcePolicy", "secretsmanager:PutResourcePolicy",

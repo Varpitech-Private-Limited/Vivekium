@@ -260,6 +260,8 @@ CURRENT = {
     "module.storage.aws_sqs_queue_policy.upload_events": ("aws_sqs_queue_policy", "policy",
                                                          _doc(dict(_allow({"Service": "events.amazonaws.com"}, "sqs:SendMessage"),
                                                                    Condition={"ArnEquals": {"aws:SourceArn": RULE}}))),
+    "module.storage.aws_s3_bucket_ownership_controls.this[\"uploads\"]": (
+        "aws_s3_bucket_ownership_controls", "rule", [{"object_ownership": "BucketOwnerEnforced"}]),
     "module.edge.aws_lambda_permission.invoke[\"api\"]": ("aws_lambda_permission", "source_arn", DISTRIBUTION),
     "module.edge.aws_lambda_permission.invoke_url[\"api\"]": ("aws_lambda_permission", "source_arn", DISTRIBUTION),
 }
@@ -471,3 +473,74 @@ def test_main_fails_the_release_on_an_access_violation(tmp_path, monkeypatch, ca
     assert "administrator profile" in capsys.readouterr().out
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(_access_plan(CURRENT))))
     assert guard_plan.main(["guard_plan.py", str(tmp_path / "none.txt")]) == 0
+
+
+def _with_config(plan: dict, type_: str, expressions: dict) -> dict:
+    """The plan's configuration for one resource `module.x.<type_>.p`."""
+    plan["configuration"] = {"root_module": {"module_calls": {"x": {"module": {"resources": [
+        {"address": f"{type_}.p", "expressions": expressions}]}}}}}
+    return plan
+
+
+def _change(type_: str, after: dict, unknown: dict | None = None, actions=("update",)) -> dict:
+    return {"prior_state": {"values": {"root_module": {"resources": [
+        {"mode": "data", "type": "aws_caller_identity", "values": {"account_id": ACCOUNT}}]}}},
+        "resource_changes": [{"address": f"module.x.{type_}.p", "type": type_, "mode": "managed", "change": {
+            "actions": list(actions), "after": after, "after_unknown": unknown or {}}}]}
+
+
+def test_an_unlisted_type_with_a_configured_policy_unknown_at_plan_time_is_refused():
+    for name in guard_plan.POLICY_ATTRIBUTES:
+        unknown = {name: True} if name != "grant" else {name: [{"permissions": True}]}
+        plan = _with_config(_change("aws_glue_catalog_database", {}, unknown, ("create",)),
+                            "aws_glue_catalog_database", {name: {"references": ["x"]}})
+        found = guard_plan.access_violations(plan)
+        assert found and "unknown at plan time" in found[0], name
+        computed = _with_config(_change("aws_glue_catalog_database", {}, unknown, ("create",)),
+                                "aws_glue_catalog_database", {"name": {"constant_value": "x"}})
+        assert not guard_plan.access_violations(computed), name
+
+
+@pytest.mark.parametrize("type_", ["aws_s3_access_point", "aws_kms_replica_key", "aws_kms_external_key",
+                                   "aws_api_gateway_rest_api", "aws_s3_bucket"])
+def test_inline_resource_policies_are_checked(type_):
+    bad = _with_config(_change(type_, {"policy": _doc(_allow({"AWS": f"arn:aws:iam::{OTHER}:root"}, "x:*"))}),
+                       type_, {"policy": {"references": ["x"]}})
+    assert guard_plan.access_violations(bad)
+    hidden = _with_config(_change(type_, {}, {"policy": True}), type_, {"policy": {"references": ["x"]}})
+    assert guard_plan.access_violations(hidden)
+
+
+def test_an_existing_bucket_update_passes_with_its_owner_grant_and_policy_in_state():
+    """The provider reads a BucketOwnerEnforced bucket's owner grant and its
+    TLS-only policy into state; neither is configured on aws_s3_bucket."""
+    after = {"bucket": "vivekium-uploads-x", "acl": None, "policy": _doc(TLS_ONLY),
+             "grant": [{"id": "owner", "type": "CanonicalUser", "permissions": ["FULL_CONTROL"], "uri": ""}]}
+    plan = _with_config(_change("aws_s3_bucket", after), "aws_s3_bucket",
+                        {"bucket": {"references": ["x"]}, "force_destroy": {"constant_value": False}})
+    assert guard_plan.access_violations(plan) == []
+
+
+@pytest.mark.parametrize(("type_", "name", "value", "refused"), [
+    ("aws_s3_bucket", "acl", "private", False),
+    ("aws_s3_bucket", "acl", "public-read", True),
+    ("aws_s3_bucket", "grant", [{"type": "Group", "uri": "http://acs.amazonaws.com/groups/global/AllUsers"}], True),
+    ("aws_s3_object", "acl", "private", False),
+    ("aws_s3_object", "acl", "public-read", True),
+    ("aws_s3_object", "acl", "bucket-owner-full-control", True),
+    ("aws_s3_bucket_object", "acl", "authenticated-read", True),
+])
+def test_a_configured_acl_other_than_private_is_refused(type_, name, value, refused):
+    plan = _with_config(_change(type_, {name: value}, actions=("create",)), type_, {name: {"constant_value": value}})
+    assert bool(guard_plan.access_violations(plan)) is refused
+    hidden = _with_config(_change(type_, {}, {name: True}, ("create",)), type_, {name: {"references": ["x"]}})
+    assert guard_plan.access_violations(hidden), "configured but unknown"
+
+
+@pytest.mark.parametrize(("ownership", "refused"), [
+    ("BucketOwnerEnforced", False), ("BucketOwnerPreferred", True), ("ObjectWriter", True)])
+def test_bucket_ownership_must_keep_acls_off(ownership, refused):
+    plan = _change("aws_s3_bucket_ownership_controls", {"rule": [{"object_ownership": ownership}]})
+    assert bool(guard_plan.access_violations(plan)) is refused
+    unknown = _change("aws_s3_bucket_ownership_controls", {"rule": [{}]}, {"rule": [{"object_ownership": True}]})
+    assert guard_plan.access_violations(unknown)

@@ -64,7 +64,7 @@ Decided, pending until the owner does it. Reasons: [SECURITY_HARDENING_2026-12-2
    Remove-Variable v
    ```
 
-2. **Apply `infra/bootstrap`** ([AWS_BOOTSTRAP.md](AWS_BOOTSTRAP.md), plan then apply the saved file). The plan changes only the release role's `scoped-iam` policy (`iam:UpdateAssumeRolePolicy` removed) and its `guardrails` policy (new denies `NoTrustPolicyChanges`, `NoPublicFunctionUrls`, `OnlyCloudFrontMayInvoke`, `NoResourcePolicyGrants`, `NoDirectKeyGrants`, `DataBucketAccessIsNotAReleaseResource`). After it, a change to a trust document, to the mail events key's policy, or to a data bucket's policy, ACL or public access block, is applied from the administrator profile, never by a release.
+2. **Apply `infra/bootstrap`** ([AWS_BOOTSTRAP.md](AWS_BOOTSTRAP.md), plan then apply the saved file). The plan changes only the release role's `scoped-iam` policy (`iam:UpdateAssumeRolePolicy` removed) and its `guardrails` policy (new denies `NoTrustPolicyChanges`, `NoPublicFunctionUrls`, `OnlyCloudFrontMayInvoke`, `NoResourcePolicyGrants`, `NoDirectKeyGrants`, `NoAcls` (no bucket or object ACL write on any bucket), `DataBucketAccessIsNotAReleaseResource`). After it, a change to a trust document, to the mail events key's policy, or to a data bucket's policy, ACL or public access block, is applied from the administrator profile, never by a release.
 
 ## Mail events subscription
 
