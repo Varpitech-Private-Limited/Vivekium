@@ -88,7 +88,7 @@ aws lambda invoke --function-name vivekium-migrate --payload fileb://grant.json 
 
 ## Rolling back past the assessment paper
 
-Rolling back the functions to a version from before 2026-12-24 is not enough once a paper has started: the earlier version cannot serve it. Fix forward. What that release carried: [record](../verification/ASSESSMENT_RELEASE_2026-12-24.md). The AI interview (W-106, built, release pending) moves the same line: once an interview has started, a release from before it cannot serve it, so fix forward there too.
+Rolling back the functions to a version from before 2026-12-24 is not enough once a paper has started: the earlier version cannot serve it. Fix forward. What that release carried: [record](../verification/ASSESSMENT_RELEASE_2026-12-24.md). The AI interview (W-106, released 2026-12-25) moves the same line: once an interview has started, a release from before it cannot serve it, so fix forward there too.
 
 ## Not yet proven
 

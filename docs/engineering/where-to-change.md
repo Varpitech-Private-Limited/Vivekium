@@ -1,6 +1,6 @@
 # Where to make a change
 
-**Status:** current. **Reviewed:** 2026-10-14; the project, report and readiness rows 2026-12-23; the interview, question writer, voice, proctoring and V-HINT rows 2026-12-25 against [../architecture/AI_INTERVIEW_DESIGN.md](../architecture/AI_INTERVIEW_DESIGN.md) (W-106, built, release pending). The fastest route from "I want to change X" to the right file and the half of the change people forget.
+**Status:** current. **Reviewed:** 2026-10-14; the project, report and readiness rows 2026-12-23; the interview, question writer, voice, proctoring and V-HINT rows 2026-12-25 against [../architecture/AI_INTERVIEW_DESIGN.md](../architecture/AI_INTERVIEW_DESIGN.md) (W-106, released 2026-12-25). The fastest route from "I want to change X" to the right file and the half of the change people forget.
 
 | Adding or changing | Touch | And do not forget |
 |---|---|---|

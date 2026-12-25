@@ -1,6 +1,6 @@
 # Infrastructure topology
 
-**Status:** current. **Reviewed:** 2026-12-14 against `infra/production/` and `infra/modules/` (read, not re-measured in AWS); 2026-12-23 (hosts, the project rule and the paper schedule); 2026-12-25 (the voice-relay function and its narrow role; the media task removed, W-106, release pending). Live state was last recorded in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) and [WAVE1_RELEASES_2026-12-10.md](../history/verification/WAVE1_RELEASES_2026-12-10.md). Why each piece sits where it does: [CLOUD_WORKLOADS.md](../architecture/CLOUD_WORKLOADS.md). Releasing: [DEPLOY_AWS.md](DEPLOY_AWS.md). Recovery: [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
+**Status:** current. **Reviewed:** 2026-12-14 against `infra/production/` and `infra/modules/` (read, not re-measured in AWS); 2026-12-23 (hosts, the project rule and the paper schedule); 2026-12-25 (the voice-relay function and its narrow role; the media task removed, W-106, released 2026-12-25). Live state was last recorded in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md) and [WAVE1_RELEASES_2026-12-10.md](../history/verification/WAVE1_RELEASES_2026-12-10.md). Why each piece sits where it does: [CLOUD_WORKLOADS.md](../architecture/CLOUD_WORKLOADS.md). Releasing: [DEPLOY_AWS.md](DEPLOY_AWS.md). Recovery: [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
 
 One environment, production: AWS account `646145579297`, region `ap-south-1`, composed by `infra/production/main.tf` from the modules in `infra/modules/`. Name prefix `vivekium`. There is no staging site and no standing server; idle cost is meant to be close to zero (register I-31, I-38).
 
@@ -66,7 +66,7 @@ SES identity `vivekium.com` with DKIM and MAIL FROM, configuration set named on 
 
 ## 8. Watching and cost (`observability`, `budget.tf`)
 
-CloudWatch alarms on functions (crashes and HTTP 5xx), queues, the database, NAT forwarding, scoring, and the assessment's tasks, paper sweep and AI check ([runbook](ASSESSMENT_RUNBOOK.md)); with W-106 (built, release pending) also the `voice_stream_limit_hit` alarm and a Budgets alert on Amazon Transcribe spend ([TRANSCRIBE_STREAMING.md](TRANSCRIBE_STREAMING.md)), to an SNS topic mailed to the alert address; the CloudFront 5xx rate alarm lives in us-east-1 with its own topic to the same address; cost anomaly detection; a monthly budget (default 25 USD) alerting at 80 and 100 percent. Function and database logs are kept 30 days.
+CloudWatch alarms on functions (crashes and HTTP 5xx), queues, the database, NAT forwarding, scoring, and the assessment's tasks, paper sweep and AI check ([runbook](ASSESSMENT_RUNBOOK.md)); with W-106 (released 2026-12-25) also the `voice_stream_limit_hit` alarm and a Budgets alert on Amazon Transcribe spend ([TRANSCRIBE_STREAMING.md](TRANSCRIBE_STREAMING.md)), to an SNS topic mailed to the alert address; the CloudFront 5xx rate alarm lives in us-east-1 with its own topic to the same address; cost anomaly detection; a monthly budget (default 25 USD) alerting at 80 and 100 percent. Function and database logs are kept 30 days.
 
 ## 9. Secrets
 

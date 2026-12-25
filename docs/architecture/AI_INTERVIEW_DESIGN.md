@@ -1,6 +1,6 @@
 # Vivekium AI Interview: design
 
-**Status:** built, release pending (register W-106). **Owner statement:** 2026-12-24. It replaces the 30 question paper (W-89) and its design document, which moves to `docs/history/` once this ships.
+**Status:** current. Released 2026-12-25 (register W-106, W-107, [evidence](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md)). **Owner statements:** 2026-12-24 and 2026-12-25. It replaced the 30 question paper (W-89), whose design document is in `docs/history/`.
 
 This is the design every lane builds against. When code and this file disagree, fix one of them in the same change.
 
