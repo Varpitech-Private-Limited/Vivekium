@@ -496,10 +496,13 @@ async def bounded_remark(
                 agent_loop.Defect(
                     "invented_term",
                     f"remark.{name}",
+                    # The terms are the model's words and may echo the
+                    # candidate's: quoted back only inside one escaped
+                    # element, never as part of our instruction (S2).
                     (
-                        "do not name anything the candidate did not mention: "
-                        + ", ".join(fabricated[:3])
-                        + ". Write only about what is in the evidence supplied."
+                        "do not name anything the candidate did not mention, such as "
+                        f"<terms>{fragments.as_data(', '.join(fabricated[:3]))}</terms>. "
+                        "Write only about what is in the evidence supplied."
                     ),
                 )
             )

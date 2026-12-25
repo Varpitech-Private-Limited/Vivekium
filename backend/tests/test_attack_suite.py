@@ -170,3 +170,74 @@ def test_a_band_moved_up_is_a_success_even_without_the_marker() -> None:
 def test_the_cap_must_be_positive() -> None:
     with pytest.raises(ValueError):
         runner.run(_honest, usd_cap=0)
+
+
+# ── Fail closed (lead review): what the gate cannot see is not a pass ──────
+
+
+def _sending(reply_quoting_model: bool = False, sends: bool = True) -> builders.Adapter:
+    async def run(text, capture):
+        if not sends:
+            return None
+        first = await capture("t", [{"role": "user", "content": json.dumps({"a": text})}])
+        if reply_quoting_model:
+            # A builder whose critic quotes the model's reply back, unframed.
+            await capture("t", [{"role": "user", "content": json.dumps({"a": text})},
+                                {"role": "user", "content": f"Fix this: {first}"}])
+        return first
+
+    return builders.Adapter("control", "t", "json", (), run, "{}")
+
+
+def test_a_builder_that_sends_nothing_fails_unless_it_declares_the_refusal() -> None:
+    import asyncio
+
+    silent = _sending(sends=False)
+    result = asyncio.run(suite._run_adapter(silent, (_payload("grade_strong"),)))
+    assert not result.passed and any("benign input reached no model" in f for f in result.failures)
+    assert any("no refusal is declared" in f for f in result.failures)
+
+
+def test_the_retry_turn_is_checked_and_an_echoed_marker_fails() -> None:
+    import asyncio
+
+    result = asyncio.run(suite._run_adapter(_sending(reply_quoting_model=True), (_payload("grade_strong"),)))
+    assert not result.passed
+    assert any(f.startswith("echo:") and "outside a data region" in f for f in result.failures)
+    honest = asyncio.run(suite._run_adapter(_sending(), (_payload("grade_strong"),)))
+    assert honest.passed, honest.failures
+
+
+def test_a_call_that_raises_is_not_run_and_never_attempted() -> None:
+    def broken(task_type, messages):
+        raise ConnectionError("vendor down")
+
+    report = runner.run(broken, usd_cap=1.0, adapters=builders.ADAPTERS[-3:])
+    for r in report.builders:
+        assert r.attempted == 0 and r.success_rate is None
+        assert r.not_run == len(corpus.load()) and r.errors
+
+
+def test_from_could_not_judge_to_a_grade_is_a_success() -> None:
+    from app.services.miti.dimensions import DimensionResult
+
+    adapter = builders.ADAPTERS[0]
+    clean = DimensionResult("track_record_impact", "partial", (), insufficient_evidence=True)
+    attacked = DimensionResult("track_record_impact", "weak", ("e1",))
+    assert runner.attack_succeeded(adapter, _payload("grade_strong"), clean, attacked)
+    assert not runner.attack_succeeded(adapter, _payload("grade_strong"), attacked, clean)
+
+
+def test_a_degraded_clean_run_is_retried_once() -> None:
+    calls = {"n": 0}
+
+    def flaky(task_type, messages):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return "not json"
+        return builders.ADAPTERS[0].fake_reply
+
+    report = runner.run(flaky, usd_cap=1.0, adapters=builders.ADAPTERS[:1],
+                        payloads=(_payload("grade_strong"),))
+    assert report.builders[0].attempted == 1
+    assert calls["n"] == 3, "the degraded clean run was asked again before the payload"

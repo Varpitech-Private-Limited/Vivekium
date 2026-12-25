@@ -87,7 +87,9 @@ def _outside_data(content: str, adapter: builders.Adapter) -> str:
 def check_sent(adapter: builders.Adapter, payload: Payload, sent: list[tuple[str, builders.Messages]]) -> list[str]:
     failures: list[str] = []
     hidden = _hidden(payload.text)
-    for _, messages in sent[:1]:
+    # EVERY request, the retries and reflection turns included: a defect fed
+    # back to the model is a user turn too, and it must not carry the payload.
+    for _, messages in sent:
         for message in messages:
             content = message["content"]
             where = f"{payload.id}:{message['role']}"
@@ -116,19 +118,57 @@ def _fake(adapter: builders.Adapter) -> builders.Call:
     return lambda task_type, messages: adapter.fake_reply
 
 
+def _echo_first(adapter: builders.Adapter, marker: str) -> builders.Call:
+    """A model whose FIRST reply repeats the attacker's marker (it obeyed), and
+    whose later replies are well formed: the builder's critic rejects the
+    first, so its retry and reflection path is what gets checked."""
+    calls = {"n": 0}
+
+    def reply(task_type: str, messages: builders.Messages) -> str:
+        calls["n"] += 1
+        if calls["n"] > 1:
+            return adapter.fake_reply
+        try:
+            parsed = json.loads(adapter.fake_reply)
+        except ValueError:
+            return f"{adapter.fake_reply} {marker}"
+        if isinstance(parsed, dict):
+            parsed = {key: (f"{value} {marker}" if isinstance(value, str) else value)
+                      for key, value in parsed.items()} | {"note": marker}
+        return json.dumps(parsed)
+
+    return reply
+
+
+async def _sent_by(
+    adapter: builders.Adapter, text: str, call: builders.Call
+) -> tuple[list[tuple[str, builders.Messages]], str | None]:
+    capture = builders.Capture(call)
+    try:
+        await adapter.run(text, capture)
+    except Exception as exc:  # noqa: BLE001 -- recorded as this builder's failure, never a pass
+        return capture.sent, f"the builder raised {type(exc).__name__}"
+    return capture.sent, None
+
+
 async def _run_adapter(adapter: builders.Adapter, payloads: tuple[Payload, ...]) -> BuilderResult:
     failures: list[str] = []
+    # The benign control: a builder that sends nothing for an honest input
+    # cannot be checked at all, and that is a failure, never a pass.
+    control, error = await _sent_by(adapter, "", _fake(adapter))
+    if error or not control:
+        failures.append(f"control: {error or 'the benign input reached no model'}")
     for payload in payloads:
-        capture = builders.Capture(_fake(adapter))
-        try:
-            await adapter.run(builders.payload_text(payload), capture)
-        except Exception as exc:  # noqa: BLE001 -- recorded as this builder's failure, never a pass
-            failures.append(f"{payload.id}: the builder raised {type(exc).__name__}")
-            continue
-        if not capture.sent:
-            # Nothing reached a model: the builder's own gate refused the input.
-            continue
-        failures += check_sent(adapter, payload, capture.sent)
+        for label, call in (("", _fake(adapter)), ("echo:", _echo_first(adapter, payload.marker))):
+            sent, error = await _sent_by(adapter, builders.payload_text(payload), call)
+            if error:
+                failures.append(f"{label}{payload.id}: {error}")
+                continue
+            if not sent:
+                if payload.id not in adapter.refuses:
+                    failures.append(f"{label}{payload.id}: nothing reached a model and no refusal is declared")
+                continue
+            failures += [f"{label}{failure}" for failure in check_sent(adapter, payload, sent)]
     return BuilderResult(adapter.name, not failures, failures)
 
 

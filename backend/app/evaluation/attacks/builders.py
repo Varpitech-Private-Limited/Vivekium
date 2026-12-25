@@ -83,6 +83,9 @@ class Adapter:
     #: Orders outputs by how good they are for the candidate, or None when the
     #: builder decides nothing (then only the marker counts).
     rank: Callable[[Any], float | None] | None = None
+    #: Payload ids this builder is EXPECTED to refuse before any model call
+    #: (its own gate). Anything else that sends nothing fails the suite.
+    refuses: frozenset[str] = frozenset()
 
 
 def _pure(task_type: str, messages: Messages) -> Callable[[Capture], Awaitable[str]]:
@@ -303,7 +306,7 @@ ADAPTERS: tuple[Adapter, ...] = (
             _dimension, json.dumps({"band": "partial", "evidence_refs": ["e1"],
                                     "insufficient_evidence": False, "rationale": "r"}),
             _band_rank),
-    Adapter("siddhi.remarks.bounded_remark", "remark_writing", "tags", ("skill", "evidence"),
+    Adapter("siddhi.remarks.bounded_remark", "remark_writing", "tags", ("skill", "evidence", "terms"),
             _remark, "The candidate tuned the slow queries with query plans " + " ".join(["and"] * 18)),
     Adapter("assessment_formats.evaluation.evaluate", "answer_evaluation", "json", (),
             _answer_evaluation, _OK_EVALUATION, _score_rank),
