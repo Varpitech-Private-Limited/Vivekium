@@ -18,12 +18,22 @@ What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.
 - Idle cost near zero: no load balancer, no NAT gateway (a NAT instance), no standing container, no customer-managed KMS key. A database that can pause must not be woken by frequent sweeps: no schedule runs more often than nightly (CLOUD_WORKLOADS group 4). The one exception is the outbox check `sweep_background_jobs`, hourly from 08:00 to 21:00 India time (owner decision W-38, 2026-12-16), so lost work is found within an hour while people use the product and the database still pauses at night.
 - Never delete `*.tfstate`, `terraform.tfvars`, `backend.hcl`, retained plans or the lock file. `.terraform/providers` and downloaded modules are reproducible; the shared `TF_PLUGIN_CACHE_DIR` stays.
 
+- AWS WAF is in `infra/modules/edge/waf.tf` behind `enable_waf`, **off** (register W-34). The AI spend, injection and health alarms are in `infra/modules/observability/ai.tf`. Both: [../operations/ALARM_RUNBOOK.md](../operations/ALARM_RUNBOOK.md).
+
+- GenAI spans and metrics export only when `otel_exporter_otlp_endpoint` is set (empty by default); content capture stays `NO_CONTENT`.
+
 ## Releasing and verifying
 
 - Images are built once, natively for ARM, in GitHub Actions and promoted by digest. Verify by digest, not exit code: the release checks each new function version's resolved image and the digest `/api/health` serves, directly and through CloudFront.
 - Migrations run before `live` moves and are additive (expand, then contract: a destructive step carries a `# contract-after:` marker naming the release that stopped using the column, [database.md](database.md)).
 - Rollback moves `live` back; it never rolls back the schema.
 - Switches that are off on production (transcription, inbound email) are described as off until observed working ([../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md)).
+
+## Supply chain checks in CI
+
+- Secrets and fixable CRITICAL or HIGH advisories fail the `Security scan` job (Trivy, `.trivyignore.yaml`). `pip-audit` then lists every advisory against the hashed lock `backend/requirements.txt`; it reports and does not gate.
+- Every backend package is pinned with hashes (`requirements.txt`, compiled from `requirements.in`).
+- `Typing, structure and vendor honesty` runs `scripts/eval.sh` and `python -m app.evaluation.release_gate` offline, each only when its entry point exists.
 
 ## Workspace hygiene (permanent)
 

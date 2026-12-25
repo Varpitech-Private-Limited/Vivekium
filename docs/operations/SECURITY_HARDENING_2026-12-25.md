@@ -39,7 +39,7 @@ Each item below: the exploit, the fix, its cost, and the recommendation. None is
 
 ### F6. No WAF or edge rate limit (Medium)
 
-- **Today:** decided "No WAF" (W-34); the limits are in the product and in reserved concurrency (api 100, 120 s timeout).
+- **Today:** decided "No WAF" (W-34); the limits are in the product and in reserved concurrency (api 100, 120 s timeout). The web ACL below is written but off (`enable_waf`, [ALARM_RUNBOOK.md](ALARM_RUNBOOK.md#waf)).
 - **Exploit:** 200 clients looping on any 2 to 10 s endpoint fill the 100 api slots; Lambda throttles every tenant, and candidates in a server-timed assessment lose time. Expensive routes become a denial-of-wallet path that is only emailed about.
 - **Fix:** one AWS WAF web ACL (scope CLOUDFRONT, us-east-1) on the distribution with three rules: a per-IP rate rule on `/api/*`, a tighter one on the sign-in and security-code paths, and the AWS managed IP reputation list. Run every rule in COUNT for 7 days first, because a campus drive puts many candidates behind one address; size the `/api/*` limit from those counts (start near 2,000 requests per 5 minutes per IP, near 100 for sign-in and codes), then switch to BLOCK.
 - **Cost (AWS list prices as known on 2026-12-25; check the pricing page before deciding):** USD 5 a month for the web ACL, USD 1 a month per rule (3 rules), USD 0.60 per million requests. At 2 million requests a month: about USD 9 to 10 a month (about INR 800). WAF logging is extra and not needed to start.
