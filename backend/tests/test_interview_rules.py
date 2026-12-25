@@ -2,6 +2,8 @@
 the guardrails against a labelled set (W-106). No database."""
 from __future__ import annotations
 
+from app.services.llm_router import LLMUnavailableError
+
 import json
 import pathlib
 import re
@@ -196,7 +198,7 @@ async def test_an_unflagged_mash_is_settled_without_the_model(monkeypatch) -> No
 
 async def test_a_provider_failure_is_a_recorded_degradation(monkeypatch) -> None:
     async def _down(*a, **k):
-        raise RuntimeError("every provider down")
+        raise LLMUnavailableError("every provider down")
 
     monkeypatch.setattr(answer_classification.llm_router, "invoke_llm", _down)
     verdict = await answer_classification.classify(

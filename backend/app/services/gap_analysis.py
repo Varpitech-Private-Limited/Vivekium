@@ -205,6 +205,13 @@ def gap_items(dimensions: list[dict[str, Any]], category: str) -> list[dict[str,
 _EM_DASH = chr(8212)
 
 
+def _probe_list(reply: dict[str, Any]) -> list[Any]:
+    probes = reply.get("probes", [])
+    if not isinstance(probes, list):
+        raise ValueError("probes was not a list")
+    return probes
+
+
 def _clean_probe(text: str) -> str:
     """One probe, normalised.
 
@@ -360,8 +367,8 @@ async def _write_probes(
             PROBE_TASK_TYPE, messages, response_format_json=True, session=session
         )
         probes = [
-            _clean_probe(value)
-            for value in json.loads(raw).get("probes", [])
+            _clean_probe(str(value))
+            for value in _probe_list(agent_loop.json_object(raw))
             if str(value).strip()
         ]
         if not probes:

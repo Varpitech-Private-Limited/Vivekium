@@ -673,7 +673,7 @@ async def research_company(
             "company_profile_research", messages, response_format_json=True,
             session=session,
         )
-        parsed = _normalise(json.loads(raw))
+        parsed = _normalise(agent_loop.json_object(raw))
         if parsed is None:
             raise ValueError("response was not the expected shape")
         return parsed

@@ -38,7 +38,6 @@ details and asks whether they are accurate; it never asserts them.
 """
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -209,10 +208,7 @@ async def _generate(instruction: str, facts: FactBlock) -> str:
         [{"role": "system", "content": system}, {"role": "user", "content": user}],
         response_format_json=True,
     )
-    payload = json.loads(raw)
-    if not isinstance(payload, dict):
-        raise ValueError("bgv email generation returned a non-object")
-    return str(payload.get("body") or "")
+    return str(agent_loop.json_object(raw).get("body") or "")
 
 
 async def draft_verification_email(facts: FactBlock) -> tuple[str, str, bool]:

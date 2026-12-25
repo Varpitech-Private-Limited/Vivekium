@@ -21,6 +21,8 @@ every case that gets far enough to call it.
 """
 from __future__ import annotations
 
+from app.services.llm_router import LLMUnavailableError
+
 import asyncio
 import json
 from typing import Any
@@ -259,7 +261,7 @@ def _assert_degraded(result: Classification) -> None:
 @pytest.mark.parametrize(
     "exc",
     [
-        RuntimeError("provider outage"),
+        LLMUnavailableError("provider outage"),
         asyncio.TimeoutError(),
         ValueError("no healthy key"),
     ],

@@ -10,6 +10,8 @@ other test in the suite.
 """
 from __future__ import annotations
 
+from app.services.llm_router import LLMUnavailableError
+
 import json
 
 import pytest
@@ -76,7 +78,7 @@ async def test_one_transient_failure_no_longer_abandons_the_remark(monkeypatch) 
     async def _chat(task_type, messages, **k):
         calls["n"] += 1
         if calls["n"] == 1:
-            raise RuntimeError("transient 503")
+            raise TimeoutError("transient 503")
         return "evidence " + " ".join(["word"] * 26)
 
     monkeypatch.setattr(fa.llm_router, "chat_completion", _chat)
@@ -120,7 +122,7 @@ async def test_a_remark_that_states_a_score_is_rejected(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_a_total_outage_still_returns_the_canned_remark(monkeypatch) -> None:
     async def _boom(*a, **k):
-        raise RuntimeError("every provider down")
+        raise LLMUnavailableError("every provider down")
 
     monkeypatch.setattr(fa.llm_router, "chat_completion", _boom)
     out = (await fa.bounded_remark(None, "PostgreSQL", "evidence", 45, 50, rating=None, provenance=ProvenanceRecorder())).text

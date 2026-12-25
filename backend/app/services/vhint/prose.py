@@ -211,10 +211,7 @@ async def invoke(
     raw = await llm_router.invoke_llm(
         TASK_TYPE, messages, response_format_json=True, session=session
     )
-    parsed = json.loads(raw)
-    if not isinstance(parsed, dict):
-        raise ValueError("the reply was not a JSON object")
-    return parsed
+    return agent_loop.json_object(raw)
 
 
 async def run(

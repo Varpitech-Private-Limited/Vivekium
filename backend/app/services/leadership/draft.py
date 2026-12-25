@@ -298,7 +298,7 @@ async def draft_for(session: AsyncSession, author: Author) -> DraftOutcome:
         raw = await llm_router.chat_completion(
             TASK_TYPE, messages, response_format_json=True, session=session
         )
-        parsed: dict[str, Any] = json.loads(raw)
+        parsed: dict[str, Any] = agent_loop.json_object(raw)
         return parsed
 
     result: agent_loop.LoopResult[dict[str, Any]] = await agent_loop.run_loop(
