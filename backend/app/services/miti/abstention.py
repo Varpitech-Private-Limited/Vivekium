@@ -8,11 +8,12 @@ apart, the settled grade disagreed with the person's more often than not
 (`MAX_DISAGREEMENT`). Fewer than `MIN_LABELS` labelled answers and nothing is
 calibrated: the rule is INACTIVE, says so (`status`), and routes nothing.
 
-Labels come from the human verified reasoning set (`miti.anchors.cases`):
-a case counts when it is `human_verified: true`, its `expected_label` is a
-grade word, and it records what grading made of it, `model_band` (a grade
-word) and `grading_spread` (bands). The labelling tool (another lane) writes
-them. Nothing here is synthesised. Model confidence is never read.
+Labels are the human first-round labels of `labels.json`, joined to their
+cases (`miti.anchors.labelled`). A labelled case counts when its payload also
+records what grading made of it: `payload.model_band` (a grade word) and
+`payload.grading_spread` (bands). Whoever exports a graded answer for labelling
+writes those two (today no exporter does, so the rule stays inactive and says
+so). Nothing here is synthesised. Model confidence is never read.
 """
 from __future__ import annotations
 
@@ -54,16 +55,22 @@ class Abstention:
         return self.active and self.threshold is not None and spread >= self.threshold
 
 
-def labels_from(cases: Sequence[Mapping[str, object]]) -> list[Labelled]:
+def labels_from(rows: Sequence[Mapping[str, object]]) -> list[Labelled]:
+    """Labelled grades from `anchors.labelled` rows: the person's label, and
+    what grading made of the case (`payload.model_band`, a grade word, and
+    `payload.grading_spread`, bands). A row missing either is not counted."""
     out = []
-    for case in cases:
-        spread = case.get("grading_spread")
+    for row in rows:
+        case = row.get("case")
+        payload = case.get("payload") if isinstance(case, Mapping) else None
+        if not isinstance(payload, Mapping):
+            continue
+        spread, band, human = payload.get("grading_spread"), payload.get("model_band"), row.get("label")
         if (
-            case.get("human_verified") is True and case.get("expected_label") in rating.GRADES
-            and case.get("model_band") in rating.GRADES
+            human in rating.GRADES and band in rating.GRADES
             and isinstance(spread, int) and not isinstance(spread, bool) and 0 <= spread < len(rating.GRADES)
         ):
-            out.append(Labelled(spread, str(case["model_band"]), str(case["expected_label"])))
+            out.append(Labelled(spread, str(band), str(human)))
     return out
 
 
@@ -82,6 +89,6 @@ def current() -> Abstention:
     """The rule as the labels on disk calibrate it. Logged once per process."""
     from app.services.miti import anchors
 
-    rule = calibrate(labels_from(anchors.cases()))
+    rule = calibrate(labels_from(anchors.labelled()))
     logger.info("miti.abstention %s", rule.status)
     return rule

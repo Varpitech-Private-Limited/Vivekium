@@ -136,3 +136,25 @@ async def test_the_sample_writer_reads_no_candidate_text_and_no_pay(monkeypatch,
     samples = [r for t, r in router.sent if "rubric" in r and "answer" not in r]
     assert samples and not _leaked(json.dumps(samples, ensure_ascii=False))
     assert "query plans" not in json.dumps(samples), "nothing from the resume reaches the sample writer"
+
+
+@pytest.mark.parametrize("reply", ['["weak", "strong"]', '"just text"', "not json"])
+async def test_a_sample_reply_that_is_not_an_object_degrades(monkeypatch, check_on, reply) -> None:
+    """Review G3: a list or string from the sample writer is a malformed
+    answer, so the rubric fails closed and the write degrades; it never
+    crashes the question write."""
+    router = Router(_sharp)
+
+    async def odd(task, messages, **kwargs):
+        request = json.loads(messages[1]["content"])
+        if "rubric" in request and "answer" not in request:
+            return reply
+        return await router(task, messages, **kwargs)
+
+    monkeypatch.setattr(llm_router, "invoke_llm", odd)
+    job = _job()
+    personal = inputs.personal_context(parsed={}, resume_text="", passages=(), project_evidence="",
+                                       degraded=(), answers=[])
+    result = await writer.write(None, slots.plan_for(job.contract.skills, "Junior")[0], job, personal,
+                                avoid=[], related=[], attempts=1)
+    assert result.degraded and result.reasons == (writer.FLAT_RUBRIC,)

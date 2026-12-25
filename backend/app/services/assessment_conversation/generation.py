@@ -297,6 +297,14 @@ async def _write_live(
     }]
     record["reserves_used"] = int(record.get("reserves_used", 0)) + 1
     record.pop("failing_since", None)
+    # The plan records what is asked here: the reserve's own skill and kind,
+    # so a later retarget's coverage check never counts the planned skill.
+    spare = next((Slot.from_json(r) for r in record.get("reserves", []) if int(r["position"]) == reserve.ordinal), None)
+    asked = dataclasses.replace(
+        spare or slot, position=position, phase=slot.phase,
+        competency_id=str(reserve.competency_id), slot=reserve.section,
+    )
+    record["slots"] = [asked.as_json() if row["position"] == position else row for row in record["slots"]]
     reserve.ordinal = position
     conversation.composition_json = record
     await session.flush()

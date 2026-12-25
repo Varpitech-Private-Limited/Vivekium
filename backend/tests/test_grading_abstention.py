@@ -47,18 +47,37 @@ def test_active_with_no_doubtful_spread_abstains_on_nothing() -> None:
 
 
 def test_only_complete_human_labels_count() -> None:
-    cases = [
-        {"human_verified": True, "expected_label": M, "model_band": P, "grading_spread": 1},
-        {"human_verified": False, "expected_label": M, "model_band": P, "grading_spread": 1},
-        {"human_verified": True, "expected_label": M, "model_band": "Good", "grading_spread": 1},
-        {"human_verified": True, "expected_label": M, "model_band": P, "grading_spread": True},
-        {"human_verified": True, "expected_label": M, "model_band": P},
+    """Review E2: the human label from labels.json, the grade from the case
+    (payload.model_band and payload.grading_spread, what grading made of it)."""
+    def row(label, **payload):
+        return {"label": label, "case": {"case_id": "x", "payload": payload}}
+
+    rows = [
+        row(M, model_band=P, grading_spread=1),
+        row(M, model_band="Good", grading_spread=1),
+        row(M, model_band=P, grading_spread=True),
+        row(M, model_band=P),
+        row("Excellent", model_band=P, grading_spread=0),
     ]
-    assert abstention.labels_from(cases) == [abstention.Labelled(1, P, M)]
+    assert abstention.labels_from(rows) == [abstention.Labelled(1, P, M)]
+
+
+def test_it_activates_from_a_labels_file(tmp_path, monkeypatch) -> None:
+    folder = tmp_path / anchors.LABELLED_VERSIONS[0]
+    folder.mkdir()
+    cases = [{"case_id": f"c{i}", "payload": {"answer": "x", "model_band": M, "grading_spread": 2 if i < 10 else 0}}
+             for i in range(40)]
+    labels = [{"case_id": f"c{i}", "label": N if i < 8 else M, "labeller": "p", "round": "first",
+               "source": "human", "human_verified": True} for i in range(40)]
+    (folder / "cases.json").write_text(json.dumps({"cases": cases}), encoding="utf-8")
+    (folder / "labels.json").write_text(json.dumps({"labels": labels}), encoding="utf-8")
+    anchors.labelled.cache_clear()
+    rule = abstention.calibrate(abstention.labels_from(anchors.labelled(tmp_path)))
+    assert rule.active and rule.threshold == 1
 
 
 def test_the_shipped_set_leaves_it_inactive() -> None:
-    anchors.cases.cache_clear()
+    anchors.labelled.cache_clear()
     abstention.current.cache_clear()
     assert abstention.current().active is False
 

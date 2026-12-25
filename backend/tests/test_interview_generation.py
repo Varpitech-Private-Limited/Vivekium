@@ -391,6 +391,12 @@ async def test_reserves_take_failed_positions_then_writing_is_exhausted(world, m
     assert record["reserves_used"] == 2
     assert [(d["position"], d["used"]) for d in record["degradations"]] == [(live[0], "reserve"), (live[1], "reserve")]
     assert all(d["reason"] == "never use an em dash" for d in record["degradations"])
+    # Review G2: the plan names what was asked at each reserve position, so a
+    # later retarget's coverage check counts the reserve's own skill.
+    planned = {row["position"]: row for row in record["slots"]}
+    for row in (first, second):
+        assert planned[row.ordinal]["competency_id"] == str(row.competency_id)
+        assert planned[row.ordinal]["slot"] == row.section
 
     with pytest.raises(generation.GenerationExhausted):
         await world.write_live(link, live[2])

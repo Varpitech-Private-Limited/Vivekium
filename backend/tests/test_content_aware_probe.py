@@ -132,3 +132,10 @@ async def test_a_rubric_without_criteria_asks_nothing_and_calls_no_model(monkeyp
     spy = Spy("{}")
     monkeypatch.setattr(llm_router, "invoke_llm", spy)
     assert await probe.missing("Q?", {"bands": {}}, ANSWER) is None and spy.calls == 0
+
+
+async def test_a_mark_that_is_a_list_asks_nothing_and_never_fails_the_turn(monkeypatch) -> None:
+    """Review G4: the candidate's respond never returns 500 on a bad mark."""
+    reply = json.dumps({"criteria": {k: {"mark": ["shown"], "quote": "x"} for k in "ABC"}, "reason": "x"})
+    monkeypatch.setattr(llm_router, "invoke_llm", Spy(reply))
+    assert await probe.missing("Q?", RUBRIC, ANSWER) is None

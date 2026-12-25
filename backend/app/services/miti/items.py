@@ -505,7 +505,10 @@ def parse_marks(raw: str, ids: Sequence[str], sources: Sequence[str]) -> Marks |
     dropped = 0
     for key in ids:
         entry = given.get(key)
-        if not isinstance(entry, Mapping) or (mark := entry.get("mark")) not in MARKS:
+        if not isinstance(entry, Mapping):
+            return None
+        mark = entry.get("mark")
+        if not isinstance(mark, str) or mark not in MARKS:
             return None
         if MARKS[mark] and not grounded(entry.get("quote"), sources):
             mark, dropped = "not_shown", dropped + 1
@@ -548,7 +551,9 @@ def _critic(want_reason: bool, *, mode: str = MODE_SCORE) -> Callable[[Any], age
 
     def critique(value: Any) -> agent_loop.Critique:
         if value is None or (want_reason and value.reason is None):
-            return agent_loop.reject(f"return one JSON object {shape}, {asked}")
+            # The off path's text is exactly the pre-L4 one: no comma.
+            joined = " " if mode == MODE_SCORE else ", "
+            return agent_loop.reject(f"return one JSON object {shape}{joined}{asked}")
         return agent_loop.ok()
 
     return critique
@@ -713,10 +718,11 @@ def spread_of(grades: Sequence[Judgement]) -> int:
 
 
 def settle(grades: Sequence[Judgement]) -> Judgement:
-    """The median band wins; the first grade in that band gives the position
-    and the reason. Code picks, the same way for every candidate."""
+    """The median band wins; of two, the worse one, so a third grade that
+    failed never moves an answer up. The first grade in that band gives the
+    position and the reason. Code picks, the same way for every candidate."""
     places = sorted(rating.GRADES.index(g.band) for g in grades if g.band in rating.GRADES)
-    median = rating.GRADES[places[(len(places) - 1) // 2]]
+    median = rating.GRADES[places[len(places) // 2]]
     return next(g for g in grades if g.band == median)
 
 
@@ -767,7 +773,9 @@ async def _rubric_judgement(
     if first.score is None:
         return Graded(first, tuple(models), 0)
     spread = spread_of(grades)
-    doubt = REVIEW_GRADE_SPREAD if must_have and spread >= 2 else None
+    # Two grades that disagree with no third to settle them: a person reads it.
+    unsettled = len(grades) == 2 and grades[0].band != grades[1].band
+    doubt = REVIEW_GRADE_SPREAD if unsettled or (must_have and spread >= 2) else None
     if doubt is None and cascade and get_settings().grading_abstention:
         from app.services.miti import abstention
 
