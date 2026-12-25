@@ -550,9 +550,14 @@ async def test_an_assessment_started_on_another_contract_joins_no_cycle(
     assert started["yukti_status"] == other["yukti_status"], "it is matched all the same"
 
 
-async def test_the_semantic_stage_reads_only_vectors_from_the_jds_space(world, caplog) -> None:
-    """AI-04: a vector from another model, another contract or no stamp is
-    excluded from the semantic stage, and the exclusion is logged with a count."""
+@pytest.mark.parametrize("filter_on", [True, False])
+async def test_the_semantic_stage_reads_only_vectors_from_the_jds_space(
+    world, caplog, monkeypatch, filter_on
+) -> None:
+    """AI-04: with EMBEDDING_PROVENANCE_FILTER on, a vector from another
+    model, another contract or no stamp is excluded from the semantic stage and
+    the exclusion is logged with a count. Off, every vector is read, as before."""
+    monkeypatch.setattr(matching, "provenance_filter_on", lambda: filter_on)
     stale: list[uuid.UUID] = []
     async with fx.sessions()() as session:
         async with session.begin():
@@ -588,6 +593,10 @@ async def test_the_semantic_stage_reads_only_vectors_from_the_jds_space(world, c
                         await session.execute(text("DELETE FROM candidates WHERE id = :c"), {"c": cand})
     candidates = {hit.candidate_id for hit in found}
     assert world["candidate"] in candidates, "positive control: a stamped vector is read"
-    assert not candidates & set(stale)
     warnings = [r.getMessage() for r in caplog.records if "semantic_stale_excluded" in r.getMessage()]
+    if not filter_on:
+        assert set(stale) <= candidates, "off: every vector is read, as before AI-04"
+        assert not warnings
+        return
+    assert not candidates & set(stale)
     assert warnings, "the exclusion is a recorded degradation"
