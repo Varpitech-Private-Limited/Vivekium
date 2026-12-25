@@ -76,11 +76,18 @@ def new_id() -> str:
     return secrets.token_urlsafe(24)
 
 
-async def create(sid: str, user_id: uuid.UUID | str, refresh_jti: str, refresh_token: str) -> None:
+async def create(
+    sid: str, user_id: uuid.UUID | str, refresh_jti: str, refresh_token: str,
+    *, proof: dict | None = None,
+) -> None:
+    """Write a new session. `proof` is the Firebase identity that opened it
+    (`login_context.proof_of`), or None when no Firebase identity did (a demo
+    seat); the workspace switcher reads it through `proof`."""
     record = {
         "jti": refresh_jti, "token": refresh_token,
         "previous_jti": "", "previous_until": 0,
         "idle_until": int(time.time()) + IDLE_SECONDS,
+        "proof": proof,
     }
     try:
         await kv.set(_pk(user_id), json.dumps(record), IDLE_SECONDS, sk=sid)
@@ -159,6 +166,21 @@ async def rotate(
         return None, None
 
     return await _update(sid, user_id, decide)
+
+
+async def proof(sid: str, user_id: uuid.UUID | str) -> dict | None:
+    """The identity proof this session was opened with, or None.
+
+    None for a session no Firebase identity opened, and for one written before
+    the proof was recorded: either may switch to no other account.
+    """
+    try:
+        raw = await kv.get(_pk(user_id), sk=sid)
+    except kv.KvUnavailable as exc:
+        raise _unavailable() from exc
+    if raw is None:
+        return None
+    return json.loads(raw).get("proof")
 
 
 async def revoke(sid: str, user_id: uuid.UUID | str) -> None:

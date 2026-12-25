@@ -130,6 +130,8 @@ class CurrentUser:
     # The DB-session dependencies gate on this so a token minted for one portal
     # can't be replayed against another (owner vs org vs candidate).
     audience: str | None = None
+    #: The server session record behind the token (`services/auth_sessions`).
+    session_id: str | None = None
 
 
 def _extract_token(request: Request) -> str | None:
@@ -153,6 +155,7 @@ def _payload_to_user(payload: dict) -> CurrentUser:
         tenant_id=uuid.UUID(tenant) if tenant else None,
         role=Role(payload["role"]),
         audience=payload.get("aud"),
+        session_id=payload.get("sid"),
     )
 
 

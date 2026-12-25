@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 import jwt as pyjwt
 from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import func, select, text
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -270,7 +270,9 @@ async def _finalize_single(
             status_code=409, detail="This sign-in could not be linked to an account"
         ) from exc
     audience = audience_for_role(user.role)
-    await _issue_session(response, user, audience)
+    await _issue_session(
+        response, user, audience, proof=login_context.proof_of(identity)
+    )
     return SessionOut(
         user=await _user_out(session, user),
         capabilities=await _capabilities(session, user),
@@ -354,12 +356,9 @@ async def firebase_session(
         return await _finalize_single(session, response, owner, identity)
 
     # ── Resolve the identity to existing users (unified login, rev 2) ───────
-    match_filters = [User.firebase_uid == identity.uid]
-    if identity.email:
-        match_filters.append(func.lower(User.email) == identity.email.strip().lower())
-    matched = (await session.execute(
-        select(User).where(or_(*match_filters)).order_by(User.created_at, User.id)
-    )).scalars().all()
+    matched = await login_context.find_users(
+        session, uid=identity.uid, email=identity.email
+    )
     # A public demo row shares an email with a real account only because
     # Postgres treats NULL tenant ids as distinct. Never bind Firebase onto
     # it, and never create a second candidate on top of that email.
@@ -375,7 +374,9 @@ async def firebase_session(
     # an email-only match is refused rather than falling through to create a
     # second candidate over the same address.
     if not identity.email_verified:
-        proven = [u for u in matched if u.firebase_uid == identity.uid]
+        proven = login_context.proven_users(
+            matched, uid=identity.uid, email_verified=False
+        )
         if matched and not proven:
             raise HTTPException(
                 status_code=403,
@@ -446,7 +447,8 @@ async def firebase_session(
     # (after this proven verification) mints cookies for the picked user_id.
     contexts = await login_context.build_contexts(session, eligible)
     token = login_context.make_context_token(
-        identity.email, [c.user_id for c in contexts]
+        identity.email, [c.user_id for c in contexts],
+        proof=login_context.proof_of(identity),
     )
     await session.commit()
     return SessionOut(
@@ -645,8 +647,15 @@ async def _capabilities(session: AsyncSession, user: User) -> list[str]:
 _set_auth_cookies = set_auth_cookies
 
 
-async def _issue_session(response: Response, user: User, audience: str) -> None:
-    """Create the server record before exposing its signed browser cookies."""
+async def _issue_session(
+    response: Response, user: User, audience: str, *, proof: dict | None = None
+) -> None:
+    """Create the server record before exposing its signed browser cookies.
+
+    `proof` is the Firebase identity that opened the session
+    (`login_context.proof_of`). Without one the session switches to no other
+    account: the switcher never infers an identity from a row's email.
+    """
     sid = auth_sessions.new_id()
     access = create_access_token(
         user.id, user.role.value, user.tenant_id, audience=audience,
@@ -657,7 +666,7 @@ async def _issue_session(response: Response, user: User, audience: str) -> None:
         refresh_token, get_settings().jwt_secret,
         algorithms=[ALGORITHM], audience=audience,
     )["jti"]
-    await auth_sessions.create(sid, user.id, jti, refresh_token)
+    await auth_sessions.create(sid, user.id, jti, refresh_token, proof=proof)
     _set_auth_cookies(response, access, refresh_token)
 
 
@@ -684,17 +693,21 @@ async def available_workspaces(
     source = await session.get(User, current.user_id)
     if source is None or source.status == UserStatus.disabled:
         raise HTTPException(status_code=401, detail="Account unavailable")
-    # Email only: a phone number is not an identity this product proves.
-    identifier = source.email
-    if not identifier:
-        raise HTTPException(
-            status_code=409,
-            detail="This account has no email address for workspace switching",
-        )
-
+    # THE IDENTITY THAT SIGNED IN, NEVER THE ROW'S EMAIL. The row's address
+    # proves nothing (a person may edit it, an administrator typed it), so
+    # matching on it would let anyone who could set it open every account that
+    # shares it. The proof was recorded when the session opened; a session
+    # with none (a demo seat, one opened before proofs were recorded) offers
+    # only its own account.
+    proof = (
+        await auth_sessions.proof(current.session_id, current.user_id)
+        if current.session_id else None
+    )
+    users = (
+        await login_context.users_for_proof(session, proof) if proof else [source]
+    )
     eligible = login_context.eligible_login_users(
-        await login_context.find_users(session, identifier),
-        owner_email=get_settings().owner_email,
+        users, owner_email=get_settings().owner_email,
     )
     # A workspace this host cannot open is not offered.
     eligible = [
@@ -705,9 +718,10 @@ async def available_workspaces(
     eligible = await company_onboarding.without_onboarding(session, eligible)
     contexts = await login_context.build_contexts(session, eligible)
     token = login_context.make_context_token(
-        identifier,
+        (proof or {}).get("email") or source.email or "",
         [context.user_id for context in contexts],
         source_user_id=source.id,
+        proof=proof,
     )
     return SessionOut(
         contexts=[_context_out(context) for context in contexts],
@@ -765,7 +779,10 @@ async def select_context(
         },
     )
     await session.commit()
-    await _issue_session(response, user, audience_for_role(user.role))
+    await _issue_session(
+        response, user, audience_for_role(user.role),
+        proof=token_payload.get("proof"),
+    )
     return SessionOut(
         user=selected_workspace,
         capabilities=await _capabilities(session, user),
@@ -1135,6 +1152,11 @@ async def password_change_complete(
             detail="This account has no password sign-in to change.",
         )
     await _replace_password(uid, body.password)
+    # Read before the revocation below deletes the record it lives in.
+    proof = (
+        await auth_sessions.proof(current.session_id, current.user_id)
+        if current.session_id else None
+    )
     accounts = await _accounts_for_email(session, user.email.strip().lower())
     for account_id in {user.id, *(account.id for account in accounts)}:
         await auth_sessions.revoke_all(account_id)
@@ -1148,7 +1170,7 @@ async def password_change_complete(
     if "password" not in (user.auth_providers or []):
         user.auth_providers = sorted(set((user.auth_providers or []) + ["password"]))
     await session.commit()
-    await _issue_session(response, user, audience_for_role(user.role))
+    await _issue_session(response, user, audience_for_role(user.role), proof=proof)
     return PasswordChangedOut(
         message="Your password has been changed. Other devices have been signed out."
     )

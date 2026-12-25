@@ -39,7 +39,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Sequence
 
 import jwt as pyjwt
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import kv
@@ -165,6 +165,7 @@ def make_context_token(
     *,
     now: datetime | None = None,
     source_user_id: uuid.UUID | str | None = None,
+    proof: dict | None = None,
 ) -> str:
     """Short-TTL JWT proving a verified identity for `identifier`, listing the
     user contexts it may be exchanged for. Single-use via the jti ledger."""
@@ -183,6 +184,10 @@ def make_context_token(
         # Present only for an in-session workspace switch. It gives the audit
         # trail an unambiguous previous context without granting authority.
         payload["source_user_id"] = str(source_user_id)
+    if proof is not None:
+        # The identity behind the listed contexts, so the session the pick
+        # opens can switch again on the same proof (`proof_of`).
+        payload["proof"] = proof
     return pyjwt.encode(payload, settings.jwt_secret, algorithm=ALGORITHM)
 
 
@@ -245,26 +250,66 @@ class SelectionResult:
     user: User
 
 
-async def find_users(session: AsyncSession, identifier: str) -> list[User]:
-    """ALL users whose email equals the identifier, case-insensitively, across
+async def find_users(
+    session: AsyncSession, *, uid: str | None, email: str | None
+) -> list[User]:
+    """Every user bound to this Firebase uid or carrying this email, across
     roles and tenants (unified login, contract rev 2). Ordering keeps the
     context list stable between requests.
 
-    EMAIL ONLY. This used to match `users.phone` too, and a phone number is
-    not an identity this product proves any more (phone sign-in was removed):
-    two people sharing a number in imported data would each have been offered
-    the other's workspace, which is the cross-person chooser the deleted
-    phone-reuse refusal in `api/auth` existed to stop. Case-insensitive because
-    `firebase_session` matches the same way, and the two answers to "which
-    accounts share this address" must agree.
+    A MATCH IS NOT YET PROOF. `proven_users` decides which of these the
+    identity may open; nothing may skip it.
+
+    EMAIL, NEVER PHONE. A phone number is not an identity this product proves
+    any more (phone sign-in was removed). Case-insensitive because the sign-in
+    and the switcher must agree on which accounts share an address.
     """
-    address = identifier.strip().lower()
-    stmt = (
-        select(User)
-        .where(func.lower(User.email) == address)
-        .order_by(User.created_at, User.id)
-    )
+    filters = []
+    if uid:
+        filters.append(User.firebase_uid == uid)
+    if email:
+        filters.append(func.lower(User.email) == email.strip().lower())
+    if not filters:
+        return []
+    stmt = select(User).where(or_(*filters)).order_by(User.created_at, User.id)
     return list((await session.execute(stmt)).scalars().all())
+
+
+def proven_users(
+    users: Sequence[User], *, uid: str | None, email_verified: bool
+) -> list[User]:
+    """The matched rows this identity has PROVEN it may open.
+
+    A row bound to the identity's own uid always. A row matched only by email
+    only when Firebase verified the address, because control of the mailbox is
+    then the proof the email match rests on. An unverified address proves
+    nothing, so it opens nothing it is not already bound to (SEC-A01).
+    """
+    if email_verified:
+        return list(users)
+    return [u for u in users if uid and u.firebase_uid == uid]
+
+
+def proof_of(identity) -> dict:
+    """What a session remembers of the Firebase identity that opened it.
+
+    The workspace switcher answers from THIS, never from the current row's
+    email, which a person may be able to edit and which proves nothing about
+    who signed in.
+    """
+    return {
+        "uid": identity.uid,
+        "email": (identity.email or "").strip().lower() or None,
+        "email_verified": bool(identity.email_verified),
+    }
+
+
+async def users_for_proof(session: AsyncSession, proof: dict) -> list[User]:
+    """The rows a remembered identity may open: `find_users` then `proven_users`."""
+    matches = await find_users(session, uid=proof.get("uid"), email=proof.get("email"))
+    return proven_users(
+        matches, uid=proof.get("uid"), email_verified=bool(proof.get("email_verified"))
+    )
 
 
 async def build_contexts(
