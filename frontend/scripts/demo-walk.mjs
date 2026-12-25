@@ -196,7 +196,10 @@ function inspect() {
     "provider side": /admin\.vivekium|\bprovider (portal|console|side|workspace)\b|\bsuper admin portal\b|\bBD\b|business development/gi,
     "candidate number": /\b(score|scored|(?<!databank )match|fit|confidence|rating|percentile|marks?)\b[^\n.]{0,25}?\b\d{1,3}(\.\d+)?\s?(%|\/\s?\d+|out of \d+)|\b\d{1,3}(\.\d+)?\s?%[^\n.]{0,15}\b(match|fit|confidence|score)\b/gi,
   };
-  for (const [kind, rule] of Object.entries(rules)) for (const match of (kind === "unbuilt words" && mailbox ? (document.querySelector("main article")?.innerText ?? "") : shown).matchAll(rule)) found.push([kind, near(match)]);
+  // An Insights article quotes research word for word ("a simulated AI"); it is not the demo speaking about itself.
+  const article = document.querySelector(".ins-prose")?.innerText;
+  const unbuilt = mailbox ? (document.querySelector("main article")?.innerText ?? "") : article ? shown.replace(article, "") : shown;
+  for (const [kind, rule] of Object.entries(rules)) for (const match of (kind === "unbuilt words" ? unbuilt : shown).matchAll(rule)) found.push([kind, near(match)]);
   const failed = [...document.querySelectorAll('[role="alert"] h1, [role="alert"] .text-subheading')].map((item) => item.textContent);
   if (failed.length) found.push(["error screen", failed.join("; ")]);
   return found;
