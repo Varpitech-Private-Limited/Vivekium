@@ -558,6 +558,39 @@ def test_the_release_role_cannot_delete_the_database_or_a_backup():
     assert 'snapshot="release-${GITHUB_SHA::12}"' in release, "release.yml no longer names its snapshots release-<sha>"
 
 
+def test_the_release_role_cannot_hand_out_lasting_or_outside_access():
+    """SECURITY_HARDENING_2026-12-25: no trust rewrite, no public function URL,
+    no invoke permission but CloudFront's, no data bucket policy or ACL write."""
+    roles = _source(REPO / "infra" / "bootstrap" / "roles.tf")
+    guard = re.search(r'data "aws_iam_policy_document" "release_guardrails" \{(.*)\n\}', roles, re.S).group(1)
+
+    def deny(sid: str) -> str:
+        body = re.search(rf'sid\s*=\s*"{sid}"(.*?)\n  \}}', guard, re.S).group(1)
+        assert 'effect    = "Deny"' in body or 'effect = "Deny"' in body, sid
+        return body
+
+    assert '"iam:UpdateAssumeRolePolicy"' in deny("NoTrustPolicyChanges")
+    assert '"iam:UpdateAssumeRolePolicy"' not in re.search(
+        r'data "aws_iam_policy_document" "release_iam" \{(.*?)\n\}', roles, re.S).group(1)
+    public = deny("NoPublicFunctionUrls")
+    assert all(f'"lambda:{a}"' in public for a in ("AddPermission", "CreateFunctionUrlConfig", "UpdateFunctionUrlConfig"))
+    assert 'variable = "lambda:FunctionUrlAuthType"' in public and '["NONE"]' in public
+    invoke = deny("OnlyCloudFrontMayInvoke")
+    assert 'test     = "StringNotEquals"' in invoke and 'variable = "lambda:Principal"' in invoke
+    assert 'values   = ["cloudfront.amazonaws.com"]' in invoke
+    # Every invoke permission the release applies is CloudFront's.
+    edge = _source(MODULES / "edge" / "distribution.tf")
+    principals = re.findall(r'\bprincipal\s+=\s+"([^"]+)"', "\n".join(_source(f) for f in _tf_files([MODULES, PRODUCTION])))
+    assert principals and set(principals) == {"cloudfront.amazonaws.com"}, principals
+    assert edge.count('resource "aws_lambda_permission"') == 2
+    data = deny("DataBucketAccessIsNotAReleaseResource")
+    for action in ("PutBucketPolicy", "DeleteBucketPolicy", "PutBucketAcl", "PutBucketPublicAccessBlock",
+                   "PutBucketOwnershipControls"):
+        assert f'"s3:{action}"' in data, action
+    assert "vivekium-uploads-*" in data and "vivekium-media-*" in data
+    assert "APPLIED BY THE ADMINISTRATOR ONLY" in roles
+
+
 def test_guardduty_and_config_are_in_bootstrap_and_the_release_cannot_stop_them():
     """W-36: smallest settings, daily Config recording, MEDIUM findings mailed."""
     detection = _source(REPO / "infra" / "bootstrap" / "detection.tf")

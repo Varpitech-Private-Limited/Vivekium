@@ -4,6 +4,13 @@
 #
 # Neither role can change these roles, the OIDC provider or the permissions
 # boundary (guardrails below), so a pipeline run cannot widen its own trust.
+#
+# APPLIED BY THE ADMINISTRATOR ONLY. The release never applies this directory;
+# a change here takes effect when the owner runs `terraform apply` in
+# infra/bootstrap with the admin profile (docs/operations/DEPLOY_AWS.md).
+# The 2026-12-25 hardening (docs/operations/SECURITY_HARDENING_2026-12-25.md)
+# added NoTrustPolicyChanges, NoPublicFunctionUrls, OnlyCloudFrontMayInvoke and
+# DataBucketAccessIsNotAReleaseResource; it is in force only once applied.
 
 # ── Plan role ────────────────────────────────────────────────────────────────
 
@@ -226,7 +233,6 @@ data "aws_iam_policy_document" "release_iam" {
     actions = [
       "iam:DeleteRole",
       "iam:UpdateRole",
-      "iam:UpdateAssumeRolePolicy",
       "iam:TagRole",
       "iam:UntagRole",
     ]
@@ -407,6 +413,51 @@ data "aws_iam_policy_document" "release_guardrails" {
     resources = ["*"]
   }
 
+  # A trust document names who may become a role. A release that rewrote one
+  # could hand a workload role (its secrets, buckets, database) to another
+  # account for good. Trust documents change rarely; the administrator applies
+  # that change. (A new role's trust is set at CreateRole and is not covered.)
+  statement {
+    sid       = "NoTrustPolicyChanges"
+    effect    = "Deny"
+    actions   = ["iam:UpdateAssumeRolePolicy"]
+    resources = ["*"]
+  }
+
+  # Every function URL is AWS_IAM behind CloudFront origin access control. A
+  # URL or a permission with auth type NONE would put a function on the
+  # internet past CloudFront.
+  statement {
+    sid    = "NoPublicFunctionUrls"
+    effect = "Deny"
+    actions = [
+      "lambda:AddPermission",
+      "lambda:CreateFunctionUrlConfig",
+      "lambda:UpdateFunctionUrlConfig",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "lambda:FunctionUrlAuthType"
+      values   = ["NONE"]
+    }
+  }
+
+  # The only resource-based permission on a function is CloudFront's
+  # (infra/modules/edge/distribution.tf). Any other principal, another
+  # account or "*", is refused.
+  statement {
+    sid       = "OnlyCloudFrontMayInvoke"
+    effect    = "Deny"
+    actions   = ["lambda:AddPermission"]
+    resources = ["*"]
+    condition {
+      test     = "StringNotEquals"
+      variable = "lambda:Principal"
+      values   = ["cloudfront.amazonaws.com"]
+    }
+  }
+
   # A release deploys; it does not open a shell on running workloads or copy a
   # table out. None of these is in the approved design.
   statement {
@@ -517,8 +568,34 @@ data "aws_iam_policy_document" "release_guardrails" {
     resources = ["*"]
   }
 
+  # Who may read the data buckets is the bucket policy's to say. The release
+  # cannot read an object (NoObjectReadsOutsideDeployBuckets), so it must not
+  # be able to grant another principal that read either: the policy, the ACLs
+  # and the public access block of these buckets are administrator changes,
+  # as for the state bucket.
+  statement {
+    sid    = "DataBucketAccessIsNotAReleaseResource"
+    effect = "Deny"
+    actions = [
+      "s3:DeleteBucketPolicy",
+      "s3:PutBucketAcl",
+      "s3:PutBucketOwnershipControls",
+      "s3:PutBucketPolicy",
+      "s3:PutBucketPublicAccessBlock",
+      "s3:PutObjectAcl",
+    ]
+    resources = [
+      "arn:${local.partition}:s3:::vivekium-uploads-*",
+      "arn:${local.partition}:s3:::vivekium-uploads-*/*",
+      "arn:${local.partition}:s3:::vivekium-media-*",
+      "arn:${local.partition}:s3:::vivekium-media-*/*",
+    ]
+  }
+
   # Secrets are created empty and filled by the owner; values never enter state
-  # (DEVOPS_DELIVERY section 4). Nothing in a release reads application data.
+  # (DEVOPS_DELIVERY section 4). The release reads no application data, and
+  # the denies above keep it from granting that read to anyone else. It can
+  # still deploy code that runs as a workload role; that is what a release is.
   statement {
     sid    = "NoApplicationDataReads"
     effect = "Deny"
