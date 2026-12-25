@@ -2,12 +2,10 @@
 
 import * as React from "react";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
-import { signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { ApiError, apiPost, isNetworkError } from "@/lib/api";
 import { demoModeEnabled } from "@/lib/demo-mode";
-import { createCandidateGoogleProvider, firebaseAuth } from "@/lib/firebase";
 import {
   exchangeFirebaseSession,
   friendlyAuthError,
@@ -42,6 +40,57 @@ import { useWakeOnIntent } from "@/lib/wake-on-intent";
  */
 export type SignInSurface = "candidate" | "company" | "staff";
 
+/**
+ * The Firebase SDK, loaded after the page rather than with it: on phones and
+ * Safari it opens its sign-in iframe and Google's gapi as soon as it starts.
+ * The first focus, key press or touch starts the load, and a page that offers
+ * Google also starts it once the page is idle, because the popup must open
+ * from the click itself. A failed load is forgotten, so the next try reloads.
+ */
+type FirebaseSdk = [typeof import("firebase/auth"), typeof import("@/lib/firebase")];
+let firebaseSdk: FirebaseSdk | null = null;
+let firebaseLoad: Promise<FirebaseSdk> | null = null;
+function loadFirebase(): Promise<FirebaseSdk> {
+  firebaseLoad ??= Promise.all([import("firebase/auth"), import("@/lib/firebase")]).then(
+    (loaded) => (firebaseSdk = loaded),
+    (failure: unknown) => {
+      firebaseLoad = null;
+      throw failure;
+    },
+  );
+  return firebaseLoad;
+}
+
+const INTENT = ["focusin", "keydown", "pointerdown", "touchstart"] as const;
+
+/** Starts the SDK load on the first sign of intent, or when idle if `idle`. */
+function useFirebaseOnIntent(idle: boolean): void {
+  React.useEffect(() => {
+    let timer: number | undefined;
+    let stopped = false;
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      for (const type of INTENT) document.removeEventListener(type, start, true);
+      window.removeEventListener("load", later);
+      window.clearTimeout(timer);
+    };
+    const start = () => {
+      stop();
+      void loadFirebase().catch(() => undefined);
+    };
+    const later = () => {
+      timer = window.setTimeout(start, 1000);
+    };
+    for (const type of INTENT) document.addEventListener(type, start, true);
+    if (idle) {
+      if (document.readyState === "complete") later();
+      else window.addEventListener("load", later);
+    }
+    return stop;
+  }, [idle]);
+}
+
 const PURPOSE: Record<SignInSurface, ExchangePurpose> = {
   candidate: "candidate_login",
   company: "company_login",
@@ -62,6 +111,7 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
   const router = useRouter();
   const { setSession } = useAuth();
   useWakeOnIntent();
+  useFirebaseOnIntent(surface === "candidate");
   const purpose = PURPOSE[surface];
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -146,6 +196,7 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
           if (!fallThrough) throw failure;
         }
       }
+      const [{ signInWithEmailAndPassword }, { firebaseAuth }] = await loadFirebase();
       const credential = await signInWithEmailAndPassword(
         firebaseAuth,
         email.trim(),
@@ -158,6 +209,9 @@ export function LoginFlow({ surface }: { surface: SignInSurface }) {
   const googleSignIn = () => {
     // The popup must open on the click itself or the browser blocks it.
     run(async () => {
+      // Loaded by now unless the click came first; the await is the fallback.
+      const [{ signInWithPopup }, { createCandidateGoogleProvider, firebaseAuth }] =
+        firebaseSdk ?? (await loadFirebase());
       const credential = await signInWithPopup(
         firebaseAuth,
         createCandidateGoogleProvider()

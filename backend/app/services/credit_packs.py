@@ -43,6 +43,10 @@ TRIAL_ALREADY_BOUGHT = (
     "Choose another plan."
 )
 UNKNOWN_PLAN = "Unknown plan."
+FREE_GRANT_USED = (
+    "This company has already received its free plan. More credits can be "
+    "bought once payments open."
+)
 
 
 @dataclass(frozen=True)
@@ -226,6 +230,27 @@ async def simulate_demo_purchase(
     if tenant.public_demo is not True:
         raise ValueError("Demo workspaces do not use a payment gateway.")
     return await _grant_without_payment(session, tenant, created_by, plan_id, "demo")
+
+
+async def require_no_free_grant(session: AsyncSession, tenant: Tenant) -> None:
+    """ONE FREE GRANT PER COMPANY, for the checkout that runs while payments
+    are off. Registration is free then, so a grant that could be repeated
+    would be an unlimited supply of credits for anybody who registered.
+    Raises ValueError with the sentence the page shows. Takes the per-company
+    plan lock first, so two racing checkouts cannot both see "none yet".
+    """
+    await locks.advisory_xact_lock(session, locks.ONE_TIME_PLAN, tenant.id)
+    granted = (
+        await session.execute(
+            text(
+                "SELECT 1 FROM credit_purchases WHERE tenant_id = :t "
+                "AND status = :paid AND razorpay_order_id LIKE 'free\\_%' LIMIT 1"
+            ),
+            {"t": str(tenant.id), "paid": PURCHASE_PAID},
+        )
+    ).first()
+    if granted is not None:
+        raise ValueError(FREE_GRANT_USED)
 
 
 async def grant_free_purchase(

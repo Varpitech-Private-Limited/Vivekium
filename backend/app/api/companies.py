@@ -89,7 +89,7 @@ from app.services import department_access
 from app.services import departments
 from app.services import direct_uploads, document_storage
 from app.services import evaluation_readiness
-from app.services import locks
+from app.services import locks, mail_caps
 from app.services import rbac
 from app.services import staff_audit
 from app.services import role_hierarchy
@@ -448,7 +448,10 @@ async def remove_company_logo(
     return await _company_profile_out(session, user.tenant_id, await _get_company(session, user))
 
 
-@router.get("/logos/{tenant_id}")
+@router.get(
+    "/logos/{tenant_id}",
+    dependencies=[Depends(rate_limit("company_logo", limit=120, window=60))],
+)
 async def read_company_logo(
     tenant_id: uuid.UUID,
     session: AsyncSession = Depends(get_public_db, scope="function"),
@@ -490,7 +493,6 @@ def _staff_out(
     approval_level: str | None = None,
     invite: StaffInvite | None = None,
     *,
-    invite_link: str | None = None,
     email_dispatch: str | None = None,
     department_name: str | None = None,
     can_manage: bool = False,
@@ -512,7 +514,6 @@ def _staff_out(
         ),
         invite_sent_at=invite.created_at if invite is not None else None,
         invite_expires_at=invite.expires_at if invite is not None else None,
-        invite_link=invite_link,
         email_dispatch=email_dispatch,
     )
 
@@ -545,9 +546,17 @@ async def _issue_invite(
     staff_user: User,
     company_name: str,
     invited_by_name: str | None,
-) -> tuple[StaffInvite, str, str]:
+) -> tuple[StaffInvite, str]:
     """Revoke any live invite for this user, mint a fresh single-use token and
-    enqueue the invite email. Returns (invite, raw_link, email_dispatch)."""
+    enqueue the invite email, counted against the company's daily mail cap
+    (`services/mail_caps`). Returns (invite, email_dispatch).
+
+    THE LINK GOES TO THE INVITED MAILBOX AND NOWHERE ELSE. Redeeming it creates
+    a verified sign-in for the invited address (`setup_invite_password`), so
+    holding it has to mean holding that mailbox. Handing it to the inviter
+    would let them redeem it themselves.
+    """
+    await mail_caps.take(session, actor.tenant_id, 1)
     now = datetime.now(timezone.utc)
     live = (
         await session.execute(
@@ -598,7 +607,7 @@ async def _issue_invite(
             },
         ],
     )
-    return invite, link, EMAIL_DISPATCH_QUEUED
+    return invite, EMAIL_DISPATCH_QUEUED
 
 
 async def _tenant_name(session: AsyncSession, tenant_id: uuid.UUID | None) -> str:
@@ -825,7 +834,7 @@ async def create_staff(
     # New staff activate on their first verified Firebase sign-in — Vivekium
     # never generates a password or an app OTP for them (rule 2).
     actor = await session.get(User, user.user_id)
-    invite, link, dispatch = await _issue_invite(
+    invite, dispatch = await _issue_invite(
         session, user, staff_user,
         company_name=await _tenant_name(session, user.tenant_id),
         invited_by_name=(actor.full_name or actor.email) if actor else None,
@@ -834,7 +843,7 @@ async def create_staff(
                 action="staff_invited", target_type="user", target_id=staff_user.id,
                 metadata={"invite_id": str(invite.id), "email_dispatch": dispatch})
     return _staff_out(
-        staff_user, approval_level, invite, invite_link=link, email_dispatch=dispatch,
+        staff_user, approval_level, invite, email_dispatch=dispatch,
         department_name=department.name if department is not None else None,
         can_manage=True,
     )
@@ -975,7 +984,7 @@ async def resend_staff_invite(
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> StaffOut:
     """Revoke the previous token and mint a fresh one (see INVITE_TTL_DAYS).
-    Returns the new link so it can be copied as well as emailed."""
+    The new link is emailed to the invited address only (`_issue_invite`)."""
     staff_user = await _load_staff(session, user, user_id)
     ensure_can_manage(user.role, staff_user.role)
     if staff_user.status == UserStatus.disabled:
@@ -994,7 +1003,7 @@ async def resend_staff_invite(
         )
 
     actor = await session.get(User, user.user_id)
-    invite, link, dispatch = await _issue_invite(
+    invite, dispatch = await _issue_invite(
         session, user, staff_user,
         company_name=await _tenant_name(session, user.tenant_id),
         invited_by_name=(actor.full_name or actor.email) if actor else None,
@@ -1003,7 +1012,7 @@ async def resend_staff_invite(
                 action="staff_invite_resent", target_type="user", target_id=staff_user.id,
                 metadata={"invite_id": str(invite.id), "email_dispatch": dispatch})
     return _staff_out(
-        staff_user, None, invite, invite_link=link, email_dispatch=dispatch,
+        staff_user, None, invite, email_dispatch=dispatch,
         department_name=await _department_name(session, staff_user),
         can_manage=True,
     )
@@ -1324,7 +1333,11 @@ async def _resolve_invite(
     return invite
 
 
-@router.get("/invites/{token}", response_model=PublicInviteOut)
+@router.get(
+    "/invites/{token}",
+    response_model=PublicInviteOut,
+    dependencies=[Depends(rate_limit("invite_read", limit=30, window=60))],
+)
 async def read_invite(
     token: str, session: AsyncSession = Depends(get_public_db, scope="function")
 ) -> PublicInviteOut:
@@ -1407,7 +1420,7 @@ INVITE_IDENTITY_EXISTS_DETAIL = (
 @router.post(
     "/invites/{token}/setup-password",
     response_model=SessionOut,
-    dependencies=[Depends(rate_limit("invite_setup", limit=10, window=600))],
+    dependencies=[Depends(rate_limit("invite_setup", limit=10, window=600, fail_closed=True))],
 )
 async def setup_invite_password(
     token: str,
@@ -1480,7 +1493,15 @@ async def setup_invite_password(
         raise HTTPException(
             status_code=409, detail="This sign-in could not be linked to an account"
         ) from exc
-    await auth_api._issue_session(response, staff_user, audience_for_role(staff_user.role))  # noqa: SLF001
+    # The emailed token proved the mailbox, so the identity created above is
+    # a verified one for exactly the invited address.
+    await auth_api._issue_session(  # noqa: SLF001
+        response, staff_user, audience_for_role(staff_user.role),
+        proof={
+            "uid": uid, "email": invite.email.strip().lower(),
+            "email_verified": True, "provider": "password",
+        },
+    )
     return SessionOut(
         user=await auth_api._user_out(session, staff_user),  # noqa: SLF001
         capabilities=await auth_api._capabilities(session, staff_user),  # noqa: SLF001

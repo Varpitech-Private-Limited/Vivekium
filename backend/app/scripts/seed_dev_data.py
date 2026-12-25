@@ -3,7 +3,7 @@
 Seeds:
 - global role_permissions template rows (tenant_id NULL) from
   DEFAULT_PERMISSION_MATRIX  -  every capability x role, default False
-- the platform Owner (manjuchro@gmail.com)  -  the SOLE super_admin (rev 2)
+- the platform Owner (OWNER_EMAIL)  -  the SOLE super_admin (rev 2)
 - demo tenant "Acme Corp" with client, 2 hiring managers, 1 HR, 1 recruiter
   (all Company Workspace members  -  staff emails live on the tenant's domain)
 - company profile + approval_levels_config (recommended level inactive)
@@ -326,8 +326,11 @@ async def seed() -> None:
             # holding the owner role). Any email domain (incl. gmail) and any
             # mobile number are permitted identifiers; auth only requires the
             # user row to exist.
+            owner_email = get_settings().owner_email.strip().lower()
+            if not owner_email:
+                raise SystemExit("Set OWNER_EMAIL to seed the platform owner.")
             await _get_or_create_user(
-                session, "manjuchro@gmail.com", Role.super_admin, None,
+                session, owner_email, Role.super_admin, None,
                 "Manju (Platform Admin)", phone="9652802233",
             )
 

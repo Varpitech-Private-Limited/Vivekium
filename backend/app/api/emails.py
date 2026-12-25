@@ -42,7 +42,7 @@ from app.schemas.emails import (
     EmailSendOut,
 )
 from app.services import capabilities as caps
-from app.services import job_access
+from app.services import job_access, mail_caps
 from app.services import assessment_invite, email_outbox, lifecycle_email
 from app.services.audit import audit
 
@@ -219,6 +219,9 @@ async def send_emails(
 
     by_link = {m.link_id: m for m in body.messages}
     targets, skipped = await _load_targets(session, user, list(by_link))
+    # Free text to addresses the company typed: counted against its daily cap
+    # before anything is queued (`services/mail_caps`).
+    await mail_caps.take(session, user.tenant_id, len(targets))
 
     logs: list[EmailLog] = []
     for link, candidate, job in targets:

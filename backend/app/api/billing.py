@@ -375,13 +375,20 @@ async def billing_ledger(
 
 # ── Razorpay errors ──────────────────────────────────────────────────────────
 
-def _razorpay_or_503(exc: Exception) -> HTTPException:
+def razorpay_or_503(exc: Exception) -> HTTPException:
+    """The answer a browser gets for a gateway failure: a fixed sentence. The
+    gateway's own text names accounts and internals, so only its error CLASS
+    is logged and none of it is returned."""
     if isinstance(exc, razorpay.RazorpayNotConfigured):
         return HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Payments are not configured on this server yet.",
         )
-    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
+    log.warning("billing.gateway_error class=%s", type(exc).__name__)
+    return HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail="The payment service could not be reached. Please try again in a moment.",
+    )
 
 
 # ── The published plans, priced for the signed-in company ───────────────────
@@ -403,8 +410,10 @@ async def plan_quotes(
 async def _grant_free(
     session: AsyncSession, tenant: Tenant, user: CurrentUser, plan_id: str
 ) -> CreditPurchaseCreatedOut:
-    """Buy Now while real payments are off: grant the plan, charge nothing."""
+    """Buy Now while real payments are off: grant the plan, charge nothing,
+    once per company (`credit_packs.require_no_free_grant`)."""
     try:
+        await credit_packs.require_no_free_grant(session, tenant)
         purchase = await credit_packs.grant_free_purchase(
             session, tenant, user.user_id, plan_id
         )
@@ -457,7 +466,7 @@ async def create_credit_purchase(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (razorpay.RazorpayError, razorpay.RazorpayNotConfigured) as exc:
-        raise _razorpay_or_503(exc) from exc
+        raise razorpay_or_503(exc) from exc
 
     await audit(
         session, tenant_id=tenant.id, actor_user_id=user.user_id,

@@ -208,11 +208,9 @@ class StaffAuditPage(BaseModel):
 class StaffOut(BaseModel):
     """A team member row for /org/staff.
 
-    The invite fields are the difference between a usable and a broken invite
-    flow: `invite_link` is returned for a freshly minted invitation so an admin
-    can copy it manually when email delivery is not configured, and
-    `email_dispatch` states honestly whether the invite email could actually be
-    delivered through SES.
+    `email_dispatch` states whether the invite email was queued. The link
+    itself is never returned: it is emailed to the invited address only,
+    because redeeming it proves control of that mailbox.
     """
     id: uuid.UUID  # user id
     email: str
@@ -237,10 +235,6 @@ class StaffOut(BaseModel):
     invite_status: str | None = None
     invite_sent_at: datetime | None = None
     invite_expires_at: datetime | None = None
-    # Raw single-use link. Only ever populated on the response to the request
-    # that MINTED the token (create / resend) — never on plain list reads,
-    # because the token is stored hashed and cannot be recovered.
-    invite_link: str | None = None
     # "queued" | "not_configured" — set on create/resend only.
     email_dispatch: str | None = None
 

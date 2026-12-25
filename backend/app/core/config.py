@@ -168,6 +168,12 @@ class Settings(BaseSettings):
     ai_daily_cap_per_company: int = Field(default=200, ge=1)
     ai_concurrent_jobs_per_company: int = Field(default=5, ge=1)
 
+    # Per-company daily cap on mail a person writes or triggers (outreach,
+    # interview and staff invitations; `services/mail_caps`). A company that
+    # has paid gets the first; every other company, the second.
+    mail_daily_cap_per_tenant: int = Field(default=200, ge=1)
+    mail_daily_cap_trial: int = Field(default=200, ge=1)
+
     # Whether to install the per-request timing and query-count middleware.
     #
     # OPT IN, DEFAULT OFF, AND NOT DERIVED FROM `is_production`. It used to be
@@ -979,8 +985,10 @@ class Settings(BaseSettings):
     admin_url: str = "http://admin.localhost:3000"
 
     # Platform Owner  -  the ONLY identity permitted to hold the owner
-    # (super_admin) role. Enforced in the API layer, not just seed/UI.
-    owner_email: str = "manjuchro@gmail.com"
+    # (super_admin) role. Enforced in the API layer, not just seed/UI. Read
+    # from OWNER_EMAIL and never committed; unset, nobody holds the role (the
+    # api function sets it; the webhooks function does not need it).
+    owner_email: str = ""
 
     # Outbound-delivery retry cap. Email retries transient failures with
     # exponential backoff and jitter. Permanent failures never retry.
