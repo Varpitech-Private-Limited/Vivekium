@@ -179,14 +179,19 @@ async def evaluate(
             "a coding answer is reviewed by assessment_paper.coding_review, never here"
         )
     # Before the prompt and the check of its quotes, so both read the same text.
-    answer_text = compensation_guard.redact_answer(prompt, answer_text)
+    answer_text = fragments.visible(compensation_guard.redact_answer(prompt, answer_text))
     criteria = rubric_for(question_type)
     conf = format_config.get_config()
+    # The item, the resume line and the question are DATA (AI-09): they ride in
+    # the user JSON beside the answer, never in the message that instructs.
+    data = fragments.as_json({
+        "item_name": item_name,
+        "resume_anchor": compensation_guard.redact_text(resume_anchor) or "not recorded",
+        "question": prompt,
+        "answer": answer_text,
+    })
     system = registry.render(
         _PROMPT_FOR_TYPE[question_type],
-        item_name=item_name,
-        resume_anchor=compensation_guard.redact_text(resume_anchor) or "not recorded",
-        question=prompt,
         candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
         criteria=_criteria_block(criteria),
         question_rubric=_question_rubric_block(question_rubric),
@@ -196,7 +201,7 @@ async def evaluate(
     async def execute(reflection: str) -> dict[str, Any]:
         messages = [
             {"role": "system", "content": system},
-            {"role": "user", "content": json.dumps({"answer": answer_text})},
+            {"role": "user", "content": data},
         ]
         if reflection:
             messages.append({"role": "user", "content": reflection})

@@ -65,7 +65,7 @@ async def test_an_accepted_model_remark_records_the_call_and_says_model(monkeypa
     )
     assert remark.source == remarks.SOURCE_MODEL
     assert remark.text == GOOD_REMARK
-    assert recorder.models == [(remarks.REMARK_TASK_TYPE, None)]
+    assert recorder.models == [(remarks.REMARK_TASK_TYPE, remarks.REMARK_PROMPT)]
     assert recorder.templates == []
     assert remark.row_fields() == {"remark": GOOD_REMARK, "remark_provenance": "model"}
 
