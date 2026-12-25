@@ -470,7 +470,7 @@ async def _samples(
     payload = {**rubric_request(slot, inputs), "rubric": rubric}
 
     async def execute(reflection: str) -> dict[str, str]:
-        raw = json.loads(await llm_router.invoke_llm(
+        raw = agent_loop.json_object(await llm_router.invoke_llm(
             RUBRIC_TASK, _messages(system, payload, reflection), response_format_json=True,
             session=session, total_budget=_budget(deadline, RUBRIC_TASK), schema="interview_rubric_samples",
         ))
