@@ -19,7 +19,9 @@ the candidate's name and its parts, every employer and college the parser
 found, emails, phones and profile links. Only the scrubbed text reaches the
 sheet, the pending file beside it, and the dataset.
 
-The sheet is the E2 sheet (`label_sheet.py`): no model grade on it. `export`
+The sheet is the E2 sheet (`label_sheet.py`): no model grade on it. The
+case's payload keeps what grading made of the answer (`grading_record`) for
+`miti.abstention` to calibrate against the person's label. `export`
 writes `<sheet>.cases.json` beside it; `import` moves ONLY the rows a person
 graded into `datasets/reasoning/<REVIEW_VERSION>/cases.json` as
 `production_sample` cases and writes their human labels through
@@ -93,6 +95,23 @@ def why_flagged(row: Mapping[str, Any]) -> str:
     return ", ".join(reasons)
 
 
+def grading_record(evaluation: Mapping[str, Any]) -> dict[str, Any]:
+    """What grading made of the answer, for `miti.abstention`: the settled
+    grade word (`model_band`, `ai_evaluation_json.grade_word`) and the spread
+    of the repeated grades in bands (`grading_spread`,
+    `ai_evaluation_json.grading.spread`, `miti.items._grading`). INTERNAL: it
+    rides in the dataset case's payload and never on the sheet, which shows
+    no model grade (`label_sheet.sheet_row` reads none of these keys). A key
+    with nothing stored is left out, never filled."""
+    out: dict[str, Any] = {}
+    if evaluation.get("grade_word") in golden.GRADE_WORDS:
+        out["model_band"] = evaluation["grade_word"]
+    spread = (evaluation.get("grading") or {}).get("spread")
+    if isinstance(spread, int) and not isinstance(spread, bool):
+        out["grading_spread"] = spread
+    return out
+
+
 def case_from_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
     """One flagged answer as an anonymised case, or None when it cannot be
     placed on the strata (the count of those is reported, never hidden)."""
@@ -129,6 +148,7 @@ def case_from_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
             },
             "answer": clean(answer.get("main")),
             "extra_turn_answer": clean(answer.get("extra")),
+            **grading_record(row.get("ai_evaluation_json") or {}),
         },
         "notes": f"Flagged: {why_flagged(row)}.",
     }

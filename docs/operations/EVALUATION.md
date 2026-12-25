@@ -89,7 +89,7 @@ The best candidate is saved under `backend/app/evaluation/prompt_candidates/<pro
 
 ## The weekly review sheet
 
-`python -m app.scripts.review_sheet export --days 7 --out week.csv` finds the window's interview answers a reviewer disagreed with (Team Review divergence) or whose grade is uncertain (not assessed, held for review, repeated grades spread), anonymises question and answer with Yukti's scrub (name, employers and colleges the parser found, emails, phones, profile links) and writes an E2 sheet plus `week.csv.cases.json`. Fill it as above, then `import --sheet week.csv --labeller <id>`: only the graded rows enter `datasets/reasoning/2026.Q4.review/` as `production_sample` cases with human labels. A refused sheet leaves the dataset unchanged.
+`python -m app.scripts.review_sheet export --days 7 --out week.csv` finds the window's interview answers a reviewer disagreed with (Team Review divergence) or whose grade is uncertain (not assessed, held for review, repeated grades spread), anonymises question and answer with Yukti's scrub (name, employers and colleges the parser found, emails, phones, profile links) and writes an E2 sheet plus `week.csv.cases.json`. Fill it as above, then `import --sheet week.csv --labeller <id>`: only the graded rows enter `datasets/reasoning/2026.Q4.review/` as `production_sample` cases with human labels. Each case's payload also keeps `model_band` (the settled grade word) and `grading_spread` (bands, `ai_evaluation_json.grading.spread`) for `miti.abstention`; neither is on the sheet. A refused sheet leaves the dataset unchanged.
 
 ## Shadow weights for Yukti
 
