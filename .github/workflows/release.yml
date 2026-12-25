@@ -504,9 +504,16 @@ jobs:
           account="$(aws sts get-caller-identity --query Account --output text)"
           mkdir -p "$RUNNER_TEMP/web"
           crane export --platform=linux/arm64 "${account}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}@${NODE_DIGEST}" - \
-            | tar -x -C "$RUNNER_TEMP/web" app/.next/static
+            | tar -x -C "$RUNNER_TEMP/web" app/.next/static app/public/assets
           aws s3 cp "$RUNNER_TEMP/web/app/.next/static" "s3://vivekium-web-assets-${account}/_next/static/" \
             --recursive --only-show-errors --cache-control "public, max-age=31536000, immutable"
+          # Large public files (the home page film) are served from the bucket at
+          # /assets/*: a Lambda function URL cannot return a body over 6 MB.
+          # Names are not content hashed, so they are cached for a day, not forever.
+          aws s3 cp "$RUNNER_TEMP/web/app/public/assets" "s3://vivekium-web-assets-${account}/assets/" \
+            --recursive --only-show-errors --cache-control "public, max-age=86400" --exclude "*.webp"
+          aws s3 cp "$RUNNER_TEMP/web/app/public/assets" "s3://vivekium-web-assets-${account}/assets/" \
+            --recursive --only-show-errors --cache-control "public, max-age=86400" --exclude "*" --include "*.webp" --content-type image/webp
 
       - name: Move live to the new versions
         id: move
