@@ -107,6 +107,7 @@ from app.services import (
 )
 from app.services import capabilities as caps
 from app.services.audit import audit
+from app.services.rate_limit import rate_limit
 from app.workers.dispatch import dispatch_after_commit
 
 router = APIRouter()
@@ -231,6 +232,10 @@ async def save_employment_history(
 
     if body.background not in EMPLOYMENT_BACKGROUNDS:  # pragma: no cover - schema guards
         raise HTTPException(status_code=422, detail="Choose fresher or experienced.")
+    # Every HR address before anything is replaced: these are the mailboxes the
+    # verification form will be emailed to.
+    for item in body.employments:
+        bgv.require_company_hr_email(str(item.hr_email).strip())
 
     await session.execute(
         text("DELETE FROM candidate_employments WHERE candidate_id = :cid"),
@@ -335,6 +340,7 @@ async def append_employer_route(
                 "and submit the list on this page instead."
             ),
         )
+    bgv.require_company_hr_email(str(body.hr_email).strip())
     result = await bgv_maintenance.append_employer(
         session,
         candidate_id=candidate_id,
@@ -440,17 +446,8 @@ async def correct_hr_email(
                 "the employer and enter the corrected one."
             ),
         )
-    # The same refusal the declaration itself is held to: a reply from a
-    # personal mailbox proves a person owns a mailbox, not that a company's HR
-    # department answered.
-    if bgv.is_free_provider_domain(new_address):
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "Use your previous employer's own company email address. A "
-                "personal mailbox cannot confirm employment on their behalf."
-            ),
-        )
+    # The same refusal the declaration itself is held to.
+    bgv.require_company_hr_email(new_address)
 
     bounced = (
         (
@@ -1358,7 +1355,12 @@ async def _verification_by_form_token(session: AsyncSession, token: str) -> dict
     return dict(row)
 
 
-@router.get("/form/{token}")
+# The tokens are long and random, so these limits are about cost, not
+# guessing: an anonymous caller reads one row per request, and POST writes.
+@router.get(
+    "/form/{token}",
+    dependencies=[Depends(rate_limit("bgv_form_read", limit=60, window=60))],
+)
 async def get_employer_checkbox_form(
     token: str, session: AsyncSession = Depends(get_public_db, scope="function")
 ) -> dict:
@@ -1378,7 +1380,10 @@ async def get_employer_checkbox_form(
     }
 
 
-@router.post("/form/{token}")
+@router.post(
+    "/form/{token}",
+    dependencies=[Depends(rate_limit("bgv_form_submit", limit=10, window=600))],
+)
 async def submit_employer_checkbox_form(
     token: str,
     body: dict,

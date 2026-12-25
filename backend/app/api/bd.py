@@ -625,35 +625,33 @@ async def update_bd_profile(
     user: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_bd_db, scope="function"),
 ) -> BDProfileOut:
-    """Name, email and phone. Nothing else, and no password.
+    """Name and phone. The email is sent back unchanged or refused, and there
+    is no password.
 
-    Changing the email here changes the Vivekium record only. The Firebase
-    identity is separate and is not rewritten from this endpoint, so a rep who
-    changes their email keeps signing in with the identity Firebase knows until
-    that is changed in Firebase too.
+    THE EMAIL IS AN IDENTITY, SO ONLY THE PROVIDER MOVES IT. Accounts that
+    share an address are offered to each other at sign-in, so an address a rep
+    could type here would be a claim on every account that carries it. The
+    Provider changes it through the admin console. The form still sends the
+    field, so an unchanged value is accepted.
     """
     row = await session.get(User, user.user_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Account not found")
 
     changes = body.model_dump(exclude_unset=True)
-    if row.public_demo and changes.get("email", row.email) != row.email:
-        # The email is a demo account's identity, so it cannot move to another address.
-        raise HTTPException(status_code=403, detail="The demo email cannot be changed.")
-    mapping = {"name": "full_name", "email": "email", "phone": "phone"}
+    if (changes.pop("email", row.email) or "").strip().lower() != (row.email or "").strip().lower():
+        raise HTTPException(
+            status_code=403,
+            detail="Your email address can be changed only by the Vivekium Provider.",
+        )
+    mapping = {"name": "full_name", "phone": "phone"}
     changed = []
     for field, value in changes.items():
         column = mapping[field]
         if getattr(row, column) != value:
             setattr(row, column, value)
             changed.append(column)
-    try:
-        await session.flush()
-    except IntegrityError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail="Another account already uses that email address.",
-        ) from exc
+    await session.flush()
     if changed:
         await audit(
             session, tenant_id=None, actor_user_id=user.user_id,
