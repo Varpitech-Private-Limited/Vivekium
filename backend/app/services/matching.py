@@ -58,6 +58,7 @@ from typing import TYPE_CHECKING, Sequence
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config.llm_providers import EMBEDDING_CONTRACT_VERSION, EMBEDDING_MODEL
 from app.core.db import commit_before_model_calls
 from app.models import Job, JobCandidateLink, LinkSource, Profile
 from app.models.candidate import SOURCE_TYPE_DATABANK
@@ -202,7 +203,38 @@ async def _semantic_stage(
     The profile is a RANK signal only. It is read as the candidate's resume
     only for a databank candidate with no usable main resume; a linked
     candidate is always read from their link's own profile.
+
+    ONLY VECTORS FROM THE JD'S OWN SPACE (AI-04). A profile vector stamped
+    with another model or contract version, or with none (written before the
+    stamp existed, or by the development fallback), is excluded: a cosine
+    distance across two vector spaces is a number with no meaning. How many
+    were excluded is logged as a degradation (`matching.semantic_stale_excluded`);
+    `scripts/reembed.py` is the repair. A linked candidate is read whatever
+    their vector says.
     """
+    eligible = """
+                  AND (
+                    c.consent_databank = true
+                    OR EXISTS (
+                        SELECT 1 FROM job_candidate_links l
+                        WHERE l.job_id = :job_id AND l.candidate_id = c.id
+                    )
+                  )"""
+    stale = (
+        await session.execute(
+            text(
+                "SELECT count(*) FROM profiles p JOIN candidates c ON c.id = p.candidate_id "
+                "WHERE p.embedding IS NOT NULL AND (p.embedding_model IS DISTINCT FROM :model "
+                "OR p.embedding_contract_version IS DISTINCT FROM :contract)" + eligible
+            ),
+            {"job_id": str(job_id), "model": EMBEDDING_MODEL, "contract": EMBEDDING_CONTRACT_VERSION},
+        )
+    ).scalar_one()
+    if stale:
+        logger.warning(
+            "matching.semantic_stale_excluded job_id=%s profiles=%d model=%s contract=%s",
+            job_id, stale, EMBEDDING_MODEL, EMBEDDING_CONTRACT_VERSION,
+        )
     rows = await session.execute(
         text(
             """
@@ -214,20 +246,20 @@ async def _semantic_stage(
                 FROM profiles p
                 JOIN candidates c ON c.id = p.candidate_id
                 WHERE p.embedding IS NOT NULL
-                  AND (
-                    c.consent_databank = true
-                    OR EXISTS (
-                        SELECT 1 FROM job_candidate_links l
-                        WHERE l.job_id = :job_id AND l.candidate_id = c.id
-                    )
-                  )
+                  AND p.embedding_model = :model
+                  AND p.embedding_contract_version = :contract"""
+            + eligible
+            + """
                 ORDER BY p.candidate_id, dist
             ) ranked
             ORDER BY dist, candidate_id
             LIMIT :top_n
             """
         ),
-        {"jd_vec": jd_vec, "job_id": str(job_id), "top_n": top_n},
+        {
+            "jd_vec": jd_vec, "job_id": str(job_id), "top_n": top_n,
+            "model": EMBEDDING_MODEL, "contract": EMBEDDING_CONTRACT_VERSION,
+        },
     )
     return [Found(r.candidate_id, r.profile_id) for r in rows]
 

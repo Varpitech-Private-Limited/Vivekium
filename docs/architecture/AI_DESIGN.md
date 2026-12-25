@@ -84,3 +84,9 @@ Per-company figures come from the database, not from per-company metrics, which 
 - The owner creates the OpenAI and Voyage keys. They are never written into a file in the repository (repository rule) and are never pasted into chat.
 - Local development reads them from the user's environment variables (`OPENAI_GPT_TERRA`, `OPENAI_GPT_LUNA`) and from `.env` (gitignored) for the Voyage key.
 - Production: Secrets Manager entries are planned (suggested names `vivekium/openai-api-key` and `vivekium/voyage-api-key`). The names are not confirmed by the owner and are not wired to any service yet.
+
+## 7. Retrieval and reranking
+
+**Status:** current, as built in `services/matching.py` and `services/rag/`. Reviewed 2026-12-26.
+
+- **One vector space.** AI Matching's semantic stage reads only profile vectors stamped with `EMBEDDING_MODEL` and `EMBEDDING_CONTRACT_VERSION` (AI-04). A vector from another model, another contract or with no stamp is excluded and the count logged (`matching.semantic_stale_excluded`); `scripts/reembed.py` re-embeds them. A linked candidate is read by Yukti whatever their vector says.
