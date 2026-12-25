@@ -292,6 +292,18 @@ def accepted_efforts(model: str) -> tuple[str, ...]:
     return tuple(MODEL_REGISTRY[model]["reasoning_efforts"])
 
 
+def effort_for(task_type: str, model: str) -> str:
+    """The effort to send: the task's, or, when an evaluation override puts the
+    task on a model that rejects it, the lowest accepted effort above it.
+    Never a value the model rejects."""
+    wanted = reasoning_effort_for(task_type)
+    accepted = accepted_efforts(model)
+    if wanted in accepted:
+        return wanted
+    above = [e for e in accepted if REASONING_EFFORTS.index(e) > REASONING_EFFORTS.index(wanted)]
+    return above[0] if above else accepted[-1]
+
+
 def provider_order(task_type: str) -> list[str]:
     """Retained for callers that report which vendor served a call.
 

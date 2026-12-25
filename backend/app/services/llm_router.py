@@ -196,6 +196,7 @@ from app.config.llm_providers import (
     FAILURE_UNCLASSIFIED,
     JSON_OBJECT_RESPONSE_FORMAT,
     MODEL_FOR_TIER,
+    effort_for,
     OPENAI_CHAT_COMPLETIONS_URL,
     PROVIDER,
     SETTINGS_ATTR_FOR_MODEL,
@@ -905,11 +906,15 @@ class RequestShape:
     response_format: dict[str, Any] | None
     #: `output_schemas.MODE_*`, recorded on the call's trace.
     schema_mode: str
+    #: The `reasoning_effort` sent, or None when the setting is off (M3).
+    reasoning_effort: str | None = None
 
     @property
     def is_legacy(self) -> bool:
-        """True when the request is the shape every call had before M2."""
-        return self.schema_mode in (output_schemas.MODE_TEXT, output_schemas.MODE_JSON_OBJECT)
+        """True when the request is the shape every call had before M2 and M3."""
+        return self.reasoning_effort is None and self.schema_mode in (
+            output_schemas.MODE_TEXT, output_schemas.MODE_JSON_OBJECT
+        )
 
 
 def request_shape(
@@ -922,14 +927,18 @@ def request_shape(
     """
     from app.core.config import get_settings  # noqa: PLC0415 -- import cycle
 
+    settings = get_settings()
+    effort = effort_for(task_type, model) if settings.llm_reasoning_effort else None
     if not json_mode:
-        return RequestShape(None, output_schemas.MODE_TEXT)
-    if not get_settings().llm_strict_json_schema:
-        return RequestShape(dict(JSON_OBJECT_RESPONSE_FORMAT), output_schemas.MODE_JSON_OBJECT)
+        return RequestShape(None, output_schemas.MODE_TEXT, effort)
+    if not settings.llm_strict_json_schema:
+        return RequestShape(
+            dict(JSON_OBJECT_RESPONSE_FORMAT), output_schemas.MODE_JSON_OBJECT, effort
+        )
     response_format, mode = output_schemas.json_schema_format(
         output_schemas.schema_name_for(task_type, schema)
     )
-    return RequestShape(response_format, mode)
+    return RequestShape(response_format, mode, effort)
 
 
 def build_payload(
@@ -939,6 +948,7 @@ def build_payload(
     json_mode: bool,
     max_tokens: int,
     response_format: dict[str, Any] | None = None,
+    reasoning_effort: str | None = None,
 ) -> dict[str, Any]:
     """The request body, built once so the shape is reviewable in one place.
 
@@ -999,6 +1009,10 @@ def build_payload(
         payload["response_format"] = (
             dict(response_format) if response_format else dict(JSON_OBJECT_RESPONSE_FORMAT)
         )
+    if reasoning_effort is not None:
+        # Reasoning tokens bill as output and count against
+        # `max_completion_tokens`, which is why the registry sizes them together.
+        payload["reasoning_effort"] = reasoning_effort
     if system:
         payload["messages"] = [{"role": "system", "content": system}] + turns
     return payload
@@ -1101,6 +1115,7 @@ async def _call_openai(
         json_mode=json_mode,
         max_tokens=max_tokens,
         response_format=shape.response_format if shape else None,
+        reasoning_effort=shape.reasoning_effort if shape else None,
     )
     resp = await client.post(
         OPENAI_CHAT_COMPLETIONS_URL,
@@ -1420,6 +1435,7 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
                     json_mode=ctx.json_mode,
                     max_tokens=ctx.max_tokens,
                     response_format=ctx.shape.response_format,
+                    reasoning_effort=ctx.shape.reasoning_effort,
                 ),
             ):
                 ctx.errors.append(f"known request hazard: {hazard}")

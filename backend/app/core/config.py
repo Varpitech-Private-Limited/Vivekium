@@ -317,6 +317,9 @@ class Settings(BaseSettings):
     # `config/output_schemas.py` instead of `json_object`. Off until the lead's
     # live check.
     llm_strict_json_schema: bool = False
+    # Send each task's `reasoning_effort` from the registry, never a value the
+    # model rejects. Off until the lead's live check.
+    llm_reasoning_effort: bool = False
 
     # `llm_key_encryption_secret` WAS DELETED ON 2026-09-24. Nothing in the tree
     # read it: the router that decrypted the multi-vendor key roster went with

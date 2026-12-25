@@ -57,7 +57,7 @@
   "offline_tiers": ["astra"],
   "tasks": {
     "extraction": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 8192, "interactive": false},
-    "bgv_reply_extraction": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 1024, "interactive": false},
+    "bgv_reply_extraction": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": false},
     "context_prefix": {"tier": "luna", "reasoning_effort": "minimal", "max_completion_tokens": 256, "interactive": false},
     "fill_blank_equivalence": {"tier": "luna", "reasoning_effort": "minimal", "max_completion_tokens": 256, "interactive": true},
 
@@ -78,7 +78,7 @@
     "company_profile_research": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 8192, "interactive": true},
     "bd_reach_evaluate": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 16384, "interactive": true},
     "jd_generation": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 4096, "interactive": true, "_note": "stays on terra until the Luna writing harness lands (a later lane)"},
-    "email_composition": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 1024, "interactive": true, "_note": "stays on terra until the Luna writing harness lands (a later lane)"},
+    "email_composition": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": true, "_note": "stays on terra until the Luna writing harness lands (a later lane)"},
 
     "rubric_writing": {"tier": "sol", "reasoning_effort": "medium", "max_completion_tokens": 4096, "interactive": false, "_note": "split from interview_question_writing; another lane wires the caller"},
     "answer_adjudication": {"tier": "sol", "reasoning_effort": "high", "max_completion_tokens": 4096, "interactive": false, "_note": "third grade when two terra grades disagree, sit on a band edge, or a must-have is about to fail"},
