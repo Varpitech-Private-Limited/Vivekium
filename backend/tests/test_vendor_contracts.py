@@ -833,6 +833,11 @@ async def test_a_four_hundred_names_the_hazard_when_there_is_one(
     directly, because what is under test is the WIRING: the router rebuilding
     its own payload on a 400 and appending the sentence to the error.
     """
+    # The hazard is `json_object`'s required token, so this is the json_object
+    # path: strict schemas off (they are on by default since 2026-12-26).
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "llm_strict_json_schema", False)
     monkeypatch.setattr(llm_router, "_JSON_SYSTEM_SUFFIX", "Reply with one object.")
     _stub(monkeypatch, [http_error("openai/error_400_invalid_request.json")])
     with pytest.raises(LLMUnavailableError) as excinfo:
@@ -860,6 +865,7 @@ async def test_a_four_hundred_with_no_hazard_still_fails_loudly(
             "report_synthesis",
             [{"role": "user", "content": "write the report"}],
             response_format_json=True,
+            schema="vhint_overall",
         )
     assert "known request hazard" not in str(excinfo.value)
     assert "client_error (400)" in str(excinfo.value)

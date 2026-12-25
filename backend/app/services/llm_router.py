@@ -925,13 +925,6 @@ class RequestShape:
     #: The `reasoning_effort` sent, or None when the setting is off (M3).
     reasoning_effort: str | None = None
 
-    @property
-    def is_legacy(self) -> bool:
-        """True when the request is the shape every call had before M2 and M3."""
-        return self.reasoning_effort is None and self.schema_mode in (
-            output_schemas.MODE_TEXT, output_schemas.MODE_JSON_OBJECT
-        )
-
 
 def request_shape(
     task_type: str, model: str, *, json_mode: bool, schema: str | None = None
@@ -1250,9 +1243,7 @@ class _RouteContext:
     #: How many truncation retries this call has made, bounded by
     #: `MAX_TRUNCATION_RETRIES`. Each one doubles `max_tokens` above.
     truncations: int = 0
-    #: The answer format (M2). Passed to the call layer only when it differs
-    #: from the legacy shape, so a call layer stub with the old signature
-    #: keeps working while the settings are off.
+    #: The answer format and effort (M2, M3), passed to the call layer.
     shape: RequestShape = field(
         default_factory=lambda: RequestShape(None, output_schemas.MODE_TEXT)
     )
@@ -1402,7 +1393,7 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
             outgoing,
             ctx.json_mode,
             ctx.max_tokens,
-            **({} if ctx.shape.is_legacy else {"shape": ctx.shape}),
+            shape=ctx.shape,
         )
     except Exception as exc:  # noqa: BLE001 -- classified immediately below
         elapsed = time.monotonic() - started

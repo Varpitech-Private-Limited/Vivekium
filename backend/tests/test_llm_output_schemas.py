@@ -2,7 +2,9 @@
 decides whether it is sent. Pure unit tests, no database and no network."""
 from __future__ import annotations
 
+import ast
 import asyncio
+import importlib
 import pathlib
 import re
 from typing import Any
@@ -67,6 +69,18 @@ _ALLOWED_KEYWORDS = {
 @pytest.fixture
 def strict_on(monkeypatch):
     monkeypatch.setattr(get_settings(), "llm_strict_json_schema", True)
+
+
+@pytest.fixture
+def strict_off(monkeypatch):
+    monkeypatch.setattr(get_settings(), "llm_strict_json_schema", False)
+
+
+def test_strict_schemas_are_on_by_default() -> None:
+    """Verified live 2026-12-26 (docs/verification/HUMALLIGENCE_LIVE_SMOKE_2026-12-26.md)."""
+    from app.core.config import Settings
+
+    assert Settings.model_fields["llm_strict_json_schema"].default is True
 
 
 def _walk_strict(node: Any, where: str, depth: int = 0) -> list[str]:
@@ -141,6 +155,116 @@ def test_the_call_site_table_covers_every_json_call() -> None:
     assert sum(counted.values()) >= 20
 
 
+def _parameter_calls() -> dict[str, list[tuple[str, str | None]]]:
+    """Calls whose task or schema is a variable: every (task, schema) pair the
+    caller can pass, read from the caller's own constants."""
+    from app.services.assessment_conversation import writer
+    from app.services.miti import items
+
+    return {
+        "services/vhint/prose.py": [("report_synthesis", prompt) for prompt in VHINT_PROMPTS],
+        "services/assessment_conversation/writer.py": [
+            (task, schema) for _prompt, task, schema in writer.WRITING.values()
+        ],
+        "services/miti/items.py": [
+            (task, schema)
+            for task in (items.EVALUATION_TASK, items.ADJUDICATION_TASK)
+            for schema in (*items.SCHEMA_FOR_MODE.values(), None)
+        ],
+        "scripts/yukti_invariance.py": [("yukti_matching", None)],
+    }
+
+
+def _namespace(module: object, tree: ast.AST) -> dict[str, object]:
+    """The module's globals plus every import in the file, function-local ones
+    included (several callers import their constants inside the function)."""
+    names: dict[str, object] = dict(vars(module))
+    for node in ast.walk(tree):
+        # Only the app's own modules: an optional vendor library imported
+        # inside a function may not be installed here, and is never a task.
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("app"):
+            source = importlib.import_module(str(node.module))
+            for alias in node.names:
+                value = getattr(source, alias.name, None)
+                if value is None:
+                    value = importlib.import_module(f"{node.module}.{alias.name}")
+                names[alias.asname or alias.name] = value
+    return names
+
+
+def _resolve(names: dict[str, object], node: ast.expr) -> object:
+    """A literal, or a module-level name or attribute, as the module sees it."""
+    if isinstance(node, ast.Constant):
+        return node.value
+    return eval(compile(ast.Expression(node), "<site>", "eval"), dict(names))  # noqa: S307
+
+
+def _json_call_sites() -> list[tuple[str, str, str | None]]:
+    """Every call in `app/` passing `response_format_json=True`, read from the
+    source: (file, task type, schema or None), or "<parameter>" for both when
+    the call passes a variable."""
+    sites: list[tuple[str, str, str | None]] = []
+    for path in sorted(APP_ROOT.rglob("*.py")):
+        if path.name == "llm_router.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "response_format_json=True" not in text:
+            continue
+        rel = path.relative_to(APP_ROOT).as_posix()
+        module = importlib.import_module("app." + rel[:-3].replace("/", "."))
+        tree = ast.parse(text)
+        names = _namespace(module, tree)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            kws = {kw.arg: kw.value for kw in node.keywords}
+            flag = kws.get("response_format_json")
+            if not (isinstance(flag, ast.Constant) and flag.value is True):
+                continue
+            schema_node = kws.get("schema")
+            try:
+                task = str(_resolve(names, node.args[0]))
+                schema = None if schema_node is None else str(_resolve(names, schema_node))
+            except NameError:
+                task, schema = "<parameter>", "<parameter>"
+            sites.append((rel, task, schema))
+    return sites
+
+
+def test_every_json_call_site_resolves_a_schema(strict_on) -> None:
+    """Read from the source, not the table: a JSON call on a task with no
+    default schema and none named at the call would raise under strict mode."""
+    sites = _json_call_sites()
+    assert len(sites) >= 20
+    parameters = _parameter_calls()
+    pairs: list[tuple[str, str, str | None]] = []
+    for file, task, schema in sites:
+        if task == "<parameter>":
+            assert file in parameters, f"{file}: declare the pairs it can pass"
+            pairs += [(file, t, s) for t, s in parameters[file]]
+        else:
+            pairs.append((file, task, schema))
+    unresolved = []
+    for file, task, schema in pairs:
+        try:
+            shape = llm_router.request_shape(
+                task, llm_providers.model_for(task), json_mode=True, schema=schema
+            )
+            assert shape.response_format["type"] == "json_schema"
+        except ValueError:
+            unresolved.append((file, task, schema))
+    assert unresolved == []
+    # The table below stays complete: every literal call site is in it.
+    literal = {site for site in sites if site[1] != "<parameter>"}
+    assert literal <= set(JSON_CALL_SITES), literal - set(JSON_CALL_SITES)
+
+
+def test_the_sweep_catches_a_json_call_with_no_schema(strict_on) -> None:
+    """Positive control: report_synthesis has several shapes and no default."""
+    with pytest.raises(ValueError):
+        llm_router.request_shape("report_synthesis", llm_providers.MODEL_TERRA, json_mode=True)
+
+
 @pytest.mark.parametrize("file,task,schema", JSON_CALL_SITES)
 def test_with_the_setting_on_no_call_site_sends_json_object(strict_on, file, task, schema) -> None:
     shape = llm_router.request_shape(
@@ -164,14 +288,12 @@ def test_a_json_task_without_a_schema_is_refused_when_strict(strict_on) -> None:
 
 
 @pytest.mark.parametrize("file,task,schema", JSON_CALL_SITES)
-def test_with_the_setting_off_behaviour_is_unchanged(file, task, schema) -> None:
-    assert get_settings().llm_strict_json_schema is False
+def test_with_the_setting_off_behaviour_is_unchanged(strict_off, file, task, schema) -> None:
     shape = llm_router.request_shape(
         task, llm_providers.model_for(task), json_mode=True, schema=schema
     )
     assert shape.response_format == {"type": "json_object"}
     assert shape.schema_mode == output_schemas.MODE_JSON_OBJECT
-    assert shape.is_legacy
 
 
 def test_a_text_call_has_no_response_format(strict_on) -> None:
@@ -205,21 +327,21 @@ def test_the_router_sends_the_schema_when_strict(monkeypatch, strict_on) -> None
     sent = _install(monkeypatch)
     asyncio.run(
         llm_router.invoke_llm(
-            "fill_blank_equivalence", [{"role": "user", "content": "a b"}], response_format_json=True
+            "gap_probe_writing", [{"role": "user", "content": "a b"}], response_format_json=True
         )
     )
     fmt = sent[0]["response_format"]
     assert fmt["type"] == "json_schema"
-    assert fmt["json_schema"]["name"] == "fill_blank_equivalence"
+    assert fmt["json_schema"]["name"] == "gap_probes"
     assert fmt["json_schema"]["strict"] is True
     assert "json" in sent[0]["messages"][0]["content"]
 
 
-def test_the_router_sends_json_object_when_off(monkeypatch) -> None:
+def test_the_router_sends_json_object_when_off(monkeypatch, strict_off) -> None:
     sent = _install(monkeypatch)
     asyncio.run(
         llm_router.invoke_llm(
-            "fill_blank_equivalence", [{"role": "user", "content": "a b"}], response_format_json=True
+            "gap_probe_writing", [{"role": "user", "content": "a b"}], response_format_json=True
         )
     )
     assert sent[0]["response_format"] == {"type": "json_object"}
@@ -229,6 +351,6 @@ def test_a_schema_name_needs_json_mode() -> None:
     with pytest.raises(ValueError, match="response_format_json"):
         asyncio.run(
             llm_router.invoke_llm(
-                "fill_blank_equivalence", [{"role": "user", "content": "x"}], schema="gap_probes"
+                "gap_probe_writing", [{"role": "user", "content": "x"}], schema="gap_probes"
             )
         )

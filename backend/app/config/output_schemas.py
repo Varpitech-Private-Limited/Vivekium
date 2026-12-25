@@ -104,8 +104,6 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
     }), True),
     # services/miti/items.py, answer_evaluation.
     "rubric_band_score": (_obj({"score": {"type": "integer"}, "band": _STR, "reason": _STR}), True),
-    # services/assessment_formats/scoring.py.
-    "fill_blank_equivalence": (_obj({"equivalent": {"type": "boolean"}, "reason": _STR}), True),
     # services/assessment_paper/coding_review.py.
     "coding_review": (_obj({
         "band": {"type": "string", "enum": ["strong", "workable", "weak"]},
@@ -294,7 +292,6 @@ DEFAULT_SCHEMA_FOR_TASK: dict[str, str] = {
     # Both run only with CRITERION_RUBRICS on and name their schema at the call.
     "rubric_writing": "interview_rubric_criteria",
     "answer_adjudication": "rubric_band_position",
-    "fill_blank_equivalence": "fill_blank_equivalence",
     "coding_quality_review": "coding_review",
     "dimension_evaluation": "dimension_evaluation",
     "bgv_reply_extraction": "bgv_reply_fields",

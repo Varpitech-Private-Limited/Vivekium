@@ -200,7 +200,6 @@ TaskType = Literal[
     "context_prefix",
     # ── Assessment question formats (assessment-spec-doc.md) ──
     "answer_evaluation",
-    "fill_blank_equivalence",
     # One main question of the interview and its hidden rubric, at preparation
     # (pickready.generate_candidate_questions) and live, one ahead
     # (pickready.write_interview_question).
@@ -421,11 +420,6 @@ TASK_TIMEOUTS: dict[str, float] = {
     # Background, inside the submission task. One review with reasoning and
     # verbatim citations, the same size of job as `answer_evaluation`.
     "coding_quality_review": 60.0,
-    # IMMEDIATE interactive. A candidate has just submitted a fill-blank
-    # answer and is waiting for the next question; the equivalence check runs
-    # only when the exact match failed. Same cap as `conversation_turn`, for
-    # the same reason.
-    "fill_blank_equivalence": 12.0,
     # Background, on Sol: one rubric, or one adjudicating grade with reasoning.
     "rubric_writing": 60.0,
     "answer_adjudication": 60.0,
@@ -473,7 +467,6 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     "company_profile_research": 80.0,
     "project_evidence": 140.0,
     "answer_evaluation": 140.0,
-    "fill_blank_equivalence": 24.0,
     # One full attempt and a short second one; the writer's own loop asks again.
     "interview_question_writing": 90.0,
     "coding_quality_review": 140.0,
@@ -539,7 +532,6 @@ NEVER_COMPRESSED_TASKS: frozenset[str] = frozenset(
         "answer_adjudication",
         "coding_quality_review",
         "yukti_matching",
-        "fill_blank_equivalence",
     }
 )
 
@@ -574,7 +566,6 @@ TASK_RETRY_BUDGET: dict[str, int] = {
     "bgv_reply_extraction": 3,
     "project_evidence": 3,
     "answer_evaluation": 3,
-    "fill_blank_equivalence": 2,
     "interview_question_writing": 2,
     "coding_quality_review": 3,
     # TWO, NOT THREE, and both are interactive. Measured on the live pilot
@@ -1060,7 +1051,6 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     # cost a fifth of a dollar has a prompt that has gone wrong.
     "conversation_turn": 0.20,
     "email_composition": 0.15,
-    "fill_blank_equivalence": 0.05,
     # Interactive, document output.
     "jd_generation": 0.25,
     # Judged over a pack of retrieved web pages, and carrying the largest output

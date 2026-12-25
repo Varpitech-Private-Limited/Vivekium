@@ -225,11 +225,6 @@ SPEC_B3_ASSIGNMENT = {
     # evaluating an evidence or coding answer against its rubric is JUDGING.
     # Both are the reasoning tier by section B.2's own split.
     "answer_evaluation": llm_providers.MODEL_TERRA,
-    # A fill-in-the-blank near miss ("Postgres" against "PostgreSQL") is a
-    # yes-or-no equivalence classification over two short strings, on the
-    # candidate's own request path. Narrow, mechanical, must be fast: the
-    # extraction tier.
-    "fill_blank_equivalence": llm_providers.MODEL_LUNA,
     # The assessment paper (W-89): written, then answered blind by a second
     # call. Both reason, so both sit on the reasoning tier.
     "interview_question_writing": llm_providers.MODEL_TERRA,
@@ -265,6 +260,8 @@ DELETED_TASK_TYPES = (
     "question_generation",
     "format_composition",
     "coding_question_generation",
+    # Its one caller, the objective scorer, was deleted with AI-08 (2026-12-26).
+    "fill_blank_equivalence",
 )
 
 
@@ -660,7 +657,6 @@ EXPECTED_TIER = {
     "extraction": "luna",
     "bgv_reply_extraction": "luna",
     "context_prefix": "luna",
-    "fill_blank_equivalence": "luna",
     # Luna behind the writing harness (2026-12-26): code fills every fact slot
     # and checks the prose (services/writing_harness).
     "jd_generation": "luna",
@@ -702,7 +698,7 @@ def test_each_task_runs_on_its_tier(task_type: str, tier: str) -> None:
 
 
 def test_the_interactive_tasks_include_the_live_turn() -> None:
-    for task in ("conversation_turn", "interview_question_writing", "fill_blank_equivalence"):
+    for task in ("conversation_turn", "interview_question_writing"):
         assert llm_providers.is_interactive(task), task
     for task in ("report_synthesis", "dimension_evaluation", "answer_adjudication"):
         assert not llm_providers.is_interactive(task), task
@@ -800,3 +796,19 @@ def test_no_product_code_overrides_a_tier() -> None:
         offenders += [f"{path.relative_to(APP_ROOT.parent)}:{n}" for n in lines]
     assert scanned > 100, scanned
     assert not offenders, offenders
+
+
+def test_the_fill_blank_task_type_is_gone_everywhere() -> None:
+    """A removal ships with a sweep: the task type named nowhere in the
+    product or its tests, except this file. The dated live smoke record in
+    docs/verification/ keeps it: it records the run."""
+    import re as _re
+
+    from tests.removal_sweep import BACKEND, sweep
+
+    pattern = _re.compile(r"\bfill_blank_equivalence\b")
+    assert pattern.search('"fill_blank_equivalence": "luna"')
+    assert not sweep(pattern, exempt=(
+        BACKEND / "tests" / "test_llm_task_routing.py",
+        BACKEND / "tests" / "shard_durations.json",
+    ))
