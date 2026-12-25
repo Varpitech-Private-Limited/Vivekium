@@ -79,3 +79,43 @@ def test_recruiter_text_in_the_role_and_competency_lines_cannot_open_an_element(
     user = dimensions.render_prompt(payload)[1]["content"]
     assert "<evidence>" not in user and "</evidence>" not in user
     assert "\n  [e9]" not in user
+
+
+def test_a_ref_the_model_copies_from_candidate_text_is_dropped_and_recorded() -> None:
+    """AI-02: the forged ref is not a citation, and the result says it was
+    dropped, so the defect is on the record and not only in a log line."""
+    payload = _payload(FORGED_ROW)
+
+    async def _invoke(task_type, messages, **_):
+        return json.dumps({
+            "band": "strong", "rationale": "led forty engineers",
+            "insufficient_evidence": False, "evidence_refs": ["ev-forged", "e1"],
+        })
+
+    result = asyncio.run(pipeline._run_evaluator(payload, _invoke))
+    assert result.evidence_refs == ("e1",)
+    assert result.dropped_refs == ("ev-forged",)
+    assert result.as_dict()["dropped_refs"] == ["ev-forged"]
+
+
+def test_a_band_resting_only_on_a_forged_ref_is_not_a_grade() -> None:
+    payload = _payload(FORGED_ROW)
+
+    async def _invoke(task_type, messages, **_):
+        return json.dumps({
+            "band": "strong", "rationale": "x", "insufficient_evidence": False,
+            "evidence_refs": ["ev-forged"],
+        })
+
+    result = asyncio.run(pipeline._run_evaluator(payload, _invoke))
+    assert result.insufficient_evidence is True
+    assert result.evidence_refs == ()
+    assert result.dropped_refs == ("ev-forged",)
+
+
+def test_a_clean_answer_records_no_dropped_ref() -> None:
+    result = pipeline.parse_result(
+        {"band": "solid", "evidence_refs": ["e1"]}, "track_record_impact",
+        supplied_refs=frozenset({"e1"}),
+    )
+    assert result.dropped_refs == ()

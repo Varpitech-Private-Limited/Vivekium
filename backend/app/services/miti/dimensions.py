@@ -491,6 +491,10 @@ class EvaluatorInput:
         return len({e.independence_group for e in self.evidence})
 
 
+MAX_DROPPED_REFS = 10
+DROPPED_REF_CHARS = 64
+
+
 @dataclass
 class DimensionResult:
     """One evaluator's answer.
@@ -517,6 +521,11 @@ class DimensionResult:
     insufficient_evidence: bool = False
     #: Per-competency bands within the dimension, when the evaluator gave them.
     per_competency: dict[str, str] = field(default_factory=dict)
+    #: Refs the evaluator cited that it was never shown (AI-02): a defect of
+    #: this answer, recorded on the result rather than only in a log line.
+    #: Each is cut to `DROPPED_REF_CHARS` and at most `MAX_DROPPED_REFS` kept,
+    #: because the text is the model's and may be the candidate's.
+    dropped_refs: tuple[str, ...] = ()
 
     @property
     def score(self) -> int:
@@ -529,6 +538,7 @@ class DimensionResult:
             "evidence_refs": list(self.evidence_refs),
             "insufficient_evidence": self.insufficient_evidence,
             "per_competency": dict(self.per_competency),
+            "dropped_refs": list(self.dropped_refs),
         }
 
 
