@@ -150,18 +150,66 @@ def test_a_failing_trace_write_never_fails_the_call(monkeypatch, caplog) -> None
     monkeypatch.setattr(trace, "_trace_sessions", _down)
     _vendor(monkeypatch, _ok())
     caplog.set_level(logging.WARNING)
-    assert _invoke() == "fine"
+
+    async def go() -> str:
+        text = await llm_router.invoke_llm("remark_writing", [{"role": "user", "content": SECRET}])
+        await trace.drain()
+        return text
+
+    assert asyncio.run(go()) == "fine"
     assert any("ai.call_trace_failed" in r.getMessage() for r in caplog.records)
+
+
+def test_a_call_its_caller_cancelled_is_still_traced(monkeypatch) -> None:
+    """A `wait_for` around a billed call times out: the call is traced and
+    counted as cancelled, not lost (review M3)."""
+    seen: list[trace.ModelCall] = []
+    monkeypatch.setattr(trace, "submit_model_call", seen.append)
+
+    async def _slow(*_a, **_k):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(llm_router, "_call_openai", _slow)
+
+    async def go() -> None:
+        await asyncio.wait_for(
+            llm_router.invoke_llm("remark_writing", [{"role": "user", "content": "x"}]), 0.2
+        )
+
+    with pytest.raises(asyncio.TimeoutError):
+        asyncio.run(go())
+    assert [c.outcome_class for c in seen] == ["cancelled"]
+
+
+def test_the_trace_write_is_outside_the_callers_deadline(monkeypatch) -> None:
+    """A slow trace connection must not cancel a call whose answer arrived."""
+    monkeypatch.setattr(get_settings(), "ai_call_traces", True)
+    _vendor(monkeypatch, _ok())
+    written: list[str] = []
+
+    async def _slow_write(call):
+        await asyncio.sleep(3.0)
+        written.append(call.task_type)
+        return True
+
+    monkeypatch.setattr(trace, "_write_model_call", _slow_write)
+
+    llm_router._graph()  # compiled once, so its import time is not in the deadline
+
+    async def go() -> str:
+        text = await asyncio.wait_for(
+            llm_router.invoke_llm("remark_writing", [{"role": "user", "content": "x"}]), 2.0
+        )
+        await trace.drain()
+        return text
+
+    assert asyncio.run(go()) == "fine"
+    assert written == ["remark_writing"]
 
 
 def test_prompt_version_and_effort_reach_the_trace(monkeypatch) -> None:
     seen: list[trace.ModelCall] = []
-
-    async def _capture(call: trace.ModelCall) -> bool:
-        seen.append(call)
-        return True
-
-    monkeypatch.setattr(trace, "record_model_call", _capture)
+    monkeypatch.setattr(trace, "submit_model_call", seen.append)
     monkeypatch.setattr(get_settings(), "llm_reasoning_effort", True)
     _vendor(monkeypatch, _ok())
     _invoke(prompt_version="remark.v3")

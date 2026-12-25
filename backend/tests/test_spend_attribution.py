@@ -64,12 +64,7 @@ def test_a_tracked_bypass_job_attributes_its_calls_to_its_company_and_link(monke
 
 def test_the_trace_carries_the_link(monkeypatch) -> None:
     seen: list[trace.ModelCall] = []
-
-    async def _capture(call):
-        seen.append(call)
-        return True
-
-    monkeypatch.setattr(trace, "record_model_call", _capture)
+    monkeypatch.setattr(trace, "submit_model_call", seen.append)
     monkeypatch.setattr(
         llm_router, "key_for_model",
         lambda model: llm_router._RouterKey(api_key="k", fingerprint="fp"),

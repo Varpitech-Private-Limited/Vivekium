@@ -38,6 +38,7 @@ path, which is exactly backwards.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import contextvars
 import logging
@@ -454,18 +455,58 @@ _MODEL_CALL_INSERT = text(
 )
 
 
-async def record_model_call(call: ModelCall) -> bool:
-    """Log the call and, with `AI_CALL_TRACES` on, write its row. Never raises.
+#: Trace writes the router started and nobody awaits. Strong references, so
+#: a task is not collected mid-write; `drain` waits for them.
+_pending: set[asyncio.Task[bool]] = set()
 
-    A write that fails is a recorded degradation (a WARNING naming the
-    exception class), not a failed call: the model work already happened.
+
+def submit_model_call(call: ModelCall) -> None:
+    """Log the call now and write its row in the background (review M3).
+
+    Synchronous, so it is safe while the caller is being cancelled (a
+    `wait_for` timing out around a billed call), and the row's connection is
+    never opened inside the caller's deadline. The worker runtime drains the
+    pending writes before its event loop closes (`drain`).
     """
     from app.core.config import get_settings  # noqa: PLC0415
-    from app.core.db import tenant_scope  # noqa: PLC0415
+
+    log_model_call(call)
+    if not get_settings().ai_call_traces:
+        return
+    try:
+        task = asyncio.get_running_loop().create_task(_write_model_call(call))
+    except RuntimeError:  # no running loop: nothing to write on
+        logger.warning("ai.call_trace_failed task=%s err=NoRunningLoop", call.task_type)
+        return
+    _pending.add(task)
+    task.add_done_callback(_pending.discard)
+
+
+async def drain(timeout: float = 10.0) -> None:
+    """Wait for the trace writes this process started, bounded."""
+    if _pending:
+        await asyncio.wait(list(_pending), timeout=timeout)
+
+
+async def record_model_call(call: ModelCall) -> bool:
+    """Log the call and, with `AI_CALL_TRACES` on, write its row now. Never
+    raises. For callers outside a deadline (embeddings, the batch path)."""
+    from app.core.config import get_settings  # noqa: PLC0415
 
     log_model_call(call)
     if not get_settings().ai_call_traces:
         return False
+    return await _write_model_call(call)
+
+
+async def _write_model_call(call: ModelCall) -> bool:
+    """Write one model-call row in its own short session. Never raises.
+
+    A write that fails is a recorded degradation (a WARNING naming the
+    exception class), not a failed call: the model work already happened.
+    """
+    from app.core.db import tenant_scope  # noqa: PLC0415
+
     ok = call.outcome_class == OUTCOME_OK
     params = {
         "request_id": uuid.uuid4().hex[:16],

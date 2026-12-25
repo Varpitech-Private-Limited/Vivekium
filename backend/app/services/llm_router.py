@@ -1191,6 +1191,7 @@ OUTCOME_UNAVAILABLE = "unavailable"
 OUTCOME_COST_REFUSED = "cost_refused"
 OUTCOME_BUDGET_DEFERRED = "budget_deferred"
 OUTCOME_ERROR = "error"
+OUTCOME_CANCELLED = "cancelled"
 
 
 @dataclass
@@ -1837,16 +1838,20 @@ async def invoke_llm(
                 task_type, messages, response_format_json, timeout, total_budget,
                 validate, model=model, shape=shape, record=record,
             )
-    except Exception as exc:
-        await _trace_call(
+    except BaseException as exc:
+        # BaseException: a caller's `wait_for` cancelling a billed call is
+        # still one call to trace and to count (review M3). Nothing here awaits.
+        _trace_call(
             task_type, model, shape, record, started, prompt_version, _outcome_of(exc, record)
         )
         raise
-    await _trace_call(task_type, model, shape, record, started, prompt_version, OUTCOME_OK)
+    _trace_call(task_type, model, shape, record, started, prompt_version, OUTCOME_OK)
     return text
 
 
-def _outcome_of(exc: Exception, record: _CallRecord) -> str:
+def _outcome_of(exc: BaseException, record: _CallRecord) -> str:
+    if isinstance(exc, asyncio.CancelledError):
+        return OUTCOME_CANCELLED
     if isinstance(exc, SpendCapDeferred):
         return OUTCOME_BUDGET_DEFERRED
     if isinstance(exc, ModelRefusal):
@@ -1860,7 +1865,7 @@ def _outcome_of(exc: Exception, record: _CallRecord) -> str:
     return OUTCOME_ERROR
 
 
-async def _trace_call(
+def _trace_call(
     task_type: str,
     model: str,
     shape: RequestShape,
@@ -1869,12 +1874,13 @@ async def _trace_call(
     prompt_version: str | None,
     outcome: str,
 ) -> None:
-    """One trace per logical call, written after it ended. Never raises."""
+    """One trace per logical call, after it ended: logged and counted now,
+    its row written in the background. Never raises, never awaits."""
     from app.core.db import current_tenant_id  # noqa: PLC0415 -- import cycle
     from app.services import ai_caps  # noqa: PLC0415 -- import cycle
 
     ai_caps.note_spend(current_tenant_id(), record.cost_usd)
-    await call_trace.record_model_call(
+    call_trace.submit_model_call(
         call_trace.ModelCall(
             task_type=task_type,
             model_id=model,

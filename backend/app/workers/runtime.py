@@ -367,7 +367,15 @@ def _run(coro):
     functions by design, so the API process never has to import what a worker
     imports, and a loop that outlived one run would carry its engine with it.
     """
-    return asyncio.run(coro)
+    async def _drained() -> Any:
+        try:
+            return await coro
+        finally:
+            # Model-call traces are written in the background; finish them
+            # before the loop closes (review M3).
+            await trace.drain()
+
+    return asyncio.run(_drained())
 
 
 # -- Execution ---------------------------------------------------------------

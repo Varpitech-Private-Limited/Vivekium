@@ -33,11 +33,10 @@ def _wiring(monkeypatch):
         return llm_router._Result(content="ok", prompt_tokens=10, completion_tokens=5, had_usage=True)
 
     async def _no_write(call):
-        trace.log_model_call(call)
         return False
 
     monkeypatch.setattr(llm_router, "_call_openai", _call)
-    monkeypatch.setattr(trace, "record_model_call", _no_write)
+    monkeypatch.setattr(trace, "_write_model_call", _no_write)
     ai_caps.clear_spend_cache()
     llm_router.reset_provider_stats()
     yield calls
