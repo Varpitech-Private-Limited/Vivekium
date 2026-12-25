@@ -41,6 +41,7 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 - **Retrieved text is screened (A-20).** `rag.retrieval.retrieve_with_record` quarantines instruction-shaped chunks before reranking and logs each as `safety.chunk_quarantined`; derived project evidence is screened in `evidence_retrieval` (degraded, reason `quarantined`). Built 2026-12-14.
 - **The index has live writers.** `pickready.index_document` is dispatched when a resume is parsed and a JD is published; a transcript is indexed only inline, by scoring, before Miti reads it (`assessment_pipeline.evidence.ensure_transcript_indexed`). How many chunks production holds, and how good retrieval is there, are not measured (OPEN Q-32).
 - **Embedding index provenance.** Every chunk records its model, contract version and time in the statement that writes the vector. `pickready.repair_semantic_index` re-embeds NULL, retired or wrong-width vectors.
+- **Calibration anchors come from people only** (`miti/anchors.py`, `GRADING_CALIBRATION_ANCHORS`): `human_verified: true` cases of the reasoning set, sent to the grader as data; empty until labels exist.
 - **Evaluation honesty.** Human-labelled sets are never synthesised; quality metrics are `unavailable` until they exist. Never imply a live vendor call succeeded unless `docs/verification/VERIFICATION_RESULTS.md` records it (`test_no_live_vendor_claims.py`).
 
 ## Pending or proposed (do not describe as built)

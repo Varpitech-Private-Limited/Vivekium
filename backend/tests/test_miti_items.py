@@ -536,7 +536,7 @@ def test_json_scoring_prompt_is_versioned() -> None:
     Version 5 names the extra turn answer and asks for a reason."""
     from app.prompts import registry
 
-    assert registry.version(items.SCORING_PROMPT).startswith("6+")
+    assert registry.version(items.SCORING_PROMPT).startswith("7+")
     text = registry.load(items.SCORING_PROMPT).text
     assert items.RELATED_KEY in text and items.EXTRA_KEY in text and '"reason"' in text
 

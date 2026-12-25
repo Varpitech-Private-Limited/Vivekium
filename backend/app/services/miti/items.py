@@ -156,6 +156,9 @@ EXTRA_KEY = "extra_turn_answer"
 REASON_WORDS = 40
 UNANSWERED_REASON = interview.UNANSWERED_REASON
 NOT_ASSESSED_REASON = interview.NOT_ASSESSED_REASON
+#: The user payload key for answers a person graded at each band
+#: (`miti.anchors`), when any exist: calibration data, never graded.
+ANCHORS_KEY = "calibration_anchors"
 #: The user payload key for what the company's leaders need (owner 2026-12-20,
 #: W-54). It places a score inside the band the answer earned, never the band.
 LEADERSHIP_KEY = "what_this_company_needs"
@@ -551,6 +554,8 @@ async def _judge_once(
         payload[RELATED_KEY] = related
     if leadership_needs:
         payload[LEADERSHIP_KEY] = list(leadership_needs)
+    if calibration := _anchors():
+        payload[ANCHORS_KEY] = {word: list(texts) for word, texts in calibration.items()}
     base = [
         {"role": "system", "content": system},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
@@ -599,6 +604,15 @@ async def _judge_once(
         logger.info("miti.quote_dropped count=%d", result.value.dropped_quotes)
     judged: Judgement = result.value
     return dataclasses.replace(judged, models=model)
+
+
+def _anchors() -> Mapping[str, Sequence[str]]:
+    """Human-graded anchor answers per band, with GRADING_CALIBRATION_ANCHORS
+    on; empty until a person has labelled any (`miti.anchors`)."""
+    from app.core.config import get_settings
+    from app.services.miti import anchors
+
+    return anchors.load() if get_settings().grading_calibration_anchors else {}
 
 
 # ── The grading cascade (setting GRADING_CASCADE) ───────────────────────────

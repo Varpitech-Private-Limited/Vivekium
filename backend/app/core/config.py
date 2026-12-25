@@ -660,6 +660,10 @@ class Settings(BaseSettings):
     #: Must-have answer or one on a band edge, a third on `answer_adjudication`
     #: when the two disagree, the median band wins. Off: one grade.
     grading_cascade: bool = False
+    #: Send the grader anchor answers a person graded per band
+    #: (`miti.anchors`, the human verified reasoning set). Empty, and no key
+    #: sent, until such labels exist.
+    grading_calibration_anchors: bool = False
 
     # ── The interview clock (W-106) ──────────────────────────────────────────
     #
