@@ -986,8 +986,8 @@ class Settings(BaseSettings):
 
     # Platform Owner  -  the ONLY identity permitted to hold the owner
     # (super_admin) role. Enforced in the API layer, not just seed/UI. Read
-    # from OWNER_EMAIL and never committed; unset, nobody holds the role, and
-    # a production process refuses to boot (`validate_owner_email`).
+    # from OWNER_EMAIL and never committed; unset, nobody holds the role (the
+    # api function sets it; the webhooks function does not need it).
     owner_email: str = ""
 
     # Outbound-delivery retry cap. Email retries transient failures with
@@ -1006,14 +1006,6 @@ class Settings(BaseSettings):
             local, _, domain = (value or "").strip().lower().partition("@")
             if not local or domain != PLATFORM_EMAIL_DOMAIN:
                 raise ValueError(f"{name} must be an address @{PLATFORM_EMAIL_DOMAIN}")
-        return self
-
-    @model_validator(mode="after")
-    def validate_owner_email(self) -> "Settings":
-        """A deployment serving real users names its owner, or nobody could
-        ever reach the Provider console."""
-        if self.is_production and not self.owner_email.strip():
-            raise ValueError("OWNER_EMAIL is required in production")
         return self
 
     @model_validator(mode="after")

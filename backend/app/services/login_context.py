@@ -122,9 +122,8 @@ def eligible_login_users(users: Sequence[User], *, owner_email: str) -> list[Use
             continue
         if u.public_demo:
             continue
-        if u.role == Role.super_admin and (
-            (u.email or "").strip().lower() != (owner_email or "").strip().lower()
-        ):
+        owner = (owner_email or "").strip().lower()
+        if u.role == Role.super_admin and (not owner or (u.email or "").strip().lower() != owner):
             continue
         out.append(u)
     return out
