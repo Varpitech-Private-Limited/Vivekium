@@ -38,6 +38,7 @@ locals {
     "pickready.sweep_consent_lifecycle",
     "pickready.sweep_bgv_reminders",
     "pickready.sweep_bgv_runs",
+    "pickready.report_ai_health",
     "pickready.check_ai_drift",
     "pickready.expire_credit_lots",
   ])

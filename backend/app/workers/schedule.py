@@ -229,6 +229,14 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
         ),
     ),
     ScheduledTask(
+        task="pickready.report_ai_health",
+        why=(
+            "Humalligence O2: the last day's AI health report, read only. Each "
+            "breached threshold logs ai.health, the line the alarm watches; a "
+            "command run by hand never reached that log."
+        ),
+    ),
+    ScheduledTask(
         task="pickready.check_ai_drift",
         why=(
             "Humalligence O4: re-grades the fixed synthetic drift set and logs "

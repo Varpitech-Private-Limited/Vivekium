@@ -3715,3 +3715,18 @@ def check_ai_drift() -> dict:
     from app.scripts import drift_check
 
     return _run(drift_check.check(settings.ai_drift_agreement_threshold))
+
+
+@task(
+    name="pickready.report_ai_health",
+    queue=Queue.DATA_DUTIES,
+    rls="bypass",
+    rls_reason="a nightly aggregate over every tenant's model-call traces and answer words: read only, counts only",
+    summary="Log the day's AI health report and its ai.health breach lines (Humalligence O2)",
+)
+def report_ai_health() -> dict:
+    """Nightly. Reads the database only (no model key), so it is on: the
+    `ai.health` alarm matches the lines this writes to the worker's log."""
+    from app.scripts import ai_health_report
+
+    return _run(ai_health_report.nightly(_worker_session))

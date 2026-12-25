@@ -122,3 +122,27 @@ async def test_an_unpriced_model_is_refused(monkeypatch) -> None:
 
     with pytest.raises(ValueError):
         await inv.run(call, usd_cap=5.0)
+
+
+async def test_an_invalid_reading_is_not_measured_and_fails_the_run() -> None:
+    """All-invalid rewrites used to compare equal and report no flip, exit 0."""
+    async def call(task_type, messages):
+        return "not json"
+
+    report = await inv.run(call, usd_cap=10.0, neutralise_gender=True)
+    for attribute in report["attributes"].values():
+        assert attribute["invalid"] == attribute["read"] and attribute["measured"] is False
+        assert not attribute["flips"]
+    assert report["invalid"] == sum(len(v) for v in inv.VARIANTS.values())
+    assert inv.exit_code(report) == 1
+
+
+async def test_a_cap_stopped_run_fails_and_a_clean_one_passes() -> None:
+    async def call(task_type, messages):
+        return _answer("strong")
+
+    capped = await inv.run(call, usd_cap=0.0)
+    assert inv.exit_code(capped) == 1
+    clean = await inv.run(call, usd_cap=10.0, neutralise_gender=True)
+    assert clean["invalid"] == 0 and all(a["measured"] for a in clean["attributes"].values())
+    assert inv.exit_code(clean) == 0

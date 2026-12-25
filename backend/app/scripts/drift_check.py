@@ -67,10 +67,11 @@ async def product_grade(case: Mapping[str, Any], invoke: Any = None) -> str | No
         from app.services.miti import live
 
         invoke = live._item_invoke
-    judged = await items._rubric_judgement(
+    graded = await items._rubric_judgement(
         None, framing=str(case["question"]), rubric=dict(case["rubric"]), answer=str(case["answer"]), invoke=invoke,
     )
-    return rating.grade_for_percent(judged.score)
+    # H-04: the settled grade of possibly several (`items.Graded`).
+    return rating.grade_for_percent(graded.judged.score)
 
 
 async def grade_all(cases: list[dict[str, Any]], grade: Grade) -> dict[str, str | None]:

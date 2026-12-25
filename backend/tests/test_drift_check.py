@@ -84,3 +84,10 @@ def test_the_weekly_task_runs_the_check_when_on(monkeypatch) -> None:
     finally:
         monkeypatch.delenv("AI_DRIFT_CHECK_ENABLED")
         get_settings.cache_clear()
+
+
+def test_every_drift_case_says_it_is_synthetic_and_unverified() -> None:
+    """A drift case is generated content, never a label: each says so itself."""
+    for case in CASES:
+        assert case["source"] == "synthetic" and case["human_verified"] is False, case["case_id"]
+        assert "expected_label" not in case and "synthetic_target" not in case

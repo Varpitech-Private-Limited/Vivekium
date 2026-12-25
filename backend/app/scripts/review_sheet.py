@@ -9,7 +9,8 @@ Interview answers from the window that a person should look at:
   * a reviewer disagreed with the grade on that application (a Team Review
     divergence in `calibration_records`);
   * the grade is uncertain: not assessed, held for review (`needs_review`), or
-    repeated grades spread across bands (`ai_evaluation_json.spread`, H-04).
+    repeated grades spread across bands (`ai_evaluation_json.grading.spread`,
+    H-04, written by `miti.items._grading`).
 
 ANONYMISED BEFORE IT IS WRITTEN ANYWHERE
 -----------------------------------------
@@ -18,7 +19,9 @@ the candidate's name and its parts, every employer and college the parser
 found, emails, phones and profile links. Only the scrubbed text reaches the
 sheet, the pending file beside it, and the dataset.
 
-The sheet is the E2 sheet (`label_sheet.py`): no model grade on it. `export`
+The sheet is the E2 sheet (`label_sheet.py`): no model grade on it. The
+case's payload keeps what grading made of the answer (`grading_record`) for
+`miti.abstention` to calibrate against the person's label. `export`
 writes `<sheet>.cases.json` beside it; `import` moves ONLY the rows a person
 graded into `datasets/reasoning/<REVIEW_VERSION>/cases.json` as
 `production_sample` cases and writes their human labels through
@@ -71,7 +74,8 @@ LEFT JOIN profiles p ON p.id = l.profile_id
 WHERE f.reviewer_disagreed
    OR f.ai_evaluation_json->>'grade_word' IS NULL
    OR f.answer_json->>'needs_review' IS NOT NULL
-   OR (jsonb_typeof(f.ai_evaluation_json->'spread') = 'number' AND (f.ai_evaluation_json->>'spread')::float > 0)
+   OR (jsonb_typeof(f.ai_evaluation_json->'grading'->'spread') = 'number'
+       AND (f.ai_evaluation_json->'grading'->>'spread')::float > 0)
 ORDER BY f.id
 """
 
@@ -85,10 +89,27 @@ def why_flagged(row: Mapping[str, Any]) -> str:
         reasons.append("not assessed")
     if (row.get("answer_json") or {}).get("needs_review"):
         reasons.append("held for review")
-    spread = evaluation.get("spread")
+    spread = (evaluation.get("grading") or {}).get("spread")
     if isinstance(spread, (int, float)) and spread > 0:
         reasons.append("repeated grades disagreed")
     return ", ".join(reasons)
+
+
+def grading_record(evaluation: Mapping[str, Any]) -> dict[str, Any]:
+    """What grading made of the answer, for `miti.abstention`: the settled
+    grade word (`model_band`, `ai_evaluation_json.grade_word`) and the spread
+    of the repeated grades in bands (`grading_spread`,
+    `ai_evaluation_json.grading.spread`, `miti.items._grading`). INTERNAL: it
+    rides in the dataset case's payload and never on the sheet, which shows
+    no model grade (`label_sheet.sheet_row` reads none of these keys). A key
+    with nothing stored is left out, never filled."""
+    out: dict[str, Any] = {}
+    if evaluation.get("grade_word") in golden.GRADE_WORDS:
+        out["model_band"] = evaluation["grade_word"]
+    spread = (evaluation.get("grading") or {}).get("spread")
+    if isinstance(spread, int) and not isinstance(spread, bool):
+        out["grading_spread"] = spread
+    return out
 
 
 def case_from_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -127,6 +148,7 @@ def case_from_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
             },
             "answer": clean(answer.get("main")),
             "extra_turn_answer": clean(answer.get("extra")),
+            **grading_record(row.get("ai_evaluation_json") or {}),
         },
         "notes": f"Flagged: {why_flagged(row)}.",
     }

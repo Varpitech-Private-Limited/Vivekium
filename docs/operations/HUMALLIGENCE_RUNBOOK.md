@@ -25,7 +25,7 @@ Exact flags: run each script with `--help`. Detail: [EVALUATION.md](EVALUATION.m
 | `./scripts/eval.sh --live --cap 10` | Adds a live grader run under the USD cap and writes `docs/verification/EVAL_<date>.md`. Needs `EVAL_LIVE_GRADER` and `EVAL_LIVE_PRICES`. | up to the cap |
 | `python -m app.scripts.live_model_smoke --confirm --cap-usd 1` | Proves the vendor accepts every strict schema and reasoning effort. Synthetic prompts. | about USD 0.002 |
 | `python -m app.evaluation.attacks.runner` (live mode) | Attack success rate per prompt builder. | capped |
-| `python -m app.scripts.yukti_invariance` | Verdict flips when names, gendered terms, college, employer change. | capped |
+| `python -m app.scripts.yukti_invariance` | Verdict flips when names, gendered terms, college, employer change. An invalid reading is not measured; exit 1 on a flip, an invalid reading or a cap stop. | capped |
 | `python -m app.scripts.compare_rerankers` / `compare_embeddings` | rerank-3 versus rerank-2.5 versus lexical; voyage-4 versus voyage-4-large and voyage-context-4, on the retrieval golden set. | small |
 | `eval_live --compare` | Luna, Terra and Sol on the same cases; indicative only until human labels exist. | capped |
 
@@ -33,7 +33,7 @@ Until human labels exist the gate prints "accuracy is unmeasured: no human label
 
 ## 3. Read the health report
 
-`cd backend && python -m app.scripts.ai_health_report` reads `agent_execution_traces` (one row per model call when `AI_CALL_TRACES` is on) plus the grade tables, and prints: not-assessed rate, schema and validator failures, truncation, refusals, grade-word distribution, repeat disagreement, injection flags, cost per candidate and per task. A breached threshold also logs `ai.health metric=... value=... threshold=...`, which a CloudWatch alarm watches ([ALARM_RUNBOOK.md](ALARM_RUNBOOK.md)). The weekly drift check logs `ai.drift agreement=...`; record its reference run first with `python -m app.scripts.drift_check --record`.
+`cd backend && python -m app.scripts.ai_health_report` reads `agent_execution_traces` (one row per model call when `AI_CALL_TRACES` is on) plus the grade tables, and prints: not-assessed rate, schema and validator failures, truncation, refusals, grade-word distribution, repeat disagreement, injection flags, cost per candidate and per task. The nightly task `pickready.report_ai_health` (02:00 India time, read only, no model key) runs the same report over the last 24 hours and logs `ai.health metric=... value=... threshold=...` for each breached threshold; that worker log line is what the CloudWatch alarm watches ([ALARM_RUNBOOK.md](ALARM_RUNBOOK.md)). Running the command by hand prints the same lines but does not reach that log. The weekly drift check logs `ai.drift agreement=...`; record its reference run first with `python -m app.scripts.drift_check --record`.
 
 ## 4. Settings: what each does, how to flip, how to roll back
 

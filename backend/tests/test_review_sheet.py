@@ -103,3 +103,39 @@ async def test_the_sql_runs_on_postgres() -> None:
             async with superadmin_scope(session):
                 rows = await rs.load(session, dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7))
     assert isinstance(rows, list)
+
+
+def test_a_spread_stored_under_grading_flags_the_answer() -> None:
+    """`miti.items._grading` stores `ai_evaluation_json.grading.spread`."""
+    row = _row("a9", ai_evaluation_json={"grade_word": "Matching", "grading": {"spread": 1}})
+    assert rs.why_flagged(row) == "repeated grades disagreed"
+    assert rs.why_flagged(_row("a8", ai_evaluation_json={"grade_word": "Matching", "spread": 1})) == ""
+    assert "'grading'->'spread'" in rs.SQL
+
+
+def test_the_grading_record_reaches_the_dataset_payload_and_never_the_sheet(tree) -> None:
+    """`miti.abstention` reads `payload.model_band` (the settled grade word,
+    `ai_evaluation_json.grade_word`) and `payload.grading_spread`
+    (`ai_evaluation_json.grading.spread`) from each labelled case. Internal:
+    the labelling sheet shows no model grade."""
+    sheet = tree / "week.csv"
+    graded = {"grade_word": "Highly Matching", "reason": "r", "grading": {"models": ["m1", "m2"], "spread": 2}}
+    rows = [_row("g1", ai_evaluation_json=graded), _row("g2")]  # g2: not assessed, no grading record
+    rs.export_rows(rows, sheet, "b")
+    header = sheet.read_text(encoding="utf-8").splitlines()[0]
+    assert "model_band" not in header and "grading_spread" not in header
+    with sheet.open(encoding="utf-8", newline="") as handle:
+        filled = list(csv.DictReader(handle))
+    # The rubric's band TEXTS name the grade words; no cell is the model's grade.
+    assert not [v for row in filled for v in row.values() if v in ("Highly Matching", "2")]
+    for row in filled:
+        row[label_sheet.GRADE] = "Matching"
+    with sheet.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(label_sheet.columns(rs.NAME)))
+        writer.writeheader()
+        writer.writerows(filled)
+    assert rs.import_rows(sheet, "saravan", "2026-12-28") == 2
+    by_id = {c.case_id: c for c in golden.load_judged_set(rs.NAME, rs.REVIEW_VERSION).cases}
+    assert by_id["rev-g1"].payload["model_band"] == "Highly Matching"
+    assert by_id["rev-g1"].payload["grading_spread"] == 2
+    assert "model_band" not in by_id["rev-g2"].payload and "grading_spread" not in by_id["rev-g2"].payload

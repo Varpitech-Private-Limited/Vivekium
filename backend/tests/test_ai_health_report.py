@@ -87,3 +87,49 @@ async def test_the_report_reads_fixture_trace_rows_on_postgres() -> None:
     assert report["not_assessed_rate"] == "unavailable"  # no interview answers for this tenant
     assert report["injection_messages"] == 0
     assert any(line.startswith("ai.health metric=truncation_rate") for line in health.breaches(report, health.THRESHOLDS))
+
+
+async def test_the_spread_is_read_where_the_grader_stores_it() -> None:
+    """`miti.items._grading` stores `ai_evaluation_json.grading.spread`."""
+    async with fx.sessions()() as session:
+        value = (await session.execute(text(
+            f"SELECT {health.SPREAD_SQL} FROM (SELECT CAST(:j AS jsonb) AS ai_evaluation_json) AS t"
+        ), {"j": '{"grade_word": "Matching", "grading": {"models": ["m"], "spread": 1}}'})).scalar_one()
+    assert value == 1
+
+
+def test_the_nightly_task_is_registered_and_scheduled() -> None:
+    from app.workers.registry import Queue, resolve
+    from app.workers.schedule import NIGHTLY_EXPRESSION, SCHEDULE
+
+    spec = resolve("pickready.report_ai_health")
+    assert spec.queue == Queue.DATA_DUTIES and spec.rls == "bypass" and spec.rls_reason
+    (entry,) = [e for e in SCHEDULE if e.task == "pickready.report_ai_health"]
+    assert entry.expression == NIGHTLY_EXPRESSION
+
+
+async def test_the_nightly_task_logs_exactly_the_breach_lines(caplog) -> None:
+    """The alarm reads `ai.health metric=` from the worker's log; the task is
+    what writes it. Fixture rows make the truncation rate breach for sure."""
+    import logging
+
+    from app.workers import tasks
+    from app.workers.runtime import worker_session
+
+    w = await fx.seed()
+    async with fx.sessions()() as session:
+        async with session.begin():
+            async with superadmin_scope(session):
+                for _ in range(200):
+                    await session.execute(
+                        text("INSERT INTO agent_execution_traces (request_id, tenant_id, agent_type, task_type, "
+                             "status, outcome_class) VALUES (:r, :t, 'model_call', 'answer_evaluation', 'success', 'truncated')"),
+                        {"r": uuid.uuid4().hex, "t": w.tenant},
+                    )
+    with caplog.at_level(logging.INFO):
+        result = await health.nightly(worker_session)
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("ai.health ")]
+    assert result["status"] == "reported" and result["breaches"] == len(lines) >= 1
+    assert any(line.startswith("ai.health metric=truncation_rate value=") for line in lines)
+    assert any("platform_read script=ai_health_report" in r.getMessage() for r in caplog.records)
+    assert callable(tasks.report_ai_health)

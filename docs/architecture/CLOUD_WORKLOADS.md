@@ -74,6 +74,7 @@ A 5 or 15 minute job keeps the database awake for ever. The replacement is: queu
 | Hourly, time-bound | `remind_unsaved_skills`, `reconcile_proctoring_sessions`, `reconcile_interviews`, `release_held_assessments` | One-time schedule at the due moment: draft landed plus the reminder hours, the interview clock; `release_held_assessments` keeps the credit purchase event. Nightly check for all four |
 | Hourly, housekeeping | `reconcile_assessment_credits`, `reconcile_project_intake`, `purge_assessment_media`, `purge_closed_job_assessments`, `erase_archived_tenant_objects`, `reconcile_candidate_erasures`, `reconcile_context_index`, `repair_semantic_index`, `purge_proctoring_events` | Nightly |
 | Daily | `sweep_consent_lifecycle`, `sweep_bgv_reminders`, `sweep_bgv_runs` (also one-time on days 3, 6, 8 and after a reply), `expire_credit_lots` | Nightly |
+| New, Humalligence O2 (built on the branch, not released) | `report_ai_health` | Nightly, read only; logs the `ai.health` lines the alarm watches |
 | New, Humalligence O4 (built on the branch, not released) | `check_ai_drift` | Weekly, Sundays 03:00 India time, less often than nightly; does nothing until `AI_DRIFT_CHECK_ENABLED` is set, because each case is a model call |
 
 Trade-off: a silently lost task is found within an hour in working hours and by the next morning otherwise; other sweeps find their work within a day. Dead-letter alarms cover failures within minutes.
