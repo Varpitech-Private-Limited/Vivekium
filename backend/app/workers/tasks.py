@@ -1558,6 +1558,13 @@ def erase_archived_tenant_objects():
     _run(_task())
 
 
+#: The most conversations one sweep reads, newest first.
+HELD_RELEASE_BATCH = 200
+#: The window in which one application is ordered at most one more time than
+#: the not-assessed retry bound, so that retry still reaches its final report.
+HELD_RELEASE_WINDOW_SECONDS = 24 * 3600
+
+
 @task(
     name="pickready.release_held_assessments",
     queue=Queue.DATA_DUTIES,
@@ -1598,12 +1605,21 @@ def release_held_assessments(tenant_id: str | None = None):
     A PAPER WITH A CODE REVIEW STILL OWED is left out until the review ends or
     `miti.paper.REVIEW_MAX_WAIT` passes: its report is written once, and the
     scoring run would only hold it again.
+
+    BOUNDED: one run reads at most `HELD_RELEASE_BATCH` conversations, newest
+    first, and orders each application once. An AI interview that was never
+    closed is left out, since the scoring run refuses it. An application
+    ordered `miti_not_assessed_attempts + 1` times inside one window is not
+    ordered again until the window ends, so a run that keeps failing is not
+    re-paid every hour.
     """
+    from app.core import kv
     from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
     from app.models.candidate import JobCandidateLink
     from app.services import entitlements
     from app.models.dual_mode import MODE_PAPER
     from app.services.miti import paper as miti_paper
+    from app.services.assessment_conversation import turns as interview_turns
     from app.services.vhint import gate
 
     async def _task():
@@ -1631,7 +1647,16 @@ def release_held_assessments(tenant_id: str | None = None):
                         ),
                     ),
                     FunctionalSkillsReport.id.is_(None),
+                    # An interview never closed: the scoring run refuses it.
+                    or_(
+                        AssessmentConversation.submit_reason.is_not(None),
+                        AssessmentConversation.composition_json["format"].astext.is_distinct_from(
+                            interview_turns.FORMAT
+                        ),
+                    ),
                 )
+                .order_by(AssessmentConversation.created_at.desc(), AssessmentConversation.id)
+                .limit(HELD_RELEASE_BATCH)
             )
             if tenant_id:
                 query = query.where(
@@ -1639,9 +1664,14 @@ def release_held_assessments(tenant_id: str | None = None):
                 )
             rows = (await session.execute(query)).all()
 
-            released = 0
+            released = capped = 0
             checked: dict[uuid.UUID, bool] = {}
+            seen: set[uuid.UUID] = set()
             for link_id, row_tenant, conversation_id, mode in rows:
+                # The newest conversation speaks for its application.
+                if link_id in seen:
+                    continue
+                seen.add(link_id)
                 if mode == MODE_PAPER and await miti_paper.scoring_waits(session, conversation_id):
                     continue
                 if row_tenant not in checked:
@@ -1652,6 +1682,12 @@ def release_held_assessments(tenant_id: str | None = None):
                         is None
                     )
                 if not checked[row_tenant]:
+                    continue
+                ordered = await kv.add(
+                    f"held_release:{link_id}", 1, HELD_RELEASE_WINDOW_SECONDS
+                )
+                if ordered > get_settings().miti_not_assessed_attempts + 1:
+                    capped += 1
                     continue
                 dispatch(
                     "pickready.run_functional_assessment", args=[str(link_id)]
@@ -1680,8 +1716,8 @@ def release_held_assessments(tenant_id: str | None = None):
             await session.commit()
             logger.info(
                 "credits.held_assessments_released tenant_id=%s found=%d released=%d "
-                "analyses_redispatched=%d",
-                tenant_id, len(rows), released, len(owed),
+                "capped=%d analyses_redispatched=%d",
+                tenant_id, len(rows), released, capped, len(owed),
             )
     _run(_task())
 

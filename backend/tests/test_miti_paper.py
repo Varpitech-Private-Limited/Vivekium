@@ -346,6 +346,27 @@ async def test_a_project_is_recorded_beside_the_answers_and_moves_no_grade(
         await cw.cleanup(factory, world)
 
 
+async def test_the_held_sweep_orders_one_application_a_bounded_number_of_times(candidate) -> None:
+    """A run that keeps failing is ordered once per sweep, and once the window
+    holds `miti_not_assessed_attempts + 1` orders the sweep stops ordering it."""
+    from app.core.config import get_settings
+
+    factory = cw.sessions()
+    world = await pw.seed(factory, candidate_id=candidate.candidate_id, questions=[pw.Q("must_have")])
+    bound = get_settings().miti_not_assessed_attempts + 1
+    try:
+        dispatch.clear_recorded()
+        for _ in range(bound + 2):
+            await asyncio.to_thread(tasks.release_held_assessments, str(world.tenant))
+        orders = [
+            call for call in dispatch.recorded()
+            if call.name == "pickready.run_functional_assessment" and list(call.args) == [str(world.link)]
+        ]
+        assert len(orders) == bound
+    finally:
+        await cw.cleanup(factory, world)
+
+
 async def test_the_held_sweep_leaves_a_paper_with_an_owed_review_until_the_wait_ends(
     candidate,
 ) -> None:
