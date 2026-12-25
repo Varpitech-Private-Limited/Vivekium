@@ -148,3 +148,19 @@ def test_a_spread_skill_without_the_doubt_is_not_routed() -> None:
     plain = SkillGrade(skill_id=uuid.uuid4(), name="Docker", bucket="nice_to_have", priority=1,
                        status=ANSWER_GRADED, score=82, grade=rating.GRADE_MATCHING)
     assert not any("disagreed" in r for r in aggregation.aggregate((), skill_grades=[plain]).review_reasons)
+
+
+async def test_a_failed_third_grade_settles_on_the_worse_band_and_goes_to_a_person(cascade) -> None:
+    """Review G1: two grades disagree and the adjudication fails. An outage
+    never moves a grade up: the worse band stands and a person reads it."""
+    judge = _Judge(_say("Highly Matching", "low"), _say("Matching"), "not json")
+    grade, grading = await _grade(judge, "nice_to_have")
+    assert judge.tasks[-1] == items.ADJUDICATION_TASK
+    assert grade.grade == rating.GRADE_MATCHING
+    assert grade.items[0].doubt == REVIEW_GRADE_SPREAD and grading["spread"] == 1
+
+
+def test_settle_takes_the_worse_band_of_two() -> None:
+    a = items.Judgement(95, None, None, rating.GRADE_HIGHLY, "mid")
+    b = items.Judgement(82, None, None, rating.GRADE_MATCHING, "mid")
+    assert items.settle([a, b]) is b and items.settle([b, a]) is b
