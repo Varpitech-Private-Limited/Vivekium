@@ -49,10 +49,12 @@ __all__ = [
     "EVALUATION_COMPLETE",
     "EVALUATION_NOT_ASSESSED",
     "ReportAlreadyWritten",
+    "evaluation_working",
     "live_evaluation",
     "mark_assessment_completed",
     "report_exists",
     "upsert_evaluation",
+    "write_evaluation",
     "write_report",
 ]
 
@@ -164,24 +166,10 @@ def _competency_scores(miti: Any) -> dict[str, Any]:
     }
 
 
-async def upsert_evaluation(
-    session: AsyncSession,
-    inputs: AssessmentInputs,
-    miti: Any,
-    *,
-    status: str,
-    attempts: int,
-    report_id: uuid.UUID | None,
-    needs_human_review: bool,
-    note: str | None = None,
-) -> uuid.UUID:
-    """Write Miti's working onto the application's ONE live evaluation row.
-
-    `INSERT ... ON CONFLICT (link_id) WHERE superseded_at IS NULL DO UPDATE`:
-    a second run replaces the working in place, and no row is ever deleted
-    (review dispositions keep their `evaluation_id`). The versions are COPIED,
-    never joined: the contract may be revised after this was written.
-    """
+def evaluation_working(miti: Any, *, note: str | None = None) -> dict[str, Any]:
+    """Miti's working as the evaluation row stores it: plain JSON values only,
+    so a scoring checkpoint can carry it (`checkpoints`). The versions are
+    COPIED, never joined: the contract may be revised after this was written."""
     from app.services.siddhi import synthesis as siddhi_synthesis
 
     outcome = miti.outcome
@@ -189,11 +177,7 @@ async def upsert_evaluation(
     payload = aggregate.as_dict() if aggregate is not None else {}
     if note:
         payload[siddhi_synthesis.READY_PICK_NOTE_KEY] = note
-    values = {
-        "tenant_id": inputs.job.tenant_id,
-        "job_id": inputs.job.id,
-        "link_id": inputs.link.id,
-        "report_id": report_id,
+    return {
         "scorecard_version": int(miti.contract_version),
         "contract_digest": miti.contract_digest,
         # No situation type exists on a contract, so none is claimed.
@@ -217,6 +201,31 @@ async def upsert_evaluation(
             _EVALUATION_MODE_FULL if miti.complete else _EVALUATION_MODE_DEGRADED
         ),
         "confidence": aggregate.confidence if aggregate is not None else None,
+    }
+
+
+async def write_evaluation(
+    session: AsyncSession,
+    inputs: AssessmentInputs,
+    working: Mapping[str, Any],
+    *,
+    status: str,
+    attempts: int,
+    report_id: uuid.UUID | None,
+    needs_human_review: bool,
+) -> uuid.UUID:
+    """Write `evaluation_working` onto the application's ONE live evaluation row.
+
+    `INSERT ... ON CONFLICT (link_id) WHERE superseded_at IS NULL DO UPDATE`:
+    a second run replaces the working in place, and no row is ever deleted
+    (review dispositions keep their `evaluation_id`).
+    """
+    values = {
+        "tenant_id": inputs.job.tenant_id,
+        "job_id": inputs.job.id,
+        "link_id": inputs.link.id,
+        "report_id": report_id,
+        **working,
         "needs_human_review": needs_human_review,
         "status": status,
         "attempts": attempts,
@@ -229,6 +238,24 @@ async def upsert_evaluation(
         set_={key: statement.excluded[key] for key in values if key != "link_id"},
     ).returning(Evaluation.id)
     return (await session.execute(statement)).scalar_one()
+
+
+async def upsert_evaluation(
+    session: AsyncSession,
+    inputs: AssessmentInputs,
+    miti: Any,
+    *,
+    status: str,
+    attempts: int,
+    report_id: uuid.UUID | None,
+    needs_human_review: bool,
+    note: str | None = None,
+) -> uuid.UUID:
+    """Write Miti's working onto the application's ONE live evaluation row."""
+    return await write_evaluation(
+        session, inputs, evaluation_working(miti, note=note), status=status,
+        attempts=attempts, report_id=report_id, needs_human_review=needs_human_review,
+    )
 
 
 async def mark_assessment_completed(session: AsyncSession, inputs: AssessmentInputs) -> bool:

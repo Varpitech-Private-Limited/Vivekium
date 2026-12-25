@@ -50,7 +50,7 @@ from app.models import (
     Candidate,
     Tenant,
 )
-from app.workers.dispatch import dispatch, dispatch_after_commit
+from app.workers.dispatch import PRIORITY_BULK, dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
 from app.workers.schedule import schedule_once_after_commit
 from app.workers.runtime import (
@@ -1725,8 +1725,10 @@ def release_held_assessments(tenant_id: str | None = None):
                     if ordered > get_settings().miti_not_assessed_attempts + 1:
                         capped += 1
                         continue
+                    # A re-run: bulk, so a run just ordered keeps the scoring queue.
                     dispatch(
-                        "pickready.run_functional_assessment", args=[str(link_id)]
+                        "pickready.run_functional_assessment", args=[str(link_id)],
+                        priority=PRIORITY_BULK,
                     )
                     released += 1
                 if len(rows) < HELD_RELEASE_BATCH:
@@ -1749,7 +1751,7 @@ def release_held_assessments(tenant_id: str | None = None):
                 dispatch_after_commit(
                     session, gate.TASK, args=[str(link_id)],
                     resource_type="job_candidate_link", resource_id=link_id, idempotent=True,
-                    tenant_id=companies[link_id],
+                    tenant_id=companies[link_id], priority=PRIORITY_BULK,
                 )
             await session.commit()
             logger.info(
