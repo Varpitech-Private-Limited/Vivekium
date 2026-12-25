@@ -428,8 +428,9 @@ async def respond(
     the classifier reads (REL-D12). Phase one validates the turn under the
     lock and stashes the answer; the lock is released and the classifier runs;
     phase two locks again, re-checks that the same prompt is on screen (else
-    409, nothing written) and records it. Of two requests for one turn, the
-    first to reach phase two writes and the other is refused."""
+    409, nothing written) and records it. Phase one also claims the turn
+    (`turns.claim_turn`), so of several requests for one turn only one is
+    judged and written; the others are a 409 with no model call."""
     tally = cost_telemetry.begin()
     iv = await _interview_by_id(session, user, conversation_id)
     taken = await _committed(turns.take_answer(
@@ -437,28 +438,31 @@ async def respond(
     ))
     if isinstance(taken, JSONResponse):
         return taken
-    await session.commit()
-    judged, degradations = await turns.judge_answer(taken)
-    # Phase two: a new transaction that reads the conversation afresh under
-    # its lock. What it opens (closing a finished interview, say) commits with
-    # a refusal too.
-    async with candidate_transaction(after=session) as fresh:
-        iv = await _interview_by_id(fresh, user, conversation_id, now=taken.now)
-        refused = await _committed(turns.apply_answer(
-            iv, taken, judged, degradations, behaviour=body.behaviour,
-        ))
-        if isinstance(refused, JSONResponse):
-            return refused
-        await cost_telemetry.flush(
-            fresh,
-            scope=cost_telemetry.AssessmentScope(
-                tenant_id=iv.job.tenant_id, job_id=iv.job.id, link_id=iv.link.id
-            ),
-            tally=tally,
-            conversation_turns=1,
-            questions_asked=iv.conversation.next_question_index,
-        )
-        return await turns.view(iv)
+    try:
+        await session.commit()
+        judged, degradations = await turns.judge_answer(taken)
+        # Phase two: a new transaction that reads the conversation afresh
+        # under its lock. What it opens (closing a finished interview, say)
+        # commits with a refusal too, and so does what the classifier cost.
+        async with candidate_transaction(after=session) as fresh:
+            iv = await _interview_by_id(fresh, user, conversation_id, now=taken.now)
+            refused = await _committed(turns.apply_answer(
+                iv, taken, judged, degradations, behaviour=body.behaviour,
+            ))
+            await cost_telemetry.flush(
+                fresh,
+                scope=cost_telemetry.AssessmentScope(
+                    tenant_id=iv.job.tenant_id, job_id=iv.job.id, link_id=iv.link.id
+                ),
+                tally=tally,
+                conversation_turns=0 if isinstance(refused, JSONResponse) else 1,
+                questions_asked=iv.conversation.next_question_index,
+            )
+            if isinstance(refused, JSONResponse):
+                return refused
+            return await turns.view(iv)
+    finally:
+        await turns.release_turn(taken)
 
 
 @router.put(

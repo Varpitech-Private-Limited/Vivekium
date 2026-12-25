@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
 
@@ -42,6 +42,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import kv
 from app.core.config import get_settings
 from app.models.assessment import (
     AssessmentAnswer,
@@ -144,6 +145,11 @@ STALE_TURN_DETAIL = (
     "reload to see the question in front of you now."
 )
 WAITING_DETAIL = "The next question is being prepared. Please wait a moment."
+BUSY_DETAIL = "This answer is already being recorded. Please wait a moment."
+CLAIM_UNAVAILABLE_DETAIL = "Your answer could not be taken just now. Please send it again."
+#: How long one request holds the claim on a turn: above the classifier's
+#: own deadline, so a claim outlives the judging it guards.
+CLAIM_SECONDS = 90
 ANSWER_NEEDED_DETAIL = "Type or speak an answer before you send it."
 GENERATION_FAILED_DETAIL = (
     "We could not prepare your next question, so this interview has ended. The "
@@ -837,6 +843,8 @@ class Taken:
     position: int
     #: The main answer an extra turn is screened with, read under the lock.
     answer_row: Any = None
+    #: This request's claim on the turn (`claim_turn`).
+    claim: str = ""
 
 
 @dataclass
@@ -868,7 +876,7 @@ async def take_answer(
     question = await _on_screen(iv)
     extra_kind = iv.conversation.pending_kind
     held = await _answer_row(iv, question) if extra_kind is not None else None
-    return Taken(
+    taken = Taken(
         conversation_id=iv.conversation.id, turn_seq=int(turn_seq), question_id=question.id,
         prompt=question.prompt, extra_kind=extra_kind, input_kind=input_kind, text=text,
         words=followup.word_count(text), guard=conversation_guardrails.inspect_answer(text),
@@ -877,6 +885,46 @@ async def take_answer(
         # phase two.
         answer_row=None if held is None else _HeldAnswer(dict(held.answer_json or {})),
     )
+    return replace(taken, claim=await claim_turn(taken))
+
+
+def _claim_key(taken: Taken) -> tuple[str, str]:
+    return f"interview_answer:{taken.conversation_id}", str(taken.turn_seq)
+
+
+async def claim_turn(taken: Taken) -> str:
+    """Claim the turn for this request, under the lock, before any model is
+    paid for: of several requests for one turn only the first is judged, and
+    the others are a 409 with no model call. Fails closed: with no store to
+    hold the claim the answer is refused (503), never judged unguarded."""
+    pk, sk = _claim_key(taken)
+    token = uuid.uuid4().hex
+    try:
+        won = await kv.set_if_absent(pk, token, CLAIM_SECONDS, sk=sk)
+    except kv.KvUnavailable as exc:
+        logger.error(
+            "interview.claim_unavailable conversation_id=%s error=%s",
+            taken.conversation_id, type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=CLAIM_UNAVAILABLE_DETAIL
+        ) from exc
+    if not won:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=BUSY_DETAIL)
+    return token
+
+
+async def release_turn(taken: Taken) -> None:
+    """Give the claim back once phase two is over, however it ended. A
+    release the store refuses is logged; the claim then expires on its own."""
+    pk, sk = _claim_key(taken)
+    try:
+        await kv.delete_if(pk, taken.claim, sk=sk)
+    except kv.KvUnavailable as exc:
+        logger.warning(
+            "interview.claim_not_released conversation_id=%s error=%s",
+            taken.conversation_id, type(exc).__name__,
+        )
 
 
 async def judge_answer(taken: Taken) -> tuple[Judged, list[dict[str, Any]]]:

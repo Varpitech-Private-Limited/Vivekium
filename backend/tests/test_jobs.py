@@ -9,6 +9,7 @@ broker.
 """
 from __future__ import annotations
 
+import contextlib
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -124,10 +125,14 @@ class _FakeSession:
 
     def __init__(self) -> None:
         self.added: list = []
+        self.commits = 0
 
     def add(self, obj) -> None:
         self.added.append(obj)
         self._stamp(obj)
+
+    async def commit(self) -> None:
+        self.commits += 1
 
     async def flush(self) -> None:
         for obj in self.added:
@@ -554,7 +559,17 @@ async def test_generate_jd_calls_service(monkeypatch) -> None:
     monkeypatch.setattr(jobs_api, "audit", _fake_audit)
     _stub_create_deps(monkeypatch)
 
+    session = _FakeSession()
+
+    @contextlib.asynccontextmanager
+    async def _same(user, after):
+        yield after
+
+    monkeypatch.setattr(jobs_api, "tenant_transaction", _same)
+
     async def _gen(brief: dict) -> dict:
+        # The request's reads committed before the model was asked (REL-D12).
+        assert session.commits == 1
         assert brief["title"] == "Backend Engineer"
         # `key_requirements` is merged INTO skills, and company_context is gone.
         assert brief["skills"] == ["Python", "Build APIs"]
@@ -570,7 +585,7 @@ async def test_generate_jd_calls_service(monkeypatch) -> None:
 
     monkeypatch.setattr(jobs_api.jd_generation, "generate_jd_document", _gen)
 
-    out = await jobs_api.generate_jd(_brief(), user=_user(), session=_FakeSession())
+    out = await jobs_api.generate_jd(_brief(), user=_user(), session=session)
     assert out.jd_markdown.startswith("## Role")
     assert out.jd["role"] == "Own the backend"
     # Legacy top-level mirrors: a client that has not been rebuilt still reads
