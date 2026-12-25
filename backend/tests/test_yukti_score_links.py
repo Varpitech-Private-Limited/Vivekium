@@ -245,12 +245,12 @@ async def _score_and_commit(w: fx.World, link_id: uuid.UUID) -> None:
     from app.models.job import Job
 
     async with fx.sessions()() as session:
-        async with session.begin():
-            async with superadmin_scope(session):
-                job = await session.get(Job, w.job)
-                link = await session.get(JobCandidateLink, link_id)
-                profile = await session.get(Profile, link.profile_id)
-                await scoring.score_links(session, job, [(link, profile)])
+        # `score_links` commits what it read.
+        async with superadmin_scope(session):
+            job = await session.get(Job, w.job)
+            link = await session.get(JobCandidateLink, link_id)
+            profile = await session.get(Profile, link.profile_id)
+            await scoring.score_links(session, job, [(link, profile)])
 
 
 async def test_an_unchanged_reading_is_not_read_again_and_a_changed_resume_is(monkeypatch) -> None:
