@@ -17,6 +17,18 @@ Precedence when two entries disagree: the later dated entry wins; an owner state
 
 ---
 
+## Owner statement of 2026-12-26: Insights, demo booking and site edits
+
+The owner asked in chat on 2026-12-26 for eight changes and granted full SDLC permission, deploy included, without further approval. That overrides the "do not deploy until I approve" line inside the Insights document, as W-102 did for the brief.
+
+| ID | Decision | Replaces | Where |
+|---|---|---|---|
+| W-108 | **Insights is live.** `/insights` no longer redirects to Home. It lists the five articles of the owner's document "Vivekium_Insights_Articles.docx" word for word, Article 1 as the large card, and each has its own page at `/insights/<slug>` with the author note, sources (citations jump to them, links open in a new tab), "See a sample V-HINT Analysis" and "Book Demo", and two Read next cards. The author is plain text: no LinkedIn or other profile link and no share buttons. Covers are the five pictures the owner attached in chat, not the document's. Each page has Article structured data and its own link preview, and all six are in the sitemap and llms.txt. The footer lists Insights under Company; the top menu is unchanged. Article titles and headings keep the document's full stops and commas ("AI Can Ask. The Leader Must Decide."), an exception to W-103 that the document asks for. A new article is one entry in `frontend/lib/insights.ts` | the hidden `/insights` of the 2026-12-24 brief | `frontend/lib/insights.ts`, `frontend/components/site/v/insights.tsx`, `frontend/app/(public)/insights/` |
+| W-109 | **Request a demo takes office details only.** The form asks for "Office email" and a new "Office mobile number", says personal addresses and numbers are not accepted, and refuses free mail providers (the backend's `sender_domain_blocklist` and their Indian and older domains, subdomains included). The mobile number travels to Cal.com in the notes | none | `frontend/components/site/v/demo-card.tsx`, `frontend/components/site/demo/demo-embed.tsx` |
+| W-110 | **The home film is `vivekium-film-v2.mp4`**, served from the web assets bucket through CloudFront at `/assets/film/` with its own poster, `preload="none"` and no autoplay. The first film and poster left the repository | the film of 2026-12-25 | `frontend/public/assets/film/`, `frontend/components/site/v/home.tsx` |
+| W-111 | **Copy.** Home savings read ₹9,320. Step 3 on Home and on Why and How reads "One natural conversation, by voice or by typing, shaped to the role and to the person." Terms section 6 reads "assess the candidate" (no "and rank"); the Terms are effective 26 December 2026, so `assessment_terms_version` is `2026-12-26` and `assessment_consent_version` `2026-12-26.1` | the brief's ₹9,240 and step 3 text | `frontend/components/site/v/`, `frontend/lib/legal/documents.ts`, `backend/app/core/config.py` |
+| W-112 | **The stage table lives in Intelligence.** "People in each stage", with every stage, the job filter and "Export .xlsx", sits at the end of "4. Hiring Funnel Effectiveness". The separate Dashboard page and its menu item are gone, and `/org/dashboard` redirects to `/org/intelligence#funnel`. Roles without `view_intelligence_dashboards` (Interviewer, Functional Head, HR / TA Coordinator, BGV / Compliance) no longer see the stage table | the Dashboard page of 2026-12-21 | `frontend/components/stage-counts.tsx`, `frontend/components/intelligence/dashboard.tsx`, `frontend/app/(org)/org/` |
+
 ## Owner statement of 2026-12-24: the Vivekium AI interview
 
 The owner approved the AI interview specification on 2026-12-24. The design every part is built against: [../architecture/AI_INTERVIEW_DESIGN.md](../architecture/AI_INTERVIEW_DESIGN.md).

@@ -16,21 +16,26 @@ export interface DemoDetails {
   company: string;
   designation: string;
   email: string;
+  phone: string;
   roles: string;
 }
 
 /**
  * Cal.com prefills a booking field from the query parameter named by its
  * identifier. The event (checked 2026-12-24) asks for name, email and
- * Company-Name, and keeps a hidden notes field, so designation and roles
- * travel in the notes until the event asks for them itself.
+ * Company-Name, and keeps a hidden notes field, so designation, office mobile
+ * and roles travel in the notes until the event asks for them itself.
  */
 export function prefill(details: DemoDetails): Record<string, string> {
   return {
     name: details.name,
     email: details.email,
     "Company-Name": details.company,
-    notes: [`Designation: ${details.designation}`, `Number of roles in a year: ${details.roles}`].join("\n"),
+    notes: [
+      `Designation: ${details.designation}`,
+      `Office mobile: ${details.phone}`,
+      `Number of roles in a year: ${details.roles}`,
+    ].join("\n"),
   };
 }
 

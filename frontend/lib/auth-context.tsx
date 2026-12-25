@@ -65,6 +65,7 @@ const PUBLIC_PREFIXES = [
   "/company",
   "/pricing",
   "/demo",
+  "/insights",
   "/privacy",
   "/terms",
   "/employers",
@@ -103,6 +104,7 @@ const SESSIONLESS_PAGES = [
   "/company",
   "/pricing",
   "/demo",
+  "/insights",
   "/privacy",
   "/terms",
   "/employers",
@@ -198,7 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const probedRef = React.useRef(false);
   React.useEffect(() => {
-    if (probedRef.current || SESSIONLESS_PAGES.includes(pathname ?? "")) return;
+    if (probedRef.current || SESSIONLESS_PAGES.includes(pathname ?? "") || pathname?.startsWith("/insights/")) return;
     probedRef.current = true;
     void refreshRef.current();
   }, [pathname]);

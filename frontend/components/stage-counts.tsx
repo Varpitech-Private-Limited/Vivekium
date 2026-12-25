@@ -1,7 +1,8 @@
 "use client";
 
-// The Company Workspace dashboard (FR-10.x): how many people sit in each
-// pipeline stage, as tables (owner, 2026-12-21).
+// How many people sit in each pipeline stage, as tables (FR-10.x, owner
+// 2026-12-21). Shown in the Intelligence Dashboard under "4. Hiring Funnel
+// Effectiveness"; the separate Dashboard page was retired (owner, 2026-12-26).
 //
 // Default view is the total across every job the caller may see: one row per
 // job, one column per stage, and a totals row. Choosing a job in the selector
@@ -26,7 +27,6 @@ import {
 import { CAP } from "@/lib/permissions";
 import { useJobAccess } from "@/lib/use-job-access";
 import { usePermissions } from "@/lib/use-permissions";
-import { PageHeader } from "@/components/app-shell";
 import { EmptyState, ErrorState, InlineError, LoadingRows } from "@/components/page-primitives";
 import {
   TableBody,
@@ -139,9 +139,9 @@ function AllJobsTable({ summary }: { summary: DashboardSummary }) {
 function OneJobTable({ summary }: { summary: DashboardSummary }) {
   const job = summary.jobs[0];
   return (
-    <section className="space-y-3">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 className="text-subheading font-semibold">{job.title}</h2>
+        <h4 className="text-body font-semibold">{job.title}</h4>
         <Link
           href={`/org/candidates?job=${job.job_id}`}
           className="text-sm font-semibold underline underline-offset-4"
@@ -184,11 +184,11 @@ function OneJobTable({ summary }: { summary: DashboardSummary }) {
           </TableFooter>
         </table>
       </div>
-    </section>
+    </div>
   );
 }
 
-export function DashboardSummaryView() {
+export function StageCounts() {
   const { jobs: visible, error: jobsError } = useVisibleJobs();
   // A job that was never published has no start date, and no row here.
   const jobs = visible.filter((job) => job.posting_start_date);
@@ -227,20 +227,19 @@ export function DashboardSummaryView() {
   }, [jobId]);
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Dashboard"
-        description="How many people are in each stage of your hiring, across every job or for one job."
-        className="mb-0"
-        actions={
-          canExport && summary && summary.jobs.length > 0 ? (
-            <ExportXlsxButton
-              fileName={jobId ? `vivekium-dashboard-${summary.jobs[0].title}` : "vivekium-dashboard"}
-              rows={exportRows(summary)}
-            />
-          ) : null
-        }
-      />
+    <div className="space-y-5" aria-labelledby="stage-counts-title" role="group">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 id="stage-counts-title" className="text-subheading font-semibold">People in each stage</h3>
+          <p className="mt-1 text-body">How many people are in each stage of your hiring, across every job or for one job.</p>
+        </div>
+        {canExport && summary && summary.jobs.length > 0 ? (
+          <ExportXlsxButton
+            fileName={jobId ? `vivekium-stages-${summary.jobs[0].title}` : "vivekium-stages"}
+            rows={exportRows(summary)}
+          />
+        ) : null}
+      </div>
 
       {jobsError ? (
         <InlineError>
@@ -259,10 +258,10 @@ export function DashboardSummaryView() {
       ) : null}
 
       {loading ? (
-        <LoadingRows rows={4} label="Loading dashboard" />
+        <LoadingRows rows={4} label="Loading the stage counts" />
       ) : forbidden ? (
         <ErrorState
-          title="The dashboard is not part of your access"
+          title="The stage counts are not part of your access"
           description="Ask your Company Admin to grant you dashboard visibility."
         />
       ) : missing ? (
@@ -272,7 +271,7 @@ export function DashboardSummaryView() {
         />
       ) : !summary ? (
         <ErrorState
-          title="Dashboard unavailable"
+          title="Stage counts unavailable"
           description="These figures could not be loaded. Reload the page to try again."
         />
       ) : summary.jobs.length === 0 ? (

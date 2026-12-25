@@ -36,8 +36,9 @@ Varpitech is the company; Humalligence Lab is its product lab (always that name,
 The sections of each page, in order, are those of the brief.
 
 - **Header:** Home, Why and How, V-HINT Analysis, Humalligence Lab, Pricing, Company, then Login and the Book Demo button. No drop-down menus. On a phone: logo, Book Demo and a menu button.
-- **Footer:** Product (Why and How, V-HINT Analysis, Pricing, FAQ at `/#faq`), Company (Varpitech, Humalligence Lab, Contact at `/company#contact`, Book Demo), Legal (Privacy and Refund Policy, Terms), the tagline, "A Varpitech Private Limited product." and the copyright line.
-- **Hidden:** `/insights` and `/clients` are out of the menu, footer and sitemap and redirect to Home temporarily. Their code is kept.
+- **Footer:** Product (Why and How, V-HINT Analysis, Pricing, FAQ at `/#faq`), Company (Varpitech, Humalligence Lab, Insights, Contact at `/company#contact`, Book Demo), Legal (Privacy and Refund Policy, Terms), the tagline, "A Varpitech Private Limited product." and the copyright line.
+- **Hidden:** `/clients` is out of the menu, footer and sitemap and redirects to Home temporarily. Its code is kept.
+- **Insights** (W-108): `/insights` and one page per article, from `frontend/lib/insights.ts`. In the footer, not in the top menu.
 - **Permanent redirects:** `/investment` to `/pricing`, `/contact` to `/company#contact`, `/faq` to `/#faq`, `/about` to `/company`.
 - **Unknown address:** a 404 page, "We could not find that page", with Home and Contact. Private areas stay protected.
 - `/login` and `/company/login` keep today's sign-in; `/privacy` and `/terms` are [LEGAL_PAGES.md](LEGAL_PAGES.md). `/employers` pages still work and are not linked.

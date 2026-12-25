@@ -118,14 +118,17 @@ export function publicPageMetadata({
   path,
   title,
   description,
+  image = SHARE_CARD,
 }: {
   /** Absolute path on this site, leading slash, no host and no trailing slash. */
   path: string;
   /** The whole tab and share title, as the brief's "Search files" table gives it. */
   title: string;
   description: string;
+  /** The link preview, when the page has its own (an Insights cover). */
+  image?: typeof SHARE_CARD;
 }): Metadata {
-  const card = SHARE_CARD;
+  const card = image;
   return {
     title: { absolute: title },
     description,

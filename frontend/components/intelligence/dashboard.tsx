@@ -58,10 +58,13 @@ function SectionBlock({
   section,
   overview,
   onOpen,
+  extra,
 }: {
   section: IntelligenceSection;
   overview: IntelligenceOverview;
   onOpen: (id: string) => void;
+  /** Drawn at the end of the section. */
+  extra?: React.ReactNode;
 }) {
   const [all, setAll] = React.useState(false);
   const { metrics } = section;
@@ -88,6 +91,7 @@ function SectionBlock({
           {all ? "Show fewer measures" : `Show ${rest} more measure${rest === 1 ? "" : "s"}`}
         </Button>
       ) : null}
+      {extra ? <div className="mt-10">{extra}</div> : null}
     </section>
   );
 }
@@ -160,11 +164,14 @@ export function IntelligenceDashboard({
   source,
   jobHref,
   configurationHref,
+  funnelExtra,
 }: {
   source: IntelligenceSource;
   jobHref: (id: string) => string;
   /** Given only to somebody who may enter what is missing. */
   configurationHref?: string;
+  /** Drawn under "Hiring Funnel Effectiveness": the people in each stage (owner, 2026-12-26). */
+  funnelExtra?: React.ReactNode;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -260,7 +267,13 @@ export function IntelligenceDashboard({
             <SectionNav sections={overview.sections} />
             <div aria-busy={loading} className={cn("min-w-0 pt-6 xl:pt-0", loading && "opacity-60")}>
               {overview.sections.map((section) => (
-                <SectionBlock key={section.key} section={section} overview={overview} onOpen={(metric) => go({ metric })} />
+                <SectionBlock
+                  key={section.key}
+                  section={section}
+                  overview={overview}
+                  onOpen={(metric) => go({ metric })}
+                  extra={section.key === "funnel" ? funnelExtra : undefined}
+                />
               ))}
             </div>
           </div>

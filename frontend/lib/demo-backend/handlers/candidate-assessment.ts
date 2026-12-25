@@ -105,9 +105,9 @@ export const TERMS = {
     "Data is kept and deleted as the Privacy Policy describes.",
   ],
   checkbox_label: "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers.",
-  consent_version: "2026-12-25.2",
+  consent_version: "2026-12-26.1",
   privacy_policy_version: "2026-12-25",
-  terms_version: "2026-12-25",
+  terms_version: "2026-12-26",
 };
 
 /** An assessment begun in an earlier format starts again as an AI interview
