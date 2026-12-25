@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
 
@@ -42,6 +42,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import kv
 from app.core.config import get_settings
 from app.models.assessment import (
     AssessmentAnswer,
@@ -123,7 +124,6 @@ WRITE_TASK = "pickready.write_interview_question"
 SCORE_TASK = "pickready.run_functional_assessment"
 PROCTORING_REPORT_TASK = "pickready.generate_proctoring_report"
 #: The transcript's evidence index; it reads only the neutralised answers.
-INDEX_TASK = "pickready.index_document"
 #: The least time between a failed preparation and the next request.
 RETRY_GAP_SECONDS = 60
 
@@ -145,6 +145,11 @@ STALE_TURN_DETAIL = (
     "reload to see the question in front of you now."
 )
 WAITING_DETAIL = "The next question is being prepared. Please wait a moment."
+BUSY_DETAIL = "This answer is already being recorded. Please wait a moment."
+CLAIM_UNAVAILABLE_DETAIL = "Your answer could not be taken just now. Please send it again."
+#: How long one request holds the claim on a turn: above the classifier's
+#: own deadline, so a claim outlives the judging it guards.
+CLAIM_SECONDS = 90
 ANSWER_NEEDED_DETAIL = "Type or speak an answer before you send it."
 GENERATION_FAILED_DETAIL = (
     "We could not prepare your next question, so this interview has ended. The "
@@ -754,6 +759,9 @@ def revised_answer(
 
 
 async def _answer_row(iv: Interview, question: CandidateQuestion) -> AssessmentAnswer | None:
+    if isinstance(iv, _Unlocked):
+        # Judged with no transaction: the row was read under the lock.
+        return iv.answer_row
     return (
         await iv.session.execute(
             select(AssessmentAnswer).where(
@@ -815,10 +823,46 @@ async def effective_input(
     return claimed
 
 
-async def respond(
-    iv: Interview, *, turn_seq: int, answer: str, input_kind: str, behaviour: Any = None,
-) -> None:
-    """Take one answer to the prompt on screen and move on (`followup`).
+@dataclass(frozen=True)
+class Taken:
+    """One answer, validated under the conversation's lock (phase one), with
+    everything the classifier needs, so no row lock, transaction or connection
+    is held while it reads (REL-D12)."""
+
+    conversation_id: uuid.UUID
+    turn_seq: int
+    question_id: uuid.UUID
+    prompt: str
+    extra_kind: str | None
+    input_kind: str
+    text: str
+    words: int
+    guard: conversation_guardrails.GuardResult
+    #: When the answer arrived: the deadline is judged at this moment.
+    now: datetime
+    position: int
+    #: The main answer an extra turn is screened with, read under the lock.
+    answer_row: Any = None
+    #: This request's claim on the turn (`claim_turn`).
+    claim: str = ""
+
+
+@dataclass
+class _Unlocked:
+    """What `_judge` and `_screen_unit` read while no transaction is open: no
+    session, and the degradations they record kept here, not on the row."""
+
+    position: int
+    conversation: Any
+    answer_row: Any = None
+    session: None = None
+
+
+async def take_answer(
+    iv: Interview, *, turn_seq: int, answer: str, input_kind: str,
+) -> Taken:
+    """Phase one of an answer, under the conversation's lock: refuse it now,
+    or stash what the classifier reads. Nothing is written.
 
     An answer that arrives after the deadline plus the grace is not recorded:
     `open_interview` has already closed the interview, so this is a 409.
@@ -828,25 +872,132 @@ async def respond(
     text = answer.strip()
     if not text:
         raise HTTPException(status_code=422, detail=ANSWER_NEEDED_DETAIL)
+    await proctoring_gate.require_active(iv.session, iv.conversation)
+    question = await _on_screen(iv)
+    extra_kind = iv.conversation.pending_kind
+    held = await _answer_row(iv, question) if extra_kind is not None else None
+    taken = Taken(
+        conversation_id=iv.conversation.id, turn_seq=int(turn_seq), question_id=question.id,
+        prompt=question.prompt, extra_kind=extra_kind, input_kind=input_kind, text=text,
+        words=followup.word_count(text), guard=conversation_guardrails.inspect_answer(text),
+        now=iv.now, position=iv.position,
+        # A copy of what `_screen_unit` reads, not the row: rows are re-read in
+        # phase two.
+        answer_row=None if held is None else _HeldAnswer(dict(held.answer_json or {})),
+    )
+    return replace(taken, claim=await claim_turn(taken))
+
+
+def _claim_key(taken: Taken) -> tuple[str, str]:
+    return f"interview_answer:{taken.conversation_id}", str(taken.turn_seq)
+
+
+async def claim_turn(taken: Taken) -> str:
+    """Claim the turn for this request, under the lock, before any model is
+    paid for: of several requests for one turn only the first is judged, and
+    the others are a 409 with no model call. Fails closed: with no store to
+    hold the claim the answer is refused (503), never judged unguarded."""
+    pk, sk = _claim_key(taken)
+    token = uuid.uuid4().hex
+    try:
+        won = await kv.set_if_absent(pk, token, CLAIM_SECONDS, sk=sk)
+    except kv.KvUnavailable as exc:
+        logger.error(
+            "interview.claim_unavailable conversation_id=%s error=%s",
+            taken.conversation_id, type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=CLAIM_UNAVAILABLE_DETAIL
+        ) from exc
+    if not won:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=BUSY_DETAIL)
+    return token
+
+
+async def release_turn(taken: Taken) -> None:
+    """Give the claim back once phase two is over, however it ended. A
+    release the store refuses is logged; the claim then expires on its own."""
+    pk, sk = _claim_key(taken)
+    try:
+        await kv.delete_if(pk, taken.claim, sk=sk)
+    except kv.KvUnavailable as exc:
+        logger.warning(
+            "interview.claim_not_released conversation_id=%s error=%s",
+            taken.conversation_id, type(exc).__name__,
+        )
+
+
+async def judge_answer(taken: Taken) -> tuple[Judged, list[dict[str, Any]]]:
+    """The classifier's reading of a taken answer, with NO transaction open:
+    `_judge`, then `_screen_unit` for an extra turn, exactly as before. Returns
+    the judgement and the degradations it recorded, for phase two to store."""
+    view = _Unlocked(
+        position=taken.position,
+        conversation=_JudgedConversation(id=taken.conversation_id, composition_json={}),
+        answer_row=taken.answer_row,
+    )
+    question = _JudgedQuestion(id=taken.question_id, prompt=taken.prompt)
+    judged = await _judge(view, question, taken.guard, extra=taken.extra_kind is not None, words=taken.words)
+    if taken.extra_kind is not None:
+        judged = await _screen_unit(view, question, judged)
+    return judged, list(view.conversation.composition_json.get("degradations", []))
+
+
+@dataclass(frozen=True)
+class _HeldAnswer:
+    answer_json: dict[str, Any]
+
+
+@dataclass
+class _JudgedConversation:
+    id: uuid.UUID
+    composition_json: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class _JudgedQuestion:
+    id: uuid.UUID
+    prompt: str
+
+
+def require_same_turn(iv: Interview, taken: Taken) -> None:
+    """Phase two re-checks, under the lock again, that the prompt the answer
+    was taken for is still the one on screen. Another request that moved the
+    turn on (a double click, a retry) wins, and this one writes nothing."""
+    _require_open_prompt(iv, taken.turn_seq)
+    if (
+        iv.conversation.pending_question_key != str(taken.question_id)
+        or iv.conversation.pending_kind != taken.extra_kind
+    ):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=STALE_TURN_DETAIL)
+
+
+async def apply_answer(
+    iv: Interview, taken: Taken, judged: Judged, degradations: list[dict[str, Any]],
+    *, behaviour: Any = None,
+) -> None:
+    """Phase two of an answer, under the conversation's lock again: record it
+    and move on (`followup`). `iv` is opened at `taken.now`, the moment the
+    answer arrived."""
+    require_same_turn(iv, taken)
     proctoring = await proctoring_gate.require_active(iv.session, iv.conversation)
     conversation = iv.conversation
     question = await _on_screen(iv)
-    extra_kind = conversation.pending_kind
-    words = followup.word_count(text)
-    guard = conversation_guardrails.inspect_answer(text)
-    judged = await _judge(iv, question, guard, extra=extra_kind is not None, words=words)
-    if extra_kind is not None:
-        judged = await _screen_unit(iv, question, judged)
+    if degradations:
+        composition = dict(conversation.composition_json or {})
+        composition["degradations"] = [*composition.get("degradations", []), *degradations]
+        conversation.composition_json = composition
+    extra_kind, words, guard, text = taken.extra_kind, taken.words, taken.guard, taken.text
     violation, off_topic = judged.violation, judged.off_topic
     label = answer_label(violation, words=words, off_topic=off_topic)
     # The transcript keeps the words, abuse and injection included, with any
     # credential redacted; every model reads `guard.model_text` instead.
     message = await _say(iv, KIND_ANSWER, guard.transcript_text, str(question.id), label=label)
     await _store_answer(
-        iv, question, message, judged.model_text, extra_kind=extra_kind, input_kind=input_kind,
+        iv, question, message, judged.model_text, extra_kind=extra_kind, input_kind=taken.input_kind,
         review=judged.review,
     )
-    if input_kind != "voice":
+    if taken.input_kind != "voice":
         # Spoken words never feed the fast typing or quick answer rules. A
         # mixed answer's behaviour covers only its typed characters, so those
         # are still checked.
@@ -937,7 +1088,6 @@ async def finish(iv: Interview, reason: str) -> None:
         )
     dispatch_after_commit(session, SCORE_TASK, args=[str(iv.link.id)])
     dispatch_after_commit(session, PROCTORING_REPORT_TASK, args=[str(iv.link.id)])
-    dispatch_after_commit(session, INDEX_TASK, args=["assessment", str(iv.link.id)])
     logger.info("interview.finished conversation_id=%s reason=%s", conversation.id, reason)
 
 

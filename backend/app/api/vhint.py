@@ -56,7 +56,7 @@ from app.services import (
     rating,
     report_access,
 )
-from app.services.vhint import job_settings, legacy, pdf, reading, spec
+from app.services.vhint import job_settings, legacy, reading, spec
 from app.services.vhint.text_rules import EM_DASH, word_count
 from app.workers.dispatch import dispatch_after_commit
 
@@ -279,10 +279,10 @@ async def suggest_join_stay(
     return {"task_id": str(handle.id)}
 
 
-def _parameters(analysis: VHintAnalysis) -> list[dict[str, Any]]:
-    """The four stored parameters in order: a list since 4.0, keyed before."""
-    stored = analysis.content_json["parameters"]
-    return stored if isinstance(stored, list) else [stored[key] for key in spec.PARAMETER_KEYS]
+def _grade_words(stored: Any) -> dict[str, str]:
+    """The four stored grades, keyed A to D: a list since 4.0, keyed before."""
+    blocks = stored if isinstance(stored, list) else [stored[key] for key in spec.PARAMETER_KEYS]
+    return {key: legacy.match_word(block["grade"]) for key, block in zip(spec.PARAMETER_KEYS, blocks)}
 
 
 @router.get("/jobs/{job_id}/analyses")
@@ -297,13 +297,21 @@ async def list_analyses(
     analysis is stored."""
     job = await _staff_job(session, user, job_id)
     await job_assessment_retention.require_readable(session, user, job)
+    # The newest analysis per application, chosen in SQL, and only the columns
+    # the list shows: never the whole `content_json` of every version.
     rows = (
         await session.execute(
-            select(VHintAnalysis, Candidate.full_name)
+            select(
+                VHintAnalysis.job_candidate_link_id,
+                Candidate.full_name,
+                VHintAnalysis.overall_phrase,
+                VHintAnalysis.content_json["parameters"],
+            )
             .join(JobCandidateLink, JobCandidateLink.id == VHintAnalysis.job_candidate_link_id)
             .join(Candidate, Candidate.id == JobCandidateLink.candidate_id)
             .where(VHintAnalysis.job_id == job.id)
-            .order_by(VHintAnalysis.settings_version.desc())
+            .distinct(VHintAnalysis.job_candidate_link_id)
+            .order_by(VHintAnalysis.job_candidate_link_id, VHintAnalysis.settings_version.desc())
         )
     ).all()
     decided = dict(
@@ -315,27 +323,21 @@ async def list_analyses(
             )
         ).all()
     )
-    latest: dict[uuid.UUID, dict[str, Any]] = {}
     # An analysis that may not be opened is not summarised here either.
     closed = await report_access.closed_links(session, job.id)
-    for analysis, name in rows:
-        if analysis.job_candidate_link_id in closed:
-            continue
-        latest.setdefault(
-            analysis.job_candidate_link_id,
-            {
-                "link_id": str(analysis.job_candidate_link_id),
-                "candidate_name": name,
-                "phrase": analysis.overall_phrase,
-                "grades": {
-                    key: legacy.match_word(block["grade"])
-                    for key, block in zip(spec.PARAMETER_KEYS, _parameters(analysis))
-                },
-                "decision": decided.get(analysis.job_candidate_link_id),
-            },
-        )
+    latest = [
+        {
+            "link_id": str(link_id),
+            "candidate_name": name,
+            "phrase": phrase,
+            "grades": _grade_words(parameters),
+            "decision": decided.get(link_id),
+        }
+        for link_id, name, phrase, parameters in rows
+        if link_id not in closed
+    ]
     return sorted(
-        latest.values(),
+        latest,
         key=lambda r: (
             (*rating.GRADES, spec.NOT_ASSESSED).index(r["phrase"]), r["candidate_name"] or ""
         ),
@@ -476,6 +478,8 @@ async def download_analysis_pdf(
         await _require_assessment_records_readable(session, user, link)
     report_access.enforce((await report_access.load_sharing(session, link.id)).download)
     loaded = await _load(session, user, link, request)
+    from app.services.vhint import pdf  # imported here: reportlab costs cold start
+
     payload = await run_in_threadpool(pdf.render, loaded.report)
     # Written only once the bytes exist: a refused or failed render downloaded
     # nothing.

@@ -84,7 +84,7 @@ cited). It crosses the tool boundary as its own READ tool instead.
 |---|---|
 | Resume | after the parse has committed (`workers/tasks.py`) |
 | JD | on publish (`api/jobs.py`); no agent reads JD passages today |
-| Assessment transcript | on submission (`assessment_conversation/turns.py`), and inline before grading (`assessment_pipeline/evidence.ensure_transcript_indexed`), because the queued run and scoring would race |
+| Assessment transcript | inline before grading (`assessment_pipeline/evidence.ensure_transcript_indexed`), the one path: no task is dispatched at submission, since it would race scoring |
 
 `pickready.reconcile_context_index` finds documents no dispatch reached.
 **Not measured:** how many chunks production holds, and retrieval quality on

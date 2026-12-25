@@ -105,3 +105,55 @@ async def test_a_template_answer_is_never_labelled_as_generation(world, writer) 
     assert body["generated_by_ai"] is False
     assert body["jd_draft_id"]
     assert len(calls) == 1 and calls[0]["title"] == BRIEF["title"]
+
+
+async def test_no_transaction_is_open_while_the_writer_runs(world, writer, monkeypatch) -> None:
+    """REL-D12: the request's reads commit before the model call, and the
+    draft is written in a new transaction under the company's RLS scope, where
+    the credit is asked again."""
+    from sqlalchemy import text
+
+    from app.core.config import get_settings
+
+    calls, _ = writer
+    gates: list = []
+    open_during_call: list[bool] = []
+    real_gate, generate = jobs_api._require_credit, jobs_api.jd_generation.generate_jd_document
+
+    async def gate(session, tenant_id) -> None:
+        scope = (await session.execute(text(
+            "SELECT current_setting('app.tenant_id', true), current_user"
+        ))).one()
+        gates.append((session, tuple(scope)))
+        await real_gate(session, tenant_id)
+
+    async def watched(brief: dict) -> dict:
+        open_during_call.append(gates[0][0].in_transaction())
+        return await generate(brief)
+
+    monkeypatch.setattr(jobs_api, "_require_credit", gate)
+    monkeypatch.setattr(jobs_api.jd_generation, "generate_jd_document", watched)
+    w = await world()
+    await http.demo(w)
+    async with http.api(w) as api:
+        response = await api.http.post(URL, json=BRIEF)
+    assert response.status_code == 200, response.text
+    assert open_during_call == [False] and len(calls) == 1
+    (first, before), (second, after) = gates
+    assert first is not second
+    assert before == after == (str(w.tenant), get_settings().postgres_rls_app_role)
+    drafts = await http.read("SELECT id FROM jd_drafts WHERE tenant_id = :t", t=w.tenant)
+    assert [str(d["id"]) for d in drafts] == [response.json()["jd_draft_id"]]
+
+
+async def test_one_company_is_limited_per_hour_across_both_writers(world, writer, monkeypatch) -> None:
+    from app.services import ai_writer
+
+    calls, _ = writer
+    monkeypatch.setattr(ai_writer, "WRITER_LIMIT", 2)
+    w = await world()
+    await http.demo(w)
+    async with http.api(w) as api:
+        answers = [(await api.http.post(URL, json=BRIEF)).status_code for _ in range(3)]
+    assert answers == [200, 200, 429]
+    assert len(calls) == 2

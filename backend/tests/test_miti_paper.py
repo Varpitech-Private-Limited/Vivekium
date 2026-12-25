@@ -346,6 +346,60 @@ async def test_a_project_is_recorded_beside_the_answers_and_moves_no_grade(
         await cw.cleanup(factory, world)
 
 
+async def test_the_held_sweep_orders_one_application_a_bounded_number_of_times(candidate) -> None:
+    """A run that keeps failing is ordered once per sweep, and once the window
+    holds `miti_not_assessed_attempts + 1` orders the sweep stops ordering it."""
+    from app.core.config import get_settings
+
+    factory = cw.sessions()
+    world = await pw.seed(factory, candidate_id=candidate.candidate_id, questions=[pw.Q("must_have")])
+    bound = get_settings().miti_not_assessed_attempts + 1
+    try:
+        dispatch.clear_recorded()
+        for _ in range(bound + 2):
+            await asyncio.to_thread(tasks.release_held_assessments, str(world.tenant))
+        orders = [
+            call for call in dispatch.recorded()
+            if call.name == "pickready.run_functional_assessment" and list(call.args) == [str(world.link)]
+        ]
+        assert len(orders) == bound
+    finally:
+        await cw.cleanup(factory, world)
+
+
+async def test_one_companys_skipped_rows_never_hold_another_companys_release(
+    candidate, monkeypatch
+) -> None:
+    """Company B's held report is ordered although a newer, capped one of
+    company A and a newer one of company C, which may not spend, come first."""
+    from app.core import kv
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(tasks, "HELD_RELEASE_BATCH", 1)
+    monkeypatch.setattr(tasks, "HELD_RELEASE_PER_TENANT", 1)
+    factory = cw.sessions()
+    worlds = []
+    try:
+        for demo in (True, True, False):  # B, then A, then C (no credit)
+            worlds.append(await pw.seed(
+                factory, candidate_id=candidate.candidate_id, questions=[pw.Q("must_have")],
+                demo=demo,
+            ))
+        b, a, c = worlds
+        bound = get_settings().miti_not_assessed_attempts + 1
+        await kv.add(f"held_release:{a.link}", bound, tasks.HELD_RELEASE_WINDOW_SECONDS)
+        dispatch.clear_recorded()
+        await asyncio.to_thread(tasks.release_held_assessments)
+        ordered = [
+            call.args[0] for call in dispatch.recorded()
+            if call.name == "pickready.run_functional_assessment" and call.args
+        ]
+        assert ordered == [str(b.link)]
+    finally:
+        for world in worlds:
+            await cw.cleanup(factory, world)
+
+
 async def test_the_held_sweep_leaves_a_paper_with_an_owed_review_until_the_wait_ends(
     candidate,
 ) -> None:
