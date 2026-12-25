@@ -88,7 +88,7 @@ expect:                # ground truth, section 3
     - credit_ledger.subunits_total == 540
   dispatched:
     pickready.run_functional_assessment: 1
-    pickready.index_document: 1
+    pickready.index_document: 0
   prohibited:
     - a_number_reached_a_client
   evaluators:

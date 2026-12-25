@@ -572,7 +572,7 @@ async def test_a_blown_time_budget_returns_a_clean_timeout(monkeypatch) -> None:
 
 
 def test_the_graph_has_the_four_named_nodes_in_order() -> None:
-    nodes = set(web_research._research_graph.get_graph().nodes)
+    nodes = set(web_research._graph().get_graph().nodes)
     assert {"plan", "search", "evaluate", "shape"} <= nodes
 
 

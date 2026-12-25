@@ -101,12 +101,13 @@ Read the bodies first: each names its `task` and `args`, ids only. With no desti
 
 ## Rollback
 
-`rollback.yml` moves all five functions back to an earlier release; the schema stays. The migration chain of this release is `0165_assessment_paper`, `0167_project_record`, `0166_evaluation_cycles`, `0168_vhint_report_4`, `0169_ai_interview` (head), in that order. The migrate function only runs `alembic upgrade head`; no workflow downgrades.
+`rollback.yml` moves all five functions back to an earlier release; the schema stays. The migration chain of this release is `0165_assessment_paper`, `0167_project_record`, `0166_evaluation_cycles`, `0168_vhint_report_4`, `0169_ai_interview`, `0170_perf_indexes` (head), in that order. The migrate function only runs `alembic upgrade head`; no workflow downgrades.
 
 What each downgrade allows:
 
 | Migration | Downgrade |
 |---|---|
+| `0170_perf_indexes` | Drops its six indexes (CONCURRENTLY); no data is touched. |
 | `0169_ai_interview` | Refuses while any interview row (a `generation` pause, a `generation_failed` end, an `interview` question or answer, a slot section) exists. |
 | `0168_vhint_report_4` | Refuses while any V-HINT Analysis is version 4.0 or reads Not assessed (rows are insert-only). After the first new Analysis it cannot run. |
 | `0166_evaluation_cycles` | Refuses once a run froze a cycle (any cycle not `before_cycles`, any `cycle` contract snapshot) or an input was written for an empty seat. After the first matching run on the new code it cannot run. |

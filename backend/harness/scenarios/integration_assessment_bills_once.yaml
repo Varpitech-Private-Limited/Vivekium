@@ -37,7 +37,9 @@ expect:
     # have been delivered, which is the immutability rule failing without a
     # sound.
     pickready.run_functional_assessment: 1
-    pickready.index_document: 1
+    # The transcript is indexed once, inline, by the scoring run
+    # (`ensure_transcript_indexed`); the finish dispatches no indexing.
+    pickready.index_document: 0
   output:
     - facts.assessment_turns >= 2
   trajectory:

@@ -174,6 +174,24 @@ def test_a_stored_report_reads_back_whole(world: World) -> None:  # noqa: F811
     ]
 
 
+def test_the_list_shows_one_row_per_application_from_its_newest_analysis(world: World) -> None:  # noqa: F811
+    """The newest settings version wins in SQL; the older one is never read."""
+    store(world)
+    newer = payload(4)
+    newer["parameters"][0]["grade"] = "Not Matching"
+    sql(
+        "INSERT INTO vhint_analyses (id, tenant_id, job_id, job_candidate_link_id, "
+        " report_version, settings_version, overall_phrase, recommendation, content_json) "
+        " VALUES (gen_random_uuid(), :t, :j, :l, '4.0', 2, 'Partly Matching', 'Hold', "
+        " CAST(:c AS jsonb))",
+        t=world.tenant, j=world.job, l=world.link, c=json.dumps(newer),
+    )
+    listed = world.call("owner", "GET", f"{V2}/vhint/jobs/{world.job}/analyses").json()
+    assert [(row["link_id"], row["phrase"], row["grades"]["A"]) for row in listed] == [
+        (str(world.link), "Partly Matching", "Not Matching")
+    ]
+
+
 def test_a_report_nobody_declared_a_field_for_is_refused(world: World) -> None:  # noqa: F811
     """The number ban at the door: an undeclared key fails, it is not passed on."""
     content = payload(2)

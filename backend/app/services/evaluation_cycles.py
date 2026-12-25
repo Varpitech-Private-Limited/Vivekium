@@ -56,6 +56,8 @@ from app.models.candidate import JobCandidateLink
 from app.models.company import Company
 from app.models.evaluation_cycle import JobEvaluationCycle
 from app.models.job import Job
+from app.models.job_skill_snapshot import JobSkillSnapshot
+from app.models.leadership import JobLeadershipContext
 from app.models.tenant import Tenant
 from app.models.vhint import JobVHintSettings, VHintAnalysis, VHintDecision
 from app.services import assessment_contract, locks
@@ -327,7 +329,26 @@ async def contracts(session: AsyncSession, job_id: uuid.UUID) -> list[Assessment
             .order_by(JobEvaluationCycle.version)
         )
     ).scalars().all()
-    return [await contract_of(session, _read(row)) for row in rows]
+    cycles = [_read(row) for row in rows]
+    # One IN query each for the snapshots and the leadership rows they name.
+    # Held here so the identity map keeps them: `contract_of` then reads each
+    # through `session.get` without another round trip.
+    snapshots = (
+        await session.execute(
+            select(JobSkillSnapshot).where(JobSkillSnapshot.id.in_({c.snapshot_id for c in cycles}))
+        )
+    ).scalars().all()
+    leaders = {s.leadership_context_id for s in snapshots} - {None}
+    _held = (
+        (
+            await session.execute(
+                select(JobLeadershipContext).where(JobLeadershipContext.id.in_(leaders))
+            )
+        ).scalars().all()
+        if leaders
+        else []
+    )
+    return [await contract_of(session, cycle) for cycle in cycles]
 
 
 async def _latest_row(session: AsyncSession, job_id: uuid.UUID) -> JobEvaluationCycle | None:

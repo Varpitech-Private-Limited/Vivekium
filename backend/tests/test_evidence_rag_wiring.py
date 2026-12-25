@@ -57,10 +57,9 @@ def test_miti_is_handed_the_transcript_reader_by_the_grading_stage() -> None:
 
 
 def test_the_transcript_is_indexed_before_miti_reads_passages_from_it() -> None:
-    """PLAN-p5 3.6. Completion dispatches `pickready.index_document` and
-    scoring from the same commit, so the two race; without the inline pass
-    Miti's passage read finds an empty index and reads as a transcript with
-    nothing related in it, recorded nowhere."""
+    """PLAN-p5 3.6. The scoring run indexes the transcript inline, the one
+    path that does; without it Miti's passage read finds an empty index and
+    reads as a transcript with nothing related in it, recorded nowhere."""
     import inspect
 
     from app.services import functional_assessment as fa
@@ -109,3 +108,18 @@ def test_no_agent_package_reads_the_retrieval_layer_directly() -> None:
                 if module.startswith(("app.services.rag", "app.services.evidence_retrieval")):
                     offenders.append(f"{path.relative_to(BACKEND)}: {module}")
     assert not offenders, offenders
+
+
+def test_nothing_dispatches_indexing_for_a_transcript() -> None:
+    """The finish used to dispatch `pickready.index_document` for the
+    transcript while scoring indexed it inline as well: two embeddings of one
+    text. The inline pass is the one path; nothing dispatches the other."""
+    import re
+
+    from tests.removal_sweep import sweep
+
+    dispatched = re.compile(r"index_document\"?\s*,\s*args=\[\s*\"assessment\"|INDEX_TASK\b")
+    # This file names the pattern it sweeps for.
+    assert sweep(dispatched, exempt=[pathlib.Path(__file__)]) == []
+    # Positive control: the resume dispatch still matches the same shape.
+    assert sweep(re.compile(r"index_document\"\s*,\s*args=\[\s*\"resume\""))

@@ -935,18 +935,24 @@ async def candidates_page(
         }
     )
 
-    base = f"""
+    inner = """
         FROM job_candidate_links link
         JOIN candidates cand ON cand.id = link.candidate_id
         JOIN jobs job ON job.id = link.job_id
+    """
+    base = f"""
+        {inner}
         {_RANK_JOINS}
         {_LATEST_EVALUATION}
         {_ASSESSMENT_VIDEO_JOINS}
         WHERE {where}
     """
 
+    # The filters read only `link`, `cand` and `dj`. Every other join is a
+    # LEFT one-row lateral, a unique LEFT join or the tenant's own row, so
+    # none can add or remove a row: the count skips them.
     total = (
-        await session.execute(text(f"SELECT count(*) {base}"), params)
+        await session.execute(text(f"SELECT count(*) {inner} WHERE {where}"), params)
     ).scalar_one()
 
     rows = (

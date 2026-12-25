@@ -33,7 +33,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -1558,6 +1558,17 @@ def erase_archived_tenant_objects():
     _run(_task())
 
 
+#: The most applications one sweep orders, read a page of this size at a time.
+HELD_RELEASE_BATCH = 200
+#: The most pages one sweep reads.
+HELD_RELEASE_PAGES = 5
+#: The most applications of one company one sweep considers.
+HELD_RELEASE_PER_TENANT = 50
+#: The window in which one application is ordered at most one more time than
+#: the not-assessed retry bound, so that retry still reaches its final report.
+HELD_RELEASE_WINDOW_SECONDS = 24 * 3600
+
+
 @task(
     name="pickready.release_held_assessments",
     queue=Queue.DATA_DUTIES,
@@ -1598,65 +1609,128 @@ def release_held_assessments(tenant_id: str | None = None):
     A PAPER WITH A CODE REVIEW STILL OWED is left out until the review ends or
     `miti.paper.REVIEW_MAX_WAIT` passes: its report is written once, and the
     scoring run would only hold it again.
+
+    BOUNDED AND FAIR: one run orders at most `HELD_RELEASE_BATCH`
+    applications, reading at most `HELD_RELEASE_PAGES` pages of that size. A
+    company that may not spend on AI work is left out in SQL; each company
+    offers at most `HELD_RELEASE_PER_TENANT`, newest first, taken in turn
+    across companies, so one company's backlog cannot hold another's back. An
+    AI interview that was never closed is left out, since the scoring run
+    refuses it. An application
+    ordered `miti_not_assessed_attempts + 1` times inside one window is not
+    ordered again until the window ends, so a run that keeps failing is not
+    re-paid every hour.
     """
+    from app.core import kv
     from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
     from app.models.candidate import JobCandidateLink
     from app.services import entitlements
     from app.models.dual_mode import MODE_PAPER
     from app.services.miti import paper as miti_paper
+    from app.services.assessment_conversation import turns as interview_turns
     from app.services.vhint import gate
 
     async def _task():
         async with _worker_session() as session:
-            query = (
-                select(AssessmentConversation.job_candidate_link_id,
-                       AssessmentConversation.tenant_id,
-                       AssessmentConversation.id,
-                       AssessmentConversation.mode)
+            conv = AssessmentConversation
+            held = (
+                select(
+                    conv.job_candidate_link_id.label("link_id"), conv.tenant_id, conv.id,
+                    conv.mode, conv.created_at,
+                    # The newest conversation speaks for its application.
+                    func.row_number().over(
+                        partition_by=conv.job_candidate_link_id,
+                        order_by=(conv.created_at.desc(), conv.id),
+                    ).label("newest"),
+                )
                 .outerjoin(
                     FunctionalSkillsReport,
-                    FunctionalSkillsReport.job_candidate_link_id
-                    == AssessmentConversation.job_candidate_link_id,
+                    FunctionalSkillsReport.job_candidate_link_id == conv.job_candidate_link_id,
                 )
                 .where(
                     or_(
-                        AssessmentConversation.status == "completed",
+                        conv.status == "completed",
                         # Ended by proctoring: graded on what it holds. An
                         # interview no question could be written for is not.
                         and_(
-                            AssessmentConversation.submit_reason.is_not(None),
-                            AssessmentConversation.end_reason.is_distinct_from(
-                                "generation_failed"
-                            ),
+                            conv.submit_reason.is_not(None),
+                            conv.end_reason.is_distinct_from("generation_failed"),
                         ),
                     ),
                     FunctionalSkillsReport.id.is_(None),
+                    # An interview never closed: the scoring run refuses it.
+                    or_(
+                        conv.submit_reason.is_not(None),
+                        conv.composition_json["format"].astext.is_distinct_from(
+                            interview_turns.FORMAT
+                        ),
+                    ),
                 )
             )
             if tenant_id:
-                query = query.where(
-                    AssessmentConversation.tenant_id == uuid.UUID(str(tenant_id))
+                held = held.where(conv.tenant_id == uuid.UUID(str(tenant_id)))
+            held = held.subquery()
+            # A company that may not spend on AI work is left out IN SQL, so
+            # its rows never take a place in the batch.
+            allowed = [
+                row_tenant
+                for row_tenant in (
+                    await session.execute(select(held.c.tenant_id).distinct())
+                ).scalars()
+                if await entitlements.restriction_reason(
+                    session, row_tenant, entitlements.ACTION_BILLABLE_AI_WORK
+                ) is None
+            ]
+            # Each company's newest first, taken in turn across companies, at
+            # most `HELD_RELEASE_PER_TENANT` each: one company's backlog cannot
+            # fill the batch.
+            ranked = (
+                select(
+                    held.c.link_id, held.c.tenant_id, held.c.id, held.c.mode, held.c.created_at,
+                    func.row_number().over(
+                        partition_by=held.c.tenant_id,
+                        order_by=(held.c.created_at.desc(), held.c.id),
+                    ).label("turn"),
                 )
-            rows = (await session.execute(query)).all()
+                .where(held.c.newest == 1, held.c.tenant_id.in_(allowed))
+                .subquery()
+            )
+            query = (
+                select(ranked.c.link_id, ranked.c.tenant_id, ranked.c.id, ranked.c.mode)
+                .where(ranked.c.turn <= HELD_RELEASE_PER_TENANT)
+                .order_by(ranked.c.turn, ranked.c.created_at.desc(), ranked.c.id)
+            )
 
-            released = 0
-            checked: dict[uuid.UUID, bool] = {}
-            for link_id, row_tenant, conversation_id, mode in rows:
-                if mode == MODE_PAPER and await miti_paper.scoring_waits(session, conversation_id):
-                    continue
-                if row_tenant not in checked:
-                    checked[row_tenant] = (
-                        await entitlements.restriction_reason(
-                            session, row_tenant, entitlements.ACTION_BILLABLE_AI_WORK
-                        )
-                        is None
+            found = released = capped = 0
+            # Paged until a batch is ordered, so rows that are skipped (a paper
+            # still owed its review, an application at its cap) cannot keep a
+            # later one waiting; bounded by `HELD_RELEASE_PAGES`.
+            for page in range(HELD_RELEASE_PAGES):
+                if not allowed or released >= HELD_RELEASE_BATCH:
+                    break
+                rows = (
+                    await session.execute(
+                        query.offset(page * HELD_RELEASE_BATCH).limit(HELD_RELEASE_BATCH)
                     )
-                if not checked[row_tenant]:
-                    continue
-                dispatch(
-                    "pickready.run_functional_assessment", args=[str(link_id)]
-                )
-                released += 1
+                ).all()
+                found += len(rows)
+                for link_id, _row_tenant, conversation_id, mode in rows:
+                    if released >= HELD_RELEASE_BATCH:
+                        break
+                    if mode == MODE_PAPER and await miti_paper.scoring_waits(session, conversation_id):
+                        continue
+                    ordered = await kv.add(
+                        f"held_release:{link_id}", 1, HELD_RELEASE_WINDOW_SECONDS
+                    )
+                    if ordered > get_settings().miti_not_assessed_attempts + 1:
+                        capped += 1
+                        continue
+                    dispatch(
+                        "pickready.run_functional_assessment", args=[str(link_id)]
+                    )
+                    released += 1
+                if len(rows) < HELD_RELEASE_BATCH:
+                    break
             owed = await gate.owed(
                 session, tenant_id=uuid.UUID(str(tenant_id)) if tenant_id else None
             )
@@ -1680,8 +1754,8 @@ def release_held_assessments(tenant_id: str | None = None):
             await session.commit()
             logger.info(
                 "credits.held_assessments_released tenant_id=%s found=%d released=%d "
-                "analyses_redispatched=%d",
-                tenant_id, len(rows), released, len(owed),
+                "capped=%d analyses_redispatched=%d",
+                tenant_id, found, released, capped, len(owed),
             )
     _run(_task())
 
