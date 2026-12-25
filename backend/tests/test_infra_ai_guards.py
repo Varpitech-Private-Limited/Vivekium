@@ -30,3 +30,18 @@ def test_the_injection_alarm_reads_lines_the_application_writes():
     assert 'LABEL_INJECTION = "injection"' in _read(APP / "services" / "assessment_conversation" / "followup.py")
     assert "safety.chunk_quarantined" in ai
     assert '"safety.chunk_quarantined ' in _read(APP / "services" / "safety" / "content.py")
+
+
+def test_the_health_alarms_watch_every_outcome_the_router_reports():
+    ai = _read(MODULES / "observability" / "ai.tf")
+    for outcome in ("refusal", "truncated", "schema_violation", "unavailable"):
+        assert f"outcome={outcome}" in ai
+    assert "ai.health metric=" in ai and "ai.drift " in ai
+
+
+def test_telemetry_export_is_off_by_default_and_never_captures_content():
+    for path in (MODULES / "functions" / "variables.tf", REPO / "infra" / "production" / "variables.tf"):
+        assert re.search(r'variable "otel_exporter_otlp_endpoint" \{[^}]*?default\s*=\s*""', _read(path)), path
+    main = _read(MODULES / "functions" / "main.tf")
+    assert 'var.otel_exporter_otlp_endpoint == "" ? {}' in main
+    assert 'OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT = "NO_CONTENT"' in main

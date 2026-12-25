@@ -74,3 +74,9 @@ variable "enable_waf" {
   type        = bool
   default     = false
 }
+
+variable "otel_exporter_otlp_endpoint" {
+  description = "OTLP/HTTP collector for GenAI spans and metrics; empty leaves export off. A collector that needs a header secret takes it from the functions' SSM parameters, not from here."
+  type        = string
+  default     = ""
+}

@@ -65,6 +65,12 @@ locals {
   # instances still hold one. Kept small: there is no RDS Proxy (W-35). The
   # database closes a connection idle 5 minutes so it can pause. DB_IAM_USER
   # signs in with an IAM token; no password exists.
+  # Spans and metrics carry no content (otel.py allowlist); NO_CONTENT holds any
+  # third-party instrumentation to the same rule.
+  otel_env = var.otel_exporter_otlp_endpoint == "" ? {} : {
+    OTEL_EXPORTER_OTLP_ENDPOINT                        = var.otel_exporter_otlp_endpoint
+    OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT = "NO_CONTENT"
+  }
   env = merge(var.environment, {
     DB_IAM_USER             = "vivekium_app"
     PGSSLROOTCERT           = "/app/certs/rds-global-bundle.pem"
@@ -136,7 +142,7 @@ resource "aws_lambda_function" "this" {
   }
 
   environment {
-    variables = merge(local.env, each.value.env, { IMAGE_DIGEST = var.images[try(each.value.image, each.key)].digest })
+    variables = merge(local.env, local.otel_env, each.value.env, { IMAGE_DIGEST = var.images[try(each.value.image, each.key)].digest })
   }
 
   vpc_config {

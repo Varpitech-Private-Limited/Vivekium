@@ -133,6 +133,8 @@ module "functions" {
   db_secret_arn          = module.database.master_user_secret_arn
   db_endpoint            = module.database.endpoint
   db_name                = module.database.database_name
+
+  otel_exporter_otlp_endpoint = var.otel_exporter_otlp_endpoint
 }
 
 # Razorpay and inbound-mail webhooks: check, queue, answer; no database (task 3.10).

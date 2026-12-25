@@ -18,7 +18,9 @@ What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.
 - Idle cost near zero: no load balancer, no NAT gateway (a NAT instance), no standing container, no customer-managed KMS key. A database that can pause must not be woken by frequent sweeps: no schedule runs more often than nightly (CLOUD_WORKLOADS group 4). The one exception is the outbox check `sweep_background_jobs`, hourly from 08:00 to 21:00 India time (owner decision W-38, 2026-12-16), so lost work is found within an hour while people use the product and the database still pauses at night.
 - Never delete `*.tfstate`, `terraform.tfvars`, `backend.hcl`, retained plans or the lock file. `.terraform/providers` and downloaded modules are reproducible; the shared `TF_PLUGIN_CACHE_DIR` stays.
 
-- AWS WAF is in `infra/modules/edge/waf.tf` behind `enable_waf`, **off** (register W-34). The AI spend and injection alarms are in `infra/modules/observability/ai.tf`. Both: [../operations/ALARM_RUNBOOK.md](../operations/ALARM_RUNBOOK.md).
+- AWS WAF is in `infra/modules/edge/waf.tf` behind `enable_waf`, **off** (register W-34). The AI spend, injection and health alarms are in `infra/modules/observability/ai.tf`. Both: [../operations/ALARM_RUNBOOK.md](../operations/ALARM_RUNBOOK.md).
+
+- GenAI spans and metrics export only when `otel_exporter_otlp_endpoint` is set (empty by default); content capture stays `NO_CONTENT`.
 
 ## Releasing and verifying
 

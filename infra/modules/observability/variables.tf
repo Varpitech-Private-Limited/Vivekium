@@ -60,3 +60,33 @@ variable "ai_injection_flags_per_hour" {
   type        = number
   default     = 10
 }
+
+variable "ai_refusal_rate_percent" {
+  description = "Alarm when refusals are more than this percent of model calls in an hour."
+  type        = number
+  default     = 5
+}
+
+variable "ai_refusal_min_calls" {
+  description = "The refusal rate is judged only when at least this many calls were made in the hour."
+  type        = number
+  default     = 20
+}
+
+variable "ai_truncated_per_hour" {
+  description = "Alarm when more truncated model answers than this occur in one hour."
+  type        = number
+  default     = 5
+}
+
+variable "ai_schema_violations_per_hour" {
+  description = "Alarm when more schema violations than this occur in one hour."
+  type        = number
+  default     = 5
+}
+
+variable "ai_unavailable_per_hour" {
+  description = "Alarm when more unanswered model calls than this occur in one hour."
+  type        = number
+  default     = 5
+}

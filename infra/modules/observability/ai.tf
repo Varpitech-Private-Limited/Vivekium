@@ -15,6 +15,17 @@ locals {
     spend-cap   = { metric = "AiSpendCapExceeded", pattern = "\"ai.spend_cap_exceeded_live\"" }
     injection   = { metric = "AiInjectionFlags", pattern = "\"interview.violation\" \"label=injection\"" }
     quarantined = { metric = "AiInjectionFlags", pattern = "\"safety.chunk_quarantined\"" }
+
+    # Model output the router could not use, by its `outcome=` field.
+    refusal   = { metric = "AiCallRefusal", pattern = "\"ai.call \" \"outcome=refusal\"" }
+    truncated = { metric = "AiCallTruncated", pattern = "\"ai.call \" \"outcome=truncated\"" }
+    schema    = { metric = "AiCallSchemaViolation", pattern = "\"ai.call \" \"outcome=schema_violation\"" }
+    unavail   = { metric = "AiCallUnavailable", pattern = "\"ai.call \" \"outcome=unavailable\"" }
+
+    # The daily health and drift checks write these lines only when something
+    # is off.
+    health = { metric = "AiHealthBreach", pattern = "\"ai.health metric=\"" }
+    drift  = { metric = "AiDrift", pattern = "\"ai.drift \"" }
   }
 
   ai_filters = {
@@ -30,6 +41,26 @@ locals {
     ai-spend-cap-exceeded = {
       metric = "AiSpendCapExceeded", period = 300, threshold = 0
       text   = "The AI spend cap was exceeded on a live request."
+    }
+    ai-truncated = {
+      metric = "AiCallTruncated", period = 3600, threshold = var.ai_truncated_per_hour
+      text   = "Model answers cut off at the token budget."
+    }
+    ai-schema-violations = {
+      metric = "AiCallSchemaViolation", period = 3600, threshold = var.ai_schema_violations_per_hour
+      text   = "Model answers that did not match their schema."
+    }
+    ai-unavailable = {
+      metric = "AiCallUnavailable", period = 3600, threshold = var.ai_unavailable_per_hour
+      text   = "Model calls that could not be answered."
+    }
+    ai-health-breach = {
+      metric = "AiHealthBreach", period = 300, threshold = 0
+      text   = "The daily AI health check found a metric past its threshold."
+    }
+    ai-drift = {
+      metric = "AiDrift", period = 300, threshold = 0
+      text   = "The drift check found the model's verdicts moving."
     }
     ai-injection-spike = {
       metric = "AiInjectionFlags", period = 3600, threshold = var.ai_injection_flags_per_hour
@@ -66,4 +97,36 @@ resource "aws_cloudwatch_metric_alarm" "ai_count" {
   treat_missing_data  = "notBreaching"
   alarm_actions       = [aws_sns_topic.alerts.arn]
   depends_on          = [aws_cloudwatch_log_metric_filter.ai]
+}
+
+# A rate, not a count: one refusal in a quiet hour is not a signal, so the
+# expression is 0 until var.ai_refusal_min_calls calls were made.
+resource "aws_cloudwatch_metric_alarm" "ai_refusal_rate" {
+  alarm_name          = "${var.name_prefix}-ai-refusal-rate"
+  alarm_description   = "The share of model calls refused in an hour is too high. Runbook: docs/operations/ALARM_RUNBOOK.md#ai-health"
+  evaluation_periods  = 1
+  threshold           = var.ai_refusal_rate_percent
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  depends_on          = [aws_cloudwatch_log_metric_filter.ai]
+
+  metric_query {
+    id          = "rate"
+    expression  = "IF(calls >= ${var.ai_refusal_min_calls}, 100 * refusals / calls, 0)"
+    return_data = true
+  }
+
+  dynamic "metric_query" {
+    for_each = { calls = "AiCalls", refusals = "AiCallRefusal" }
+    content {
+      id = metric_query.key
+      metric {
+        namespace   = "Vivekium/${var.name_prefix}"
+        metric_name = metric_query.value
+        stat        = "Sum"
+        period      = 3600
+      }
+    }
+  }
 }

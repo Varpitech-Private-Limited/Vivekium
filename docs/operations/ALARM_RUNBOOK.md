@@ -39,6 +39,21 @@ Metrics come from log lines of the api, `worker` and `worker-long` functions, na
 
 This counts calls, not money: a CloudWatch metric filter cannot read the number out of `cost_usd=` in a text line. The vendor's own usage limit is the hard stop on spend. **Stop the harm:** for a flood, lower the route's limit or the daily cap (`AI_DAILY_CAP_PER_COMPANY`); for a leaked key, rotate it.
 
+## ai-health
+
+From the router's `ai.call ... outcome=` lines and the daily health and drift checks (`infra/modules/observability/ai.tf`). Not yet proven in production.
+
+| Alarm | Fires when | Setting |
+|---|---|---|
+| `vivekium-ai-refusal-rate` | refusals over 5 percent of calls in an hour with at least 20 calls | `ai_refusal_rate_percent`, `ai_refusal_min_calls` |
+| `vivekium-ai-truncated` | more than 5 `outcome=truncated` in an hour | `ai_truncated_per_hour` |
+| `vivekium-ai-schema-violations` | more than 5 `outcome=schema_violation` in an hour | `ai_schema_violations_per_hour` |
+| `vivekium-ai-unavailable` | more than 5 `outcome=unavailable` in an hour | `ai_unavailable_per_hour` |
+| `vivekium-ai-health-breach` | any `ai.health metric=` line (a metric past its threshold) | the health check's own thresholds |
+| `vivekium-ai-drift` | any `ai.drift ` line | the drift check's own threshold |
+
+**First check:** the matching lines in the api and worker log groups (`task=`, `tier=`, `model=` name the call). A rise after a release or a model change is a reason to roll back. `unavailable` with `vivekium-model-vendor-trouble` is the vendor, the key or the balance.
+
 ## waf
 
 **Status:** written, off (`enable_waf = false`; register W-34 decided "No WAF"). Never applied or tested against AWS.
