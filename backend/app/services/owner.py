@@ -1,7 +1,8 @@
 """Platform Owner invariant (contract rev 2).
 
 Exactly ONE account may ever hold the owner (super_admin) role:
-`settings.owner_email` (manjuchro@gmail.com). There is no endpoint that
+`settings.owner_email` (`OWNER_EMAIL`, set in the environment; with none set
+nobody may hold the role). There is no endpoint that
 creates super_admin users today — this guard is defense in depth, enforced at
 three layers so the invariant survives future endpoints and refactors:
 
@@ -14,8 +15,10 @@ three layers so the invariant survives future endpoints and refactors:
 3. `otp.eligible_login_users` treats a violating row as nonexistent at login,
    and a data migration removes any pre-existing violating rows.
 
-Every rejection is logged at ERROR level with the offending email.
+Every rejection is logged at ERROR level with a digest of the offending
+address, never the address itself.
 """
+import hashlib
 import logging
 
 from sqlalchemy import event
@@ -35,7 +38,15 @@ def violates_owner_invariant(role: Role | str, email: str, owner_email: str) -> 
     """Pure predicate: True when this (role, email) pair must be rejected."""
     if Role(role) != Role.super_admin:
         return False
-    return (email or "").strip().lower() != (owner_email or "").strip().lower()
+    owner = (owner_email or "").strip().lower()
+    # No owner configured means nobody holds the role, not "an empty address does".
+    return not owner or (email or "").strip().lower() != owner
+
+
+def address_digest(email: str | None) -> str:
+    """A short, stable digest of an address for a log line: enough to match two
+    lines about one address, nothing that names it."""
+    return hashlib.sha256((email or "").strip().lower().encode()).hexdigest()[:12]
 
 
 def ensure_owner_invariant(role: Role | str, email: str) -> None:
@@ -44,9 +55,8 @@ def ensure_owner_invariant(role: Role | str, email: str) -> None:
     if violates_owner_invariant(role, email, get_settings().owner_email):
         logger.error(
             "owner invariant violation: refused to assign the super_admin role "
-            "to %r (owner is %r)",
-            (email or "").strip().lower(),
-            get_settings().owner_email,
+            "address_digest=%s",
+            address_digest(email),
         )
         raise OwnerRoleViolation(
             "the owner (super_admin) role is reserved for the platform owner account"

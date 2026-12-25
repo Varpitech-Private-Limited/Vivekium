@@ -10,7 +10,7 @@ from app.services.owner import (
     violates_owner_invariant,
 )
 
-OWNER = "manjuchro@gmail.com"
+OWNER = "manjuchro@gmail.com"  # tests/conftest.py, migration 0005
 
 
 # ── Pure predicate ───────────────────────────────────────────────────────────
@@ -42,9 +42,14 @@ def test_empty_email_never_becomes_owner() -> None:
     assert violates_owner_invariant(Role.super_admin, "", OWNER) is True
 
 
+def test_no_configured_owner_means_no_owner_at_all() -> None:
+    assert violates_owner_invariant(Role.super_admin, "", "") is True
+    assert violates_owner_invariant(Role.super_admin, "anyone@example.com", "  ") is True
+
+
 # ── Settings-backed guard (called from every user-creating endpoint) ─────────
 
-def test_settings_default_owner_email() -> None:
+def test_the_suite_names_the_seeded_owner() -> None:
     assert get_settings().owner_email == OWNER
 
 
