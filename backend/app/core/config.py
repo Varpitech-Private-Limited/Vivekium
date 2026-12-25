@@ -870,6 +870,10 @@ class Settings(BaseSettings):
     #: decision runs the behaviour it runs today, and turning the cross-encoder
     #: on is an explicit act.
     retrieval_reranker: str = "lexical"
+    #: Which Voyage rerank model the cross-encoder calls: `rerank-2.5` (the
+    #: default until the recorded comparison, Legacy at the vendor) or
+    #: `rerank-3` (Active). Validated by `rag.reranker.configured_model`.
+    retrieval_rerank_model: str = "rerank-2.5"
     #: Whether a situating prefix is generated at index time.
     retrieval_contextual_prefix: bool = True
     #: The reranker's credential, named after the model it unlocks (rerank-2.5),
@@ -879,6 +883,28 @@ class Settings(BaseSettings):
     #: "embedding is not configured", so an unset value here is a RECORDED
     #: degradation rather than an embedding outage wearing a reranker's name.
     voyage_rerank_2_5: str = ""
+
+    # ── Yukti resume reading (lane L5, 2026-12-26). Default off: each changes
+    # what the model reads or how often, and none has had a live check. ──
+    #: An over-long resume reaches the model as passages chosen from the whole
+    #: text per Must-have skill (`yukti.inputs.select_passages`), within the
+    #: same character budget, instead of its first `RESUME_CHARS`.
+    yukti_whole_resume_passages: bool = False
+    #: A reading with a Must-have read as "some", a dropped quote, or a pre
+    #: score near a grade floor is read twice more and the majority kept
+    #: (`yukti.reread`). Up to three model calls for such a resume.
+    yukti_reread: bool = False
+    #: The resume scrub also removes honorifics, third-person pronouns and
+    #: gendered nouns, and neutralises gendered job titles (`yukti.anonymise`).
+    yukti_neutralise_gendered_terms: bool = False
+
+    # ── Alternative embeddings (R2, `services/embedding_variants`). Read by the
+    # comparison only: no vector write calls that module yet, and switching is
+    # a full re-embed. Defaults are today's voyage-4 for both sides. ──
+    embedding_document_model: str = "voyage-4"
+    embedding_query_model: str = "voyage-4"
+    #: Documents and queries go to Voyage's contextualized endpoint.
+    embedding_contextualized: bool = False
 
     # Payments: Razorpay Orders, one-time credit purchases. The Key ID is public
     # (Checkout needs it in the browser and receives it on the purchase

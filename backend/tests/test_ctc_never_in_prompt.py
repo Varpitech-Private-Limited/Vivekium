@@ -75,6 +75,13 @@ PROMPT_BUILDERS: dict[str, Builder] = {
     "app/services/yukti/judge.py::judge_batch": Builder(
         "Phase 2 WP-A", "saved skills, frozen leadership needs, JD, anonymised resumes", CANARY
     ),
+    "app/scripts/yukti_invariance.py::_router_call": Builder(
+        "Lane L5 (Y3)",
+        "judge.build_messages over a fixed synthetic resume and job; neither carries pay, "
+        "and the resume passes the same compensation_guard.redact as every Yukti resume",
+        REVIEWED,
+        "an engineer's live measurement, run by hand under a USD cap; no route or worker calls it",
+    ),
     "app/services/resume_parsing.py::extract_structured_fields": Builder(
         "Phase 2 WP-B",
         "the resume text, through compensation_guard.redact_text",
