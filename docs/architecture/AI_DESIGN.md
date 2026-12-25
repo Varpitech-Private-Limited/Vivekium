@@ -90,3 +90,4 @@ Per-company figures come from the database, not from per-company metrics, which 
 **Status:** current, as built in `services/matching.py` and `services/rag/`. Reviewed 2026-12-26.
 
 - **One vector space.** AI Matching's semantic stage reads only profile vectors stamped with `EMBEDDING_MODEL` and `EMBEDDING_CONTRACT_VERSION` (AI-04). A vector from another model, another contract or with no stamp is excluded and the count logged (`matching.semantic_stale_excluded`); `scripts/reembed.py` re-embeds them. A linked candidate is read by Yukti whatever their vector says.
+- **Fusion.** AI Matching fuses its semantic and keyword candidates with the one Reciprocal Rank Fusion, `rag.retrieval.fuse` (k=60), so a person both stages found leads; before 2026-12-26 it kept union order. Every live application joins the pool after the fused list; retrieval never decides who is read.

@@ -71,6 +71,7 @@ from app.services import (
 )
 from app.services.embeddings import EmbeddingError, embed, provenance_for
 from app.services.hiring import ontology
+from app.services.rag.retrieval import fuse
 from app.services.yukti import config as yukti_config
 from app.services.yukti import inputs as yukti_inputs
 from app.services.yukti import scoring as yukti_scoring
@@ -299,6 +300,26 @@ async def _keyword_stage(
         {"q": tsquery, "job_id": str(job_id), "top_n": top_n},
     )
     return [Found(r.candidate_id, r.profile_id) for r in rows]
+
+
+def _fused(semantic: Sequence[Found], keyword: Sequence[Found]) -> dict[uuid.UUID, uuid.UUID]:
+    """candidate -> the profile that ranked them, in Reciprocal Rank Fusion order.
+
+    The one fusion (`rag.retrieval.fuse`, k=60): a person found high by both
+    stages leads a person found high by one. Ties keep first appearance,
+    semantic before keyword. The profile is the semantic stage's when it found
+    the person, as before.
+    """
+    profile_of: dict[uuid.UUID, uuid.UUID] = {}
+    for hit in (*semantic, *keyword):
+        profile_of.setdefault(hit.candidate_id, hit.profile_id)
+    scores = fuse({
+        "semantic": [hit.candidate_id for hit in semantic],
+        "keyword": [hit.candidate_id for hit in keyword],
+    })
+    arrival = {cid: i for i, cid in enumerate(profile_of)}
+    order = sorted(profile_of, key=lambda cid: (-scores[cid][0], arrival[cid]))
+    return {cid: profile_of[cid] for cid in order}
 
 
 async def _linked_stage(session: AsyncSession, job_id: uuid.UUID) -> list[Linked]:
@@ -555,12 +576,10 @@ async def _run_matching(
         "keyword_retrieval", f"{len(keyword)} candidate(s) matched on named skills."
     )
 
-    # ── Fusion: one entry per PERSON, union order preserved, then every live
+    # ── Fusion: one entry per PERSON in RRF order, then every live
     #    application retrieval never surfaced. ──
     reporter.start("fusion")
-    retrieved: dict[uuid.UUID, uuid.UUID] = {}
-    for hit in (*semantic, *keyword):
-        retrieved.setdefault(hit.candidate_id, hit.profile_id)
+    retrieved = _fused(semantic, keyword)
     pool: list[uuid.UUID] = list(
         dict.fromkeys([*retrieved, *(row.candidate_id for row in linked)])
     )
