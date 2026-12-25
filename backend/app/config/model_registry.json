@@ -1,12 +1,13 @@
 {
   "_about": "The model registry (I-43). The ONE place a model id, a tier, a price or a per-task model policy is written. app/config/llm_providers.py reads it at import and derives every table from it. Prices are USD per million tokens. A task names a tier, never a model id.",
+  "_efforts_verified": "Live 2026-12-26 (docs/verification/HUMALLIGENCE_LIVE_SMOKE_2026-12-26.md): gpt-6-luna and gpt-6.1-terra accept none, low, medium, high, xhigh; minimal returns 400 unsupported_value. gpt-6.2-sol and gpt-6.3-astra are not verified (no key); minimal and none are left out for them.",
   "models": {
     "gpt-6-luna": {
       "tier": "luna",
       "provider": "openai",
       "settings_attr": "openai_gpt_luna",
       "env_var": "OPENAI_GPT_LUNA",
-      "reasoning_efforts": ["none", "minimal", "low", "medium", "high", "xhigh"],
+      "reasoning_efforts": ["none", "low", "medium", "high", "xhigh"],
       "json_schema": true,
       "prompt_caching": true,
       "batch": true,
@@ -19,7 +20,7 @@
       "provider": "openai",
       "settings_attr": "openai_gpt_terra",
       "env_var": "OPENAI_GPT_TERRA",
-      "reasoning_efforts": ["none", "minimal", "low", "medium", "high", "xhigh"],
+      "reasoning_efforts": ["none", "low", "medium", "high", "xhigh"],
       "json_schema": true,
       "prompt_caching": true,
       "batch": true,
@@ -32,7 +33,7 @@
       "provider": "openai",
       "settings_attr": "openai_gpt_sol",
       "env_var": "OPENAI_GPT_SOL",
-      "reasoning_efforts": ["minimal", "low", "medium", "high", "xhigh"],
+      "reasoning_efforts": ["low", "medium", "high", "xhigh"],
       "json_schema": true,
       "prompt_caching": true,
       "batch": true,
@@ -45,7 +46,7 @@
       "provider": "openai",
       "settings_attr": "openai_gpt_astra",
       "env_var": "OPENAI_GPT_ASTRA",
-      "reasoning_efforts": ["minimal", "low", "medium", "high", "xhigh"],
+      "reasoning_efforts": ["low", "medium", "high", "xhigh"],
       "json_schema": true,
       "prompt_caching": true,
       "batch": true,
@@ -58,8 +59,8 @@
   "tasks": {
     "extraction": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 8192, "interactive": false},
     "bgv_reply_extraction": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": false},
-    "context_prefix": {"tier": "luna", "reasoning_effort": "minimal", "max_completion_tokens": 256, "interactive": false},
-    "fill_blank_equivalence": {"tier": "luna", "reasoning_effort": "minimal", "max_completion_tokens": 256, "interactive": true},
+    "context_prefix": {"tier": "luna", "reasoning_effort": "none", "max_completion_tokens": 256, "interactive": false},
+    "fill_blank_equivalence": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 256, "interactive": true},
 
     "skills_drafting": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 3072, "interactive": false},
     "assessment_context": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": true},

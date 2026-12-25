@@ -82,6 +82,13 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         REVIEWED,
         "an engineer's live measurement, run by hand under a USD cap; no route or worker calls it",
     ),
+    "app/scripts/live_model_smoke.py::_one": Builder(
+        "Humalligence live smoke",
+        "two fixed synthetic sentences asking for a placeholder object; no candidate, "
+        "resume, JD or tenant data of any kind",
+        REVIEWED,
+        "an engineer's live schema and effort check, run by hand under a USD cap; no route or worker calls it",
+    ),
     "app/services/resume_parsing.py::extract_structured_fields": Builder(
         "Phase 2 WP-B",
         "the resume text, through compensation_guard.redact_text",

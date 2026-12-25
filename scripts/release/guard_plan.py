@@ -84,6 +84,7 @@ NOT_GRANTS = {
     "aws_cloudfront_origin_request_policy": "which request values reach the origin",
     "aws_cloudfront_response_headers_policy": "the response headers",
     "aws_iam_role_policy": "an identity policy on our own role, capped by the permissions boundary",
+    "aws_wafv2_web_acl": "a firewall rule set on our own distribution; it grants no principal access",
 }
 
 #: Attributes that hold a grant on any resource type. One that is configured
