@@ -668,6 +668,10 @@ class Settings(BaseSettings):
     #: sample answer written with it; fewer than two bands apart and the
     #: rubric is refused (a live position then takes a reserve).
     rubric_separation_check: bool = False
+    #: How many skills Miti grades at once (`miti.items.evaluate_skills`).
+    #: One grades them one at a time. Above one, the model calls run
+    #: concurrently and every database read and write stays sequential.
+    grading_concurrency: int = 1
 
     # ── The interview clock (W-106) ──────────────────────────────────────────
     #

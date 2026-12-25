@@ -66,8 +66,10 @@ import dataclasses
 import json
 import logging
 import re
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
@@ -871,6 +873,11 @@ async def _record_evidence(
     """
     from app.services.assessment_pipeline import evidence as answer_evidence
 
+    if (deferred := _DEFERRED.get()) is not None:
+        # Skills graded concurrently: the write waits for its skill's turn, in
+        # contract order, after every model call (`evaluate_skills`).
+        deferred.append(lambda: _record_evidence(session, context, skill, question, records))
+        return
     await answer_evidence.backfill_answer_evidence(
         session,
         tenant_id=context.tenant_id,
@@ -883,6 +890,22 @@ async def _record_evidence(
         question_id=getattr(question, "id", None),
         records=records,
     )
+
+
+def _own_message_ids(questions: Sequence[Any], locators: Mapping[str, Sequence[Any]]) -> tuple[uuid.UUID, ...]:
+    """The skill's own answers, which a passage read leaves out."""
+    own: list[uuid.UUID] = []
+    for question in questions:
+        for record in locators.get(str(question.id), ()):
+            message_id = getattr(record, "message_id", None)
+            if message_id is not None and message_id not in own:
+                own.append(message_id)
+    return tuple(own)
+
+
+#: Set while skills are graded concurrently: the ledger writes of one skill,
+#: kept to run after every model call, in contract order.
+_DEFERRED: ContextVar[list[Callable[[], Awaitable[None]]] | None] = ContextVar("miti_deferred_writes", default=None)
 
 
 @dataclass(frozen=True)
@@ -916,18 +939,12 @@ async def _read_passages(
     """
     if passages is None or skill.bucket not in RETRIEVED_BUCKETS:
         return _NOT_REQUESTED
-    own: list[uuid.UUID] = []
-    for question in questions:
-        for record in locators.get(str(question.id), ()):
-            message_id = getattr(record, "message_id", None)
-            if message_id is not None and message_id not in own:
-                own.append(message_id)
     read = await passages(
         session,
         tenant_id=context.tenant_id,
         link_id=context.link_id,
         skill=skill,
-        exclude_message_ids=tuple(own),
+        exclude_message_ids=_own_message_ids(questions, locators),
     )
     if read.degraded:
         # Recorded, never silent, never fatal. The reader has already logged
@@ -1294,36 +1311,63 @@ async def evaluate_skills(
     invoke: Invoke,
     passages: PassageReader | None = None,
 ) -> tuple[SkillGrade, ...]:
-    """Every skill in the contract, in contract order. Sequential on purpose.
+    """Every skill in the contract, in contract order.
 
     `passages` is the injected Evidence RAG reader (`PassageReader`). None is
     an explicit choice by the caller, recorded as `not_requested` on every
     skill; it is never read as "retrieval found nothing".
 
-    One `AsyncSession` is not safe to share across concurrent tasks, and every
-    skill writes ledger rows through it. The model calls are the cost; running
-    them one skill at a time bounds the concurrent load a single scoring run
-    puts on the provider as well.
+    `GRADING_CONCURRENCY` above one grades that many skills at once. One
+    `AsyncSession` is not safe to share across concurrent tasks, so nothing
+    touches the session while the model calls run: the passage reads come
+    first, one skill at a time in contract order; the model calls run
+    concurrently; then every skill's ledger writes run, one skill at a time,
+    in contract order. The grades are the same either way. One (the default)
+    grades one skill at a time, as before.
     """
+    from app.core.config import get_settings
+
     by_skill: dict[uuid.UUID, list[Any]] = {}
     for question in questions:
         skill_id = getattr(question, "competency_id", None)
         if skill_id is None:
             continue
         by_skill.setdefault(skill_id, []).append(question)
-    grades: list[SkillGrade] = []
-    for skill in skills:
-        grades.append(
-            await evaluate_skill(
-                session,
-                context=context,
-                skill=skill,
-                questions=by_skill.get(skill.id, []),
-                answers=answers,
-                locators=locators,
-                structured=structured,
-                invoke=invoke,
-                passages=passages,
-            )
+
+    def one(skill: ContractSkill, reader: PassageReader | None) -> Awaitable[SkillGrade]:
+        return evaluate_skill(
+            session, context=context, skill=skill, questions=by_skill.get(skill.id, []), answers=answers,
+            locators=locators, structured=structured, invoke=invoke, passages=reader,
         )
-    return tuple(grades)
+
+    limit = max(1, int(get_settings().grading_concurrency))
+    if limit == 1:
+        return tuple([await one(skill, passages) for skill in skills])
+
+    read: dict[uuid.UUID, Any] = {}
+    if passages is not None:
+        for skill in skills:
+            if skill.bucket in RETRIEVED_BUCKETS and by_skill.get(skill.id):
+                read[skill.id] = await passages(
+                    session, tenant_id=context.tenant_id, link_id=context.link_id, skill=skill,
+                    exclude_message_ids=_own_message_ids(by_skill[skill.id], locators),
+                )
+
+    async def replay(session: Any, *, skill: ContractSkill, **_: Any) -> Any:
+        return read[skill.id]
+
+    gate = asyncio.Semaphore(limit)
+
+    async def graded(skill: ContractSkill) -> tuple[SkillGrade, list[Callable[[], Awaitable[None]]]]:
+        writes: list[Callable[[], Awaitable[None]]] = []
+        async with gate:
+            # Each task runs in its own copy of the context.
+            _DEFERRED.set(writes)
+            grade = await one(skill, replay if passages is not None else None)
+        return grade, writes
+
+    done = await asyncio.gather(*(graded(skill) for skill in skills))
+    for _grade, writes in done:
+        for write in writes:
+            await write()
+    return tuple(grade for grade, _ in done)
