@@ -15,6 +15,8 @@ depend on and cannot check for themselves:
 """
 from __future__ import annotations
 
+import json
+
 import asyncio
 
 import pytest
@@ -95,14 +97,15 @@ async def test_exhausting_the_attempts_returns_the_fallback_not_an_error() -> No
 
 @pytest.mark.asyncio
 async def test_a_raising_execute_is_a_failed_attempt_not_a_failed_loop() -> None:
-    """A provider outage, a timeout and a malformed body all mean one thing
-    here: this attempt produced nothing usable. None of them may propagate."""
+    """A timeout and a malformed body mean one thing here: this attempt
+    produced nothing usable, so the loop tries again. (AI-12 narrowed this from
+    any exception; the outage case breaks the loop, tested below.)"""
     attempts = {"n": 0}
 
     async def execute(_reflection: str) -> str:
         attempts["n"] += 1
         if attempts["n"] == 1:
-            raise RuntimeError("all providers down")
+            raise json.JSONDecodeError("malformed body", "{", 0)
         return "recovered"
 
     result = await agent_loop.run_loop(
@@ -112,7 +115,44 @@ async def test_a_raising_execute_is_a_failed_attempt_not_a_failed_loop() -> None
     assert result.degraded is False
     # The error is still REPORTED even though the loop recovered: an operator
     # needs to see that the first tier failed, and the caller cannot see it.
-    assert result.error == "RuntimeError"
+    assert result.error == "JSONDecodeError"
+
+
+@pytest.mark.asyncio
+async def test_a_validation_error_is_a_failed_attempt() -> None:
+    """pydantic's ValidationError is a ValueError: a schema the answer did not
+    meet is a malformed answer, not a bug."""
+    import pydantic
+
+    class Shape(pydantic.BaseModel):
+        band: str
+
+    attempts = {"n": 0}
+
+    async def execute(_reflection: str) -> str:
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            Shape.model_validate({})
+        return "recovered"
+
+    result = await agent_loop.run_loop(
+        name="t", execute=execute, evaluate=_accept_all, fallback="fb"
+    )
+    assert result.value == "recovered" and result.error == "ValidationError"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bug", [TypeError, AttributeError, KeyError, RuntimeError, ZeroDivisionError])
+async def test_a_bug_in_the_callers_code_propagates_and_is_never_a_template(bug) -> None:
+    """AI-12: a programming error is not a degradation. Retrying it to the
+    fallback would ship template output with the bug hidden behind it."""
+    async def execute(_reflection: str) -> str:
+        raise bug("a bug")
+
+    with pytest.raises(bug):
+        await agent_loop.run_loop(
+            name="t", execute=execute, evaluate=_accept_all, fallback="fb", max_attempts=3
+        )
 
 
 @pytest.mark.asyncio
@@ -557,3 +597,31 @@ def test_an_attempt_that_outlasts_the_worker_is_ended_as_a_degradation() -> None
 
     result = _run_in_worker("pickready.test_loop_overrun", execute, lambda: 0.05)
     assert (result.attempts, result.degraded, result.error) == (1, True, "TimeoutError")
+
+
+@pytest.mark.asyncio
+async def test_a_tool_that_could_not_run_degrades_and_a_refused_one_raises() -> None:
+    """Spec 25: an execution failure degrades; a policy refusal raises."""
+    from app.services.tools import errors as tool_errors
+
+    async def timed_out(_reflection: str) -> str:
+        raise tool_errors.ToolTimeout("extract_jd", "timed out")
+
+    result = await agent_loop.run_loop(
+        name="t", execute=timed_out, evaluate=_accept_all, fallback="fb", max_attempts=2
+    )
+    assert result.degraded and result.value == "fb" and result.error == "ToolTimeout"
+
+    async def refused(_reflection: str) -> str:
+        raise tool_errors.ToolPermissionError("extract_jd", "not granted")
+
+    with pytest.raises(tool_errors.ToolPermissionError):
+        await agent_loop.run_loop(
+            name="t", execute=refused, evaluate=_accept_all, fallback="fb", max_attempts=2
+        )
+
+
+@pytest.mark.parametrize("raw", [None, "[1, 2]", "\"text\"", "{not json"])
+def test_json_object_refuses_every_other_shape_with_a_value_error(raw) -> None:
+    with pytest.raises(ValueError):
+        agent_loop.json_object(raw)

@@ -50,7 +50,7 @@ from app.models import (
     Candidate,
     Tenant,
 )
-from app.workers.dispatch import dispatch, dispatch_after_commit
+from app.workers.dispatch import PRIORITY_BULK, dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
 from app.workers.schedule import schedule_once_after_commit
 from app.workers.runtime import (
@@ -1725,8 +1725,10 @@ def release_held_assessments(tenant_id: str | None = None):
                     if ordered > get_settings().miti_not_assessed_attempts + 1:
                         capped += 1
                         continue
+                    # A re-run: bulk, so a run just ordered keeps the scoring queue.
                     dispatch(
-                        "pickready.run_functional_assessment", args=[str(link_id)]
+                        "pickready.run_functional_assessment", args=[str(link_id)],
+                        priority=PRIORITY_BULK,
                     )
                     released += 1
                 if len(rows) < HELD_RELEASE_BATCH:
@@ -1749,7 +1751,7 @@ def release_held_assessments(tenant_id: str | None = None):
                 dispatch_after_commit(
                     session, gate.TASK, args=[str(link_id)],
                     resource_type="job_candidate_link", resource_id=link_id, idempotent=True,
-                    tenant_id=companies[link_id],
+                    tenant_id=companies[link_id], priority=PRIORITY_BULK,
                 )
             await session.commit()
             logger.info(
@@ -3693,3 +3695,23 @@ def reconcile_mailboxes():
         return {"dispatched": len(ids)}
 
     return _run(_task())
+
+
+@task(
+    name="pickready.check_ai_drift",
+    queue=Queue.DATA_DUTIES,
+    rls="bypass",
+    rls_reason="opens no database session: fixed synthetic cases read from the package, nothing stored",
+    summary="Re-grade the fixed synthetic drift set and compare with the stored run (Humalligence O4)",
+)
+def check_ai_drift() -> dict:
+    """Weekly, and OFF until `ai_drift_check_enabled`: every case is a live
+    model call. A breach or an unmeasurable run logs `ai.drift` (the alarm's
+    prefix) inside `drift_check.check`."""
+    settings = get_settings()
+    if not settings.ai_drift_check_enabled:
+        logger.info("drift.check skipped reason=ai_drift_check_enabled_off")
+        return {"status": "skipped", "reason": "ai_drift_check_enabled is off"}
+    from app.scripts import drift_check
+
+    return _run(drift_check.check(settings.ai_drift_agreement_threshold))

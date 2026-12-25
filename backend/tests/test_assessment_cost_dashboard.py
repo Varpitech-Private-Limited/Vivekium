@@ -349,10 +349,12 @@ def test_two_flushes_accumulate_onto_one_application_and_the_owner_reads_them() 
     assert row["calls_reporting_cache"] == 2
     assert row["conversation_turns"] == 1
     assert row["questions_asked"] == 3
-    # Luna at 1.00 + Terra at 3.00 per million prompt tokens, no cache discount.
-    assert float(row["estimated_cost_usd"]) == pytest.approx(4.00)
+    # Registry prices of 2026-12-26, a quarter of each prompt cached:
+    # Luna 0.75 x 0.10 + 0.25 x 0.01 = 0.0775, Terra 0.75 x 1.00 + 0.25 x 0.05
+    # = 0.7625.
+    assert float(row["estimated_cost_usd"]) == pytest.approx(0.84)
     # Siddhi's own line is the Terra call alone.
-    assert float(row["synthesis_cost_usd"]) == pytest.approx(3.00)
+    assert float(row["synthesis_cost_usd"]) == pytest.approx(0.7625)
     # Stamped once, on the first piece of spend, and never restamped.
     assert row["pricing_tier"] == world.tier
     assert row["cost_basis"] == "estimated"
@@ -360,7 +362,7 @@ def test_two_flushes_accumulate_onto_one_application_and_the_owner_reads_them() 
         llm_providers.MODEL_LUNA,
         llm_providers.MODEL_TERRA,
     }
-    assert row["pricing_json"]["rates"][llm_providers.MODEL_TERRA]["prompt"] == 3.00
+    assert row["pricing_json"]["rates"][llm_providers.MODEL_TERRA]["prompt"] == 1.00
 
     summary = result["summary"]
     mine = [
@@ -370,12 +372,16 @@ def test_two_flushes_accumulate_onto_one_application_and_the_owner_reads_them() 
     ]
     assert len(mine) == 1
     assert mine[0]["assessments"] == 1
-    assert mine[0]["total_spend"]["usd"] == pytest.approx(4.00)
-    assert mine[0]["total_spend"]["inr"] == pytest.approx(352.00)
+    assert mine[0]["total_spend"]["usd"] == pytest.approx(0.84)
+    assert mine[0]["total_spend"]["inr"] == pytest.approx(73.92)
     tiers = {entry["pricing_tier"] for entry in summary["by_pricing_tier"]}
     assert world.tier in tiers
-    # The saving from prompt caching is counted and explicitly NOT priced.
-    assert summary["prompt_cache"]["saving"]["status"] == "unavailable"
+    # The saving from prompt caching is priced at the record's cached rates:
+    # 0.25M x (0.10 - 0.01) + 0.25M x (1.00 - 0.05) per million = 0.26, and
+    # other rows in the window may add to it.
+    assert summary["prompt_cache"]["saving"]["status"] == "available"
+    assert summary["prompt_cache"]["saving"]["usd"] >= 0.26 - 1e-6
+    assert row["pricing_json"]["priced_on"][llm_providers.MODEL_TERRA] == "2026-12-26"
     assert summary["media_cost"]["status"] == "unavailable"
 
 

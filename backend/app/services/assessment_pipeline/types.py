@@ -59,6 +59,18 @@ class ProvenanceRecorder:
         # on a laptop, recorded as such rather than as a made-up identifier.
         self._build = os.environ.get("IMAGE_DIGEST") or None
 
+    @classmethod
+    def restore(cls, recorded: Mapping[str, Any]) -> "ProvenanceRecorder":
+        """The recorder of an earlier run, from its `as_json()` (a resumed run's
+        checkpoint), so the report names the calls that really wrote it."""
+        recorder = cls()
+        recorder._models = list(recorded.get("models") or [])
+        recorder._prompts = list(recorded.get("prompts") or [])
+        recorder._templates = list(recorded.get("templates") or [])
+        recorder._not_run = list(recorded.get("not_run") or [])
+        recorder._build = recorded.get("build")
+        return recorder
+
     def model_call(
         self, task_type: str, prompt_name: str | None, version: str | None = None
     ) -> None:

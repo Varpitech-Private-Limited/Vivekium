@@ -48,3 +48,45 @@ variable "scoring_log_group_name" {
   description = "Log group of the worker that runs assessment scoring (the scoring queue's consumer)."
   type        = string
 }
+
+variable "ai_calls_per_hour" {
+  description = "Alarm when more model calls than this are made in one hour."
+  type        = number
+  default     = 1000
+}
+
+variable "ai_injection_flags_per_hour" {
+  description = "Alarm when more candidate texts than this are flagged as instructions in one hour."
+  type        = number
+  default     = 10
+}
+
+variable "ai_refusal_rate_percent" {
+  description = "Alarm when refusals are more than this percent of model calls in an hour."
+  type        = number
+  default     = 5
+}
+
+variable "ai_refusal_min_calls" {
+  description = "The refusal rate is judged only when at least this many calls were made in the hour."
+  type        = number
+  default     = 20
+}
+
+variable "ai_truncated_per_hour" {
+  description = "Alarm when more truncated model answers than this occur in one hour."
+  type        = number
+  default     = 5
+}
+
+variable "ai_schema_violations_per_hour" {
+  description = "Alarm when more schema violations than this occur in one hour."
+  type        = number
+  default     = 5
+}
+
+variable "ai_unavailable_per_hour" {
+  description = "Alarm when more unanswered model calls than this occur in one hour."
+  type        = number
+  default     = 5
+}

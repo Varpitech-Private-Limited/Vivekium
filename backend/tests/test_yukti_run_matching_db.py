@@ -25,6 +25,7 @@ from typing import Any
 import pytest
 from sqlalchemy import text
 
+from app.config.llm_providers import EMBEDDING_CONTRACT_VERSION, EMBEDDING_MODEL
 from app.core.db import superadmin_scope
 from app.services import llm_router, matching, matching_progress
 from app.services.yukti import config
@@ -59,6 +60,8 @@ DATABANK_RESUME = "\n".join(
     ]
 )
 KAFKA_QUOTE = "Owned the Kafka ingestion pipeline serving the fraud team"
+#: The provenance a real vector carries (AI-04): the semantic stage reads only these.
+STAMP = {"m": EMBEDDING_MODEL, "cv": EMBEDDING_CONTRACT_VERSION}
 
 
 def _vector(sign: float) -> str:
@@ -154,20 +157,22 @@ async def _seed(*, saved: bool = True, databank: bool = False) -> dict[str, Any]
                 await session.execute(
                     text(
                         "INSERT INTO profiles (id, candidate_id, source_tenant_id, "
-                        "resume_text, parsed_fields_json, embedding) VALUES "
-                        "(:p, :c, :t, :r, CAST(:pf AS jsonb), CAST(:v AS vector))"
+                        "resume_text, parsed_fields_json, embedding, embedding_model, "
+                        "embedding_contract_version) VALUES "
+                        "(:p, :c, :t, :r, CAST(:pf AS jsonb), CAST(:v AS vector), :m, :cv)"
                     ),
                     {"p": p1, "c": cand, "t": w.tenant, "r": LINKED_RESUME,
-                     "pf": parsed, "v": _vector(-1.0)},
+                     "pf": parsed, "v": _vector(-1.0), **STAMP},
                 )
                 # The candidate's SECOND resume sits exactly on the JD vector,
                 # so retrieval ranks the candidate on it.
                 await session.execute(
                     text(
                         "INSERT INTO profiles (id, candidate_id, source_tenant_id, "
-                        "resume_text, embedding) VALUES (:p, :c, :t, :r, CAST(:v AS vector))"
+                        "resume_text, embedding, embedding_model, embedding_contract_version) "
+                        "VALUES (:p, :c, :t, :r, CAST(:v AS vector), :m, :cv)"
                     ),
-                    {"p": p2, "c": cand, "t": w.tenant, "r": SECOND_RESUME, "v": _vector(1.0)},
+                    {"p": p2, "c": cand, "t": w.tenant, "r": SECOND_RESUME, "v": _vector(1.0), **STAMP},
                 )
                 await session.execute(
                     text(
@@ -192,10 +197,11 @@ async def _seed(*, saved: bool = True, databank: bool = False) -> dict[str, Any]
                     )
                     await session.execute(
                         text(
-                            "INSERT INTO profiles (id, candidate_id, resume_text, embedding) "
-                            "VALUES (:p, :c, :r, CAST(:v AS vector))"
+                            "INSERT INTO profiles (id, candidate_id, resume_text, embedding, "
+                            "embedding_model, embedding_contract_version) "
+                            "VALUES (:p, :c, :r, CAST(:v AS vector), :m, :cv)"
                         ),
-                        {"p": dp, "c": dcand, "r": DATABANK_RESUME, "v": _vector(1.0)},
+                        {"p": dp, "c": dcand, "r": DATABANK_RESUME, "v": _vector(1.0), **STAMP},
                     )
                     await session.execute(
                         text("UPDATE candidates SET main_profile_id = :p WHERE id = :c"),
@@ -542,3 +548,55 @@ async def test_an_assessment_started_on_another_contract_joins_no_cycle(
     assert other["evaluation_cycle_id"] == ids["cycle"]
     assert started["evaluation_cycle_id"] == (None if edited else ids["cycle"])
     assert started["yukti_status"] == other["yukti_status"], "it is matched all the same"
+
+
+@pytest.mark.parametrize("filter_on", [True, False])
+async def test_the_semantic_stage_reads_only_vectors_from_the_jds_space(
+    world, caplog, monkeypatch, filter_on
+) -> None:
+    """AI-04: with EMBEDDING_PROVENANCE_FILTER on, a vector from another
+    model, another contract or no stamp is excluded from the semantic stage and
+    the exclusion is logged with a count. Off, every vector is read, as before."""
+    monkeypatch.setattr(matching, "provenance_filter_on", lambda: filter_on)
+    stale: list[uuid.UUID] = []
+    async with fx.sessions()() as session:
+        async with session.begin():
+            async with superadmin_scope(session):
+                for model, contract in (("voyage-3", EMBEDDING_CONTRACT_VERSION), (EMBEDDING_MODEL, "v0"), (None, None)):
+                    cand, prof = uuid.uuid4(), uuid.uuid4()
+                    await session.execute(
+                        text(
+                            "INSERT INTO candidates (id, tenant_id, full_name, email, consent_databank) "
+                            "VALUES (:c, NULL, 'Stale Vector', :e, true)"
+                        ),
+                        {"c": cand, "e": f"{cand}@stale.test"},
+                    )
+                    await session.execute(
+                        text(
+                            "INSERT INTO profiles (id, candidate_id, resume_text, embedding, "
+                            "embedding_model, embedding_contract_version) "
+                            "VALUES (:p, :c, 'stale', CAST(:v AS vector), :m, :cv)"
+                        ),
+                        {"p": prof, "c": cand, "v": _vector(1.0), "m": model, "cv": contract},
+                    )
+                    stale.append(cand)
+    try:
+        async with fx.sessions()() as session:
+            async with superadmin_scope(session):
+                with caplog.at_level("WARNING", logger="app.services.matching"):
+                    found = await matching._semantic_stage(session, world["world"].job, _vector(1.0), 500)
+    finally:
+        async with fx.sessions()() as session:
+            async with session.begin():
+                async with superadmin_scope(session):
+                    for cand in stale:
+                        await session.execute(text("DELETE FROM candidates WHERE id = :c"), {"c": cand})
+    candidates = {hit.candidate_id for hit in found}
+    assert world["candidate"] in candidates, "positive control: a stamped vector is read"
+    warnings = [r.getMessage() for r in caplog.records if "semantic_stale_excluded" in r.getMessage()]
+    if not filter_on:
+        assert set(stale) <= candidates, "off: every vector is read, as before AI-04"
+        assert not warnings
+        return
+    assert not candidates & set(stale)
+    assert warnings, "the exclusion is a recorded degradation"

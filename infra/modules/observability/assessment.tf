@@ -77,6 +77,36 @@ resource "aws_cloudwatch_metric_alarm" "papers_not_swept" {
   alarm_actions      = [aws_sns_topic.alerts.arn]
 }
 
+# `sweep_background_jobs` (hourly, 08:00 to 21:00 India time) logs this line only
+# when a completed assessment has had no report for over 30 minutes. It reads the
+# table, so it also catches grading that was never started or died quietly.
+resource "aws_cloudwatch_log_metric_filter" "assessment_ungraded" {
+  name           = "${var.name_prefix}-assessment-ungraded"
+  log_group_name = "/aws/lambda/${var.function_names["worker-long"]}"
+  pattern        = "\"assessment.ungraded_stale\""
+
+  metric_transformation {
+    name          = "AssessmentUngradedStale"
+    namespace     = "Vivekium/${var.name_prefix}"
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "assessment_ungraded" {
+  alarm_name          = "${var.name_prefix}-assessment-ungraded"
+  alarm_description   = "A completed assessment has had no report for over 30 minutes. Runbook: docs/operations/ASSESSMENT_RUNBOOK.md#assessment-ungraded"
+  namespace           = "Vivekium/${var.name_prefix}"
+  metric_name         = aws_cloudwatch_log_metric_filter.assessment_ungraded.metric_transformation[0].name
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+}
+
 # The AI check (.github/workflows/ai-check.yml) invokes worker-long directly; a
 # part whose checks fail raises, so `runtime.run_task` logs it as failed.
 resource "aws_cloudwatch_log_metric_filter" "ai_check_failed" {

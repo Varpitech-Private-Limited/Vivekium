@@ -60,9 +60,10 @@ from typing import Any, Callable, Mapping, Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.services import evaluation_cycles, locks
 from app.services.assessment_contract import BUCKET_MUST_HAVE, BUCKET_NICE_TO_HAVE
-from app.services.yukti import answers, config, grounding, inputs, projects
+from app.services.yukti import answers, config, grounding, inputs, projects, reread
 from app.services.yukti.grounding import GroundedJudgement
 
 logger = logging.getLogger(__name__)
@@ -231,6 +232,12 @@ class YuktiOutcome:
     tags: tuple[Mapping[str, Any], ...]
     provenance: Mapping[str, Any]
 
+    def with_provenance(self, **extra: Any) -> "YuktiOutcome":
+        """This outcome with `extra` added to its provenance."""
+        return dataclasses.replace(
+            self, provenance=MappingProxyType({**self.provenance, **extra})
+        )
+
     @property
     def is_transient_failure(self) -> bool:
         return (
@@ -298,6 +305,7 @@ def outcome_from_judgement(
             "unknown_needs": list(judgement.unknown_needs),
             "resume_compensation_redacted": candidate.redacted,
             "resume_truncated": candidate.truncated,
+            "resume_passages": candidate.passages,
             "resume_instruction_neutralised": candidate.neutralised,
             "degraded": False,
         }
@@ -540,6 +548,7 @@ async def _score_links(
     now = datetime.now(timezone.utc)
     model_id = llm_providers.model_for(config.TASK_TYPE)
     prompt_version = registry.version(config.PROMPT_NAME)
+    reread_uncertain = get_settings().yukti_reread
     unique: dict[uuid.UUID, tuple[Any, Any | None]] = {}
     for link, profile in pairs:
         unique.setdefault(link.id, (link, profile))
@@ -602,18 +611,34 @@ async def _score_links(
                         prompt_version=prompt_version,
                     )
                     continue
-                grounded = projects.apply(
-                    grounding.ground(ctx.skills, needs_by_ref, result, candidate.resume_text),
-                    candidate.projects,
-                )
-                outcome = outcome_from_judgement(
-                    ctx,
-                    candidate,
-                    grounded,
-                    answers.words(getattr(link, "validation_json", None), compensation),
-                    model_id=model_id,
-                    prompt_version=prompt_version,
-                )
+                words = answers.words(getattr(link, "validation_json", None), compensation)
+
+                def read(
+                    raw: grounding.RawJudgement,
+                    candidate: inputs.CandidateInput = candidate,
+                    words: Mapping[str, str] = words,
+                    ctx: inputs.JobContext = ctx,
+                    needs_by_ref: Mapping[str, Any] = needs_by_ref,
+                ) -> tuple[GroundedJudgement, YuktiOutcome]:
+                    grounded = projects.apply(
+                        grounding.ground(ctx.skills, needs_by_ref, raw, candidate.grounding_text),
+                        candidate.projects,
+                    )
+                    return grounded, outcome_from_judgement(
+                        ctx, candidate, grounded, words,
+                        model_id=model_id, prompt_version=prompt_version,
+                    )
+
+                grounded, outcome = read(result)
+                if reread_uncertain:
+                    # One resume per prompt: each re-read is its own call.
+                    async def again(
+                        candidate: inputs.CandidateInput = candidate,
+                        ctx: inputs.JobContext = ctx,
+                    ) -> Any:
+                        return (await judge.judge_batch(db, ctx, [candidate]))[candidate.link_id]
+
+                    outcome = await reread.settle(outcome, grounded, judge=again, read=read)
                 # What the reading was made from, so an unchanged link is not
                 # read again (`unchanged_since`).
                 summary.outcomes[link.id] = dataclasses.replace(outcome, provenance=MappingProxyType({

@@ -1,4 +1,4 @@
-"""Every task type resolves to exactly one of the two permitted models.
+"""Every task type resolves, through its tier, to one of the registry's models.
 
 This file is the single-vendor acceptance criterion executed rather than
 asserted in prose:
@@ -40,6 +40,7 @@ check survives the vendor change with the chain check removed.
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 
@@ -53,31 +54,117 @@ APP_ROOT = pathlib.Path(__file__).resolve().parents[1] / "app"
 # ── The closed roster ────────────────────────────────────────────────────────
 
 
-def test_only_two_models_are_permitted() -> None:
+#: The registry file itself, read here directly rather than through the module
+#: that derives its tables from it, so a derivation bug cannot agree with itself.
+REGISTRY = json.loads(
+    (APP_ROOT / "config" / "model_registry.json").read_text(encoding="utf-8")
+)
+
+
+def test_the_permitted_models_are_exactly_the_registry_rows() -> None:
+    assert llm_providers.ALLOWED_MODELS == set(REGISTRY["models"])
     assert llm_providers.ALLOWED_MODELS == {
-        llm_providers.MODEL_TERRA,
         llm_providers.MODEL_LUNA,
+        llm_providers.MODEL_TERRA,
+        llm_providers.MODEL_SOL,
+        llm_providers.MODEL_ASTRA,
     }
 
 
-def test_the_two_permitted_ids_are_the_ones_the_owner_named() -> None:
+def test_the_permitted_ids_are_the_ones_the_owner_named() -> None:
     """The ids written out literally, so the closure test above cannot pass by
-    agreeing with a typo.
-
-    NEITHER ID HAS BEEN RESOLVED AGAINST A LIVE ENDPOINT. There is no OpenAI key
-    in this phase, so "this id exists" is unproven; see VERIFICATION_PENDING.md.
-    What this test does prove is that the string in the config is the string the
-    owner gave, which is the half that can be checked here.
-    """
-    assert llm_providers.MODEL_TERRA == "gpt-6.1-terra"
+    agreeing with a typo. Terra and Luna were verified live 2026-08-31 (I-55);
+    Sol and Astra are approved 2026-12-26 and not yet called live."""
     assert llm_providers.MODEL_LUNA == "gpt-6-luna"
+    assert llm_providers.MODEL_TERRA == "gpt-6.1-terra"
+    assert llm_providers.MODEL_SOL == "gpt-6.2-sol"
+    assert llm_providers.MODEL_ASTRA == "gpt-6.3-astra"
     assert llm_providers.EMBEDDING_MODEL == "voyage-4"
 
 
-def test_the_two_tiers_are_distinct_models() -> None:
-    """One id in both slots would satisfy every other assertion in this file and
-    silently collapse the judge/extract boundary the split exists to hold."""
-    assert llm_providers.MODEL_TERRA != llm_providers.MODEL_LUNA
+def test_every_tier_has_exactly_one_distinct_model() -> None:
+    """One id in two slots would silently collapse a tier boundary."""
+    tiers = [row["tier"] for row in REGISTRY["models"].values()]
+    assert sorted(tiers) == sorted(llm_providers.TIERS)
+    assert len(set(llm_providers.MODEL_FOR_TIER.values())) == len(llm_providers.TIERS)
+
+
+def test_credentials_and_prices_derive_from_the_registry() -> None:
+    for model, row in REGISTRY["models"].items():
+        assert llm_providers.SETTINGS_ATTR_FOR_MODEL[model] == row["settings_attr"]
+        assert llm_providers.ENV_VAR_FOR_MODEL[model] == row["env_var"]
+        assert row["env_var"] == row["settings_attr"].upper()
+        prices = row["prices"]
+        assert llm_providers.TOKEN_PRICES_USD_PER_MILLION[model] == {
+            "prompt": prices["input"],
+            "cached_prompt": prices["cached_input"],
+            "completion": prices["output"],
+        }
+        assert row["priced_on"] == "2026-12-26"
+        assert row["price_source"].startswith("https://developers.openai.com/")
+    assert llm_providers.SETTINGS_ATTR_FOR_MODEL[llm_providers.MODEL_SOL] == "openai_gpt_sol"
+    assert llm_providers.ENV_VAR_FOR_MODEL[llm_providers.MODEL_ASTRA] == "OPENAI_GPT_ASTRA"
+
+
+#: The vendor's published list prices of 2026-12-26 (USD per 1M tokens:
+#: input, cached input, output), written out so the registry cannot drift
+#: from them unnoticed. Batch is half of each.
+PUBLISHED_PRICES = {
+    "gpt-6-luna": (0.10, 0.01, 0.50),
+    "gpt-6.1-terra": (1.00, 0.05, 5.00),
+    "gpt-6.2-sol": (2.00, 0.10, 10.00),
+    "gpt-6.3-astra": (8.00, 0.40, 40.00),
+}
+
+
+@pytest.mark.parametrize("model", sorted(PUBLISHED_PRICES))
+def test_the_registry_carries_the_published_prices(model: str) -> None:
+    prices = REGISTRY["models"][model]["prices"]
+    assert (prices["input"], prices["cached_input"], prices["output"]) == PUBLISHED_PRICES[model]
+    assert (prices["batch_input"], prices["batch_cached_input"], prices["batch_output"]) == tuple(
+        round(value / 2, 6) for value in PUBLISHED_PRICES[model]
+    )
+
+
+def test_a_task_names_a_tier_never_a_model_id() -> None:
+    for task, policy in REGISTRY["tasks"].items():
+        assert policy["tier"] in llm_providers.TIERS, task
+        assert "model" not in policy, task
+        assert llm_providers.model_for(task) == llm_providers.MODEL_FOR_TIER[policy["tier"]]
+
+
+#: Product code that is offline only. Astra may serve these and nothing else.
+OFFLINE_TASKS = {"prompt_optimisation", "draft_adjudication"}
+
+
+def test_no_live_product_task_maps_to_astra() -> None:
+    astra = {task for task, tier in llm_providers.TIER_FOR_TASK.items() if tier == "astra"}
+    assert astra == OFFLINE_TASKS
+    assert llm_providers.OFFLINE_TIERS == {"astra"}
+    for task in OFFLINE_TASKS:
+        assert not llm_providers.is_interactive(task)
+
+
+def test_no_product_code_names_an_offline_task() -> None:
+    """The offline tasks may be called only from `app/evaluation/`."""
+    offenders = []
+    for path in sorted(APP_ROOT.rglob("*.py")):
+        if path.is_relative_to(APP_ROOT / "evaluation") or path.is_relative_to(APP_ROOT / "config"):
+            continue
+        for number, line in _code_lines(path):
+            for task in OFFLINE_TASKS:
+                if f'"{task}"' in line or f"'{task}'" in line:
+                    offenders.append(f"{path.relative_to(APP_ROOT.parent)}:{number} {task}")
+    assert not offenders, offenders
+
+
+def test_every_effort_is_one_the_model_accepts() -> None:
+    for task, policy in REGISTRY["tasks"].items():
+        model = llm_providers.model_for(task)
+        assert policy["reasoning_effort"] in REGISTRY["models"][model]["reasoning_efforts"], task
+    # Sol and Astra reject `none` at the vendor.
+    for model in (llm_providers.MODEL_SOL, llm_providers.MODEL_ASTRA):
+        assert "none" not in llm_providers.accepted_efforts(model)
 
 
 @pytest.mark.parametrize("task_type", sorted(llm_providers.MODEL_FOR_TASK))
@@ -221,7 +308,12 @@ def test_the_aggregator_has_no_task_type() -> None:
 #: this file. A `claude-` id in executable source is now a failure, which is the
 #: correct meaning of "Anthropic is removed rather than kept as a fallback".
 _FORBIDDEN_MODEL_PATTERNS = [
-    re.compile(r"\bgpt-(?!6\.1-terra\b|6-luna\b)[a-z0-9.\-]+", re.I),
+    re.compile(
+        r"\bgpt-(?!(?:"
+        + "|".join(re.escape(model[len("gpt-"):]) for model in sorted(REGISTRY["models"]))
+        + r")\b)[a-z0-9.\-]+",
+        re.I,
+    ),
     re.compile(r"\bclaude-[a-z0-9.\-]+", re.I),
     re.compile(r"\bllama-[0-9]", re.I),
     re.compile(r"\bgemini-[a-z0-9.\-]+", re.I),
@@ -245,7 +337,7 @@ def test_the_grep_would_catch_a_third_model() -> None:
     stopped being enforced. So: the permitted ids pass, and near-misses of them
     do not.
     """
-    permitted = (llm_providers.MODEL_TERRA, llm_providers.MODEL_LUNA)
+    permitted = tuple(sorted(llm_providers.ALLOWED_MODELS))
     for identifier in permitted:
         line = f'MODEL = "{identifier}"'
         assert not any(p.search(line) for p in _FORBIDDEN_MODEL_PATTERNS), identifier
@@ -254,6 +346,8 @@ def test_the_grep_would_catch_a_third_model() -> None:
         "gpt-4o",
         "gpt-6-sol",
         "gpt-5.7-terra",
+        "gpt-6.2-solar",
+        "gpt-6.3-astral",
         "claude-sonnet-5",
         "claude-haiku-4-5-20251001",
         "gemini-2.0-flash",
@@ -364,8 +458,8 @@ def test_no_other_model_id_appears_in_executable_code() -> None:
                             f"{match.group(0)!r}"
                         )
     assert not offenders, (
-        f"This platform permits exactly {llm_providers.MODEL_TERRA}, "
-        f"{llm_providers.MODEL_LUNA} and {llm_providers.EMBEDDING_MODEL}. "
+        f"This platform permits exactly {sorted(llm_providers.ALLOWED_MODELS)} "
+        f"and {llm_providers.EMBEDDING_MODEL}. "
         f"These executable lines name another model:\n  " + "\n  ".join(offenders)
     )
 
@@ -554,3 +648,154 @@ def test_remarks_and_probes_are_written_on_their_own_task_types() -> None:
 
     assert remarks.REMARK_TASK_TYPE == "remark_writing"
     assert gap_analysis.PROBE_TASK_TYPE == "gap_probe_writing"
+
+
+# ── The tier table (developer approval 2026-12-26), transcribed ──────────────
+#
+# Written out literally, independently of the registry: a task that moves tier
+# has to be moved twice to pass.
+
+EXPECTED_TIER = {
+    # Luna: extract, classify, route.
+    "extraction": "luna",
+    "bgv_reply_extraction": "luna",
+    "context_prefix": "luna",
+    "fill_blank_equivalence": "luna",
+    # Terra: judge, write, converse.
+    "skills_drafting": "terra",
+    "assessment_context": "terra",
+    "leadership_draft": "terra",
+    "yukti_matching": "terra",
+    "conversation_turn": "terra",
+    "interview_question_writing": "terra",
+    "answer_evaluation": "terra",
+    "dimension_evaluation": "terra",
+    "triangulation": "terra",
+    "project_evidence": "terra",
+    "coding_quality_review": "terra",
+    "report_synthesis": "terra",
+    "remark_writing": "terra",
+    "gap_probe_writing": "terra",
+    "company_profile_research": "terra",
+    "bd_reach_evaluate": "terra",
+    # Kept on Terra until the Luna writing harness lands (a later lane).
+    "jd_generation": "terra",
+    "email_composition": "terra",
+    # Sol: the rubric, and the third grade code asks for.
+    "rubric_writing": "sol",
+    "answer_adjudication": "sol",
+    # Astra: offline only.
+    "prompt_optimisation": "astra",
+    "draft_adjudication": "astra",
+}
+
+
+def test_the_tier_table_covers_every_task_and_nothing_else() -> None:
+    assert set(EXPECTED_TIER) == set(llm_providers.TIER_FOR_TASK)
+
+
+@pytest.mark.parametrize("task_type,tier", sorted(EXPECTED_TIER.items()))
+def test_each_task_runs_on_its_tier(task_type: str, tier: str) -> None:
+    assert llm_providers.tier_for(task_type) == tier
+    assert llm_providers.model_for(task_type) == llm_providers.MODEL_FOR_TIER[tier]
+
+
+def test_the_interactive_tasks_include_the_live_turn() -> None:
+    for task in ("conversation_turn", "interview_question_writing", "fill_blank_equivalence"):
+        assert llm_providers.is_interactive(task), task
+    for task in ("report_synthesis", "dimension_evaluation", "answer_adjudication"):
+        assert not llm_providers.is_interactive(task), task
+
+
+# ── tier_override: evaluation only ───────────────────────────────────────────
+
+
+def test_product_code_cannot_override_a_tier() -> None:
+    import asyncio
+
+    from app.services import llm_router
+
+    with pytest.raises(ValueError, match="evaluation_run"):
+        asyncio.run(
+            llm_router.invoke_llm(
+                "answer_evaluation",
+                [{"role": "user", "content": "x"}],
+                tier_override="sol",
+            )
+        )
+
+
+def test_an_evaluation_run_may_override_a_tier(monkeypatch) -> None:
+    import asyncio
+
+    from app.services import llm_router
+
+    seen: list[str] = []
+
+    async def inner(task_type, messages, *args, model=None, **kwargs):
+        seen.append(model)
+        return "ok"
+
+    monkeypatch.setattr(llm_router, "_invoke_llm_inner", inner)
+
+    async def compare() -> None:
+        with llm_router.evaluation_run():
+            for tier in ("luna", "terra", "sol"):
+                await llm_router.invoke_llm(
+                    "answer_evaluation", [{"role": "user", "content": "x"}], tier_override=tier
+                )
+        await llm_router.invoke_llm("answer_evaluation", [{"role": "user", "content": "x"}])
+
+    asyncio.run(compare())
+    assert seen == [
+        llm_providers.MODEL_LUNA,
+        llm_providers.MODEL_TERRA,
+        llm_providers.MODEL_SOL,
+        llm_providers.MODEL_TERRA,
+    ]
+    with pytest.raises(ValueError, match="Unknown tier"):
+        with llm_router.evaluation_run():
+            asyncio.run(
+                llm_router.invoke_llm(
+                    "answer_evaluation", [{"role": "user", "content": "x"}], tier_override="nova"
+                )
+            )
+
+
+def _override_users(source: str) -> list[int]:
+    """Lines that pass `tier_override=` or enter `evaluation_run`."""
+    import ast
+
+    lines: list[int] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.keyword) and node.arg == "tier_override":
+            lines.append(node.value.lineno)
+        elif isinstance(node, ast.Attribute) and node.attr == "evaluation_run":
+            lines.append(node.lineno)
+        elif isinstance(node, ast.Name) and node.id == "evaluation_run":
+            lines.append(node.lineno)
+        elif isinstance(node, ast.alias) and node.name == "evaluation_run":
+            lines.append(0)
+    return lines
+
+
+def test_the_override_sweep_sees_a_caller() -> None:
+    """Positive control, so the sweep below cannot pass by seeing nothing."""
+    assert _override_users("llm_router.invoke_llm('x', [], tier_override='sol')")
+    assert _override_users("with llm_router.evaluation_run():\n    pass")
+    assert not _override_users("llm_router.invoke_llm('x', [])")
+
+
+def test_no_product_code_overrides_a_tier() -> None:
+    offenders = []
+    scanned = 0
+    for path in sorted(APP_ROOT.rglob("*.py")):
+        if path.is_relative_to(APP_ROOT / "evaluation"):
+            continue
+        if path == APP_ROOT / "services" / "llm_router.py":
+            continue
+        scanned += 1
+        lines = _override_users(path.read_text(encoding="utf-8"))
+        offenders += [f"{path.relative_to(APP_ROOT.parent)}:{n}" for n in lines]
+    assert scanned > 100, scanned
+    assert not offenders, offenders

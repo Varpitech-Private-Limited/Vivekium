@@ -38,6 +38,7 @@ from app.workers.schedule import (
     NIGHTLY_EXPRESSION,
     NIGHTLY_TIMEZONE,
     SCHEDULE,
+    WEEKLY_EXPRESSION,
     WORKING_HOURS_EXPRESSION,
 )
 
@@ -75,19 +76,30 @@ def test_every_nightly_sweep_has_its_rule_and_every_rule_its_sweep() -> None:
 
 
 def test_nothing_runs_more_often_than_nightly() -> None:
-    """Except the outbox check, hourly in India working hours (W-38)."""
+    """Except the outbox check, hourly in India working hours (W-38). The
+    drift check runs weekly, less often than nightly (Humalligence O4)."""
     source = _source(MODULE)
     assert "rate(" not in source, "a rate() rule is a sweep that keeps the database awake"
     expressions = re.findall(r"schedule_expression\s*=\s*(.+)", source)
     assert expressions == [
-        f'contains(local.working_hours, each.key) ? "{WORKING_HOURS_EXPRESSION}" : "{NIGHTLY_EXPRESSION}"'
+        f'contains(local.working_hours, each.key) ? "{WORKING_HOURS_EXPRESSION}" : '
+        f'contains(local.weekly, each.key) ? "{WEEKLY_EXPRESSION}" : "{NIGHTLY_EXPRESSION}"'
     ], expressions
     match = re.search(r"working_hours\s*=\s*toset\(\[(.*?)\]\)", source, re.S)
     assert match, "infra/modules/schedules: the `working_hours` list moved or changed shape"
     working = {entry.task for entry in SCHEDULE if entry.expression == WORKING_HOURS_EXPRESSION}
     assert set(re.findall(r'"([\w.]+)"', match.group(1))) == working
     assert working == {"pickready.sweep_background_jobs"}, "only the outbox check runs by day"
-    assert {entry.expression for entry in SCHEDULE} == {NIGHTLY_EXPRESSION, WORKING_HOURS_EXPRESSION}
+    match = re.search(r"weekly\s*=\s*toset\(\[(.*?)\]\)", source, re.S)
+    assert match, "infra/modules/schedules: the `weekly` list moved or changed shape"
+    weekly = {entry.task for entry in SCHEDULE if entry.expression == WEEKLY_EXPRESSION}
+    assert set(re.findall(r'"([\w.]+)"', match.group(1))) == weekly
+    # Weekly is LESS often than nightly; only the drift check needs it (O4).
+    assert weekly == {"pickready.check_ai_drift"}
+    assert re.fullmatch(r"cron\(0 \d+ \? \* (MON|TUE|WED|THU|FRI|SAT|SUN) \*\)", WEEKLY_EXPRESSION)
+    assert {entry.expression for entry in SCHEDULE} == {
+        NIGHTLY_EXPRESSION, WORKING_HOURS_EXPRESSION, WEEKLY_EXPRESSION,
+    }
     assert WORKING_HOURS_EXPRESSION == "cron(0 8-21 * * ? *)"
     zones = re.findall(r'schedule_expression_timezone\s*=\s*"([^"]+)"', source)
     assert zones == [NIGHTLY_TIMEZONE], zones

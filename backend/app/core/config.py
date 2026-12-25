@@ -307,6 +307,32 @@ class Settings(BaseSettings):
     # log line and no empty result to notice.
     voyage_context_4: str = ""
 
+    # Humalligence L1
+    # The model layer (I-43): `config/model_registry.json` names one key per
+    # model. Sol and Astra are the two tiers above Terra; Astra serves offline
+    # work only. Unset keys raise for the tasks that need them, never a switch.
+    openai_gpt_sol: str = ""
+    openai_gpt_astra: str = ""
+    # Strict structured output: every JSON call sends its schema from
+    # `config/output_schemas.py` instead of `json_object`. Off until the lead's
+    # live check.
+    llm_strict_json_schema: bool = False
+    # Send each task's `reasoning_effort` from the registry, never a value the
+    # model rejects. Off until the lead's live check.
+    llm_reasoning_effort: bool = False
+    # One `agent_execution_traces` row per model call (agent_type
+    # 'model_call'), written in its own short session after the call; a failed
+    # write is logged and never fails the call. Off by default: with no
+    # database every write costs a refused connection. The per-company spend
+    # cap reads these rows, so it needs this on.
+    ai_call_traces: bool = False
+    # S5: a company's estimated model spend per India calendar day, in USD,
+    # over every paid AI call, read from the traces above (so it needs
+    # AI_CALL_TRACES on). Over it, background work is deferred to midnight;
+    # a live interview turn and finished-assessment scoring go on with an
+    # alert. 0 disables it.
+    ai_daily_budget_usd_per_company: float = 20.0
+
     # `llm_key_encryption_secret` WAS DELETED ON 2026-09-24. Nothing in the tree
     # read it: the router that decrypted the multi-vendor key roster went with
     # that roster, and migration 0128 drops the roster's table (only when it is
@@ -322,6 +348,12 @@ class Settings(BaseSettings):
     # already holding vectors. Changing this is a re-embed of every row, not a
     # config change.
     embedding_dimensions: int = 1024
+    #: AI-04: semantic reads compare only vectors stamped with the current
+    #: model and contract, and log how many they excluded. Off is the earlier
+    #: behaviour (every vector compared). Turn on only after
+    #: `scripts/reembed.py` has stamped every vector: until then an unstamped
+    #: legacy profile, job or chunk drops out of semantic search.
+    embedding_provenance_filter: bool = False
 
     # Advanced web search for the BD Portal's AI Reach agent
     # (services/web_research.py). OPTIONAL: with no key the "from the internet"
@@ -624,6 +656,21 @@ class Settings(BaseSettings):
     #: stops a permanent state re-paying the other skills' evaluations forever.
     miti_not_assessed_attempts: int = Field(default=3, ge=1)
 
+    # ── Humalligence L7: outcome calibration records (F1) ───────────────────
+    #: On: a move to shortlisted, interview completed, offer extended, joined
+    #: or rejected writes a `calibration_records` outcome row carrying the
+    #: prediction's words frozen at that moment (`calibration.record_outcome_signal`).
+    #: Off: nothing is written. Internal data; no screen reads it.
+    calibration_outcome_records: bool = False
+
+    # ── Humalligence L7: durable scoring pipeline (T2) ──────────────────────
+    #: On: a scoring run stores its graded and composed stage before writing
+    #: (`assessment_pipeline.checkpoints`), so a failure in the writes resumes
+    #: without paying the models again; and a sweep's re-run of scoring is sent
+    #: to the bulk queue (`dispatch.PRIORITY_BULK`), so it cannot take the
+    #: scoring capacity of a run that was just ordered. Off: neither.
+    durable_scoring_pipeline: bool = False
+
     @model_validator(mode="after")
     def _siddhi_support_similarity_in_range(self) -> "Settings":
         """A cosine floor outside (0, 1] is a verdict decided by configuration.
@@ -898,6 +945,10 @@ class Settings(BaseSettings):
     #: decision runs the behaviour it runs today, and turning the cross-encoder
     #: on is an explicit act.
     retrieval_reranker: str = "lexical"
+    #: Which Voyage rerank model the cross-encoder calls: `rerank-2.5` (the
+    #: default until the recorded comparison, Legacy at the vendor) or
+    #: `rerank-3` (Active). Validated by `rag.reranker.configured_model`.
+    retrieval_rerank_model: str = "rerank-2.5"
     #: Whether a situating prefix is generated at index time.
     retrieval_contextual_prefix: bool = True
     #: The reranker's credential, named after the model it unlocks (rerank-2.5),
@@ -907,6 +958,28 @@ class Settings(BaseSettings):
     #: "embedding is not configured", so an unset value here is a RECORDED
     #: degradation rather than an embedding outage wearing a reranker's name.
     voyage_rerank_2_5: str = ""
+
+    # ── Yukti resume reading (lane L5, 2026-12-26). Default off: each changes
+    # what the model reads or how often, and none has had a live check. ──
+    #: An over-long resume reaches the model as passages chosen from the whole
+    #: text per Must-have skill (`yukti.inputs.select_passages`), within the
+    #: same character budget, instead of its first `RESUME_CHARS`.
+    yukti_whole_resume_passages: bool = False
+    #: A reading with a Must-have read as "some", a dropped quote, or a pre
+    #: score near a grade floor is read twice more and the majority kept
+    #: (`yukti.reread`). Up to three model calls for such a resume.
+    yukti_reread: bool = False
+    #: The resume scrub also removes honorifics, third-person pronouns and
+    #: gendered nouns, and neutralises gendered job titles (`yukti.anonymise`).
+    yukti_neutralise_gendered_terms: bool = False
+
+    # ── Alternative embeddings (R2, `services/embedding_variants`). Read by the
+    # comparison only: no vector write calls that module yet, and switching is
+    # a full re-embed. Defaults are today's voyage-4 for both sides. ──
+    embedding_document_model: str = "voyage-4"
+    embedding_query_model: str = "voyage-4"
+    #: Documents and queries go to Voyage's contextualized endpoint.
+    embedding_contextualized: bool = False
 
     # Payments: Razorpay Orders, one-time credit purchases. The Key ID is public
     # (Checkout needs it in the browser and receives it on the purchase
@@ -1036,6 +1109,21 @@ class Settings(BaseSettings):
     # Outbound-delivery retry cap. Email retries transient failures with
     # exponential backoff and jitter. Permanent failures never retry.
     delivery_max_retries: int = 3  # initial attempt + up to 3 retries
+
+    # Evaluation (Humalligence E5, O4; docs/operations/EVALUATION.md). Offline
+    # tools only: nothing on a request path reads these.
+    #: USD a `scripts/eval.sh --live` run may spend before it stops itself.
+    eval_live_usd_cap: float = Field(default=10.0, ge=0.0)
+    #: `module:factory` returning the live grader (the lead wires the router).
+    #: Empty: live mode refuses with a message.
+    eval_live_grader: str = ""
+    #: `module:attr` holding the USD per million token prices (the registry).
+    eval_live_prices: str = ""
+    #: The weekly drift check re-grades a fixed synthetic set with the live
+    #: models, so it is OFF until the lead turns it on.
+    ai_drift_check_enabled: bool = False
+    #: Agreement with the stored run below this logs `ai.drift`.
+    ai_drift_agreement_threshold: float = Field(default=0.9, ge=0.0, le=1.0)
 
     @model_validator(mode="after")
     def validate_platform_senders(self) -> "Settings":

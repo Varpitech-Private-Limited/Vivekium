@@ -63,6 +63,8 @@ An unreachable endpoint with no timeout does not fail, it hangs, which silently 
 
 Each queue has its own concurrency cap and dead-letter queue (`infra/modules/queues`, five receives), and an alarm on each dead-letter queue. `tests/test_task_registry.py` pins the queue of every task, requires every scheduled sweep on `data-duties`, and checks the names against Terraform. An SQS event source refuses a function whose timeout exceeds the queue's visibility timeout, so short queues go to `worker` and long ones to `worker-long`; `tests/test_foundation_terraform.py` checks the pairing.
 
+**Priority (Humalligence T2, decided, pending: behind `DURABLE_SCORING_PIPELINE`, off).** `dispatch` and `dispatch_after_commit` take `priority=PRIORITY_INTERACTIVE` (the default: the task's own queue) or `PRIORITY_BULK`. With the setting on, a bulk dispatch is sent to `bulk`, whose consumer runs every task, so a sweep's re-runs (the hourly `release_held_assessments` re-ordering scoring and V-HINT Analyses) cannot take the `scoring` capacity of a run that was just ordered. The ledger row records the queue (`payload.queue`) and a re-drive sends to it. No sixth queue; the registry's declared queue is unchanged (`dispatch.routed`).
+
 **Ceilings.** A task in a worker runs at most the function timeout (900 s on `worker-long`). Matching over a large pool and scoring that nears it are to be split (CLOUD_WORKLOADS group 3), not moved to a container.
 
 Delivery cannot wait behind an LLM chain because the two kinds of work do not share a queue. `backend/tests/test_email_delivery.py` asserts it against the registry rather than a hand-kept list.

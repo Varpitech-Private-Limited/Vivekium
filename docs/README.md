@@ -127,6 +127,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [SECURITY_HARDENING_2026-12-25.md](operations/SECURITY_HARDENING_2026-12-25.md) | The infrastructure and CI/CD hardening of 2026-12-25: what was built (release and a bootstrap apply pending) and the decisions owed by the owner (review gate, WAF, DMARC, egress, logging, CAA) |
 | [BGV_LEGACY_DOCUMENTS.md](operations/BGV_LEGACY_DOCUMENTS.md) | Candidate verification-document upload is retired; retention and erasure plan for the legacy files (purge decided, pending) |
 | [LEGACY_TABLES.md](operations/LEGACY_TABLES.md) | Every table and column dropped or kept as history, with the reason |
+| [EVALUATION.md](operations/EVALUATION.md) | The evaluation sets, the solo labelling tool, `scripts/eval.sh`, the release gate and the AI health, drift and calibration reports |
 | [SKIPS.md](operations/SKIPS.md) | The declared skip inventory, enforced by a test |
 | [development-storage-policy.md](engineering/development-storage-policy.md) | Permanent workspace hygiene policy |
 
@@ -145,6 +146,8 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md](verification/STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md) | Staff host, two-way sign-in, demo scope and the candidates page: release and live check, 2026-12-23 |
 | [DEMO_WALK_2026-12-23.md](verification/DEMO_WALK_2026-12-23.md) | Every page and control of the demo walked in CI as every sample person: 0 faults |
 | [ASSESSMENT_RELEASE_2026-12-24.md](verification/ASSESSMENT_RELEASE_2026-12-24.md) | The 30 question paper, readiness, projects, V-HINT report 4.0 and the demo (W-89 to W-99): release and live check, 2026-12-24 |
+| [SITE_EDITS_RELEASE_2026-12-26.md](verification/SITE_EDITS_RELEASE_2026-12-26.md) | Insights, office-only demo booking, film v2 and the stage table in Intelligence (W-108 to W-112): release and live checks, 2026-12-26 |
+| [HUMALLIGENCE_LIVE_SMOKE_2026-12-26.md](verification/HUMALLIGENCE_LIVE_SMOKE_2026-12-26.md) | Humalligence model layer: every strict JSON schema and reasoning effort accepted live on Luna and Terra (synthetic prompts, USD 0.0017); Sol and Astra not run (no key), 2026-12-26 |
 | [AI_INTERVIEW_RELEASE_2026-12-25.md](verification/AI_INTERVIEW_RELEASE_2026-12-25.md) | The Vivekium AI interview and Sarvam voice relay (W-106, W-107): release, live checks and what was not checked, 2026-12-25 |
 | [HARDENING_RELEASE_2026-12-25.md](verification/HARDENING_RELEASE_2026-12-25.md) | The security, performance and token hardening pass (PRs 213 to 217): releases, live Lighthouse and what was not done, 2026-12-25 |
 | [SITE_REWORK_RELEASE_2026-12-24.md](verification/SITE_REWORK_RELEASE_2026-12-24.md) | The website rework, light only and violet as accent (W-102 to W-105): release and live check, 2026-12-24 |
@@ -152,6 +155,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [OWNER_SPECS_RELEASE_2026-12-22.md](verification/OWNER_SPECS_RELEASE_2026-12-22.md) | The release of job access, the Intelligence Dashboard and the owner's website text |
 | [OPTIMISATION_2026-12-22.md](verification/OPTIMISATION_2026-12-22.md) | Local before and after measurements of the 2026-12-22 performance and reliability change: defects fixed, query growth, read latency, first-load scripts, suites |
 | [DEMO_BOOKINGS_RELEASE_2026-12-21.md](verification/DEMO_BOOKINGS_RELEASE_2026-12-21.md) | The release of demo bookings, the theme choice, loaders and the legal card (W-72 to W-75) |
+| [AI_SECURITY_L2_2026-12-26.md](verification/AI_SECURITY_L2_2026-12-26.md) | Test evidence for the AI security findings AI-01, 02, 04, 08, 09, 12, 13 and the attack suite (branch, not released) |
 
 ### `history/`: provenance, never instructions
 

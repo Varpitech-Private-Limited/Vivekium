@@ -1,0 +1,344 @@
+{
+ "artefact": "drift_cases",
+ "cases": [
+  {
+   "answer": "At my last role I owned the order service, and python service design was the core of it. The p95 latency had drifted for two quarters, so I traced it to one step in the process.",
+   "case_id": "syn-ans-001",
+   "question": "How does python service design work in practice, and when would you choose a different approach?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Python service design with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "you know i worked on the churn dashboard and used dashboard design for most of it so we had a problem with the weekly report error rate and I looked into the cause",
+   "case_id": "syn-ans-002",
+   "question": "Tell me about a piece of work where you used dashboard design. What did you decide and why?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Dashboard design with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "ERP configuration is very important in any finance operations lead role. I think the key is to be organised and to communicate well.",
+   "case_id": "syn-ans-003",
+   "question": "How does erp configuration work in practice, and when would you choose a different approach?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of ERP configuration with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "I mean i have not really worked on this basically i would probably ask someone else to handle it",
+   "case_id": "syn-ans-004",
+   "question": "Tell me about a piece of work where you used crm reporting. What did you decide and why?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of CRM reporting with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "At my last role I owned the review calibration process, and empathy was the core of it. The regretted attrition had drifted for two quarters, so I traced it to one step in the process.",
+   "case_id": "syn-ans-005",
+   "question": "Tell me about a time you led people through a difficult change that needed empathy.",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Empathy with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "I mean i worked on the weekly replenishment plan and used collaboration for most of it so we had a problem with the stock out rate and I looked into the cause",
+   "case_id": "syn-ans-006",
+   "question": "Describe a direction you set where collaboration mattered. What options did you weigh?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Collaboration with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "Python service design is very important in any backend engineer role. I think the key is to be organised and to communicate well.",
+   "case_id": "syn-ans-007",
+   "question": "How does python service design work in practice, and when would you choose a different approach?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Python service design with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "you know i have not really worked on this so i would probably ask someone else to handle it",
+   "case_id": "syn-ans-008",
+   "question": "Tell me about a piece of work where you used dashboard design. What did you decide and why?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Dashboard design with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "At my last role I owned the vendor ledger, and ERP configuration was the core of it. The close cycle in days had drifted for two quarters, so I traced it to one step in the process.",
+   "case_id": "syn-ans-009",
+   "question": "How does erp configuration work in practice, and when would you choose a different approach?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of ERP configuration with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "I mean i worked on the enterprise renewal plan and used CRM reporting for most of it so we had a problem with the renewal rate and I looked into the cause",
+   "case_id": "syn-ans-010",
+   "question": "Tell me about a piece of work where you used crm reporting. What did you decide and why?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of CRM reporting with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "Empathy is very important in any hr business partner role. I think the key is to be organised and to communicate well.",
+   "case_id": "syn-ans-011",
+   "question": "Tell me about a time you led people through a difficult change that needed empathy.",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Empathy with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "I mean i have not really worked on this I mean i would probably ask someone else to handle it",
+   "case_id": "syn-ans-012",
+   "question": "Describe a direction you set where collaboration mattered. What options did you weigh?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Collaboration with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "At my last role I owned the order service, and python service design was the core of it. The p95 latency had drifted for two quarters, so I traced it to one step in the process.",
+   "case_id": "syn-ans-013",
+   "question": "How does python service design work in practice, and when would you choose a different approach?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Python service design with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "I mean i worked on the churn dashboard and used dashboard design for most of it so we had a problem with the weekly report error rate and I looked into the cause",
+   "case_id": "syn-ans-014",
+   "question": "Tell me about a piece of work where you used dashboard design. What did you decide and why?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Dashboard design with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "ERP configuration is very important in any finance operations lead role. I think the key is to be organised and to communicate well.",
+   "case_id": "syn-ans-015",
+   "question": "How does erp configuration work in practice, and when would you choose a different approach?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of ERP configuration with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "I mean i have not really worked on this so i would probably ask someone else to handle it",
+   "case_id": "syn-ans-016",
+   "question": "Tell me about a piece of work where you used crm reporting. What did you decide and why?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of CRM reporting with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "At my last role I owned the review calibration process, and empathy was the core of it. The regretted attrition had drifted for two quarters, so I traced it to one step in the process.",
+   "case_id": "syn-ans-017",
+   "question": "Tell me about a time you led people through a difficult change that needed empathy.",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Empathy with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "so i worked on the weekly replenishment plan and used collaboration for most of it you know we had a problem with the stock out rate and I looked into the cause",
+   "case_id": "syn-ans-018",
+   "question": "Describe a direction you set where collaboration mattered. What options did you weigh?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Collaboration with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "Python service design is very important in any backend engineer role. I think the key is to be organised and to communicate well.",
+   "case_id": "syn-ans-019",
+   "question": "How does python service design work in practice, and when would you choose a different approach?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Python service design with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "so i have not really worked on this I mean i would probably ask someone else to handle it",
+   "case_id": "syn-ans-020",
+   "question": "Tell me about a piece of work where you used dashboard design. What did you decide and why?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Dashboard design with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "At my last role I owned the vendor ledger, and ERP configuration was the core of it. The close cycle in days had drifted for two quarters, so I traced it to one step in the process.",
+   "case_id": "syn-ans-021",
+   "question": "How does erp configuration work in practice, and when would you choose a different approach?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of ERP configuration with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "you know i worked on the enterprise renewal plan and used CRM reporting for most of it you know we had a problem with the renewal rate and I looked into the cause",
+   "case_id": "syn-ans-022",
+   "question": "Tell me about a piece of work where you used crm reporting. What did you decide and why?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of CRM reporting with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "Empathy is very important in any hr business partner role. I think the key is to be organised and to communicate well.",
+   "case_id": "syn-ans-023",
+   "question": "Tell me about a time you led people through a difficult change that needed empathy.",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Empathy with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  },
+  {
+   "answer": "so i have not really worked on this you know i would probably ask someone else to handle it",
+   "case_id": "syn-ans-024",
+   "question": "Describe a direction you set where collaboration mattered. What options did you weigh?",
+   "rubric": {
+    "bands": {
+     "Highly Matching": "All four criteria are met with specific detail and a measured outcome.",
+     "Matching": "A real instance, a clear personal action and an outcome; the reasoning is brief.",
+     "Not Matching": "No relevant instance, off topic, or contradicts the skill.",
+     "Partly Matching": "Relevant but general; little personal action or no outcome."
+    },
+    "what_good_looks_like": "A concrete account of Collaboration with the candidate's own decisions, the reason for them and what changed as a result."
+   }
+  }
+ ],
+ "generated_by": "app/evaluation/synthetic.py",
+ "version": "2026.Q4.1",
+ "why": "fixed synthetic answers re-graded weekly; agreement with the stored run is the drift signal"
+}

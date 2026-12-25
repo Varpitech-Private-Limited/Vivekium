@@ -81,11 +81,17 @@ def candidates() -> list[retrieval.RetrievedChunk]:
 
 
 class _Settings:
-    """Only the two attributes this module reads."""
+    """Only the three attributes this module reads."""
 
-    def __init__(self, backend: str = reranker.RERANKER_VOYAGE, key: str = "vk-test"):
+    def __init__(
+        self,
+        backend: str = reranker.RERANKER_VOYAGE,
+        key: str = "vk-test",
+        model: str = reranker.RERANK_MODEL,
+    ):
         self.retrieval_reranker = backend
         self.voyage_rerank_2_5 = key
+        self.retrieval_rerank_model = model
 
 
 def _settings(monkeypatch: pytest.MonkeyPatch, **kwargs) -> None:
@@ -187,9 +193,8 @@ async def test_reranking_changes_the_order_the_lexical_pass_produced(
 async def test_the_model_is_the_stable_one_and_top_k_reaches_the_vendor(
     monkeypatch, candidates
 ) -> None:
-    """`rerank-3` is Preview. A preview model under a grade-adjacent pipeline
-    is the `voyage-context-4` mistake repeated, so the id is pinned here as
-    well as in the module."""
+    """The default stays `rerank-2.5` until the recorded comparison moves it,
+    so the id is pinned here as well as in the module."""
     _settings(monkeypatch)
     client = _FakeClient(order=[1, 0])
     _install_client(monkeypatch, client)
@@ -419,3 +424,56 @@ def test_a_vendor_error_message_never_carries_the_response_body() -> None:
     )
     assert str(error) == "vendor_error: AuthenticationError"
     assert error.reason == reranker.REASON_VENDOR_ERROR
+
+
+# ── R1: rerank-3 is selectable, and an instruction rides on the query ────────
+
+
+@pytest.mark.asyncio
+async def test_rerank_3_is_selectable_by_setting(monkeypatch, candidates) -> None:
+    _settings(monkeypatch, model="rerank-3")
+    client = _FakeClient(order=[1, 0])
+    _install_client(monkeypatch, client)
+    outcome = await reranker.rerank_chunks(
+        _QUERY, candidates, top_k=2, lexical_scorer=retrieval.lexical_affinity
+    )
+    assert client.calls[0]["model"] == "rerank-3"
+    assert outcome.reranker == reranker.RERANKER_VOYAGE
+
+
+@pytest.mark.parametrize("model", ["", "rerank-1", "rerank-3-preview"])
+def test_a_rerank_model_outside_the_set_raises(monkeypatch, model) -> None:
+    _settings(monkeypatch, model=model)
+    with pytest.raises(ValueError, match="RETRIEVAL_RERANK_MODEL"):
+        reranker.configured_model()
+
+
+@pytest.mark.asyncio
+async def test_an_instruction_is_prefixed_to_the_query_the_vendor_reads(
+    monkeypatch, candidates
+) -> None:
+    _settings(monkeypatch)
+    client = _FakeClient(order=[1, 0])
+    _install_client(monkeypatch, client)
+    await reranker.rerank_chunks(
+        _QUERY, candidates, top_k=2, lexical_scorer=retrieval.lexical_affinity,
+        instruction="Good evidence: ran Kafka in production.",
+    )
+    assert client.calls[0]["query"] == f"Good evidence: ran Kafka in production.\n\n{_QUERY}"
+    assert reranker.instructed_query(_QUERY, None) == _QUERY
+    assert reranker.instructed_query(_QUERY, "  ") == _QUERY
+
+
+@pytest.mark.asyncio
+async def test_the_lexical_pass_never_reads_the_instruction(monkeypatch, candidates) -> None:
+    _settings(monkeypatch, backend=reranker.RERANKER_LEXICAL)
+    seen: list[str] = []
+
+    def scorer(query, chunk):
+        seen.append(query)
+        return retrieval.lexical_affinity(query, chunk)
+
+    await reranker.rerank_chunks(
+        _QUERY, candidates, top_k=2, lexical_scorer=scorer, instruction="anything"
+    )
+    assert set(seen) == {_QUERY}

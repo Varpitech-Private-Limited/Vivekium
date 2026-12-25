@@ -18,7 +18,6 @@ nothing is written.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -27,7 +26,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.prompts import registry
+from app.prompts import fragments, registry
 from app.services import agent_loop, compensation_guard, llm_router, rating
 from app.services.agent_loop import Defect
 from app.services.projects.evidence import steering_lines
@@ -204,17 +203,14 @@ async def invoke(
     messages = [
         {"role": "system", "content": registry.render(prompt)},
         {"role": "user",
-         "content": json.dumps(as_sent(payload), ensure_ascii=False)},
+         "content": fragments.as_json(as_sent(payload))},
     ]
     if reflection:
         messages.append({"role": "user", "content": reflection})
     raw = await llm_router.invoke_llm(
-        TASK_TYPE, messages, response_format_json=True, session=session
+        TASK_TYPE, messages, response_format_json=True, session=session, schema=prompt
     )
-    parsed = json.loads(raw)
-    if not isinstance(parsed, dict):
-        raise ValueError("the reply was not a JSON object")
-    return parsed
+    return agent_loop.json_object(raw)
 
 
 async def run(

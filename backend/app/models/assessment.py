@@ -724,3 +724,29 @@ class ReportDimension(Base, UUIDPKMixin, CreatedAtMixin):
     #: client-facing labels. Labels are copy and copy gets corrected; a label
     #: frozen into an immutable row could not be.
     evidence_sources: Mapped[list | None] = mapped_column(JSONB)
+
+
+class ScoringCheckpoint(Base, UUIDPKMixin, CreatedAtMixin):
+    """A completed stage of one application's scoring run (migration 0172).
+
+    Written and read only by `services/assessment_pipeline/checkpoints`, with
+    `durable_scoring_pipeline` on; deleted in the report's own transaction, so
+    a row exists only between a failed run and the run that resumes it.
+    INTERNAL: the payload is the report's working, never served.
+    """
+
+    __tablename__ = "scoring_checkpoints"
+    __table_args__ = (
+        UniqueConstraint("job_candidate_link_id", "stage", name="uq_scoring_checkpoint_stage"),
+        Index("ix_scoring_checkpoints_tenant", "tenant_id"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    job_candidate_link_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("job_candidate_links.id", ondelete="CASCADE"), nullable=False
+    )
+    stage: Mapped[str] = mapped_column(String(40), nullable=False)
+    input_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)

@@ -1,0 +1,90 @@
+{
+  "_about": "The model registry (I-43). The ONE place a model id, a tier, a price or a per-task model policy is written. app/config/llm_providers.py reads it at import and derives every table from it. Prices are USD per million tokens. A task names a tier, never a model id.",
+  "_efforts_verified": "Live 2026-12-26 (docs/verification/HUMALLIGENCE_LIVE_SMOKE_2026-12-26.md): gpt-6-luna and gpt-6.1-terra accept none, low, medium, high, xhigh; minimal returns 400 unsupported_value. gpt-6.2-sol and gpt-6.3-astra are not verified (no key); minimal and none are left out for them.",
+  "models": {
+    "gpt-6-luna": {
+      "tier": "luna",
+      "provider": "openai",
+      "settings_attr": "openai_gpt_luna",
+      "env_var": "OPENAI_GPT_LUNA",
+      "reasoning_efforts": ["none", "low", "medium", "high", "xhigh"],
+      "json_schema": true,
+      "prompt_caching": true,
+      "batch": true,
+      "prices": {"input": 0.10, "cached_input": 0.01, "output": 0.50, "batch_input": 0.05, "batch_cached_input": 0.005, "batch_output": 0.25},
+      "priced_on": "2026-12-26",
+      "price_source": "https://developers.openai.com/api/docs/pricing"
+    },
+    "gpt-6.1-terra": {
+      "tier": "terra",
+      "provider": "openai",
+      "settings_attr": "openai_gpt_terra",
+      "env_var": "OPENAI_GPT_TERRA",
+      "reasoning_efforts": ["none", "low", "medium", "high", "xhigh"],
+      "json_schema": true,
+      "prompt_caching": true,
+      "batch": true,
+      "prices": {"input": 1.00, "cached_input": 0.05, "output": 5.00, "batch_input": 0.50, "batch_cached_input": 0.025, "batch_output": 2.50},
+      "priced_on": "2026-12-26",
+      "price_source": "https://developers.openai.com/api/docs/pricing"
+    },
+    "gpt-6.2-sol": {
+      "tier": "sol",
+      "provider": "openai",
+      "settings_attr": "openai_gpt_sol",
+      "env_var": "OPENAI_GPT_SOL",
+      "reasoning_efforts": ["low", "medium", "high", "xhigh"],
+      "json_schema": true,
+      "prompt_caching": true,
+      "batch": true,
+      "prices": {"input": 2.00, "cached_input": 0.10, "output": 10.00, "batch_input": 1.00, "batch_cached_input": 0.05, "batch_output": 5.00},
+      "priced_on": "2026-12-26",
+      "price_source": "https://developers.openai.com/api/docs/pricing"
+    },
+    "gpt-6.3-astra": {
+      "tier": "astra",
+      "provider": "openai",
+      "settings_attr": "openai_gpt_astra",
+      "env_var": "OPENAI_GPT_ASTRA",
+      "reasoning_efforts": ["low", "medium", "high", "xhigh"],
+      "json_schema": true,
+      "prompt_caching": true,
+      "batch": true,
+      "prices": {"input": 8.00, "cached_input": 0.40, "output": 40.00, "batch_input": 4.00, "batch_cached_input": 0.20, "batch_output": 20.00},
+      "priced_on": "2026-12-26",
+      "price_source": "https://developers.openai.com/api/docs/pricing"
+    }
+  },
+  "offline_tiers": ["astra"],
+  "tasks": {
+    "extraction": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 8192, "interactive": false},
+    "bgv_reply_extraction": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": false},
+    "context_prefix": {"tier": "luna", "reasoning_effort": "none", "max_completion_tokens": 256, "interactive": false},
+    "fill_blank_equivalence": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 256, "interactive": true},
+
+    "skills_drafting": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 3072, "interactive": false},
+    "assessment_context": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": true},
+    "leadership_draft": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 3072, "interactive": false},
+    "yukti_matching": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 12288, "interactive": false},
+    "conversation_turn": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": true},
+    "interview_question_writing": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 4096, "interactive": true},
+    "answer_evaluation": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 4096, "interactive": false},
+    "dimension_evaluation": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 4096, "interactive": false},
+    "triangulation": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 4096, "interactive": false},
+    "project_evidence": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 4096, "interactive": false},
+    "coding_quality_review": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 4096, "interactive": false},
+    "report_synthesis": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 16384, "interactive": false},
+    "remark_writing": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": false},
+    "gap_probe_writing": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": false},
+    "company_profile_research": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 8192, "interactive": true},
+    "bd_reach_evaluate": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 16384, "interactive": true},
+    "jd_generation": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 4096, "interactive": true, "_note": "stays on terra until the Luna writing harness lands (a later lane)"},
+    "email_composition": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": true, "_note": "stays on terra until the Luna writing harness lands (a later lane)"},
+
+    "rubric_writing": {"tier": "sol", "reasoning_effort": "medium", "max_completion_tokens": 4096, "interactive": false, "_note": "split from interview_question_writing; another lane wires the caller"},
+    "answer_adjudication": {"tier": "sol", "reasoning_effort": "high", "max_completion_tokens": 4096, "interactive": false, "_note": "third grade when two terra grades disagree, sit on a band edge, or a must-have is about to fail"},
+
+    "prompt_optimisation": {"tier": "astra", "reasoning_effort": "high", "max_completion_tokens": 4096, "interactive": false},
+    "draft_adjudication": {"tier": "astra", "reasoning_effort": "high", "max_completion_tokens": 4096, "interactive": false}
+  }
+}

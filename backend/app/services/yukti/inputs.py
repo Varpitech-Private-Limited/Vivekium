@@ -30,8 +30,14 @@ and, from some parsers, a stated CTC), no profile-form aspects, no application
 answers (`answers.py` turns those into words, never scored, never sent). The
 text is anonymised (`yukti.anonymise`, name and employer and institution
 blind), compensation-redacted, and cut to `RESUME_CHARS` on a LINE boundary.
-What the candidate's projects show travels beside it and never enters the
-prompt (`yukti.projects`).
+With `YUKTI_WHOLE_RESUME_PASSAGES` on, a resume over `RESUME_CHARS` is not cut
+at its head: `select_passages` picks, within the same budget, the lines of the
+WHOLE resume that name each Must-have skill, then fills the rest from the top,
+so evidence written on page three still reaches the model. Grounding then
+checks quotes against the whole prepared resume (`CandidateInput.
+grounding_text`), never against the passages alone. Still one resume per
+prompt. What the candidate's projects show travels beside it and never enters
+the prompt (`yukti.projects`).
 """
 from __future__ import annotations
 
@@ -49,7 +55,9 @@ from app.services import (
     conversation_guardrails,
     evaluation_cycles,
 )
+from app.core.config import get_settings
 from app.services.assessment_contract import ContractSkill
+from app.services.hiring import ontology
 from app.services.projects.context import ready_projects
 from app.services.yukti import anonymise, config
 from app.services.yukti.projects import ProjectSupport, support_for
@@ -66,6 +74,7 @@ __all__ = [
     "jd_text",
     "job_context",
     "prepare_resume",
+    "select_passages",
 ]
 
 #: The two buckets a resume is judged on. Behavioural skills are assessed in
@@ -133,6 +142,15 @@ class CandidateInput:
     #: What the candidate's projects show for each judged skill. Never in the
     #: prompt: `yukti.projects` applies it after the resume is grounded.
     projects: Mapping[uuid.UUID, ProjectSupport] = field(default_factory=dict)
+    #: The text quotes are grounded against: the whole prepared resume when
+    #: `passages` is set, else exactly `resume_text`. Never in the prompt.
+    grounding_text: str = ""
+    #: The prompt carries passages chosen from the whole resume, not its head.
+    passages: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.grounding_text:
+            object.__setattr__(self, "grounding_text", self.resume_text)
 
 
 @dataclass(frozen=True)
@@ -215,6 +233,72 @@ class PreparedResume:
     redacted: bool       # compensation lines were removed
     truncated: bool      # the text was cut at RESUME_CHARS
     neutralised: bool    # an instruction-shaped passage was neutralised
+    #: The whole prepared resume, before any cut: what grounding reads.
+    full_text: str = ""
+    #: `text` is passages chosen from `full_text`, not its head.
+    passages: bool = False
+
+
+#: The line put between two passages that are not adjacent in the resume. It
+#: normalises to nothing, so a quote spanning it can never ground.
+PASSAGE_GAP = "[...]"
+
+
+def _line_affinity(line: str, name: str, terms: set[str]) -> int:
+    """How strongly one resume line speaks to one skill. 0 is not at all."""
+    overlap = len(terms & anonymise.terms(line))
+    return overlap + (len(terms) + 1 if ontology.matches(name, line) else 0)
+
+
+def select_passages(text: str, focus: Sequence[tuple[str, str]], limit: int) -> str:
+    """At most `limit` characters of `text`, chosen for the skills in `focus`.
+
+    `focus` is (skill name, evidence line) per Must-have skill, most important
+    first. Deterministic: each skill's lines are ranked by `_line_affinity`
+    (the skill named, then the share of its words), and skills take turns, one
+    line each, so the first skill cannot spend the budget alone. What is left
+    is filled from the top of the resume, which carries the summary and the
+    latest role. Lines are emitted in resume order, whole, with `PASSAGE_GAP`
+    between lines that were not adjacent. Each chosen line is costed with a gap
+    beside it, so the result never exceeds `limit`.
+    """
+    lines = text.split("\n")
+    gap_cost = len(PASSAGE_GAP) + 2
+    ranked: list[list[int]] = []
+    for name, evidence in focus:
+        terms = anonymise.terms(f"{name} {evidence}")
+        scored = [(_line_affinity(line, name, terms), i) for i, line in enumerate(lines)]
+        ranked.append([i for score, i in sorted(scored, key=lambda p: (-p[0], p[1])) if score > 0])
+    chosen: set[int] = set()
+    budget = limit
+
+    def take(index: int) -> None:
+        nonlocal budget
+        cost = len(lines[index]) + gap_cost
+        if index not in chosen and lines[index].strip() and cost <= budget:
+            chosen.add(index)
+            budget -= cost
+
+    depth = 0
+    while any(depth < len(order) for order in ranked):
+        for order in ranked:
+            if depth < len(order):
+                take(order[depth])
+        depth += 1
+    for index in range(len(lines)):
+        if index not in chosen and len(lines[index]) + gap_cost > budget:
+            break
+        take(index)
+    if not chosen:
+        return cut_on_line(text, limit)[0]
+    out: list[str] = []
+    previous = -1
+    for index in sorted(chosen):
+        if out and index != previous + 1:
+            out.append(PASSAGE_GAP)
+        out.append(lines[index])
+        previous = index
+    return "\n".join(out)
 
 
 def prepare_resume(
@@ -223,6 +307,9 @@ def prepare_resume(
     identities: Sequence[str],
     organisations: Sequence[str],
     protected_terms: Sequence[str],
+    focus: Sequence[tuple[str, str]] = (),
+    whole_resume_passages: bool = False,
+    neutralise_gender: bool = False,
 ) -> PreparedResume:
     """One resume, ready for the prompt. Pure.
 
@@ -237,22 +324,33 @@ def prepare_resume(
     RECORDS that it happened. It is provenance, never a rejection (the
     2026-09-09 rule for hidden text), and grounding checks every quote against
     this same sanitised text, so nothing the model was not shown can ground.
+
+    `whole_resume_passages` (the `YUKTI_WHOLE_RESUME_PASSAGES` setting, read by
+    the caller) replaces the head cut of an over-long resume with
+    `select_passages` over `focus`, within the same `RESUME_CHARS`.
+    `neutralise_gender` (`YUKTI_NEUTRALISE_GENDERED_TERMS`) is passed to the scrub.
     """
     scrubbed = anonymise.anonymise(
         resume_text,
         identities=identities,
         organisations=organisations,
         protected_terms=protected_terms,
+        neutralise_gender=neutralise_gender,
     )
     redaction = compensation_guard.redact(scrubbed)
     guard = conversation_guardrails.inspect_answer(redaction.text)
     tidy = _tidy_lines(guard.sanitized)
     cut, truncated = cut_on_line(tidy, config.RESUME_CHARS)
+    passages = truncated and whole_resume_passages and bool(focus)
+    if passages:
+        cut = select_passages(tidy, focus, config.RESUME_CHARS)
     return PreparedResume(
         text=cut,
         redacted=redaction.removed,
         truncated=truncated,
         neutralised=guard.violation is not None,
+        full_text=tidy if passages else cut,
+        passages=passages,
     )
 
 
@@ -400,6 +498,7 @@ async def candidate_input(
             f"not {profile.id}: Yukti reads the resume the application carries"
         )
     identities = await anonymise.identities(db, getattr(profile, "candidate_id", None))
+    settings = get_settings()
     prepared = prepare_resume(
         getattr(profile, "resume_text", None),
         identities=identities,
@@ -407,6 +506,9 @@ async def candidate_input(
             getattr(profile, "parsed_fields_json", None)
         ),
         protected_terms=ctx.all_skill_names,
+        focus=_must_have_focus(ctx),
+        whole_resume_passages=settings.yukti_whole_resume_passages,
+        neutralise_gender=settings.yukti_neutralise_gendered_terms,
     )
     if not prepared.text.strip():
         return NotEvaluable(link.id, profile.id, config.FAILURE_NO_RESUME_TEXT)
@@ -420,4 +522,13 @@ async def candidate_input(
         truncated=prepared.truncated,
         neutralised=prepared.neutralised,
         projects=support_for(projects, ctx.skills),
+        grounding_text=prepared.full_text,
+        passages=prepared.passages,
     )
+
+
+def _must_have_focus(ctx: JobContext) -> tuple[tuple[str, str], ...]:
+    """(name, evidence line) per Must-have skill, most important first."""
+    must = [s for s in ctx.skills if s.bucket == assessment_contract.BUCKET_MUST_HAVE]
+    must.sort(key=lambda s: int(s.priority))
+    return tuple((s.name, s.evidence_line or "") for s in must)
