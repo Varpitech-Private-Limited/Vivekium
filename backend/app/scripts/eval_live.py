@@ -2,6 +2,10 @@
 
     python -m app.scripts.eval_live --grader pkg.mod:factory --prices pkg.mod:PRICES \\
         [--tier terra] [--cap 10] [--set reasoning] [--limit 40] [--repeats 2]
+    python -m app.scripts.eval_live --compare luna,terra,sol --grader ... --prices ...
+
+`--compare` runs `evaluation/compare_tiers.py` (M7): the same cases on each
+tier, one cap across all of them, a report beside the evidence.
 
 The grader is INJECTED: `--grader` (or `EVAL_LIVE_GRADER`) names a factory
 `factory(tier: str | None) -> grading.Grader`; the lead wires one that calls the
@@ -18,6 +22,7 @@ prints or stores a word the model wrote.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import datetime as dt
 import importlib
 import json
@@ -27,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.config import get_settings
-from app.evaluation import golden, grading, metrics
+from app.evaluation import compare_tiers, golden, grading, metrics
 from app.evaluation import release_gate as gate
 from app.scripts import eval_gate
 
@@ -138,6 +143,25 @@ def run_live(args: argparse.Namespace) -> int:
     return 0 if decision.releasable else 1
 
 
+def run_compare(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    tiers = [tier.strip() for tier in args.compare.split(",") if tier.strip()]
+    factory = resolve(args.grader or settings.eval_live_grader, "a grader factory (--grader or EVAL_LIVE_GRADER)")
+    table = resolve(args.prices or settings.eval_live_prices, "a price table (--prices or EVAL_LIVE_PRICES)")
+    prices = {tier: price_for(table, tier) for tier in tiers}
+    graders = {tier: build_grader(factory, tier) for tier in tiers}
+    cap = settings.eval_live_usd_cap if args.cap is None else args.cap
+    cases = golden.load_judged_set(args.name, args.version).cases[: args.limit]
+    first = {label.case_id: label.label for label in golden.load_labels(args.name, args.version) if label.round == "first"}
+    report = asyncio.run(compare_tiers.compare(
+        graders, prices, cases, repeats=args.repeats, labels=first, tiers=tiers, budget=grading.Budget(cap),
+    ))
+    target = args.evidence or EVIDENCE_DIR / f"EVAL_{dt.date.today().isoformat()}_tiers.md"
+    compare_tiers.write_report(report, target)
+    print(f"wrote {target}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--grader", default="")
@@ -150,9 +174,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--run-out", type=Path, default=None)
     parser.add_argument("--evidence", type=Path, default=None)
+    parser.add_argument("--compare", default="", help="comma-separated tiers, e.g. luna,terra,sol")
     args = parser.parse_args(argv)
     try:
-        return run_live(args)
+        return run_compare(args) if args.compare else run_live(args)
     except LiveRefused as exc:
         print(f"live evaluation refused: {exc}", file=sys.stderr)
         return 2

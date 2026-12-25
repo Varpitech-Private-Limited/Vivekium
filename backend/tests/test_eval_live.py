@@ -71,3 +71,16 @@ def test_eval_sh_is_valid_bash() -> None:
     assert bash, "bash runs scripts/eval.sh; it is on every CI runner"
     script = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "eval.sh"
     assert subprocess.run([bash, "-n", str(script)], check=False).returncode == 0
+
+
+def test_compare_mode_writes_a_tier_report(tmp_path) -> None:
+    prices = f"{__name__}:THREE"
+    args = ["--compare", "luna,terra,sol", "--grader", f"{__name__}:factory", "--prices", prices,
+            "--limit", "4", "--evidence", str(tmp_path / "TIERS.md")]
+    assert eval_live.main(args) == 0
+    body = json.loads((tmp_path / "TIERS.json").read_text(encoding="utf-8"))
+    assert set(body["tiers"]) == {"luna", "terra", "sol"}
+    assert "indicative only" in (tmp_path / "TIERS.md").read_text(encoding="utf-8")
+
+
+THREE = {"luna": PRICE, "terra": PRICE, "sol": PRICE}

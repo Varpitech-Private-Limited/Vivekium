@@ -64,3 +64,7 @@ Until a person labels cases the accuracy line reads `accuracy is unmeasured: no 
 Live mode needs `EVAL_LIVE_GRADER` (`module:factory`, `factory(tier)` returns a grader; the lead wires the product router) and `EVAL_LIVE_PRICES` (`module:attr`, USD per million tokens per tier, from the model registry). Without them it prints `live evaluation refused: ...` and makes no call. A live run writes a run file and appends to `docs/verification/EVAL_<date>.md`; neither holds any text a model wrote. Cost is token counts times the passed prices.
 
 The offline gate is BLOCKED until lane L2's attack suite lands (`attack suite not present`).
+
+## Comparing tiers
+
+`python -m app.scripts.eval_live --compare luna,terra,sol --grader ... --prices ...` grades the same cases on each tier (`app/evaluation/compare_tiers.py`) under one cap and writes a markdown report and its JSON twin beside the evidence: run-to-run agreement, schema validity, grounding, cost (token counts times the passed prices) and p50 and p95 latency per tier. With human labels it adds weighted kappa and agreement against them; without, every quality figure is marked "indicative only until human labels exist".
