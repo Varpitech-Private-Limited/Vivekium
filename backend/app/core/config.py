@@ -883,6 +883,14 @@ class Settings(BaseSettings):
     #: gendered nouns, and neutralises gendered job titles (`yukti.anonymise`).
     yukti_neutralise_gendered_terms: bool = False
 
+    # ── Alternative embeddings (R2, `services/embedding_variants`). Read by the
+    # comparison only: no vector write calls that module yet, and switching is
+    # a full re-embed. Defaults are today's voyage-4 for both sides. ──
+    embedding_document_model: str = "voyage-4"
+    embedding_query_model: str = "voyage-4"
+    #: Documents and queries go to Voyage's contextualized endpoint.
+    embedding_contextualized: bool = False
+
     # Payments: Razorpay Orders, one-time credit purchases. The Key ID is public
     # (Checkout needs it in the browser and receives it on the purchase
     # response); the Key Secret and the webhook secret are server-side only
