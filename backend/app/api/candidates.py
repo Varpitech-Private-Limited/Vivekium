@@ -52,6 +52,7 @@ from app.schemas.candidates import (
     TeamReviewsOut,
     UploadResumeOut,
     )
+from app.services import ai_writer
 from app.services import consent_catalog
 from app.services import candidate_identity, hiring_pipeline
 from app.services import capabilities as caps
@@ -685,10 +686,13 @@ async def rewrite_team_review(
     user: CurrentUser = Depends(require_capability(caps.ADD_TEAM_REVIEW_REMARK)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> TeamReviewRewriteOut:
+    await ai_writer.require_capacity(user.tenant_id)
     await _link_for_review(session, user, link_id)
     fallback = _clean_review_text(body.remarks)
     used_ai = False
     rewritten = fallback
+    # No transaction or connection is held while the model writes (REL-D12).
+    await ai_writer.release(session)
     try:
         raw = await llm_router.invoke_llm(
             "report_synthesis",
@@ -704,7 +708,6 @@ async def rewrite_team_review(
                 },
                 {"role": "user", "content": body.remarks},
             ],
-            session=session,
             timeout=8,
             total_budget=12,
         )
@@ -714,6 +717,7 @@ async def rewrite_team_review(
             used_ai = True
     except (llm_router.LLMUnavailableError, ValueError):
         pass
+    await ai_writer.rescope(session, user.tenant_id)
     await audit(
         session,
         tenant_id=user.tenant_id,

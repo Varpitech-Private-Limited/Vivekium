@@ -76,6 +76,7 @@ from app.schemas.jobs import (
 from app.schemas.ranking import RankedCandidateOut, RankedCandidatesOut
 from uuid import uuid4 as _uuid4
 
+from app.services import ai_writer
 from app.services import approval_fsm as fsm
 from app.services import assessment_contract
 from app.services import capabilities as caps
@@ -1751,6 +1752,7 @@ async def generate_jd(
     recruiter could then never save. It is asked here BEFORE the writer is
     reached, with the same sentence.
     """
+    await ai_writer.require_capacity(user.tenant_id)
     await _require_credit(session, user.tenant_id)
     brief = {
         "title": body.title,
@@ -1763,7 +1765,13 @@ async def generate_jd(
         "reporting_to": body.reporting_to,
         "department": body.department,
     }
+    # No transaction or connection is held while the model writes (REL-D12):
+    # the reads commit, the model is asked, and the draft is written in a new
+    # transaction under the company's scope, where the credit is asked again.
+    await ai_writer.release(session)
     generated = await jd_generation.generate_jd_document(brief)
+    await ai_writer.rescope(session, user.tenant_id)
+    await _require_credit(session, user.tenant_id)
 
     # ── STEM classification, at THIS moment (Master Directive Part 3 §3) ────
     # Runs on the raw AI draft before the recruiter sees it, is persisted
