@@ -875,6 +875,9 @@ class Settings(BaseSettings):
     #: score near a grade floor is read twice more and the majority kept
     #: (`yukti.reread`). Up to three model calls for such a resume.
     yukti_reread: bool = False
+    #: The resume scrub also removes honorifics, third-person pronouns and
+    #: gendered nouns, and neutralises gendered job titles (`yukti.anonymise`).
+    yukti_neutralise_gendered_terms: bool = False
 
     # Payments: Razorpay Orders, one-time credit purchases. The Key ID is public
     # (Checkout needs it in the browser and receives it on the purchase

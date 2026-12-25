@@ -123,14 +123,14 @@ async def test_candidate_input_reads_the_setting_and_carries_the_whole_resume(mo
     )
     profile = SimpleNamespace(id=uuid.uuid4(), candidate_id=None, resume_text=RESUME, parsed_fields_json=None)
     link = SimpleNamespace(id=uuid.uuid4(), profile_id=profile.id)
-    settings = SimpleNamespace(yukti_whole_resume_passages=False)
+    settings = SimpleNamespace(yukti_whole_resume_passages=False, yukti_neutralise_gendered_terms=False)
     monkeypatch.setattr(inputs, "get_settings", lambda: settings)
 
     off = await inputs.candidate_input(None, ctx, link, profile)
     assert isinstance(off, inputs.CandidateInput)
     assert TAIL_KAFKA not in off.resume_text and off.grounding_text == off.resume_text
 
-    monkeypatch.setattr(inputs, "get_settings", lambda: SimpleNamespace(yukti_whole_resume_passages=True))
+    monkeypatch.setattr(inputs, "get_settings", lambda: SimpleNamespace(yukti_whole_resume_passages=True, yukti_neutralise_gendered_terms=False))
     on = await inputs.candidate_input(None, ctx, link, profile)
     assert isinstance(on, inputs.CandidateInput)
     assert on.passages and TAIL_KAFKA in on.resume_text

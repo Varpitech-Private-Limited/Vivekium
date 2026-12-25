@@ -309,6 +309,7 @@ def prepare_resume(
     protected_terms: Sequence[str],
     focus: Sequence[tuple[str, str]] = (),
     whole_resume_passages: bool = False,
+    neutralise_gender: bool = False,
 ) -> PreparedResume:
     """One resume, ready for the prompt. Pure.
 
@@ -327,12 +328,14 @@ def prepare_resume(
     `whole_resume_passages` (the `YUKTI_WHOLE_RESUME_PASSAGES` setting, read by
     the caller) replaces the head cut of an over-long resume with
     `select_passages` over `focus`, within the same `RESUME_CHARS`.
+    `neutralise_gender` (`YUKTI_NEUTRALISE_GENDERED_TERMS`) is passed to the scrub.
     """
     scrubbed = anonymise.anonymise(
         resume_text,
         identities=identities,
         organisations=organisations,
         protected_terms=protected_terms,
+        neutralise_gender=neutralise_gender,
     )
     redaction = compensation_guard.redact(scrubbed)
     guard = conversation_guardrails.inspect_answer(redaction.text)
@@ -495,6 +498,7 @@ async def candidate_input(
             f"not {profile.id}: Yukti reads the resume the application carries"
         )
     identities = await anonymise.identities(db, getattr(profile, "candidate_id", None))
+    settings = get_settings()
     prepared = prepare_resume(
         getattr(profile, "resume_text", None),
         identities=identities,
@@ -503,7 +507,8 @@ async def candidate_input(
         ),
         protected_terms=ctx.all_skill_names,
         focus=_must_have_focus(ctx),
-        whole_resume_passages=get_settings().yukti_whole_resume_passages,
+        whole_resume_passages=settings.yukti_whole_resume_passages,
+        neutralise_gender=settings.yukti_neutralise_gendered_terms,
     )
     if not prepared.text.strip():
         return NotEvaluable(link.id, profile.id, config.FAILURE_NO_RESUME_TEXT)

@@ -27,7 +27,17 @@ by the absence of the input rather than by a branch somebody could flip.
 WHAT IS NEVER REMOVED
 ---------------------
 A term the job is asking about (`protected_terms`, the job's skill names and
-their ontology equivalents). An employer called Oracle, Docker or Elastic
+their ontology equivalents).
+
+GENDERED WORDS, BEHIND A SETTING
+--------------------------------
+With `YUKTI_NEUTRALISE_GENDERED_TERMS` on (`neutralise_gender=True`), the
+honorifics, third-person pronouns and gendered nouns of `_GENDERED` are
+removed and gendered job titles become their neutral form, so a resume that
+says "she" and the same resume saying "he" reach the model identically
+(`tests/test_yukti_invariance.py`). Off by default, because it changes every
+prompt. A city is NOT removed: there is no place list to remove it from, and
+`scripts/yukti_invariance.py` measures whether it moves a verdict. An employer called Oracle, Docker or Elastic
 shares its name with a technology, and scrubbing it would cost the candidate
 exactly the evidence they are being ranked on.
 """
@@ -58,6 +68,18 @@ _PHONE = re.compile(r"(?:\+\d{1,3}[\s.-]?)?\b\d[\d\s().-]{6,}\d\b")
 _URL_HOST = re.compile(r"\b(?:linkedin\.com|twitter\.com|x\.com|facebook\.com)/\S+", re.IGNORECASE)
 
 _WORD = re.compile(r"[a-z0-9+#&/.\-]{2,}")
+
+#: Gendered words removed whole when `neutralise_gender` is set. Bounded so a
+#: hyphenated compound ("man-hours") and a longer word ("manual") are kept.
+_GENDERED = re.compile(
+    r"(?<![\w-])(?:he|she|him|her|his|hers|himself|herself|male|female|"
+    r"man|woman|men|women)(?![\w-])",
+    re.IGNORECASE,
+)
+#: Honorifics, only with their full stop or capital, so "MS Excel" survives.
+_HONORIFIC = re.compile(r"(?<!\w)(?:Mr|Mrs|Ms|Mx)\.|(?<!\w)Miss(?!\w)")
+#: Gendered job titles and their neutral form.
+_TITLES = re.compile(r"(?<!\w)(chair|spokes|sales|business)(?:man|woman|men|women)(?!\w)", re.IGNORECASE)
 
 #: Words that carry no competency signal. Kept short on purpose: an aggressive
 #: stop list is a second, invisible vocabulary filter, and the whole point of
@@ -143,6 +165,7 @@ def anonymise(
     identities: Iterable[str] = (),
     organisations: Iterable[str] = (),
     protected_terms: Iterable[str] = (),
+    neutralise_gender: bool = False,
 ) -> str:
     """Section 52.2's anonymised first pass, applied to resume text.
 
@@ -214,6 +237,12 @@ def anonymise(
             " ",
             out,
             flags=re.IGNORECASE,
+        )
+    if neutralise_gender:
+        out = _TITLES.sub(lambda m: f"{m.group(1)}person", out)
+        out = _HONORIFIC.sub(" ", out)
+        out = _GENDERED.sub(
+            lambda m: m.group(0) if m.group(0).casefold() in protected else " ", out
         )
     return out
 
