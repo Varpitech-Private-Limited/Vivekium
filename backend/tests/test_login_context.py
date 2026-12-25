@@ -197,7 +197,10 @@ async def world(state_table):
         )
         session.add_all([client, recruiter])
         await session.commit()
-    token = make_context_token(email, [client.id, recruiter.id])
+    token = make_context_token(
+        email, [client.id, recruiter.id],
+        proof={"uid": f"fb-{uuid.uuid4().hex}", "email": email, "email_verified": True, "provider": "password"},
+    )
     try:
         yield factory, client.id, recruiter.id, token
     finally:
@@ -300,6 +303,9 @@ async def test_a_store_error_mid_call_also_refuses(world, monkeypatch) -> None:
     from botocore.exceptions import EndpointConnectionError
 
     class _Broken:
+        def get_item(self, **_kwargs):
+            return {}  # reads answer: nothing revoked
+
         def put_item(self, **_kwargs):
             raise EndpointConnectionError(endpoint_url="http://store.invalid")
 
@@ -321,3 +327,19 @@ async def test_concurrent_exchanges_of_one_token_have_exactly_one_winner(state_t
     )
     assert results.count(None) == 1
     assert all(isinstance(r, ContextTokenConsumed) for r in results if r is not None)
+
+
+def test_no_owner_configured_means_no_owner_row_can_sign_in() -> None:
+    # A process with no OWNER_EMAIL (the webhooks function) boots, and owner
+    # access fails closed: no super_admin row is eligible, not even one whose
+    # email is blank.
+    from types import SimpleNamespace
+
+    from app.models.enums import Role, UserStatus
+    from app.services.login_context import eligible_login_users
+
+    def row(email: str) -> SimpleNamespace:
+        return SimpleNamespace(role=Role.super_admin, email=email, status=UserStatus.active, public_demo=False)
+
+    assert eligible_login_users([row(""), row("owner@vivekium.com")], owner_email="") == []
+    assert eligible_login_users([row("owner@vivekium.com")], owner_email="owner@vivekium.com")

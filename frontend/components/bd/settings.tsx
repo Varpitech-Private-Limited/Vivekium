@@ -213,7 +213,7 @@ export function BDSettingsPage() {
                   htmlFor="bd-email"
                   required
                   error={errors.email}
-                  hint="This updates your Vivekium record. Your sign-in identity is managed separately."
+                  hint="Only the Vivekium Provider can change your email address."
                 >
                   <Input
                     id="bd-email"
@@ -221,10 +221,8 @@ export function BDSettingsPage() {
                     autoComplete="email"
                     maxLength={320}
                     value={draft.email}
-                    disabled={saving}
-                    onChange={(event) =>
-                      setDraft({ ...draft, email: event.target.value })
-                    }
+                    readOnly
+                    aria-readonly="true"
                   />
                 </FormField>
                 <FormField label="Phone" htmlFor="bd-phone">

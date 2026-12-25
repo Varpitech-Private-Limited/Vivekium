@@ -9,15 +9,21 @@ consuming a shared resource faster than the product can afford: the assessment
 invitation resolver and the public apply page both do real database work for an
 unauthenticated visitor, and answering an assessment turn costs a model call.
 
-WHAT HAPPENS WHEN THE STORE IS DOWN: THE REQUEST IS ALLOWED
-------------------------------------------------------------
+WHAT HAPPENS WHEN THE STORE IS DOWN: IT DEPENDS ON THE BUCKET
+-------------------------------------------------------------
 The counter lives in the short-lived store (`core/kv.py`, DynamoDB) since
-rebuild task 3.4(c). When the store raises `KvUnavailable`, the request is
-allowed and the degradation is logged at warning as
-`rate_limit.store_unavailable bucket=...`. Failing closed would turn a store
-blip into a total outage of the candidate portal, for a mechanism whose job is
-to slow down abuse; nothing downstream is unsafe because a counter did not run,
-since an over-limit request would have been authorized anyway.
+rebuild task 3.4(c). When the store raises `KvUnavailable`:
+
+* a THROUGHPUT bucket (the default, `fail_closed=False`) allows the request
+  and logs `rate_limit.store_unavailable bucket=...` at warning. Failing
+  closed there would turn a store blip into an outage of the candidate portal
+  for a mechanism whose job is to slow abuse, and an over-limit request would
+  have been authorized anyway.
+* a SECURITY bucket (`fail_closed=True`) answers 503. These are the routes
+  where the limit IS the protection: sign-in, security codes, password set and
+  reset, invitation setup, company registration (each sends a code or mints a
+  session). Without a counter they are open to guessing and to mail floods,
+  and the sessions and codes they lead to need the same store anyway.
 
 WHY A SHARED STORE AND NOT A PROCESS DICTIONARY
 -----------------------------------------------
@@ -55,7 +61,7 @@ from app.core.security import (
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["Decision", "check", "rate_limit", "client_address", "client_identifier"]
+__all__ = ["Decision", "LimiterUnavailable", "check", "rate_limit", "client_address", "client_identifier"]
 
 
 @dataclass(frozen=True)
@@ -166,10 +172,17 @@ def client_identifier(request: Request) -> str:
     return f"ip:{client_address(request)}"
 
 
-async def check(bucket: str, identifier: str, *, limit: int, window: int) -> Decision:
+class LimiterUnavailable(Exception):
+    """A fail-closed bucket could not be counted (the route answers 503)."""
+
+
+async def check(
+    bucket: str, identifier: str, *, limit: int, window: int, fail_closed: bool = False
+) -> Decision:
     """Count one request against `bucket` for `identifier`.
 
-    Allowed when the store cannot answer (see the module docstring).
+    When the store cannot answer, allowed for a throughput bucket and
+    `LimiterUnavailable` for a fail-closed one (see the module docstring).
     """
     now = int(time.time())
     retry_after = window - now % window  # seconds to the end of this window, 1..window
@@ -178,7 +191,12 @@ async def check(bucket: str, identifier: str, *, limit: int, window: int) -> Dec
             f"ratelimit:{bucket}:{identifier}", 1, retry_after, sk=str(now // window)
         )
     except kv.KvUnavailable as exc:
-        logger.warning("rate_limit.store_unavailable bucket=%s err=%s", bucket, exc)
+        logger.warning(
+            "rate_limit.store_unavailable bucket=%s fail_closed=%s err=%s",
+            bucket, fail_closed, exc,
+        )
+        if fail_closed:
+            raise LimiterUnavailable(bucket) from exc
         return Decision(True, limit, limit, 0)
 
     if count > limit:
@@ -190,19 +208,29 @@ async def check(bucket: str, identifier: str, *, limit: int, window: int) -> Dec
     return Decision(True, limit, limit - count, retry_after)
 
 
-def rate_limit(bucket: str, *, limit: int, window: int):
+def rate_limit(bucket: str, *, limit: int, window: int, fail_closed: bool = False):
     """FastAPI dependency factory.
 
         @router.post("/things", dependencies=[Depends(rate_limit("things", limit=30, window=60))])
+
+    `fail_closed=True` marks a security bucket: 503 when it cannot be counted.
 
     Answers 429 with a real cause and a `Retry-After` header, because
     "Request failed (429)" tells a caller nothing about when to come back.
     """
 
     async def _dependency(request: Request) -> None:
-        decision = await check(
-            bucket, client_identifier(request), limit=limit, window=window
-        )
+        try:
+            decision = await check(
+                bucket, client_identifier(request), limit=limit, window=window,
+                fail_closed=fail_closed,
+            )
+        except LimiterUnavailable as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="This is briefly unavailable. Please try again in a moment.",
+                headers={"Retry-After": "5"},
+            ) from exc
         if decision.allowed:
             return
         raise HTTPException(

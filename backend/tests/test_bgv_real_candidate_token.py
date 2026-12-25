@@ -327,3 +327,39 @@ async def test_a_candidate_session_is_refused_on_the_recruiters_routes(
     with _http(candidate.cookies()) as http:
         response = http.get(f"{BGV}/candidates/{candidate.candidate_id}")
     assert response.status_code == 401
+
+
+# ── The previous employer's HR address is a company mailbox, at every door ──
+
+
+async def test_the_declaration_refuses_a_personal_hr_mailbox(factory, candidate) -> None:
+    """A candidate who names their own Gmail as HR would receive the form and
+    confirm their own employment. Refused before anything is stored."""
+    personal = {**_employer(), "hr_email": "kavya.own@gmail.com"}
+    with _http(candidate.cookies()) as http:
+        refused = http.put(
+            f"{BGV}/me",
+            json={"background": "experienced", "employments": [personal], "finalize": True},
+        )
+    assert refused.status_code == 422, refused.text
+    assert "personal mailbox" in refused.json()["detail"]
+    assert await _employment_rows(factory, candidate.candidate_id) == []
+
+
+async def test_the_append_refuses_a_personal_hr_mailbox(factory, candidate) -> None:
+    with _http(candidate.cookies()) as http:
+        saved = http.put(
+            f"{BGV}/me",
+            json={"background": "experienced", "employments": [_employer()], "finalize": True},
+        )
+        assert saved.status_code == 200, saved.text
+        newest = {
+            **_employer(), "employer_name": "Contoso", "started_on": "2023-04-01",
+            "ended_on": "2024-01-31", "hr_email": "hr.contoso@yahoo.com",
+        }
+        refused = http.post(f"{BGV}/me/employers", json=newest)
+    assert refused.status_code == 422, refused.text
+    assert "personal mailbox" in refused.json()["detail"]
+    assert await _employment_rows(factory, candidate.candidate_id) == [
+        ("Northwind Systems", PREVIOUS_HR)
+    ]

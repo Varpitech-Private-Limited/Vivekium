@@ -141,6 +141,14 @@ async def test_the_invite_carries_an_ics_attachment(monkeypatch) -> None:
         return None
 
     monkeypatch.setattr(module, "audit", fake_audit)
+    # The daily mail cap has its own tests (`test_email_outbox`); here it only
+    # has to be asked, once, for this one invitation.
+    taken: list[int] = []
+
+    async def fake_take(session, tenant_id, count):  # noqa: ANN001
+        taken.append(count)
+
+    monkeypatch.setattr(module.mail_caps, "take", fake_take)
 
     scheduled = datetime.now(timezone.utc) + timedelta(days=3)
     await module.schedule_interview(
@@ -150,6 +158,7 @@ async def test_the_invite_carries_an_ics_attachment(monkeypatch) -> None:
         session=session,
     )
 
+    assert taken == [1], "the invitation counts once against the daily mail cap"
     assert sent, "the invitation was never enqueued"
     name, args = sent[0]
     assert name == "pickready.send_email"
