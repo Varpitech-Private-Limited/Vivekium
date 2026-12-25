@@ -52,11 +52,12 @@ handler is narrow and what it does catch is logged with its traceback.
 
 EVERY NUMBER HERE IS AN ESTIMATE AND SAYS SO
 ----------------------------------------------
-The rates come from `config/llm_providers.TOKEN_PRICES_USD_PER_MILLION`, which
-is the one source: no literal price appears in this module. Those rates are
-unverified for the two model ids in use, prompt caching is counted but not yet
-discounted, and a call whose response omitted `usage` contributes a character
-heuristic rather than a measurement. `calls_with_usage` beside `calls` is what
+The rates come from `config/model_registry.json` through
+`config/llm_providers.TOKEN_PRICES_USD_PER_MILLION`, which is the one source:
+no literal price appears in this module. They are the vendor's list prices of
+the date each row carries (`priced_on`), a cached input token is priced at its
+own cached rate, and a call whose response omitted `usage` contributes a
+character heuristic rather than a measurement. `calls_with_usage` beside `calls` is what
 lets a reader see how much of a total was measured, and `cost_basis` on the row
 is what stops an estimate being read as an invoice.
 """
@@ -78,6 +79,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.llm_providers import (
+    PRICED_ON,
     PROVIDER,
     TOKEN_PRICES_USD_PER_MILLION,
     cached_input_price_known,
@@ -565,7 +567,22 @@ def _pricing_snapshot(models: dict[str, Any]) -> dict[str, Any]:
             for model in sorted(models)
             if model in TOKEN_PRICES_USD_PER_MILLION
         },
+        "priced_on": {model: PRICED_ON[model] for model in sorted(models) if model in PRICED_ON},
     }
+
+
+def _cache_saving_usd(models_json: dict[str, Any], pricing_json: dict[str, Any]) -> float:
+    """What the cached input tokens of one record saved, at that record's own
+    snapshotted rates (the list rate minus the cached rate, per model)."""
+    rates = (pricing_json or {}).get("rates") or {}
+    saving = 0.0
+    for model, stats in (models_json or {}).items():
+        rate = rates.get(model) or {}
+        if "cached_prompt" not in rate:
+            continue
+        cached = int(stats.get("cached_prompt_tokens") or 0)
+        saving += cached * (float(rate["prompt"]) - float(rate["cached_prompt"])) / 1_000_000
+    return saving
 
 
 def _money(value: Decimal) -> Decimal:
@@ -655,8 +672,8 @@ async def owner_cost_summary(
     that tiles a year without double-counting the instant at a boundary.
 
     EVERY FIGURE IS A LIST-PRICE ESTIMATE and the payload says so in place,
-    exactly as `/admin/llm/stats` does. The per-token rates are unverified for
-    the two model ids in use, prompt caching is counted but not discounted, and
+    exactly as `/admin/llm/stats` does. The per-token rates are the dated list
+    prices in the model registry, cached input is priced at its own rate, and
     the rupee figures ride on a fixed FX rate from settings. The ordering these
     support -- which client, which tier, which direction the average is moving
     -- is stable under a uniform error in any of those.
@@ -730,6 +747,13 @@ async def owner_cost_summary(
         )
     ).all()
 
+    saving_rows = (
+        await session.execute(
+            select(AssessmentCostRecord.models_json, AssessmentCostRecord.pricing_json).where(*window)
+        )
+    ).all()
+    cache_saving_usd = sum(_cache_saving_usd(models, pricing) for models, pricing in saving_rows)
+
     average = _average(
         float(total_usd), int(assessments), usd_to_inr, what="assessments"
     )
@@ -786,10 +810,9 @@ async def owner_cost_summary(
         "prompt_cache": {
             "cached_input_tokens": int(cached_input_tokens),
             "calls_reporting_cache": int(calls_reporting_cache),
-            "saving": _unavailable(
-                "no separate cached-input rate is on file for either model, so "
-                "a cached token is priced at the full uncached rate"
-            ),
+            # At each record's snapshotted rates; a record written before
+            # the cached rate was on file contributes nothing.
+            "saving": _available(cache_saving_usd, usd_to_inr),
         },
         # NOT MEASURABLE PER ASSESSMENT, and absent rather than zero. The
         # media vendor invoices per account per month. A zero here would read as

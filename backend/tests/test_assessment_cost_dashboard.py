@@ -376,8 +376,12 @@ def test_two_flushes_accumulate_onto_one_application_and_the_owner_reads_them() 
     assert mine[0]["total_spend"]["inr"] == pytest.approx(73.92)
     tiers = {entry["pricing_tier"] for entry in summary["by_pricing_tier"]}
     assert world.tier in tiers
-    # The saving from prompt caching is counted and explicitly NOT priced.
-    assert summary["prompt_cache"]["saving"]["status"] == "unavailable"
+    # The saving from prompt caching is priced at the record's cached rates:
+    # 0.25M x (0.10 - 0.01) + 0.25M x (1.00 - 0.05) per million = 0.26, and
+    # other rows in the window may add to it.
+    assert summary["prompt_cache"]["saving"]["status"] == "available"
+    assert summary["prompt_cache"]["saving"]["usd"] >= 0.26 - 1e-6
+    assert row["pricing_json"]["priced_on"][llm_providers.MODEL_TERRA] == "2026-12-26"
     assert summary["media_cost"]["status"] == "unavailable"
 
 
