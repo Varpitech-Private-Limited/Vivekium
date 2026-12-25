@@ -282,8 +282,11 @@ async def spend_today_usd(
 
     Read through `session` when given (the ledger's bypass session names the
     tenant explicitly), otherwise through the trace module's own short session
-    under `tenant_scope`. A failed read is logged and counts as nothing spent:
-    the budget must not become an outage.
+    under `tenant_scope`. A failed or slow read falls back to this process's
+    last reading for the same company and India day, however old (spend only
+    grows within a day), and only with no reading at all counts as nothing
+    spent; either way the degradation is logged. The budget must not become
+    an outage, and it must not open up on a database blip either.
     """
     from app.core.db import tenant_scope  # noqa: PLC0415 -- import cycle
     from app.services.observability import trace  # noqa: PLC0415
@@ -307,8 +310,12 @@ async def spend_today_usd(
             # Bounded: this runs inside the caller's own deadline (review M3).
             usd = await asyncio.wait_for(_read(), SPEND_READ_SECONDS)
     except Exception as exc:  # noqa: BLE001 -- a budget read must not fail the work
-        logger.warning("ai.spend_read_failed tenant=%s err=%s", tenant_id, type(exc).__name__)
-        return 0.0
+        fallback = cached[1] if cached is not None else 0.0
+        logger.warning(
+            "ai.spend_read_failed tenant=%s err=%s using=%s usd=%.4f",
+            tenant_id, type(exc).__name__, "stale" if cached is not None else "none", fallback,
+        )
+        return fallback
     _spend_cache[key] = (clock.monotonic(), usd)
     return usd
 

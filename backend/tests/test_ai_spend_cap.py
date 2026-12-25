@@ -187,3 +187,40 @@ class _NoBeat:
 
     def __exit__(self, *_exc):
         return None
+
+
+def _read_fails(monkeypatch) -> None:
+    def _down(*_a, **_k):
+        raise ConnectionRefusedError("database down")
+
+    monkeypatch.setattr(trace, "_trace_sessions", _down)
+
+
+def test_a_failed_spend_read_falls_back_to_the_last_reading(monkeypatch, caplog) -> None:
+    """Review follow-up 3: stale, not zero. Spend only grows within a day."""
+    from datetime import datetime, timezone
+
+    _read_fails(monkeypatch)
+    start, _ = ai_caps.day_window(datetime.now(timezone.utc))
+    ai_caps._spend_cache[(TENANT, start)] = (-1e9, 7.5)  # long stale
+    caplog.set_level(logging.WARNING)
+    assert asyncio.run(ai_caps.spend_today_usd(TENANT)) == 7.5
+    assert any("ai.spend_read_failed" in r.getMessage() and "using=stale" in r.getMessage()
+               for r in caplog.records)
+
+
+def test_a_failed_spend_read_with_no_reading_counts_nothing_and_says_so(monkeypatch, caplog) -> None:
+    _read_fails(monkeypatch)
+    caplog.set_level(logging.WARNING)
+    assert asyncio.run(ai_caps.spend_today_usd(TENANT)) == 0.0
+    assert any("ai.spend_read_failed" in r.getMessage() and "using=none" in r.getMessage()
+               for r in caplog.records)
+
+
+def test_yesterdays_reading_is_not_a_fallback_for_today(monkeypatch) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    _read_fails(monkeypatch)
+    yesterday, _ = ai_caps.day_window(datetime.now(timezone.utc) - timedelta(days=1))
+    ai_caps._spend_cache[(TENANT, yesterday)] = (-1e9, 99.0)
+    assert asyncio.run(ai_caps.spend_today_usd(TENANT)) == 0.0
