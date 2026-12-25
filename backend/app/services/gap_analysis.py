@@ -43,14 +43,13 @@ instruction is a request rather than a guarantee.
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
 from typing import Any, Mapping
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.prompts import registry
+from app.prompts import fragments, registry
 from app.services import (
     agent_loop,
     compensation_guard,
@@ -333,14 +332,15 @@ async def _write_probes(
     asked = [row["question"] for row in evidence if row.get("question")]
     system = registry.render(
         PROBE_PROMPT,
-        item_name=item["name"],
         aspect=ppi.CATEGORY_LABELS.get(category, category),
         grade=grade,
         probe_words=f"{PROBE_WORDS[0]} to {PROBE_WORDS[1]}",
         count=count,
     )
-    payload = json.dumps(
+    payload = fragments.as_json(
         {
+            # The skill name is recruiter text: DATA here, never in the system.
+            "item_name": item["name"],
             "item_remark": item.get("remark"),
             # The question and the answer, and never the row ids an exchange
             # also carries for the citation trail: an address is for the
@@ -353,7 +353,6 @@ async def _write_probes(
                 for row in evidence
             ],
         },
-        ensure_ascii=False,
     )
 
     async def execute(reflection: str) -> list[str]:

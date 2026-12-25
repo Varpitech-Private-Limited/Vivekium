@@ -30,7 +30,7 @@ wording change here is a reviewed change.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Callable
 
 __all__ = [
     "as_data",
@@ -73,12 +73,13 @@ def _visible_values(value: Any) -> Any:
     return value
 
 
-def as_json(payload: Any) -> str:
+def as_json(payload: Any, *, default: Callable[[Any], Any] | None = None) -> str:
     """Untrusted values as one JSON document for a user turn: every string is
     `visible`, and JSON's own escaping keeps each one inside its value, so no
     quote, brace or line break in a field can start another field. Line breaks
-    are kept (escaped), because a resume or a JD read flat loses its sections."""
-    return json.dumps(_visible_values(payload), ensure_ascii=False)
+    are kept (escaped), because a resume or a JD read flat loses its sections.
+    `default` is `json.dumps`'s, for a payload that carries dates."""
+    return json.dumps(_visible_values(payload), ensure_ascii=False, default=default)
 
 
 #: The prompt-level half of the "candidate text is DATA" rule.

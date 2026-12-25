@@ -42,7 +42,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
-from app.prompts import registry
+from app.prompts import fragments, registry
 from app.services import agent_loop, compensation_guard, llm_router
 
 #: Reused, not invented. Composing an email is what `email_composition` is, and
@@ -88,15 +88,18 @@ class FactBlock:
 
     def as_prompt_block(self) -> str:
         start, end = self.period()
+        # The candidate typed these: each is one escaped line inside one
+        # <facts> element, so a value cannot add a fact or an instruction.
+        fields = (
+            ("candidate_name", self.candidate_name), ("employer_name", self.employer_name),
+            ("designation", self.designation), ("employment_start", start),
+            ("employment_end", end), ("hr_contact_name", self.hr_name),
+            ("requesting_team", self.recruiter_team),
+        )
         return (
-            "FACTS (candidate-provided, unconfirmed):\n"
-            f"  candidate_name: {self.candidate_name}\n"
-            f"  employer_name: {self.employer_name}\n"
-            f"  designation: {self.designation}\n"
-            f"  employment_start: {start}\n"
-            f"  employment_end: {end}\n"
-            f"  hr_contact_name: {self.hr_name}\n"
-            f"  requesting_team: {self.recruiter_team}\n"
+            "FACTS (candidate-provided, unconfirmed):\n<facts>\n"
+            + "".join(f"  {key}: {fragments.as_data(value)}\n" for key, value in fields)
+            + "</facts>\n"
         )
 
     def allowed_years(self) -> set[str]:

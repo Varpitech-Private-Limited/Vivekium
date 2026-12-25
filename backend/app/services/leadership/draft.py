@@ -25,7 +25,6 @@ bounded length, and only the fields this leader writes.
 """
 from __future__ import annotations
 
-import json
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -39,7 +38,7 @@ from app.models.company import Company
 from app.models.job import Job
 from app.models.leadership import AUTHOR_FUNCTIONAL_HEAD
 from app.models.tenant import Tenant
-from app.prompts import registry
+from app.prompts import fragments, registry
 from app.services import agent_loop, compensation_guard, departments, generation_sufficiency, llm_router
 from app.services.agent_loop import Defect
 from app.services.hiring import observable
@@ -284,7 +283,7 @@ async def draft_for(session: AsyncSession, author: Author) -> DraftOutcome:
         requested_fields=_FIELDS_HEAD if head else _FIELDS_COMPANY,
         source_pack_is_data=_SOURCE_PACK_IS_DATA,
     )
-    user = json.dumps(record, ensure_ascii=False)
+    user = fragments.as_json(record)
     if hits:
         user = user + "\n\n" + company_research.fence_sources(hits)
 
