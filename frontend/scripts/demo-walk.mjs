@@ -10,10 +10,16 @@
  * a press leads to, such as the job it created, starts from what the demo held then. Then it goes
  * through the navigation once more by clicking, and signs out.
  *
- * Three whole assessments are taken as well (`PAPERS`): the hiring team sends
- * the invitation, the candidate opens the email, answers every question, comes
- * back to a marked one and hands in, and the hiring team reads the report and
- * downloads its PDF. And a candidate adds projects (`projects`): a public GitHub
+ * Two whole AI interviews are taken as well (`INTERVIEWS`), an Entry Level one
+ * of 25 main questions and a CXO one of 15: the hiring team sends the
+ * invitation, the candidate opens the email, scrolls the terms to the end and
+ * ticks them, answers Join and Stay, passes the system check and goes
+ * fullscreen, answers every question in the chat (the first one too short, so
+ * that it earns its one follow-up), and the hiring team reads the report, a
+ * grade word for each question, and downloads its PDF. The demo offers no
+ * microphone, so the walk checks that none is shown; Chrome's fake audio
+ * device (the flags at `launch`) serves the product's own run, where the mic
+ * is turned on and off. And a candidate adds projects (`projects`): a public GitHub
  * link and a ZIP that are read, a link GitHub does not show, a GitHub that does
  * not answer, and an assessment that waits for the reading. GitHub's two
  * addresses are answered here, in the browser, so the walk never asks GitHub.
@@ -29,13 +35,15 @@
  *   - a control that is shown and cannot be pressed;
  *   - a word about the provider side of the product or the staff host;
  *   - a number shown as a candidate's score or percentage;
+ *   - an interview that is not exactly 25 or 15 main questions, a short answer
+ *     with no follow-up, or a microphone shown in the demo;
  *   - a page that scrolls sideways at 1440 or 360 px.
  *
  * Usage: start `next dev -p <port>`, then
  *   node scripts/demo-walk.mjs [baseUrl] [screenshot folder]
  * PW_CHANNEL=chrome uses the installed Chrome instead of Playwright's own.
- * PEOPLE=p-owner,cand-john walks only those people, PEOPLE=papers only the
- * three assessments, PEOPLE=projects only the project steps. PAGES=/org/jobs walks only pages that start so.
+ * PEOPLE=p-owner,cand-john walks only those people, PEOPLE=interviews only the
+ * two interviews, PEOPLE=projects only the project steps. PAGES=/org/jobs walks only pages that start so.
  * BROWSERS=2 runs fewer side by side (3 is the most), PARTS=2 sets the parts of a person.
  * WIDTH=360 presses the controls on a phone's width; both widths are always looked at.
  * SHARD=2/6 does the second of six parts, which together are the whole walk: the
@@ -61,14 +69,19 @@ const REACH = { "p-owner": 8, "p-hr": 8, "p-admin": 8, "p-chro": 8 };
 const partsOf = (person) => (person.portal !== "company" ? 1 : Number(process.env.PARTS ?? (SHARDS > 1 ? (REACH[person.id] ?? 2) : 1)));
 
 /**
- * The assessments taken from the invitation to the PDF: an IT junior, a junior
- * outside IT and a senior. Each candidate applies first, and the job is matched.
+ * The interviews taken from the invitation to the PDF: Entry Level (25 main
+ * questions) and CXO (15). Each candidate applies first, the job's level is
+ * set, and the job is matched.
  */
-const PAPERS = [
-  { id: "paper-junior-it", job: "job-qa", title: "QA Engineer", candidate: "cand-riya", team: "p-owner" },
-  { id: "paper-junior-office", job: "job-accounts-assistant", title: "Accounts Assistant", candidate: "cand-isha", team: "p-owner" },
-  { id: "paper-senior", job: "job-backend", title: "Senior Backend Engineer", candidate: "cand-devika", team: "p-owner" },
+const INTERVIEWS = [
+  { id: "interview-entry", job: "job-accounts-assistant", level: "Entry Level", total: 25, title: "Accounts Assistant", candidate: "cand-isha", team: "p-owner" },
+  { id: "interview-cxo", job: "job-backend", level: "CXO", total: 15, title: "Senior Backend Engineer", candidate: "cand-devika", team: "p-owner" },
 ];
+/** Vivekium AI's fixed follow-up (`lib/demo-sim/interview.ts` SAYS.follow_up). */
+const FOLLOW_UP = "Could you explain that in more detail, with an example from your own work?";
+const SHORT_ANSWER = "I am not sure about that.";
+const FULL_ANSWER =
+  "When I led this work we decided to rebuild the process so that customers got their results faster. I set up testing, planned the release with the team, fixed the issues we found and measured the results each week, because the business needed proof that it worked.";
 
 /** The visitor's repository as GitHub would give it: at one commit, with two files. */
 const GITHUB = /^https:\/\/(api\.github|raw\.githubusercontent)\.com\//;
@@ -278,7 +291,7 @@ const quiet = async (page, timeout = 8000) => {
   return settled;
 };
 
-async function walk(browser, { person, part = 0, parts = 1, paper, team, projects, width: WIDTH = SCREEN }, first) {
+async function walk(browser, { person, part = 0, parts = 1, interview, team, projects, width: WIDTH = SCREEN }, first) {
   const faults = new Map();
   const visited = new Set();
   let presses = 0;
@@ -296,7 +309,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     faults.get(key).times += 1;
   };
 
-  const context = await browser.newContext({ viewport: { width: WIDTH, height: 900 }, reducedMotion: "reduce", acceptDownloads: true, permissions: [] });
+  const context = await browser.newContext({ viewport: { width: WIDTH, height: 900 }, reducedMotion: "reduce", acceptDownloads: true, permissions: [], userAgent: DESKTOP_CHROME });
   await context.addInitScript(record);
   await context.addInitScript(() => {
     const hide = () => document.head?.insertAdjacentHTML("beforeend", "<style>nextjs-portal{display:none!important}</style>");
@@ -342,7 +355,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     }
     for (const [kind, text] of await page.evaluate(inspect).catch(() => [])) fault(kind, text);
   };
-  const shot = async (name) => SHOTS && page.screenshot({ path: join(SHOTS, `${paper?.id ?? projects ?? person.id}${name.replace(/[^\w-]+/g, "_").slice(0, 90)}.png`) }).catch(() => undefined);
+  const shot = async (name) => SHOTS && page.screenshot({ path: join(SHOTS, `${interview?.id ?? projects ?? person.id}${name.replace(/[^\w-]+/g, "_").slice(0, 90)}.png`) }).catch(() => undefined);
 
   /** Sign in as somebody without touching what the demo holds so far. */
   const become = (who) => page.evaluate((next) => localStorage.setItem("vivekium-demo-who", JSON.stringify(next)), { portal: who.portal, personaId: who.id });
@@ -379,18 +392,25 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
       await page.waitForTimeout(150);
     }
   };
-  /** Sit the paper that is open, by the way forward each screen offers. */
-  const FORWARD = [/^Submit answer$/, /^Submit the paper$/, /^Start the clock$/, /^Start the assessment/i, /^Agree\b/i, /\bagree\b/i, /^Finish and continue$/, /^Save and continue$/, /^Continue to the assessment$/, /^Continue Without Projects$/, /^Continue$/, /^Yes/];
-  /** A choice, code or words, before the button that needs them. */
+  /** The ways forward on the screens before the interview: the terms, Join and Stay, the system check, fullscreen. */
+  const FORWARD = [/^Start the interview/i, /^Start the assessment/i, /fullscreen/i, /^Agree\b/i, /\bagree\b/i, /^Finish and continue$/, /^Save and continue$/, /^Continue to the (assessment|interview)$/i, /^Continue Without Projects$/, /^Continue$/, /^Yes/];
+  /** The terms unlock their box once read to the end: scroll every scrolling box of the page to its end. */
+  const readToEnd = () =>
+    page
+      .evaluate(() => {
+        for (const box of document.querySelectorAll("main *")) {
+          if (!/(auto|scroll)/.test(getComputedStyle(box).overflowY) || box.scrollHeight <= box.clientHeight + 2) continue;
+          box.scrollTop = box.scrollHeight;
+          box.dispatchEvent(new Event("scroll"));
+        }
+      })
+      .catch(() => undefined);
+  /** A choice or words, before the button that needs them. */
   const answer = async (turn) => {
+    await readToEnd();
     const choices = page.locator('main [role="radio"]:visible,main [role="checkbox"]:visible,main input[type="radio"]:visible,main input[type="checkbox"]:visible');
     const chosen = await choices.evaluateAll((items) => items.some((item) => item.checked || item.getAttribute("aria-checked") === "true")).catch(() => true);
     if ((await choices.count()) && !chosen) await choices.nth(turn % (await choices.count())).click({ timeout: 2000 }).catch(() => undefined);
-    const editor = page.locator(".monaco-editor:visible").first();
-    if (await editor.count()) {
-      await editor.click({ timeout: 2000 }).catch(() => undefined);
-      await page.keyboard.type("answer = 1");
-    }
     await fill(page);
   };
   /** Press on, by the same ways forward, until the screen says something. */
@@ -410,23 +430,32 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     }
     fault("project", `the assessment did not say ${words.source} but "${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 200)}"`);
   };
-  const sit = async () => {
+  /** Sit the interview that is open: the screens before it, then every question in the
+   *  chat. `total` is what the job's level asks for, or null to take the count the page shows. */
+  const converse = async (total) => {
     const main = () => page.locator("main").innerText({ timeout: 2000 }).catch(() => "");
+    let expected = total;
     let steps = 0;
-    let questions = 0;
+    let sent = 0;
+    let reached = 0;
+    let followed = false;
     let idle = 0;
-    /** The question kept for later, then opened again from the review. */
-    let kept = "";
-    let seen = "";
-    while (steps < LIMIT && idle < 40) {
+    const end = Date.now() + 20 * 60_000;
+    while (Date.now() < end && idle < 200) {
       const text = await main();
-      if (/Question \d+ of \d+/.test(text)) seen = text;
-      if (/Your paper is handed in/.test(text)) {
-        await shot(`${paper ? "" : where}_done`);
-        const total = Number(/Question \d+ of (\d+)/.exec(seen)?.[1]);
-        if (questions !== total) fault("paper not whole", `${questions} answers for ${total} questions`);
-        if (kept !== "opened") fault("paper not whole", "the marked question was not opened again");
-        if (process.env.VERBOSE) console.log(`  ${person.id} ${where}: ${questions} questions, ${steps} presses`);
+      const at = /Question (\d+) of (\d+)/.exec(text);
+      if (at) {
+        expected ??= Number(at[2]);
+        reached = Math.max(reached, Number(at[1]));
+        if (Number(at[2]) !== expected || ![25, 15].includes(expected)) fault("interview not whole", `"${at[0]}" in an interview of ${expected} questions`);
+      }
+      if (/your interview is complete/i.test(text)) {
+        await shot(`${interview ? "" : where}_done`);
+        if (reached !== expected) fault("interview not whole", `reached question ${reached} of ${expected}`);
+        // Every main question once, and the first one twice: its follow-up.
+        if (sent !== expected + 1) fault("interview not whole", `${sent} answers sent for ${expected} questions and one follow-up`);
+        if (!followed) fault("interview not whole", "the short first answer earned no follow-up");
+        if (process.env.VERBOSE) console.log(`  ${person.id} ${where}: ${sent} answers, ${steps} presses`);
         return steps;
       }
       if (/A project needs your attention/.test(text)) {
@@ -435,33 +464,46 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
         idle += 1;
         continue;
       }
+      const box = page.locator("main textarea:visible").first();
+      const send = page.getByRole("button", { name: /^Send\b/ }).last();
+      if (at && (await box.isEditable().catch(() => false))) {
+        if (await page.getByRole("button", { name: /\b(mic|microphone)\b/i }).first().isVisible().catch(() => false)) fault("microphone", "the demo offers no voice, and a mic button is shown");
+        const short = sent === 0;
+        await box.fill(short ? SHORT_ANSWER : FULL_ANSWER);
+        if (await send.isEnabled().catch(() => false)) {
+          await press(send, short ? "Send, a short answer" : "Send");
+          sent += 1;
+          steps += 1;
+          idle = 0;
+          if (short) followed = await page.getByText(FOLLOW_UP).first().waitFor({ timeout: 10_000 }).then(() => true, () => false);
+          const over = await page.evaluate(wide).catch(() => null);
+          if (over) fault("sideways scroll", `in the interview at ${WIDTH}px by ${over}`);
+          continue;
+        }
+      }
+      // The next question is being written, or the answer is on its way: wait.
+      if (at) {
+        idle += 1;
+        await page.waitForTimeout(500);
+        continue;
+      }
       await answer(steps);
       let went = false;
-      const mark = !kept && questions === 1 ? /^Mark (the whole case )?for later$/ : /Review before you hand in/.test(text) ? /^Open question/ : null;
-      for (const name of mark ? [mark, ...FORWARD] : FORWARD) {
+      for (const name of FORWARD) {
         const button = page.getByRole("button", { name }).last();
         if (!(await button.isVisible().catch(() => false)) || !(await button.isEnabled().catch(() => false))) continue;
-        last = `sitting: ${await button.innerText().catch(() => name.source)}`;
+        last = `before the interview: ${await button.innerText().catch(() => name.source)}`;
         went = await button.click({ timeout: 4000 }).then(() => true, () => false);
         break;
       }
-      if (!went) {
-        idle += 1;
-        await page.waitForTimeout(300);
-        continue;
-      }
-      idle = 0;
-      steps += 1;
-      if (/Submit answer/.test(last)) questions += 1;
-      if (/^sitting: Mark/.test(last)) kept = "marked";
-      if (/^sitting: Open/.test(last)) kept = "opened";
+      idle = went ? 0 : idle + 1;
+      if (went) steps += 1;
       await quiet(page);
       await collect();
-      const over = await page.evaluate(wide).catch(() => null);
-      if (over) fault("sideways scroll", `in the paper at ${WIDTH}px by ${over}`);
+      if (!went) await page.waitForTimeout(300);
     }
-    await shot(`${paper ? "" : where}_stopped`);
-    fault("paper not finished", `after ${questions} answers, at: ${(await main()).replace(/\s+/g, " ").slice(0, 160)}`);
+    await shot(`${interview ? "" : where}_stopped`);
+    fault("interview not finished", `after ${sent} answers, at: ${(await main()).replace(/\s+/g, " ").slice(0, 160)}`);
     return steps;
   };
 
@@ -473,7 +515,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     await collect();
   };
 
-  /** Projects added, read, refused, tried again and removed; and a paper that waits for one. */
+  /** Projects added, read, refused, tried again and removed; and an interview that waits for one. */
   if (projects) {
     const NOT_PUBLIC = "This repository is private, empty, or the link is wrong.";
     const NO_ANSWER = "We could not reach your repository after several tries.";
@@ -526,7 +568,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     github.says = "yes";
     await press(card("Shop nobody can see").getByRole("button", { name: "Retry" }), "Retry");
     await says("Shop nobody can see", "Your project has been read.");
-    // The second is John's own sample, which failed too: the paper would wait for it.
+    // The second is John's own sample, which failed too: the interview would wait for it.
     for (const name of ["Shop nobody can see", "Queue consumer sample"]) {
       await press(card(name).getByRole("button", { name: "Remove" }), `Remove ${name}`);
       await press(page.getByRole("alertdialog").getByRole("button", { name: "Remove" }), "Remove, confirmed");
@@ -549,7 +591,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     await press(page.getByRole("button", { name: "Start assessment" }), "Start assessment");
     await sitUntil(/Your project is still being read|Your questions draw on the projects you added/);
     await shot("_waits");
-    if (/Question \d+ of \d+/.test(await page.locator("main").innerText())) fault("project", "the paper started while a project was being read");
+    if (/Question \d+ of \d+/.test(await page.locator("main").innerText())) fault("project", "the interview started while a project was being read");
     release();
     await sitUntil(/Question \d+ of \d+/);
 
@@ -563,9 +605,9 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     return { person: projects, pages: 3, presses, faults: [...faults.values()] };
   }
 
-  /** One assessment from the invitation to the PDF, on one set of sample data. */
-  if (paper) {
-    const { job, title, id } = paper;
+  /** One interview from the invitation to the PDF, on one set of sample data. */
+  if (interview) {
+    const { job, title, id, level, total } = interview;
     where = `${id}: applying and matching`;
     last = OPENING;
     await open("/portal");
@@ -575,9 +617,18 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
       return { ok: answer.ok, body: await answer.json().catch(() => null) };
     }, [method, path, form]);
     const applied = await ask("POST", `/portal/jobs/${job}/apply`, { reuse_previous: "true", validation: JSON.stringify({ role_interest: "The work of this team is the work I want to do next, and I have done it before." }) });
+    // The job's level decides the count: set it as the hiring team would, before the job is matched. The demo writes its state on the first change, so after applying.
+    await page.evaluate(([job, level]) => {
+      const key = Object.keys(localStorage).find((name) => /^vivekium-demo-v\d/.test(name));
+      const state = JSON.parse(localStorage.getItem(key));
+      Object.assign(state.hiring.setups[job], { grade: level });
+      state.hiring.setups[job].analysis.grade = level;
+      localStorage.setItem(key, JSON.stringify(state));
+    }, [job, level]);
+    await load("/portal");
     await become(team);
     const matched = await ask("POST", `/matching/jobs/${job}/run`);
-    if (!applied.ok || !matched.ok) fault("paper not started", JSON.stringify([applied.body, matched.body]));
+    if (!applied.ok || !matched.ok) fault("interview not started", JSON.stringify([applied.body, matched.body]));
     const link = applied.body?.link_id;
 
     where = `${id}: sending the invitation`;
@@ -595,12 +646,16 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     await page.waitForURL(`**/portal/assessments/${link}`, { timeout: 30_000 }).catch(() => fault("navigation", `the invitation opened ${page.url()}`));
     await quiet(page);
     where = `${id}: sitting`;
-    presses += await sit();
+    presses += await converse(total);
 
     where = `${id}: reading the report`;
     await become(team);
     await load(`/org/jobs/${job}/vhint/${link}`);
     await collect();
+    // One grade word for each main question, and the follow-up beside the first.
+    const words = await page.locator("#vhint-transcript h4").count();
+    if (words !== total) fault("interview not whole", `the report shows ${words} questions for ${total}`);
+    if (!(await page.locator("#vhint-transcript").getByText(FOLLOW_UP).count())) fault("interview not whole", "the report does not show the follow-up");
     await shot("_report");
     last = "Download V-HINT Report (PDF)";
     const file = page.waitForEvent("download", { timeout: 60_000 }).catch(() => null);
@@ -808,7 +863,7 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
     if (path.startsWith("/portal/assessments/")) {
       where = `${path} (sitting)`;
       await open(path);
-      presses += await sit();
+      presses += await converse(null);
     }
   }
 
@@ -843,6 +898,10 @@ async function walk(browser, { person, part = 0, parts = 1, paper, team, project
 }
 
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+// The interview takes desktop Chrome or Edge only (W-106). CI runs real Chrome
+// (PW_CHANNEL=chrome), whose headless user agent says HeadlessChrome; the walk
+// is the candidate's desktop Chrome.
+const DESKTOP_CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const launch = () => chromium.launch({ channel: process.env.PW_CHANNEL || undefined, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
 
 // Everyone the hub offers, read from the demo's own data, and where they land.
@@ -869,7 +928,7 @@ await first.close();
 const named = (id) => people.find((person) => person.id === id);
 const units = [
   ...(!ONLY || ONLY.includes("projects") ? [1440, 360].map((width) => ({ person: named("cand-john"), projects: `projects-${width}`, width })) : []),
-  ...(!ONLY || ONLY.includes("papers") ? PAPERS.map((paper) => ({ person: named(paper.candidate), team: named(paper.team), paper })) : []),
+  ...(!ONLY || ONLY.includes("interviews") ? INTERVIEWS.map((interview) => ({ person: named(interview.candidate), team: named(interview.team), interview })) : []),
   ...people
     .filter((person) => !ONLY || ONLY.includes(person.id))
     .flatMap((person) => {
@@ -886,7 +945,7 @@ await Promise.all(
     const browser = await launch();
     for (let unit = todo.shift(); unit; unit = todo.shift()) {
       const { person } = unit;
-      const result = await walk(browser, unit, person.id === people.find((item) => item.portal === person.portal).id).catch((error) => ({ person: unit.paper?.id ?? unit.projects ?? person.id, pages: 0, presses: 0, faults: [{ kind: "walk stopped", text: error.stack, page: "", after: "", person: person.id, times: 1 }] }));
+      const result = await walk(browser, unit, person.id === people.find((item) => item.portal === person.portal).id).catch((error) => ({ person: unit.interview?.id ?? unit.projects ?? person.id, pages: 0, presses: 0, faults: [{ kind: "walk stopped", text: error.stack, page: "", after: "", person: person.id, times: 1 }] }));
       results.push(result);
       console.log(`${result.faults.length ? "FAIL" : "PASS"} ${result.person}: ${result.pages} pages, ${result.presses} presses, ${result.faults.length} faults, ${Math.round((Date.now() - started) / 1000)}s`);
     }
@@ -906,5 +965,5 @@ for (const { kind, text, page, after, people: who } of merged.values()) {
 }
 if (SHOTS) writeFileSync(join(SHOTS, "walk.json"), JSON.stringify(results, null, 1));
 const total = (name) => results.reduce((sum, result) => sum + result[name], 0);
-console.log(`\n${new Set(results.map((result) => result.person.split(" ")[0])).size} people and papers, ${total("pages")} pages, ${total("presses")} presses, ${merged.size} faults`);
+console.log(`\n${new Set(results.map((result) => result.person.split(" ")[0])).size} people and interviews, ${total("pages")} pages, ${total("presses")} presses, ${merged.size} faults`);
 process.exit(merged.size ? 1 : 0);

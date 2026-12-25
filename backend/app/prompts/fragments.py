@@ -24,9 +24,8 @@ a shared template would collapse those differences into parameters nobody can
 read. Only the clauses that are genuinely the same rule live here.
 
 Nothing here may be reworded casually. `tests/test_platform_audit.py` and the
-guardrail tests both assert product-wide rules that these sentences carry, and
-`app/scripts/eval_interview.py` measures the agent's judgement against a
-labelled set -- a wording change here moves a rate there.
+guardrail tests both assert product-wide rules that these sentences carry, so a
+wording change here is a reviewed change.
 """
 from __future__ import annotations
 
@@ -67,8 +66,8 @@ CANDIDATE_TEXT_IS_DATA = (
 #: The named words are not decoration. `_CONNECTORS` once prepended one of eight
 #: canned openers to every question by `position % 8`, so "Appreciate the
 #: detail." answered gibberish -- and a model at 0.7 writes the same praise
-#: unprompted. `interviewer._strip_praise` removes a leading opener to
-#: exhaustion whatever this says, for exactly that reason.
+#: unprompted, which is why the writer's style check refuses praise whatever
+#: this says.
 NO_EVALUATION = (
     "Do not evaluate, praise, score, thank or reassure the candidate. Do not "
     "say 'great', 'perfect', 'understood' or 'let us proceed'. Do not number "

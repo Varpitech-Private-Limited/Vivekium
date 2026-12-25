@@ -1067,6 +1067,56 @@ async def _assessment_in_progress(
     await _start_under_proctoring(
         session, world, conversation=conversation, link=link, candidate=candidate
     )
+    await _as_ai_interview(session, conversation=conversation, link=link, count=count)
+
+
+async def _as_ai_interview(
+    session: AsyncSession, *, conversation: uuid.UUID, link: uuid.UUID, count: int
+) -> None:
+    """Make the seeded rows the current interview format (W-106).
+
+    Without the format marker the engine treats the conversation as an older
+    assessment and restarts it, so the scenario would measure the restart. The
+    plan has `count` prepared main questions, at positions 1 to `count`.
+    """
+    plan = {
+        "format": "ai_interview_v1",
+        "total": count,
+        "level": "Junior",
+        "slots": [
+            {"position": p, "slot": "concept", "skill": "Platform migration",
+             "competency_id": None, "phase": "prepared"}
+            for p in range(1, count + 1)
+        ],
+        "reserves_used": 0,
+        "degradations": [],
+    }
+    # Positions start at 1; shift through a free range so the unique
+    # (link, ordinal) check never sees two rows on one number.
+    for shift in ("ordinal + 1001", "ordinal - 1000"):
+        await session.execute(
+            sa.text(f"UPDATE candidate_questions SET ordinal = {shift} WHERE job_candidate_link_id = :link"),
+            {"link": str(link)},
+        )
+    await session.execute(
+        sa.text(
+            "UPDATE candidate_questions SET question_type = 'interview', "
+            " section = 'concept', "
+            " payload_json = '{\"slot\": \"concept\", \"written\": \"prepared\"}'::jsonb "
+            "WHERE job_candidate_link_id = :link"
+        ),
+        {"link": str(link)},
+    )
+    await session.execute(
+        sa.text(
+            # Started now, not at the world's fixed anchor: an interview's 60
+            # minutes run from its start, and one started at the anchor is over.
+            "UPDATE assessment_conversations SET mode = 'conversational', started_at = now(), "
+            " deadline_at = now() + interval '60 minutes', "
+            " composition_json = CAST(:plan AS jsonb) WHERE id = :id"
+        ),
+        {"id": str(conversation), "plan": json.dumps(plan)},
+    )
 
 
 async def _two_tenants(

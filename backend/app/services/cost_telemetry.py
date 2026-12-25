@@ -5,7 +5,7 @@ THE QUESTION THIS ANSWERS, AND WHY NOTHING COULD ANSWER IT BEFORE
 `llm_router` has counted tokens and estimated cost since the single-vendor
 consolidation, per process and per model. That is the right shape for the
 health endpoint and the wrong shape for unit economics. It cannot say what one
-assessment cost, because a scoring run is a Fargate container that exits and a
+assessment cost, because a scoring run is a worker invocation that exits and a
 conversation turn is a request on an API task, and the spend for ONE candidate
 is spread across both with nothing tying the pieces together. It also cannot
 survive a restart, so every figure it holds is "since this worker started".
@@ -21,7 +21,7 @@ with a bill as the only symptom.
 
 Binding is a `contextvars` stack rather than a parameter for the same reason
 `otel._active_span` is. Each asyncio task gets its own copy, so a scope bound
-in one request cannot leak into another, and a Fargate container running one
+in one request cannot leak into another, and a worker invocation running one
 scoring job has exactly one scope for its whole life.
 
 TWO LAYERS, AND ONLY ONE OF THEM TOUCHES A DATABASE

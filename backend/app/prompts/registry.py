@@ -10,7 +10,7 @@ were Python string literals in `services/`, which has three costs:
   1. **A prompt edit is invisible in a diff full of code.** The thing most
      likely to change output quality was the thing least likely to be reviewed
      as a change to output quality.
-  2. **There was no version.** When a rate in `eval_interview` or `eval_report`
+  2. **There was no version.** When a rate in `eval_report`
      moves, the first question is "which prompt changed?", and nothing could
      answer it.
   3. **Two prompt directories had already appeared** -- `backend/prompts/` with

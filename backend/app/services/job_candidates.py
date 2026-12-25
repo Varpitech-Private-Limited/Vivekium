@@ -426,10 +426,8 @@ async def ranked_candidates(
                     p.resume_original_filename AS resume_filename,
                     p.resume_mime_type      AS resume_mime_type,
                     rep.synthesized_at      AS report_ready_at,
-                    -- The conversation's status, for the video word, and whether
-                    -- the assessment ended, for the V-HINT Analysis word.
-                    -- METADATA ONLY: rows, never S3, never media work.
-                    sess.status             AS conversation_status,
+                    -- Whether the assessment ended, for the V-HINT Analysis
+                    -- word. METADATA ONLY: rows, never S3, never media work.
                     (rep.id IS NOT NULL OR sess.status = 'completed'
                      OR sess.submit_reason IS NOT NULL) AS assessment_finished,
                     vid.status              AS video_recording_status,
@@ -480,6 +478,7 @@ async def ranked_candidates(
                     SELECT vr.status, vr.media_deleted_at
                     FROM video_recordings vr
                     WHERE vr.job_candidate_link_id = l.id
+                      AND {video_access.RECORDING_BEFORE_INTERVIEW_SQL}
                     ORDER BY vr.created_at DESC, vr.id DESC
                     LIMIT 1
                 ) vid ON TRUE
@@ -563,7 +562,6 @@ def _row_payload(
     video_status, video_detail = video_access.video_words(
         row.get("video_recording_status"),
         media_deleted=row.get("video_media_deleted_at") is not None,
-        conversation_status=row.get("conversation_status"),
         withheld=shared.watch[1] if shared.watch else None,
     )
     validation = row.get("validation") if isinstance(row.get("validation"), dict) else None

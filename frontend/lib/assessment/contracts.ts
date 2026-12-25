@@ -1,29 +1,23 @@
 /**
- * The shared contracts between the assessment player, the question-format
- * components and the proctoring client.
+ * The shared contracts between the interview chat, the answer formats older
+ * screens still read, and the proctoring client.
  *
- * ONE dispatcher, ONE props contract, one implementation per format
- * (assessment spec 5.1), and ONE bridge through which every answer component
- * reaches proctoring (proctoring spec 4.5). These types are the boundary; the
- * two features are built by different modules against them and neither
- * imports the other's internals.
+ * ONE bridge through which every answer field reaches proctoring (proctoring
+ * spec 4.5). These types are the boundary; the two features are built by
+ * different modules against them and neither imports the other's internals.
  *
- * Every shape here mirrors a pydantic model on the backend (the single-mode
- * assessment, 2026-09-24, PLAN-p3 sections 3.4 to 3.6):
- *   QuestionOut          schemas QuestionOut
- *   AnswerPayload        services/assessment_formats/types.ANSWER_MODELS
+ * The interview shapes mirror the API contract in
+ * docs/architecture/AI_INTERVIEW_DESIGN.md section 5:
+ *   InterviewOut         POST links/{id}/start and conversations/{id}/respond
+ *   RespondBody          the respond body
+ *   DraftBody            the PUT conversations/{id}/draft body
+ *   VoiceStreamOut       POST conversations/{id}/voice/stream
+ *   VoiceLimitBody       POST conversations/{id}/voice/limit
  *   AnswerBehaviour      schemas AnswerBehaviourIn
- *   ConversationTurn     schemas ConversationOut
- *   RespondBody          schemas ConversationMessageIn (extra="forbid")
- *   DraftBody            the PUT /conversations/{id}/draft body
- *   VoiceAnswerOut       the /conversations/{id}/voice/* responses
  *
- * THE SERVER OWNS THE CLOCK. A turn arrives with its deadline and the
+ * THE SERVER OWNS THE CLOCK. The interview arrives with its deadline and the
  * server's own "now"; the countdown on screen is a rendering of those two
- * instants and nothing the client measures is ever sent back as time. The
- * client-reported paused duration this contract used to carry was exactly
- * that, a number the client chose, and it is gone: the server keeps its own
- * pause intervals and refuses the old field with a 422.
+ * instants and nothing the client measures is ever sent back as time.
  */
 
 import type { WarningOut } from "@/lib/proctoring/api";
@@ -104,125 +98,123 @@ export interface AnswerBehaviour {
   scroll_events: number;
 }
 
-/** Why the server is holding the current turn's clock still. */
-export type PauseReason = "device_loss" | "transcription" | "warning";
+/** Why the server is holding the interview clock still. `generation`: the
+ *  next question is being written. `warning`: a proctoring warning is on
+ *  screen. */
+export type PauseReason = "generation" | "warning";
 
 /**
- * The current turn's clock, as the server computed it at `server_now`.
+ * The interview's one clock, as the server computed it at `server_now`.
  *
- * `deadline_at` already includes every pause the server has recorded for this
- * turn, so `deadline_at - server_now` is the time the candidate has left at
- * the instant the response was written. While `paused` is true that
- * difference does not shrink, because the server extends the deadline for as
- * long as the pause lasts.
+ * `deadline_at` already includes every pause the server has recorded, so
+ * `deadline_at - server_now` is the time left at the instant the response
+ * was written. While `paused` is true that difference does not shrink.
  */
-export interface TurnClock {
-  /** The server's name for the kind of turn. Rendered by nothing and
-   *  branched on by nothing here: the format comes from `question`. */
-  kind: string;
-  allocation_seconds: number;
+export interface InterviewClock {
   deadline_at: string;
   server_now: string;
+  remaining_seconds: number;
   paused: boolean;
   pause_reason: PauseReason | null;
 }
 
-/**
- * One exchange already answered, read-only (fixed order: past answers are
- * viewable and never editable). Mirrors `HistoryEntryOut`.
- *
- * Both lines are the server's, verbatim: `question` as the candidate read it,
- * `answer` as the server recorded it (prose as submitted, a spoken answer's
- * final transcript, a structured answer's rendering, or the server's own
- * sentence for a turn that ran out of time with nothing given). The client
- * authors none of it.
- */
-export interface HistoryEntry {
-  question: string;
-  answer: string;
+export type InterviewStatus = "active" | "completed" | "terminated";
+
+export type InterviewMessageKind =
+  | "question"
+  | "follow_up"
+  | "redirect"
+  | "warning"
+  | "answer"
+  | "notice";
+
+/** One line of the chat, verbatim from the server. The client authors none
+ *  of it. */
+export interface InterviewMessage {
+  speaker: "ai" | "candidate";
+  kind: InterviewMessageKind;
+  text: string;
 }
 
-/**
- * Where the conversation stands.
- *
- * `paused`: the proctoring layer paused the session (a camera or
- * microphone was lost) and no answer is accepted until it resumes.
- */
-export type ConversationStatus =
-  | "active"
-  | "paused"
-  | "completed"
-  | "terminated";
-
-export interface ConversationTurn {
+export interface InterviewOut {
   conversation_id: string;
-  status: ConversationStatus;
-  prompt: string | null;
-  progress_label: string;
-  answered_questions: number;
+  status: InterviewStatus;
+  /** The main question being answered, 1..total. */
+  question_number: number;
   total_questions: number;
-  is_reask: boolean;
+  /** "Question 3 of 25", worded by the server. */
+  progress_label: string;
   /** The identity of the turn on screen. Every submission names it, and a
    *  submission naming a turn that is no longer current is refused with a
-   *  409 and writes nothing, so a retry after a lost response can never be
-   *  filed as the answer to the next question. */
+   *  409 and writes nothing. */
   turn_seq: number;
-  /** Null when no turn is open (completed, terminated). */
-  turn: TurnClock | null;
-  /** Whether spoken answers can be taken right now (the server's
-   *  transcription is configured). False means the microphone control is
-   *  not rendered at all, never rendered and refused. */
+  turn_kind: "main" | "follow_up" | "redirect";
+  /** The next question is being prepared; poll start every 3 s. */
+  waiting: boolean;
+  messages: InterviewMessage[];
+  /** The draft the server holds for the current turn. */
+  draft: string | null;
+  clock: InterviewClock;
+  /** Whether the mic is offered at all (streaming is switched on). */
   voice_input_available: boolean;
-  /** Every exchange already answered, oldest first. */
-  history: HistoryEntry[];
-  answer_message_id?: string | null;
-  question?: QuestionOut | null;
-  termination_message?: string | null;
+  termination_message: string | null;
 }
 
-/** The body of POST /conversations/{id}/respond. The server forbids any
- *  other key, so a stale client that still sends a time it measured itself
- *  is refused with a 422 rather than believed. */
+/** How the answer on screen was written. Only `typed` answers feed the
+ *  server's typing rules, so words added by voice never count as typing. */
+export type InputSource = "typed" | "voice" | "mixed";
+
+/** The body of POST /conversations/{id}/respond. */
 export interface RespondBody {
   turn_seq: number;
   answer: string;
-  answer_payload?: AnswerPayload;
-  /** A transcribed spoken answer. When present the server evaluates the
-   *  transcript it holds and ignores `answer`. */
-  voice_answer_id?: string;
-  /** True when the turn's clock submitted the answer rather than the
-   *  candidate. An empty timed-out answer is recorded as an evidence gap. */
-  timed_out?: boolean;
+  input: InputSource;
   behaviour?: AnswerBehaviour;
 }
 
-/** The body of PUT /conversations/{id}/draft. What the server submits on
- *  the candidate's behalf if the turn expires before anything else arrives. */
+/** The body of PUT /conversations/{id}/draft. What the server keeps for the
+ *  current turn and hands back on reload. */
 export interface DraftBody {
   turn_seq: number;
-  answer?: string;
-  answer_payload?: AnswerPayload;
+  answer: string;
 }
 
-export type VoiceAnswerStatus =
-  | "recording"
-  | "uploaded"
-  | "transcribing"
-  | "transcribed"
-  | "failed"
-  | "consumed";
-
-/** The /conversations/{id}/voice/* responses. The transcript appears once
- *  the status is `transcribed`, and it is final: no route edits it. */
-export interface VoiceAnswerOut {
-  id: string;
-  status: VoiceAnswerStatus;
-  transcript: string | null;
-  /** The server's plain-language account of a failure, when there is one. */
-  message?: string | null;
-  /** The longest capture the server accepts, in seconds. Returned by the
-   *  begin call so the recorder stops where the server's limit is. */
+/** POST /conversations/{id}/voice/stream (AI_INTERVIEW_DESIGN section 7):
+ *  a Sarvam relay session (primary) or a short lived presigned WebSocket URL
+ *  for Amazon Transcribe streaming (fallback). A response without `provider`
+ *  is Transcribe. */
+export interface TranscribeStreamOut {
+  provider?: "transcribe";
+  url: string;
+  expires_at: string;
   max_seconds: number;
+  language_code: string;
+  sample_rate: number;
+}
+
+export interface SarvamStreamOut {
+  provider: "sarvam";
+  session_id: string;
+  events_url: string;
+  /** Single-use; sent as the `X-Voice-Token` header, never in a URL. */
+  events_token: string;
+  audio_url: string;
+  max_seconds: number;
+  sample_rate: number;
+}
+
+export type VoiceStreamOut = TranscribeStreamOut | SarvamStreamOut;
+
+/** The body of POST voice/stream: empty, or a request for Transcribe after
+ *  the relay failed. */
+export interface VoiceStreamBody {
+  provider?: "transcribe";
+}
+
+/** POST /conversations/{id}/voice/limit. */
+export interface VoiceLimitBody {
+  reason: "aws_limit" | "stream_error" | "sarvam_error";
+  code?: string;
 }
 
 /** A blocked clipboard or drag action inside an answer field. The same
@@ -299,8 +291,7 @@ export interface ProctoringBridge {
   endedMessage: string | null;
   /**
    * True while the proctoring layer holds the assessment still: a blocking
-   * warning on screen, or a camera or microphone loss the server has paused
-   * the session for. The player freezes its countdown and refuses input while
+   * warning on screen (there is no device pause since W-106). The player freezes its countdown and refuses input while
    * it is true, and re-reads the server's clock the moment it turns false.
    *
    * Optional because the clock does not depend on it: the countdown reaching

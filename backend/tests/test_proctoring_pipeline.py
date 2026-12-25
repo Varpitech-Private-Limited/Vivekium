@@ -222,6 +222,69 @@ async def test_a_logged_event_is_stored_and_warns_nobody() -> None:
 
 
 @pytest.mark.asyncio
+async def test_one_refused_event_does_not_discard_the_valid_ones_beside_it() -> None:
+    engine, factory = await _factory_or_skip()
+    fx = _Fx()
+    try:
+        await _seed(factory, fx)
+        from app.core.db import superadmin_scope
+
+        now = datetime.now(timezone.utc).isoformat()
+        batch = EventBatchIn(events=[
+            {"event_type": "KEYBOARD_SHORTCUT_BLOCKED", "occurred_at": now,
+             "metadata": {"keys": "Ctrl+C"}},
+            # Server-only since W-106: a browser may not send it.
+            {"event_type": "CAMERA_STREAM_FAILED", "occurred_at": now},
+            {"event_type": "NOT_AN_EVENT", "occurred_at": now},
+            {"occurred_at": now},
+        ])
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    ps = await _load(s, fx)
+                    result = await ingestion.ingest(
+                        s, ps, batch, now=datetime.now(timezone.utc), enqueue=fx.enqueue,
+                    )
+                    assert result.accepted == 1
+                    assert result.refused == ["CAMERA_STREAM_FAILED", "NOT_AN_EVENT", "invalid"]
+                    assert result.warning is None and result.termination is None
+                    rows = await _events(s, fx)
+                    assert [(r.event_type, r.path) for r in rows] == [
+                        ("KEYBOARD_SHORTCUT_BLOCKED", catalog.PATH_C)
+                    ]
+    finally:
+        await _cleanup(factory, fx)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["ABUSIVE_INPUT", "PROMPT_INJECTION_ATTEMPT"])
+async def test_a_conduct_event_is_recorded_and_never_warns_or_ends(kind) -> None:
+    engine, factory = await _factory_or_skip()
+    fx = _Fx()
+    try:
+        await _seed(factory, fx)
+        from app.core.db import superadmin_scope
+
+        async with factory() as s:
+            async with s.begin():
+                async with superadmin_scope(s):
+                    ps = await _load(s, fx)
+                    for _ in range(4):
+                        result = await ingestion.apply_server_event(
+                            s, ps, kind, now=datetime.now(timezone.utc), enqueue=fx.enqueue,
+                        )
+                        assert result.warning is None and result.termination is None
+                    assert ps.outcome == OUTCOME_ACTIVE and ps.warnings_used == 0
+                    rows = await _events(s, fx)
+                    assert [r.path for r in rows] == [catalog.PATH_C] * 4
+        assert fx.enqueued == []
+    finally:
+        await _cleanup(factory, fx)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_the_first_warning_is_issued_and_mirrored_onto_the_row() -> None:
     """The counter is authoritative in the store; the row is the mirror a report
     is generated from. They must agree after every batch."""
@@ -375,8 +438,8 @@ async def test_an_event_for_an_ended_session_is_refused() -> None:
 
 
 #: Every client-emittable Path A trigger, with a duration that clears its own
-#: rule so the server does not downgrade it. A camera or microphone loss is NOT
-#: here since 2026-09-24: it pauses (`tests/test_device_pause.py`).
+#: rule so the server does not downgrade it. No camera or microphone event is
+#: a client event since W-106.
 PATH_A_TRIGGERS = [
     ("INTEGRITY_CHECK_FAILED", CONFIG.integrity_failure_termination_seconds * MS),
 ]

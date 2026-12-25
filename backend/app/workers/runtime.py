@@ -1,7 +1,7 @@
 """The one place a background task is actually executed.
 
-Every entry point converges here: the generic worker Lambda, the on-demand
-Fargate task, and the in-process thread the docker-compose stack uses. There is
+Every entry point converges here: the generic worker Lambda and the
+in-process thread the docker-compose stack uses. There is
 one implementation of "resolve a name, open a session, run it, retry it, record
 what happened", so a task cannot behave differently depending on which door it
 came through.
@@ -32,9 +32,8 @@ Now the ceiling belongs to the platform, and the two platforms differ:
           nothing needs excluding: a task that could not finish in its budget
           will not finish in another one.
 
-  Fargate NO ceiling. An on-demand task runs until its process exits, and
-          `stopTimeout` is a SIGTERM grace period rather than a limit on the
-          work. `DEFAULT_BUDGET_SECONDS` below is a self-imposed bound on the
+  local   NO ceiling. The in-process thread runs until the work ends.
+          `DEFAULT_BUDGET_SECONDS` below is a self-imposed bound on the
           RETRY LOOP for that case, and it never cuts an attempt short.
 
 WHAT A FAILURE COSTS
@@ -71,10 +70,8 @@ from app.workers.registry import TaskSpec, resolve
 
 logger = logging.getLogger(__name__)
 
-#: Used when the caller cannot say how much time is left, which is the Fargate
-#: entry point: an on-demand task has NO platform-imposed ceiling. It runs until
-#: its process exits, and `stopTimeout` is a SIGTERM grace period rather than a
-#: limit on the work.
+#: Used when the caller cannot say how much time is left, which is the local
+#: in-process runner: it has NO platform-imposed ceiling.
 #:
 #: So this is not a mirror of a platform bound, it is a self-imposed one, and it
 #: exists for a narrow purpose: to stop the RETRY LOOP running for ever. A

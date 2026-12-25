@@ -30,10 +30,5 @@ export default defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // The Monaco editor's AMD build, copied from node_modules by
-    // scripts/copy-monaco.mjs and gitignored. Minified third-party output
-    // linting it says nothing
-    // about this project's code.
-    "public/monaco/**",
   ]),
 ]);

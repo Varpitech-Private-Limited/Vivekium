@@ -2,7 +2,7 @@
 
 Multi-tenant recruitment and hiring-intelligence platform for Varpitech Private Limited. Candidates apply, are ranked against the role, sit one proctored, server-timed AI assessment, and come out the other side as a **V-HINT Analysis** a recruiter can act on, graded in words and never in numbers.
 
-Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvector under row-level security, AWS Lambda and on-demand Fargate for every slow path, fully containerised, deployed to AWS.
+Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvector under row-level security, AWS Lambda for every slow path, fully containerised, deployed to AWS.
 
 | | |
 |---|---|
@@ -23,9 +23,9 @@ Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvecto
 
 **The hiring flow.** A customer completes its Company Profile and saves a job as a draft with one Markdown JD. Sutra drafts the job's **Skills** (Must-have, Nice-to-have, Behavioural, at most five each) from the JD; the team edits and saves them; the Final Job Posting is previewed and the job is published. The first genuine application freezes the JD and Skills into the snapshot every candidate is assessed against. Yukti reads each resume against the saved Skills and ranks every applicant; the recruiter selects who is invited to the assessment. (An HR approval step before publish is decided and not yet built: [docs/decisions/REGISTER.md](docs/decisions/REGISTER.md).)
 
-**The assessment.** One proctored paper of 30 questions on one 60 minute clock that the server keeps: conceptual questions, case studies and, for early IT jobs, two coding questions that are reviewed and never run. A submitted answer is final. Miti grades every skill from the answers and is the sole grading authority. An assessment started before the paper finishes the old way.
+**The assessment** (W-106, built, release pending; production runs the 30 question paper until the release). One proctored text chat interview with Vivekium AI on one 60 minute clock that the server keeps: exactly 25 main questions for Entry Level and Junior, 15 for Managerial and above, with at most one follow-up each, all decided in code. The candidate types or speaks (Amazon Transcribe streaming; no audio is stored). No camera, no recording, no coding and no multiple choice. A submitted answer is final. Miti grades every skill from the answers and is the sole grading authority; a confirmed abuse or prompt injection lowers the overall grade. An assessment not yet completed restarts in this format with no second credit.
 
-**The output (version 4.0).** A V-HINT Analysis (*Evidence-Based Role Intelligence & Suitability Mapping*) in a fixed order: the overall, four parameters, joining and stay, proctoring, background verification and every question with its answer. Insert-only in the database. Every grade is one of four phrases: Highly Matching, Matching, Partly Matching or Not Matching. No number reaches a client, with no exception.
+**The output (version 4.0).** A V-HINT Analysis (*Evidence-Based Role Intelligence & Suitability Mapping*) in a fixed order: the overall, four parameters, joining and stay, proctoring, background verification and every question with its follow-up, the answers, a grade word and a short reason. Insert-only in the database. Every grade is one of four phrases: Highly Matching, Matching, Partly Matching or Not Matching. No number reaches a client, with no exception.
 
 **Project Evidence Intelligence.** Candidates may submit projects (a ZIP file or a public GitHub repository). The platform derives structured evidence and deletes the originals.
 
@@ -40,13 +40,14 @@ Next.js 16 frontend, FastAPI backend, Firebase identity, PostgreSQL with pgvecto
 | Database | PostgreSQL with pgvector (Aurora Serverless v2 in production, version 17 everywhere), row-level security per tenant |
 | Shared state | DynamoDB (`core/kv.py`): rate limiting, auth sessions, the proctoring counter, background run status, caches |
 | AI | One vendor, three endpoints: `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), `voyage-4` (embeddings), routed through `services/llm_router` with per-task timeouts, budgets and a circuit breaker |
+| Speech | Amazon Transcribe streaming (`en-IN`, `ap-south-1`) from the browser on a URL the backend presigns; no audio is stored |
 | Auth | Firebase Authentication (Google or email and password) plus session cookies backed by a server-side session record |
 | Payments | Razorpay Orders for the plans; the price list comes from the billing API |
 | Email | Google Workspace SMTP relay with Amazon SES as failover, company mailboxes by OAuth (`noreply@vivekium.com` for security codes, `contact@vivekium.com` for other platform mail and as the recorded fallback) |
 | Object storage | Private S3 buckets, content-addressed, served through authenticated routes |
-| Deployment | AWS in Mumbai: CloudFront, Lambda, one on-demand Fargate task, Aurora PostgreSQL, DynamoDB, SQS, S3, ECR; Terraform in [infra/production/](infra/production/) |
+| Deployment | AWS in Mumbai: CloudFront, Lambda, Aurora PostgreSQL, DynamoDB, SQS, S3, ECR; Terraform in [infra/production/](infra/production/) |
 
-One Python image runs the api, worker, worker-long, migrate and webhooks functions and the on-demand media task; one Node image runs the web function. Background work is dispatched to SQS, never Celery. The frontend proxies `/api/*` to the backend through a same-origin route handler, which keeps auth cookies `SameSite=Strict`.
+One Python image runs the api, voice-relay, worker, worker-long, migrate and webhooks functions; one Node image runs the web function. Background work is dispatched to SQS, never Celery. The frontend proxies `/api/*` to the backend through a same-origin route handler, which keeps auth cookies `SameSite=Strict`.
 
 Two rules shape most of the code. **Every tenant-scoped query goes through the RLS-aware session**, because the Postgres policy is the boundary. **Permissions are data, never a role branch**: `require_capability(...)`.
 

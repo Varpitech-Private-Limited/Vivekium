@@ -6,14 +6,13 @@ Proctored Video Specification, sections 3-5 (dashboard columns), 15-19
 
 WHAT THIS MODULE IS AND IS NOT
 ------------------------------
-It is the DELIVERY and PRESENTATION layer over the recording pipeline that
-`services/video/` owns: the honest status words the client dashboard renders,
-the availability decisions (preview, download) and the short-lived presigned
-URLs the routes hand a browser. It runs nothing: no transcode, no S3 read on
-the dashboard path, no media byte ever passes through here. The stored
-compressed object is H.264/AAC mp4, directly playable in a browser, so the
-"prepare playable representation" step of spec section 11 is a presigned GET
-(S3 serves range requests natively) and deliberately not a transcode.
+It is the DELIVERY and PRESENTATION layer over recordings stored before W-106
+(no session is recorded since): the honest status words the client dashboard
+renders, the availability decisions (preview, download) and the short-lived
+presigned URLs the routes hand a browser. It runs nothing: no transcode, no S3
+read on the dashboard path, no media byte ever passes through here. The stored
+compressed object is H.264/AAC mp4, directly playable in a browser, so preview
+is a presigned GET (S3 serves range requests natively).
 
 It is NOT a scorer and imports none. Video access moves no grade, no weight
 and no ranking; everything here is metadata words plus a bearer URL.
@@ -22,8 +21,8 @@ NAMING NOTE: this module is deliberately NOT named `video_access` --
 `tests/test_dual_mode_assessment.py` allowlists importers of the
 `app.services.video` package by name PREFIX, and a sibling module whose dotted
 path started with `app.services.video` would flag every one of its own
-importers. This module IS on that allowlist (it reads the lifecycle constants
-and the per-link accessor); its importers are not, which is the point: the
+importers. This module IS on that allowlist (it reads the lifecycle
+constants); its importers are not, which is the point: the
 dashboard reads words from here without touching the pipeline.
 
 NEVER EXPOSED (spec section 13): the bucket name and the raw object keys.
@@ -32,7 +31,7 @@ NEVER EXPOSED (spec section 13): the bucket name and the raw object keys.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -40,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models.dual_mode import (
+    FORMAT_AI_INTERVIEW,
     MODE_CONVERSATIONAL,
     MODE_PAPER,
     MODE_VIDEO_INTERVIEW,
@@ -47,7 +47,6 @@ from app.models.dual_mode import (
 )
 from app.services import object_storage
 from app.services.video import lifecycle
-from app.services.video import recordings as video_recordings
 
 # ── Audit actions (spec section 19) ──────────────────────────────────────────
 # Written through `services/audit.audit` inside the request transaction, so an
@@ -56,6 +55,18 @@ from app.services.video import recordings as video_recordings
 # contents, never a transcript excerpt.
 VIDEO_PREVIEW_REQUESTED = "video_preview_requested"
 VIDEO_DOWNLOAD_REQUESTED = "video_download_requested"
+
+# ── No video for an AI interview (W-106) ─────────────────────────────────────
+#: An AI interview records no video, and a recording an assessment left on
+#: its conversation before a restart (`assessment_conversation.restart`) is not
+#: this interview's video. The raw-SQL readers' form, on a `video_recordings vr`
+#: alias; `latest_recording` is the ORM form.
+RECORDING_BEFORE_INTERVIEW_SQL = (
+    "NOT EXISTS (SELECT 1 FROM assessment_conversations vc "
+    "WHERE vc.id = vr.conversation_id "
+    f"AND vc.composition_json->>'format' = '{FORMAT_AI_INTERVIEW}')"
+)
+
 
 # ── Assessment mode words (spec section 4.1) ─────────────────────────────────
 #: No conversation row means no assessment has begun in either mode. Saying
@@ -132,23 +143,15 @@ VIDEO_NONE = "No recording"
 VIDEO_NOT_SHARED = "Not shared"
 
 #: What each word means, in one client-facing sentence. Served with the word so
-#: the dashboard never invents copy.
-#:
-#: SUPERSEDED 2026-09-22: this comment used to read "a conversational session
-#: with no recording is a normal state (plan resolution 5: proctoring stores no
-#: media, so conversational assessments have no video today)". The owner
-#: reversed that, so a proctored conversational session HAS a stored recording
-#: and reaches this layer through the same rows. `VIDEO_NONE` survives and is
-#: still honest for the cases that really have no media: a session that never
-#: started, one recorded before the ruling, and one whose media has since been
-#: deleted by erasure, job closure or the retention sweep.
+#: the dashboard never invents copy. No session is recorded since W-106, so
+#: `VIDEO_NONE` is the answer for every new assessment, and a recording stored
+#: before it that never finished processing will not finish now: it reads as
+#: Failed. `VIDEO_PROCESSING` stays a word the delivery layer knows, for a
+#: client that still shows it.
 VIDEO_STATUS_DETAIL: dict[str, str] = {
     VIDEO_READY: "The assessment video is ready to preview.",
     VIDEO_PROCESSING: "The recording is still being processed. Check back shortly.",
-    VIDEO_FAILED: (
-        "Processing this recording did not complete. It can be retried "
-        "without involving the candidate."
-    ),
+    VIDEO_FAILED: "Processing this recording did not complete, so it cannot be played.",
     VIDEO_NONE: "No video was recorded for this assessment.",
 }
 
@@ -161,34 +164,20 @@ VIDEO_DELETED_DETAIL = (
 )
 
 
-#: Shown when there is no recording because the session has not ended yet.
-VIDEO_NOT_TAKEN_DETAIL = (
-    "There is no recording yet. The candidate has not finished the assessment."
-)
-
-#: A session that is over: what it recorded is all there will ever be.
-_ENDED_SESSIONS = ("completed", "terminated")
-
-
-def video_status_detail(
-    word: str, *, media_deleted: bool, conversation_status: str | None
-) -> str:
-    """The sentence beside a video word. Deleted, never recorded and not finished
-    yet are three different facts under the one word No recording."""
+def video_status_detail(word: str, *, media_deleted: bool) -> str:
+    """The sentence beside a video word. Deleted and never recorded are two
+    different facts under the one word No recording."""
     if media_deleted:
         return VIDEO_DELETED_DETAIL
-    if word == VIDEO_NONE and conversation_status not in _ENDED_SESSIONS:
-        return VIDEO_NOT_TAKEN_DETAIL
     return VIDEO_STATUS_DETAIL[word]
 
 
 def video_status_word(status: str | None, *, media_deleted: bool = False) -> str:
     """Collapse the lifecycle machine into the four dashboard words.
 
-    None (no recording row) is No recording; `ready` is Ready; any failure
-    state is Failed; everything in between -- including a recording still in
-    the candidate's browser -- is Processing, because from the client's chair
-    that is what it is.
+    None (no recording row) is No recording; `ready` is Ready; anything else
+    is Failed, because nothing processes a recording since W-106 and one not
+    ready now never will be.
 
     DELETED MEDIA IS CHECKED FIRST and reads as No recording, whatever the
     lifecycle status says. The status is a record of what the PIPELINE did and
@@ -203,14 +192,11 @@ def video_status_word(status: str | None, *, media_deleted: bool = False) -> str
         return VIDEO_NONE
     if status == lifecycle.READY:
         return VIDEO_READY
-    if status in lifecycle.FAILURE_STATUSES:
-        return VIDEO_FAILED
-    return VIDEO_PROCESSING
+    return VIDEO_FAILED
 
 
 def video_words(
-    status: str | None, *, media_deleted: bool, conversation_status: str | None,
-    withheld: str | None,
+    status: str | None, *, media_deleted: bool, withheld: str | None,
 ) -> tuple[str, str]:
     """The word and its sentence, for the tables and the route they open.
     `withheld` is why the recording may not be watched
@@ -218,9 +204,7 @@ def video_words(
     word = video_status_word(status, media_deleted=media_deleted)
     if withheld is not None and word != VIDEO_NONE:
         return VIDEO_NOT_SHARED, withheld
-    return word, video_status_detail(
-        word, media_deleted=media_deleted, conversation_status=conversation_status
-    )
+    return word, video_status_detail(word, media_deleted=media_deleted)
 
 
 def is_servable(recording: VideoRecording | None) -> bool:
@@ -248,22 +232,29 @@ def media_deleted(recording: VideoRecording | None) -> bool:
     return recording is not None and recording.media_deleted_at is not None
 
 
-def can_retry(recording: VideoRecording | None) -> bool:
-    """Whether the staff retry endpoint would accept this recording. Mirrors
-    `lifecycle.RETRYABLE_FAILURES` so the UI never offers a button that 409s."""
-    return (
-        recording is not None
-        and recording.status in lifecycle.RETRYABLE_FAILURES
-        and recording.media_deleted_at is None
-    )
-
-
 async def latest_recording(
     session: AsyncSession, link_id: uuid.UUID
 ) -> VideoRecording | None:
-    """The most recent recording on an application, via the pipeline's own
-    accessor so there is one definition of "latest"."""
-    return await video_recordings.recording_for_link(session, link_id)
+    """The most recent recording on an application: the one definition of
+    "latest". None for an AI interview (`RECORDING_BEFORE_INTERVIEW_SQL`)."""
+    from app.models.assessment import AssessmentConversation  # noqa: PLC0415
+
+    return (
+        await session.execute(
+            select(VideoRecording)
+            .join(
+                AssessmentConversation,
+                AssessmentConversation.id == VideoRecording.conversation_id,
+            )
+            .where(
+                VideoRecording.job_candidate_link_id == link_id,
+                AssessmentConversation.composition_json["format"].astext.is_distinct_from(
+                    FORMAT_AI_INTERVIEW
+                ),
+            )
+            .order_by(VideoRecording.created_at.desc())
+        )
+    ).scalars().first()
 
 
 async def latest_conversation_facts(
@@ -296,7 +287,7 @@ async def require_hiring_team(session: AsyncSession, user: Any, job_id: uuid.UUI
     outside either), the ceiling, and `view_detailed_analysis` on this job.
 
     The ONE definition, called by every recruiter-facing recording route
-    (`api/videos.py`) and by the staff retry (`api/assessment_recording.py`).
+    (`api/videos.py`).
     """
     from app.services import capabilities as caps  # noqa: PLC0415
     from app.services import rbac  # noqa: PLC0415
@@ -361,72 +352,34 @@ def audit_metadata(
 
 
 # ── The stage a reviewer reads (G, 2026-11) ───────────────────────────────────
-# The four dashboard words hide where a recording is stuck. The stage is the
-# finer, still-honest answer: what the pipeline is doing now, how long ago it
-# last said so, and what the reviewer can do. It reads rows only (no S3 call).
+# The finer answer under the dashboard word, from rows only (no S3 call).
+# Nothing processes a recording since W-106, so a stored recording is ready,
+# failed, or stalled for good; `missing` is no recording or deleted media.
 
-STAGE_UPLOADED = "uploaded"
-STAGE_COMPRESSING = "compressing"
-STAGE_STORING = "storing"
 STAGE_READY = "ready"
 STAGE_MISSING = "missing"
 STAGE_FAILED = "failed"
 STAGE_STALLED = "stalled"
-STAGE_RECORDING = "recording"
 
 STAGE_DETAIL: dict[str, str] = {
-    STAGE_RECORDING: (
-        "The candidate's browser is still sending the recording, or the session "
-        "has not been finalized. Check back after the assessment is submitted."
-    ),
-    STAGE_UPLOADED: (
-        "The recording has arrived and is queued for processing. Nothing needs "
-        "doing; it normally starts within minutes."
-    ),
-    STAGE_COMPRESSING: "The recording is being converted to a playable video.",
-    STAGE_STORING: "The playable video is being saved and checked.",
     STAGE_READY: "The assessment video is ready to preview.",
     STAGE_FAILED: (
-        "Processing this recording did not complete. Use Retry processing to "
-        "run it again; the candidate need not do anything. If it fails again, "
-        "contact support with the application reference."
+        "Processing this recording did not complete, so it cannot be played. "
+        "If you need it, contact support with the application reference."
     ),
     STAGE_STALLED: (
-        "Processing has not reported progress for longer than it should. An "
-        "automatic recovery pass marks it so it can be retried; check back "
-        "within the hour. The candidate need not do anything."
+        "Processing this recording stopped before it finished and will not "
+        "resume, so it cannot be played."
     ),
 }
 
 
-def video_stage(
-    recording: VideoRecording | None, *, now: datetime | None = None
-) -> tuple[str, datetime | None]:
-    """(stage, last_reported_at) for one recording.
-
-    `stalled` is a recording that is `uploaded` past `video_orphan_grace_minutes`
-    or `compressing`/`storing` past the pipeline's own stall bound
-    (`assessment_media_retention.processing_stall_after`): the same thresholds
-    the repair sweep uses, so the screen and the sweep cannot disagree.
-    """
-    from app.services import assessment_media_retention as retention  # noqa: PLC0415
-
+def video_stage(recording: VideoRecording | None) -> tuple[str, datetime | None]:
+    """(stage, last_reported_at) for one recording."""
     if recording is None or media_deleted(recording):
         return STAGE_MISSING, None
-    moment = now or datetime.now(timezone.utc)
-    status = recording.status
-    ended = recording.ended_at or recording.created_at
-    if status == lifecycle.READY:
+    if recording.status == lifecycle.READY:
         return STAGE_READY, recording.processed_at or recording.stored_at
-    if status in lifecycle.FAILURE_STATUSES:
+    if recording.status in lifecycle.FAILURE_STATUSES:
         return STAGE_FAILED, None
-    if status == lifecycle.UPLOADED:
-        grace = timedelta(minutes=get_settings().video_orphan_grace_minutes)
-        return (STAGE_STALLED if ended < moment - grace else STAGE_UPLOADED), ended
-    if status in (lifecycle.COMPRESSING, lifecycle.STORING):
-        started = recording.processing_started_at or ended
-        stalled = started < moment - retention.processing_stall_after()
-        return (
-            STAGE_STALLED if stalled else status
-        ), started
-    return STAGE_RECORDING, recording.created_at
+    return STAGE_STALLED, recording.processing_started_at or recording.ended_at or recording.created_at

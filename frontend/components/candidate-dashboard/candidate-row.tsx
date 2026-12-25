@@ -13,15 +13,12 @@
 import * as React from "react";
 import {
   Check,
-  CircleAlert,
-  Clock,
   Download,
   FileText,
   Loader2,
   MoreHorizontal,
   Play,
   ScrollText,
-  VideoOff,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -79,7 +76,6 @@ function RowAction({
   name,
   reason,
   busy = false,
-  quiet = false,
   onClick,
 }: {
   icon: LucideIcon;
@@ -90,8 +86,6 @@ function RowAction({
   /** Why this cannot be opened yet; null when it can. */
   reason?: string | null;
   busy?: boolean;
-  /** Drawn like an action that is not available, though it still opens. */
-  quiet?: boolean;
   onClick: () => void;
 }) {
   const { toast } = useToast();
@@ -101,7 +95,7 @@ function RowAction({
       <Button
         variant="outline"
         size="sm"
-        className={cn(ACTION, (reason || quiet) && NOT_YET)}
+        className={cn(ACTION, reason && NOT_YET)}
         aria-label={says}
         aria-disabled={reason ? true : undefined}
         aria-busy={busy || undefined}
@@ -122,11 +116,9 @@ function RowAction({
   );
 }
 
-const VIDEO_ICON: Record<string, LucideIcon> = {
-  Ready: Play,
-  Processing: Clock,
-  Failed: CircleAlert,
-};
+/** Only an assessment taken before the AI interview can have a stored video.
+ *  An interview records none, so its row has no Video action at all. */
+export const hasStoredVideo = (row: RankedCandidate): boolean => row.video_status === "Ready";
 
 const NO_RESUME = "This candidate has no resume on file.";
 
@@ -146,10 +138,6 @@ export function RowActions({
   const noReport = row.has_report
     ? null
     : row.vhint_report_detail || "There is no V-HINT Analysis for this candidate yet.";
-  const noVideo =
-    !row.video_status || row.video_status === "No recording"
-      ? row.video_status_detail || "There is no recording for this candidate."
-      : null;
   const resume = row.has_resume
     ? resumeTabUrl({
         profileId: row.profile_id,
@@ -216,15 +204,11 @@ export function RowActions({
           onClick={() => void savePdf()}
         />
       ) : null}
-      {handlers.onOpenVideo ? (
-        // Open while a recording is being prepared or has failed: the window says
-        // so and keeps looking. Without a recording there is nothing to open.
+      {handlers.onOpenVideo && hasStoredVideo(row) ? (
         <RowAction
-          icon={VIDEO_ICON[row.video_status ?? ""] ?? VideoOff}
+          icon={Play}
           label="Video"
-          name={noVideo ? `Video of ${who}` : `Video of ${who}. ${row.video_status_detail || row.video_status}`}
-          reason={noVideo}
-          quiet={row.video_status !== "Ready"}
+          name={`Stored video of ${who}`}
           onClick={() => handlers.onOpenVideo?.(row)}
         />
       ) : null}
@@ -343,8 +327,8 @@ export function CandidateDetails({ row, handlers }: { row: RankedCandidate; hand
             {row.has_report ? "Ready to read." : row.vhint_report_detail || "Not available yet."}
           </Fact>
         ) : null}
-        {handlers.onOpenVideo ? (
-          <Fact label="Video">{row.video_status_detail || row.video_status || "No recording"}</Fact>
+        {handlers.onOpenVideo && hasStoredVideo(row) ? (
+          <Fact label="Video">{row.video_status_detail || "Stored from an earlier assessment."}</Fact>
         ) : null}
       </dl>
     </div>

@@ -1,9 +1,9 @@
 # Vivekium Engineering and System Design
 
-**Status:** current. **Reviewed:** 2026-10-14 against the decision register, the specs it links and the module, table and test names it cites (names were checked to exist; behaviour is described from the specs and prior records, not re-run). **Updated:** 2026-10-30 (A-24); 2026-12-14 (deployment, storage and background sections read against `infra/production/`); 2026-12-23 (sections 2, 4, 6, 7 and 9 to 12: the paper, projects, readiness, report 4.0 and the staff host). Sections that rest on an owner decision not yet built say so.
+**Status:** current. **Reviewed:** 2026-10-14 against the decision register, the specs it links and the module, table and test names it cites (names were checked to exist; behaviour is described from the specs and prior records, not re-run). **Updated:** 2026-10-30 (A-24); 2026-12-14 (deployment, storage and background sections read against `infra/production/`); 2026-12-23 (sections 2, 4, 6, 7 and 9 to 12: projects, readiness, report 4.0 and the staff host); 2026-12-25 (the assessment, speech and storage lines: the AI interview, W-106, built, release pending, read against [AI_INTERVIEW_DESIGN.md](AI_INTERVIEW_DESIGN.md), not running code). Sections that rest on an owner decision not yet built say so.
 **Authority:** the latest dated owner decisions ([../decisions/REGISTER.md](../decisions/REGISTER.md)) and the specifications in [../spec/](../spec/); code, migrations and tests are the evidence of what exists. Removed designs are in [../history/](../history/).
 
-The serverless deployment in Mumbai is live ([../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md)). Sections 9 to 12 describe the assessment paper, readiness and report 4.0, released 2026-12-24 (W-89 to W-96). **Decided, pending:** the model layer (I-43). See [AI design](AI_DESIGN.md) and the [register](../decisions/REGISTER.md).
+The serverless deployment in Mumbai is live ([../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md)). Sections 9 to 12 describe readiness and report 4.0, released 2026-12-24 (W-92 to W-96), and the AI interview, built, release pending (W-106); production runs the 30 question paper until that release. **Decided, pending:** the model layer (I-43). See [AI design](AI_DESIGN.md) and the [register](../decisions/REGISTER.md).
 
 ## 1. Purpose
 
@@ -16,7 +16,7 @@ flowchart TB
     Browser["Next.js web application (web function behind CloudFront)"]
     API["FastAPI application (api function behind CloudFront)"]
     Lambda["Queue workers: worker and worker-long functions"]
-    Agent["On-demand Fargate media task"]
+    Relay["Voice relay: voice-relay function"]
     DB[("Aurora PostgreSQL + pgvector")]
     Cache[("DynamoDB short-lived store")]
     S3[("Private S3 buckets, SSE-S3")]
@@ -25,23 +25,24 @@ flowchart TB
     Tavily["Tavily search"]
     Razorpay["Razorpay"]
     SMTP["Google Workspace SMTP relay"]
-    Transcribe["Amazon Transcribe"]
+    Transcribe["Amazon Transcribe streaming (fallback)"]
+    Sarvam["Sarvam AI realtime speech to text (primary)"]
 
     Browser -->|HTTPS, secure session cookies| API
     Browser -->|sign-in| Firebase
+    Browser -->|voice events, NDJSON stream| Relay
+    Relay -->|audio, WebSocket| Sarvam
+    Browser -->|voice fallback, presigned WebSocket| Transcribe
     API -->|verify identity| Firebase
     API --> DB
     API --> Cache
     API --> S3
     API --> Razorpay
     API -->|dispatch after commit| Lambda
-    Lambda -->|recording processing| Agent
     Lambda --> DB
-    Agent --> DB
     Lambda --> AI
     Lambda --> Tavily
     Lambda --> SMTP
-    Lambda --> Transcribe
 ```
 
 Four authenticated workspaces plus public token and link workflows: Company and Candidate on `app.vivekium.com`, Provider and Business Development on `admin.vivekium.com` only (W-97). Platform email goes through the Google Workspace SMTP relay, with Amazon SES as failover (register I-60, [EMAIL_DELIVERY.md](EMAIL_DELIVERY.md)). What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md).
@@ -50,10 +51,10 @@ Four authenticated workspaces plus public token and link workflows: Company and 
 
 | Layer | Technology |
 |---|---|
-| Frontend | Next.js 16 App Router, React 18, TypeScript strict, Tailwind CSS 3, shadcn/Radix primitives, Framer Motion, Recharts, Monaco (self-hosted), Firebase client SDK, Vitest |
+| Frontend | Next.js 16 App Router, React 18, TypeScript strict, Tailwind CSS 3, shadcn/Radix primitives, Framer Motion, Recharts, Firebase client SDK, Vitest |
 | API | Python 3.12, FastAPI, Pydantic v2, Uvicorn, run as a Lambda function behind CloudFront |
 | Persistence | SQLAlchemy async, asyncpg, Alembic; Aurora PostgreSQL 17 Serverless v2 in production, PostgreSQL 17 locally, with pgvector (1024-dimension vectors) |
-| Background work | `app/workers/dispatch` to five SQS queues consumed by two Lambda worker functions; one on-demand Fargate task for recording processing; no Celery. EventBridge Scheduler for sweeps |
+| Background work | `app/workers/dispatch` to five SQS queues consumed by two Lambda worker functions; no container task; no Celery. EventBridge Scheduler for sweeps |
 | Cache and state | DynamoDB on demand (`core/kv.py`, table `vivekium-state`): tenant-keyed caches, auth sessions, context tokens, security codes, rate limits, the web-search breaker, proctoring state and run status (rebuild task 3.4). No Redis in production; the readiness route `/health` still pings Redis at its localhost default (audit L3), and local Compose still runs Redis |
 | Models | OpenAI `gpt-6.1-terra` (judge and write), `gpt-6-luna` (extract and classify), Voyage `voyage-4` (every embedding) plus a Voyage rerank model; closed mapping, no fallback chain |
 | Identity | Firebase Authentication (Google, email and password) plus application-issued JWT sessions |
@@ -61,7 +62,7 @@ Four authenticated workspaces plus public token and link workflows: Company and 
 | Files | Private S3, one object per upload (the sha256 is stored beside it, never the key), SSE-S3 (AES256) |
 | Payments | Razorpay Orders (C-11 plans); subscription webhooks for the retired monthly plans; webhooks deduplicated |
 | Email | Google Workspace SMTP relay, Amazon SES failover; company mailboxes by Gmail API and Microsoft Graph; see section 14 |
-| Speech | Amazon Transcribe in code, switched off on production (`TRANSCRIBE_ENABLED` unset). Only an assessment started before the paper can have a spoken answer (W-91) |
+| Speech | Amazon Transcribe streaming, `en-IN`, `ap-south-1`: the browser streams on a URL the API presigns; no audio is stored and no transcription job runs (W-106, [../operations/TRANSCRIBE_STREAMING.md](../operations/TRANSCRIBE_STREAMING.md)) |
 | Web research | Tavily |
 | Containers and IaC | Docker, Docker Compose for local, Terraform in `infra/`, GitHub Actions |
 
@@ -76,7 +77,7 @@ Vivekium/
 └── docs/               all documentation (index: docs/README.md)
 ```
 
-Notable `backend/app/services/` packages: `hiring/` (Sutra, gates, runbook_data), `yukti/`, `miti/`, `siddhi/`, `assessment_pipeline/`, `assessment_paper/`, `vhint/`, `assessment_conversation/` (only finishes assessments already started), `assessment_formats/`, `proctoring/`, `evidence/`, `rag/`, `tools/`, `agents/`, `projects/`, `leadership/`, `safety/`. Single-file services include `skills.py`, `assessment_contract.py`, `hiring_pipeline.py`, `credits.py`, `monthly_plans.py`, `email_outbox.py`. The resilience harness lives in `backend/harness/` and is never imported by `backend/app/`.
+Notable `backend/app/services/` packages: `hiring/` (Sutra, gates, runbook_data), `yukti/`, `miti/`, `siddhi/`, `assessment_pipeline/`, `vhint/`, `assessment_conversation/` (the AI interview, the only assessment engine since W-106), `assessment_formats/`, `proctoring/`, `evidence/`, `rag/`, `tools/`, `agents/`, `projects/`, `leadership/`, `safety/`. Single-file services include `skills.py`, `assessment_contract.py`, `hiring_pipeline.py`, `credits.py`, `monthly_plans.py`, `email_outbox.py`. The resilience harness lives in `backend/harness/` and is never imported by `backend/app/`.
 
 ## 5. Architectural principles
 
@@ -96,7 +97,7 @@ Migrations: one linear chain (`backend/alembic/versions/`; the paper, project, c
 - **Identity and tenancy:** users and Firebase mapping, tenants (`tenants.status`: onboarding, active, prospect, archived), company profiles and departments, roles, capabilities and per-user overrides, staff invitations, sessions on the short-lived store (`core/kv.py`), append-only `audit_log`.
 - **Job setup and contract:** `jobs`, `job_competencies` (the Skills store: bucket, priority, hidden evidence line, `authored_by`), `job_skill_snapshots` (insert-only contract), `job_leadership_contexts`, `job_assignments`, `job_evaluation_cycles` (insert-only: what a matching run was measured against), `leadership_profiles` (insert-only versions of each leader's three fields).
 - **Candidates and applications:** candidates, reusable profile form, resumes, `job_candidate_links` (source, validation fields, pipeline status mirror, Yukti columns), `pipeline_status` history, interview rounds, team reviews, `candidate_updates`, conversations and messages, `candidate_projects` (the derived record only).
-- **Assessment:** `assessment_conversations` (the invitation, and the paper's clock and state), `candidate_questions`, `assessment_cases` (the situations), `question_bank_items` (one company's reusable questions), `assessment_answers`, `assessment_pauses`, `voice_answers`, `video_recordings`, proctoring sessions and events, the evidence ledger (`evidence_items`, claims and links), `evaluations`, `functional_skills_reports` and `report_dimensions` (insert-only), `vhint_analyses` (insert-only) with `job_vhint_settings` and the decision log, review dispositions, `context_chunks` (retrieval index with provenance).
+- **Assessment:** `assessment_conversations` (the invitation, the interview's clock and state, and its slot plan in `composition_json`), `candidate_questions` (one main question each), `assessment_messages` (the chat, with the guardrail label on each answer), `assessment_answers`, `assessment_pauses`, `video_recordings` (videos stored before W-106 only), `assessment_cases`, `question_bank_items` and `voice_answers` (written only before W-106, kept until the owner approves a drop), proctoring sessions and events, the evidence ledger (`evidence_items`, claims and links), `evaluations`, `functional_skills_reports` and `report_dimensions` (insert-only), `vhint_analyses` (insert-only) with `job_vhint_settings` and the decision log, review dispositions, `context_chunks` (retrieval index with provenance).
 - **Verification:** `candidate_employments` (immutable once finalized), `bgv_inquiries`, `bgv_verifications`, `bgv_contact_corrections`, consent catalogue and events.
 - **Commercial:** `credit_ledger` and lots, `credit_purchases`, `billing_transactions`, `monthly_gateway_plans`, subscription columns on `tenants`, reconciliation markers.
 - **Business development:** `bd_leads` (six milestones), AI Reach runs and results, lead-to-tenant linkage.
@@ -139,14 +140,12 @@ Yukti reads each resume against the job's saved Skills on fixed parts, one model
 Specified in [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md); summary of the structure:
 
 - **Invitation.** One writer (`services/assessment_invitations.invite_batch`), a batch checked for credit once, an email drafted by a worker after commit.
-- **Paper.** `services/assessment_paper`: the shape is a function of the locked contract and the job level; projects are read first; questions come from the company's bank or are written, then checked by code and by a second model call without the key; the paper is saved whole. One server clock, one deadline, one way to close (`delivery.py`), points by code (`scoring.py`).
-- **Coding.** Checked for syntax by a parser in its own process, then reviewed by a model, in a task of its own. Never run ([../spec/CODING_ASSESSMENT.md](../spec/CODING_ASSESSMENT.md)).
-- **Monitoring and recording.** A mandatory proctoring gate ([../spec/PROCTORING.md](../spec/PROCTORING.md)). The browser reports, the server decides every threshold, and nothing a scorer reads is imported. Recordings are stored in segments and removed with the job's records.
-- **Scoring.** `functional_assessment.run_assessment` orchestrates load, grade, compose and persist in `services/assessment_pipeline`. Miti is the sole authority; for a paper it is one weighted mean per skill (`miti/paper.py`) with no evaluator and no written prose. One run per application, serialized by a lease; no transaction is held across a model call (REL-D12).
-- **Report.** `services/vhint`: a gate waits for the graded report and the proctoring report, code grades, a model writes the prose, code checks it, and one insert-only row is stored. `schemas/vhint_report.py` is the one shape for the screen and the PDF. `services/report_access.sharing` is the one decision for who may view and download the report and the video.
-- **An assessment started before the paper** finishes on `services/assessment_conversation` with Miti's prose grading and Siddhi's composition (W-91).
+- **Interview.** `services/assessment_conversation`: the slot plan is code (`slots.py`), a function of the locked contract and the job level; projects are read first; about half the questions are written at invite and the rest one ahead (`generation.py`), each checked by `style.py`. One server clock with recorded pauses (`clock.py`), at most one extra turn per main question (`followup.py`), guardrails confirmed by a model, and `restart.py` for an unfinished assessment of an older format.
+- **Monitoring.** A mandatory proctoring gate ([../spec/PROCTORING.md](../spec/PROCTORING.md)). No camera and no recording. The browser reports, the server decides every threshold, and nothing a scorer reads is imported. Videos stored before W-106 are removed with the job's records.
+- **Scoring.** `functional_assessment.run_assessment` orchestrates load, grade, compose and persist in `services/assessment_pipeline`. Miti is the sole authority: each main question is graded with its hidden rubric on the answer and its extra turn, and the conduct penalty is applied from the conversation labels. One run per application, serialized by a lease; no transaction is held across a model call (REL-D12).
+- **Report.** `services/vhint`: a gate waits for the graded report and the proctoring report, code grades, a model writes the prose, code checks it, and one insert-only row is stored. `schemas/vhint_report.py` is the one shape for the screen and the PDF. `services/report_access.sharing` is the one decision for who may view and download the report, its transcript and a stored video.
 - **AI feedback (W-41).** A company user holding `give_ai_feedback` (every role that reads the Analysis) sends a verdict in words ("Accurate", "Partly accurate", "Not accurate"), optionally on one part, with an optional note: `POST /api/v2/vhint/links/{id}/feedback` (`api/ai_feedback.py`), stored in `ai_feedback` (tenant RLS, insert-only grant, migration 0150). It never changes the Analysis. The developers read it through `GET /api/v1/admin/ai-feedback` in the owner console, with the Analysis's model and prompt provenance.
-- **Agents and gates.** Sutra (Skills), Yukti, Vaada, Miti, Siddhi; gates G1 (a locked, adequate contract), G2 and G3 (loud, non-blocking). Evaluator isolation is a field set, the aggregator calls no model, citation enforcement has no bypass ([../engineering/ai-runtime.md](../engineering/ai-runtime.md)).
+- **Agents and gates.** Sutra (Skills), Yukti, the interview writer, Miti, Siddhi; gates G1 (a locked, adequate contract), G2 and G3 (loud, non-blocking). Evaluator isolation is a field set, the aggregator calls no model, citation enforcement has no bypass ([../engineering/ai-runtime.md](../engineering/ai-runtime.md)).
 
 ## 13. Hiring pipeline
 
@@ -191,7 +190,7 @@ Routes are grouped by domain (authentication, companies and staff, jobs, job set
 
 ## 19. Background processing and schedules
 
-Every task is `@task(name, queue, rls)`: one of five SQS queues (waiting-person, scoring, bulk, mail, data-duties) consumed by two worker functions; only recording processing starts an on-demand Fargate task (rebuild 3.5). Requests dispatch with `dispatch_after_commit`. Retries live in `runtime.run_task` only. Sweeps run nightly from EventBridge Scheduler (`infra/modules/schedules`, mirrored in `workers/schedule.py`; a parity test compares them), and work due at a known moment gets a one-time schedule created by the code. Spec: [../spec/BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
+Every task is `@task(name, queue, rls)`: one of five SQS queues (waiting-person, scoring, bulk, mail, data-duties) consumed by two worker functions, which run every task (rebuild 3.5; the container task left with the recording, W-106). Requests dispatch with `dispatch_after_commit`. Retries live in `runtime.run_task` only. Sweeps run nightly from EventBridge Scheduler (`infra/modules/schedules`, mirrored in `workers/schedule.py`; a parity test compares them), and work due at a known moment gets a one-time schedule created by the code. Spec: [../spec/BACKGROUND_WORK.md](../spec/BACKGROUND_WORK.md).
 
 ## 20. Caching, pagination and performance
 
@@ -211,7 +210,7 @@ Private S3 buckets (`uploads` for application files, `media` for session media, 
 
 ## 24. Deployment
 
-AWS account `646145579297`, `ap-south-1`, one environment composed by `infra/production/`: CloudFront in front of the api and web Lambda functions (function URLs signed by CloudFront), two queue worker functions, a migrate function, a webhooks function, one on-demand Fargate media task, Aurora PostgreSQL Serverless v2 with IAM sign-in, DynamoDB, S3, SQS, EventBridge Scheduler, SES, CloudWatch alarms and a NAT instance. No load balancer, no standing container, no WAF. Images are built natively for ARM in GitHub Actions and promoted by digest; a release moves the `live` alias after a direct smoke test. Procedures: [../operations/DEPLOY_AWS.md](../operations/DEPLOY_AWS.md), [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md), [../engineering/infrastructure.md](../engineering/infrastructure.md).
+AWS account `646145579297`, `ap-south-1`, one environment composed by `infra/production/`: CloudFront in front of the api and web Lambda functions (function URLs signed by CloudFront), two queue worker functions, a migrate function, a webhooks function, the voice-relay function (the api image, relay routes only, its own narrow role), Aurora PostgreSQL Serverless v2 with IAM sign-in, DynamoDB, S3, SQS, EventBridge Scheduler, SES, CloudWatch alarms and a NAT instance. No load balancer, no standing container, no WAF. Images are built natively for ARM in GitHub Actions and promoted by digest; a release moves the `live` alias after a direct smoke test. Procedures: [../operations/DEPLOY_AWS.md](../operations/DEPLOY_AWS.md), [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.md), [../engineering/infrastructure.md](../engineering/infrastructure.md).
 
 ## 25. Known gaps
 

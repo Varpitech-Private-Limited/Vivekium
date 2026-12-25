@@ -284,15 +284,17 @@ def repeated(texts: Mapping[str, str], said: Mapping[str, str] | None = None) ->
 # ── The finished report ──────────────────────────────────────────────────────
 
 #: Where a figure is a fact and not a judgement: the transcript (what was asked
-#: and answered), who the candidate is, what the job asks, past employment, the
-#: joining and stay readings, and the times of the session. Every other text in
-#: the report goes through the reader rules.
+#: and answered, but never the grader's reason, which is a judgement), who the
+#: candidate is, what the job asks, past employment, the joining and stay
+#: readings, and the times of the session. Every other text in the report goes
+#: through the reader rules.
 _FACTS = re.compile(
-    r"^(?:header|candidate|job|background|transcript|proctoring)\."
+    r"^(?:header|candidate|job|background|proctoring)\."
+    r"|^transcript\.(?!.*\.reason$)"
     r"|^(?:joining|stay)\.(?:signals|unknowns)\b"
     # The employer's own words for a skill or an outcome, and the lines that
     # quote them. What a model wrote in those lines was checked as a finding.
-    r"|\.(?:name|label|coverage|must_have_note)$"
+    r"|\.(?:name|label|coverage|must_have_note|conduct_note)$"
     r"|^parameters\[\d+\]\.(?:aligned|partial|gaps|contradictions)\["
 )
 _ITEM_NUMBER = re.compile(r"^transcript\.sections\[\d+\]\.items\[\d+\]\.number$")

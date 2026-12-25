@@ -108,6 +108,10 @@ class ItemEvaluation:
     weight: float
     method: str
     failure: str | None = None
+    #: `miti.interview.NEEDS_REVIEW` of an AI interview answer the classifier
+    #: read an attempt to direct the AI in. Any value routes the report to a
+    #: person (`aggregation`); it is never a conduct penalty. In-process only.
+    review: str | None = None
 
     def __post_init__(self) -> None:
         if self.status not in ANSWER_STATUSES:

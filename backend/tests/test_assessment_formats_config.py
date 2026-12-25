@@ -17,13 +17,6 @@ def test_the_reasoning_floor_reads_its_own_setting() -> None:
     )
 
 
-def test_the_family_clock_is_the_owners_table() -> None:
-    """Appendix B section 3: prose three minutes, objective one."""
-    settings = get_settings()
-    assert settings.assessment_time_prose_seconds == 180
-    assert settings.assessment_time_objective_seconds == 60
-
-
 def test_the_config_is_one_frozen_object_per_process() -> None:
     assert format_config.get_config() is format_config.get_config()
     with pytest.raises(dataclasses.FrozenInstanceError):

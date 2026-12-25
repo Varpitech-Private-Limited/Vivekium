@@ -512,6 +512,7 @@ async def overall(
         "overall": {
             "grade": result.grade, "recommendation": result.recommendation,
             "confidence": result.confidence, "must_have_note": result.must_have_note,
+            "conduct_note": result.conduct_note,
         },
         "parameters": [
             {key: block[key] for key in (

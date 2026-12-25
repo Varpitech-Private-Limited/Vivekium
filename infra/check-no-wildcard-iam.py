@@ -70,6 +70,7 @@ RESOURCELESS_ACTIONS = {
     "ec2:UnassignPrivateIpAddresses": "addresses the ENI created above.",
     "ec2:DescribeRouteTables": "an EC2 Describe call; the AWS API defines no resource-level permission for it. The NAT reads which interface holds the default route.",
     "cloudwatch:PutMetricData": "has no resource type; the NAT's grant is narrowed by the cloudwatch:namespace condition beside it.",
+    "transcribe:StartStreamTranscriptionWebSocket": "Amazon Transcribe streaming defines no resource type; the api role alone holds it, to presign the browser's voice stream.",
 }
 
 #: OWNER-RULED BROAD GRANTS, the one place a wildcard Allow is accepted.

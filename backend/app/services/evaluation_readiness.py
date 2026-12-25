@@ -1,6 +1,7 @@
 """May AI Matching run on this job? The ONE check, and the one way to start it.
 
-Design: docs/architecture/ASSESSMENT_PAPER_DESIGN.md sections 1 and 3.
+Design: docs/spec/ASSESSMENT_FLOW.md section 1 and docs/architecture/ESD.md
+(readiness and cycles); the earlier design is docs/history/removal-assessment-paper-2026-12-25.md.
 
 `check` reads the tables every time and stores nothing. It asks only for input a
 screen collects today:

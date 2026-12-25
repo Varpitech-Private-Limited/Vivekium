@@ -563,8 +563,8 @@ export default function OrgJobDetailPage() {
             <DialogDescription>
               New applications stop immediately and the public link stops
               working. Every candidate already in your pipeline stays, but the
-              assessment data for this job, the V-HINT Analyses, the assessment
-              scores, the interview transcripts and any recordings, becomes
+              assessment data for this job, the V-HINT Analyses, the interview
+              transcripts and any stored videos, becomes
               unavailable to your team the moment you close it: candidates
               consented to their assessment data on the basis that it lives
               only as long as this position. It is kept for 30 more days and

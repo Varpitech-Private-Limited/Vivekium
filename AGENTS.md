@@ -2,7 +2,7 @@
 
 Instructions for Codex and other agents. `CLAUDE.md` carries the same essentials for Claude Code; if they ever differ, `CLAUDE.md` and [docs/decisions/REGISTER.md](docs/decisions/REGISTER.md) win. Keep this file short; detail lives in `docs/`.
 
-Vivekium (formerly ReadyPick) is a multi-tenant recruitment platform: Next.js (`frontend/`), FastAPI (`backend/`), PostgreSQL with pgvector under row-level security, AWS Lambda and Fargate for background work (no Celery). Index of all documentation: [docs/README.md](docs/README.md).
+Vivekium (formerly ReadyPick) is a multi-tenant recruitment platform: Next.js (`frontend/`), FastAPI (`backend/`), PostgreSQL with pgvector under row-level security, AWS Lambda for background work (no Celery). Index of all documentation: [docs/README.md](docs/README.md).
 
 During and after every task, synchronously update all affected authoritative documentation and context records alongside the implementation, keeping them accurate, minimal, consistent, and free of obsolete information.
 

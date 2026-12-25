@@ -1,21 +1,20 @@
-"""The old assessment, kept only for a candidate who had STARTED it (W-91).
+"""The Vivekium AI interview: the one assessment engine (W-106, W-107).
 
-Everybody else takes the paper (`services/assessment_paper`). A conversation
-with `started_at` set and no paper keeps its old rules to the end: one question
-at a time, one clock per question, typed or spoken prose, AI follow-ups.
+One text chat interview on one 60 minute server clock, which stops only while
+a question is being written. Code decides the question count, the slot types,
+their order and the one extra turn per main question; a model words each
+question and its hidden rubric and screens each answer. Spoken answers come
+from Sarvam through the relay, with Amazon Transcribe as the fallback, and are
+sent as text. Contract: docs/architecture/AI_INTERVIEW_DESIGN.md.
 
-WHAT STAYS FOR IT. This package, `interviewer`, `ppi_interview`,
-`answer_classification`, `vaada_context`, `interview_telemetry`,
-`assessment_formats/evaluation`, `workers/tasks_voice`, the voice and
-per-question clock settings, the start, respond, draft and voice routes in
-`api/assessment_conversation`, and `assessment-conversation.tsx` with its
-answer components. Nothing of it asks a coding question.
-
-WHEN IT CAN GO. When this returns zero, read across every tenant:
-
-    SELECT count(*) FROM assessment_conversations
-    WHERE started_at IS NOT NULL AND mode <> 'paper'
-      AND status NOT IN ('completed', 'terminated');
-
-Old REPORTS do not need it: they are read from their stored rows.
+    slots       the plan in code
+    inputs      what a writer reads, screened, without pay
+    writer      one question, then its rubric in a second call
+    style       the checks every written question passes
+    generation  prepared at invite, written live one ahead, reserves
+    turns       the turn loop, the guardrails and the finish
+    followup    the deterministic follow-up table
+    clock       the one interview clock
+    pauses      the one pause record
+    restart     resets an unfinished assessment of an older format
 """

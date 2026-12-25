@@ -25,8 +25,14 @@ variable "monthly_budget_usd" {
   default     = 25
 }
 
+variable "transcribe_monthly_budget_usd" {
+  description = "Monthly Amazon Transcribe budget (the candidate voice stream). Small on purpose; raise it from the first real month."
+  type        = number
+  default     = 10
+}
+
 variable "python_image_digest" {
-  description = "Digest (sha256:...) of the release's Python image (backend/): api, worker and the media task. Set by the pipeline; images are promoted by digest, never by tag."
+  description = "Digest (sha256:...) of the release's Python image (backend/): api and the workers. Set by the pipeline; images are promoted by digest, never by tag."
   type        = string
 
   validation {

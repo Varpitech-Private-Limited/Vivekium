@@ -1,9 +1,8 @@
 """Dispatch by Lambda invoke and the trigger function are gone (rebuild 3.5).
 
 A task declares one of five queues (`registry.Queue`) and `dispatch` sends one
-SQS message to it; the worker functions consume the queues and the worker that
-receives the video task's message starts its Fargate task
-(`workers/container.py`). So nothing may bring back the route enum, the invoke
+SQS message to it; the worker functions consume the queues and run every task.
+So nothing may bring back the route enum, the invoke
 of a named worker or trigger function, the trigger's redrive counter, or the
 two zip functions. Their sources left with the pilot Terraform (2026-12-14).
 """

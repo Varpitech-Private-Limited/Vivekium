@@ -5,7 +5,7 @@
 // the candidate, the position and the company repeated on every page. A row, a
 // card or a question moves to the next page whole; only one longer than a page
 // is cut. Nothing is reworded here.
-import { correctLabel, evidenceLead, optionsIn, reach, type Code, type Group, type Match, type Prediction, type ReportParameter, type TranscriptItem, type VHintReport } from "@/lib/vhint-report";
+import { correctLabel, evidenceLead, isInterviewItem, optionsIn, reach, type Code, type Group, type InterviewItem, type Match, type Prediction, type ReportParameter, type TranscriptItem, type VHintReport } from "@/lib/vhint-report";
 import { measure, Page, printable, writePdf, type Font, type Rgb } from "./writer";
 
 const hex = (value: string): Rgb => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16)) as unknown as Rgb;
@@ -606,16 +606,35 @@ function itemOut(item: TranscriptItem, situation: boolean): Box[] {
   ];
 }
 
+/** One main question of an AI interview: the extra turn when there was one, its grade word and reason. */
+function interviewOut(item: InterviewItem): Box[] {
+  const right = 45 * MM;
+  return [
+    columns([text(`Question ${item.position}`, S.label, INNER - right), [chip(item.grade_word, right, "right")]], [INNER - right, right]),
+    gap(MM),
+    ...paras(item.question, S.value, INNER),
+    gap(1.5 * MM),
+    ...text("Candidate's answer", S.label, INNER),
+    ...paras(item.answer, S.body, INNER),
+    ...(item.extra_question
+      ? [gap(1.5 * MM), ...text("Further question", S.label, INNER), ...paras(item.extra_question, S.value, INNER), gap(1.5 * MM), ...text("Answer to the further question", S.label, INNER), ...paras(item.extra_answer || "No response recorded", S.body, INNER)]
+      : []),
+    gap(1.5 * MM),
+    ...text("Why", S.label, INNER),
+    ...paras(item.reason, S.small, INNER),
+  ];
+}
+
 function transcript(flow: Flow, { transcript: block }: VHintReport): void {
   const head = heading("Questions and Answers", "Each question in the order it was asked, with the answer as given.");
   flow.need(head.h + 60 * MM);
-  flow.put([head, ...text(block.note, S.small, WIDTH), gap(3 * MM)]);
+  flow.put([head, ...text(block.note, S.small, WIDTH), ...(block.conduct_note ? [gap(2 * MM), ...paras(block.conduct_note, S.body, WIDTH)] : []), gap(3 * MM)]);
   for (const section of block.sections) {
     let told: string | null = null;
     section.items.forEach((item, index) => {
       // The situation is printed with the first question asked about it.
-      const card = itemOut(item, item.situation !== told);
-      told = item.situation;
+      const card = isInterviewItem(item) ? interviewOut(item) : itemOut(item, item.situation !== told);
+      told = isInterviewItem(item) ? null : item.situation;
       if (!index) {
         flow.need(Math.min(heightOf(card) + 14 * MM, FRAME));
         flow.put([...text(section.label, S.h2, WIDTH), gap(2 * MM)]);

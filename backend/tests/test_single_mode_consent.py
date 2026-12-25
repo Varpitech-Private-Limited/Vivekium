@@ -15,13 +15,14 @@ import pytest
 from app.core.config import get_settings
 from app.services import report_access
 from app.services.assessment_consent import (
+    CHECKBOX_LABEL,
     CONSENT_REQUIRED_DETAIL,
-    SESSION_TEXT,
+    SHARING_TEXT,
     SHARING_VERSION,
-    STATEMENTS,
+    terms_for,
 )
 from tests import conversation_world as cw
-from tests import paper_world as pw
+from tests import interview_world as iw
 from tests.candidate_session import close_candidate_session, create_candidate_session
 
 
@@ -38,12 +39,14 @@ async def candidate():
 
 
 def test_the_consent_is_one_agreement_to_the_terms_and_privacy_policy() -> None:
-    """Owner 2026-12-21 (walkthrough line 1246): one tick, one line."""
+    """Owner 2026-12-21 (walkthrough line 1246): one tick. W-106: under the full
+    terms of the AI interview, one statement on each line."""
     settings = get_settings()
     text = settings.assessment_consent_text
-    assert settings.assessment_consent_version == "2026-12-24.1"
-    assert text == "I agree to Vivekium's Terms of Service and Privacy Policy."
-    assert chr(8212) not in text
+    assert settings.assessment_consent_version == "2026-12-25.2"
+    assert CHECKBOX_LABEL.startswith("I agree and consent to Vivekium's Terms of Service")
+    assert SHARING_TEXT in text.splitlines()
+    assert chr(8212) not in text + CHECKBOX_LABEL
     assert not hasattr(settings, "assessment_consent_text_video")
     assert not hasattr(settings, "assessment_consent_text_conversational")
 
@@ -51,13 +54,12 @@ def test_the_consent_is_one_agreement_to_the_terms_and_privacy_policy() -> None:
 async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
     candidate, monkeypatch
 ) -> None:
-    cw.quiet_models(monkeypatch)
     factory = cw.sessions()
-    world = await pw.seed(factory, candidate_id=candidate.candidate_id, consented=False)
+    world = await iw.seed(factory, candidate_id=candidate.candidate_id, consented=False)
     try:
-        with cw.client(candidate) as http:
+        with iw.client(candidate) as http:
             shown = http.get(f"{cw.BASE}/conversations/links/{world.link}/consent")
-            refused = http.post(f"{pw.BASE}/{world.link}/start")
+            refused = http.post(f"{iw.BASE}/conversations/links/{world.link}/start")
             unticked = http.post(
                 f"{cw.BASE}/conversations/links/{world.link}/consent",
                 json={"agreed": False},
@@ -66,17 +68,19 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
                 f"{cw.BASE}/conversations/links/{world.link}/consent",
                 json={"agreed": True},
             )
-            started = http.post(f"{pw.BASE}/{world.link}/start")
+            started = http.post(f"{iw.BASE}/conversations/links/{world.link}/start")
 
         assert shown.status_code == 200, shown.text
         body = shown.json()
         assert body["consented"] is False
         assert body["consent"]["text"] == get_settings().assessment_consent_text
-        assert body["consent"]["consent_version"] == "2026-12-24.1"
-        assert body["consent"]["statements"] == list(STATEMENTS)
+        assert body["consent"]["consent_version"] == "2026-12-25.2"
+        assert body["consent"]["statements"] == list(terms_for().statements)
+        assert body["consent"]["checkbox_label"] == CHECKBOX_LABEL
         assert "mode" not in body and "modes" not in body
         assert set(body["consent"]) == {
-            "text", "statements", "consent_version", "privacy_policy_version", "terms_version",
+            "text", "statements", "checkbox_label", "consent_version",
+            "privacy_policy_version", "terms_version",
         }
         assert unticked.status_code == 422
 
@@ -84,9 +88,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         assert refused.json()["detail"] == CONSENT_REQUIRED_DETAIL
         assert accepted.status_code == 200, accepted.text
         assert accepted.json()["consented"] is True
-        # The screen states beside the tick that the hiring team may download
-        # the report and the video, so the one agreement records it as given.
-        assert accepted.json()["report_download"] == "Consented"
+        assert "report_download" not in accepted.json()
         assert started.status_code == 200, started.text
 
         consents = await cw.committed(
@@ -97,7 +99,7 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         )
         assert [
             (row.assessment_mode, row.consent_version, row.report_download) for row in consents
-        ] == [("conversational", "2026-12-24.1", "consented")]
+        ] == [("conversational", "2026-12-25.2", "consented")]
         stage_b = await cw.committed(
             factory,
             "SELECT count(*) AS n FROM candidate_consents WHERE candidate_id = :c",
@@ -110,11 +112,10 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
 
 async def test_everything_the_row_records_as_given_was_stated_on_the_screen(candidate, monkeypatch) -> None:
     """The committed row may say yes only to what the screen served."""
-    cw.quiet_models(monkeypatch)
     factory = cw.sessions()
     world = await cw.seed(factory, candidate_id=candidate.candidate_id, consented=False)
     try:
-        with cw.client(candidate) as http:
+        with iw.client(candidate) as http:
             url = f"{cw.BASE}/conversations/links/{world.link}/consent"
             shown = http.get(url).json()["consent"]
             assert http.post(url, json={"agreed": True}).status_code == 200
@@ -125,9 +126,7 @@ async def test_everything_the_row_records_as_given_was_stated_on_the_screen(cand
         # consent_status is the agreement sentence itself. A new column that
         # records a yes fails here until the screen states it.
         assert given == {"consent_status", "report_download"}
-        assert row.report_download_digest in {
-            hashlib.sha256(line.encode("utf-8")).hexdigest() for line in shown["statements"]
-        }
+        assert row.report_download_digest == hashlib.sha256(shown["text"].encode("utf-8")).hexdigest()
         assert row.report_download_version == SHARING_VERSION
         for version in ("consent_version", "privacy_policy_version", "terms_version"):
             assert getattr(row, version) == shown[version]
@@ -136,14 +135,14 @@ async def test_everything_the_row_records_as_given_was_stated_on_the_screen(cand
 
 
 def test_the_statements_have_no_em_dash() -> None:
-    assert chr(8212) not in "".join(STATEMENTS)
+    assert chr(8212) not in "".join(terms_for().statements)
 
 
 async def test_there_is_no_mode_route(candidate) -> None:
     factory = cw.sessions()
     world = await cw.seed(factory, candidate_id=candidate.candidate_id)
     try:
-        with cw.client(candidate) as http:
+        with iw.client(candidate) as http:
             read = http.get(f"{cw.BASE}/conversations/links/{world.link}/mode")
             chosen = http.post(
                 f"{cw.BASE}/conversations/links/{world.link}/mode",
@@ -156,19 +155,18 @@ async def test_there_is_no_mode_route(candidate) -> None:
         await cw.cleanup(factory, world)
 
 
-async def test_a_session_begun_in_the_retired_mode_cannot_continue_as_a_conversation(
+async def test_a_session_begun_in_the_retired_mode_restarts_as_the_interview(
     candidate, monkeypatch
 ) -> None:
-    """Migration 0123 relabelled every UNSTARTED video row. A started one is a
-    row from before it, and its records belong to the other mode."""
-    cw.quiet_models(monkeypatch)
+    """An unfinished row of any earlier format is reset when it is opened
+    (W-106, `assessment_conversation.restart`)."""
     factory = cw.sessions()
     world = await cw.seed(factory, candidate_id=candidate.candidate_id, started=True)
     try:
         await cw.set_conversation(factory, world, mode="video_interview")
-        with cw.client(candidate) as http:
-            refused = http.post(f"{cw.BASE}/conversations/links/{world.link}/start")
-        assert refused.status_code == 409
-        assert "video interview" in refused.json()["detail"]
+        with iw.client(candidate) as http:
+            assert http.get(f"{cw.BASE}/conversations/links/{world.link}/consent").status_code == 200
+        row = await cw.conversation_row(factory, world)
+        assert row.mode == "conversational" and row.started_at is None
     finally:
         await cw.cleanup(factory, world)

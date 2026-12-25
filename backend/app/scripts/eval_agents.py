@@ -1,10 +1,9 @@
 """The agent framework's evaluation gate. Offline, stubbed, and CI-runnable.
 
-RELATIONSHIP TO `eval_interview.py`
------------------------------------
-That script evaluates the conversational agent's JUDGEMENT across a labelled set
-and CI already gates on it. This one evaluates the FRAMEWORK the other agents
-now run inside: that every tool grant names a registered tool and every
+WHAT IT MEASURES
+----------------
+The FRAMEWORK the agents
+run inside: that every tool grant names a registered tool and every
 registered tool is held and is a bounded read, that the verifiers still reject
 what they were built to reject, that specific past defects are still fixed, and
 that NO AGENT NAME POINTS AT CODE NOTHING REACHES.
@@ -25,8 +24,7 @@ Yukti, Vaada, Miti and Siddhi succeeding; none of them was running. The whole
 unit suite was green throughout, because no test of a module can ask whether a
 request handler can reach it.
 
-Both are fully offline and call no provider, for the reason stated in
-`eval_interview`: a rate that moves must mean the CODE changed, not that a model
+It is fully offline and calls no provider: a rate that moves must mean the CODE changed, not that a model
 sampled differently.
 
 WHAT IT DOES NOT CLAIM

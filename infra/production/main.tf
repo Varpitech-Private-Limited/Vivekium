@@ -62,7 +62,7 @@ module "database" {
   name_prefix               = local.name_prefix
   vpc_id                    = module.network.vpc_id
   subnet_ids                = module.network.private_subnet_ids
-  client_security_group_ids = [module.functions.security_group_id, module.media_task.security_group_id]
+  client_security_group_ids = [module.functions.security_group_id]
 }
 
 module "tables" {
@@ -114,6 +114,12 @@ module "functions" {
     SES_SNS_TOPIC_ARN              = module.mail.events_topic_arn
     PLATFORM_SENDER_EMAIL          = "contact@${var.domain}"
     PLATFORM_SECURITY_SENDER_EMAIL = "noreply@${var.domain}"
+
+    # Spoken answers: the api presigns an Amazon Transcribe streaming WebSocket
+    # the browser opens itself; audio never reaches the backend or a bucket.
+    TRANSCRIBE_STREAMING_ENABLED = "true"
+    TRANSCRIBE_REGION            = var.region
+    TRANSCRIBE_LANGUAGE_CODE     = "en-IN"
   })
   mail_resource_arns     = [module.mail.identity_arn, module.mail.configuration_set_arn]
   mail_from_addresses    = ["contact@${var.domain}", "noreply@${var.domain}"]
@@ -127,13 +133,6 @@ module "functions" {
   db_secret_arn          = module.database.master_user_secret_arn
   db_endpoint            = module.database.endpoint
   db_name                = module.database.database_name
-  media_task = {
-    cluster_arn         = module.media_task.cluster_arn
-    task_definition_arn = module.media_task.task_definition_arn
-    container_name      = module.media_task.container_name
-    security_group_id   = module.media_task.security_group_id
-    role_arns           = [module.media_task.task_role_arn, module.media_task.execution_role_arn]
-  }
 }
 
 # Razorpay and inbound-mail webhooks: check, queue, answer; no database (task 3.10).
@@ -149,42 +148,31 @@ module "webhooks" {
   environment              = { ENVIRONMENT = "production" }
 }
 
-module "media_task" {
-  source                   = "../modules/media_task"
-  name_prefix              = local.name_prefix
-  permissions_boundary_arn = local.workload_boundary_arn
-  image_uri                = local.python_image.uri
-  # The task runs the same code as the workers, so it takes their settings and
-  # their data access: without them it looked for a database on localhost.
-  environment      = module.functions.environment
-  data_policy_json = module.functions.data_policy_json
-  vpc_id           = module.network.vpc_id
-  subnet_ids       = module.network.private_subnet_ids
-}
-
 module "edge" {
   source = "../modules/edge"
   providers = {
     aws           = aws
     aws.us_east_1 = aws.us_east_1
   }
-  name_prefix                  = local.name_prefix
-  domain_names                 = local.domain_names
-  unlisted_domain_names        = [local.admin_host]
-  zone_id                      = aws_route53_zone.this.zone_id
-  create_alias_records         = true
-  attach_domain_names          = var.attach_domain_names
-  api_function_url_domain      = module.functions.api_function_url_domain
-  web_function_url_domain      = module.functions.web_function_url_domain
-  api_function_name            = module.functions.functions["api"].name
-  web_function_name            = module.functions.functions["web"].name
-  webhooks_function_url_domain = module.webhooks.function_url_domain
-  webhooks_function_name       = module.webhooks.function.name
-  web_assets_bucket            = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
-  web_assets_base_policy_json  = module.storage.web_assets_tls_policy_json
-  firebase_auth_host           = var.firebase_auth_host
-  permissions_boundary_arn     = local.workload_boundary_arn
-  alert_email                  = var.alert_email
+  name_prefix                     = local.name_prefix
+  domain_names                    = local.domain_names
+  unlisted_domain_names           = [local.admin_host]
+  zone_id                         = aws_route53_zone.this.zone_id
+  create_alias_records            = true
+  attach_domain_names             = var.attach_domain_names
+  api_function_url_domain         = module.functions.api_function_url_domain
+  web_function_url_domain         = module.functions.web_function_url_domain
+  api_function_name               = module.functions.functions["api"].name
+  web_function_name               = module.functions.functions["web"].name
+  webhooks_function_url_domain    = module.webhooks.function_url_domain
+  webhooks_function_name          = module.webhooks.function.name
+  voice_relay_function_url_domain = module.functions.voice_relay_function_url_domain
+  voice_relay_function_name       = module.functions.functions["voice-relay"].name
+  web_assets_bucket               = merge(module.storage.buckets["web_assets"], { id = module.storage.web_assets_bucket_id })
+  web_assets_base_policy_json     = module.storage.web_assets_tls_policy_json
+  firebase_auth_host              = var.firebase_auth_host
+  permissions_boundary_arn        = local.workload_boundary_arn
+  alert_email                     = var.alert_email
 }
 
 module "mail" {

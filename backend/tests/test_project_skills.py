@@ -372,7 +372,7 @@ async def test_the_question_writer_is_never_sent_the_instruction(monkeypatch) ->
     """The whole task, with the text the vendor would have been sent."""
     import asyncio
 
-    from app.services.assessment_paper.generation import PaperIncomplete
+    from app.services.assessment_conversation.generation import QuestionsIncomplete
     from app.workers.tasks_questions import generate_candidate_questions
     from tests import conversation_world as cw
     from tests import evaluation_fixtures
@@ -393,7 +393,7 @@ async def test_the_question_writer_is_never_sent_the_instruction(monkeypatch) ->
         try:
             for make in FIELDS.values():
                 await _add({"candidate": person.candidate_id}, make())
-            with pytest.raises(PaperIncomplete):
+            with pytest.raises(QuestionsIncomplete):
                 await asyncio.to_thread(generate_candidate_questions, str(world.link))
         finally:
             await cw.cleanup(factory, world)

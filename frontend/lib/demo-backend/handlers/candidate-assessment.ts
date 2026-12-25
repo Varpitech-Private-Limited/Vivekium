@@ -1,55 +1,33 @@
 // What stands around the candidate's assessment: the invitation link, the one
-// agreement, the optional Join and Stay questions, the proctoring session and
-// its recording. The paper itself is `candidate-paper.ts`.
+// agreement, the optional Join and Stay questions and the proctoring session.
+// The interview itself is `candidate-interview.ts`. No video or sound is
+// recorded: the AI interview takes none.
 import { getState } from "@/lib/demo-sim/store";
 import { agreeToAssessment, findCompany, findJob } from "@/lib/demo-sim/actions";
 import { setupOf } from "@/lib/demo-sim/hiring";
 import type { Application, Assessment, DemoState } from "@/lib/demo-sim/types";
-import type { PauseState } from "@/lib/proctoring/api";
-import type { ProctoringClientConfig } from "@/lib/proctoring/config";
-import { blobUrl, storedBlob } from "../blobs";
-import { LOSSES, MAX_WARNINGS, warningsUsed, type MonitoringEvent, type TypingTotals } from "../proctoring";
+import { MAX_WARNINGS, warningsUsed, type MonitoringEvent } from "../proctoring";
 import { refuse, route } from "../router";
 import { sessionUser, signedIn } from "../session";
 import { change, myApplication, now } from "./candidate-common";
-import type { PaperRecord } from "./candidate-paper";
+import type { InterviewRun } from "./candidate-interview";
 
 // ── What the demo keeps beside an application's assessment ─────────────────
 
-interface Segment {
-  id: string;
-  ordinal: number;
-  format: string;
-  parts: string[];
-  complete: boolean;
-}
-
-export interface Recording {
-  id: string;
-  startedAt: string;
-  segments: Segment[];
-  finalizedAt: string | null;
-}
-
 /** Kept on the application, so a reset of the demo clears it too. */
 export interface Runtime {
-  /** Absent until the paper is first asked for. */
-  paper?: PaperRecord;
+  /** Absent until the interview is first asked for. */
+  interview?: InterviewRun;
   joinStay: Record<string, unknown>;
   joinStayFinished: boolean;
   sessionId: string | null;
-  /** The camera or microphone has stopped, and the clock with it. */
-  pause?: { openedAt: string; type: string } | null;
-  pausesUsed?: number;
-  recording: Recording | null;
   /** What the monitoring saw, for the report. */
   events?: MonitoringEvent[];
   /** When the page was last heard from. */
   heardAt?: string;
-  /** How the coding answers were typed, by question id. */
-  typing?: Record<string, TypingTotals>;
   /** The last warning given. The clock waits until the candidate closes it. */
   warning?: { at: string; open: boolean };
+  /** The candidate's consent to download was taken back, through Vivekium support. */
   downloadWithdrawn: boolean;
 }
 
@@ -59,7 +37,6 @@ const blankRuntime = (): Runtime => ({
   joinStay: {},
   joinStayFinished: false,
   sessionId: null,
-  recording: null,
   downloadWithdrawn: false,
 });
 
@@ -70,9 +47,9 @@ export const readRuntime = (application: Application): Runtime => (application.a
 
 const NOT_SHARED = (what: string) => `This ${what} is not available, because there is no current consent to share it with the hiring team for this job.`;
 
-/** What the hiring team may do with one application's report and video: null is open, words are why not
- *  (`services/report_access.py`, `sharing`). A withdrawal closes the report too. A refusal given before
- *  the tick named the video, Kiran's in the sample, leaves the report readable. */
+/** What the hiring team may do with one application's report and any stored video: null is open, words
+ *  are why not (`services/report_access.py`, `sharing`). A withdrawal closes the report too. Only a
+ *  sample assessment taken before the AI interview has a stored video. */
 export function sharingOf(application: Application): { read: string | null; download: string | null; watch: string | null; keepVideo: string | null } {
   const { consentedAt, reportDownload, employerRequest } = application.assessment as Kept & { employerRequest?: string };
   const { downloadWithdrawn } = readRuntime(application);
@@ -89,8 +66,8 @@ export function sharingOf(application: Application): { read: string | null; down
   return { read, download: read ?? "This V-HINT Analysis cannot be downloaded, because there is no current consent to download it for this job.", watch: video, keepVideo: video };
 }
 
-const conversationId = (linkId: string) => `conv-${linkId}`;
-export const linkOf = (id: string) => id.replace(/^(conv|sess|rec)-/, "");
+export const conversationId = (linkId: string) => `conv-${linkId}`;
+export const linkOf = (id: string) => id.replace(/^(conv|sess)-/, "");
 
 const jobClosed = (state: DemoState, application: Application) => {
   const { closedAt, archivedAt } = setupOf(state, application.jobId);
@@ -113,32 +90,55 @@ function invited(state: DemoState, application: Application) {
 
 // ── The one agreement (spec 3.2) ────────────────────────────────────────────
 
-const TERMS = {
-  text: "I agree to Vivekium's Terms of Service and Privacy Policy.",
+/** The assessment terms in full, shown in a box the candidate scrolls to the end (owner spec section 9). */
+export const TERMS = {
+  text: "Before you begin, read these terms for the Vivekium AI interview.",
   statements: [
-    "My camera and microphone record the session.",
-    "My report and the video of the session are shared with the hiring team for this job. They may view and download both, for this job only, and may not use them for another job or purpose within the organisation without my consent.",
+    "Vivekium AI will interview you in text. You may type or use the microphone.",
+    "Your speech is sent to Vivekium's speech recognition providers (Sarvam AI in India, and Amazon Web Services as a backup) to be turned into text as you speak. Vivekium does not store your voice. No video is taken.",
+    "We collect your answers, Join and Stay details, timings and browser activity such as leaving fullscreen, switching tabs and attempts to copy or paste.",
+    "AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for this job. It can contain errors and supports a human decision.",
+    "The hiring team for this job may view and download your report and transcript.",
+    "Abuse or attempts to manipulate the AI are recorded and lower your result.",
+    "Do not copy, paste, leave fullscreen or open other tabs.",
+    "Once given, consent cannot be withdrawn from this screen or your account. To withdraw it, contact Vivekium support at contact@vivekium.com. Withdrawal does not undo processing already done.",
+    "Data is kept and deleted as the Privacy Policy describes.",
   ],
-  consent_version: "2026-12-24.1",
-  privacy_policy_version: "2026-12-22",
-  terms_version: "2026-12-24",
+  checkbox_label: "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers.",
+  consent_version: "2026-12-25.2",
+  privacy_policy_version: "2026-12-25",
+  terms_version: "2026-12-25",
 };
+
+/** An assessment begun in an earlier format starts again as an AI interview
+ *  (`restart.reset_if_older`): a new consent, a fresh hour, new questions. A
+ *  finished one is never touched, and running this twice changes nothing. */
+export function restartIfOlder(application: Application): void {
+  const runtime = readRuntime(application);
+  if (application.assessment.status !== "in progress" || runtime.interview) return;
+  Object.assign(application.assessment, { status: "invited", consentedAt: null, turns: [] });
+  Object.assign(runtimeOf(application), { sessionId: null, events: [], warning: undefined });
+}
 
 const consentState = (application: Application) => ({ consented: Boolean(application.assessment.consentedAt), consent: TERMS });
 
 const CONSENT = "/api/v2/assessments/conversations/links/:id/consent";
-route("GET", CONSENT, ({ params }) => {
-  const application = myApplication(getState(), params.id);
-  invited(getState(), application);
-  return consentState(application);
-});
+route("GET", CONSENT, ({ params }) =>
+  change((draft) => {
+    const application = myApplication(draft, params.id);
+    invited(draft, application);
+    restartIfOlder(application);
+    return consentState(application);
+  }),
+);
 route("POST", CONSENT, ({ params, body }) => {
   if ((body as { agreed?: unknown } | undefined)?.agreed !== true) {
-    throw refuse(422, "Please tick the box to agree to the Terms of Service and Privacy Policy before you begin.");
+    throw refuse(422, "Please read the terms to the end and tick the box to agree before you begin.");
   }
   return change((draft) => {
     const application = myApplication(draft, params.id);
     invited(draft, application);
+    restartIfOlder(application);
     if (!application.assessment.consentedAt) agreeToAssessment(draft, application.id, [TERMS.text, ...TERMS.statements], true);
     return consentState(application);
   });
@@ -218,7 +218,7 @@ route("POST", `${JOIN_BASE}/finish`, ({ params }) =>
   }),
 );
 
-// ── The conversation the paper replaced ─────────────────────────────────────
+// ── What every step of the interview needs ──────────────────────────────────
 
 /** Invited and agreed: what every step of the assessment itself needs. */
 export function ready(state: DemoState, application: Application) {
@@ -227,28 +227,6 @@ export function ready(state: DemoState, application: Application) {
     throw refuse(409, "Before this assessment can begin you need to review and accept the consent terms. Please go back to the consent step and accept them.");
   }
 }
-
-// The product still serves a conversation somebody began before the paper.
-// Nobody in the demo has one, so its calls refuse as the product does.
-const NO_CONVERSATION = "There is no earlier conversation to finish. This assessment is a paper.";
-for (const [method, path] of [
-  ["POST", "/api/v2/assessments/conversations/links/:id/start"],
-  ["POST", "/api/v2/assessments/conversations/:cid/respond"],
-  ["PUT", "/api/v2/assessments/conversations/:cid/draft"],
-  ["POST", "/api/v2/assessments/conversations/:cid/voice/begin"],
-  ["POST", "/api/v2/assessments/conversations/:cid/voice/:vid/upload-link"],
-  ["POST", "/api/v2/assessments/conversations/:cid/voice/:vid/audio"],
-  ["GET", "/api/v2/assessments/conversations/:cid/voice/:vid"],
-  ["POST", "/api/v2/assessments/conversations/:cid/voice/:vid/acknowledge"],
-  ["POST", "/api/v2/assessments/conversations/:cid/coding/:qid/runs"],
-  ["GET", "/api/v2/assessments/conversations/:cid/coding/:qid/runs/:rid"],
-] as const) {
-  route(method, path, () => {
-    throw refuse(409, NO_CONVERSATION);
-  });
-}
-
-const applicationFor = (draft: DemoState, conversation: string) => myApplication(draft, linkOf(conversation));
 
 // ── The invitation link from the email ──────────────────────────────────────
 
@@ -281,54 +259,35 @@ route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
   const assessment = `/portal/assessments/${application.id}`;
   if (status === "in progress") return out("in_progress", "You have started this assessment. Carry on from the question you are on.", assessment);
   if (jobClosed(state, application)) return out("window_closed", "This job posting has closed, so the assessment is no longer open. Nothing you have already sent is lost.");
-  return out("ready", "Your assessment is ready. It is one paper of up to an hour.", assessment);
+  return out("ready", "Your assessment is ready. It is an AI interview of up to an hour.", assessment);
 });
 
 // ── Proctoring: the rules and the session; what is recorded is decided in
-// candidate-paper.ts and worded in ../proctoring.ts ─────────────────────────
+// candidate-interview.ts and worded in ../proctoring.ts ─────────────────────
 
-export const CONFIG: ProctoringClientConfig = {
+export const CONFIG = {
   max_warnings: MAX_WARNINGS,
   focus_loss_ignore_under_seconds: 2,
   display_check_interval_seconds: 5,
   heartbeat_interval_seconds: 10,
   integrity_failure_termination_seconds: 60,
-  device_glitch_seconds: 5,
   mouse_sample_hz: 10,
   max_keystroke_samples: 2000,
   event_batch_max: 50,
 };
 
-const RULES = [
-  "Your camera and microphone record the session for the hiring team and must stay on for the whole assessment. Nothing is judged from the picture or the sound.",
-  "Stay in fullscreen and keep this window in front until you finish. Each of these counts as one attempt to break the rules: leaving fullscreen, switching tab or leaving the window, trying to copy or paste, typing far faster than you did earlier, and entering an answer very quickly after a long pause. You are warned for the first three. The assessment is never stopped for them: you can always finish, and every attempt is recorded for the hiring team.",
-  "If your camera or microphone stops, the assessment pauses, its clock stops, and you have about two minutes to fix it. This can happen at most twice. A further stop, or not fixing it within about two minutes, ends the assessment.",
-  "Copying, cutting, pasting and dragging text are blocked, and every attempt is noted in the report.",
-  "The paper has 30 questions, shown one at a time. You can mark a question for later and come back to it. Only marked questions open again. An answer you submit is final.",
-  "One clock of 60 minutes covers the whole paper, measured by our server. It keeps running if you lose your internet connection. When the time runs out, your paper is handed in with the answers you have chosen.",
+/** The rules shown before the interview (`phrasing.candidate_rules`): no camera, no recording. */
+export const RULES = [
+  "Vivekium AI interviews you in text. Type your answers, or use the microphone where it is offered: your speech is sent to Vivekium's speech recognition providers (Sarvam AI in India, and Amazon Web Services as a backup) and becomes text in the box as you speak, and you can correct it before you send. Vivekium does not store your voice, and no video is taken.",
+  "Stay in fullscreen and keep this window in front until you finish. Each of these counts as one attempt to break the rules: leaving fullscreen, switching tab or leaving the window, trying to copy or paste, typing far faster than you did earlier, and entering an answer very quickly after a long pause. You are warned for the first three. The interview is never stopped for them: you can always finish, and every attempt is recorded for the hiring team.",
+  "Copying, cutting, pasting, dragging text and keyboard shortcuts are blocked, and every attempt is noted in the report.",
+  "Abuse, and attempts to make the AI do anything other than interview you, are recorded and lower your result.",
+  "The interview has 25 questions for Entry Level and Junior roles and 15 for Managerial roles and above, asked one at a time. A short answer may get one follow-up question. An answer you send is final.",
+  "One clock of 60 minutes covers the whole interview, measured by our server. It stops while the next question is being prepared, and it keeps running if you lose your internet connection. When the time runs out, the interview ends with the answers you have sent.",
 ];
 
-export const MAX_PAUSES = 2;
-const GRACE_MS = 120_000;
-export const graceEnds = (openedAt: string) => Date.parse(openedAt) + GRACE_MS;
-
-/** The pause in the server's words (services/proctoring/phrasing.py). */
-export function pauseState({ pause, pausesUsed = 0 }: Runtime): PauseState {
-  const last =
-    pausesUsed >= MAX_PAUSES
-      ? "This is the last pause allowed: if your camera or microphone stops again, the assessment will end."
-      : "One more pause is allowed after this one. After that, the assessment will end if your camera or microphone stops again.";
-  const lost = LOSSES[pause?.type ?? ""];
-  return {
-    paused: Boolean(pause),
-    message: lost
-      ? `Your ${lost.device} has stopped, so the assessment is paused and its clock has stopped. You have about two minutes to fix it: ${lost.fix}. ${last} Your answers so far are saved.`
-      : null,
-    grace_deadline_at: pause ? new Date(graceEnds(pause.openedAt)).toISOString() : null,
-    pauses_used: pausesUsed,
-    max_pauses: MAX_PAUSES,
-  };
-}
+/** The interview never pauses for a device: a lost microphone only hides the mic. */
+export const NO_PAUSE = { paused: false, message: null, grace_deadline_at: null, pauses_used: 0, max_pauses: 0 };
 export const PROCTORING = "/api/v2/proctoring";
 
 route("GET", `${PROCTORING}/config`, () => ({ config: CONFIG, max_warnings: CONFIG.max_warnings, candidate_rules: RULES }));
@@ -350,106 +309,14 @@ route("POST", `${PROCTORING}/links/:id/session`, ({ params, body }) => {
       max_warnings: CONFIG.max_warnings,
       consented_at: application.assessment.consentedAt ?? now(),
       config: CONFIG,
-      pause: pauseState(runtime),
+      pause: NO_PAUSE,
     };
   });
 });
 
-// ── The session recording: parts go to the demo's in-tab storage ───────────
-
-const MIB = 1024 * 1024;
-const ASSESSMENTS = "/api/v2/assessments";
-
-route("POST", `${ASSESSMENTS}/conversations/links/:id/session-media/start`, ({ params }) =>
-  change((draft) => {
-    const application = myApplication(draft, params.id);
-    ready(draft, application);
-    const runtime = runtimeOf(application);
-    runtime.recording ??= { id: `rec-${application.id}`, startedAt: now(), segments: [], finalizedAt: null };
-    return {
-      conversation_id: conversationId(application.id),
-      recording_id: runtime.recording.id,
-      status: "recording",
-      part_min_bytes: 5 * MIB,
-      part_max_bytes: 8 * MIB,
-      video_bits_per_second: 300_000,
-      audio_bits_per_second: 32_000,
-      max_width: 640,
-      max_height: 360,
-    };
-  }),
-);
-
-function recordingOf(state: DemoState, application: Application): Recording {
-  startable(state, application);
-  const recording = runtimeOf(application).recording;
-  if (!recording || recording.finalizedAt) throw refuse(409, "This recording is closed.");
-  return recording;
-}
-
-const segmentOut = (segment: Segment) => ({ segment_id: segment.id, ordinal: segment.ordinal });
-const RECORDING = `${ASSESSMENTS}/conversations/:cid/recording`;
-
-route("POST", `${RECORDING}/segments`, ({ params, body }) =>
-  change((draft) => {
-    const recording = recordingOf(draft, applicationFor(draft, params.cid));
-    const segment = {
-      id: `seg-${recording.segments.length + 1}`,
-      ordinal: recording.segments.length + 1,
-      format: String((body as { source_format?: unknown } | undefined)?.source_format ?? "video/webm"),
-      parts: [],
-      complete: false,
-    };
-    recording.segments.push(segment);
-    return segmentOut(segment);
-  }),
-);
-
-function segmentOf(recording: Recording, id: string): Segment {
-  const segment = recording.segments.find((item) => item.id === id);
-  if (!segment || segment.complete) throw refuse(409, "This part of the recording is closed.");
-  return segment;
-}
-
-route("POST", `${RECORDING}/segments/:sid/parts/:n`, ({ params }) =>
-  change((draft) => {
-    const recording = recordingOf(draft, applicationFor(draft, params.cid));
-    const segment = segmentOf(recording, params.sid);
-    const key = `recordings/${recording.id}/${segment.id}/${params.n}`;
-    const index = Number(params.n) - 1;
-    if (!Number.isInteger(index) || index < 0) throw refuse(422, "Part numbers start at one.");
-    segment.parts[index] = key;
-    return { url: blobUrl(key), segment: segmentOut(segment) };
-  }),
-);
-
-route("POST", `${RECORDING}/segments/:sid/complete`, ({ params }) =>
-  change((draft) => {
-    const segment = segmentOf(recordingOf(draft, applicationFor(draft, params.cid)), params.sid);
-    segment.complete = true;
-    return segmentOut(segment);
-  }),
-);
-
-route("POST", `${RECORDING}/finalize`, ({ params }) =>
-  change((draft) => {
-    const recording = recordingOf(draft, applicationFor(draft, params.cid));
-    recording.finalizedAt = now();
-    return { recording_id: recording.id, status: "ready", message: "The recording is saved.", can_retry_upload: false };
-  }),
-);
-
-/** The recording's bytes, while the tab that recorded them is open. */
-export function recordingBlob(recording: Recording | null): Blob | null {
-  if (!recording) return null;
-  const parts = recording.segments.flatMap((segment) => segment.parts.filter(Boolean).map((key) => storedBlob(key)));
-  if (parts.length === 0 || parts.some((part) => !part)) return null;
-  return new Blob(parts as Blob[], { type: recording.segments[0]?.format.split(";")[0] || "video/webm" });
-}
-
 // ── The candidate's side of the report download choice (V-13) ──────────────
 
-const TICK_TEXT = TERMS.statements[1];
+const TICK_TEXT = TERMS.statements[4];
 const UNDERTAKING = "I will delete my copy when the job closes, and will not use it for another job or purpose.";
 
 function myAccess(application: Application) {
@@ -458,7 +325,6 @@ function myAccess(application: Application) {
   return {
     report_download: application.assessment.consentedAt ? (runtime.downloadWithdrawn ? "Withdrawn" : consented ? "Consented" : "Did not consent") : null,
     tick_text: TICK_TEXT,
-    can_withdraw: consented,
     employer_request: null,
     undertaking: UNDERTAKING,
     bgv_follow_up: { prompt: null, employers: [] },
@@ -467,15 +333,6 @@ function myAccess(application: Application) {
 
 const ACCESS = "/api/v2/report-access/me/links/:id";
 route("GET", ACCESS, ({ params }) => myAccess(myApplication(getState(), params.id)));
-route("POST", `${ACCESS}/withdraw`, ({ params }) =>
-  change((draft) => {
-    const application = myApplication(draft, params.id);
-    if (!myAccess(application).can_withdraw) throw refuse(409, "There is no download consent to withdraw for this job.");
-    runtimeOf(application).downloadWithdrawn = true;
-    application.assessment.reportDownload = false;
-    return myAccess(application);
-  }),
-);
 route("POST", `${ACCESS}/request`, () => {
   throw refuse(409, "There is no request from the employer to answer.");
 });

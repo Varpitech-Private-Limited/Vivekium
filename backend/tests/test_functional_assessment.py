@@ -77,7 +77,7 @@ def test_validation_is_not_asked_in_the_conversation() -> None:
 
     from app.services.assessment_conversation import turns
 
-    source = inspect.getsource(turns.conversation_prompts)
+    source = inspect.getsource(turns)
     assert "validation" not in source.lower().replace("validation_json", "")
 
 
@@ -102,11 +102,11 @@ def test_the_preset_bank_routes_are_gone() -> None:
     404s, and a 404 is indistinguishable from a typo in a test. This checks that
     nothing is REGISTERED, which is the actual claim.
     """
-    from app.api import assessment_conversation, assessment_recording, assessment_reports
+    from app.api import assessment_conversation, assessment_reports
 
     paths = {
         route.path
-        for module in (assessment_reports, assessment_conversation, assessment_recording)
+        for module in (assessment_reports, assessment_conversation)
         for route in module.router.routes
     }
     assert "/jobs/{job_id}/questions" not in paths

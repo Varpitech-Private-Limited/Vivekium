@@ -25,7 +25,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,7 +37,6 @@ from app.api.deps import (
     require_capability,
 )
 from app.models.assessment import AssessmentConversation
-from app.models.dual_mode import MODE_PAPER
 from app.models.candidate import JobCandidateLink
 from app.models.job import Job
 from app.models.proctoring import OUTCOME_ACTIVE, ProctoringSession
@@ -52,9 +51,14 @@ from app.schemas.proctoring import (
     SessionOut,
     WarningAckOut,
 )
-from app.services import candidate_identity, job_assessment_retention, report_access
+from app.services import (
+    browser_policy,
+    candidate_identity,
+    job_assessment_retention,
+    report_access,
+)
 from app.services import capabilities as caps
-from app.services.assessment_paper.delivery import require_open_job
+from app.services.assessment_conversation.turns import require_open_job
 from app.services.proctoring import gate as proctoring_gate
 from app.services.proctoring import ingestion, phrasing
 from app.services.proctoring import report as proctoring_report
@@ -64,9 +68,6 @@ from app.services.proctoring.config import client_config, get_config
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-#: The chunk types the browser's MediaRecorder produces and the analysis
-#: service decodes in memory.
 
 STATE_UNAVAILABLE_DETAIL = (
     "Monitoring could not be recorded just now. Your answers are safe; the "
@@ -114,9 +115,6 @@ async def _session_out(
     session: AsyncSession, ps: ProctoringSession, job: Job
 ) -> SessionOut:
     config = get_config()
-    pause = await ingestion.pause_out(session, ps)
-    if pause is None:  # pragma: no cover - both callers return only active sessions
-        raise RuntimeError(f"proctoring session {ps.id} ended while being described")
     return SessionOut(
         session_id=ps.id,
         conversation_id=ps.conversation_id,
@@ -125,41 +123,20 @@ async def _session_out(
         max_warnings=config.max_warnings,
         consented_at=ps.consented_at,
         config=client_config(),
-        pause=pause,
     )
 
 
 @router.get("/config", response_model=ProctoringConfigOut)
 async def get_client_config(
-    link_id: uuid.UUID | None = None,
     user: CurrentUser = Depends(get_current_candidate),
-    session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> ProctoringConfigOut:
     """The browser-side thresholds and the rules the candidate is shown before
-    starting, both from the same object the server enforces.
-
-    `link_id` names the application: a candidate finishing an assessment
-    started before the paper existed reads the rules it runs under (W-91)."""
+    starting, both from the same object the server enforces."""
     config = get_config()
-    paper = True
-    if link_id is not None:
-        link, _job = await _candidate_link(session, user, link_id)
-        conversation = (
-            await session.execute(
-                select(AssessmentConversation).where(
-                    AssessmentConversation.job_candidate_link_id == link.id
-                )
-            )
-        ).scalars().first()
-        paper = (
-            conversation is None
-            or conversation.started_at is None
-            or conversation.mode == MODE_PAPER
-        )
     return ProctoringConfigOut(
         config=client_config(),
         max_warnings=config.max_warnings,
-        candidate_rules=phrasing.candidate_rules(config, paper=paper),
+        candidate_rules=phrasing.candidate_rules(config),
     )
 
 
@@ -167,6 +144,7 @@ async def get_client_config(
 async def create_session(
     link_id: uuid.UUID,
     body: SessionCreateIn,
+    request: Request,
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> SessionOut:
@@ -177,6 +155,15 @@ async def create_session(
     page does not open a second session or reset the warning count.
     """
     link, job = await _candidate_link(session, user, link_id)
+    # The request's own headers decide, never the page's browser flag.
+    if not browser_policy.is_supported_browser(
+        request.headers.get("user-agent"),
+        request.headers.get("sec-ch-ua"),
+        request.headers.get("sec-ch-ua-mobile"),
+    ):
+        raise HTTPException(
+            status_code=422, detail=browser_policy.UNSUPPORTED_BROWSER_DETAIL
+        )
     conversation = (
         await session.execute(
             select(AssessmentConversation).where(

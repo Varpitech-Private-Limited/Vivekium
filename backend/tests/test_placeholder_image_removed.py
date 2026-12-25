@@ -1,6 +1,6 @@
 """The phase 2 placeholder image is gone (rebuild phase 3 task 3.1, 2026-12-03).
 
-The functions and the media task run the two real images: Python from
+The functions run the two real images: Python from
 `backend/` and Node from `frontend/`. Nothing builds, scans, tests or names
 `infra/placeholder` any more, and no function runs a placeholder handler.
 """

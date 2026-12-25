@@ -11,6 +11,8 @@ parts of the product:
                     failed and the candidate is switching to typing
                     (the voice answer route)
     warning         a blocking proctoring warning is on the screen
+    generation      the next interview question is still being written
+                    (migration 0169, `assessment_conversation.turns`)
     recruiter_decision
                     HISTORICAL. The recruiter's hold after the third attempt,
                     removed 2026-12-21 (assessments are never paused); every
@@ -53,14 +55,18 @@ from app.models.base import Base, CreatedAtMixin, UUIDPKMixin
 PAUSE_DEVICE_LOSS = "device_loss"
 PAUSE_TRANSCRIPTION = "transcription"
 PAUSE_WARNING = "warning"
-PAUSE_REASONS: tuple[str, ...] = (PAUSE_DEVICE_LOSS, PAUSE_TRANSCRIPTION, PAUSE_WARNING)
+PAUSE_GENERATION = "generation"
+PAUSE_REASONS: tuple[str, ...] = (
+    PAUSE_DEVICE_LOSS, PAUSE_TRANSCRIPTION, PAUSE_WARNING, PAUSE_GENERATION,
+)
 
 
 class AssessmentPause(Base, UUIDPKMixin, CreatedAtMixin):
     __tablename__ = "assessment_pauses"
     __table_args__ = (
         CheckConstraint(
-            "reason IN ('device_loss', 'transcription', 'warning', 'recruiter_decision')",
+            "reason IN ('device_loss', 'transcription', 'warning', 'recruiter_decision', "
+            "'generation')",
             name="ck_assessment_pauses_reason",
         ),
         CheckConstraint(

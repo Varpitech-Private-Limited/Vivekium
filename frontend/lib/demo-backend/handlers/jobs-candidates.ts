@@ -583,7 +583,7 @@ route("POST", "/dashboard/jobs/:id/candidates/:link/integrity-disposition", asyn
 
 const EMAIL_TEXT: Record<string, (role: string) => { subject: string; body: string }> = {
   application_confirmation: (role) => ({ subject: `We have your application for ${role}`, body: `Thank you for applying for ${role}. The hiring team is reading every application, and you will hear from us as soon as there is news.` }),
-  assessment_reminder: (role) => ({ subject: `A reminder: your assessment for ${role}`, body: `Your assessment for ${role} is ready. It is one paper of up to an hour, and you can take it when it suits you this week.` }),
+  assessment_reminder: (role) => ({ subject: `A reminder: your assessment for ${role}`, body: `Your assessment for ${role} is ready. It is an AI interview of up to an hour, and you can take it when it suits you this week.` }),
   shortlist: (role) => ({ subject: `You are shortlisted for ${role}`, body: `The team would like to meet you for the next round for ${role}. We will write with times shortly.` }),
   rejected: (role) => ({ subject: `About your application for ${role}`, body: `Thank you for your time on ${role}. We have decided not to take your application further, and we wish you well with your search.` }),
   hold: (role) => ({ subject: `Your application for ${role} is on hold`, body: `The hiring for ${role} is paused for now. Your application stays with us, and we will write as soon as it moves.` }),

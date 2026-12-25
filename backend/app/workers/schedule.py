@@ -121,24 +121,15 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
     ScheduledTask(
         task="pickready.reconcile_proctoring_sessions",
         why=(
-            "The nightly check behind the one-time schedule set when a device "
-            "pause opens. Also settles abandoned sessions and re-orders a "
-            "report that never arrived."
+            "Settles abandoned sessions, re-orders a report that never "
+            "arrived, and re-queues one whose task was lost."
         ),
     ),
     ScheduledTask(
-        task="pickready.reconcile_assessment_recordings",
+        task="pickready.reconcile_interviews",
         why=(
-            "The nightly check behind the one-time schedule set when a "
-            "recording opens. Retries unconfirmed raw deletions and settles "
-            "runs that died without saying so."
-        ),
-    ),
-    ScheduledTask(
-        task="pickready.reconcile_assessment_papers",
-        why=(
-            "Submits an assessment paper whose time is over. The nightly check "
-            "behind the one-time schedule each paper sets at its deadline."
+            "Ends an interview whose time is over. The nightly check behind "
+            "the one-time schedule each interview sets at its deadline."
         ),
     ),
     ScheduledTask(

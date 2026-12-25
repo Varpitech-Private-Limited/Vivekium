@@ -4,7 +4,7 @@
 
 WHY A SECOND EVAL
 -----------------
-`eval_interview` measures the agent that TALKS to a candidate. This measures
+This measures
 the two paths whose bad output is most expensive and least visible:
 
   * **The ranked order**, which decides the order a recruiter reads applicants
@@ -37,12 +37,13 @@ from __future__ import annotations
 
 import asyncio
 import re
+import uuid
 from dataclasses import dataclass, field
 
 from app.services import functional_assessment as fa
 from app.services import vhint_view
 from app.services.siddhi import remarks as siddhi_remarks
-from app.services.assessment_paper import blueprint as paper_blueprint
+from app.services.assessment_conversation import slots as interview_slots
 from app.services import matching, ppi
 from app.services.vhint.spec import JOB_GRADES
 from app.services.yukti import ranking
@@ -405,16 +406,19 @@ def _measure_culture_is_refused() -> Result:
 
 
 def _measure_question_counts_by_level() -> Result:
-    """What a paper holds (W-89, design section 2): exact counts per level and
-    field. A count that drifts changes what a real candidate is asked."""
+    """What an interview asks (W-106, design section 1): exactly 25 or 15 main
+    questions per level. A count that drifts changes what a real candidate is asked."""
+    from app.services.assessment_contract import ContractSkill  # noqa: PLC0415
+
     result = Result("question_counts_by_level")
-    early_it, early, senior = (15, 13, 2), (15, 15, 0), (10, 20, 0)
+    skills = tuple(
+        ContractSkill(uuid.uuid4(), f"{bucket} {n}", bucket, n, "")
+        for bucket in ("must_have", "nice_to_have", "behavioural") for n in range(1, 6)
+    )
     for level in JOB_GRADES:
-        for is_it in (True, False):
-            expected = senior if level not in paper_blueprint.EARLY_LEVELS else early_it if is_it else early
-            held = paper_blueprint.blueprint_for(level, is_it=is_it)
-            actual = (held.conceptual, held.case_study, held.coding)
-            result.record(actual == expected, f"{level}: {actual}, expected {expected}")
+        expected = 25 if level in interview_slots.EARLY_LEVELS else 15
+        actual = len(interview_slots.plan_for(skills, level))
+        result.record(actual == expected, f"{level}: {actual}, expected {expected}")
     return result
 
 

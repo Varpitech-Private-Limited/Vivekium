@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 
-from app.schemas.assessment_conversation import ConversationMessageIn, DraftIn
+from app.schemas.assessment_conversation import DraftIn, InterviewAnswerIn
 from tests.removal_sweep import BACKEND, REPO, sweep
 
 SELF = BACKEND / "tests" / "test_client_paused_time_removed.py"
@@ -26,8 +26,6 @@ REMOVED = re.compile(r"\b(?:paused_ms|consumePausedMs|usePausedTime|edit_latest_
 
 EXEMPT = {
     SELF: "this sweep",
-    # Sends the field on purpose, to prove the server refuses it with a 422.
-    BACKEND / "tests" / "test_turn_timer_api.py": "asserts the refusal",
     # PLAN-p3 WP4's module; its docstring records what the pause rows replace.
     BACKEND / "app" / "services" / "assessment_conversation" / "pauses.py": "WP4 docstring",
 }
@@ -56,6 +54,6 @@ def test_every_pending_frontend_hand_off_still_carries_it() -> None:
 
 
 def test_the_answer_and_draft_bodies_refuse_the_field() -> None:
-    for model in (ConversationMessageIn, DraftIn):
+    for model in (InterviewAnswerIn, DraftIn):
         assert "paused_ms" not in model.model_fields
         assert model.model_config.get("extra") == "forbid", model.__name__

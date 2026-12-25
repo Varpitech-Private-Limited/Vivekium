@@ -17,14 +17,16 @@ locals {
   origin_read_timeout = 120
   all_methods         = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
   function_origins = {
-    api      = var.api_function_url_domain
-    web      = var.web_function_url_domain
-    webhooks = var.webhooks_function_url_domain
+    api           = var.api_function_url_domain
+    web           = var.web_function_url_domain
+    webhooks      = var.webhooks_function_url_domain
+    "voice-relay" = var.voice_relay_function_url_domain
   }
   function_names = {
-    api      = var.api_function_name
-    web      = var.web_function_name
-    webhooks = var.webhooks_function_name
+    api           = var.api_function_name
+    web           = var.web_function_name
+    webhooks      = var.webhooks_function_name
+    "voice-relay" = var.voice_relay_function_name
   }
   # Razorpay and the inbound-mail relay: the receiver checks and queues (task
   # 3.10). The paths are the ones the api served, so no sender setting changes.
@@ -38,7 +40,7 @@ locals {
 
 resource "aws_cloudfront_origin_access_control" "lambda" {
   name                              = "${var.name_prefix}-function-urls"
-  description                       = "Signs requests to the api, web and webhooks function URLs"
+  description                       = "Signs requests to the api, web, webhooks and voice-relay function URLs"
   origin_access_control_origin_type = "lambda"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
@@ -215,6 +217,30 @@ resource "aws_cloudfront_distribution" "this" {
         lambda_arn   = aws_lambda_function.body_hash.qualified_arn
         include_body = true
       }
+    }
+  }
+
+  # The Sarvam relay's NDJSON events (AI_INTERVIEW_DESIGN 7.1), before "/api/*".
+  # GET only, never cached; the single-use token is the X-Voice-Token header,
+  # which AllViewerExceptHostHeader forwards. A GET has no body to hash. The
+  # relay pings every 5 s, well inside the origin read timeout between packets.
+  ordered_cache_behavior {
+    path_pattern               = "/api/voice-relay/*"
+    target_origin_id           = "voice-relay"
+    viewer_protocol_policy     = "https-only"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = false
+    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_except_host.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.viewer_host.arn
+    }
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.viewer_robots.arn
     }
   }
 

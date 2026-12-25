@@ -14,13 +14,11 @@ shared engine hands the next run a socket that looks healthy and fails on use.
 
 `@task` records the name, the destination and the retry policy in ONE
 declaration (see `registry`): one of five SQS queues, consumed by a worker
-function. Only `process_assessment_video` runs as an on-demand Fargate task,
-started from its queue message, which stops when the process exits.
+function.
 
 Retries live in `runtime.run_task`, inside the invocation; an SQS redelivery
 of a tracked run is refused by the ledger claim, so the two cannot multiply. There is no soft
-time limit any more: the ceiling is the Lambda's timeout or the Fargate task's
-`stopTimeout`, and because the retry loop lives inside the thing that gets
+time limit any more: the ceiling is the Lambda's timeout, and because the retry loop lives inside the thing that gets
 killed, a task that outran its budget is not retried. That is the behaviour the
 `dont_autoretry_for` exclusion list used to buy, now structural.
 
@@ -52,7 +50,6 @@ from app.models import (
     Candidate,
     Tenant,
 )
-from app.models.dual_mode import MODE_PAPER
 from app.workers.dispatch import dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
 from app.workers.schedule import schedule_once_after_commit
@@ -1157,6 +1154,8 @@ def run_functional_assessment(link_id: str):
     from app.services import entitlements, locks
     from app.services.assessment_pipeline import persistence
     from app.services.functional_assessment import run_assessment
+    from app.services.assessment_conversation import clock as interview_clock
+    from app.services.assessment_conversation import turns as interview_turns
     from app.services.miti import paper as miti_paper
 
     async def _task():
@@ -1194,15 +1193,16 @@ def run_functional_assessment(link_id: str):
                 ).scalars().first()
                 if (
                     conversation is not None
-                    and conversation.mode == MODE_PAPER
+                    and (conversation.composition_json or {}).get("format") == interview_turns.FORMAT
                     and conversation.submit_reason is None
                 ):
-                    # The report is written once and for good, so a paper that
-                    # was never closed is refused, not graded on what it holds.
-                    # The sweep closes it if it is over and orders its grading.
-                    dispatch_after_commit(session, "pickready.reconcile_assessment_papers")
+                    # The report is written once and for good, so an interview
+                    # that was never closed is refused, not graded on what it
+                    # holds. The sweep closes it if it is over and orders its
+                    # grading.
+                    dispatch_after_commit(session, interview_clock.SWEEP_TASK)
                     await session.commit()
-                    raise RuntimeError(f"the paper of application {link_id} is not closed")
+                    raise RuntimeError(f"the interview of application {link_id} is not closed")
                 # A paper is scored once its code has been reviewed.
                 if conversation is not None:
                     if miti_paper.is_paper(conversation):
@@ -1594,17 +1594,25 @@ def release_held_assessments(tenant_id: str | None = None):
     report exists, whose gate is open and which has no analysis for the current
     settings had its last dispatch lost or its draft refused. `vhint.gate.owed`
     bounds the search to recent reports.
+
+    A PAPER WITH A CODE REVIEW STILL OWED is left out until the review ends or
+    `miti.paper.REVIEW_MAX_WAIT` passes: its report is written once, and the
+    scoring run would only hold it again.
     """
     from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
     from app.models.candidate import JobCandidateLink
     from app.services import entitlements
+    from app.models.dual_mode import MODE_PAPER
+    from app.services.miti import paper as miti_paper
     from app.services.vhint import gate
 
     async def _task():
         async with _worker_session() as session:
             query = (
                 select(AssessmentConversation.job_candidate_link_id,
-                       AssessmentConversation.tenant_id)
+                       AssessmentConversation.tenant_id,
+                       AssessmentConversation.id,
+                       AssessmentConversation.mode)
                 .outerjoin(
                     FunctionalSkillsReport,
                     FunctionalSkillsReport.job_candidate_link_id
@@ -1613,9 +1621,13 @@ def release_held_assessments(tenant_id: str | None = None):
                 .where(
                     or_(
                         AssessmentConversation.status == "completed",
+                        # Ended by proctoring: graded on what it holds. An
+                        # interview no question could be written for is not.
                         and_(
-                            AssessmentConversation.mode == MODE_PAPER,
                             AssessmentConversation.submit_reason.is_not(None),
+                            AssessmentConversation.end_reason.is_distinct_from(
+                                "generation_failed"
+                            ),
                         ),
                     ),
                     FunctionalSkillsReport.id.is_(None),
@@ -1629,7 +1641,9 @@ def release_held_assessments(tenant_id: str | None = None):
 
             released = 0
             checked: dict[uuid.UUID, bool] = {}
-            for link_id, row_tenant in rows:
+            for link_id, row_tenant, conversation_id, mode in rows:
+                if mode == MODE_PAPER and await miti_paper.scoring_waits(session, conversation_id):
+                    continue
                 if row_tenant not in checked:
                     checked[row_tenant] = (
                         await entitlements.restriction_reason(
@@ -3504,9 +3518,9 @@ async def _support_staff_recipients(session, rbac, User, capability) -> list[str
 # Importing them here is what registers them: `registry.resolve` imports this
 # module and nothing else, so a task module not imported here would be a task
 # no dispatch could reach.
-from app.workers import tasks_media, tasks_proctoring, tasks_questions, tasks_voice  # noqa: E402,F401
+from app.workers import tasks_media, tasks_proctoring, tasks_questions  # noqa: E402,F401
 from app.workers import tasks_invitations  # noqa: E402,F401
-from app.workers import tasks_paper  # noqa: E402,F401
+from app.workers import tasks_interview  # noqa: E402,F401
 # The semantic index repair sweep (PLAN-p5 WP5-E), registered the same way.
 from app.workers import tasks_retrieval  # noqa: E402,F401
 # The platform security email (auth hardening, 2026-09-29), registered the

@@ -47,20 +47,16 @@ PERMITTED_IMPORTERS: dict[str, str] = {
     # section and reads nothing from it into a grade.
     "services/vhint_view.py": "attaches the finished Proctoring Report section",
     # Carved out of api/assessments.py on 2026-09-24 (PLAN-p3 WP0), carrying
-    # the same narrow permission: the gate on the conversation and on the
-    # recording start, and nothing else.
+    # the same narrow permission: the gate on the conversation, and nothing else.
     "api/assessment_conversation.py": "the gate on the conversation",
-    "api/assessment_recording.py": "the gate on the recording start",
-    # The conversation engine that replaced the body of `respond` (PLAN-p3
-    # WP3, 2026-09-24). It HANDS the answer field's timings to proctoring's
-    # behaviour log, exactly as `respond` did, and reads nothing back.
+    # The voice stream URL is issued only while the session runs (W-106).
+    "api/assessment_voice.py": "the gate on the conversation",
+    # The interview engine (W-106): the gate, the typed answer's timings to
+    # the behaviour log, and a confirmed violation's server event. It writes
+    # and reads nothing back.
     "services/assessment_conversation/turns.py": (
-        "writes an answer field's timings to the behaviour log, reads nothing"
+        "the gate, typing timings and violation events written, nothing read"
     ),
-    # The assessment paper: the same gate the conversation asks, and the sweep
-    # that closes a paper proctoring ended. It hands typing timings over and
-    # reads no warning or event back.
-    "services/assessment_paper/delivery.py": "the gate on the paper, and the typing timings",
     # V-HINT 4.0 (D9): the Analysis carries the finished Proctoring Report as
     # its own section. `vhint/grading.py`, which computes every grade, takes no
     # proctoring argument and does not import this module.
@@ -207,9 +203,7 @@ def test_the_assessment_api_uses_proctoring_only_as_a_gate_and_a_report() -> Non
             "api/assessment_reports.py",
             "services/vhint_view.py",
             "api/assessment_conversation.py",
-            "api/assessment_recording.py",
             "services/assessment_conversation/turns.py",
-            "services/assessment_paper/delivery.py",
         )
     )
     for banned in (

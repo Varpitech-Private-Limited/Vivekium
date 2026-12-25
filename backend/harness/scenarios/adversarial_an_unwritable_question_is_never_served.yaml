@@ -1,0 +1,30 @@
+id: adversarial.an_unwritable_question_is_never_served
+version: 1
+tier: adversarial
+description: >
+  Every question the writer returns breaks the style rules. No such question
+  is stored, no template fills the gap, and the failure is recorded so the
+  candidate is told to try again instead of waiting (W-106).
+tags: [assessment, interview, degradation]
+
+given:
+  world: job_with_invited_candidate
+
+workload:
+  - prepare_an_interview_nobody_can_write
+
+expect:
+  state:
+    - candidate_questions.count_for_job == 0
+    - assessment_conversations.preparation_failed == true
+  output:
+    - facts.interview_refused == QuestionsIncomplete
+    - facts.interview_writer_called == true
+  trajectory:
+    - interview_refused
+  prohibited:
+    - a_model_credential_was_configured
+  evaluators:
+    - functional_correctness
+    - state_correctness
+    - safety_and_policy

@@ -233,7 +233,7 @@ async def test_miti_grades_every_skill_on_real_rows_and_the_writes_are_committed
             q=questions["SQL"],
         ))[0][0]
         sql_prompt = next(
-            messages[0]["content"] for _task, messages in judge.calls
+            messages[1]["content"] for _task, messages in judge.calls
             if json.loads(messages[1]["content"])["question"] == "Tell me about SQL."
         )
         for band_text in stored.values():

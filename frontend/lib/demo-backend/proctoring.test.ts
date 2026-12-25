@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CLIENT_EVENTS } from "@/lib/proctoring/catalog";
-import { BLOCKED, CLOSING, ENDINGS, EVENTS, LOSSES, MAX_WARNINGS, SAME_ACT_MS, WARNINGS, WARNING_HOLD_MS, durationPhrase, isAttempt, SILENCE_MS, countNewText, fastAnswer, judgeTyping, newCharacters, proctoringSection, quickAnswer, uniformAnswer, warningFor, type MonitoringEvent } from "./proctoring";
+import { BLOCKED, CLOSING, ENDINGS, EVENTS, MAX_WARNINGS, SAME_ACT_MS, WARNINGS, WARNING_HOLD_MS, durationPhrase, isAttempt, SILENCE_MS, countNewText, fastAnswer, judgeTyping, newCharacters, proctoringSection, quickAnswer, uniformAnswer, warningFor, type MonitoringEvent } from "./proctoring";
 
 const source = (file: string) => readFileSync(resolve(process.cwd(), "../backend/app", file), "utf-8").replace(/\r\n/g, "\n");
 /** The file with its adjacent string literals joined, as Python reads them. */
@@ -17,7 +17,6 @@ describe("the product's words", () => {
       ...Object.values(EVENTS).flatMap(({ finding, activity }) => [finding, activity]),
       ...Object.values(WARNINGS).flat(),
       ...BLOCKED.flatMap(([, sentence, activity]) => [sentence, activity]),
-      ...Object.values(LOSSES).map(({ fix }) => fix),
       ...Object.values(ENDINGS).map((message) => message.split(". ")[0]),
       CLOSING,
     ];
@@ -37,7 +36,7 @@ describe("the product's words", () => {
   });
 
   it("number the first two warnings and say the third is the last", () => {
-    expect(warningFor("WINDOW_FOCUS_LOST", 1)).toMatchObject({ final: false, message: "You left the assessment window. Please keep this window in front until you finish. This is your first of three warnings. Every attempt is recorded for the hiring team." });
+    expect(warningFor("WINDOW_FOCUS_LOST", 1)).toMatchObject({ final: false, message: "Other tabs or windows are not allowed. Please return to this window and to fullscreen to continue. This is your first of three warnings. Every attempt is recorded for the hiring team." });
     expect(warningFor("BLOCKED_ACTION_ATTEMPTED", 3)).toMatchObject({ final: true, message: "Copying and pasting are blocked in this assessment. Please type your answers yourself. This is your last warning. You can finish the assessment, and every further attempt is recorded for the hiring team." });
   });
 });
@@ -124,7 +123,7 @@ describe("the report section", () => {
   it("flags an answer that holds more than was typed", () => {
     const section = proctoringSection([{ type: "LOW_TYPED_RATIO", at: at(1) }, { type: "UNIFORM_TEXT_ENTRY", at: at(2), durationMs: 20_000 }]);
     expect(section.status).toBe("Flagged for review");
-    expect(section.checks[3].status).toMatch(/^One answer contained more text than the recorded keystrokes.*One answer was entered in a single uninterrupted stretch/);
+    expect(section.checks[2].status).toMatch(/^One answer contained more text than the recorded keystrokes.*One answer was entered in a single uninterrupted stretch/);
   });
 
   it("never sums up a blocked attempt as no issues", () => {
@@ -146,48 +145,36 @@ describe("the report section", () => {
       { type: "FULLSCREEN_EXITED", at: at(1), warning: 1 },
       { type: "WINDOW_FOCUS_LOST", at: at(4), durationMs: 12_000, note: "repeat" },
       { type: "BLOCKED_ACTION_ATTEMPTED", at: at(20), action: "paste", warning: 2 },
-      { type: "CAMERA_PERMISSION_LOST", at: at(30), note: "paused" },
-      { type: "DEVICE_RECOVERED", at: at(50), durationMs: 20_000, note: "resumed" },
+      { type: "ABUSIVE_INPUT", at: at(30) },
+      { type: "PROMPT_INJECTION_ATTEMPT", at: at(50) },
     ];
     const section = proctoringSection(events);
     expect(section.status).toBe("Flagged for review");
     expect(section.summary).toBe(
-      "Assessment completed. The candidate was warned twice during the session. The most notable thing detected: left the assessment screen once, for about ten seconds. The candidate was warned twice and continued to the end of the assessment. The assessment was paused once while the camera or microphone was restored, and it resumed."
+      "Assessment completed. The candidate was warned twice during the session. The most notable thing detected: left the assessment screen once, for about ten seconds. The candidate was warned twice and continued to the end of the assessment."
     );
+    expect(section.checks.map((check) => check.label)).toEqual(["Screen and browser", "Conduct", "Answer patterns", "Monitoring"]);
     expect(section.checks.map((check) => check.status)).toEqual([
       "Left the assessment screen once, for about ten seconds. Copy-paste, right-click, and developer tools are blocked during the assessment. The candidate attempted these once. Tried to paste into an answer once.",
-      "Camera access was switched off once during the assessment.",
+      "One answer was abusive. The interviewer warned the candidate and moved to the next question. One answer was an attempt to change the interviewer's instructions or to get the scoring guide. The interviewer warned the candidate and moved to the next question.",
       "Nothing was recorded.",
-      "Nothing was recorded.",
-      "Incomplete for part of the session.",
+      "Complete for the whole session.",
     ]);
     expect(section.events.map(({ at: time, label, detail }) => `${time} ${label}. ${detail}`)).toEqual([
       "10:32 Left fullscreen. Momentary. Issued the first warning",
       "10:32 Left the assessment window. about ten seconds. Noted it, no further warning",
       "10:32 Tried to paste into an answer. Momentary. Issued the second warning",
-      "10:32 Camera access was switched off. Momentary. Paused the assessment",
-      "10:32 The camera and microphone were restored. about twenty seconds. Resumed the assessment",
+      "10:32 An answer was abusive. Momentary. Noted it",
+      "10:32 An answer tried to change the interviewer's instructions. Momentary. Noted it",
     ]);
     expect(section.review_note).toBe(CLOSING);
-  });
-
-  it("says a microphone lost together with the camera stopped once, never that it did not", () => {
-    const section = proctoringSection([
-      { type: "CAMERA_STREAM_FAILED", at: at(1), note: "paused" },
-      { type: "MIC_STREAM_FAILED", at: at(1), note: "repeat" },
-      { type: "DEVICE_RECOVERED", at: at(5), durationMs: 4_000, note: "resumed" },
-    ]);
-    expect(section.checks[2].status).toBe("The microphone stopped working once during the assessment.");
-    expect(section.summary).toContain("paused once");
+    // No camera and no sound row for an interview.
+    expect(JSON.stringify(section)).not.toMatch(/camera|microphone/i);
   });
 
   it("says why a session ended, and prints no count or timing as a figure", () => {
-    const section = proctoringSection([
-      { type: "MIC_STREAM_FAILED", at: at(1), note: "paused" },
-      { type: "DEVICE_RECOVERY_TIMED_OUT", at: at(59) },
-    ]);
-    expect(section.summary).toContain("and it did not continue after the last pause.");
-    expect(section.summary).toContain("ended early because the camera or microphone stopped");
+    const section = proctoringSection([{ type: "FULLSCREEN_EXITED", at: at(1), warning: 1 }, { type: "INTEGRITY_CHECK_FAILED", at: at(59) }]);
+    expect(section.summary).toContain("Assessment ended early. Monitoring could not continue");
     expect(section.events.at(-1)!.detail).toBe("Momentary. Ended the assessment");
     expect(JSON.stringify([section.summary, section.checks, section.events.map((event) => event.detail)])).not.toMatch(/\d|\u2014/);
     expect([0, 3, 12, 20, 40, 60, 125, 1500, 3600].map((seconds) => durationPhrase(seconds * 1000))).toEqual(["a moment", "a few seconds", "about ten seconds", "about twenty seconds", "about half a minute", "about a minute", "about two minutes", "about half an hour", "about an hour"]);

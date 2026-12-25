@@ -13,7 +13,7 @@ The sample data and behaviour behind the demo. `demo.vivekium.com` runs the prod
 
 ## Data
 
-One object, `DemoState` in `types.ts`, saved in `localStorage` under `vivekium-demo-v6`. Change the key when the seed changes in a way a returning visitor must see.
+One object, `DemoState` in `types.ts`, saved in `localStorage` under `vivekium-demo-v7`. Change the key when the seed changes in a way a returning visitor must see.
 
 | Call | Use |
 |---|---|
@@ -66,7 +66,8 @@ Put behaviour in plain functions that take the draft (`actions.ts`, `workspace.t
 - `seed-hiring.ts`: types and sample data. It imports no actions, or the store would load before its seed.
 - A job reaches candidates only while its `status` is `Open`; `hiring.ts` keeps that in step with publishing, closing and archiving.
 - A `staff_invite` email links to `company/join` by its own id. Add the person with `inviteStaff`, or a new company's owner with `addOwner`; the email, the join page and the Staff page then show the same person.
-- The balance is asked about as `services/entitlements.py` asks: once for a whole batch of invitations, at the start of a paper and before a new job, each answered with 402. Open invitations and running assessments hold a report each. An assessment that has started always finishes and uses a report, into the negative if need be; a session that monitoring ended uses none. The statement keeps the role type.
+- The balance is asked about as `services/entitlements.py` asks: once for a whole batch of invitations, at the start of an interview and before a new job, each answered with 402. Open invitations and running assessments hold a report each. An assessment that has started always finishes and uses a report, into the negative if need be; a session that monitoring ended uses none. The statement keeps the role type.
+- `interview.ts` is the AI interview as the demo sits it: the slot plan (25 or 15 main questions), questions worded from the Skills and the resume, the follow-up table (under 15 words, one follow-up; off topic, one redirect; abuse and injection, a warning), one grade word and reason a question, and the conduct penalty. Deterministic: no model.
 - Read jobs through `workspace(state).jobs`, or `currentJobs(state)` without the archived ones. Both leave out what a Functional Head may not see.
 
 ## John Doe's resume

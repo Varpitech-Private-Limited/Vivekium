@@ -1,5 +1,7 @@
 // What the monitoring decides in the demo and how it says it: attempts,
-// warnings, pauses and the report the hiring team reads. The product's rules
+// warnings and the report the hiring team reads. The AI interview uses no
+// camera and never pauses for a device; those events stay in the catalog
+// only for reports of earlier assessments. The product's rules
 // and its own sentences (backend/app/services/proctoring: ingestion.py,
 // phrasing.py, report.py); proctoring.test.ts reads that file, so a sentence
 // changed on one side alone fails.
@@ -9,7 +11,9 @@ import type { ClientEventType } from "@/lib/proctoring/catalog";
 import type { VHintReport } from "@/lib/vhint-report";
 
 /** Events only the server records. */
-type ServerEventType = "FAST_TEXT_ENTRY" | "QUICK_ANSWER_AFTER_GAP" | "UNIFORM_TEXT_ENTRY" | "LOW_TYPED_RATIO" | "TYPING_TIMINGS_MISSING" | "MONITORING_INTERRUPTED" | "DEVICE_PAUSE_LIMIT_EXCEEDED" | "DEVICE_RECOVERY_TIMED_OUT";
+type ServerEventType = "FAST_TEXT_ENTRY" | "QUICK_ANSWER_AFTER_GAP" | "UNIFORM_TEXT_ENTRY" | "LOW_TYPED_RATIO" | "TYPING_TIMINGS_MISSING" | "MONITORING_INTERRUPTED" | "ABUSIVE_INPUT" | "PROMPT_INJECTION_ATTEMPT" | "KEYBOARD_SHORTCUT_BLOCKED"
+  // Server only, kept so earlier reports still read.
+  | "CAMERA_PERMISSION_LOST" | "CAMERA_STREAM_FAILED" | "CAMERA_STREAM_INTERRUPTED" | "MIC_PERMISSION_LOST" | "MIC_STREAM_FAILED" | "MIC_STREAM_INTERRUPTED" | "DEVICE_RECOVERED";
 export type EventType = ClientEventType | ServerEventType;
 
 export interface MonitoringEvent {
@@ -20,11 +24,11 @@ export interface MonitoringEvent {
   action?: string;
   /** Which warning this event earned. */
   warning?: number;
-  /** An event after the first of the same act or pause; what a device event did to the clock. */
-  note?: "repeat" | "paused" | "resumed";
+  /** An event after the first of the same act. */
+  note?: "repeat";
 }
 
-type Group = "screen" | "camera" | "audio" | "answers" | "system";
+type Group = "screen" | "conduct" | "answers" | "system";
 type Kind = { group: Group; finding: string; activity: string };
 
 export const EVENTS: Record<EventType, Kind> = {
@@ -36,12 +40,21 @@ export const EVENTS: Record<EventType, Kind> = {
     activity: "A blocked action was attempted",
   },
   MULTIPLE_DISPLAYS_DETECTED: { group: "screen", finding: "More than one screen was connected to the candidate's computer.", activity: "More than one screen connected" },
-  CAMERA_PERMISSION_LOST: { group: "camera", finding: "Camera access was switched off {times} during the assessment.", activity: "Camera access was switched off" },
-  CAMERA_STREAM_FAILED: { group: "camera", finding: "The camera stopped working {times} during the assessment.", activity: "The camera stopped working" },
-  CAMERA_STREAM_INTERRUPTED: { group: "camera", finding: "The camera stream was interrupted {times}, for {duration}, and recovered.", activity: "The camera stream was interrupted and recovered" },
-  MIC_PERMISSION_LOST: { group: "audio", finding: "Microphone access was switched off {times} during the assessment.", activity: "Microphone access was switched off" },
-  MIC_STREAM_FAILED: { group: "audio", finding: "The microphone stopped working {times} during the assessment.", activity: "The microphone stopped working" },
-  MIC_STREAM_INTERRUPTED: { group: "audio", finding: "The microphone stream was interrupted {times}, for {duration}, and recovered.", activity: "The microphone stream was interrupted and recovered" },
+  // Earlier assessments only: the AI interview uses no camera, and a microphone it loses only hides the mic.
+  CAMERA_PERMISSION_LOST: { group: "system", finding: "Camera access was switched off {times} during the assessment.", activity: "Camera access was switched off" },
+  CAMERA_STREAM_FAILED: { group: "system", finding: "The camera stopped working {times} during the assessment.", activity: "The camera stopped working" },
+  CAMERA_STREAM_INTERRUPTED: { group: "system", finding: "The camera stream was interrupted {times}, for {duration}, and recovered.", activity: "The camera stream was interrupted and recovered" },
+  MIC_PERMISSION_LOST: { group: "system", finding: "Microphone access was switched off {times} during the assessment.", activity: "Microphone access was switched off" },
+  MIC_STREAM_FAILED: { group: "system", finding: "The microphone stopped working {times} during the assessment.", activity: "The microphone stopped working" },
+  MIC_STREAM_INTERRUPTED: { group: "system", finding: "The microphone stream was interrupted {times}, for {duration}, and recovered.", activity: "The microphone stream was interrupted and recovered" },
+  DEVICE_RECOVERED: { group: "system", finding: "The camera and microphone were restored {times} after the assessment had paused.", activity: "The camera and microphone were restored" },
+  KEYBOARD_SHORTCUT_BLOCKED: { group: "screen", finding: "A keyboard shortcut the page blocks was pressed {times}.", activity: "A blocked keyboard shortcut was pressed" },
+  ABUSIVE_INPUT: { group: "conduct", finding: "{answers} abusive. The interviewer warned the candidate and moved to the next question.", activity: "An answer was abusive" },
+  PROMPT_INJECTION_ATTEMPT: {
+    group: "conduct",
+    finding: "{answers} an attempt to change the interviewer's instructions or to get the scoring guide. The interviewer warned the candidate and moved to the next question.",
+    activity: "An answer tried to change the interviewer's instructions",
+  },
   FAST_TEXT_ENTRY: {
     group: "answers",
     finding: "{answers} entered faster than a person can usually type, or far faster than the candidate's own typing elsewhere in the assessment. This can also happen with an assistive input method, or when a candidate has planned their answer in advance.",
@@ -68,17 +81,6 @@ export const EVENTS: Record<EventType, Kind> = {
     activity: "A coding answer arrived without a record of its typing",
   },
   MONITORING_INTERRUPTED: { group: "system", finding: "Monitoring was interrupted for {duration} during the assessment.", activity: "Monitoring was interrupted" },
-  DEVICE_RECOVERED: { group: "system", finding: "The camera and microphone were restored {times} after the assessment had paused.", activity: "The camera and microphone were restored" },
-  DEVICE_PAUSE_LIMIT_EXCEEDED: {
-    group: "system",
-    finding: "The camera or microphone stopped again after every pause allowed had been used, so the assessment was ended.",
-    activity: "A device stopped again after every pause allowed was used",
-  },
-  DEVICE_RECOVERY_TIMED_OUT: {
-    group: "system",
-    finding: "The camera or microphone was not restored within the time allowed, so the assessment was ended.",
-    activity: "A device was not restored within the time allowed",
-  },
   INTEGRITY_CHECK_FAILED: {
     group: "system",
     finding: "The monitoring components stopped responding and did not recover, so the assessment could not continue.",
@@ -97,18 +99,9 @@ export const EVENTS: Record<EventType, Kind> = {
 };
 const known = (type: string): type is EventType => type in EVENTS;
 
-export const LOSSES: Record<string, { device: "camera" | "microphone"; fix: string }> = {
-  CAMERA_PERMISSION_LOST: { device: "camera", fix: "allow camera access for this page again in your browser" },
-  CAMERA_STREAM_FAILED: { device: "camera", fix: "check that your camera is connected and that no other application is using it" },
-  MIC_PERMISSION_LOST: { device: "microphone", fix: "allow microphone access for this page again in your browser" },
-  MIC_STREAM_FAILED: { device: "microphone", fix: "check that your microphone is connected and that no other application is using it" },
-};
-
 const SAVED = " Your answers up to this point have been saved, and the hiring team has been told why the assessment ended.";
 /** What ends a session, and what the candidate reads then. */
 export const ENDINGS = {
-  DEVICE_PAUSE_LIMIT_EXCEEDED: `Your assessment has ended because your camera or microphone stopped again after every pause allowed had been used.${SAVED}`,
-  DEVICE_RECOVERY_TIMED_OUT: `Your assessment has ended because your camera or microphone was not working again within the time allowed.${SAVED}`,
   INTEGRITY_CHECK_FAILED: `Your assessment has ended because monitoring stopped working and could not be restored.${SAVED}`,
 };
 export type Ending = keyof typeof ENDINGS;
@@ -148,8 +141,8 @@ const IGNORE_AWAY_UNDER_MS = 2_000;
 const COUNTED_ACTIONS = ["copy", "cut", "paste", "drop"];
 
 export const WARNINGS: Record<string, [what: string, please: string]> = {
-  FULLSCREEN_EXITED: ["The assessment left fullscreen", "return to fullscreen and stay there"],
-  WINDOW_FOCUS_LOST: ["You left the assessment window", "keep this window in front until you finish"],
+  FULLSCREEN_EXITED: ["The interview left fullscreen. Other tabs or windows are not allowed", "return to fullscreen to continue"],
+  WINDOW_FOCUS_LOST: ["Other tabs or windows are not allowed", "return to this window and to fullscreen to continue"],
   BLOCKED_ACTION_ATTEMPTED: ["Copying and pasting are blocked in this assessment", "type your answers yourself"],
   FAST_TEXT_ENTRY: ["Your last answer was entered much faster than typing usually is", "type your answers yourself as you think them through"],
   QUICK_ANSWER_AFTER_GAP: ["Your last answer was entered very quickly after a long pause", "type your answers yourself as you think them through"],
@@ -193,8 +186,8 @@ export function fastAnswer({ keydown_offsets_ms }: AnswerBehaviour): number | nu
 
 /** How long a typed answer took, when it came very quickly after a long pause: no key for
  * ninety seconds, then a hundred characters within twenty. Null when it did not.
- * The product also compares typing with the candidate's first two typed answers;
- * a paper has two coding questions, so there is never a third to compare. */
+ * The product also compares typing with the candidate's first two typed answers.
+ * The demo does not keep that comparison: a quick answer is judged on its own timings. */
 export function quickAnswer({ keydown_offsets_ms, backspace_offsets_ms }: AnswerBehaviour): number | null {
   const keys = [...keydown_offsets_ms].sort((a, b) => a - b);
   if (!keys.length) return null;
@@ -291,8 +284,6 @@ const clock = (at: string) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit"
 function systemDid(event: MonitoringEvent): string {
   if (ends(event.type)) return "Ended the assessment";
   if (event.warning) return `Issued the ${["first", "second", "third"][event.warning - 1]} warning`;
-  if (event.note === "paused") return "Paused the assessment";
-  if (event.note === "resumed") return "Resumed the assessment";
   return isAttempt(event) ? "Noted it, no further warning" : "Noted it";
 }
 
@@ -301,16 +292,10 @@ function warnedSentence(warnings: number, ended: boolean): string {
   return warnings ? `The candidate was warned ${countWord(warnings)} and continued to the end of the assessment.` : "The candidate was not warned at any point.";
 }
 
-/** The device pauses and what the monitoring could not see. */
+/** What the monitoring could not see. */
 function gapsOf(events: MonitoringEvent[]): string[] {
-  const paused = events.filter((event) => event.note === "paused").length;
-  const resumed = events.filter((event) => event.note === "resumed").length;
-  const ended = events.some((event) => event.type.startsWith("DEVICE_") && ends(event.type));
-  const tail = ended ? ", and it did not continue after the last pause." : resumed < paused ? "." : paused === 1 ? ", and it resumed." : ", and it resumed each time.";
   return [
-    ...(paused ? [`The assessment was paused ${countWord(paused)} while the camera or microphone was restored${tail}`] : []),
     ...events.filter((event) => event.type === "MONITORING_INTERRUPTED").map((event) => fill(EVENTS.MONITORING_INTERRUPTED.finding, 1, event.durationMs ?? 0)),
-    ...(events.some((event) => event.type === "SESSION_QUALITY_DEGRADED") ? [EVENTS.SESSION_QUALITY_DEGRADED.finding] : []),
     ...(events.some((event) => event.type === "INTEGRITY_CHECK_WARNING") ? ["Part of the monitoring stopped responding for a time and recovered, so some activity may not have been checked during that period."] : []),
     ...(events.some((event) => event.type === "TYPING_TIMINGS_MISSING") ? [EVENTS.TYPING_TIMINGS_MISSING.finding] : []),
   ];
@@ -329,10 +314,9 @@ export function proctoringSection(recorded: MonitoringEvent[]): VHintReport["pro
     found.set(type, {
       times: row.times + (event.note === "repeat" ? 0 : 1),
       ms: row.ms + (event.durationMs ?? 0),
-      rank: Math.min(row.rank, event.warning || event.note === "paused" ? 1 : isAttempt(event) || LOSSES[event.type] ? 2 : 3),
+      rank: Math.min(row.rank, event.warning ? 1 : isAttempt(event) || EVENTS[type]?.group === "conduct" ? 2 : 3),
     });
   }
-  // A microphone lost in the camera's pause is no new pause, and it still happened once.
   const said = [...found].sort(([, a], [, b]) => a.rank - b.rank).map(([type, { times, ms }]) => ({ type, group: EVENTS[type].group, text: fill(EVENTS[type].finding, Math.max(times, 1), ms) }));
   const of = (group: Group) => said.filter((row) => row.group === group && row.type !== "BLOCKED_ACTION_ATTEMPTED").map((row) => row.text);
   const blocked = events.filter((event) => event.type === "BLOCKED_ACTION_ATTEMPTED");
@@ -342,7 +326,7 @@ export function proctoringSection(recorded: MonitoringEvent[]): VHintReport["pro
     ...said.filter((row) => row.type === "BLOCKED_ACTION_ATTEMPTED" && found.get(row.type)!.times > 0).map((row) => row.text),
     ...BLOCKED.map((kind) => [kind[1], blocked.filter((event) => blockedKind(event.action) === kind).length] as const).filter(([, times]) => times > 0).map(([sentence, times]) => fill(sentence, times, 0)),
   ];
-  const checks: [string, string[]][] = [["Screen and browser", screen], ["Camera", of("camera")], ["Sound", of("audio")], ["Answer patterns", of("answers")]];
+  const checks: [string, string[]][] = [["Screen and browser", screen], ["Conduct", of("conduct")], ["Answer patterns", of("answers")]];
   const flagged = checks.some(([, sentences]) => sentences.length > 0);
   // Blocked attempts lead only when nothing else does: they flag the report too.
   const notable = (said.find((row) => row.group !== "system" && row.type !== "BLOCKED_ACTION_ATTEMPTED") ?? said.find((row) => row.type === "BLOCKED_ACTION_ATTEMPTED"))?.text;
@@ -350,10 +334,8 @@ export function proctoringSection(recorded: MonitoringEvent[]): VHintReport["pro
   return {
     status: flagged ? "Flagged for review" : "No flags observed",
     summary: [
-      ended === "INTEGRITY_CHECK_FAILED"
+      ended
         ? "Assessment ended early. Monitoring could not continue, and the assessment was stopped."
-        : ended
-        ? "Assessment ended early because the camera or microphone stopped and was not restored within the rules the candidate was shown before starting."
         : warnings
           ? `Assessment completed. The candidate was warned ${countWord(warnings)} during the session.`
           : events.length

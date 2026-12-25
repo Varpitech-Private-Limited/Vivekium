@@ -1,0 +1,45 @@
+"""The paper's question side is gone (register W-106): its writer, blind
+checker, bank, blueprint and rules, their prompts, model tasks, settings and
+sample script may not come back beside the interview's writer
+(`services/assessment_conversation`). The coding review stays, to drain the
+reviews completed papers still owe."""
+from __future__ import annotations
+
+import re
+
+from app.config.llm_providers import MODEL_FOR_TASK
+from app.core.config import Settings
+from app.prompts import registry
+from tests.removal_sweep import BACKEND, REPO, sweep
+
+GONE = re.compile(
+    r"assessment_paper[./](?:generation|writing|bank|blueprint|verify|inputs)\b"
+    r"|assessment_paper import [\w, ]*\b(?:generation|writing|bank|blueprint|verify|inputs)\b"
+    r"|\bPaperIncomplete\b|\bPaperInputs\b|\bsample_papers\b"
+    r"|assessment_paper_(?:writing|check|conceptual|case|coding)\b|assessment_paper_check_\w+"
+    r"|question_bank_(?:use_limit|min_answers|too_easy|too_hard)|QUESTION_BANK_(?:USE_LIMIT|MIN_ANSWERS|TOO_)"
+)
+
+EXEMPT = (BACKEND / "tests" / "test_assessment_paper_writer_removed.py",)
+
+
+def test_the_pattern_matches_a_sample() -> None:
+    for sample in (
+        "from app.services.assessment_paper import bank, generation",
+        "from app.services.assessment_paper.inputs import PaperInputs",
+        "python -m app.scripts.sample_papers",
+        "QUESTION_BANK_USE_LIMIT=20",
+        '"assessment_paper_check": MODEL_TERRA',
+    ):
+        assert GONE.search(sample), sample
+    assert not GONE.search("from app.services.assessment_paper import coding_review, syntax")
+
+
+def test_nothing_names_the_paper_writer() -> None:
+    assert not sweep(GONE, exempt=EXEMPT)
+
+
+def test_its_model_tasks_prompts_and_settings_are_gone() -> None:
+    assert not {"assessment_paper_writing", "assessment_paper_check"} & set(MODEL_FOR_TASK)
+    assert not [name for name in registry.names() if name.startswith("assessment_paper_")]
+    assert not [name for name in Settings.model_fields if name.startswith("question_bank_")]

@@ -17,7 +17,7 @@ Evidence marks: **M** measured here, **D** vendor documentation, **C** read from
 | Slowest imports: `voyageai` about 0.96 s (leaves with A-26), FastAPI 0.54 s | M |
 | Longest model budgets inside a request: company research 80 s, Save Skills 50 s, job description 50 s | C |
 | 33 API route modules; 25 of 56 pages are client pages; one API proxy route; 9 dynamic page paths | C |
-| 50 background tasks; 6 run on on-demand containers today; 21 timed jobs, 3 every 5 minutes | C |
+| 50 background tasks, none on a container; 21 timed jobs, 3 every 5 minutes | C |
 
 ## 1. Group 1: the web front
 
@@ -49,17 +49,17 @@ Two things wake the database for nobody today and change: the landing page write
 
 ## 3. Group 3: background work
 
-All work is queued in SQS and keeps the `background_jobs` ledger as the status of record. Each queue has a dead-letter queue with an alarm and its own concurrency cap, so bulk work cannot use up the model quota a candidate is waiting on. Idle queue polling costs cents to about a dollar a month (E). Built (3.5): two worker functions run one handler, `worker` (120 s) for waiting-person and mail and `worker-long` (900 s) for scoring, bulk and data-duties, one message per invocation. The pinned task-to-queue table is `backend/tests/test_task_registry.py`; it adds `transcribe_voice_answer` to waiting-person and `review_paper_coding` to scoring.
+All work is queued in SQS and keeps the `background_jobs` ledger as the status of record. Each queue has a dead-letter queue with an alarm and its own concurrency cap, so bulk work cannot use up the model quota a candidate is waiting on. Idle queue polling costs cents to about a dollar a month (E). Built (3.5): two worker functions run one handler, `worker` (120 s) for waiting-person and mail and `worker-long` (900 s) for scoring, bulk and data-duties, one message per invocation. The pinned task-to-queue table is `backend/tests/test_task_registry.py`; it adds `write_interview_question` to waiting-person (W-106, built, release pending; the paper's `review_paper_coding` and the batch `transcribe_voice_answer` go with it).
 
 | Queue | Tasks | Placement | Why |
 |---|---|---|---|
-| **Waiting person** | `send_security_email`, `process_candidate_project`, `generate_candidate_questions`, `draft_job_skills`, `draft_leadership` | Function | A person watches. A container takes about a minute to start (E). Project parsing ran 13 to 26 s on the old pilot (record of 2026-11-02) |
-| **Scoring** | `review_paper_coding`, `run_functional_assessment`, `generate_proctoring_report`, `generate_vhint_analysis` | Function, one checkpoint per stage | Mostly waiting on models. Total time is unmeasured; if a stage nears 30 minutes it is split per skill, not moved to a container |
-| **Bulk** | `run_matching`, `yukti_score_profile`, `parse_resume`, `index_document`, `parse_bgv_reply`, `process_assessment_video` (starts its container) | Functions; `run_matching` fans out one message per batch of resumes, each resume judged in its own model call (decided, pending: today one message runs the whole pool within 900 s) | One run over many resumes at up to 120 s a batch can exceed any single limit |
+| **Waiting person** | `send_security_email`, `process_candidate_project`, `generate_candidate_questions`, `write_interview_question`, `draft_job_skills`, `draft_leadership` | Function | A person watches. A container takes about a minute to start (E). Project parsing ran 13 to 26 s on the old pilot (record of 2026-11-02) |
+| **Scoring** | `run_functional_assessment`, `generate_proctoring_report`, `generate_vhint_analysis` | Function, one checkpoint per stage | Mostly waiting on models. Total time is unmeasured; if a stage nears 30 minutes it is split per skill, not moved to a container |
+| **Bulk** | `run_matching`, `yukti_score_profile`, `parse_resume`, `index_document`, `parse_bgv_reply` | Functions; `run_matching` fans out one message per batch of resumes, each resume judged in its own model call (decided, pending: today one message runs the whole pool within 900 s) | One run over many resumes at up to 120 s a batch can exceed any single limit |
 | **Mail** | `send_email`, `send_lifecycle_email`, `send_application_confirmation`, `send_assessment_invitation`, `send_assessment_reminder`, `notify_candidate_of_message`, `notify_support_message`, `send_bgv_inquiry`, `send_credit_warning_email`, `send_credit_invoice_email` | Function | Short; capped at the mail send rate |
 | **Data duties** | `cascade_erasure`, `release_held_assessments`, `bgv_auto_maintenance` and the timed jobs of group 4 | Function | Short, retried |
 
-Today these six run on containers: matching, assessment scoring, project parsing, video processing, proctoring report, question writing. **Only video processing keeps a container.**
+No workload runs in a container. Video processing was the last one, and it went with the session recording (W-106, built, release pending): no new video is recorded, and the media task and its Terraform module are removed. Spoken answers stream through the `voice-relay` function (the api image, relay routes only), which records nothing.
 
 ## 4. Group 4: timed jobs
 
@@ -71,7 +71,7 @@ A 5 or 15 minute job keeps the database awake for ever. The replacement is: queu
 | Every 5 min | `refresh_dashboard_views` | Nightly. No screen reads `dashboard_job_metrics` (the dashboard reads the live tables), so a refresh queued after every change would serve nobody |
 | Every 5 min, 15 min | `probe_code_execution`, `reconcile_coding_submissions` | Deleted (no sandbox, S-20) |
 | Every 15 min | `reconcile_job_setup`, `reconcile_queued_emails` | Delayed check queued with the work (needs the queue dispatch of rebuild task 3.5, not built); nightly check |
-| Hourly, time-bound | `remind_unsaved_skills`, `reconcile_proctoring_sessions`, `reconcile_assessment_recordings`, `release_held_assessments` | One-time schedule at the due moment: draft landed plus the reminder hours, device pause plus its grace, recording start plus its maximum length and orphan grace; `release_held_assessments` keeps the credit purchase event. Nightly check for all four |
+| Hourly, time-bound | `remind_unsaved_skills`, `reconcile_proctoring_sessions`, `reconcile_interviews`, `release_held_assessments` | One-time schedule at the due moment: draft landed plus the reminder hours, the interview clock; `release_held_assessments` keeps the credit purchase event. Nightly check for all four |
 | Hourly, housekeeping | `reconcile_assessment_credits`, `reconcile_project_intake`, `purge_assessment_media`, `purge_closed_job_assessments`, `erase_archived_tenant_objects`, `reconcile_candidate_erasures`, `reconcile_context_index`, `repair_semantic_index`, `purge_proctoring_events` | Nightly |
 | Daily | `sweep_consent_lifecycle`, `sweep_bgv_reminders`, `sweep_bgv_runs` (also one-time on days 3, 6, 8 and after a reply), `expire_credit_lots` | Nightly |
 
@@ -81,30 +81,22 @@ Trade-off: a silently lost task is found within an hour in working hours and by 
 
 | Workload | Placement | Why | Start, speed, scale | Cost and trade-off |
 |---|---|---|---|---|
-| Video upload | Browser to S3 in parts; the API only signs | Today each candidate pushes about 448 kbit/s through the API | S3 scales | Removes the heaviest backend load |
-| Video processing (`process_assessment_video`) | **On-demand container (Fargate, ARM)**, started by `worker-long` from its bulk-queue message (built, 3.5), only if measurement justifies re-encoding | A long recording is CPU work for many minutes | About 1 minute to start (E); nobody waits | See below |
-| Watching a video | Browser from a signed link (V-31) | No server decoding | Plays as it loads | Download traffic only |
-| Voice to text | Amazon Transcribe in code, off on production. Only an assessment started before the paper can use it (W-91); no new workload is planned | No new assessment has a spoken answer (W-89) | None | Goes with the earlier assessment |
+| Watching a stored video | Browser from a signed link, for videos stored before W-106 | No server decoding | Plays as it loads | Download traffic only |
+| Voice to text | Amazon Transcribe streaming, browser to AWS on a URL the API presigns (W-106, built, release pending) | The candidate sees the words while speaking | No server work: the API only signs; capped at 25 concurrent streams by the account quota ([../operations/TRANSCRIBE_STREAMING.md](../operations/TRANSCRIBE_STREAMING.md)) | No audio stored, no job, no bucket |
 | Project parsing (ZIP, GitHub) | Own function, more disk and memory, least permissions | Candidate waits at upload (S-30); each run is isolated, which suits untrusted files | Cold start seconds (E); 100 MB projects fit | Large repositories need strict size caps |
 | Resume reading, report PDF | Bulk queue; PDF inside the API | Short | Fine | none |
 | Models and embeddings | OpenAI and Voyage API calls from the functions above (A-32) | Not a compute workload | Rate limits are the limit | New database starts empty, so nothing is re-embedded at launch |
 | Reranking (A-32) | Voyage rerank model over its API; nothing to host | Called only from scoring and question writing (C), never while a candidate waits for a reply | Network call; no cold start | Not chosen: own function with a small open-source model. Data leaves India in either case (V-44) |
 | Database migrations | Function run by the release pipeline | Short on a young database | Seconds | Container only if one ever nears 30 minutes |
-| Rare bulk jobs (full re-embed, repair) | The same container definition as video | Long and rare | Minutes | Pay only when run |
+| Rare bulk jobs (full re-embed, repair) | `worker-long`, split into messages that each fit 900 s | Long and rare | Minutes | Pay only when run; a container only if one message ever cannot fit |
 
-### Video processing: measure before keeping the re-encode
+### Video processing
 
-| Test (synthetic 3 minute 640x360 clip, 2 encoder threads, laptop) | Result (M) |
-|---|---|
-| Capture file, WebM at 400 and 48 kbit/s | 10.8 MB |
-| Today's settings (H.264 CRF 28, AAC 96 kbit/s) | **13.7 MB, larger than the capture**, 17.6 s (10 times real time) |
-| Copy without re-encoding | 10.8 MB, 0.15 s |
-
-A test pattern is not a face, so real recordings may compress. Options: **A** always re-encode in the container (about 0.02 USD per recorded hour, E); **B** have the browser record compact MP4 and only repackage in a function (seconds; browsers that cannot record MP4 still need the container); **C** re-encode only when it shrinks the file. Proposed: lower the capture and audio bit rates, then decide from real recordings. At about 200 MB an hour and roughly 0.025 USD per GB a month (R), 90 days of storage costs about 0.015 USD, so a re-encode can cost more than it saves.
+No new assessment records video (W-106, built, release pending), so there is nothing to re-encode; the measurement that weighed the re-encode is in `git show 68409fc3:docs/architecture/CLOUD_WORKLOADS.md`. Videos stored before W-106 are only watched and downloaded.
 
 ## 6. Removed workloads
 
-The speaker analysis service (P-32); the code sandbox and its tasks (S-20; deleted 2026-12-23, never enabled in production, [record](../history/removal-code-sandbox-2026-12-23.md)); `transcribe_voice_answer`, only when the last assessment started before the paper has finished (W-91); demo mode (I-36); OpenAI and Voyage (A-26).
+The speaker analysis service (P-32); the code sandbox and its tasks (S-20; deleted 2026-12-23, never enabled in production, [record](../history/removal-code-sandbox-2026-12-23.md)); with W-106 (built, release pending): `transcribe_voice_answer` and the voice working bucket grants, `review_paper_coding`, the video upload and `process_assessment_video` with its container; demo mode (I-36); OpenAI and Voyage (A-26).
 
 ## 7. Latency a person will feel
 
@@ -114,7 +106,6 @@ The speaker analysis service (P-32); the code sandbox and its tasks (S-20; delet
 | Signed-in action, system warm | Under a second, plus model time (E) |
 | First action after minutes idle | Function cold starts: a few seconds (E) |
 | First action after the database paused | About 15 s more, 30 s or more after a day (D) |
-| Video becomes watchable | Minutes after the assessment with re-encoding; seconds without |
 
 ## 8. Cost shape
 
@@ -133,7 +124,7 @@ Raise Lambda concurrency and the OpenAI and Voyage rate limits; leave the SES sa
 | D1 | Web front as in group 1, WebSocket replaced by polling | Approved |
 | D2 | One small always-on NAT instance, the single exception to "nothing always on" | Approved |
 | D3 | DynamoDB instead of Redis | Approved |
-| D4 | Five queues; only video keeps a container | Approved |
+| D4 | Five queues; no container since the video left (W-106) | Approved |
 | D5 | Nightly window and one-time schedules instead of frequent sweeps | Approved |
 | D6 | Video: measure first, then keep or drop the re-encode | Approved |
 | D7 | Reranker: own function, not the Tokyo service | Approved |

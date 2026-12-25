@@ -113,6 +113,27 @@ data "aws_iam_policy_document" "data" {
   }
 }
 
+# voice-relay only: its parameters (the Sarvam key) and the short-lived store
+# the relay sessions live in, with the item actions backend/app/core/kv.py uses.
+# No database, bucket, model or queue: the process serves only the relay routes
+# (VOICE_RELAY_ONLY).
+data "aws_iam_policy_document" "relay" {
+  statement {
+    sid     = "OwnParameters"
+    actions = ["ssm:GetParametersByPath"]
+    resources = [
+      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${trimsuffix(var.parameter_path, "/")}",
+      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${var.parameter_path}",
+    ]
+  }
+
+  statement {
+    sid       = "RelaySessions"
+    actions   = ["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"]
+    resources = [var.table_arn]
+  }
+}
+
 # both workers: consume the queues and send mail.
 data "aws_iam_policy_document" "worker" {
   statement {
@@ -171,29 +192,13 @@ data "aws_iam_policy_document" "migrate" {
   }
 }
 
-# worker-long only: start the video task from its queue message, passing its
-# two roles to ECS and nothing else (backend/app/workers/container.py).
-data "aws_iam_policy_document" "start_media" {
+# api only: presign the browser's Amazon Transcribe streaming WebSocket. The
+# browser opens it with the URL's signature; audio never reaches the backend.
+data "aws_iam_policy_document" "voice_stream" {
   statement {
-    sid       = "StartMediaTask"
-    actions   = ["ecs:RunTask"]
-    resources = [var.media_task.task_definition_arn]
-    condition {
-      test     = "ArnEquals"
-      variable = "ecs:cluster"
-      values   = [var.media_task.cluster_arn]
-    }
-  }
-
-  statement {
-    sid       = "PassMediaRoles"
-    actions   = ["iam:PassRole"]
-    resources = var.media_task.role_arns
-    condition {
-      test     = "StringEquals"
-      variable = "iam:PassedToService"
-      values   = ["ecs-tasks.amazonaws.com"]
-    }
+    sid       = "PresignVoiceStream"
+    actions   = ["transcribe:StartStreamTranscriptionWebSocket"]
+    resources = ["*"]
   }
 }
 
@@ -202,8 +207,9 @@ data "aws_iam_policy_document" "combined" {
   source_policy_documents = compact([
     data.aws_iam_policy_document.base[each.key].json,
     contains(["api", "worker", "worker-long"], each.key) ? data.aws_iam_policy_document.data.json : "",
+    each.key == "voice-relay" ? data.aws_iam_policy_document.relay.json : "",
     contains(["worker", "worker-long"], each.key) ? data.aws_iam_policy_document.worker.json : "",
-    each.key == "worker-long" ? data.aws_iam_policy_document.start_media.json : "",
+    each.key == "api" ? data.aws_iam_policy_document.voice_stream.json : "",
     each.key == "migrate" ? data.aws_iam_policy_document.migrate.json : "",
   ])
 }

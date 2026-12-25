@@ -18,7 +18,17 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+import re
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from app.services.proctoring import catalog
 
@@ -28,7 +38,6 @@ __all__ = [
     "SessionCreateIn",
     "SessionOut",
     "ProctoringConfigOut",
-    "PauseOut",
     "WarningAckOut",
     "EventIn",
     "EventBatchIn",
@@ -48,8 +57,8 @@ MAX_METADATA_BYTES = 2_000
 
 
 class DeviceContextIn(BaseModel):
-    """Browser, OS, screen count, camera resolution: context for interpreting
-    session quality, never identity."""
+    """Browser, OS and screen count: context for interpreting session
+    quality, never identity. No camera since W-106."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -58,27 +67,25 @@ class DeviceContextIn(BaseModel):
     screen_count: int | None = Field(default=None, ge=1, le=16)
     screen_width: int | None = Field(default=None, ge=1, le=20_000)
     screen_height: int | None = Field(default=None, ge=1, le=20_000)
-    camera_width: int | None = Field(default=None, ge=1, le=10_000)
-    camera_height: int | None = Field(default=None, ge=1, le=10_000)
     hardware_concurrency: int | None = Field(default=None, ge=1, le=256)
 
 
 class SystemCheckIn(BaseModel):
-    """The pre-start checks, each pass or fail. The server refuses to create a
-    session unless every one passed."""
+    """The pre-start checks. The server refuses to create a session unless the
+    browser and full screen passed. No camera (W-106); a missing microphone only
+    hides the mic button, so it never blocks the start. The browser flag is the
+    client's word; the server reads the request headers itself
+    (`services/browser_policy`)."""
 
     model_config = ConfigDict(extra="forbid")
 
-    camera: bool
-    microphone: bool
+    microphone: bool | None = None
     browser_supported: bool
     fullscreen_supported: bool
 
     @property
     def all_passed(self) -> bool:
-        return all(
-            (self.camera, self.microphone, self.browser_supported, self.fullscreen_supported)
-        )
+        return self.browser_supported and self.fullscreen_supported
 
 
 class SessionCreateIn(BaseModel):
@@ -98,23 +105,6 @@ class SessionCreateIn(BaseModel):
         return value
 
 
-class PauseOut(BaseModel):
-    """The device pause, as the candidate's screen shows it.
-
-    While `paused` the assessment waits: answering is refused, the clock is
-    stopped, and `message` says which device to fix and by when. The two
-    counts are operational (how many of the allowed pauses are used), the same
-    kind of figure as the warning counter beside them; no assessment number
-    travels here.
-    """
-
-    paused: bool
-    message: str | None = None
-    grace_deadline_at: datetime | None = None
-    pauses_used: int
-    max_pauses: int
-
-
 class WarningAckOut(BaseModel):
     """POST /proctoring/sessions/{id}/warnings/ack. `resumed` is true when a
     warning pause was open and this acknowledgement closed it."""
@@ -131,9 +121,6 @@ class SessionOut(BaseModel):
     consented_at: datetime
     #: The browser-side thresholds (`services/proctoring/config.CLIENT_FIELDS`).
     config: dict[str, Any]
-    pause: PauseOut
-    #: The recruiter-decision hold, so a candidate who closed the page while
-    #: held comes back to the waiting screen.
 
 
 class ProctoringConfigOut(BaseModel):
@@ -178,10 +165,39 @@ class EventIn(BaseModel):
         return value
 
 
+#: How a refused event is named back: its identifier when it looks like one.
+_EVENT_NAME = re.compile(r"^[A-Z][A-Z_]{0,63}$")
+
+
 class EventBatchIn(BaseModel):
+    """A batch, read one event at a time: an event that does not parse, or
+    that a client may not send, is refused on its own (`refused`), and the
+    valid events beside it are applied (`valid`)."""
+
     model_config = ConfigDict(extra="forbid")
 
-    events: list[EventIn] = Field(min_length=1)
+    events: list[Any] = Field(min_length=1)
+    _valid: list[EventIn] = PrivateAttr(default_factory=list)
+    _refused: list[str] = PrivateAttr(default_factory=list)
+
+    @model_validator(mode="after")
+    def _read_each(self) -> "EventBatchIn":
+        for raw in self.events:
+            try:
+                self._valid.append(EventIn.model_validate(raw))
+            except ValidationError:
+                kind = raw.get("event_type") if isinstance(raw, dict) else None
+                named = isinstance(kind, str) and _EVENT_NAME.match(kind)
+                self._refused.append(kind if named else "invalid")
+        return self
+
+    @property
+    def valid(self) -> list[EventIn]:
+        return self._valid
+
+    @property
+    def refused(self) -> list[str]:
+        return self._refused
 
 
 class WarningOut(BaseModel):
@@ -210,19 +226,19 @@ class IngestOut(BaseModel):
     status: str
     warning: WarningOut | None = None
     termination: TerminationOut | None = None
-    #: None only when the session has ended.
-    pause: PauseOut | None = None
+    #: The identifiers of events refused from this batch ("invalid" when the
+    #: event did not name one); the rest were applied.
+    refused: list[str] = Field(default_factory=list)
 
 
 class MonitoringStateIn(BaseModel):
-    """The browser's own self-check (section 9): is each monitoring component
-    still live. A False is recorded once per session as a Path C note; the
-    browser's own integrity module escalates on its own clock."""
+    """The browser's own self-check (section 9): are the page's monitoring
+    handlers still live. A False is recorded once per session as a Path C note;
+    the browser's own integrity module escalates on its own clock. No camera or
+    microphone is monitored since W-106."""
 
     model_config = ConfigDict(extra="forbid")
 
-    camera: bool = True
-    microphone: bool = True
     handlers: bool = True
 
 
@@ -241,8 +257,6 @@ class HeartbeatOut(BaseModel):
     #: Seconds the client should wait before the next heartbeat.
     interval_seconds: int
     termination: TerminationOut | None = None
-    #: None only when the session has ended.
-    pause: PauseOut | None = None
 
 
 # ── The report (section 7) ───────────────────────────────────────────────────

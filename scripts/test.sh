@@ -199,7 +199,6 @@ case "${MODE}" in
 
     echo "==> Agent evaluation gates"
     ( cd "${REPO_ROOT}/backend" \
-      && python -m app.scripts.eval_interview \
       && python -m app.scripts.eval_agents )
 
     if [[ -d "${REPO_ROOT}/frontend/node_modules" ]]; then

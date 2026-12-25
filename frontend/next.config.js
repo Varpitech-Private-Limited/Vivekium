@@ -60,6 +60,9 @@ function contentSecurityPolicy() {
       // Uploads PUT straight to storage on signed links (task 3.7).
       // shortcut: any bucket in the region; name ours when the build knows them.
       "https://*.s3.ap-south-1.amazonaws.com",
+      // Spoken answers: Sarvam AI goes through the same-origin relay (self); the
+      // Amazon Transcribe fallback streams straight to AWS on a presigned URL.
+      "wss://transcribestreaming.ap-south-1.amazonaws.com:8443",
     ],
     // The Google sign-in popup, the Razorpay checkout iframe and the Cal.com
     // booking page on /demo.
@@ -227,8 +230,7 @@ const nextConfig = {
   // in-browser inference that was removed (P-32), and nothing in the tree uses
   // eval, `new Function` or WebAssembly. `unsafe-inline` stays because Next
   // emits inline bootstrap scripts and a nonce would force every route dynamic
-  // (the trade above). shortcut: the Monaco coding editor has not been run in a
-  // real browser under this policy; do that once before the next release.
+  // (the trade above).
   //
   // Every origin below is one this app genuinely contacts. Fonts are absent on
   // purpose: they are self-hosted through next/font, so `font-src 'self'` is
@@ -265,15 +267,15 @@ const nextConfig = {
           // invitation URL leaking in the Referer header to any third party the
           // page links out to.
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          // Camera and microphone are NOT disabled: the proctored assessment
-          // needs both, and this product's whole monitoring story depends on
-          // them. Everything the product never uses is turned off.
+          // The microphone stays on for spoken assessment answers; the camera
+          // is off, since sessions are no longer recorded. Everything the
+          // product never uses is turned off.
           {
             key: "Permissions-Policy",
             value: [
               "accelerometer=()",
               "autoplay=()",
-              "camera=(self)",
+              "camera=()",
               "display-capture=(self)",
               "encrypted-media=()",
               "fullscreen=(self)",
@@ -295,8 +297,9 @@ const nextConfig = {
     // The demo simulation: never indexed, and the browser itself refuses any
     // request that leaves this origin. On the demo's own host a page may also
     // ask GitHub's two public addresses, for the repository a visitor names
-    // (lib/demo-backend/github.ts). The last matching policy wins.
-    const demoPolicy = contentSecurityPolicy().replace(/ https:[^ ;]*/g, "");
+    // (lib/demo-backend/github.ts). The last matching policy wins. The voice
+    // stream goes too: the demo simulates spoken answers.
+    const demoPolicy = contentSecurityPolicy().replace(/ (https|wss):[^ ;]*/g, "");
     const demoHeaders = (policy) => [
       { key: "X-Robots-Tag", value: "noindex, nofollow" },
       { key: "Content-Security-Policy", value: policy },

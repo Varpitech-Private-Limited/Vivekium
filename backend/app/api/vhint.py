@@ -408,7 +408,9 @@ async def _decision_out(
     }
 
 
-@router.get("/links/{link_id}", response_model=VHintReportOut)
+# `exclude_unset`: a report stored before a field existed (the AI interview's
+# transcript fields, the conduct note) is served exactly as it was stored.
+@router.get("/links/{link_id}", response_model=VHintReportOut, response_model_exclude_unset=True)
 async def get_analysis(
     link_id: uuid.UUID,
     request: Request,
@@ -418,7 +420,7 @@ async def get_analysis(
     """The V-HINT Analysis report of every application that has one, in the one shape."""
     link = await _application_in_tenant(session, user, link_id, not_found=NOT_READY)
     loaded = await _load(session, user, link, request)
-    return loaded.report.model_dump() | await _decision_out(
+    return loaded.report.model_dump(exclude_unset=True) | await _decision_out(
         session, user, link, analysed=loaded.analysis is not None
     )
 
@@ -504,7 +506,10 @@ async def download_analysis_pdf(
     )
 
 
-@router.post("/links/{link_id}/manager-decision", response_model=VHintReportOut | DecisionOut)
+@router.post(
+    "/links/{link_id}/manager-decision", response_model=VHintReportOut | DecisionOut,
+    response_model_exclude_unset=True,
+)
 async def record_decision(
     link_id: uuid.UUID,
     body: DecisionIn,
@@ -557,4 +562,4 @@ async def record_decision(
         # Somebody who may give a recommendation and not read the Analysis gets
         # back what they recorded, and nothing of the report.
         return recorded
-    return (await _load(session, user, link, request)).report.model_dump() | recorded
+    return (await _load(session, user, link, request)).report.model_dump(exclude_unset=True) | recorded

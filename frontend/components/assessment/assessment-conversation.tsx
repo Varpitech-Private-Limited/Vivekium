@@ -1,126 +1,110 @@
 "use client";
 
-// The assessment, one question at a time (Appendix B sections 1 to 3).
+// The Vivekium AI interview chat (AI_INTERVIEW_DESIGN sections 1, 5 and 7).
 //
-// ONE MODE. Every candidate takes the same proctored, question-by-question
-// assessment: prose answered by typing or speaking, multiple choice and
-// fill-in-the-blank by clicking and typing. The format on screen comes from
-// the server's `question`, and the answer field is whatever `QuestionRenderer`
-// dispatches for it.
+// ONE TEXT CHAT ON ONE SERVER CLOCK. Vivekium AI asks, the candidate types or
+// speaks into one box and presses Send. Every line on screen is the server's
+// (`messages`), and the question number is the server's own sentence
+// (`progress_label`). There is no per question timer.
 //
-// FIXED ORDER, AND THE SERVER NAMES THE TURN. Only the current turn is
-// answerable. Every submission carries the server's `turn_seq`, and a
-// submission naming a turn that is no longer current is refused with a 409 and
-// writes nothing, so a retry after a lost response is never filed as the
-// answer to the next question. The answers already given are shown read-only
-// from the server's own `history`; there is no edit control because there is
-// no edit route.
+// ANSWERS ARE FINAL, AND THE SERVER NAMES THE TURN. Every submission carries
+// the server's `turn_seq`; one naming a turn that is no longer current is
+// refused with a 409 and writes nothing, and the screen re-reads the server
+// instead of retrying into the next question. There is no going back.
 //
-// THE CLOCK IS THE SERVER'S. The countdown renders the server's deadline; the
-// draft is sent to the server as the candidate works, because on expiry the
-// server submits what it holds; and reaching zero here first re-reads the
-// server's clock, because a pause this browser did not see (a warning, a
-// camera recovery, a transcription) may have moved the deadline. Nothing this
-// component measures is sent as time. An empty answer submitted by the clock
-// is recorded by the server as an evidence gap, and it says so.
+// THE CLOCK IS THE SERVER'S. The countdown renders the server's deadline. It
+// stands still, and says so, while the next question is being prepared
+// (`waiting`, polled every 3 s) or a warning is on screen. The draft is sent
+// to the server as the candidate works and kept in this browser, so a reload
+// puts back the chat, the draft and the clock.
 //
-// Rendered INSIDE `components/proctoring/proctoring-shell`, which owns consent
-// to monitoring, the system check and the monitoring session, and hands this
-// component the `ProctoringBridge` through `useProctoring()`. There is no
-// unmonitored mode and the page never mounts this outside the shell.
+// VOICE IS ONLY A WAY TO FILL THE BOX. Spoken words appear in the box live and
+// stay there to correct; nothing sends by itself. Each answer says how it was
+// written (`input`), and keystroke timings come only from keys actually
+// pressed, so words added by voice never feed the typing rules.
+//
+// Rendered INSIDE `components/proctoring/proctoring-shell`, which hands this
+// component the `ProctoringBridge` through `useProctoring()`.
 
 import * as React from "react";
-import { useVisibleInterval } from "@/lib/visible-poll";
 import Link from "next/link";
 import { ArrowLeft, ArrowUp, CheckCircle2, Loader2, Trash2 } from "lucide-react";
 
 import { BrandLoader, VivekiumAiThinking } from "@/components/brand";
 import { PageHeader } from "@/components/app-shell";
-import { AssessmentProgress } from "@/components/assessment-progress";
 import { AutosaveIndicator } from "@/components/assessment/autosave-indicator";
-import { AssistantMessage, CandidateMessage } from "@/components/assessment/chat-message";
+import { CandidateMessage } from "@/components/assessment/chat-message";
 import { HistoryList } from "@/components/assessment/history-list";
-import { QuestionRenderer } from "@/components/assessment/question-renderer";
-import { TurnTimer, remainingMs } from "@/components/assessment/turn-timer";
-import {
-  SERVER_PAUSED_PHASES,
-  VOICE_OCCUPIED_PHASES,
-  VoiceAnswer,
-  type VoiceAnswerHandle,
-  type VoicePhase,
-} from "@/components/assessment/voice-answer";
+import { MicButton, type MicButtonHandle } from "@/components/assessment/mic-button";
+import { SessionClock } from "@/components/assessment/turn-timer";
 import { useProctoring } from "@/components/proctoring/proctoring-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, apiPost } from "@/lib/api";
+import { turnKeyFor } from "@/lib/assessment/answers";
 import {
-  answerLine,
-  emptyAnswerFor,
-  isAnswerComplete,
-  isAnswerEmpty,
-  textOf,
-  turnIsProse,
-  turnKeyFor,
-} from "@/lib/assessment/answers";
-import { clearDraft, readDraft, useAutosaveDraft } from "@/lib/assessment/autosave";
+  clearDraft,
+  readDraft,
+  useAutosaveDraft,
+  type ChatDraft,
+} from "@/lib/assessment/autosave";
 import type {
-  AnswerPayload,
-  ConversationTurn,
+  AnswerBehaviour,
+  InputSource,
+  InterviewOut,
   PauseReason,
   ProctoringFieldHooks,
-  QuestionOut,
   RespondBody,
 } from "@/lib/assessment/contracts";
+import { fieldEventProps, isSubmitShortcut } from "@/lib/assessment/field-events";
+import { pollFailure, useVisibleInterval } from "@/lib/visible-poll";
 
-/** How often a turn the proctoring layer is holding still is asked for
- *  again. The start is rate limited at ten a minute, so this stays well under
- *  it. */
-export const WAITING_POLL_MS = 10000;
+/** How often a waiting interview asks whether its next question is ready. */
+export const WAITING_POLL_MS = 3000;
 
-/** Attempts at an answer the clock submitted, when the network fails it. Each
- *  one is a full request; after the last the candidate is told what happens
- *  next rather than left looking at zero. */
-export const EXPIRY_SUBMIT_ATTEMPTS = 3;
+/** Attempts at re-reading the server when the clock reaches zero. */
+export const EXPIRY_ATTEMPTS = 3;
 const EXPIRY_RETRY_MS = 3000;
 
-/** Said when a turn's time ran out and this page could not reach the server
- *  to hand it in. True whatever the network does next: the server submits the
- *  last draft it received for the turn the next time the assessment is opened
- *  (PLAN-p3 section 3.4), so nothing more is promised than that. */
+/** The longest answer the server takes. Stopped here rather than refused
+ *  after the candidate presses Send. */
+export const MAX_ANSWER = 10000;
+
+export const PREPARING = "Preparing your next question";
+
 export const EXPIRY_UNREACHABLE =
-  "Time ran out on this question and this page could not reach us to send your answer. We will use the last draft we received from you for this question. Reload the page to carry on.";
+  "Time is up and this page could not reach us. We will use the last draft we received from you. Reload the page to carry on.";
 
 const PAUSE_LABELS: Record<PauseReason, string> = {
-  device_loss: "Paused while your camera or microphone is restored",
-  transcription: "Paused while your spoken answer is transcribed",
+  generation: PREPARING,
   warning: "Paused while you read the warning",
 };
 
-/** What was consumed from the bridge for a turn whose send failed. The bridge
- *  clears its capture on read, so a retry after a network blip would
- *  otherwise report no behaviour for a turn that had some. Kept until the
- *  turn is accepted. */
-interface CarriedCapture {
-  turnKey: string;
-  behaviour: RespondBody["behaviour"] | null;
+const EMPTY: ChatDraft = { text: "", input: null };
+
+/** How the box was written once `next` has been added to it. */
+function withSource(previous: InputSource | null, next: "typed" | "voice", text: string): ChatDraft {
+  if (text.trim() === "") return { text, input: null };
+  const input = previous === null || previous === next ? next : "mixed";
+  return { text, input };
 }
 
-/** The exchange on its way to the server, shown the moment it is sent. */
-interface PendingExchange {
-  prompt: string;
-  answer: string;
-}
+const INPUT_SOURCES: readonly InputSource[] = ["typed", "voice", "mixed"];
 
-interface SubmitOptions {
-  timedOut: boolean;
-  voice?: { id: string; transcript: string };
+/** A draft kept by this browser, or the server's copy. A source this browser
+ *  did not record (the server's copy, an older draft, anything unexpected) is
+ *  `typed`: the server accepts `voice` or `mixed` only for a turn it issued
+ *  a stream for, so a claim the screen cannot back is never made. */
+function restoredDraft(local: Partial<ChatDraft> | null, server: string | null): ChatDraft {
+  if (typeof local?.text === "string" && local.text.trim() !== "") {
+    const input = INPUT_SOURCES.find((source) => source === local.input) ?? "typed";
+    return { text: local.text, input };
+  }
+  if (server && server.trim() !== "") return { text: server, input: "typed" };
+  return EMPTY;
 }
-
-/** What became of a submission. `stale` means the server had already moved
- *  past this turn and nothing was written; `failed` means it never arrived
- *  and may be tried again. */
-type SubmitOutcome = "sent" | "stale" | "failed" | "not_sent";
 
 const START_PATH = (linkId: string) =>
   `/api/v2/assessments/conversations/links/${linkId}/start`;
@@ -128,80 +112,60 @@ const START_PATH = (linkId: string) =>
 export function AssessmentConversation({ linkId }: { linkId: string }) {
   const { toast } = useToast();
   const bridge = useProctoring();
-  const [conversation, setConversation] = React.useState<ConversationTurn | null>(null);
+  const [interview, setInterview] = React.useState<InterviewOut | null>(null);
   const [receivedAt, setReceivedAt] = React.useState(0);
-  const [value, setValueState] = React.useState<AnswerPayload | null>(null);
-  // The answer as of the last change, readable synchronously. The clock can
-  // expire in the same effect flush that restores a draft, before React has
-  // re-rendered with it, and the submission must carry the restored words.
-  const valueRef = React.useRef<AnswerPayload | null>(null);
-  const setValue = React.useCallback((next: AnswerPayload | null) => {
-    valueRef.current = next;
-    setValueState(next);
+  const [draft, setDraftState] = React.useState<ChatDraft | null>(null);
+  // The box as of the last change, readable synchronously: the send and the
+  // mic both read it after an await.
+  const draftRef = React.useRef<ChatDraft | null>(null);
+  const setDraft = React.useCallback((next: ChatDraft | null) => {
+    draftRef.current = next;
+    setDraftState(next);
   }, []);
   const [fieldHooks, setFieldHooks] = React.useState<ProctoringFieldHooks | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [sending, setSending] = React.useState(false);
-  const [pending, setPending] = React.useState<PendingExchange | null>(null);
-  const [voicePhase, setVoicePhase] = React.useState<VoicePhase>("idle");
-  const [typingOnly, setTypingOnly] = React.useState(false);
+  const [pending, setPending] = React.useState<string | null>(null);
+  const [micActive, setMicActive] = React.useState(false);
+  const [micNotice, setMicNotice] = React.useState<string | null>(null);
   const [expiryNotice, setExpiryNotice] = React.useState<string | null>(null);
-  // A transcribed spoken answer whose submission did not arrive. The
-  // transcript is final and already on the server, so the only thing to do
-  // is send it again; it is never put back into a box to be edited.
-  const [voiceRetry, setVoiceRetry] = React.useState<{
-    id: string;
-    transcript: string;
-    timedOut: boolean;
-  } | null>(null);
 
   const endRef = React.useRef<HTMLDivElement | null>(null);
-  const voiceRef = React.useRef<VoiceAnswerHandle | null>(null);
-  const carried = React.useRef<CarriedCapture | null>(null);
+  const micRef = React.useRef<MicButtonHandle | null>(null);
+  const carried = React.useRef<{ turnKey: string; behaviour: AnswerBehaviour | null } | null>(null);
   const endedFor = React.useRef<string | null>(null);
   const sendingRef = React.useRef(false);
   const expiring = React.useRef(false);
-  // The bridge is read through a ref inside effects so a re-render of the
-  // shell that hands down a new bridge object does not restart a capture:
-  // `fieldHooksFor` starts a fresh capture for its key every time it is
-  // called, and it must be called exactly once per turn.
+  const expiredDeadline = React.useRef<string | null>(null);
+  // Read through a ref inside effects: `fieldHooksFor` starts a fresh capture
+  // every time it is called and must be called exactly once per turn.
   const bridgeRef = React.useRef(bridge);
   bridgeRef.current = bridge;
 
-  const question: QuestionOut | null = conversation?.question ?? null;
-  // A turn paused by the proctoring layer is still the current turn: its
-  // draft, its capture and its clock stay where they are, and only answering
-  // is held until the session resumes.
-  const hasTurn =
-    (conversation?.status === "active" || conversation?.status === "paused") &&
-    Boolean(conversation.prompt) &&
-    conversation.turn !== null;
-  const answerable = hasTurn && conversation?.status === "active";
+  const active = interview?.status === "active";
+  const waiting = active && Boolean(interview?.waiting);
   const turnKey =
-    hasTurn && conversation ? turnKeyFor(conversation.conversation_id, conversation.turn_seq) : null;
-  const prose = turnIsProse(question);
+    active && !waiting && interview ? turnKeyFor(interview.conversation_id, interview.turn_seq) : null;
   const bridgePaused = Boolean(bridge.paused);
-  const serverPaused = Boolean(conversation?.turn?.paused) || conversation?.status === "paused";
-  const voiceHoldsClock = SERVER_PAUSED_PHASES.includes(voicePhase);
-  const clockPaused = serverPaused || bridgePaused || voiceHoldsClock;
-  const voiceOccupied = VOICE_OCCUPIED_PHASES.includes(voicePhase);
+  const clockPaused = Boolean(interview?.clock.paused) || waiting || bridgePaused;
+  const answerable = turnKey !== null && !clockPaused;
 
   /** Take a server response as the current state. The browser's clock is
    *  read HERE, once, as the instant the server's `server_now` arrived. */
-  const adopt = React.useCallback((next: ConversationTurn) => {
+  const adopt = React.useCallback((next: InterviewOut) => {
     setReceivedAt(Date.now());
-    setConversation(next);
+    setInterview(next);
   }, []);
 
-  const resync = React.useCallback(async (): Promise<ConversationTurn | null> => {
+  const resync = React.useCallback(async (): Promise<InterviewOut | null> => {
     try {
-      const fresh = await apiPost<ConversationTurn>(START_PATH(linkId));
+      const fresh = await apiPost<InterviewOut>(START_PATH(linkId));
       adopt(fresh);
       return fresh;
     } catch (error) {
       toast({
-        title: "Could not reach the assessment",
+        title: "Could not reach the interview",
         description: error instanceof Error ? error.message : undefined,
         variant: "destructive",
       });
@@ -211,25 +175,23 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
 
   const autosave = useAutosaveDraft({
     linkId,
-    conversationId: conversation?.conversation_id ?? null,
+    conversationId: interview?.conversation_id ?? null,
     turnKey,
-    turnSeq: answerable ? (conversation?.turn_seq ?? null) : null,
-    value,
-    isEmpty: isAnswerEmpty,
-    prose,
-    enabled: answerable && !clockPaused && !sending && !voiceOccupied,
+    turnSeq: answerable ? (interview?.turn_seq ?? null) : null,
+    value: draft,
+    enabled: answerable && !sending,
     onStale: () => void resync(),
   });
 
   React.useEffect(() => {
     let cancelled = false;
-    apiPost<ConversationTurn>(START_PATH(linkId))
+    apiPost<InterviewOut>(START_PATH(linkId))
       .then((started) => {
         if (!cancelled) adopt(started);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
-        setLoadError(error instanceof Error ? error.message : "The assessment could not be opened.");
+        setLoadError(error instanceof Error ? error.message : "The interview could not be opened.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -239,161 +201,122 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
     };
   }, [adopt, linkId]);
 
-  // A turn the server is holding still is asked for again until it can be
-  // answered. The server's answer is the only thing that ends the wait; a
-  // spoken answer being transcribed is followed by its own poll and needs no
-  // second one.
-  const waiting =
-    conversation !== null &&
-    (conversation.status === "paused" ||
-      (conversation.status === "active" && Boolean(conversation.turn?.paused) && !voiceHoldsClock));
-  useVisibleInterval(resync, WAITING_POLL_MS, waiting);
+  // The next question is being prepared: ask again until it is there.
+  useVisibleInterval(
+    async () => {
+      try {
+        adopt(await apiPost<InterviewOut>(START_PATH(linkId)));
+        return true;
+      } catch (error) {
+        return pollFailure(error);
+      }
+    },
+    WAITING_POLL_MS,
+    waiting,
+    { subject: interview?.conversation_id ?? null }
+  );
 
-  // The proctoring layer released a pause: the server extended the deadline
-  // by however long it lasted, so the face re-reads it.
+  // The proctoring layer released a pause: the server moved the deadline by
+  // however long it lasted, so the face re-reads it.
   const wasBridgePaused = React.useRef(bridgePaused);
   React.useEffect(() => {
     if (wasBridgePaused.current && !bridgePaused) void resync();
     wasBridgePaused.current = bridgePaused;
   }, [bridgePaused, resync]);
 
-  // A new turn is on screen: restore its local draft before the candidate can
-  // type, and open its behaviour capture. Both are keyed by the turn, so a
-  // re-ask of the same question is a fresh draft and a fresh capture.
+  // A new turn: restore its draft before the candidate can type, and open its
+  // behaviour capture. Both are keyed by the turn.
+  const serverDraft = React.useRef<string | null>(null);
+  serverDraft.current = interview?.draft ?? null;
   React.useEffect(() => {
-    setVoicePhase("idle");
-    setTypingOnly(false);
+    setMicNotice(null);
+    setMicActive(false);
     setExpiryNotice(null);
-    setVoiceRetry(null);
     if (turnKey === null) {
-      setValue(null);
+      setDraft(null);
       setFieldHooks(null);
       return;
     }
-    const restored = readDraft(linkId, turnKey);
-    setValue(restored ?? (question ? emptyAnswerFor(question) : { text: "" }));
+    setDraft(restoredDraft(readDraft<Partial<ChatDraft>>(linkId, turnKey), serverDraft.current));
     setFieldHooks(bridgeRef.current.fieldHooksFor(turnKey));
-    // `question` is the object the key was derived from; a new key always
-    // means a new question object.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linkId, turnKey]);
+  }, [linkId, setDraft, turnKey]);
 
-  // The conversation has ended, one way or the other: tell the shell once so
-  // monitoring stops and the camera is released.
+  // The interview has ended: tell the shell once so monitoring stops.
   React.useEffect(() => {
-    if (!conversation) return;
-    if (conversation.status !== "completed" && conversation.status !== "terminated") return;
-    const key = `${conversation.conversation_id}:${conversation.status}`;
+    if (!interview) return;
+    if (interview.status !== "completed" && interview.status !== "terminated") return;
+    const key = `${interview.conversation_id}:${interview.status}`;
     if (endedFor.current === key) return;
     endedFor.current = key;
-    bridgeRef.current.onConversationEnded(conversation.status);
-  }, [conversation]);
+    bridgeRef.current.onConversationEnded(interview.status);
+  }, [interview]);
 
   React.useEffect(() => {
     endRef.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
-  }, [conversation?.history.length, conversation?.prompt, sending]);
+  }, [interview?.messages.length, pending, waiting]);
 
-  const complete = isAnswerComplete(value);
-  const view = React.useRef({ conversation, question, turnKey, prose, answerable });
-  view.current = { conversation, question, turnKey, prose, answerable };
+  const view = React.useRef({ interview, turnKey, answerable });
+  view.current = { interview, turnKey, answerable };
+
+  // The mic listens only while the turn can be answered: a pause, a wait for
+  // the next question, the end of the interview or a new turn closes it.
+  React.useEffect(() => {
+    if (!answerable) micRef.current?.abort();
+  }, [answerable, turnKey]);
 
   /**
-   * Send the current turn's answer.
-   *
-   * The exchange is shown the moment it is sent and replaced by the server's
-   * own history when the response arrives. On a failure the answer goes back
-   * into the field, so nothing is ever silently lost. A 409 means the turn is
-   * no longer current (already answered, or the server's clock submitted it):
-   * nothing was written, and the screen re-reads the server's state rather
-   * than retrying into the next question.
+   * Send the box. The answer shows at once as the candidate's line and is
+   * replaced by the server's messages when the response arrives. On a
+   * failure the words go back into the box, so nothing is lost.
    */
-  const submit = async (options: SubmitOptions): Promise<SubmitOutcome> => {
-    // Read the LATEST render, never this closure's: the clock's expiry and a
-    // spoken answer's transcript both call this after an await, and a closure
-    // from the render that started them would submit what the screen held
-    // then (an empty box before the draft was restored, say).
-    const currentValue = valueRef.current;
-    const {
-      conversation: current,
-      question: currentQuestion,
-      turnKey: currentKey,
-      prose: currentProse,
-      answerable: open,
-    } = view.current;
-    if (!current?.prompt || currentKey === null || !open || sendingRef.current) {
-      return "not_sent";
-    }
-    const empty = options.voice ? false : isAnswerEmpty(currentValue);
-    if (
-      !options.timedOut &&
-      !options.voice &&
-      (currentValue === null || !isAnswerComplete(currentValue))
-    ) {
-      return "not_sent";
-    }
+  const send = async (): Promise<void> => {
+    const { interview: current, turnKey: currentKey, answerable: open } = view.current;
+    const box = draftRef.current;
+    if (!current || currentKey === null || !open || sendingRef.current) return;
+    if (!box || box.text.trim() === "") return;
+    // The stream closes on send; results still on their way are dropped so
+    // they never land in the next question's box.
+    micRef.current?.abort();
 
     const previous = carried.current?.turnKey === currentKey ? carried.current : null;
     const behaviour =
       bridgeRef.current.collectAnswerBehaviour(currentKey) ?? previous?.behaviour ?? null;
     carried.current = { turnKey: currentKey, behaviour };
 
-    const body: RespondBody = { turn_seq: current.turn_seq, answer: "" };
-    if (options.voice) {
-      body.voice_answer_id = options.voice.id;
-    } else if (!empty && currentValue !== null) {
-      if (currentProse) body.answer = textOf(currentValue).trim();
-      else body.answer_payload = currentValue;
-    }
-    if (options.timedOut) body.timed_out = true;
+    const answer = box.text.trim();
+    const body: RespondBody = { turn_seq: current.turn_seq, answer, input: box.input ?? "typed" };
     if (behaviour) body.behaviour = behaviour;
 
     sendingRef.current = true;
     setSending(true);
-    setPending({
-      prompt: current.prompt,
-      answer: options.voice
-        ? options.voice.transcript
-        : empty
-          ? ""
-          : answerLine(currentQuestion, currentValue),
-    });
-    if (!options.voice) {
-      setValue(currentQuestion ? emptyAnswerFor(currentQuestion) : { text: "" });
-    }
-
+    setPending(answer);
+    setDraft(EMPTY);
     try {
-      const next = await apiPost<ConversationTurn>(
+      const next = await apiPost<InterviewOut>(
         `/api/v2/assessments/conversations/${current.conversation_id}/respond`,
         body
       );
       carried.current = null;
       clearDraft(linkId, currentKey);
       adopt(next);
-      return "sent";
     } catch (error) {
+      setDraft(box);
       if (error instanceof ApiError && error.status === 409) {
-        // Nothing was written: the turn was already answered, its time had
-        // run out, or the session is paused. The server's own sentence says
-        // which, and whatever it now says is current is what comes next.
+        // Nothing was written: the turn was already answered or its time ran
+        // out. Whatever the server now says is current comes next.
         carried.current = null;
-        if (!options.voice) setValue(currentValue);
-        toast({
-          title: "Your answer was not sent",
-          description: error.message,
-        });
+        toast({ title: "Your answer was not sent", description: error.message });
         await resync();
-        return "stale";
+        return;
       }
-      if (!options.voice) setValue(currentValue);
       toast({
-        title: "Could not save your response",
+        title: "Could not send your answer",
         description:
           error instanceof Error
             ? error.message
             : "Your answer is still in the box. Please try sending it again.",
         variant: "destructive",
       });
-      return "failed";
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -402,71 +325,65 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
   };
 
   /**
-   * The face reached zero. Ask the server first: if a pause this browser did
-   * not see moved the deadline, the new deadline simply takes over. Only a
-   * turn the server agrees is out of time is submitted, with whatever is in
-   * the field, and a spoken answer in progress is stopped and sent instead.
+   * The face reached zero. Ask the server once per deadline: if a pause this
+   * browser did not see moved the deadline, the new one takes over; if the
+   * time is up, the server ends the interview with the draft it holds.
    */
   const expire = async (attempt = 1): Promise<void> => {
-    if (expiring.current || sendingRef.current) return;
+    const deadline = view.current.interview?.clock.deadline_at ?? null;
+    if (expiring.current || deadline === null) return;
+    if (attempt === 1 && expiredDeadline.current === deadline) return;
+    expiredDeadline.current = deadline;
     expiring.current = true;
-    // Neither the clock check nor the submission reached the server. Tried
-    // again a bounded number of times, then said out loud rather than left
-    // showing zero.
-    const unreachable = () => {
-      if (attempt < EXPIRY_SUBMIT_ATTEMPTS) {
+    micRef.current?.abort();
+    try {
+      const fresh = await resync();
+      if (fresh !== null) return;
+      if (attempt < EXPIRY_ATTEMPTS) {
         window.setTimeout(() => void expire(attempt + 1), EXPIRY_RETRY_MS);
       } else {
         setExpiryNotice(EXPIRY_UNREACHABLE);
       }
-    };
-    try {
-      const expiringSeq = view.current.conversation?.turn_seq;
-      if (expiringSeq === undefined) return;
-      const fresh = await resync();
-      if (fresh === null) {
-        unreachable();
-        return;
-      }
-      if (fresh.status !== "active" || fresh.turn_seq !== expiringSeq || fresh.turn === null) {
-        return;
-      }
-      if (fresh.turn.paused) return;
-      // Read at the server's own instant: no browser time enters it.
-      const now = Date.now();
-      if (remainingMs(fresh.turn.deadline_at, fresh.turn.server_now, now, now) > 0) return;
-      if (voiceRef.current?.stopForExpiry()) return;
-      const outcome = await submit({ timedOut: true });
-      if (outcome === "failed") unreachable();
     } finally {
       expiring.current = false;
     }
   };
 
-  const sendSpokenAnswer = async (id: string, transcript: string, timedOut: boolean) => {
-    setVoiceRetry(null);
-    const outcome = await submit({ timedOut, voice: { id, transcript } });
-    if (outcome === "failed") setVoiceRetry({ id, transcript, timedOut });
-  };
+  const onTyped = (text: string) =>
+    setDraft(withSource(draftRef.current?.input ?? null, "typed", text));
+  const onSpoken = React.useCallback(
+    (text: string) => {
+      // Words that arrive after the turn stopped being answerable are dropped.
+      if (!view.current.answerable) return;
+      setDraft(withSource(draftRef.current?.input ?? null, "voice", text.slice(0, MAX_ANSWER)));
+    },
+    [setDraft]
+  );
+  const getText = React.useCallback(() => draftRef.current?.text ?? "", []);
 
-  const pauseLabel =
-    voiceHoldsClock
-      ? PAUSE_LABELS.transcription
-      : conversation?.turn?.pause_reason
-        ? PAUSE_LABELS[conversation.turn.pause_reason]
-        : bridgePaused
-          ? "Paused"
-          : null;
-  const showVoice =
-    Boolean(conversation?.voice_input_available) && prose && !typingOnly;
-  const showTyping = !voiceOccupied;
-  const inputDisabled = sending || clockPaused;
+  const events = React.useMemo(
+    () => (fieldHooks ? fieldEventProps(fieldHooks, () => void send()) : null),
+    // `send` reads everything through refs, so the handlers need not change
+    // with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fieldHooks]
+  );
+
+  const pauseLabel = waiting
+    ? PREPARING
+    : interview?.clock.pause_reason
+      ? PAUSE_LABELS[interview.clock.pause_reason]
+      : bridgePaused
+        ? "Paused"
+        : null;
+  const inputDisabled = sending || !answerable;
+  const text = draft?.text ?? "";
 
   return (
     <div>
       <PageHeader
-        title="Your assessment"
-        description="Answer each question in order. Your draft is saved as you go, so you can close this page and come back."
+        title="Your interview"
+        description="Answer each question in turn. An answer is final once you send it. Your draft is saved as you go, so you can close this page and come back."
         actions={
           <Button variant="outline" asChild>
             <Link href="/portal/applications">
@@ -478,223 +395,182 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
       />
 
       <div className="mx-auto max-w-3xl">
-        {conversation ? (
-          <div>
-            <AssessmentProgress
-              answered={conversation.answered_questions}
-              total={conversation.total_questions}
+        {interview && active ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+            <p className="text-sm font-semibold" data-testid="progress-label">
+              {interview.progress_label}
+            </p>
+            <SessionClock
+              deadlineAt={interview.clock.deadline_at}
+              serverNow={interview.clock.server_now}
+              receivedAtMs={receivedAt}
+              paused={clockPaused}
+              pauseLabel={pauseLabel}
+              onExpire={() => void expire()}
             />
           </div>
         ) : null}
-        <div className="mt-8">
-          <div className="min-w-0 space-y-8">
-            <HistoryList entries={conversation?.history ?? []} />
 
-            {pending ? (
-              <div className="space-y-6" data-testid="pending-exchange">
-                <AssistantMessage>
-                  <p className="whitespace-pre-wrap">{pending.prompt}</p>
-                </AssistantMessage>
-                <CandidateMessage>
-                  <p className="whitespace-pre-wrap">
-                    {pending.answer || "No answer was given before time ran out."}
-                  </p>
-                </CandidateMessage>
-              </div>
-            ) : null}
+        <div className="mt-8 min-w-0 space-y-6">
+          <HistoryList messages={interview?.messages ?? []} />
 
-            {loading ? (
-              <BrandLoader label="Opening your assessment" />
-            ) : null}
+          {pending !== null ? (
+            <div data-testid="pending-answer">
+              <CandidateMessage>
+                <p className="whitespace-pre-wrap">{pending}</p>
+              </CandidateMessage>
+            </div>
+          ) : null}
 
-            {loadError ? (
-              <Card className="shadow-card" data-testid="load-error">
-                <CardContent className="p-8 text-center">
-                  <h2 className="text-subheading font-semibold">This assessment could not be opened</h2>
-                  <p className="mt-2 text-sm">{loadError}</p>
-                  <Button className="mt-5" variant="outline" asChild>
-                    <Link href="/portal/applications">Back to Applied Jobs</Link>
-                  </Button>
-                </CardContent>
-              </Card>
-            ) : null}
+          {loading ? <BrandLoader label="Opening your interview" /> : null}
 
-            {sending ? (
-              <VivekiumAiThinking size={30} className="text-base font-medium" />
-            ) : null}
+          {loadError ? (
+            <Card className="shadow-card" data-testid="load-error">
+              <CardContent className="p-8 text-center">
+                <h2 className="text-subheading font-semibold">This interview could not be opened</h2>
+                <p className="mt-2 text-sm">{loadError}</p>
+                <Button className="mt-5" variant="outline" asChild>
+                  <Link href="/portal/applications">Back to Applied Jobs</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
 
-            {conversation?.status === "terminated" ? (
-              <Card className="shadow-card" data-testid="termination-notice">
-                <CardContent className="p-8 text-center">
-                  <h2 className="text-subheading font-semibold">This assessment has ended</h2>
-                  <p className="mt-2 max-w-md text-pretty text-sm sm:mx-auto">
-                    {conversation.termination_message ??
-                      "The assessment was ended before its final question. The answers you had already sent were kept."}
-                  </p>
-                  <Button className="mt-5" variant="outline" asChild>
-                    <Link href="/portal/applications">Back to Applied Jobs</Link>
-                  </Button>
-                </CardContent>
-              </Card>
-            ) : conversation?.status === "completed" ? (
-              <Card className="shadow-card">
-                <CardContent className="flex flex-col items-center p-8 text-center">
-                  <span className="grid h-14 w-14 place-items-center rounded-2xl bg-rating-1-bg text-rating-1">
-                    <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
-                  </span>
-                  <h2 className="mt-4 text-subheading font-semibold">Assessment complete</h2>
-                  <p className="mt-1 max-w-sm text-pretty text-sm">
-                    Your responses were saved and your report is being compiled.
-                  </p>
-                  <Button className="mt-5" variant="outline" asChild>
-                    <Link href="/portal/applications">Back to Applied Jobs</Link>
-                  </Button>
-                </CardContent>
-              </Card>
-            ) : conversation?.prompt && conversation.turn && turnKey !== null ? (
-              // Hidden rather than unmounted while an answer is on its way, so
-              // a spoken answer's state survives a submission that fails.
-              <div className="space-y-6" hidden={pending !== null}>
-                <AssistantMessage
-                  aside={
-                    <TurnTimer
-                      key={turnKey}
-                      deadlineAt={conversation.turn.deadline_at}
-                      serverNow={conversation.turn.server_now}
-                      receivedAtMs={receivedAt}
-                      paused={clockPaused}
-                      pauseLabel={pauseLabel}
-                      onExpire={() => void expire()}
-                    />
+          {sending ? <VivekiumAiThinking size={30} className="text-base font-medium" /> : null}
+
+          {waiting && !sending ? (
+            <div data-testid="waiting">
+              <VivekiumAiThinking size={30} label={PREPARING} className="text-base font-medium" />
+              <p className="mt-2 text-sm">The clock is paused until it is ready.</p>
+            </div>
+          ) : null}
+
+          {interview?.status === "terminated" ? (
+            <Card className="shadow-card" data-testid="termination-notice">
+              <CardContent className="p-8 text-center">
+                <h2 className="text-subheading font-semibold">This interview has ended</h2>
+                <p className="mt-2 max-w-md text-pretty text-sm sm:mx-auto">
+                  {interview.termination_message ??
+                    "The interview was ended before its final question. The answers you had already sent were kept."}
+                </p>
+                <Button className="mt-5" variant="outline" asChild>
+                  <Link href="/portal/applications">Back to Applied Jobs</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          ) : interview?.status === "completed" ? (
+            <Card className="shadow-card" data-testid="completed-notice">
+              <CardContent className="flex flex-col items-center p-8 text-center">
+                <span className="grid h-14 w-14 place-items-center rounded-2xl bg-rating-1-bg text-rating-1">
+                  <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
+                </span>
+                <h2 className="mt-4 text-subheading font-semibold">Interview complete</h2>
+                <p className="mt-1 max-w-sm text-pretty text-sm">
+                  Your answers were saved and your report is being compiled.
+                </p>
+                <Button className="mt-5" variant="outline" asChild>
+                  <Link href="/portal/applications">Back to Applied Jobs</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          ) : interview && turnKey !== null && events && draft !== null ? (
+            <div
+              className="chat-surface chat-composer space-y-3 rounded-3xl p-4 sm:p-5"
+              hidden={pending !== null}
+            >
+              {expiryNotice ? (
+                <p role="alert" className="border border-warning bg-warning/10 p-3 text-sm">
+                  {expiryNotice}
+                </p>
+              ) : null}
+              {micNotice ? (
+                <p role="status" className="text-sm" data-testid="mic-notice">
+                  {micNotice}
+                </p>
+              ) : null}
+              <label htmlFor="interview-answer" className="sr-only">
+                Your answer
+              </label>
+              <Textarea
+                id="interview-answer"
+                rows={5}
+                value={text}
+                disabled={inputDisabled}
+                readOnly={micActive}
+                maxLength={MAX_ANSWER}
+                placeholder={micActive ? "Listening. Your words appear here." : "Type your answer"}
+                className="min-h-32 resize-y border-0 bg-transparent p-0 text-body leading-7 shadow-none focus-visible:ring-0"
+                onChange={(event) => onTyped(event.target.value)}
+                {...events}
+                onKeyDown={(event) => {
+                  // Keys pressed while the mic fills the box type nothing, so
+                  // they are not recorded as typing. The send shortcut works.
+                  if (!micActive) {
+                    events.onKeyDown(event);
+                  } else if (isSubmitShortcut(event)) {
+                    event.preventDefault();
+                    void send();
                   }
-                >
-                  <p className="type-eyebrow text-violet-700">
-                    {conversation.is_reask
-                      ? `Re-asking ${conversation.progress_label}`
-                      : conversation.progress_label}
+                }}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-1">
+                  <AutosaveIndicator state={autosave} />
+                  <p className="text-xs">
+                    Press Ctrl+Enter (Cmd+Enter on Mac) to send.
+                    {text.length >= MAX_ANSWER - 1000 ? (
+                      <span className="ml-2 font-medium">{MAX_ANSWER - text.length} characters left</span>
+                    ) : null}
                   </p>
-                  <p className="mt-2 text-pretty">{conversation.prompt}</p>
-                </AssistantMessage>
-
-                <div className="chat-surface chat-composer space-y-3 rounded-3xl p-4 sm:p-5">
-                  {expiryNotice ? (
-                    <p role="alert" className="border border-warning bg-warning/10 p-3 text-sm">
-                      {expiryNotice}
-                    </p>
-                  ) : null}
-                  {voiceRetry ? (
-                    <div role="alert" className="space-y-2 border border-warning bg-warning/10 p-3 text-sm">
-                      <p>
-                        Your spoken answer was transcribed but did not reach us. It has not been lost.
-                      </p>
-                      <blockquote className="whitespace-pre-wrap border-l-2 border-violet-600 bg-surface p-3 leading-7">
-                        {voiceRetry.transcript}
-                      </blockquote>
-                      <Button
-                        type="button"
-                        disabled={sending}
-                        onClick={() =>
-                          void sendSpokenAnswer(voiceRetry.id, voiceRetry.transcript, voiceRetry.timedOut)
-                        }
-                      >
-                        Send my spoken answer again
-                      </Button>
-                    </div>
-                  ) : null}
-                  {prose && !typingOnly && !conversation.voice_input_available ? (
-                    <p className="text-xs" data-testid="voice-not-offered">
-                      Answering by voice is not switched on for this assessment. Please type your
-                      answer below.
-                    </p>
-                  ) : null}
-                  {showVoice ? (
-                    <div hidden={voiceRetry !== null}>
-                      <VoiceAnswer
-                        key={turnKey}
-                        ref={voiceRef}
-                        conversationId={conversation.conversation_id}
-                        turnSeq={conversation.turn_seq}
-                        disabled={inputDisabled || !isAnswerEmpty(value)}
-                        onPhaseChange={setVoicePhase}
-                        onTranscribed={(id, transcript, byClock) =>
-                          void sendSpokenAnswer(id, transcript, byClock)
-                        }
-                        onSwitchToTyping={() => {
-                          setTypingOnly(true);
-                          setVoicePhase("idle");
-                          void resync();
-                        }}
-                      />
-                    </div>
-                  ) : null}
-                  {showTyping && fieldHooks && value !== null ? (
-                    <QuestionRenderer
-                      // A follow-up or a re-ask has no question row of its
-                      // own; it is prose, and prose renders as a short answer.
-                      question={question ?? proseTurn(turnKey)}
-                      prompt={conversation.prompt}
-                      value={value}
-                      onChange={setValue}
+                </div>
+                <div className="ml-auto flex items-center gap-2">
+                  {interview.voice_input_available ? (
+                    <MicButton
+                      key={turnKey}
+                      ref={micRef}
+                      conversationId={interview.conversation_id}
                       disabled={inputDisabled}
-                      autosave={autosave}
-                      fieldHooks={fieldHooks}
-                      onSubmitShortcut={() => void submit({ timedOut: false })}
+                      getText={getText}
+                      onText={onSpoken}
+                      onActiveChange={setMicActive}
+                      onNotice={setMicNotice}
                     />
                   ) : null}
-                  {showTyping ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <AutosaveIndicator state={autosave} />
-                      <div className="ml-auto flex items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="rounded-full"
-                          disabled={inputDisabled || isAnswerEmpty(value)}
-                          onClick={() => setValue(question ? emptyAnswerFor(question) : { text: "" })}
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          Clear
-                        </Button>
-                        <Button
-                          size="icon"
-                          className="h-11 w-11 rounded-full"
-                          title="Send"
-                          disabled={inputDisabled || !complete}
-                          onClick={() => void submit({ timedOut: false })}
-                        >
-                          {sending ? (
-                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <ArrowUp className="h-5 w-5" aria-hidden="true" />
-                          )}
-                          <span className="sr-only">{sending ? "Sending" : "Send"}</span>
-                        </Button>
-                      </div>
-                    </div>
-                  ) : null}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="rounded-full"
+                    disabled={inputDisabled || micActive || text === ""}
+                    onClick={() => setDraft(EMPTY)}
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    Clear
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    className="h-11 w-11 rounded-full"
+                    title="Send"
+                    disabled={inputDisabled || text.trim() === ""}
+                    onClick={() => void send()}
+                  >
+                    {sending ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <ArrowUp className="h-5 w-5" aria-hidden="true" />
+                    )}
+                    <span className="sr-only">{sending ? "Sending" : "Send"}</span>
+                  </Button>
                 </div>
               </div>
-            ) : null}
+            </div>
+          ) : null}
 
-            {/* Scroll target. An empty node rather than scrolling the last bubble,
-                so the view lands below the newest message instead of pinning its
-                top edge to the bottom of the viewport. */}
-            <div ref={endRef} aria-hidden="true" />
-          </div>
+          {/* Scroll target, below the newest message. */}
+          <div ref={endRef} aria-hidden="true" />
         </div>
       </div>
     </div>
   );
-}
-
-/** The question shape a prose follow-up or re-ask renders through. It has no
- *  row on the server, so its id is the turn key. */
-function proseTurn(turnKey: string): QuestionOut {
-  return {
-    id: turnKey,
-    question_type: "short_answer",
-    payload: {},
-    time_allocation_seconds: 0,
-  };
 }

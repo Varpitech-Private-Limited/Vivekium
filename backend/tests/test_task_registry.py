@@ -67,18 +67,14 @@ def test_every_task_name_is_namespaced() -> None:
         "app.workers.tasks_media",
         "app.workers.tasks_proctoring",
         "app.workers.tasks_questions",
-        # PLAN-p3 WP3: the spoken-answer transcription task.
-        "app.workers.tasks_voice",
         # The platform security email (auth hardening, 2026-09-29).
         "app.workers.tasks_security_email",
         # The webhook receiver (task 3.10) and the two tasks it queues.
         "app.workers.tasks_webhooks",
         "app.workers.entrypoints.webhooks",
         "app.workers.dispatch",
-        "app.workers.container",
         "app.workers.runtime",
         "app.workers.entrypoints.lambda_worker",
-        "app.workers.entrypoints.ecs_task",
     ],
 )
 def test_every_deferred_import_in_a_worker_module_resolves(module_name: str) -> None:
@@ -213,14 +209,13 @@ EXPECTED_QUEUE = {
     "pickready.send_security_email": Queue.WAITING_PERSON,
     "pickready.process_candidate_project": Queue.WAITING_PERSON,
     "pickready.generate_candidate_questions": Queue.SCORING,
+    "pickready.write_interview_question": Queue.WAITING_PERSON,
     "pickready.draft_job_skills": Queue.WAITING_PERSON,
     "pickready.start_waiting_matching": Queue.WAITING_PERSON,
     "pickready.draft_leadership": Queue.WAITING_PERSON,
     "pickready.research_company_profile": Queue.WAITING_PERSON,
-    "pickready.transcribe_voice_answer": Queue.WAITING_PERSON,
     "pickready.verify_direct_upload": Queue.WAITING_PERSON,
     "pickready.run_functional_assessment": Queue.SCORING,
-    "pickready.review_paper_coding": Queue.SCORING,
     "pickready.generate_proctoring_report": Queue.SCORING,
     "pickready.generate_vhint_analysis": Queue.SCORING,
     "pickready.suggest_vhint_outcomes": Queue.WAITING_PERSON,
@@ -230,7 +225,6 @@ EXPECTED_QUEUE = {
     "pickready.parse_resume": Queue.BULK,
     "pickready.index_document": Queue.BULK,
     "pickready.parse_bgv_reply": Queue.BULK,
-    "pickready.process_assessment_video": Queue.BULK,
     "pickready.send_email": Queue.MAIL,
     "pickready.send_lifecycle_email": Queue.MAIL,
     "pickready.send_application_confirmation": Queue.MAIL,
@@ -276,13 +270,6 @@ def test_every_scheduled_sweep_waits_in_data_duties() -> None:
     one thing and run in another."""
     wrong = [e.task for e in SCHEDULE if resolve(e.task).queue is not Queue.DATA_DUTIES]
     assert not wrong, wrong
-
-
-def test_only_video_processing_starts_a_container() -> None:
-    assert [spec.name for spec in all_specs() if spec.container] == [
-        "pickready.process_assessment_video"
-    ]
-    assert {spec.placement for spec in all_specs()} == {"ecs", "lambda"}
 
 
 def test_the_queues_are_the_queues_terraform_creates() -> None:

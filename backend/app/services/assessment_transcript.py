@@ -25,6 +25,7 @@ from app.services import ppi_interview
 from app.services.assessment_formats import rendering as format_rendering
 from app.services.assessment_formats import scoring as format_scoring
 from app.services.assessment_formats import types as question_types
+from app.services.miti import interview
 
 
 async def conversation_for(
@@ -134,6 +135,8 @@ def _answer_detail(
                 record.auto_score if record is not None else None
             )
         )
+    if row.question_type == interview.QUESTION_TYPE:
+        detail.grade_word, detail.reason = interview.report_word(record)
     if row.question_type in (question_types.EVIDENCE_BASED, question_types.CODING):
         detail.evaluation_reasoning = evaluation.get("reasoning") or None
         detail.evaluation_citations = [str(item) for item in evaluation.get("citations") or []]

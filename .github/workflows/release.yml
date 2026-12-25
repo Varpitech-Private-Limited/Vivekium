@@ -104,7 +104,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        # python: backend/ (api, workers, migrate, media task). node: frontend/ (web).
+        # python: backend/ (api, voice-relay, workers, migrate). node: frontend/ (web).
         include:
           - image: python
             context: backend
@@ -463,6 +463,7 @@ jobs:
             [ "${resolved##*@}" = "$2" ] || { echo "::error::$1 runs ${resolved##*@}, expected $2"; exit 1; }
           }
           runs api "$PYTHON_DIGEST"
+          runs voice-relay "$PYTHON_DIGEST"
           runs worker "$PYTHON_DIGEST"
           runs worker-long "$PYTHON_DIGEST"
           runs web "$NODE_DIGEST"
@@ -584,9 +585,9 @@ jobs:
           set -euo pipefail
           last="$(git tag --list 'release-*' --sort=-creatordate | head -n 1)"
           if [ -n "$last" ] && git diff --quiet "$last" "$GITHUB_SHA" -- \
-            backend/app/prompts backend/app/services/assessment_paper backend/app/services/vhint \
+            backend/app/prompts backend/app/services/assessment_paper backend/app/services/assessment_conversation backend/app/services/vhint \
             backend/app/services/projects backend/app/services/llm_router.py backend/app/config/llm_providers.py \
-            backend/app/scripts/sample_papers.py backend/app/scripts/release_samples.py; then
+            backend/app/scripts/sample_interviews.py backend/app/scripts/release_samples.py; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"

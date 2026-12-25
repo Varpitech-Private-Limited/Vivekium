@@ -24,10 +24,9 @@ silence.
 THE QUEUE, NOT THE CALLER, DECIDES WHO RUNS IT
 ----------------------------------------------
 A message is the dispatch payload (`payload_for`) and nothing else. The worker
-function consuming the queue runs it (`entrypoints/lambda_worker`), or, for the
-one `container=True` task, starts a Fargate task with it
-(`workers/container.py`). Nothing here holds `iam:PassRole` or invokes a
-function, so the API can enqueue and can start nothing itself.
+function consuming the queue runs it (`entrypoints/lambda_worker`). Nothing
+here holds `iam:PassRole` or invokes a function, so the API can enqueue and can
+start nothing itself.
 
 TIMEOUTS ARE EXPLICIT, BECAUSE THIS EXACT MISTAKE HAS BEEN MADE HERE BEFORE
 --------------------------------------------------------------------------
@@ -156,8 +155,8 @@ def payload_for(
     args: Sequence[Any],
     kwargs: dict,
 ) -> dict:
-    """The one wire format: an SQS message body, a schedule's input and the
-    Fargate task's assignment are all exactly this shape.
+    """The one wire format: an SQS message body and a schedule's input are
+    exactly this shape.
 
     Arguments are JSON, which is what Celery's `task_serializer="json"` already
     required, so nothing that was dispatchable before has become undispatchable.
@@ -202,7 +201,7 @@ def _ledger_row(spec: TaskSpec, run_id: str, args, kwargs, **meta):
     from app.workers import jobs
 
     return jobs.new_row(
-        run_id, kind=spec.name, route=spec.placement, args=args, kwargs=kwargs, **meta
+        run_id, kind=spec.name, route="lambda", args=args, kwargs=kwargs, **meta
     )
 
 
@@ -342,9 +341,8 @@ async def redrive(job: Any, attempt: int):
 
     Unlike the fast path this reports instead of raising, because the sweep is
     the thing that must record why a send failed. A sent message is acceptance
-    and nothing more: the worker's own claim is what makes the job `running`,
-    and a container start the platform refuses for capacity is recorded by the
-    worker (`container.start`), not here. `attempt` is the sweep's re-drive
+    and nothing more: the worker's own claim is what makes the job `running`.
+    `attempt` is the sweep's re-drive
     count; a new message is a new start, so it needs no token of its own.
 
     Returns a `jobs.Outcome`; a refusal is an outcome, not an exception.

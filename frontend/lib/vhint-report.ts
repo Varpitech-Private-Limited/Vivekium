@@ -1,5 +1,5 @@
-// V-HINT Analysis 4.0, exactly as docs/architecture/ASSESSMENT_PAPER_DESIGN.md
-// section 4 fixes it. One payload feeds the screen, the server PDF and the demo
+// V-HINT Analysis 4.0, exactly as docs/spec/V_HINT_ANALYSIS.md section 13 and
+// backend/app/schemas/vhint_report.py fix it. One payload feeds the screen, the server PDF and the demo
 // PDF. Every grade is a word; nothing here holds a score.
 
 export type Match = "Highly Matching" | "Matching" | "Partly Matching" | "Not Matching" | "Not assessed";
@@ -94,6 +94,26 @@ export type TranscriptItem = {
   explanation: string | null;
 };
 
+/** One main question of an AI interview (AI_INTERVIEW_DESIGN.md section 6): the
+ * question, its one extra turn when there was one, the answers, one grade word
+ * and a short reason. The position is the only number. */
+export type InterviewItem = {
+  position: number;
+  question: string;
+  extra_question?: string | null;
+  answer: string;
+  extra_answer?: string | null;
+  grade_word: Match;
+  reason: string;
+};
+
+/** A paper or older transcript item reads as before; an interview item carries a grade word. */
+export const isInterviewItem = (item: TranscriptItem | InterviewItem): item is InterviewItem => "grade_word" in item;
+
+/** Every item of a paper or older report, in order. Interview items are left out. */
+export const paperItems = (transcript: VHintReport["transcript"]): TranscriptItem[] =>
+  transcript.sections.flatMap((section) => section.items.filter((item): item is TranscriptItem => !isInterviewItem(item)));
+
 export type EmployerCheck = {
   employer: string;
   response: string;
@@ -106,7 +126,8 @@ export type EmployerCheck = {
 };
 
 export type VHintReport = {
-  report_version: "4.0";
+  /** 4.0 is the paper and every older report; 4.1 is the AI interview. */
+  report_version: "4.0" | "4.1";
   from_earlier_assessment: boolean;
   header: {
     title: string;
@@ -151,7 +172,12 @@ export type VHintReport = {
     review_note: string | null;
   };
   background: { status: string; employers: EmployerCheck[] };
-  transcript: { note: string; sections: { key: string; label: string; items: TranscriptItem[] }[] };
+  transcript: {
+    note: string;
+    /** Why the overall grade was lowered for abuse or an attempt to manipulate the AI. Interview reports only. */
+    conduct_note?: string | null;
+    sections: { key: string; label: string; items: (TranscriptItem | InterviewItem)[] }[];
+  };
 };
 
 /** What `GET /vhint/links/{link_id}` adds beside the report for the reader: the
