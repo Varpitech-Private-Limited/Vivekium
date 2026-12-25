@@ -45,6 +45,24 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 - **Embedding index provenance.** Every vector (chunk, profile, job, AI Reach role) records its model, contract version and time in the statement that writes it (`embeddings.provenance_for`; sweep `tests/test_embedding_provenance_reads.py`). With `EMBEDDING_PROVENANCE_FILTER` on (default off, on only after `scripts/reembed.py` has stamped every vector), a semantic read compares only vectors carrying the current stamp (`embeddings.current_stamp`): retrieval and the candidate's job board exclude any other and log the count, AI Reach re-embeds and stamps it (AI-04). Off, every vector is compared. `pickready.repair_semantic_index` re-embeds NULL, retired or wrong-width vectors.
 - **Evaluation honesty.** Human-labelled sets are never synthesised; quality metrics are `unavailable` until they exist. Never imply a live vendor call succeeded unless `docs/verification/VERIFICATION_RESULTS.md` records it (`test_no_live_vendor_claims.py`).
 
+## Model output is untrusted (S4)
+
+Every structured output path is validated in code before anything is stored or shown. Cases: `tests/test_attack_model_output.py` unless named.
+
+| Output path | Check |
+|---|---|
+| Dimension evaluator (`miti.pipeline.parse_result`) | Band from the closed list; a ref not supplied is dropped and recorded (`dropped_count`, digests); a band with no real ref is insufficient evidence |
+| Evidence-answer evaluation (`assessment_formats.evaluation`) | Score and criteria in range; every citation copied from the answer; no figure in the reasoning (`siddhi.numbers.scan_text`) |
+| Report remark (`siddhi.remarks.bounded_remark`) | Word range, no figure, no grade word (`siddhi.numbers.grade_words`), banned phrases, an evidence anchor, no invented term; else the template, recorded |
+| Gap probes (`gap_analysis._write_probes`) | Count, word range, no figure, no grade word, no repeated question, banned phrases; else the deterministic probes |
+| Report statements (`siddhi.citations`) | Every statement cites a ref in the evaluation's evidence set or rendering raises (`UnknownEvidence`) |
+| Project interpretation (`projects.ai_reasoning.validate_interpretation`) | Strength and claim labels from fixed vocabularies; a capability keeps only refs to findings in the pack; a rating-shaped number refuses the whole interpretation |
+| Team review rewrite (`api.candidates.rewrite_is_acceptable`) | Length, and no figure or grade word the reviewer did not write; else the reviewer's own text |
+| BGV reply extraction (`bgv.validate_parsed_fields`) | Exactly the seven keys, bounded strings, a non-object or all-null reply refused |
+| AI Reach contacts (`web_research`) | A contact is attached only when it appears on a retrieved page of that company (`tests/test_web_research_contacts.py`) |
+| Coding review (`assessment_paper.coding_review`) | Band from the closed list, citations copied from the program (its own tests; not this lane's file) |
+| Any JSON reply | `agent_loop.json_object`: anything but one object is a failed attempt (AI-12) |
+
 ## Pending or proposed (do not describe as built)
 
 - The human-labelled grading set (OPEN Q-32), and the open rows of [AI design](../architecture/AI_DESIGN.md) section 2.

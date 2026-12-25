@@ -410,6 +410,14 @@ async def _write_probes(
                         "remove scores, percentages, ratings out of a total, and percentiles",
                     )
                 )
+            if siddhi_numbers.grade_words(probe):
+                defects.append(
+                    agent_loop.Defect(
+                        "grade_word",
+                        location,
+                        "a probe is a question, never a verdict: remove the grade word",
+                    )
+                )
             if _repeats_question(probe, asked):
                 defects.append(
                     agent_loop.Defect(

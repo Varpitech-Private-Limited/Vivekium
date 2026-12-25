@@ -469,6 +469,15 @@ async def bounded_remark(
                     ),
                 )
             )
+        if numbers.grade_words(value):
+            defects.append(
+                agent_loop.Defect(
+                    "grade_word",
+                    f"remark.{name}",
+                    "do not write a grade word; the grade is given separately. "
+                    "Describe the evidence in words only.",
+                )
+            )
         defects.extend(
             agent_loop.banned_phrase_gate(
                 value,
