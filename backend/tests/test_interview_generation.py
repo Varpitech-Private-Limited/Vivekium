@@ -45,7 +45,7 @@ class Model:
         self.requests: list[dict] = []
 
     async def __call__(self, task: str, messages: list[dict], *args: Any, **kwargs: Any) -> str:
-        assert task == interview_model.WRITE_TASK
+        assert task == (interview_model.WRITE_TASK if "candidate" in json.loads(messages[1]["content"]) else interview_model.RUBRIC_TASK)
         request = json.loads(messages[1]["content"])
         self.requests.append(request)
         answer = self.bend(len(self.requests), request, interview_model.write(request))

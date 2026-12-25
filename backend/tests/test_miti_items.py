@@ -453,7 +453,7 @@ def test_code_assigns_the_number_inside_the_band_it_was_given(band, position, sc
 def test_no_grading_prompt_asks_the_model_for_a_number() -> None:
     from app.prompts import fragments, registry
 
-    for name in (items.SCORING_PROMPT,):
+    for name in (items.SCORING_PROMPT, items.CRITERIA_PROMPT):
         text = registry.render(name, candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA)
         assert not re.search(r"\binteger\b|\b0\s*-\s*100\b|\"score\"|\d", text), name
 

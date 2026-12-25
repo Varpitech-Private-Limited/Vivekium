@@ -791,6 +791,19 @@ async def _judge_item() -> None:
     )
 
 
+async def _judge_criteria() -> None:
+    """The criterion grader: an AI interview rubric with criteria, main and
+    extra turn answers, both carrying pay."""
+    from app.services.miti import items, live
+
+    await items._rubric_judgement(
+        None, framing=QUESTION, invoke=live._item_invoke, answer=_answer(), extra=_answer(),
+        rubric={"what_good_looks_like": "Ran it.", "criteria": [{"shows": "Names a run.", "probe": "Which run?"}] * 3,
+                "bands": {}},
+        related=f"Another answer.\n{_answer()}", want_reason=True,
+    )
+
+
 async def _coding_review() -> None:
     from app.services.assessment_paper import coding_review
 
@@ -866,7 +879,7 @@ async def _verification_email() -> None:
 
 @every_disguise
 @pytest.mark.parametrize("ask", [
-    _classify, _evaluate, _fill_blank, _judge_item, _coding_review, _remark, _probes,
+    _classify, _evaluate, _fill_blank, _judge_item, _judge_criteria, _coding_review, _remark, _probes,
     _project, _verification_email,
 ])
 async def test_what_a_candidate_wrote_reaches_no_model_with_pay(monkeypatch, ask) -> None:

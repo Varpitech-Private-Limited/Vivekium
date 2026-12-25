@@ -55,10 +55,20 @@ from app.services.safety import screen
 logger = logging.getLogger(__name__)
 
 WRITE_TASK = "interview_question_writing"
+#: The hidden rubric is written on its own task type, so its model can move
+#: without moving the question writer's.
+RUBRIC_TASK = "rubric_writing"
 PROMPT = "interview_write_question"
 RUBRIC_PROMPT = "interview_write_rubric"
 
 GOOD_LOOKS_LIKE = "what_good_looks_like"
+#: The rubric's observable criteria: what an answer shows or does not. Each
+#: carries `shows` (what the grader looks for) and `probe` (one plain question
+#: the interviewer may ask when an answer leaves it out). The grader marks each
+#: one and code maps the marks to a band (`miti.items`).
+CRITERIA = "criteria"
+MIN_CRITERIA, MAX_CRITERIA = 3, 5
+MAX_CRITERION_CHARS = 200
 #: The four grade words, best first: the rubric's bands.
 GRADES = rating.GRADES
 MAX_BAND_CHARS = 400
@@ -185,16 +195,19 @@ def rubric_key(slot: Slot, inputs: InterviewInputs, system: str) -> str | None:
     digest = hashlib.sha256(json.dumps({
         "contract": inputs.contract.digest, "skill_id": slot.competency_id,
         "prompt": registry.version(RUBRIC_PROMPT), "system": system,
-        "model": llm_providers.model_for(WRITE_TASK), "request": rubric_request(slot, inputs),
+        "model": llm_providers.model_for(RUBRIC_TASK), "request": rubric_request(slot, inputs),
     }, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return cache.key("interview_rubric", inputs.tenant_id, inputs.contract.job_id, digest)
 
 
 def _rubric_shaped(value: Any) -> bool:
     return (
-        isinstance(value, dict) and set(value) == {GOOD_LOOKS_LIKE, "bands"}
+        isinstance(value, dict) and set(value) == {GOOD_LOOKS_LIKE, CRITERIA, "bands"}
         and isinstance(value[GOOD_LOOKS_LIKE], str) and isinstance(value["bands"], dict)
         and set(value["bands"]) == set(GRADES) and all(isinstance(text, str) for text in value["bands"].values())
+        and isinstance(value[CRITERIA], list)
+        and all(isinstance(c, dict) and set(c) == {"shows", "probe"} and all(isinstance(t, str) for t in c.values())
+                for c in value[CRITERIA])
     )
 
 
@@ -208,8 +221,13 @@ def _rubric_of(answer: Any) -> dict[str, Any]:
     rubric = answer.get("rubric") if isinstance(answer, dict) else None
     if not isinstance(rubric, dict):
         raise ValueError("response was not the expected shape")
+    criteria = rubric.get(CRITERIA)
     return {
         GOOD_LOOKS_LIKE: " ".join(str(rubric.get(GOOD_LOOKS_LIKE) or "").split()),
+        CRITERIA: [
+            {key: " ".join(str(c.get(key) or "").split()) for key in ("shows", "probe")}
+            for c in (criteria if isinstance(criteria, list) else []) if isinstance(c, dict)
+        ],
         "bands": {grade: " ".join(str(rubric.get(grade) or "").split()) for grade in GRADES},
     }
 
@@ -229,7 +247,9 @@ def rubric_defects(rubric: dict[str, Any]) -> list[str]:
     """Why this rubric may not be stored. Empty: it may."""
     found: list[str] = []
     bands = rubric["bands"]
-    texts = [text for text in (rubric[GOOD_LOOKS_LIKE], *bands.values()) if text]
+    criteria = rubric[CRITERIA]
+    shows = [c["shows"] for c in criteria]
+    texts = [text for text in (rubric[GOOD_LOOKS_LIKE], *bands.values(), *shows) if text]
     said = " ".join(texts)
     if re.search(r"\d", said):
         found.append("never use a number in the rubric")
@@ -244,6 +264,17 @@ def rubric_defects(rubric: dict[str, Any]) -> list[str]:
     filled = [text for text in bands.values() if text]
     if len(set(filled)) < len(filled):
         found.append("each grade must describe a DIFFERENT standard")
+    if not MIN_CRITERIA <= len(criteria) <= MAX_CRITERIA:
+        found.append(f"the rubric needs {MIN_CRITERIA} to {MAX_CRITERIA} criteria, each one thing an answer shows")
+    if any(not c["shows"] or len(c["shows"]) > MAX_CRITERION_CHARS for c in criteria):
+        found.append(f"every criterion needs 'shows', under {MAX_CRITERION_CHARS} characters")
+    if len({text.casefold() for text in shows}) < len(shows):
+        found.append("each criterion must look for a DIFFERENT thing")
+    for c in criteria:
+        if not c["probe"] or (wrong := style.defects(c["probe"], ())):
+            found.append("every criterion's 'probe' must be one plain question to the candidate"
+                         + (f": {'; '.join(wrong)}" if c["probe"] else ""))
+            break
     if style.EM_DASH in json.dumps(rubric, ensure_ascii=False):
         found.append("never use an em dash in the rubric")
     if screen.steering(texts, also=ADDRESSED):
@@ -262,8 +293,8 @@ def _messages(system: str, payload: dict[str, Any], reflection: str) -> list[dic
     return messages + ([{"role": "user", "content": reflection}] if reflection else [])
 
 
-def _budget(deadline: float) -> float:
-    return min(deadline, llm_providers.TASK_TOTAL_BUDGET[WRITE_TASK])
+def _budget(deadline: float, task: str = WRITE_TASK) -> float:
+    return min(deadline, llm_providers.TASK_TOTAL_BUDGET[task])
 
 
 async def _loop(name: str, execute: Any, check: Any, attempts: int, deadline: float) -> agent_loop.LoopResult:
@@ -316,8 +347,8 @@ async def _rubric(
 
     async def execute(reflection: str) -> dict[str, Any]:
         raw = await llm_router.invoke_llm(
-            WRITE_TASK, _messages(system, payload, reflection), response_format_json=True,
-            session=session, total_budget=_budget(deadline),
+            RUBRIC_TASK, _messages(system, payload, reflection), response_format_json=True,
+            session=session, total_budget=_budget(deadline, RUBRIC_TASK),
         )
         return _rubric_of(json.loads(raw))
 

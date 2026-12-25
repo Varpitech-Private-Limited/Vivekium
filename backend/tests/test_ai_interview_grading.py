@@ -20,6 +20,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.config import llm_providers
+
 from app.schemas.vhint_report import VHintReport
 from app.services import rating
 from app.services.assessment_contract import ContractSkill
@@ -134,6 +136,7 @@ async def test_the_main_and_the_follow_up_answer_are_graded_together_on_the_rubr
     assert "accent" in system and "speech recognition" in system
     assert record.ai_evaluation_json == {
         "grade_word": rating.GRADE_MATCHING, "reason": "Names the trade-off and what it cost.",
+        items.GRADING_KEY: {"models": [llm_providers.model_for(items.EVALUATION_TASK)], "dropped_quotes": 0},
     }
 
 
@@ -175,7 +178,9 @@ async def test_a_failed_judgement_is_not_assessed_and_stores_no_word() -> None:
     record = _record("I designed the retry queue and measured the drop in failed orders each week.")
     grade = await _grade(skill, [_question(skill)], [record], _Judge("not json"))
     assert grade.status == ANSWER_NOT_ASSESSED and grade.score is None
-    assert record.ai_evaluation_json == {"grade_word": None, "reason": interview.NOT_ASSESSED_REASON}
+    assert {k: v for k, v in record.ai_evaluation_json.items() if k != items.GRADING_KEY} == {
+        "grade_word": None, "reason": interview.NOT_ASSESSED_REASON,
+    }
     assert interview.report_word(record) == ("Not assessed", interview.NOT_ASSESSED_REASON)
 
 
