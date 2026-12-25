@@ -90,3 +90,7 @@ The best candidate is saved under `backend/app/evaluation/prompt_candidates/<pro
 ## The weekly review sheet
 
 `python -m app.scripts.review_sheet export --days 7 --out week.csv` finds the window's interview answers a reviewer disagreed with (Team Review divergence) or whose grade is uncertain (not assessed, held for review, repeated grades spread), anonymises question and answer with Yukti's scrub (name, employers and colleges the parser found, emails, phones, profile links) and writes an E2 sheet plus `week.csv.cases.json`. Fill it as above, then `import --sheet week.csv --labeller <id>`: only the graded rows enter `datasets/reasoning/2026.Q4.review/` as `production_sample` cases with human labels. A refused sheet leaves the dataset unchanged.
+
+## Shadow weights for Yukti
+
+`backend/app/evaluation/shadow_weights.py` fits a non-negative (monotone) logistic model from Yukti's five part values to recruiter decisions and reports the shares beside the owner's S-21 weights. It never affects ranking: it imports nothing from the product and nothing reaches it (tested). Below 50 decisions, or with one kind of decision only, it reports "not enough data". Yukti stores which parts were present, not their values, so it runs on fixtures until a writer records the values.
