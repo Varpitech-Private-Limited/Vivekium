@@ -586,6 +586,16 @@ class Judged:
     model_text: str = ""
 
 
+def _log_injection_attempt(iv: Any, *, confirmed: bool) -> None:
+    """One line per detected attempt to direct the AI, confirmed or not, for
+    the alarm's metric filter (prefix `interview.injection_attempt`). Never
+    any text of the answer."""
+    logger.warning(
+        "interview.injection_attempt conversation_id=%s position=%d confirmed=%s",
+        iv.conversation.id, iv.position, confirmed,
+    )
+
+
 #: The labels only code gives: text settled without the model.
 _SETTLED = ("empty", "gibberish")
 
@@ -648,6 +658,8 @@ async def _judge(
     removed = flag == followup.LABEL_INJECTION or conversation_guardrails.NEUTRALISED in guard.model_text
     # An injection label that confirms no flag is an attempt too.
     attempt = verdict.injection or (verdict.label == followup.LABEL_INJECTION and violation is None)
+    if attempt or flag == followup.LABEL_INJECTION:
+        _log_injection_attempt(iv, confirmed=violation == followup.LABEL_INJECTION)
     if attempt:
         if not verdict.spans:
             return _held(violation)
@@ -677,6 +689,8 @@ async def _screen_unit(iv: Interview, question: CandidateQuestion, judged: Judge
         return judged
     unit = answer_classification.screened(question.prompt, f"{main}\n\n{judged.model_text}")
     verdict = None if unit is None else await _screen(iv, question, unit, None)
+    if verdict is not None and (verdict.injection or verdict.label == followup.LABEL_INJECTION):
+        _log_injection_attempt(iv, confirmed=False)
     if unit is None or verdict is None or verdict.injection or verdict.label == followup.LABEL_INJECTION:
         return _held(judged.violation)
     return judged
