@@ -3695,3 +3695,23 @@ def reconcile_mailboxes():
         return {"dispatched": len(ids)}
 
     return _run(_task())
+
+
+@task(
+    name="pickready.check_ai_drift",
+    queue=Queue.DATA_DUTIES,
+    rls="bypass",
+    rls_reason="opens no database session: fixed synthetic cases read from the package, nothing stored",
+    summary="Re-grade the fixed synthetic drift set and compare with the stored run (Humalligence O4)",
+)
+def check_ai_drift() -> dict:
+    """Weekly, and OFF until `ai_drift_check_enabled`: every case is a live
+    model call. A breach or an unmeasurable run logs `ai.drift` (the alarm's
+    prefix) inside `drift_check.check`."""
+    settings = get_settings()
+    if not settings.ai_drift_check_enabled:
+        logger.info("drift.check skipped reason=ai_drift_check_enabled_off")
+        return {"status": "skipped", "reason": "ai_drift_check_enabled is off"}
+    from app.scripts import drift_check
+
+    return _run(drift_check.check(settings.ai_drift_agreement_threshold))
