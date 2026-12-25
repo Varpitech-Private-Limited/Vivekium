@@ -57,7 +57,7 @@ async def test_generate_jd_valid_llm_json(monkeypatch):
             '"skills": ["Python", "FastAPI"], "experience_years": 5}'
         )
 
-    monkeypatch.setattr(jd_generation.llm_router, "chat_completion", _ok)
+    monkeypatch.setattr(jd_generation.llm_router, "invoke_llm", _ok)
     jd = await jd_generation.generate_job_description(_SAMPLE_BRIEF)
     _assert_valid_jd_shape(jd)
     assert jd["reporting_to"] == "Engineering Manager"
@@ -68,22 +68,23 @@ async def test_generate_jd_valid_llm_json(monkeypatch):
 @pytest.mark.asyncio
 async def test_generate_jd_tolerates_code_fence_and_coerces(monkeypatch):
     # Model wraps JSON in a markdown fence, returns skills as a blob string and
-    # experience_years as "8 years"; all must be coerced.
+    # experience_years as "5 years"; all must be coerced. (Was "8 years" before
+    # the writing harness: a number the brief does not carry is now rejected.)
     async def _fenced(*a, **k):
         return (
             "```json\n"
             '{"role": "Lead the data team", '
             '"responsibilities": "Own pipelines\\nMentor analysts", '
             '"skills": "SQL, dbt, Airflow", '
-            '"experience_years": "8 years", "reportees": "4"}\n'
+            '"experience_years": "5 years", "reportees": "4"}\n'
             "```"
         )
 
-    monkeypatch.setattr(jd_generation.llm_router, "chat_completion", _fenced)
+    monkeypatch.setattr(jd_generation.llm_router, "invoke_llm", _fenced)
     jd = await jd_generation.generate_job_description(_SAMPLE_BRIEF)
     _assert_valid_jd_shape(jd)
     assert jd["skills"] == ["SQL", "dbt", "Airflow"]
-    assert jd["experience_years"] == 8
+    assert jd["experience_years"] == 5
     assert len(jd["responsibilities"]) == 2
 
 
@@ -100,7 +101,7 @@ async def test_generate_jd_corrective_retry(monkeypatch):
             '"responsibilities": ["Ship features"], "skills": ["Go"]}'
         )
 
-    monkeypatch.setattr(jd_generation.llm_router, "chat_completion", _prose_then_json)
+    monkeypatch.setattr(jd_generation.llm_router, "invoke_llm", _prose_then_json)
     jd = await jd_generation.generate_job_description(_SAMPLE_BRIEF)
     assert calls["n"] == 2  # first response unparseable -> one corrective retry
     _assert_valid_jd_shape(jd)
@@ -112,7 +113,7 @@ async def test_generate_jd_falls_back_to_template_when_unavailable(monkeypatch):
     async def _boom(*a, **k):
         raise jd_generation.llm_router.LLMUnavailableError("all providers down")
 
-    monkeypatch.setattr(jd_generation.llm_router, "chat_completion", _boom)
+    monkeypatch.setattr(jd_generation.llm_router, "invoke_llm", _boom)
     jd = await jd_generation.generate_job_description(_SAMPLE_BRIEF)
     _assert_valid_jd_shape(jd)
     # Template is built from the brief and clearly marked for HR review.
@@ -130,21 +131,53 @@ async def test_generate_jd_unusable_output_falls_back(monkeypatch):
     async def _empty(*a, **k):
         return '{"reporting_to": "Someone"}'
 
-    monkeypatch.setattr(jd_generation.llm_router, "chat_completion", _empty)
+    monkeypatch.setattr(jd_generation.llm_router, "invoke_llm", _empty)
     jd = await jd_generation.generate_job_description(_SAMPLE_BRIEF)
     _assert_valid_jd_shape(jd)
     assert jd_generation.TEMPLATE_NOTICE in jd["role"]
 
 
 @pytest.mark.asyncio
-async def test_generate_jd_unexpected_llm_error_falls_back(monkeypatch):
+async def test_generate_jd_unexpected_error_is_a_bug_and_raises(monkeypatch):
+    """Changed with the writing harness: the loop degrades on the router's
+    outage and on a malformed answer, and lets a programmer error raise
+    (agent_loop, AI-12). The router wraps every transport failure, so a bare
+    RuntimeError reaching here is a bug, not an outage."""
     async def _explode(*a, **k):
         raise RuntimeError("socket exploded")
 
-    monkeypatch.setattr(jd_generation.llm_router, "chat_completion", _explode)
+    monkeypatch.setattr(jd_generation.llm_router, "invoke_llm", _explode)
+    with pytest.raises(RuntimeError):
+        await jd_generation.generate_job_description(_SAMPLE_BRIEF)
+
+
+@pytest.mark.asyncio
+async def test_the_per_key_path_rejects_an_invented_number_once_then_templates(monkeypatch):
+    calls: list[list[dict]] = []
+
+    async def _invented(task, messages, *a, **k):
+        calls.append(messages)
+        return (
+            '{"role": "Join a team of 40 engineers.", "responsibilities": ["Ship features"], '
+            '"skills": ["Go"]}'
+        )
+
+    monkeypatch.setattr(jd_generation.llm_router, "invoke_llm", _invented)
     jd = await jd_generation.generate_job_description(_SAMPLE_BRIEF)
-    _assert_valid_jd_shape(jd)
+    assert len(calls) == 2  # one corrective retry, never more
+    assert "remove 40" in calls[1][-1]["content"]
     assert jd_generation.TEMPLATE_NOTICE in jd["role"]
+    assert jd_generation.TEMPLATE_NOTICE in jd["description"]
+
+
+@pytest.mark.asyncio
+async def test_the_per_key_path_skips_the_model_when_the_brief_backs_nothing(monkeypatch):
+    async def _never(*a, **k):
+        raise AssertionError("the model was called")
+
+    monkeypatch.setattr(jd_generation.llm_router, "invoke_llm", _never)
+    jd = await jd_generation.generate_job_description({})
+    _assert_valid_jd_shape(jd)
 
 
 @pytest.mark.asyncio
@@ -152,7 +185,7 @@ async def test_generate_jd_empty_brief_never_raises(monkeypatch):
     async def _boom(*a, **k):
         raise jd_generation.llm_router.LLMUnavailableError("down")
 
-    monkeypatch.setattr(jd_generation.llm_router, "chat_completion", _boom)
+    monkeypatch.setattr(jd_generation.llm_router, "invoke_llm", _boom)
     jd = await jd_generation.generate_job_description({})
     _assert_valid_jd_shape(jd)
 
@@ -263,59 +296,139 @@ def test_strip_em_dashes_removes_every_dash_variant():
     assert "  " not in cleaned
 
 
-@pytest.mark.asyncio
-async def test_generate_jd_document_uses_llm_markdown(monkeypatch):
-    async def _ok(*a, **k):
-        return _GOOD_DOCUMENT
+# ── The Luna writing harness (2026-12-26) ────────────────────────────────────
+#
+# The model writes four prose slots as JSON; code writes everything else and
+# checks every slot. These replace the tests of the model-written Markdown
+# document, whose fence stripping and three-headings heuristic are gone.
 
-    monkeypatch.setattr(jd_generation.llm_router, "chat_completion", _ok)
+import json
+
+_GOOD_PROSE = {
+    "description": (
+        "We are hiring a Senior Backend Engineer to build the services our "
+        "recruitment platform runs on. You will own them in production, from the "
+        "first design conversation to the pager, and help shape how they grow."
+    ),
+    "role": "You own the backend platform end to end and set its technical direction.",
+    "responsibilities": ["Design and ship APIs.", "Review code and mentor engineers."],
+    "accountabilities": ["Platform reliability.", "The quality of shipped designs."],
+}
+
+
+def _prose(**changes) -> str:
+    return json.dumps({**_GOOD_PROSE, **changes})
+
+
+class _Model:
+    """`llm_router.invoke_llm`, answered from a list, recording every call."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls: list[tuple[list[dict], dict]] = []
+
+    async def __call__(self, task, messages, *args, **kwargs):
+        self.calls.append((messages, kwargs))
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def _install_model(monkeypatch, *answers) -> _Model:
+    model = _Model(*answers)
+    monkeypatch.setattr(jd_generation.llm_router, "invoke_llm", model)
+    return model
+
+
+@pytest.mark.asyncio
+async def test_generate_jd_document_assembles_the_checked_prose(monkeypatch):
+    model = _install_model(monkeypatch, _prose())
     result = await jd_generation.generate_jd_document(_DOC_BRIEF)
 
     assert result["generated_by_ai"] is True
-    assert result["jd_markdown"].startswith("## Description")
-    # `jd` is DERIVED from the document, so the two cannot contradict.
+    assert len(model.calls) == 1
+    # The strict schema of the four slots, named at the call.
+    assert model.calls[0][1]["response_format_json"] is True
+    assert model.calls[0][1]["schema"] == jd_generation.PROSE_SCHEMA
+    document = result["jd_markdown"]
+    assert document.startswith("## Description")
+    for heading in jd_generation.JD_SECTIONS:
+        assert f"## {heading}" in document
+    # Code-filled slots: the brief's skills verbatim, the band, the reporting line.
     assert result["jd"]["skills"] == ["Python", "FastAPI", "Postgres"]
+    assert "4 to 7 years" in document
+    assert "This role reports to the Engineering Manager." in document
     assert result["jd"]["reporting_to"] == "Engineering Manager"
+    assert jd_generation.TEMPLATE_NOTICE not in document
 
 
 @pytest.mark.asyncio
-async def test_generate_jd_document_strips_fence_and_em_dashes(monkeypatch):
-    async def _fenced(*a, **k):
-        return "```markdown\n" + _GOOD_DOCUMENT.replace(
-            "You own the backend platform", "You own the backend platform — fully"
-        ) + "\n```"
-
-    monkeypatch.setattr(jd_generation.llm_router, "chat_completion", _fenced)
-    result = await jd_generation.generate_jd_document(_DOC_BRIEF)
-
-    assert not result["jd_markdown"].startswith("```")
-    assert "—" not in result["jd_markdown"]
-
-
-@pytest.mark.asyncio
-async def test_generate_jd_document_retries_then_falls_back(monkeypatch):
-    calls = {"n": 0}
-
-    async def _prose_then_document(*a, **k):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            return "Sure! Here is a job description."
-        return _GOOD_DOCUMENT
-
-    monkeypatch.setattr(
-        jd_generation.llm_router, "chat_completion", _prose_then_document
+async def test_a_brief_backing_no_prose_slot_is_answered_without_a_model_call(monkeypatch):
+    model = _install_model(monkeypatch, AssertionError("the model was called"))
+    result = await jd_generation.generate_jd_document(
+        {"experience_min_years": 3, "experience_max_years": 5}
     )
+    assert model.calls == []
+    assert result["generated_by_ai"] is False
+    assert "3 to 5 years" in result["jd_markdown"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "fix"),
+    [
+        ({"role": "You own the backend platform \u2014 end to end, and set its direction."}, "em dash"),
+        ({"description": _GOOD_PROSE["description"] + " Join our 50 person team."}, "remove 50"),
+        ({"role": "You will report to the CTO and own the backend platform end to end."}, "reporting line"),
+        ({"description": _GOOD_PROSE["description"].replace("Senior Backend Engineer", "engineer")}, "exactly as the title"),
+        ({"role": "The brief does not establish much, so you own the backend platform."}, "banned"),
+        ({"role": "Own the platform. Write to jobs@example.com for details today."}, "email or web address"),
+        ({"description": "We are hiring a Senior Backend Engineer."}, "at least"),
+        ({"responsibilities": ["Design and ship APIs."]}, "bullet points"),
+        ({"accountabilities": ["Platform reliability.", "## Skills"]}, "no Markdown heading"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_failed_check_is_fed_back_once_and_a_fixed_draft_is_used(monkeypatch, changes, fix):
+    model = _install_model(monkeypatch, _prose(**changes), _prose())
     result = await jd_generation.generate_jd_document(_DOC_BRIEF)
-    assert calls["n"] == 2  # one corrective retry, not an infinite loop
+    assert len(model.calls) == 2
+    assert fix in model.calls[1][0][-1]["content"]
+    assert result["generated_by_ai"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_second_failure_ends_at_the_template_labelled_as_template(monkeypatch):
+    model = _install_model(monkeypatch, _prose(role="Join a team of 50 engineers who own the platform."))
+    result = await jd_generation.generate_jd_document(_DOC_BRIEF)
+    assert len(model.calls) == 2  # one corrective retry, never more
+    assert result["generated_by_ai"] is False
+    assert jd_generation.TEMPLATE_NOTICE in result["jd_markdown"]
+    assert "50" not in result["jd_markdown"]
+
+
+@pytest.mark.asyncio
+async def test_a_slot_the_brief_does_not_back_is_never_used(monkeypatch):
+    """Education has no field on the brief: whatever the model returns for a
+    slot it was told to leave empty, the catalogue line goes there."""
+    from app.services import generation_sufficiency as gs
+
+    _install_model(monkeypatch, _prose())
+    result = await jd_generation.generate_jd_document(_DOC_BRIEF)
+    assert gs.empty_state_copy("job_description.education.no_brief_detail") in result["jd_markdown"]
+
+
+@pytest.mark.asyncio
+async def test_generate_jd_document_retries_a_malformed_answer_once(monkeypatch):
+    model = _install_model(monkeypatch, "Sure! Here is a job description.", _prose())
+    result = await jd_generation.generate_jd_document(_DOC_BRIEF)
+    assert len(model.calls) == 2
     assert result["generated_by_ai"] is True
 
 
 @pytest.mark.asyncio
 async def test_generate_jd_document_template_when_llm_unavailable(monkeypatch):
-    async def _boom(*a, **k):
-        raise jd_generation.llm_router.LLMUnavailableError("all providers down")
-
-    monkeypatch.setattr(jd_generation.llm_router, "chat_completion", _boom)
+    _install_model(monkeypatch, jd_generation.llm_router.LLMUnavailableError("all providers down"))
     result = await jd_generation.generate_jd_document(_DOC_BRIEF)
 
     assert result["generated_by_ai"] is False
@@ -325,15 +438,13 @@ async def test_generate_jd_document_template_when_llm_unavailable(monkeypatch):
         assert f"## {heading}" in result["jd_markdown"]
     assert result["jd"]["skills"] == ["Python", "FastAPI", "Postgres"]
     assert "4 to 7 years" in result["jd_markdown"]
-    assert "—" not in result["jd_markdown"]
+    assert "\u2014" not in result["jd_markdown"]
 
 
 @pytest.mark.asyncio
 async def test_generate_jd_document_empty_brief_never_raises(monkeypatch):
-    async def _boom(*a, **k):
-        raise jd_generation.llm_router.LLMUnavailableError("down")
-
-    monkeypatch.setattr(jd_generation.llm_router, "chat_completion", _boom)
+    model = _install_model(monkeypatch, jd_generation.llm_router.LLMUnavailableError("down"))
     result = await jd_generation.generate_jd_document({})
+    assert model.calls == []
     assert result["jd_markdown"].strip()
     assert isinstance(result["jd"]["skills"], list)

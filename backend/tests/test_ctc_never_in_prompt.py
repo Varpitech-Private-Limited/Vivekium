@@ -94,14 +94,18 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "the resume text, through compensation_guard.redact_text",
         CANARY,
     ),
-    "app/services/jd_generation.py::generate_job_description": Builder(
-        "Phase 1",
-        "a staff brief through an allowlist (no compensation key)",
+    "app/services/jd_generation.py::_write_jd_json": Builder(
+        "Phase 1 (Luna writing harness 2026-12-26)",
+        "a staff brief through an allowlist (no compensation key); a corrective "
+        "instruction names slots and numbers the model itself wrote",
         CANARY,
         "the free-text `requirements` key is typed by staff; the only caller is a backfill script",
     ),
-    "app/services/jd_generation.py::generate_jd_document": Builder(
-        "Phase 1", "a staff brief through an allowlist (no compensation key)", CANARY
+    "app/services/jd_generation.py::_write_prose": Builder(
+        "Phase 1 (Luna writing harness 2026-12-26)",
+        "a staff brief through an allowlist (no compensation key); a corrective "
+        "instruction names slots and numbers the model itself wrote",
+        CANARY,
     ),
     # ── Phase 1: Sutra ──────────────────────────────────────────────────────
     "app/services/hiring/sutra.py::draft_skills._execute": Builder(
