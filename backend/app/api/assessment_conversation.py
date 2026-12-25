@@ -26,6 +26,7 @@ from app.api.deps import (
     get_optional_candidate,
     get_public_db,
 )
+from app.core.db import tenant_attribution
 from app.models.assessment import AssessmentConversation
 from app.models.candidate import JobCandidateLink
 from app.models.dual_mode import AssessmentConsent
@@ -441,7 +442,10 @@ async def respond(
         return taken
     try:
         await session.commit()
-        judged, degradations = await turns.judge_answer(taken)
+        # A candidate route has no tenant_scope: the classifier's spend and
+        # trace are the conversation's company's (review M1).
+        with tenant_attribution(iv.job.tenant_id):
+            judged, degradations = await turns.judge_answer(taken)
         # Phase two: a new transaction that reads the conversation afresh
         # under its lock. What it opens (closing a finished interview, say)
         # commits with a refusal too, and so does what the classifier cost.

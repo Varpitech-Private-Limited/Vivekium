@@ -1882,6 +1882,7 @@ async def _trace_call(
             outcome_class=outcome,
             duration_ms=int((time.monotonic() - started) * 1000),
             tenant_id=current_tenant_id(),
+            link_id=call_trace.current_link_id(),
             prompt_version=prompt_version,
             input_tokens=record.input_tokens,
             cached_input_tokens=record.cached_input_tokens,

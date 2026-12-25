@@ -83,3 +83,27 @@ async def test_with_no_store_for_the_claim_the_answer_is_refused_unjudged(
     assert refused.status_code == 503
     assert refused.json()["detail"] == turns.CLAIM_UNAVAILABLE_DETAIL
     assert judged == [] and await _answers(world) == []
+
+
+async def test_the_classifier_is_attributed_to_the_conversations_company(
+    candidate, world, monkeypatch  # noqa: F811
+) -> None:
+    """A candidate route runs under superadmin_scope, so no tenant_scope says
+    whose spend the classifier is; the route says it (review M1)."""
+    from app.core.db import current_tenant_id
+
+    seen: list[object] = []
+
+    async def _classify(*, session, question, answer, transcript, flag=None):
+        seen.append(current_tenant_id())
+        return answer_classification.Classification(
+            label="substantive", confidence="high", reason="scripted",
+            needs_rechallenge=False, scorable=True,
+        )
+
+    monkeypatch.setattr(answer_classification, "classify", _classify)
+    with iw.client(candidate) as http:
+        tab = iw.Tab(http, world)
+        iw.ok(tab.start())
+        iw.ok(tab.respond(iw.LONG, turn_seq=tab.view["turn_seq"]))
+    assert seen and set(seen) == {world.tenant}

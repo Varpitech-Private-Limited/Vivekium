@@ -212,6 +212,17 @@ def _seconds_allowed() -> float:
 async def write_live(
     session: AsyncSession, conversation: AssessmentConversation, position: int
 ) -> CandidateQuestion:
+    """`_write_live` as a candidate's live turn: the daily AI budget never
+    refuses it, its rubric and sample answers included (W-34, review M1)."""
+    from app.services import ai_caps  # noqa: PLC0415 -- import cycle
+
+    with ai_caps.live_turn():
+        return await _write_live(session, conversation, position)
+
+
+async def _write_live(
+    session: AsyncSession, conversation: AssessmentConversation, position: int
+) -> CandidateQuestion:
     """Write this live position from the candidate's earlier answers. One retry;
     then, when earlier answers were sent, one more write from the resume and
     the job alone (recorded), so no answer can make the live write fail; then a

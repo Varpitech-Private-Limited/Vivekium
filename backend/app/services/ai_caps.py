@@ -206,6 +206,20 @@ SCORING_TASK_TYPES: frozenset[str] = frozenset(
     }
 )
 
+#: Worker jobs that score or report on an assessment the candidate finished.
+#: Every model and embedding call inside one is exempt from the budget, the
+#: transcript's indexing and context prefixes included (W-34).
+SCORING_JOB_KINDS: frozenset[str] = frozenset(
+    {
+        "pickready.run_functional_assessment",
+        "pickready.generate_vhint_analysis",
+        "pickready.generate_proctoring_report",
+    }
+)
+
+#: The `background_jobs.resource_type` of a job on one application.
+LINK_RESOURCE = "job_candidate_link"
+
 #: How long one process trusts its reading of a company's spend today.
 SPEND_CACHE_SECONDS = 60.0
 
@@ -333,7 +347,8 @@ async def check_spend(task_type: str, worst_case_usd: float, *, background_only:
     spent = await spend_today_usd(tenant_id)
     if spent + worst_case_usd <= budget:
         return
-    if _live_turn.get() or is_interactive(task_type) or task_type in SCORING_TASK_TYPES:
+    scoring_job = job is not None and job.kind in SCORING_JOB_KINDS
+    if _live_turn.get() or is_interactive(task_type) or task_type in SCORING_TASK_TYPES or scoring_job:
         logger.warning(
             "ai.spend_cap_exceeded_live tenant=%s task=%s spent_usd=%.4f budget_usd=%.2f",
             tenant_id, task_type, spent, budget,
@@ -344,6 +359,29 @@ async def check_spend(task_type: str, worst_case_usd: float, *, background_only:
         f"deferred to midnight India time",
         tenant_id=tenant_id,
     )
+
+
+async def job_attribution(
+    session: AsyncSession, run_id: str
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    """(company, application) a tracked job's model calls are attributed to,
+    from its own row: a bypass task has no `tenant_scope` to say so."""
+    row = (
+        await session.execute(
+            text("SELECT tenant_id, resource_type, resource_id FROM background_jobs WHERE id = :id"),
+            {"id": str(run_id)},
+        )
+    ).first()
+    if row is None:
+        return None, None
+    tenant = row.tenant_id if row.tenant_id not in (None, uuid.UUID(int=0)) else None
+    link = None
+    if row.resource_type == LINK_RESOURCE and row.resource_id:
+        try:
+            link = uuid.UUID(str(row.resource_id))
+        except ValueError:
+            link = None
+    return tenant, link
 
 
 async def defer_for_spend(session: AsyncSession, run_id: str) -> str:

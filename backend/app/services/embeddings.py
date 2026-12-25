@@ -343,6 +343,7 @@ async def _trace(outcome: str, tokens: list[int], started: float) -> None:
             outcome_class=outcome,
             duration_ms=int((time.monotonic() - started) * 1000),
             tenant_id=current_tenant_id(),
+            link_id=trace.current_link_id(),
             input_tokens=sum(tokens),
         )
     )

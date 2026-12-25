@@ -38,9 +38,12 @@ path, which is exactly backwards.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import logging
 import time
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -348,6 +351,26 @@ async def persist(session: AsyncSession, trace: RequestTrace) -> bool:
 
 AGENT_TYPE_MODEL_CALL = "model_call"
 
+#: The application (job_candidate_links row) a model call is for, when the
+#: code running it knows one: a worker job on a link, set by the runtime.
+_current_link: contextvars.ContextVar[uuid.UUID | None] = contextvars.ContextVar(
+    "trace_current_link", default=None
+)
+
+
+def current_link_id() -> uuid.UUID | None:
+    return _current_link.get()
+
+
+@contextlib.contextmanager
+def link_attribution(link_id: uuid.UUID | str | None) -> Iterator[None]:
+    """Attribute model calls inside this block to one application."""
+    token = _current_link.set(uuid.UUID(str(link_id)) if link_id else None)
+    try:
+        yield
+    finally:
+        _current_link.reset(token)
+
 OUTCOME_OK = "ok"
 
 
@@ -361,6 +384,7 @@ class ModelCall:
     outcome_class: str
     duration_ms: int
     tenant_id: uuid.UUID | None = None
+    link_id: uuid.UUID | None = None
     prompt_version: str | None = None
     input_tokens: int = 0
     cached_input_tokens: int | None = None
@@ -414,13 +438,13 @@ def _trace_sessions() -> Any:
 _MODEL_CALL_INSERT = text(
     """
     INSERT INTO agent_execution_traces (
-        request_id, tenant_id, agent_type, task_type, status, attempts, degraded,
+        request_id, tenant_id, link_id, agent_type, task_type, status, attempts, degraded,
         duration_ms, generated_tokens, cost_usd, tool_calls, stages, defects,
         failure_category, model_id, model_tier, prompt_version, input_tokens,
         cached_input_tokens, output_tokens, reasoning_effort, retries,
         outcome_class, schema_mode
     ) VALUES (
-        :request_id, :tenant_id, :agent_type, :task_type, :status, :attempts, false,
+        :request_id, :tenant_id, :link_id, :agent_type, :task_type, :status, :attempts, false,
         :duration_ms, 0, :cost_usd, 0, '[]'::jsonb, '[]'::jsonb,
         :failure_category, :model_id, :model_tier, :prompt_version, :input_tokens,
         :cached_input_tokens, :output_tokens, :reasoning_effort, :retries,
@@ -446,6 +470,7 @@ async def record_model_call(call: ModelCall) -> bool:
     params = {
         "request_id": uuid.uuid4().hex[:16],
         "tenant_id": str(call.tenant_id) if call.tenant_id else None,
+        "link_id": str(call.link_id) if call.link_id else None,
         "agent_type": AGENT_TYPE_MODEL_CALL,
         "task_type": call.task_type[:40],
         "status": STATUS_SUCCESS if ok else STATUS_FAILED,
