@@ -59,7 +59,7 @@ from app.services import candidate_identity, hiring_pipeline
 from app.services import capabilities as caps
 from app.services import email_render
 from app.services import intelligence_events
-from app.services import job_access
+from app.services import job_access, mail_caps
 from app.services import team_review
 from app.services.audit import audit, record_action
 from app.services import llm_router
@@ -752,6 +752,7 @@ async def schedule_interview(
 
     job = await session.get(Job, link.job_id)
     job_title = job.title if job is not None else "the role"
+    await mail_caps.take(session, user.tenant_id, 1)
 
     ics_uid = f"{uuid.uuid4()}@{tenant.domain}"
     sent_from = f"no-reply@{tenant.domain}"

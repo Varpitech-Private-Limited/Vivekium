@@ -136,7 +136,8 @@ The short-lived store is the DynamoDB table `vivekium-state` (`core/kv.py`, rebu
 |---|---|
 | The proctoring warning counter | `proctoring/gate` answers 503 rather than silently not warning, so every assessment turn is refused |
 | Auth sessions | 503, never fail-open |
-| The rate limiter | Nothing: it fails open by design |
+| The rate limiter | Throughput buckets fail open; security buckets (sign-in, codes, passwords, invitation setup, registration) answer 503 |
+| The mail cap | 503: mail a person sends waits until the store answers |
 | The run-status record | The stage payload and a task's return value; the state itself is read from `background_jobs` |
 | The caches | A slower read |
 

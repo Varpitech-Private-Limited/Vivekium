@@ -10,9 +10,18 @@ ONE ITEM PER SESSION, IN ITS OWNER'S PARTITION
 ----------------------------------------------
 `pk` is `auth:session:<user id>` and `sk` the session id, so the owner check is
 the key itself (another user's session is simply absent) and `revoke_all` is
-one partition sweep. The value is JSON: the current refresh `jti` and token,
-the `previous_jti` a racing tab may still present until `previous_until`, and
-`idle_until`, the deadline the item's expiry was set to. `idle_until` is kept
+one partition sweep. The value is JSON: the current refresh `jti`, the
+`previous_jti` a racing tab may still present until `previous_until`, the
+winner's token SEALED for that tab, and `idle_until`, the deadline the item's
+expiry was set to.
+
+NO REFRESH TOKEN IS STORED READABLE
+-----------------------------------
+A racing tab must be handed the token the winning tab was given, so the
+record carries it, but sealed (Fernet) under a key derived from the PREVIOUS
+token, which only a tab holding that token can present. Reading the store
+gives nothing that refreshes a session. A record written before tokens were
+sealed loses its readable token at its next rotation. `idle_until` is kept
 in the value because a write that is NOT activity must leave the deadline
 where it was, and the store sets an expiry only as "seconds from now".
 
@@ -44,12 +53,15 @@ sends only within a few seconds of a real pointer, key or touch event
 no default, so a new caller has to decide rather than inherit either answer.
 `create` always sets the deadline: signing in is activity.
 """
+import base64
+import hashlib
 import json
 import secrets
 import time
 import uuid
 from typing import Any, Callable
 
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
 
 from app.core import kv
@@ -76,11 +88,33 @@ def new_id() -> str:
     return secrets.token_urlsafe(24)
 
 
-async def create(sid: str, user_id: uuid.UUID | str, refresh_jti: str, refresh_token: str) -> None:
+def _fernet(previous_token: str) -> Fernet:
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(previous_token.encode()).digest()))
+
+
+def _seal(previous_token: str, token: str) -> str:
+    return _fernet(previous_token).encrypt(token.encode()).decode()
+
+
+def _unseal(previous_token: str, sealed: str) -> str | None:
+    try:
+        return _fernet(previous_token).decrypt(sealed.encode()).decode()
+    except InvalidToken:
+        return None
+
+
+async def create(
+    sid: str, user_id: uuid.UUID | str, refresh_jti: str,
+    *, proof: dict | None = None,
+) -> None:
+    """Write a new session. `proof` is the Firebase identity that opened it
+    (`login_context.proof_of`), or None when no Firebase identity did (a demo
+    seat); the workspace switcher reads it through `proof`."""
     record = {
-        "jti": refresh_jti, "token": refresh_token,
+        "jti": refresh_jti, "sealed": "",
         "previous_jti": "", "previous_until": 0,
         "idle_until": int(time.time()) + IDLE_SECONDS,
+        "proof": proof,
     }
     try:
         await kv.set(_pk(user_id), json.dumps(record), IDLE_SECONDS, sk=sid)
@@ -135,12 +169,15 @@ async def validate(sid: str, user_id: uuid.UUID | str, *, touch: bool) -> bool:
 
 async def rotate(
     sid: str, user_id: uuid.UUID | str, old_jti: str,
-    new_jti: str, new_token: str, *, touch: bool,
+    new_jti: str, new_token: str, *, old_token: str, touch: bool,
 ) -> str | None:
     """Atomically rotate, returning the winner's token to racing tabs.
 
-    None when the session is gone or `old_jti` is neither the current jti nor
-    the previous one inside the grace window: a replayed refresh token.
+    `old_token` is the refresh token presented (its jti is `old_jti`); the
+    winner's token is sealed under it, and a racing tab unseals it with the
+    same token. None when the session is gone or `old_jti` is neither the
+    current jti nor the previous one inside the grace window: a replayed
+    refresh token.
 
     A refresh is usually a poll's 401 being repaired, not a person doing
     anything, so it renews the idle deadline only when `touch` says the
@@ -149,16 +186,51 @@ async def rotate(
     def decide(record: dict[str, Any], now: int) -> tuple[str | None, dict[str, Any] | None]:
         if record["jti"] == old_jti:
             rotated = {
-                **record, "previous_jti": old_jti,
+                key: value for key, value in record.items() if key != "token"
+            }  # a record from before sealing loses its readable token here
+            rotated.update({
+                "previous_jti": old_jti,
                 "previous_until": now + ROTATION_GRACE_SECONDS,
-                "jti": new_jti, "token": new_token,
-            }
+                "jti": new_jti, "sealed": _seal(old_token, new_token),
+            })
             return new_token, (_renewed(rotated, now) if touch else rotated)
         if record["previous_jti"] == old_jti and int(record["previous_until"]) >= now:
-            return record["token"], (_renewed(record, now) if touch else None)
+            winner = _unseal(old_token, record.get("sealed") or "")
+            if winner is None:
+                return None, None
+            return winner, (_renewed(record, now) if touch else None)
         return None, None
 
     return await _update(sid, user_id, decide)
+
+
+async def record(sid: str, user_id: uuid.UUID | str) -> dict[str, Any] | None:
+    """The live session record, or None when the session has ended.
+
+    Its `proof` is the identity the session was opened with; it is None for a
+    session no Firebase identity opened, and absent from one written before
+    proofs were recorded. Either may switch to no other account.
+    """
+    try:
+        raw = await kv.get(_pk(user_id), sk=sid)
+    except kv.KvUnavailable as exc:
+        raise _unavailable() from exc
+    return None if raw is None else json.loads(raw)
+
+
+def _revoked_pk(user_id: uuid.UUID | str) -> str:
+    return f"auth:revoked:{user_id}"
+
+
+async def revoked_after(user_id: uuid.UUID | str) -> int | None:
+    """When every session of this user was last revoked (epoch seconds), while
+    that still matters: a workspace-chooser token issued at or before it is
+    refused, because the sign-in that minted it has been revoked too."""
+    try:
+        raw = await kv.get(_revoked_pk(user_id))
+    except kv.KvUnavailable as exc:
+        raise _unavailable() from exc
+    return None if raw is None else int(raw)
 
 
 async def revoke(sid: str, user_id: uuid.UUID | str) -> None:
@@ -168,8 +240,17 @@ async def revoke(sid: str, user_id: uuid.UUID | str) -> None:
         raise _unavailable() from exc
 
 
+#: How long a revocation mark is kept: longer than any context token lives
+#: (`login_context.CONTEXT_TOKEN_TTL_MINUTES`, five minutes).
+REVOKED_MARK_SECONDS = 10 * 60
+
+
 async def revoke_all(user_id: uuid.UUID | str) -> None:
+    """End every session of this user, and every workspace-chooser token that
+    could still open one (`revoked_after`). The mark is written first, so a
+    failure part way leaves nothing usable."""
     try:
+        await kv.set(_revoked_pk(user_id), str(int(time.time())), REVOKED_MARK_SECONDS)
         await kv.delete_prefix(_pk(user_id), "")
     except kv.KvUnavailable as exc:
         raise _unavailable() from exc

@@ -57,6 +57,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.api.admin import _seed_permissions, next_free_domain
+from app.api import billing as billing_api
 from app.core.config import get_settings
 from app.core.db import get_session_factory, superadmin_scope
 from app.core.security import AUDIENCE_ORG
@@ -281,15 +282,6 @@ async def _state(session: AsyncSession, registration: CompanyRegistration | None
     )
 
 
-def _razorpay_or_503(exc: Exception) -> HTTPException:
-    if isinstance(exc, razorpay.RazorpayNotConfigured):
-        return HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Payments are not configured on this server yet.",
-        )
-    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
-
-
 async def _refuse_if_undeliverable(email: str) -> None:
     """422 with a plain sentence when SES refused the last registration email
     to this address. Every registration sends one email to every address, so
@@ -318,7 +310,7 @@ async def _send_code(session: AsyncSession, registration: CompanyRegistration, c
     "/register",
     response_model=RegistrationAcceptedOut,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(rate_limit("company_register", limit=10, window=600))],
+    dependencies=[Depends(rate_limit("company_register", limit=10, window=600, fail_closed=True))],
 )
 async def register(
     body: RegistrationIn, session: AsyncSession = Depends(get_onboarding_db, scope="function")
@@ -409,7 +401,7 @@ async def _issue_org_session(response: Response, session: AsyncSession, user: Us
 @router.post(
     "/demo",
     response_model=SessionOut,
-    dependencies=[Depends(rate_limit("company_register", limit=10, window=600))],
+    dependencies=[Depends(rate_limit("company_register", limit=10, window=600, fail_closed=True))],
 )
 async def register_demo_company(
     body: DemoCompanyIn,
@@ -544,7 +536,7 @@ async def register_demo_company(
     "/code/resend",
     response_model=RegistrationAcceptedOut,
     status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(rate_limit("company_register_resend", limit=10, window=600))],
+    dependencies=[Depends(rate_limit("company_register_resend", limit=10, window=600, fail_closed=True))],
 )
 async def resend_code(
     body: CodeResendIn, session: AsyncSession = Depends(get_onboarding_db, scope="function")
@@ -564,7 +556,7 @@ async def resend_code(
 @router.post(
     "/code/verify",
     response_model=OnboardingStateOut,
-    dependencies=[Depends(rate_limit("company_register_verify", limit=20, window=600))],
+    dependencies=[Depends(rate_limit("company_register_verify", limit=20, window=600, fail_closed=True))],
 )
 async def verify_code(
     body: CodeVerifyIn,
@@ -695,7 +687,7 @@ async def onboarding_purchase(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (razorpay.RazorpayError, razorpay.RazorpayNotConfigured) as exc:
-        raise _razorpay_or_503(exc) from exc
+        raise billing_api.razorpay_or_503(exc) from exc
     await audit(
         session, tenant_id=tenant.id, actor_user_id=registration.user_id,
         action=onboarding.AUDIT_PAYMENT_CREATED, target_type="tenant",
@@ -750,7 +742,7 @@ async def onboarding_purchase_verify(
 @router.post(
     "/activate",
     response_model=SessionOut,
-    dependencies=[Depends(rate_limit("company_register_activate", limit=10, window=600))],
+    dependencies=[Depends(rate_limit("company_register_activate", limit=10, window=600, fail_closed=True))],
 )
 async def activate(
     body: ActivateIn,

@@ -218,11 +218,16 @@ def test_the_sarvam_relay_streams_from_the_api_image_behind_cloudfront():
     assert 'each.key == "voice-relay" ? data.aws_iam_policy_document.relay.json' in iam
     start = iam.index('data "aws_iam_policy_document" "relay"')
     narrow = iam[start: iam.index('data "aws_iam_policy_document"', start + 1)]
-    granted = set(re.findall(r'"((?:\w|-)+:\w+)"', narrow))
+    granted = set(re.findall(r'"((?:\w|-)+:\w+)"', "".join(re.findall(r"actions\s*=\s*\[(.*?)\]", narrow, re.S))))
     assert granted == {
         "ssm:GetParametersByPath", "dynamodb:DeleteItem", "dynamodb:GetItem",
         "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem",
     }, granted
+    # Its own parameter path and its own key namespaces, not the platform's.
+    assert "parameter${local.relay_parameter_path}" in narrow and "var.parameter_path" not in narrow
+    assert 'variable = "dynamodb:LeadingKeys"' in narrow and "values   = local.relay_key_prefixes" in narrow
+    assert "PARAMETER_PATH               = local.relay_parameter_path" in relay
+    assert "REQUIRE_JWT_SECRET" not in relay
     assert 'each.key == "api" ? data.aws_iam_policy_document.voice_stream.json' in iam
 
     edge = _source(MODULES / "edge" / "distribution.tf")
@@ -326,9 +331,49 @@ def test_the_nat_swaps_before_installing_and_a_new_script_means_a_new_instance()
 def test_the_parameter_path_is_granted_as_the_loader_asks_for_it():
     """The loader calls GetParametersByPath with the trailing slash."""
     iam = (REPO / "infra" / "modules" / "functions" / "iam.tf").read_text(encoding="utf-8")
-    assert iam.count('parameter${var.parameter_path}",') == iam.count('sid     = "OwnParameters"') == 3
+    assert iam.count('parameter${var.parameter_path}",') == 2  # api and workers, migrate
+    assert iam.count('parameter${local.relay_parameter_path}",') == 1
+    assert iam.count('sid     = "OwnParameters"') == 3
+    assert 'relay_parameter_path = "${var.parameter_path}voice-relay/"' in iam
     main = (PRODUCTION / "main.tf").read_text(encoding="utf-8")
     assert re.search(r'parameter_path\s+= "/vivekium/production/"', main)
+
+
+def test_no_function_may_read_its_parameter_path_recursively():
+    """The loader reads one level; a recursive read of /vivekium/production/
+    would return the webhooks' and the relay's parameters too."""
+    iam = _source(MODULES / "functions" / "iam.tf")
+    base = iam[iam.index('data "aws_iam_policy_document" "base"'): iam.index('data "aws_iam_policy_document" "data"')]
+    deny = re.search(r'sid\s*=\s*"NoRecursiveParameters"(.*?)\n  \}', base, re.S).group(1)
+    assert 'effect    = "Deny"' in deny and '"ssm:GetParametersByPath"' in deny
+    assert 'variable = "ssm:Recursive"' in deny and 'values   = ["true"]' in deny
+    config = _source(REPO / "backend" / "app" / "core" / "config.py")
+    assert "Path=path, WithDecryption=True, Recursive=False" in config
+
+
+def test_the_relay_key_prefixes_cover_every_key_the_relay_uses():
+    """dynamodb:LeadingKeys on the relay role: a new relay key outside these
+    prefixes would be refused live, so the prefixes are checked against the code."""
+    import fnmatch
+
+    from app.services import voice_relay
+
+    iam = _source(MODULES / "functions" / "iam.tf")
+    prefixes = re.findall(r'"([^"]+)"', re.search(r"relay_key_prefixes = \[(.*?)\]", iam).group(1))
+    keys = [
+        voice_relay._session_pk("s"), voice_relay._audio_pk("s"), voice_relay._open_pk("c", "u"),
+        voice_relay._COOLDOWN_KEY, f"{voice_relay._PREFIX}:failures:1", f"{voice_relay._PREFIX}:failed:1",
+        voice_relay.used_key("c", 1), voice_relay.failed_key("c", 1),
+        "ratelimit:voice_relay_events:ip:203.0.113.9",
+    ]
+    for key in keys:
+        assert any(fnmatch.fnmatchcase(key, p) for p in prefixes), key
+    assert not any(fnmatch.fnmatchcase("ratelimit:login:ip:203.0.113.9", p) for p in prefixes)
+    # The two strings the rate-limit key is built from.
+    assert '"voice_relay_events"' in _source(REPO / "backend" / "app" / "api" / "voice_relay.py")
+    assert 'f"ratelimit:{bucket}:{identifier}"' in _source(REPO / "backend" / "app" / "services" / "rate_limit.py")
+    relay_source = _source(REPO / "backend" / "app" / "services" / "voice_relay.py")
+    assert set(re.findall(r'f"(voice:\w+):', relay_source)) == {"voice:used", "voice:failed"}
 
 
 def test_every_queue_has_one_worker_whose_timeout_fits_it():
@@ -511,6 +556,75 @@ def test_the_release_role_cannot_delete_the_database_or_a_backup():
     assert '"rds:DeleteDBClusterSnapshot"' in snap and "cluster-snapshot:release-*" in snap and "not_resources" in snap
     release = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert 'snapshot="release-${GITHUB_SHA::12}"' in release, "release.yml no longer names its snapshots release-<sha>"
+
+
+def test_the_release_role_cannot_hand_out_lasting_or_outside_access():
+    """SECURITY_HARDENING_2026-12-25: no trust rewrite, no public function URL,
+    no invoke permission but CloudFront's, no data bucket policy or ACL write."""
+    roles = _source(REPO / "infra" / "bootstrap" / "roles.tf")
+    guard = re.search(r'data "aws_iam_policy_document" "release_guardrails" \{(.*)\n\}', roles, re.S).group(1)
+
+    def deny(sid: str) -> str:
+        body = re.search(rf'sid\s*=\s*"{sid}"(.*?)\n  \}}', guard, re.S).group(1)
+        assert 'effect    = "Deny"' in body or 'effect = "Deny"' in body, sid
+        return body
+
+    assert '"iam:UpdateAssumeRolePolicy"' in deny("NoTrustPolicyChanges")
+    assert '"iam:UpdateAssumeRolePolicy"' not in re.search(
+        r'data "aws_iam_policy_document" "release_iam" \{(.*?)\n\}', roles, re.S).group(1)
+    public = deny("NoPublicFunctionUrls")
+    assert all(f'"lambda:{a}"' in public for a in ("AddPermission", "CreateFunctionUrlConfig", "UpdateFunctionUrlConfig"))
+    assert 'variable = "lambda:FunctionUrlAuthType"' in public and '["NONE"]' in public
+    invoke = deny("OnlyCloudFrontMayInvoke")
+    assert 'test     = "StringNotEquals"' in invoke and 'variable = "lambda:Principal"' in invoke
+    assert 'values   = ["cloudfront.amazonaws.com"]' in invoke
+    # Every invoke permission the release applies is CloudFront's.
+    edge = _source(MODULES / "edge" / "distribution.tf")
+    principals = re.findall(r'\bprincipal\s+=\s+"([^"]+)"', "\n".join(_source(f) for f in _tf_files([MODULES, PRODUCTION])))
+    assert principals and set(principals) == {"cloudfront.amazonaws.com"}, principals
+    assert edge.count('resource "aws_lambda_permission"') == 2
+    data = deny("DataBucketAccessIsNotAReleaseResource")
+    for action in ("PutBucketPolicy", "DeleteBucketPolicy", "PutBucketPublicAccessBlock", "PutBucketOwnershipControls"):
+        assert f'"s3:{action}"' in data, action
+    acls = deny("NoAcls")
+    assert '["s3:PutBucketAcl", "s3:PutObjectAcl", "s3:PutObjectVersionAcl"]' in acls and 'resources = ["*"]' in acls
+    state = re.search(r'sid\s*=\s*"StateBucketIsNotAReleaseResource"(.*?)\n  \}', guard, re.S).group(1)
+    assert set(re.findall(r'"(s3:\w+)"', state)) == {
+        "s3:DeleteBucket", "s3:DeleteBucketPolicy", "s3:PutBucketAcl", "s3:PutBucketOwnershipControls",
+        "s3:PutBucketPolicy", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning",
+        "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration",
+    }
+    # Nothing the release applies or runs writes an ACL.
+    for path in [*_tf_files([MODULES, PRODUCTION]), *(REPO / ".github" / "workflows").glob("*.yml"),
+                 *(REPO / "scripts" / "release").glob("*.sh"), REPO / "scripts" / "release" / "move_live.py"]:
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"\bacl\s*=|--acl\b|put-(bucket|object)-acl|access_control_policy", text), path
+        assert "object_ownership" not in text or 'object_ownership = "BucketOwnerEnforced"' in text, path
+    assert "vivekium-uploads-*" in data and "vivekium-media-*" in data
+    grants = deny("NoResourcePolicyGrants")
+    for action in ("dynamodb:PutResourcePolicy", "dynamodb:DeleteResourcePolicy", "secretsmanager:PutResourcePolicy",
+                   "secretsmanager:DeleteResourcePolicy", "sqs:AddPermission", "kms:PutKeyPolicy",
+                   "sns:AddPermission", "ses:PutIdentityPolicy", "ses:CreateEmailIdentityPolicy",
+                   "ses:UpdateEmailIdentityPolicy", "ecr:SetRepositoryPolicy", "ecr:PutRegistryPolicy",
+                   "events:PutPermission", "backup:PutBackupVaultAccessPolicy", "lambda:AddLayerVersionPermission",
+                   "logs:PutDestinationPolicy", "ssm:PutResourcePolicy", "ssm:ModifyDocumentPermission"):
+        assert f'"{action}"' in grants, action
+    assert 'resources = ["*"]' in grants and "condition" not in grants
+    key_grants = deny("NoDirectKeyGrants")
+    assert '"kms:CreateGrant"' in key_grants and 'test     = "BoolIfExists"' in key_grants
+    assert 'variable = "kms:GrantIsForAWSResource"' in key_grants and '["false"]' in key_grants
+    # The resources these would break are not in the modules today.
+    modules = "\n".join(_source(f) for f in _tf_files([MODULES, PRODUCTION]))
+    for kind in ("aws_dynamodb_resource_policy", "aws_secretsmanager_secret_policy", "aws_kms_grant",
+                 "aws_ecr_repository_policy", "aws_ecr_registry_policy", "aws_cloudwatch_event_permission",
+                 "aws_cloudwatch_event_bus_policy", "aws_backup_vault_policy", "aws_lambda_layer_version_permission",
+                 "aws_cloudwatch_log_destination_policy", "aws_ssm_resource_policy", "aws_ses_identity_policy",
+                 "aws_sesv2_email_identity_policy"):
+        assert f'resource "{kind}"' not in modules, kind
+    assert "APPLIED BY THE ADMINISTRATOR ONLY" in roles
+    # What IAM cannot condition on, the release plan guard refuses.
+    guard_plan = _source(REPO / "scripts" / "release" / "guard_plan.py")
+    assert "def access_violations(" in guard_plan and "access = access_violations(plan)" in guard_plan
 
 
 def test_guardduty_and_config_are_in_bootstrap_and_the_release_cannot_stop_them():

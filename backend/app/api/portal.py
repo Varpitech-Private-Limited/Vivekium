@@ -2818,18 +2818,7 @@ async def create_bgv_inquiry(
                 "both are already recorded"
             ),
         )
-    if bgv_service.email_domain(body.departmental_email) is None:
-        raise HTTPException(
-            status_code=422, detail="That does not look like an email address"
-        )
-    if bgv_service.is_free_provider_domain(body.departmental_email):
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "Please use the company's HR email (such as hr@ or careers@ on "
-                "the company domain), not a personal email provider"
-            ),
-        )
+    bgv_service.require_company_hr_email(body.departmental_email)
     duplicate = (
         await session.execute(
             select(BGVInquiry.id).where(
@@ -2875,7 +2864,7 @@ async def create_bgv_inquiry(
     # Each send is mail from the platform's own sender to a corporate mailbox
     # of the candidate's choosing; the bound keeps an account from using it
     # as a relay (SEC-D05).
-    dependencies=[Depends(rate_limit("bgv_dispatch", limit=10, window=3600))],
+    dependencies=[Depends(rate_limit("bgv_dispatch", limit=10, window=3600, fail_closed=True))],
 )
 async def dispatch_bgv_inquiry(
     inquiry_id: uuid.UUID,

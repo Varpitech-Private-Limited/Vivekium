@@ -22,6 +22,15 @@ locals {
     "arn:${local.partition}:bedrock:*::foundation-model/*",
     "arn:${local.partition}:bedrock:${local.region}:${local.account}:inference-profile/*",
   ]
+  # The relay reads its own path, which holds the Sarvam key alone: never the
+  # signing key or another vendor's. The api's read is not recursive, so it
+  # never sees this path, and NoRecursiveParameters stops it asking to.
+  relay_parameter_path = "${var.parameter_path}voice-relay/"
+  # The key-value namespaces the relay process touches (services/voice_relay.py:
+  # its sessions, chunks and cool-down, the turn's used and failed marks; and
+  # its events route's rate limit, services/rate_limit.py). Auth sessions,
+  # security codes and every other namespace stay out of its reach.
+  relay_key_prefixes = ["voice-relay:*", "voice:used:*", "voice:failed:*", "ratelimit:voice_relay_events:*"]
 }
 
 # All three: write own logs, attach own VPC interface.
@@ -44,6 +53,20 @@ data "aws_iam_policy_document" "base" {
       "ec2:UnassignPrivateIpAddresses",
     ]
     resources = ["*"]
+  }
+
+  # Each loader reads one level (Recursive=False); a recursive read of
+  # /vivekium/production/ would also return the webhooks' and the relay's.
+  statement {
+    sid       = "NoRecursiveParameters"
+    effect    = "Deny"
+    actions   = ["ssm:GetParametersByPath"]
+    resources = ["*"]
+    condition {
+      test     = "Bool"
+      variable = "ssm:Recursive"
+      values   = ["true"]
+    }
   }
 }
 
@@ -113,17 +136,17 @@ data "aws_iam_policy_document" "data" {
   }
 }
 
-# voice-relay only: its parameters (the Sarvam key) and the short-lived store
-# the relay sessions live in, with the item actions backend/app/core/kv.py uses.
-# No database, bucket, model or queue: the process serves only the relay routes
-# (VOICE_RELAY_ONLY).
+# voice-relay only: its own parameter path (the Sarvam key) and its own
+# namespaces of the short-lived store, with the item actions
+# backend/app/core/kv.py uses. No database, bucket, model or queue: the
+# process serves only the relay routes (VOICE_RELAY_ONLY).
 data "aws_iam_policy_document" "relay" {
   statement {
     sid     = "OwnParameters"
     actions = ["ssm:GetParametersByPath"]
     resources = [
-      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${trimsuffix(var.parameter_path, "/")}",
-      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${var.parameter_path}",
+      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${trimsuffix(local.relay_parameter_path, "/")}",
+      "arn:${local.partition}:ssm:${local.region}:${local.account}:parameter${local.relay_parameter_path}",
     ]
   }
 
@@ -131,6 +154,11 @@ data "aws_iam_policy_document" "relay" {
     sid       = "RelaySessions"
     actions   = ["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"]
     resources = [var.table_arn]
+    condition {
+      test     = "ForAllValues:StringLike"
+      variable = "dynamodb:LeadingKeys"
+      values   = local.relay_key_prefixes
+    }
   }
 }
 

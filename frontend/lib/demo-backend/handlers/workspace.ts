@@ -18,7 +18,7 @@ import { refuse, reply, route } from "../router";
 import { signIn } from "../session";
 import { requireSession } from "./auth";
 import { approvalsFor } from "./jobs-shared";
-import { attempt, change, fields, me, need, origin, passwordRule } from "./workspace-shared";
+import { attempt, change, fields, me, need, passwordRule } from "./workspace-shared";
 import "./workspace-company";
 import "./workspace-billing";
 
@@ -49,12 +49,12 @@ function staffOut(s: DemoState, viewer: StaffMember, member: StaffMember, extra:
     invite_status: member.joined ? "accepted" : member.status === "invited" ? "pending" : null,
     invite_sent_at: sent,
     invite_expires_at: sent ? new Date(Date.parse(sent) + WEEK).toISOString() : null,
-    invite_link: extra.invite_link ?? null,
+    // The invitation link goes only to the invited mailbox, never to the inviter.
+    invite_link: null,
     email_dispatch: extra.email_dispatch ?? null,
   };
 }
 
-const inviteLink = (id: string) => `${origin()}/join?invite=${encodeURIComponent(id)}`;
 
 function colleague(s: DemoState, viewer: StaffMember, id: string): StaffMember {
   const member = findStaff(s, id);
@@ -110,7 +110,7 @@ route("POST", "/companies/me/staff", async ({ body }) => {
     });
   });
   const s = getState();
-  return reply(201, staffOut(s, viewer, findStaff(s, id) as StaffMember, { invite_link: inviteLink(id), email_dispatch: "queued" }));
+  return reply(201, staffOut(s, viewer, findStaff(s, id) as StaffMember, { email_dispatch: "queued" }));
 });
 
 route("PUT", "/companies/me/staff/:id", async ({ params, body }) => {
@@ -143,7 +143,7 @@ route("POST", "/companies/me/staff/:id/resend-invite", async ({ params }) => {
   const viewer = me();
   await change((draft) => resendInvite(draft, viewer.id, params.id));
   const s = getState();
-  return staffOut(s, viewer, colleague(s, viewer, params.id), { invite_link: inviteLink(params.id), email_dispatch: "queued" });
+  return staffOut(s, viewer, colleague(s, viewer, params.id), { email_dispatch: "queued" });
 });
 
 route("POST", "/companies/me/staff/:id/transfer-ownership", async ({ params }) => {

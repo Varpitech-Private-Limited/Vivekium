@@ -46,7 +46,7 @@ const SCREENS: [string, () => ReactElement][] = [
 let popups: { succeed: () => void; fail: (code: string) => void }[] = [];
 const google = () => screen.getByRole("button", { name: /google/i }) as HTMLButtonElement;
 
-function open(ui: ReactElement) {
+async function open(ui: ReactElement) {
   popups = [];
   popup.mockImplementation(
     () =>
@@ -61,7 +61,12 @@ function open(ui: ReactElement) {
   // The wake ping is not under test: mark it as just sent.
   vi.stubGlobal("fetch", vi.fn(async () => new Response()));
   wakeOnce();
-  return render(ui, { wrapper: StrictMode });
+  const view = render(ui, { wrapper: StrictMode });
+  // A real click starts with a pointer down, which is when the sign-in page
+  // starts loading Firebase; let that load finish before the click.
+  fireEvent.pointerDown(document.body);
+  await act(() => vi.dynamicImportSettled());
+  return view;
 }
 
 afterEach(() => {
@@ -73,7 +78,7 @@ afterEach(() => {
 
 describe.each(SCREENS)("Google sign-in on %s, mounted twice", (_name, ui) => {
   it("opens from the click itself, once however often it is clicked, and signs in", async () => {
-    open(ui());
+    await open(ui());
     expect(popup).not.toHaveBeenCalled();
     fireEvent.click(google());
     // Synchronously: a popup opened after an await is a popup the browser blocks.
@@ -87,7 +92,7 @@ describe.each(SCREENS)("Google sign-in on %s, mounted twice", (_name, ui) => {
   });
 
   it("can be tried again after the person closes the popup", async () => {
-    open(ui());
+    await open(ui());
     fireEvent.click(google());
     await act(async () => popups[0].fail("auth/popup-closed-by-user"));
     await waitFor(() => expect(google().disabled).toBe(false));
@@ -98,10 +103,10 @@ describe.each(SCREENS)("Google sign-in on %s, mounted twice", (_name, ui) => {
     await waitFor(() => expect(setSession).toHaveBeenCalledTimes(1));
   });
 
-  it("leaves no listener behind when the page goes away", () => {
+  it("leaves no listener behind when the page goes away", async () => {
     const added = vi.spyOn(document, "addEventListener");
     const removed = vi.spyOn(document, "removeEventListener");
-    const view = open(ui());
+    const view = await open(ui());
     view.unmount();
     const ours = (spy: typeof added | typeof removed) =>
       spy.mock.calls.filter(([type]) => type === "focusin" || type === "keydown").length;

@@ -124,6 +124,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [DEMO_MODE.md](operations/DEMO_MODE.md) | Public demo mode in the code: flags, confirm gate, who is refused, credits, rollback. Off on production (I-36) |
 | [DISASTER_RECOVERY.md](operations/DISASTER_RECOVERY.md) | What is kept and how to get data back; never rehearsed |
 | [BRANCH_PROTECTION.md](operations/BRANCH_PROTECTION.md) | The protection on `main` (applied) and its ten required checks |
+| [SECURITY_HARDENING_2026-12-25.md](operations/SECURITY_HARDENING_2026-12-25.md) | The infrastructure and CI/CD hardening of 2026-12-25: what was built (release and a bootstrap apply pending) and the decisions owed by the owner (review gate, WAF, DMARC, egress, logging, CAA) |
 | [BGV_LEGACY_DOCUMENTS.md](operations/BGV_LEGACY_DOCUMENTS.md) | Candidate verification-document upload is retired; retention and erasure plan for the legacy files (purge decided, pending) |
 | [LEGACY_TABLES.md](operations/LEGACY_TABLES.md) | Every table and column dropped or kept as history, with the reason |
 | [SKIPS.md](operations/SKIPS.md) | The declared skip inventory, enforced by a test |

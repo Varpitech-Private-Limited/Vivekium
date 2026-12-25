@@ -130,6 +130,42 @@ async def test_the_store_raising_allows_the_request_and_says_so(store_down, capl
     assert any("rate_limit.store_unavailable" in r.getMessage() for r in caplog.records)
 
 
+async def test_a_security_bucket_refuses_when_it_cannot_count(store_down) -> None:
+    """Sign-in, codes and password routes fail CLOSED: without a counter they
+    are open to guessing and to mail floods."""
+    from fastapi import HTTPException
+
+    with pytest.raises(rate_limit.LimiterUnavailable):
+        await rate_limit.check("bucket", "ip:1.2.3.4", limit=1, window=60, fail_closed=True)
+    guard = rate_limit.rate_limit("auth_exchange", limit=1, window=60, fail_closed=True)
+    with pytest.raises(HTTPException) as refused:
+        await guard(_request())
+    assert refused.value.status_code == 503
+    # A throughput bucket on the same broken store still lets the person in.
+    await rate_limit.rate_limit("employer_page", limit=1, window=60)(_request())
+
+
+def test_the_security_routes_are_the_fail_closed_ones() -> None:
+    """Each route that mints a session, sends a code or sets a password
+    declares its bucket fail-closed; a new one is a deliberate addition here."""
+    import re
+
+    from tests.removal_sweep import REPO
+
+    declared = set()
+    for path in (REPO / "backend" / "app" / "api").glob("*.py"):
+        declared |= set(re.findall(
+            r'rate_limit\("([a-z_]+)"[^)]*fail_closed=True', path.read_text(encoding="utf-8")
+        ))
+    assert declared == {
+        "auth_exchange", "password_reset", "password_reset_verify",
+        "password_reset_complete", "password_change", "password_change_verify",
+        "password_change_complete", "invite_setup", "company_register",
+        "company_register_resend", "company_register_verify",
+        "company_register_activate", "bgv_dispatch",
+    }
+
+
 # ── Who gets limited ────────────────────────────────────────────────────────
 
 def _request(headers: dict[str, str] | None = None, client=("10.0.0.9", 1234)):
