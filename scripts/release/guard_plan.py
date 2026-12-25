@@ -47,7 +47,6 @@ PROTECTED = {
 #: (aws_iam_role, aws_lambda_permission and aws_cloudwatch_event_permission
 #: are checked one by one in _grant_violation.)
 RESOURCE_POLICIES = {
-    "aws_api_gateway_rest_api": "policy",
     "aws_backup_vault_policy": "policy",
     "aws_cloudwatch_event_bus_policy": "policy",
     "aws_cloudwatch_log_destination_policy": "access_policy",
@@ -90,7 +89,7 @@ NOT_GRANTS = {
 #: Attributes that hold a grant on any resource type. One that is configured
 #: and unknown at plan time cannot be checked, so it is refused.
 POLICY_ATTRIBUTES = (
-    "access_control_policy", "access_policies", "access_policy", "acl", "grant",
+    "access_control_policy", "access_policies", "access_policy", "acl", "body", "grant",
     "policy", "policy_document", "repository_policy", "resource_policy",
 )
 
@@ -219,10 +218,33 @@ def _has_unknown(value) -> bool:
     return value is True
 
 
-def _acl_violation(plan: dict, type_: str, address: str, after: dict, unknown: dict) -> str | None:
-    """A bucket or object ACL other than `private`, a bucket `grant`, or an
-    ownership setting that turns ACLs back on. Only what the configuration
-    sets is checked: the provider reads a bucket's owner grant into state."""
+def _owner_grant(grant) -> bool:
+    return (isinstance(grant, dict) and grant.get("type") == "CanonicalUser"
+            and grant.get("permissions") == ["FULL_CONTROL"] and not grant.get("uri"))
+
+
+def _bucket_grant_violation(plan: dict, address: str, body: dict) -> str | None:
+    """A bucket keeps only the owner's own FULL_CONTROL grant, the one the
+    provider reads into state under BucketOwnerEnforced. Any Group grantee,
+    any other canonical id, or an unknown grant on an existing bucket is
+    refused. A new bucket's grant is computed unless configured."""
+    before = (body.get("before") or {}).get("grant") or []
+    if _has_unknown((body.get("after_unknown") or {}).get("grant")):
+        if body.get("before") is None and not _configured(plan, address, "grant"):
+            return None
+        return f"set {address} grant, unknown at plan time"
+    owners = {grant.get("id") for grant in before if _owner_grant(grant)}
+    for grant in (body.get("after") or {}).get("grant") or []:
+        if not (_owner_grant(grant) and grant.get("id") in owners):
+            who = grant.get("uri") or grant.get("id") if isinstance(grant, dict) else grant
+            return f"set {address} grant to {who} (only the owner's own grant is kept)"
+    return None
+
+
+def _acl_violation(plan: dict, type_: str, address: str, body: dict) -> str | None:
+    """A bucket or object ACL other than `private`, a bucket grant other than
+    the owner's own, or an ownership setting that turns ACLs back on."""
+    after, unknown = body.get("after") or {}, body.get("after_unknown") or {}
     if type_ == "aws_s3_bucket_ownership_controls":
         if _has_unknown(unknown.get("rule")):
             return f"set {address} object ownership, unknown at plan time"
@@ -230,17 +252,11 @@ def _acl_violation(plan: dict, type_: str, address: str, after: dict, unknown: d
         if owners != ["BucketOwnerEnforced"]:
             return f"set {address} object ownership to {owners or 'none'} (ACLs stay off: BucketOwnerEnforced)"
         return None
-    for name in ("acl", "grant") if type_ == "aws_s3_bucket" else ("acl",):
-        if not _configured(plan, address, name):
-            continue
-        if _has_unknown(unknown.get(name)):
-            return f"set {address} {name}, unknown at plan time"
-        value = after.get(name)
-        if name == "acl" and value not in (None, "", "private"):
-            return f"set {address} acl {value} (ACLs are off: BucketOwnerEnforced)"
-        if name == "grant" and value:
-            return f"set {address} grant (ACLs are off: BucketOwnerEnforced)"
-    return None
+    if _has_unknown(unknown.get("acl")) and _configured(plan, address, "acl"):
+        return f"set {address} acl, unknown at plan time"
+    if after.get("acl") not in (None, "", "private"):
+        return f"set {address} acl {after['acl']} (ACLs are off: BucketOwnerEnforced)"
+    return _bucket_grant_violation(plan, address, body) if type_ == "aws_s3_bucket" else None
 
 
 def _grant_violation(plan: dict, change: dict, account: str | None, distributions: set[str], accounts: set[str]) -> str | None:
@@ -252,7 +268,7 @@ def _grant_violation(plan: dict, change: dict, account: str | None, distribution
     if type_ in NOT_GRANTS:
         return None
     if type_ in OBJECT_ACLS or type_ == "aws_s3_bucket_ownership_controls":
-        problem = _acl_violation(plan, type_, address, after, unknown)
+        problem = _acl_violation(plan, type_, address, body)
         if problem or type_ not in RESOURCE_POLICIES:
             return problem
     if type_ == "aws_lambda_permission":

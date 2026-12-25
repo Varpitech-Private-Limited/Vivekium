@@ -631,7 +631,7 @@ data "aws_iam_policy_document" "release_guardrails" {
   statement {
     sid       = "NoAcls"
     effect    = "Deny"
-    actions   = ["s3:PutBucketAcl", "s3:PutObjectAcl"]
+    actions   = ["s3:PutBucketAcl", "s3:PutObjectAcl", "s3:PutObjectVersionAcl"]
     resources = ["*"]
   }
 
@@ -740,6 +740,7 @@ data "aws_iam_policy_document" "release_guardrails" {
       "s3:DeleteBucket",
       "s3:DeleteBucketPolicy",
       "s3:PutBucketAcl",
+      "s3:PutBucketOwnershipControls",
       "s3:PutBucketPolicy",
       "s3:PutBucketPublicAccessBlock",
       "s3:PutBucketVersioning",

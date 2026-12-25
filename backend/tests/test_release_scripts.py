@@ -518,13 +518,13 @@ def test_an_existing_bucket_update_passes_with_its_owner_grant_and_policy_in_sta
              "grant": [{"id": "owner", "type": "CanonicalUser", "permissions": ["FULL_CONTROL"], "uri": ""}]}
     plan = _with_config(_change("aws_s3_bucket", after), "aws_s3_bucket",
                         {"bucket": {"references": ["x"]}, "force_destroy": {"constant_value": False}})
+    plan["resource_changes"][0]["change"]["before"] = dict(after)
     assert guard_plan.access_violations(plan) == []
 
 
 @pytest.mark.parametrize(("type_", "name", "value", "refused"), [
     ("aws_s3_bucket", "acl", "private", False),
     ("aws_s3_bucket", "acl", "public-read", True),
-    ("aws_s3_bucket", "grant", [{"type": "Group", "uri": "http://acs.amazonaws.com/groups/global/AllUsers"}], True),
     ("aws_s3_object", "acl", "private", False),
     ("aws_s3_object", "acl", "public-read", True),
     ("aws_s3_object", "acl", "bucket-owner-full-control", True),
@@ -544,3 +544,46 @@ def test_bucket_ownership_must_keep_acls_off(ownership, refused):
     assert bool(guard_plan.access_violations(plan)) is refused
     unknown = _change("aws_s3_bucket_ownership_controls", {"rule": [{}]}, {"rule": [{"object_ownership": True}]})
     assert guard_plan.access_violations(unknown)
+
+
+OWNER_GRANT = {"id": "owner-canonical-id", "type": "CanonicalUser", "permissions": ["FULL_CONTROL"], "uri": ""}
+
+
+def _bucket(grant, *, before_grant=(OWNER_GRANT,), unknown=None, actions=("update",)) -> dict:
+    plan = _change("aws_s3_bucket", {"bucket": "b", "grant": grant}, unknown, actions)
+    plan["resource_changes"][0]["change"]["before"] = (
+        None if before_grant is None else {"bucket": "b", "grant": list(before_grant)})
+    # No `grant` in the configuration: the grant is read from the plan itself.
+    return _with_config(plan, "aws_s3_bucket", {"bucket": {"constant_value": "b"}})
+
+
+@pytest.mark.parametrize(("grant", "refused"), [
+    ([OWNER_GRANT], False),
+    ([], False),
+    ([OWNER_GRANT, {"type": "Group", "uri": "http://acs.amazonaws.com/groups/global/AllUsers",
+                    "permissions": ["READ"], "id": ""}], True),
+    ([{"type": "Group", "uri": "http://acs.amazonaws.com/groups/global/AuthenticatedUsers",
+       "permissions": ["READ"], "id": ""}], True),
+    ([dict(OWNER_GRANT, id="someone-else")], True),
+    ([dict(OWNER_GRANT, permissions=["READ"])], True),
+])
+def test_a_bucket_keeps_only_its_owner_grant_whatever_the_configuration_says(grant, refused):
+    assert bool(guard_plan.access_violations(_bucket(grant))) is refused
+
+
+def test_an_unknown_bucket_grant_is_refused_except_on_a_new_bucket():
+    assert guard_plan.access_violations(_bucket(None, unknown={"grant": True}))
+    assert not guard_plan.access_violations(_bucket(None, before_grant=None, unknown={"grant": True}, actions=("create",)))
+    new_public = _bucket([{"type": "Group", "uri": "http://acs.amazonaws.com/groups/global/AllUsers",
+                           "permissions": ["READ"], "id": ""}], before_grant=None, actions=("create",))
+    assert guard_plan.access_violations(new_public)
+
+
+def test_a_policy_in_a_rest_api_body_is_refused():
+    body = json.dumps({"openapi": "3.0.1", "x-amazon-apigateway-policy": json.loads(_doc(_allow("*", "execute-api:Invoke")))})
+    plan = _change("aws_api_gateway_rest_api", {"name": "x", "body": body}, actions=("create",))
+    assert guard_plan.access_violations(plan)
+    hidden = _with_config(_change("aws_api_gateway_rest_api", {"name": "x"}, {"body": True}, ("create",)),
+                          "aws_api_gateway_rest_api", {"body": {"references": ["x"]}})
+    assert guard_plan.access_violations(hidden)
+    assert "aws_api_gateway_rest_api" not in guard_plan.RESOURCE_POLICIES

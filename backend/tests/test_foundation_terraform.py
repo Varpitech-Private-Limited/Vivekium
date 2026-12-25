@@ -587,7 +587,13 @@ def test_the_release_role_cannot_hand_out_lasting_or_outside_access():
     for action in ("PutBucketPolicy", "DeleteBucketPolicy", "PutBucketPublicAccessBlock", "PutBucketOwnershipControls"):
         assert f'"s3:{action}"' in data, action
     acls = deny("NoAcls")
-    assert '["s3:PutBucketAcl", "s3:PutObjectAcl"]' in acls and 'resources = ["*"]' in acls
+    assert '["s3:PutBucketAcl", "s3:PutObjectAcl", "s3:PutObjectVersionAcl"]' in acls and 'resources = ["*"]' in acls
+    state = re.search(r'sid\s*=\s*"StateBucketIsNotAReleaseResource"(.*?)\n  \}', guard, re.S).group(1)
+    assert set(re.findall(r'"(s3:\w+)"', state)) == {
+        "s3:DeleteBucket", "s3:DeleteBucketPolicy", "s3:PutBucketAcl", "s3:PutBucketOwnershipControls",
+        "s3:PutBucketPolicy", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning",
+        "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration",
+    }
     # Nothing the release applies or runs writes an ACL.
     for path in [*_tf_files([MODULES, PRODUCTION]), *(REPO / ".github" / "workflows").glob("*.yml"),
                  *(REPO / "scripts" / "release").glob("*.sh"), REPO / "scripts" / "release" / "move_live.py"]:
