@@ -579,9 +579,10 @@ async def similar_to_customers(
                        -- AI-04: a vector of another model or contract is
                        -- another space; read as missing, so it is re-embedded
                        -- and stamped below.
-                       CASE WHEN j.reach_embedding_model IS NOT DISTINCT FROM :embedding_model
-                             AND j.reach_embedding_contract_version
-                                 IS NOT DISTINCT FROM :embedding_contract_version
+                       CASE WHEN NOT :provenance_filter
+                              OR (j.reach_embedding_model IS NOT DISTINCT FROM :embedding_model
+                                  AND j.reach_embedding_contract_version
+                                      IS NOT DISTINCT FROM :embedding_contract_version)
                             THEN j.reach_embedding::text END AS reach_embedding,
                        (j.reach_embedding IS NOT NULL) AS had_reach_embedding,
                        t.name AS tenant_name, t.industry AS tenant_industry,
@@ -606,6 +607,7 @@ async def similar_to_customers(
                 "company": (company or "").strip(),
                 "company_pattern": f"%{(company or '').strip()}%",
                 **embeddings.current_stamp(),
+                "provenance_filter": embeddings.provenance_filter_on(),
             },
         )
     ).all()

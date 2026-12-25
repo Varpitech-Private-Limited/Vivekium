@@ -5,7 +5,9 @@ statement that writes it (`embeddings.provenance_for`). These cases pin the
 read side on real Postgres: a chunk, a job or an AI Reach role stamped with
 another model or contract is another space, so the semantic reads exclude it
 and log how many they excluded; AI Reach re-embeds it and stamps the new one.
-The last part is a sweep: a new vector write without provenance fails.
+All of that only while `EMBEDDING_PROVENANCE_FILTER` is on; off, every vector
+is compared as before (each case runs both ways). The last part is a sweep: a
+new vector write without provenance fails, whatever the setting.
 """
 from __future__ import annotations
 
@@ -38,6 +40,15 @@ def _no_prefix_calls(monkeypatch):
     rag_world.disable_prefixes(monkeypatch)
 
 
+@pytest.fixture(params=[True, False], ids=["filter_on", "filter_off"])
+def filter_on(request, monkeypatch) -> bool:
+    from app.services.rag import retrieval
+
+    monkeypatch.setattr(embeddings, "provenance_filter_on", lambda: request.param)
+    monkeypatch.setattr(retrieval, "provenance_filter_on", lambda: request.param)
+    return request.param
+
+
 @pytest.fixture
 async def world(monkeypatch):
     from app.services.rag import index
@@ -65,7 +76,7 @@ async def _run(factory, statement: str, params: dict) -> None:
 
 
 async def test_retrieval_excludes_a_chunk_from_another_model_and_counts_it(
-    world, monkeypatch, caplog
+    world, monkeypatch, caplog, filter_on
 ) -> None:
     from app.core.db import tenant_scope
     from app.services.rag import retrieval
@@ -83,12 +94,16 @@ async def test_retrieval_excludes_a_chunk_from_another_model_and_counts_it(
         async with s.begin():
             async with tenant_scope(s, fx.tenant_id):
                 found = await retrieval._semantic(s, "kafka cutover", where, params, 50)
+    if not filter_on:
+        assert set(found) == {r.id for r in rows}
+        assert "stale_vectors_excluded" not in caplog.text
+        return
     assert retired not in found
     assert set(found) == {r.id for r in rows} - {retired}
     assert "rag.retrieval.stale_vectors_excluded count=1" in caplog.text
 
 
-async def test_job_relevance_drops_a_pair_from_two_spaces(world, monkeypatch, caplog) -> None:
+async def test_job_relevance_drops_a_pair_from_two_spaces(world, monkeypatch, caplog, filter_on) -> None:
     from app.core.db import superadmin_scope
     from app.services import job_relevance
 
@@ -110,11 +125,16 @@ async def test_job_relevance_drops_a_pair_from_two_spaces(world, monkeypatch, ca
     await _run(factory, "UPDATE jobs SET embedding_contract_version = 'v0-legacy' WHERE id = :id",
                {"id": str(fx.job_id)})
     caplog.set_level(logging.WARNING, logger=job_relevance.logger.name)
+    if not filter_on:
+        assert set(await scores()) == {fx.job_id}
+        return
     assert await scores() == {}
     assert "job_relevance.stale_embeddings_excluded count=1" in caplog.text
 
 
-async def test_ai_reach_re_embeds_and_stamps_a_role_from_another_model(world, monkeypatch, caplog) -> None:
+async def test_ai_reach_re_embeds_and_stamps_a_role_from_another_model(
+    world, monkeypatch, caplog, filter_on
+) -> None:
     from app.core.db import superadmin_scope
     from app.services import bd_leads
 
@@ -140,7 +160,6 @@ async def test_ai_reach_re_embeds_and_stamps_a_role_from_another_model(world, mo
                     s, job_role="Staff Data Engineer", city="", industry="",
                     company=f"Rag {fx.tenant_id.hex[:6]}",
                 )
-    assert "bd.reach_embedding_stale_excluded count=1" in caplog.text
     async with factory() as s:
         async with s.begin():
             async with superadmin_scope(s):
@@ -148,6 +167,11 @@ async def test_ai_reach_re_embeds_and_stamps_a_role_from_another_model(world, mo
                     "SELECT reach_embedding_model, reach_embedding_contract_version, "
                     "reach_embedding_generated_at FROM jobs WHERE id = :id"),
                     {"id": str(fx.job_id)})).one()
+    if not filter_on:
+        assert "reach_embedding_stale_excluded" not in caplog.text
+        assert row.reach_embedding_model == "bge-m3", "off: the stored vector is used as it is"
+        return
+    assert "bd.reach_embedding_stale_excluded count=1" in caplog.text
     assert row.reach_embedding_model == EMBEDDING_MODEL
     assert row.reach_embedding_contract_version == EMBEDDING_CONTRACT_VERSION
     assert row.reach_embedding_generated_at is not None

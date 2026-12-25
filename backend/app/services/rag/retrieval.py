@@ -54,7 +54,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.services.embeddings import EmbeddingError, current_stamp, embed_query
+from app.services.embeddings import (
+    EmbeddingError,
+    current_stamp,
+    embed_query,
+    provenance_filter_on,
+)
 from app.services.rag import chunking, reranker
 from app.services.safety import content as safety_content
 
@@ -252,6 +257,8 @@ async def _semantic(
     # space; its distance to this query means nothing. Excluded, and counted,
     # until `pickready.repair_semantic_index` re-embeds it. Filtered after the
     # ANN scan rather than in its predicate, so the scan keeps its index.
+    if not provenance_filter_on():
+        return [row.id for row in fetched]
     stale = sum(1 for row in fetched if not row.same_space)
     if stale:
         logger.warning("rag.retrieval.stale_vectors_excluded count=%d", stale)

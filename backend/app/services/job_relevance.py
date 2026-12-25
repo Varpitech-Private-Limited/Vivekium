@@ -218,6 +218,8 @@ async def semantic_scores(
     fetched = rows.all()
     # AI-04: a pair stamped with another model or contract is two spaces, so
     # its cosine is excluded; the job falls back to keyword scoring, recorded.
+    if not embeddings.provenance_filter_on():
+        return {row.job_id: float(row.similarity) for row in fetched}
     stale = sum(1 for row in fetched if not row.same_space)
     if stale:
         logger.warning("job_relevance.stale_embeddings_excluded count=%d", stale)

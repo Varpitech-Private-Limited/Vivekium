@@ -115,6 +115,12 @@ def current_stamp() -> dict[str, str | None]:
     }
 
 
+def provenance_filter_on() -> bool:
+    """Whether semantic reads exclude a vector of another stamp (AI-04,
+    `EMBEDDING_PROVENANCE_FILTER`). Writes stamp either way."""
+    return bool(get_settings().embedding_provenance_filter)
+
+
 def provenance_for(vector: list[float] | None) -> dict[str, object]:
     """The three provenance columns for one vector, as bind parameters.
 
