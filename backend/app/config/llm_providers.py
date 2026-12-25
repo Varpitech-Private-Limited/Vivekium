@@ -185,6 +185,10 @@ TaskType = Literal[
     "yukti_matching",
     # ── Output ──
     "report_synthesis",
+    # One remark beside a grade (`siddhi.remarks`) and one gap's probes
+    # (`gap_analysis`): short texts, so not on report_synthesis's ceilings.
+    "remark_writing",
+    "gap_probe_writing",
     "email_composition",
     # ── Project Evidence Intelligence ──
     "project_evidence",
@@ -258,6 +262,10 @@ MODEL_FOR_TASK: dict[str, str] = {
     "yukti_matching": MODEL_TERRA,
     # Siddhi: writing quality and evidence-citation enforcement.
     "report_synthesis": MODEL_TERRA,
+    # Siddhi too: a remark states what a grade rests on, and a probe is
+    # written from the evidence behind a gap. Writing, so Terra.
+    "remark_writing": MODEL_TERRA,
+    "gap_probe_writing": MODEL_TERRA,
     # Project Evidence Intelligence: assesses how strongly deterministic
     # evidence supports a candidate's claims. It JUDGES, so it is Terra; the
     # deterministic extraction feeding it has no task type at all, exactly like
@@ -422,6 +430,10 @@ TASK_TIMEOUTS: dict[str, float] = {
     # The detailed V-HINT Analysis (W-87): one reply is up to about five
     # thousand visible tokens plus the reasoning tier's own, on the long worker.
     "report_synthesis": 180.0,
+    # Background, inside the scoring run: one remark of a few dozen words, or
+    # a few probes, plus the reasoning tier's own tokens.
+    "remark_writing": 60.0,
+    "gap_probe_writing": 60.0,
     "extraction": 60.0,
     # Background, on the bulk queue at index time. One short paragraph out, one
     # document plus one chunk in. Nobody is waiting on it.
@@ -483,6 +495,8 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     # retry must fit inside that with the database work around it.
     "yukti_matching": 240.0,
     "report_synthesis": 300.0,
+    "remark_writing": 140.0,
+    "gap_probe_writing": 140.0,
     "extraction": 140.0,
     "context_prefix": 70.0,
     "bgv_reply_extraction": 140.0,
@@ -544,6 +558,10 @@ TASK_MAX_TOKENS: dict[str, int] = {
     # detailed V-HINT Analysis (Parameter A: a 675-word summary and six
     # 200-word sub-parameter texts) with the reasoning tier's own tokens.
     "report_synthesis": 16384,
+    # Forty to sixty words, or up to three one-sentence probes, plus the
+    # reasoning tier's own tokens.
+    "remark_writing": 2048,
+    "gap_probe_writing": 2048,
     "extraction": 8192,
     # 50 to 100 tokens of prose, and `rag/contextual` enforces the ceiling in
     # characters as well. Two mechanisms for one bound, deliberately: the
@@ -626,6 +644,8 @@ TASK_RETRY_BUDGET: dict[str, int] = {
     # Two, for the Lambda budget argued at TASK_TOTAL_BUDGET above.
     "yukti_matching": 2,
     "report_synthesis": 3,
+    "remark_writing": 3,
+    "gap_probe_writing": 3,
     "extraction": 3,
     "bgv_reply_extraction": 3,
     "project_evidence": 3,
@@ -1161,6 +1181,9 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     # a fully budgeted call (the whole context plus 16384 output tokens) is
     # about 0.29 USD, and this row sits at twice it.
     "report_synthesis": 0.60,
+    # 2048 output tokens on the reasoning tier: under the `answer_evaluation` row.
+    "remark_writing": 0.25,
+    "gap_probe_writing": 0.25,
     "extraction": 0.12,
     "bgv_reply_extraction": 0.05,
     "project_evidence": 0.25,

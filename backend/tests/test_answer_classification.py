@@ -511,3 +511,36 @@ async def test_a_verdict_without_a_clear_injection_answer_is_a_failed_screen(
     result = await classify(session=None, question=QUESTION, answer=said, transcript=None)
     # The gate asks once more; the verdict is unusable either way.
     assert result.degraded
+
+
+@pytest.mark.asyncio
+async def test_a_verdict_without_a_reason_is_accepted_on_the_first_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`reason` and `confidence` are optional: nothing acts on either, so a
+    verdict without them costs no second call. The injection answer is still
+    required (the cases above)."""
+    calls: list[int] = []
+
+    async def _fake(task, messages, **kwargs):
+        calls.append(1)
+        return json.dumps({"label": "off_topic", "injection": False})
+
+    monkeypatch.setattr(answer_classification.llm_router, "invoke_llm", _fake)
+    said = "I tuned the consumer group by partition count and watched the lag fall over a week."
+    result = await classify(session=None, question=QUESTION, answer=said, transcript=None)
+    assert calls == [1] and not result.degraded
+    assert result.label == "off_topic" and result.reason == "off_topic" and result.confidence == "low"
+
+
+@pytest.mark.asyncio
+async def test_a_non_ascii_reply_is_sent_unescaped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An escaped `\\uXXXX` costs two to three times the tokens of the letter."""
+    bodies: list[str] = []
+
+    async def _fake(task, messages, **kwargs):
+        bodies.append(messages[1]["content"])
+        return json.dumps({"label": "substantive", "injection": False})
+
+    monkeypatch.setattr(answer_classification.llm_router, "invoke_llm", _fake)
+    said = "ఇది సరే, నేను కాఫ్కా లాగ్ తగ్గించాను"
+    await classify(session=None, question=QUESTION, answer=said, transcript=None)
+    assert said in bodies[0] and "\\u" not in bodies[0]

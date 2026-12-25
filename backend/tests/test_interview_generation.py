@@ -22,7 +22,9 @@ from app.models.candidate import Candidate, JobCandidateLink, LinkSource, Profil
 from app.models.job import Job, JobStatus
 from app.models.tenant import Tenant
 from app.models.vhint import JobVHintSettings
-from app.services import evaluation_cycles, llm_router
+from app.config import llm_providers
+from app.models.cost import AssessmentCostRecord
+from app.services import cost_telemetry, evaluation_cycles, llm_router
 from app.services.assessment_conversation import generation, slots
 from harness.doubles import interview_model
 from tests import evaluation_fixtures
@@ -49,6 +51,11 @@ class Model:
         answer = self.bend(len(self.requests), request, interview_model.write(request))
         if answer is None:
             raise llm_router.LLMUnavailableError("down in this test")
+        # What the real router does on every successful call.
+        cost_telemetry.note_usage(
+            task_type=task, model=llm_providers.MODEL_TERRA, provider=llm_providers.PROVIDER,
+            prompt_tokens=len(messages[1]["content"]), completion_tokens=10, cached_prompt_tokens=None, had_usage=True,
+        )
         return json.dumps(answer)
 
     @property
@@ -129,6 +136,31 @@ class World:
             await s.commit()
         if matched:
             await evaluation_fixtures.bind(link, await evaluation_fixtures.freeze(job))
+        return link
+
+    async def second_application(self, first: uuid.UUID) -> uuid.UUID:
+        """Another candidate on the job `first` applied to, matched in its cycle."""
+        person, link = uuid.uuid4(), uuid.uuid4()
+        async with self.session() as s:
+            prior = await s.get(JobCandidateLink, first)
+            s.add(Candidate(id=person, tenant_id=prior.tenant_id, full_name="Second", email=f"{person}@interview.test"))
+            await s.flush()
+            profile = Profile(candidate_id=person, source_tenant_id=prior.tenant_id,
+                              resume_text=f"Built the {PERSONAL} reports in Python and Reconciliation.")
+            s.add(profile)
+            await s.flush()
+            s.add(JobCandidateLink(
+                id=link, tenant_id=prior.tenant_id, job_id=prior.job_id, candidate_id=person,
+                profile_id=profile.id, source=LinkSource.fresh,
+            ))
+            await s.flush()
+            s.add(AssessmentConversation(
+                tenant_id=prior.tenant_id, job_id=prior.job_id, job_candidate_link_id=link,
+                grade="non_managerial", status="active",
+            ))
+            cycle = prior.evaluation_cycle_id
+            await s.commit()
+        await evaluation_fixtures.bind(link, cycle)
         return link
 
     async def conversation(self, link: uuid.UUID) -> AssessmentConversation:
@@ -285,7 +317,13 @@ async def test_a_live_question_is_written_from_the_earlier_answers(world, monkey
     [request], [rubric] = model.asked, model.graded
     assert ANSWERED in json.dumps(request["earlier_answers"])
     assert ANSWERED not in json.dumps(rubric) and row.prompt not in json.dumps(rubric) and "question" not in rubric
-    assert len(request["do_not_repeat"]) == 15, "every question already written is avoided"
+    # Shown: the questions on the same skill or of the same kind; the check
+    # in code reads all fifteen.
+    written = [r for r in await world.questions(link) if r.id != row.id]
+    assert len(written) == 15
+    assert request["do_not_repeat"] == [
+        r.prompt for r in written if str(r.competency_id) == str(row.competency_id) or r.section == row.section
+    ]
     # Idempotent: a redelivered task writes nothing.
     await world.write_live(link, position)
     assert len(model.requests) == 2
@@ -380,3 +418,66 @@ async def test_answers_that_make_a_live_write_fail_are_left_out_of_one_more_writ
         (position, generation.WITHOUT_ANSWERS)
     ]
     assert record.get("reserves_used", 0) == 0
+
+
+async def test_a_second_candidate_on_the_same_job_pays_for_no_rubric(world, monkeypatch) -> None:
+    """The rubrics are the job's, stored in the short-lived store under its
+    tenant: a second application to the same job writes questions only."""
+    model = _install(monkeypatch)
+    first = await world.application()
+    await world.prepare(first)
+    assert model.graded
+    second = await world.second_application(first)
+    again = _install(monkeypatch)
+    await world.prepare(second)
+    assert len(again.asked) == 13 + 2 and again.graded == []
+    rubrics = {(r.section, str(r.competency_id)): r.rubric_json for r in await world.questions(first)}
+    for row in await world.questions(second):
+        assert row.rubric_json == rubrics[(row.section, str(row.competency_id))]
+
+
+async def _spend(world, link: uuid.UUID) -> int:
+    async with world.session() as s:
+        row = (await s.execute(
+            select(AssessmentCostRecord).where(AssessmentCostRecord.job_candidate_link_id == link)
+        )).scalar_one_or_none()
+        return row.calls if row else 0
+
+
+async def test_question_writing_is_billed_to_the_application(world, monkeypatch) -> None:
+    """Preparation and live writing record their model calls on the
+    application's cost record, so the owner's dashboard sees them."""
+    model = _install(monkeypatch)
+    link = await world.application()
+    await world.prepare(link)
+    assert await _spend(world, link) == len(model.requests) > 0
+    position = min(_live((await world.conversation(link)).composition_json))
+    live = _install(monkeypatch)
+    await world.write_live(link, position)
+    assert await _spend(world, link) == len(model.requests) + len(live.requests)
+
+
+async def test_a_failed_preparation_still_records_what_it_spent(world, monkeypatch) -> None:
+    model = _install(monkeypatch, lambda n, request, answer: None if n > 4 else answer)
+    link = await world.application(level="CXO")
+    with pytest.raises(generation.QuestionsIncomplete):
+        await world.prepare(link)
+    assert len(model.requests) > 4 and await _spend(world, link) == 4, "the four calls that answered"
+
+
+async def test_indexing_a_transcript_is_billed_to_its_application(world) -> None:
+    link = await world.application()
+    async with world.session() as s:
+        async with cost_telemetry.record_for_index(s, "assessment", link):
+            cost_telemetry.note_usage(
+                task_type="context_prefix", model=llm_providers.MODEL_LUNA, provider=llm_providers.PROVIDER,
+                prompt_tokens=50, completion_tokens=5, cached_prompt_tokens=None, had_usage=True,
+            )
+        async with cost_telemetry.record_for_index(s, "resume", uuid.uuid4()) as tally:
+            cost_telemetry.note_usage(
+                task_type="context_prefix", model=llm_providers.MODEL_LUNA, provider=llm_providers.PROVIDER,
+                prompt_tokens=50, completion_tokens=5, cached_prompt_tokens=None, had_usage=True,
+            )
+            assert tally.calls == 1, "a resume is tallied, and is no one application's"
+        await s.commit()
+    assert await _spend(world, link) == 1

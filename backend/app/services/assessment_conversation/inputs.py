@@ -62,6 +62,8 @@ class InterviewInputs:
     leadership: tuple[dict[str, str], ...]
     #: The evaluation cycle all of this was read from, for the plan's record.
     cycle_id: uuid.UUID | None = None
+    #: The job's tenant: a stored rubric is kept under it (`writer._rubric`).
+    tenant_id: uuid.UUID | None = None
 
     def for_writer(self) -> dict[str, Any]:
         """The job as a writer reads it. Pay is removed here, at the one place
@@ -210,6 +212,7 @@ async def read_inputs(
             for line in (leadership.context.lines if leadership else ())
         ),
         cycle_id=given.cycle.id if given.cycle is not None else None,
+        tenant_id=job.tenant_id,
     )
 
 

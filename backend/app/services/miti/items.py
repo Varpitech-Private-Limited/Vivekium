@@ -406,7 +406,7 @@ async def _rubric_judgement(
         payload[LEADERSHIP_KEY] = list(leadership_needs)
     base = [
         {"role": "system", "content": system},
-        {"role": "user", "content": json.dumps(payload)},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ]
 
     async def execute(reflection: str) -> tuple[int, str | None] | None:

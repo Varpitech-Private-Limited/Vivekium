@@ -92,11 +92,12 @@ from app.models.cost import (
 
 logger = logging.getLogger(__name__)
 
-#: The router task type that IS Siddhi's synthesis call. Broken out onto its
+#: The router task types that ARE Siddhi's writing: the synthesis call, each
+#: remark and each gap's probes. Broken out onto its
 #: own line on the record because it is routinely the largest single call in an
 #: assessment, and a total that hides it cannot answer "is the report or the
 #: conversation what costs money".
-SYNTHESIS_TASK_TYPE = "report_synthesis"
+SYNTHESIS_TASK_TYPES = frozenset({"report_synthesis", "remark_writing", "gap_probe_writing"})
 
 
 @dataclass(frozen=True)
@@ -165,7 +166,7 @@ class UsageTally:
         if event.cached_prompt_tokens is not None:
             self.cached_prompt_tokens += event.cached_prompt_tokens
             self.calls_reporting_cache += 1
-        if event.task_type == SYNTHESIS_TASK_TYPE:
+        if event.task_type in SYNTHESIS_TASK_TYPES:
             self.synthesis_prompt_tokens += event.prompt_tokens
             self.synthesis_completion_tokens += event.completion_tokens
             self.synthesis_cost_usd += cost
@@ -325,6 +326,28 @@ async def record_for(
                 questions_asked=questions_asked,
                 pricing_tier=pricing_tier,
             )
+
+
+@contextlib.asynccontextmanager
+async def record_for_index(
+    session: AsyncSession, source_type: str, source_id: uuid.UUID
+) -> AsyncIterator[UsageTally]:
+    """`record_for` around indexing one document. A transcript is one
+    application's, so its spend is that application's; a resume or a JD is no
+    one application's, and is tallied only."""
+    from app.models.candidate import JobCandidateLink  # noqa: PLC0415
+    from app.services.rag.chunking import SOURCE_ASSESSMENT  # noqa: PLC0415
+
+    # An assessment source's id IS the application's id.
+    link = await session.get(JobCandidateLink, source_id) if source_type == SOURCE_ASSESSMENT else None
+    if link is None:
+        with collect() as tally:
+            yield tally
+        return
+    async with record_for(
+        session, tenant_id=link.tenant_id, job_id=link.job_id, link_id=link.id
+    ) as tally:
+        yield tally
 
 
 @contextlib.asynccontextmanager

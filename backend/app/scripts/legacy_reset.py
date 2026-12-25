@@ -583,8 +583,10 @@ class GateNotWired(RuntimeError):
 # next reader can check the state for themselves in one command.
 
 #: The gate function whose reachability decides whether the archive-and-mark
-#: step means anything.
-GATE_FUNCTION = "scorecard_gate"
+#: step means anything. G1 reads the locked skills contract since the Vivekium
+#: release (`hiring.gates.contract_gate`, asked by `miti.live`); its matrix
+#: form, `scorecard_gate`, was deleted on 2026-12-25.
+GATE_FUNCTION = "contract_gate"
 #: A module under one of these packages is on a live path: it is a FastAPI
 #: router or a background task, and therefore something a request or a dispatched
 #: message can actually reach.

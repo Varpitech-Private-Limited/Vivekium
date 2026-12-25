@@ -883,20 +883,18 @@ def test_the_claim_projection_carries_no_text() -> None:
 
 
 def test_g1_blocks_and_asks_the_table_before_the_stamp() -> None:
-    """A TIMESTAMP IS NOT EVIDENCE THAT WORK HAPPENED. 19 of 35 live jobs once
-    carried `framework_generated_at` with zero competency rows."""
-    stamped_but_empty = gates.scorecard_gate(matrix_items=[], approved_at="2026-08-01")
+    """A TIMESTAMP IS NOT EVIDENCE THAT WORK HAPPENED. A contract locked with
+    no skills in it refuses; G1 reads the contract (`contract_gate`)."""
+    stamped_but_empty = gates.contract_gate(mf.contract(()))
     assert not stamped_but_empty.passed
     assert stamped_but_empty.blocking
     assert any("stamp" in r for r in stamped_but_empty.reasons)
 
-    assert gates.scorecard_gate(
-        matrix_items=[{"name": "x"}], approved_at="2026-08-01"
-    ).passed
+    assert gates.contract_gate(mf.contract()).passed
 
 
-def test_g1_blocks_an_unapproved_scorecard() -> None:
-    result = gates.scorecard_gate(matrix_items=[{"name": "x"}], approved_at=None)
+def test_g1_blocks_an_unlocked_contract() -> None:
+    result = gates.contract_gate(mf.contract(locked=False))
     assert not result.passed and result.blocking
 
 

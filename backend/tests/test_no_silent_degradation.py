@@ -120,28 +120,31 @@ def _stage(stage: str, **overrides) -> provenance.StageRecord:
 # ══════════════════════════════════════════════════════════════════════════
 
 
-def test_an_empty_scorecard_is_refused_and_the_refusal_names_the_table() -> None:
-    """The `framework_generated_at` failure, as a rule. Nineteen of thirty-five
-    live jobs carried a generation stamp and zero competency rows, and every
-    health check asked the stamp. G1 asks the TABLE first."""
-    result = gates.scorecard_gate(matrix_items=[], approved_at="2026-09-24")
+def test_an_empty_contract_is_refused_and_the_refusal_names_the_contract() -> None:
+    """The `framework_generated_at` failure, as a rule: a stamp with nothing
+    behind it. G1 (`contract_gate`) reads the contract's skills, not its lock."""
+    from tests import miti_fixtures as mf
+
+    result = gates.contract_gate(mf.contract(()))
     assert not result.passed
     assert result.blocking
-    assert any("check the table, not the timestamp" in r for r in result.reasons)
+    assert any("the gate reads the contract" in r for r in result.reasons)
 
 
-def test_an_unapproved_scorecard_is_refused_and_says_why_it_matters() -> None:
-    result = gates.scorecard_gate(matrix_items=[{"name": "SQL"}], approved_at=None)
+def test_an_unlocked_contract_is_refused_and_says_why_it_matters() -> None:
+    from tests import miti_fixtures as mf
+
+    result = gates.contract_gate(mf.contract(locked=False))
     assert not result.passed
-    assert any("approved by a human" in r for r in result.reasons)
+    assert any("not locked" in r for r in result.reasons)
 
 
-def test_an_approved_populated_scorecard_passes_straight_through() -> None:
+def test_a_locked_complete_contract_passes_straight_through() -> None:
     """The guard must not be a tax on the healthy path, and must not simply be
     always-fail."""
-    result = gates.scorecard_gate(
-        matrix_items=[{"name": "SQL"}], approved_at="2026-09-24"
-    )
+    from tests import miti_fixtures as mf
+
+    result = gates.contract_gate(mf.contract())
     assert result.passed
     assert result.reasons == ()
 

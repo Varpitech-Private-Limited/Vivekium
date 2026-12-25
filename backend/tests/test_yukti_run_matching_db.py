@@ -318,6 +318,11 @@ async def test_an_outage_after_a_good_reading_keeps_the_good_reading(world, monk
     await _run(world, monkeypatch, Router())
     first = await _link_row(world["link"])
     assert first["yukti_status"] == config.STATUS_SCORED
+    # The same resume, edited: an unchanged one would not be read again.
+    await http.sql(
+        world["world"], "UPDATE profiles SET resume_text = resume_text || ' Mentored two engineers.' WHERE id = :p",
+        p=first["profile_id"],
+    )
     _, payload = await _run(world, monkeypatch, Router(fail=llm_router.LLMUnavailableError("down")))
     second = await _link_row(world["link"])
     assert second["yukti_status"] == config.STATUS_SCORED
@@ -479,6 +484,11 @@ async def test_a_run_reads_the_cycle_and_each_application_stays_in_its_own(monke
         await _run(ids, monkeypatch, first)
         newer = await ex.freeze(w.job)
         late = await ex.add_application(w, resume=f"{KAFKA_QUOTE}\nLATE_MARKER")
+        # Edited, so the first application is read again (an unchanged one is not).
+        await http.sql(
+            w, "UPDATE profiles SET resume_text = resume_text || ' Mentored two engineers.' "
+            "WHERE id = (SELECT profile_id FROM job_candidate_links WHERE id = :l)", l=ids["link"],
+        )
         second = Router()
         await _run(ids, monkeypatch, second)
         old_row, new_row = await _link_row(ids["link"]), await _link_row(late)

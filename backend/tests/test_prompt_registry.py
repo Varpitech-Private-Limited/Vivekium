@@ -93,9 +93,8 @@ def test_the_snapshot_covers_every_agent_prompt() -> None:
     # eight this file held before stage 2:
     # - the two interviewer question prompts were DELETED with the dead
     #   delivery graph that rendered them
-    #   (`tests/test_dead_interviewer_modes_removed.py`); the live question
-    #   writer is `ppi_write_question`, which is not a moved prompt and so has
-    #   no snapshot here (Phase 3 WP3);
+    #   (`tests/test_dead_interviewer_modes_removed.py`); the PPI question
+    #   writer that followed them is gone too (`tests/test_ppi_writer_removed.py`);
     # - `ppi_candidate_questions_system` went when generation moved onto the
     #   skills contract; the writers that replaced it are new prompts, gated by
     #   `generation_sufficiency.GATED_PROMPTS` instead.

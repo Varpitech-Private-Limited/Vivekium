@@ -205,7 +205,7 @@ async def test_model_probes_are_marked_model_and_record_the_prompt(monkeypatch) 
     assert entry["probes_source"] == gap_analysis.PROBES_MODEL
     # The provenance names the task type the call ACTUALLY used, so `model_id`
     # resolves to the model that wrote the probes and to nothing else.
-    assert called == ["report_synthesis"]
+    assert called == ["gap_probe_writing"]
     assert recorder.models == [(called[0], gap_analysis.PROBE_PROMPT)]
     # The row ids the exchange carries for the trail never reach the prompt.
     assert "8a0d8f8e" not in seen[0]
@@ -245,3 +245,25 @@ def test_only_a_template_remark_carries_the_template_marker() -> None:
     assert remarks.remark_note(remarks.SOURCE_TEMPLATE) == remarks.TEMPLATE_REMARK_NOTE
     for source in (remarks.SOURCE_MODEL, remarks.SOURCE_CATALOGUE, None):
         assert remarks.remark_note(source) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("words", [41, 58])
+async def test_a_remark_inside_the_wider_window_is_kept_on_the_first_call(words, monkeypatch) -> None:
+    """40 to 60 words is accepted, so a good remark of 41 or 58 words costs one
+    call, not a retry; the fixed sentences stay 45 to 50, inside the window."""
+    base = GOOD_REMARK.split()
+    text = " ".join((base * 2)[:words - 1]) + " migration."
+    assert remarks.word_count(text) == words
+    calls: list[str] = []
+
+    async def _chat(task_type, messages, **kwargs):
+        calls.append(task_type)
+        return text
+
+    monkeypatch.setattr(remarks.llm_router, "chat_completion", _chat)
+    remark = await remarks.bounded_remark(
+        None, "Distributed Systems", EVIDENCE, rating="Matching", provenance=_Recorder()
+    )
+    assert remark.source == remarks.SOURCE_MODEL and calls == [remarks.REMARK_TASK_TYPE]
+    assert remarks.SKILL_REMARK_WORDS == (40, 60) and remarks.FIXED_REMARK_WORDS == (45, 50)

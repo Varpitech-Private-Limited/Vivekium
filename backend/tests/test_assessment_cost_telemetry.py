@@ -267,35 +267,6 @@ def test_an_unknown_segment_is_refused_rather_than_dropped() -> None:
         prompt_cache.ordered_fields({"scratchpad": {"x": 1}})
 
 
-def test_the_question_writer_payload_leads_with_its_stable_half() -> None:
-    """The live question writer sends its stable half FIRST.
-
-    The interviewer's deleted delivery graph (2026-09-24) once opened its body
-    with the most volatile field it had, so the JD and the resume behind it
-    were re-read at full price on every turn. The live writer
-    is `ppi_interview.write_question`, and its payload builder keeps the job
-    description and the resume, which do not change for a candidate's whole
-    conversation, ahead of the per-turn fields. The SET is asserted separately:
-    a payload that quietly gained or lost a field would be a product change.
-    """
-    from app.models.job import Job
-    from app.services import ppi_interview
-
-    payload = ppi_interview.request_payload(
-        job=Job(jd_markdown="JD"),
-        resume_excerpt="CV",
-        recent=[],
-        asked_before=[],
-    )
-    assert list(payload)[:2] == ["job_description", "candidate_resume"]
-    assert set(payload) == {
-        "job_description",
-        "candidate_resume",
-        "conversation_so_far",
-        "already_asked",
-    }
-
-
 # ── Pricing is keyed by model ────────────────────────────────────────────────
 
 
