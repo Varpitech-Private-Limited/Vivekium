@@ -40,6 +40,8 @@ const mono = Geist_Mono({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-mono",
+  // No page opens on a code or reference, so the browser fetches it on first use.
+  preload: false,
 });
 
 export const metadata: Metadata = {

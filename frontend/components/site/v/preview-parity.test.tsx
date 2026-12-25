@@ -74,6 +74,18 @@ describe("every preview page, word for word", () => {
     for (const tr of container.querySelectorAll("tr")) expect(tr.parentElement?.tagName).not.toBe("TABLE");
   });
 
+  // Pictures below the opening section wait until they are near the screen,
+  // and say their size so nothing moves when they arrive.
+  it.each(PAGES)("%s loads only its opening pictures at once", (_id, Page) => {
+    const { container } = render(<Page />);
+    const [first, ...rest] = container.querySelectorAll("section");
+    for (const img of first.querySelectorAll("img")) expect(img.getAttribute("loading"), img.alt).not.toBe("lazy");
+    for (const img of rest.flatMap((s) => [...s.querySelectorAll("img")])) {
+      expect(img.getAttribute("loading"), img.alt).toBe("lazy");
+      expect(Number(img.getAttribute("width")) * Number(img.getAttribute("height")), img.alt).toBeGreaterThan(0);
+    }
+  });
+
   it("header and footer", () => {
     const { container } = render(
       <>

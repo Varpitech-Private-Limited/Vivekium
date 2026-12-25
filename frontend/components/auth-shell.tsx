@@ -47,6 +47,11 @@ export function AuthShell({
               key={layer}
               src={`/hero-city/${layer}.webp`}
               alt=""
+              // Lazy, so a phone, where the drawing is hidden, never fetches it.
+              loading="lazy"
+              decoding="async"
+              width={3072}
+              height={2048}
               className="absolute inset-0 h-full w-full object-cover object-[62%_bottom]"
             />
           ))}
