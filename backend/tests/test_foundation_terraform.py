@@ -590,7 +590,11 @@ def test_the_release_role_cannot_hand_out_lasting_or_outside_access():
     assert "vivekium-uploads-*" in data and "vivekium-media-*" in data
     grants = deny("NoResourcePolicyGrants")
     for action in ("dynamodb:PutResourcePolicy", "dynamodb:DeleteResourcePolicy", "secretsmanager:PutResourcePolicy",
-                   "secretsmanager:DeleteResourcePolicy", "sqs:AddPermission", "kms:PutKeyPolicy"):
+                   "secretsmanager:DeleteResourcePolicy", "sqs:AddPermission", "kms:PutKeyPolicy",
+                   "sns:AddPermission", "ses:PutIdentityPolicy", "ses:CreateEmailIdentityPolicy",
+                   "ses:UpdateEmailIdentityPolicy", "ecr:SetRepositoryPolicy", "ecr:PutRegistryPolicy",
+                   "events:PutPermission", "backup:PutBackupVaultAccessPolicy", "lambda:AddLayerVersionPermission",
+                   "logs:PutDestinationPolicy", "ssm:PutResourcePolicy", "ssm:ModifyDocumentPermission"):
         assert f'"{action}"' in grants, action
     assert 'resources = ["*"]' in grants and "condition" not in grants
     key_grants = deny("NoDirectKeyGrants")
@@ -598,7 +602,11 @@ def test_the_release_role_cannot_hand_out_lasting_or_outside_access():
     assert 'variable = "kms:GrantIsForAWSResource"' in key_grants and '["false"]' in key_grants
     # The resources these would break are not in the modules today.
     modules = "\n".join(_source(f) for f in _tf_files([MODULES, PRODUCTION]))
-    for kind in ("aws_dynamodb_resource_policy", "aws_secretsmanager_secret_policy", "aws_kms_grant", "aws_sqs_queue_permission"):
+    for kind in ("aws_dynamodb_resource_policy", "aws_secretsmanager_secret_policy", "aws_kms_grant",
+                 "aws_ecr_repository_policy", "aws_ecr_registry_policy", "aws_cloudwatch_event_permission",
+                 "aws_cloudwatch_event_bus_policy", "aws_backup_vault_policy", "aws_lambda_layer_version_permission",
+                 "aws_cloudwatch_log_destination_policy", "aws_ssm_resource_policy", "aws_ses_identity_policy",
+                 "aws_sesv2_email_identity_policy"):
         assert f'resource "{kind}"' not in modules, kind
     assert "APPLIED BY THE ADMINISTRATOR ONLY" in roles
     # What IAM cannot condition on, the release plan guard refuses.

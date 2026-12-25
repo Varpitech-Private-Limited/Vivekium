@@ -216,6 +216,7 @@ import json  # noqa: E402
 
 ACCOUNT, OTHER = "646145579297", "999988887777"
 DISTRIBUTION = f"arn:aws:cloudfront::{ACCOUNT}:distribution/E1ABCDEF"
+RULE = f"arn:aws:events:ap-south-1:{ACCOUNT}:rule/vivekium-upload-arrived"
 
 
 def _doc(*statements: dict) -> str:
@@ -224,6 +225,10 @@ def _doc(*statements: dict) -> str:
 
 def _allow(principal, action: str = "sts:AssumeRole") -> dict:
     return {"Effect": "Allow", "Action": action, "Resource": "*", "Principal": principal}
+
+
+def _from_account(statement: dict) -> dict:
+    return dict(statement, Condition={"StringEquals": {"AWS:SourceAccount": ACCOUNT}})
 
 
 TLS_ONLY = {"Effect": "Deny", "Action": "s3:*", "Resource": "*", "Principal": "*",
@@ -245,14 +250,16 @@ CURRENT = {
                                          _doc(_allow({"Service": "lambda.amazonaws.com"}))),
     "module.mail.aws_kms_key.events": ("aws_kms_key", "policy", _doc(
         _allow({"AWS": f"arn:aws:iam::{ACCOUNT}:root"}, "kms:*"),
-        _allow({"Service": "ses.amazonaws.com"}, "kms:Decrypt"))),
+        _from_account(_allow({"Service": "ses.amazonaws.com"}, "kms:Decrypt")))),
     "module.mail.aws_sns_topic_policy.events": ("aws_sns_topic_policy", "policy",
-                                               _doc(_allow({"Service": "ses.amazonaws.com"}, "sns:Publish"))),
+                                               _doc(_from_account(_allow({"Service": "ses.amazonaws.com"}, "sns:Publish")))),
     "module.storage.aws_s3_bucket_policy.this[\"uploads\"]": ("aws_s3_bucket_policy", "policy", _doc(TLS_ONLY)),
     "module.edge.aws_s3_bucket_policy.web_assets": ("aws_s3_bucket_policy", "policy", _doc(
-        TLS_ONLY, _allow({"Service": "cloudfront.amazonaws.com"}, "s3:GetObject"))),
+        TLS_ONLY, dict(_allow({"Service": "cloudfront.amazonaws.com"}, "s3:GetObject"),
+                       Condition={"StringEquals": {"AWS:SourceArn": DISTRIBUTION}}))),
     "module.storage.aws_sqs_queue_policy.upload_events": ("aws_sqs_queue_policy", "policy",
-                                                         _doc(_allow({"Service": "events.amazonaws.com"}, "sqs:SendMessage"))),
+                                                         _doc(dict(_allow({"Service": "events.amazonaws.com"}, "sqs:SendMessage"),
+                                                                   Condition={"ArnEquals": {"aws:SourceArn": RULE}}))),
     "module.edge.aws_lambda_permission.invoke[\"api\"]": ("aws_lambda_permission", "source_arn", DISTRIBUTION),
     "module.edge.aws_lambda_permission.invoke_url[\"api\"]": ("aws_lambda_permission", "source_arn", DISTRIBUTION),
 }
@@ -287,6 +294,82 @@ def _one(address: str, type_: str, attribute: str, value: str) -> dict:
 
 def test_every_access_grant_in_the_modules_today_passes():
     assert guard_plan.access_violations(_access_plan(CURRENT)) == []
+
+
+@pytest.mark.parametrize(("condition", "refused"), [
+    (None, True),
+    ({"StringEquals": {"aws:SourceAccount": ACCOUNT}}, False),
+    ({"StringEquals": {"aws:SourceAccount": OTHER}}, True),
+    ({"StringEqualsIfExists": {"aws:SourceAccount": ACCOUNT}}, True),
+    ({"StringLike": {"aws:SourceAccount": "*"}}, True),
+    ({"ArnEquals": {"aws:SourceArn": RULE}}, False),
+    ({"ArnLike": {"aws:SourceArn": f"arn:aws:events:ap-south-1:{ACCOUNT}:rule/*"}}, False),
+    ({"ArnLike": {"aws:SourceArn": "arn:aws:events:ap-south-1:*:rule/*"}}, True),
+    ({"ArnLikeIfExists": {"aws:SourceArn": RULE}}, True),
+    ({"StringEquals": {"AWS:SourceArn": f"arn:aws:cloudfront::{OTHER}:distribution/EX"}}, True),
+])
+def test_a_service_in_a_resource_policy_is_bound_to_this_account(condition, refused):
+    """A service principal alone lets that service act for any account (the
+    confused deputy); the condition ties it to this one."""
+    statement = _allow({"Service": "events.amazonaws.com"}, "sqs:SendMessage")
+    if condition:
+        statement["Condition"] = condition
+    plan = _access_plan(_one("module.x.aws_sqs_queue_policy.q", "aws_sqs_queue_policy", "policy", _doc(statement)))
+    assert bool(guard_plan.access_violations(plan)) is refused
+
+
+def test_a_grant_type_not_on_a_reviewed_list_fails_closed():
+    for type_ in ("aws_glacier_vault_lock_policy", "aws_api_gateway_rest_api_policy", "aws_ram_resource_share_permission",
+                  "aws_s3control_access_point_policy", "aws_lakeformation_grant", "aws_opensearch_domain_acl"):
+        plan = _access_plan(_one(f"module.x.{type_}.p", type_, "policy", _doc(_allow({"AWS": f"arn:aws:iam::{ACCOUNT}:root"}))))
+        found = guard_plan.access_violations(plan)
+        assert found and "not on the reviewed lists" in found[0], type_
+    # Any value that names a Principal, whatever the type is called.
+    plan = _access_plan(_one("module.x.aws_opensearch_domain.d", "aws_opensearch_domain", "access_policies",
+                             _doc(_allow({"AWS": "*"}, "es:*"))))
+    assert guard_plan.access_violations(plan)
+    for type_ in sorted(guard_plan.REFUSED):
+        assert guard_plan.access_violations(_access_plan(_one(f"module.x.{type_}.g", type_, "acl", "private"))), type_
+    for type_ in sorted(guard_plan.NOT_GRANTS):
+        assert not guard_plan.access_violations(_access_plan(_one(f"module.x.{type_}.n", type_, "name", "x"))), type_
+    plain = _access_plan(_one("module.x.aws_lambda_function.f", "aws_lambda_function", "function_name", "vivekium-api"))
+    assert not guard_plan.access_violations(plain)
+
+
+def test_an_eventbridge_permission_names_this_account_only():
+    for principal, refused in ((ACCOUNT, False), (OTHER, True), ("*", True)):
+        plan = _access_plan(_one("module.x.aws_cloudwatch_event_permission.p", "aws_cloudwatch_event_permission",
+                                 "principal", principal))
+        assert bool(guard_plan.access_violations(plan)) is refused
+
+
+def test_every_grant_like_type_in_the_modules_is_reviewed():
+    modules = pathlib.Path(__file__).resolve().parents[2] / "infra" / "modules"
+    source = "\n".join(p.read_text(encoding="utf-8") for p in sorted(modules.rglob("*.tf")))
+    declared = set(__import__("re").findall(r'^resource "(aws_[a-z0-9_]+_(?:policy|permission|acl|grant))"', source, 8))
+    reviewed = set(guard_plan.RESOURCE_POLICIES) | set(guard_plan.NOT_GRANTS) | {"aws_lambda_permission"}
+    assert declared and declared <= reviewed, declared - reviewed
+    assert not declared & set(guard_plan.REFUSED)
+
+
+def test_every_service_in_a_module_resource_policy_is_bound_to_this_account():
+    """The fixture's conditions are the modules' own: each statement naming a
+    service in a resource policy document carries aws:SourceAccount or
+    aws:SourceArn with an exact operator, so the live plan passes the guard."""
+    import re
+
+    modules = pathlib.Path(__file__).resolve().parents[2] / "infra" / "modules"
+    documents = {"mail": ["events_key", "events_topic"], "edge": ["web_assets"], "storage": ["upload_events_queue"]}
+    for module, names in documents.items():
+        source = "\n".join(p.read_text(encoding="utf-8") for p in sorted((modules / module).glob("*.tf")))
+        for name in names:
+            body = re.search(rf'data "aws_iam_policy_document" "{name}" \{{(.*?)\n\}}', source, re.S).group(1)
+            statements = re.findall(r"statement \{(.*?)\n  \}", body, re.S)
+            services = [s for s in statements if 'type        = "Service"' in s]
+            assert services, name
+            for statement in services:
+                assert re.search(r'test\s+= "(StringEquals|ArnEquals)"', statement), (name, statement)
+                assert re.search(r'variable = "(AWS|aws):Source(Account|Arn)"', statement), (name, statement)
 
 
 def test_the_fixture_holds_every_grant_the_modules_declare():
@@ -327,10 +410,13 @@ def test_not_principal_and_an_update_are_checked_too():
 def test_a_resource_policy_allows_only_services_and_this_account(type_):
     address = f"module.x.{type_}.p"
     for principal in ({"AWS": f"arn:aws:iam::{OTHER}:root"}, {"AWS": OTHER}, "*", {"AWS": "*"}):
-        plan = _access_plan(_one(address, type_, "policy", _doc(_allow(principal, "x:Get"))))
+        plan = _access_plan(_one(address, type_, guard_plan.RESOURCE_POLICIES[type_], _doc(_allow(principal, "x:Get"))))
         assert guard_plan.access_violations(plan), (type_, principal)
-    for principal in ({"AWS": f"arn:aws:iam::{ACCOUNT}:root"}, {"AWS": ACCOUNT}, {"Service": "sns.amazonaws.com"}):
-        assert not guard_plan.access_violations(_access_plan(_one(address, type_, "policy", _doc(_allow(principal, "x:Get")))))
+    attribute = guard_plan.RESOURCE_POLICIES[type_]
+    for principal in ({"AWS": f"arn:aws:iam::{ACCOUNT}:root"}, {"AWS": ACCOUNT}):
+        assert not guard_plan.access_violations(_access_plan(_one(address, type_, attribute, _doc(_allow(principal, "x:Get")))))
+    service = _from_account(_allow({"Service": "sns.amazonaws.com"}, "x:Get"))
+    assert not guard_plan.access_violations(_access_plan(_one(address, type_, attribute, _doc(service))))
 
 
 def test_without_this_account_in_the_plan_an_account_principal_is_refused():

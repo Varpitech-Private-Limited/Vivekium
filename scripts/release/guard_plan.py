@@ -12,12 +12,16 @@ The access checks have no override: the release role cannot be trusted to
 widen who may act in the account (SECURITY_HARDENING_2026-12-25), so such a
 change is applied from the administrator profile.
   * A role's trust names AWS service principals only.
-  * A resource policy (key, queue, topic, bucket, secret, table, repository)
-    allows only service principals or this account.
+  * A resource policy (key, queue, topic, bucket, secret, table, repository,
+    identity, bus, vault, log destination) allows only this account, or an
+    AWS service bound to this account by aws:SourceAccount or aws:SourceArn.
   * A Lambda permission's source is this distribution, a schedule or a queue
-    of this account.
+    of this account; an EventBridge permission names this account.
+  * FAIL CLOSED: any other resource type that looks like a grant (its name ends
+    in _policy, _permission, _acl or _grant, or a value names a Principal) is
+    refused until it is added to a reviewed list below.
 This account is read from the plan's own `aws_caller_identity` data source.
-A value unknown at plan time cannot be checked, so it is refused.
+A configured value unknown at plan time cannot be checked, so it is refused.
 """
 from __future__ import annotations
 
@@ -39,19 +43,47 @@ PROTECTED = {
 }
 
 
-#: Resource types whose policy says who may act on them, and its attribute.
+#: Resource policies: the type and the attribute that holds the document.
+#: (aws_iam_role, aws_lambda_permission and aws_cloudwatch_event_permission
+#: are checked one by one in _grant_violation.)
 RESOURCE_POLICIES = {
+    "aws_backup_vault_policy": "policy",
+    "aws_cloudwatch_event_bus_policy": "policy",
+    "aws_cloudwatch_log_destination_policy": "access_policy",
+    "aws_cloudwatch_log_resource_policy": "policy_document",
     "aws_dynamodb_resource_policy": "policy",
+    "aws_ecr_registry_policy": "policy",
     "aws_ecr_repository_policy": "policy",
     "aws_kms_key": "policy",
     "aws_s3_bucket_policy": "policy",
     "aws_secretsmanager_secret_policy": "policy",
+    "aws_ses_identity_policy": "policy",
+    "aws_sesv2_email_identity_policy": "policy",
     "aws_sns_topic": "policy",
     "aws_sns_topic_policy": "policy",
     "aws_sqs_queue": "policy",
     "aws_sqs_queue_policy": "policy",
+    "aws_ssm_resource_policy": "policy",
 }
 
+#: Grants a release never makes, whatever they say.
+REFUSED = {
+    "aws_kms_grant": "a key grant (the release role may not make one)",
+    "aws_lambda_layer_version_permission": "a layer shared outside the function",
+    "aws_s3_bucket_acl": "an ACL (every bucket is BucketOwnerEnforced)",
+    "aws_s3_object_copy": "an object copy with its own ACL",
+}
+
+#: Reviewed: these look like grants by name but give no other principal access.
+NOT_GRANTS = {
+    "aws_cloudfront_cache_policy": "which request values make the cache key",
+    "aws_cloudfront_origin_request_policy": "which request values reach the origin",
+    "aws_cloudfront_response_headers_policy": "the response headers",
+    "aws_iam_role_policy": "an identity policy on our own role, capped by the permissions boundary",
+}
+
+_GRANT_NAME = re.compile(r"_(policy|permission|acl|grant)$")
+_PRINCIPAL = re.compile(r'\\?"(Not)?Principal\\?"')
 
 def overrides(path: pathlib.Path) -> set[str]:
     if not path.exists():
@@ -110,9 +142,31 @@ def _as_list(value) -> list:
     return value if isinstance(value, list) else [value]
 
 
-def _outside_principals(document: str, account: str | None, *, services_only: bool) -> list[str]:
-    """The principals of Allow statements that are neither an AWS service nor,
-    unless `services_only`, this account."""
+def _bound_to(condition: dict, account: str | None) -> bool:
+    """Whether a condition ties a service's request to this account: an exact
+    aws:SourceAccount, or an aws:SourceArn of this account. No IfExists form:
+    a request without the key must not match."""
+    if not account:
+        return False
+    for operator, pairs in (condition or {}).items():
+        if operator not in ("StringEquals", "ArnEquals", "ArnLike") or not isinstance(pairs, dict):
+            continue
+        for key, values in pairs.items():
+            values = _as_list(values)
+            if not values or not all(isinstance(v, str) for v in values):
+                continue
+            if key.lower() == "aws:sourceaccount" and operator == "StringEquals" and all(v == account for v in values):
+                return True
+            if key.lower() == "aws:sourcearn" and all(
+                    re.fullmatch(rf"arn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:{account}:\S+", v) for v in values):
+                return True
+    return False
+
+
+def _outside_principals(document: str, account: str | None, *, trust: bool) -> list[str]:
+    """The principals of Allow statements outside this account. A trust names
+    AWS services only. A resource policy names this account, or a service
+    bound to this account by its condition."""
     policy = json.loads(document)
     found = []
     for statement in _as_list(policy.get("Statement", [])):
@@ -127,15 +181,61 @@ def _outside_principals(document: str, account: str | None, *, services_only: bo
         if not isinstance(principal, dict):
             found.append(str(principal))
             continue
+        bound = _bound_to(statement.get("Condition"), account)
         for kind, names in principal.items():
             for name in _as_list(names):
                 if kind == "Service" and isinstance(name, str) and name.endswith(".amazonaws.com"):
+                    if trust or bound:
+                        continue
+                    found.append(f"Service {name} without aws:SourceAccount or aws:SourceArn of this account")
                     continue
-                if (kind == "AWS" and not services_only and account
+                if (kind == "AWS" and not trust and account
                         and (name == account or re.fullmatch(rf"arn:aws[a-z-]*:iam::{account}:\S+", str(name)))):
                     continue
                 found.append(f"{kind} {name}")
     return found
+
+
+def _grant_violation(plan: dict, change: dict, account: str | None, distributions: set[str], accounts: set[str]) -> str | None:
+    type_, address = change.get("type"), change["address"]
+    body = change["change"]
+    after, unknown = body.get("after") or {}, body.get("after_unknown") or {}
+    if type_ in REFUSED:
+        return f"create {address}, {REFUSED[type_]}"
+    if type_ in NOT_GRANTS:
+        return None
+    if type_ == "aws_lambda_permission":
+        if unknown.get("source_arn") and _configured(plan, address, "source_arn"):
+            return f"add {address} whose source is unknown at plan time"
+        source = after.get("source_arn") or ""
+        queue_or_schedule = account and re.fullmatch(
+            rf"arn:aws[a-z-]*:(sqs:[a-z0-9-]+:{account}:\S+|scheduler:[a-z0-9-]+:{account}:schedule/\S+)", source)
+        if source in distributions or queue_or_schedule:
+            return None
+        return f"add {address} with source {source or 'none'} (not this distribution, a schedule or a queue of this account)"
+    if type_ == "aws_cloudwatch_event_permission":
+        if account and after.get("principal") == account:
+            return None
+        return f"add {address} for principal {after.get('principal')} (not this account)"
+    trust = type_ == "aws_iam_role"
+    attribute = "assume_role_policy" if trust else RESOURCE_POLICIES.get(type_)
+    if attribute is None:
+        if _GRANT_NAME.search(type_ or "") or _PRINCIPAL.search(json.dumps(after)):
+            return f"create or change {address}, a {type_} that may grant access and is not on the reviewed lists in guard_plan.py"
+        return None
+    if not _configured(plan, address, attribute):
+        return None  # computed by the provider or set by its own *_policy resource, checked there
+    if unknown.get(attribute):
+        return f"set {address} {attribute}, unknown at plan time"
+    document = after.get(attribute)
+    if not document:
+        return None
+    outside = _outside_principals(document, account, trust=trust)
+    if outside and account is None:
+        outside.append(f"(this account could not be read from the plan: {sorted(accounts) or 'none'})")
+    if outside:
+        return f"let {address} {'trust' if trust else 'allow'} {', '.join(outside)}"
+    return None
 
 
 def access_violations(plan: dict) -> list[str]:
@@ -144,40 +244,14 @@ def access_violations(plan: dict) -> list[str]:
     distributions = _known(plan, "aws_cloudfront_distribution", "arn")
     found = []
     for change in plan.get("resource_changes", []):
-        body = change.get("change", {})
-        if not {"create", "update"} & set(body.get("actions", [])):
+        if change.get("mode", "managed") != "managed":
             continue
-        type_, address = change.get("type"), change["address"]
-        after, unknown = body.get("after") or {}, body.get("after_unknown") or {}
-        if type_ == "aws_lambda_permission":
-            if unknown.get("source_arn") and _configured(plan, address, "source_arn"):
-                found.append(f"add {address} whose source is unknown at plan time")
-                continue
-            source = after.get("source_arn") or ""
-            queue_or_schedule = account and re.fullmatch(
-                rf"arn:aws[a-z-]*:(sqs:[a-z0-9-]+:{account}:\S+|scheduler:[a-z0-9-]+:{account}:schedule/\S+)", source)
-            if source not in distributions and not queue_or_schedule:
-                found.append(f"add {address} with source {source or 'none'} (not this distribution, a schedule or a queue of this account)")
+        if not {"create", "update"} & set(change.get("change", {}).get("actions", [])):
             continue
-        trust = type_ == "aws_iam_role"
-        attribute = "assume_role_policy" if trust else RESOURCE_POLICIES.get(type_)
-        if attribute is None:
-            continue
-        if unknown.get(attribute):
-            if _configured(plan, address, attribute):
-                found.append(f"set {address} {attribute}, unknown at plan time")
-            continue
-        document = after.get(attribute)
-        if not document:
-            continue
-        outside = _outside_principals(document, account, services_only=trust)
-        if outside and not trust and account is None:
-            outside.append(f"(this account could not be read from the plan: {sorted(accounts) or 'none'})")
-        if outside:
-            what = "trust" if trust else "allow"
-            found.append(f"let {address} {what} {', '.join(outside)}")
+        problem = _grant_violation(plan, change, account, distributions, accounts)
+        if problem:
+            found.append(problem)
     return found
-
 
 def main(argv: list[str]) -> int:
     path = pathlib.Path(argv[1] if len(argv) > 1 else "infra/destroy-overrides.txt")

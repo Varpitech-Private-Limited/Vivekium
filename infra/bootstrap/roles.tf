@@ -576,20 +576,36 @@ data "aws_iam_policy_document" "release_guardrails" {
   }
 
   # Resource policies are how another account is given a table, a secret, a
-  # queue or a key. None of these actions is used by infra/ today: queue and
-  # topic policies are set with SetQueueAttributes and SetTopicAttributes,
-  # the one key (infra/modules/mail) got its policy at CreateKey, and the
-  # policies that remain writable are checked by guard_plan.py.
+  # queue, a topic, a key, a mail identity, an image, an event bus, a backup
+  # vault, a layer, a log destination or a parameter. None of these actions is
+  # used by infra/ or the release today: queue and topic policies are set with
+  # SetQueueAttributes and SetTopicAttributes, the one key (infra/modules/mail)
+  # got its policy at CreateKey, and the policies that remain writable are
+  # checked by guard_plan.py in every plan.
   statement {
     sid    = "NoResourcePolicyGrants"
     effect = "Deny"
     actions = [
+      "backup:PutBackupVaultAccessPolicy",
       "dynamodb:DeleteResourcePolicy",
       "dynamodb:PutResourcePolicy",
+      "ecr:PutRegistryPolicy",
+      "ecr:SetRepositoryPolicy",
+      "events:PutPermission",
       "kms:PutKeyPolicy",
+      "lambda:AddLayerVersionPermission",
+      "logs:PutDestinationPolicy",
       "secretsmanager:DeleteResourcePolicy",
       "secretsmanager:PutResourcePolicy",
+      "ses:CreateEmailIdentityPolicy",
+      "ses:DeleteEmailIdentityPolicy",
+      "ses:DeleteIdentityPolicy",
+      "ses:PutIdentityPolicy",
+      "ses:UpdateEmailIdentityPolicy",
+      "sns:AddPermission",
       "sqs:AddPermission",
+      "ssm:ModifyDocumentPermission",
+      "ssm:PutResourcePolicy",
     ]
     resources = ["*"]
   }
