@@ -551,7 +551,9 @@ def _critic(want_reason: bool, *, mode: str = MODE_SCORE) -> Callable[[Any], age
 
     def critique(value: Any) -> agent_loop.Critique:
         if value is None or (want_reason and value.reason is None):
-            return agent_loop.reject(f"return one JSON object {shape}, {asked}")
+            # The off path's text is exactly the pre-L4 one: no comma.
+            joined = " " if mode == MODE_SCORE else ", "
+            return agent_loop.reject(f"return one JSON object {shape}{joined}{asked}")
         return agent_loop.ok()
 
     return critique

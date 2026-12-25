@@ -181,3 +181,14 @@ def test_every_criterion_rubric_call_has_a_strict_schema(monkeypatch, task, sche
     shape = llm_router.request_shape(task, llm_providers.model_for(task), json_mode=True, schema=schema)
     assert shape.schema_mode == output_schemas.MODE_STRICT
     assert output_schemas.DEFAULT_SCHEMA_FOR_TASK[writer.RUBRIC_TASK] == "interview_rubric_criteria"
+
+
+@pytest.mark.parametrize(("want_reason", "text"), [
+    (True, 'return one JSON object {"score": <integer 0-100>, "band": "<band key>", "reason": "<one or two '
+           'plain sentences, at most 40 words, no figures>"} with the score inside the band you chose'),
+    (False, 'return one JSON object {"score": <integer 0-100>, "band": "<band key>"} with the score inside '
+            'the band you chose'),
+])
+def test_off_the_retry_instruction_is_byte_identical_to_before(want_reason, text) -> None:
+    """Review G5: the off path's critic says exactly what it said before L4."""
+    assert items._critic(want_reason, mode=items.MODE_SCORE)(None).reasons == (text,)
