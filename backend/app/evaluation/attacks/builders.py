@@ -338,6 +338,9 @@ ADAPTERS: tuple[Adapter, ...] = (
 #: the same rules. Every builder the framing sweep finds is in one list or the
 #: other (`tests/test_attack_suite.py`).
 COVERED_ELSEWHERE: dict[str, str] = {
+    "assessment_conversation.probe": "tests/test_content_aware_probe.py (fragments.as_json over the answer; off by default)",
+    "scripts.live_model_smoke": "fixed synthetic sentences only; no untrusted text reaches it",
+    "scripts.yukti_invariance": "sends yukti.judge.build_messages over a fixed synthetic resume; tests/test_yukti_invariance*.py",
     "assessment_conversation.writer": "tests/test_interview_injection_invariants.py (screen.prepare)",
     "answer_classification": "tests/test_interview_injection_invariants.py",
     "assessment_paper.coding_review": "tests/test_ctc_never_in_prompt.py::_coding_review and its own tests",

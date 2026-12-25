@@ -49,6 +49,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 from app.prompts import fragments
+from app.services.safety import digest as _digest
 
 __all__ = [
     "BUCKET_DIMENSION",
@@ -494,13 +495,9 @@ class EvaluatorInput:
 MAX_DROPPED_REFS = 10
 
 
-def ref_digest(ref: str) -> str:
-    """A short hash of a ref the evaluator invented. The text itself is never
-    stored: it is the model's and may be the candidate's, and a NUL or a lone
-    surrogate in it would abort the JSONB write and the scoring transaction."""
-    import hashlib  # noqa: PLC0415
-
-    return hashlib.sha256(ref.encode("utf-8", "surrogatepass")).hexdigest()[:12]
+#: A short digest of a ref the evaluator invented, for the audit record only
+#: (never a score): `safety.digest.ref_digest`.
+ref_digest = _digest.ref_digest
 
 
 @dataclass

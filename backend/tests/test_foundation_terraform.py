@@ -363,7 +363,7 @@ def test_the_relay_key_prefixes_cover_every_key_the_relay_uses():
     keys = [
         voice_relay._session_pk("s"), voice_relay._audio_pk("s"), voice_relay._open_pk("c", "u"),
         voice_relay._COOLDOWN_KEY, f"{voice_relay._PREFIX}:failures:1", f"{voice_relay._PREFIX}:failed:1",
-        voice_relay.used_key("c", 1), voice_relay.failed_key("c", 1),
+        voice_relay.used_key("c", 1), voice_relay.failed_key("c", 1), voice_relay.uncertain_key("c", 1),
         "ratelimit:voice_relay_events:ip:203.0.113.9",
     ]
     for key in keys:
@@ -373,7 +373,7 @@ def test_the_relay_key_prefixes_cover_every_key_the_relay_uses():
     assert '"voice_relay_events"' in _source(REPO / "backend" / "app" / "api" / "voice_relay.py")
     assert 'f"ratelimit:{bucket}:{identifier}"' in _source(REPO / "backend" / "app" / "services" / "rate_limit.py")
     relay_source = _source(REPO / "backend" / "app" / "services" / "voice_relay.py")
-    assert set(re.findall(r'f"(voice:\w+):', relay_source)) == {"voice:used", "voice:failed"}
+    assert set(re.findall(r'f"(voice:\w+):', relay_source)) == {"voice:used", "voice:failed", "voice:uncertain"}
 
 
 def test_every_queue_has_one_worker_whose_timeout_fits_it():
