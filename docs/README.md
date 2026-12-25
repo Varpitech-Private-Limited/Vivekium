@@ -146,6 +146,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [DEMO_WALK_2026-12-23.md](verification/DEMO_WALK_2026-12-23.md) | Every page and control of the demo walked in CI as every sample person: 0 faults |
 | [ASSESSMENT_RELEASE_2026-12-24.md](verification/ASSESSMENT_RELEASE_2026-12-24.md) | The 30 question paper, readiness, projects, V-HINT report 4.0 and the demo (W-89 to W-99): release and live check, 2026-12-24 |
 | [AI_INTERVIEW_RELEASE_2026-12-25.md](verification/AI_INTERVIEW_RELEASE_2026-12-25.md) | The Vivekium AI interview and Sarvam voice relay (W-106, W-107): release, live checks and what was not checked, 2026-12-25 |
+| [HARDENING_RELEASE_2026-12-25.md](verification/HARDENING_RELEASE_2026-12-25.md) | The security, performance and token hardening pass (PRs 213 to 217): releases, live Lighthouse and what was not done, 2026-12-25 |
 | [SITE_REWORK_RELEASE_2026-12-24.md](verification/SITE_REWORK_RELEASE_2026-12-24.md) | The website rework, light only and violet as accent (W-102 to W-105): release and live check, 2026-12-24 |
 | [DEMO_DATA_RELEASE_2026-12-24.md](verification/DEMO_DATA_RELEASE_2026-12-24.md) | The demo's sample names and the jobs across industries (W-101): release and live check, 2026-12-24 |
 | [OWNER_SPECS_RELEASE_2026-12-22.md](verification/OWNER_SPECS_RELEASE_2026-12-22.md) | The release of job access, the Intelligence Dashboard and the owner's website text |
