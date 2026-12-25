@@ -24,6 +24,8 @@ less of a matrix item than an evidence question does.
 """
 from __future__ import annotations
 
+from app.services.llm_router import LLMUnavailableError
+
 import json
 import uuid
 from types import SimpleNamespace
@@ -185,7 +187,7 @@ async def test_an_unavailable_provider_degrades_and_stores_nothing(monkeypatch) 
     """No invented reasoning. The caller scores the answer the way every
     rubric-scored answer was scored before this format existed."""
     async def _boom(*args, **kwargs):
-        raise RuntimeError("no providers")
+        raise LLMUnavailableError("no providers")
 
     monkeypatch.setattr(llm_router, "invoke_llm", _boom)
     result = await evaluation.evaluate(

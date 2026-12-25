@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models.bgv import BGV_FIELDS
-from app.prompts import registry
+from app.prompts import fragments, registry
 from app.services import llm_router
 
 # ── Free-provider refusal ────────────────────────────────────────────────────
@@ -213,7 +213,8 @@ async def parse_reply(
         "bgv_reply_extraction",
         [
             {"role": "system", "content": _SYSTEM_PROMPT},
-            {"role": "user", "content": raw_email_text[:24000]},
+            # The reply is an outsider's email: DATA in one JSON value.
+            {"role": "user", "content": fragments.as_json({"email_reply": raw_email_text[:24000]})},
         ],
         response_format_json=True,
         session=session,

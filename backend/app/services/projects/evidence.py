@@ -26,6 +26,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from typing import Any, Iterable, Sequence
 
+from app.prompts import fragments
 from app.services import compensation_guard
 from app.services.conversation_guardrails import inspect_answer
 from app.services.projects.formats import (
@@ -223,7 +224,9 @@ def build_units(
 
     for artifact in artifacts:
         # A path is the candidate's text too, and it is shown beside every unit.
-        path = screen.one(artifact.path) or UNNAMED_FILE
+        # Whitespace normalised first: a U+2028 or U+0085 in a name is a line
+        # break to a reader, and a path is printed on a pack row.
+        path = screen.one(" ".join(artifact.path.split())) or UNNAMED_FILE
         for technology in artifact.technologies:
             add(EvidenceUnit(UNIT_TECHNOLOGY, technology + IN_USE, path), 1)
         for finding in artifact.findings:
@@ -415,11 +418,11 @@ def build_evidence_pack(
         + ("; ".join(record["project_identity"]["domains"]) or "not clear from the files"),
         "",
         "What the candidate says about it (a claim, not a fact):",
-        *screen.pieces(screen.visible(record["candidate_claims"]["description"])),
+        *_quoted(record["candidate_claims"]["description"]),
         "",
     ]
     if record.get("own_words"):
-        head += ["The project's own opening text (its author's words):", *screen.pieces(screen.visible(record["own_words"])), ""]
+        head += ["The project's own opening text (its author's words):", *_quoted(record["own_words"]), ""]
     if observed := [*stack["languages"], *stack["technologies"]]:
         head += ["Languages and technologies seen: " + ", ".join(observed), ""]
     gaps = record["potential_gaps"]
@@ -429,9 +432,18 @@ def build_evidence_pack(
         head += ["Coverage: " + coverage["sentence"], ""]
     head.append("What was found, each with its reference, file and place:")
     for index, unit in enumerate(units):
-        line = f"[{unit_ref(index)}] {finding(unit)} ({place(unit)})"
-        head.append(f'{line} Text: "{unit.excerpt}"' if unit.excerpt else line)
+        # Every value in the row came out of a file (its path, its labels):
+        # escaped and on one line, so none of it can start a row of its own.
+        line = f"[{unit_ref(index)}] {fragments.as_data(finding(unit))} ({fragments.as_data(place(unit))})"
+        head.append(f'{line} Text: "{fragments.as_data(unit.excerpt)}"' if unit.excerpt else line)
     return sendable(within(without_pay(head), limits.max_ai_context_chars), THE_VERDICT)
+
+
+def _quoted(text: str) -> list[str]:
+    """The candidate's or the files' own prose, one piece a line, each opened
+    with a quote mark and escaped, so no line of it can begin with a ref and
+    pass for a finding (AI-01's forged row, in the project pack)."""
+    return [f"  > {fragments.as_data(piece)}" for piece in screen.pieces(screen.visible(text))]
 
 
 def within(lines: Sequence[str], limit: int) -> list[str]:

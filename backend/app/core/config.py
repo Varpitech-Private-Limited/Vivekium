@@ -348,6 +348,12 @@ class Settings(BaseSettings):
     # already holding vectors. Changing this is a re-embed of every row, not a
     # config change.
     embedding_dimensions: int = 1024
+    #: AI-04: semantic reads compare only vectors stamped with the current
+    #: model and contract, and log how many they excluded. Off is the earlier
+    #: behaviour (every vector compared). Turn on only after
+    #: `scripts/reembed.py` has stamped every vector: until then an unstamped
+    #: legacy profile, job or chunk drops out of semantic search.
+    embedding_provenance_filter: bool = False
 
     # Advanced web search for the BD Portal's AI Reach agent
     # (services/web_research.py). OPTIONAL: with no key the "from the internet"

@@ -1,6 +1,8 @@
 """Assessment-engine contracts: question counts, banks, scoring, word limits."""
 from __future__ import annotations
 
+from app.services.llm_router import LLMUnavailableError
+
 import uuid
 from types import SimpleNamespace
 
@@ -517,7 +519,7 @@ def test_a_not_matching_must_have_earns_more_than_one_probe() -> None:
 async def test_the_section_states_every_empty_group_in_words(monkeypatch) -> None:
     """Spec §9.6: a group with no gaps says so, rather than rendering blank."""
     async def _boom(*a, **k):
-        raise RuntimeError("no providers")
+        raise LLMUnavailableError("no providers")
 
     monkeypatch.setattr(gap_analysis.llm_router, "chat_completion", _boom)
     clean = [
@@ -538,7 +540,7 @@ async def test_the_cap_is_stated_on_the_must_have_group(monkeypatch) -> None:
     """Spec §9.6: the section says the cap fired, rather than leaving the reader
     to cross-reference the Overall Assessment."""
     async def _boom(*a, **k):
-        raise RuntimeError("no providers")
+        raise LLMUnavailableError("no providers")
 
     monkeypatch.setattr(gap_analysis.llm_router, "chat_completion", _boom)
     rows = [
@@ -559,7 +561,7 @@ async def test_the_cap_is_stated_on_the_must_have_group(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_a_gap_reuses_its_item_remark_rather_than_rewriting_it(monkeypatch) -> None:
     async def _boom(*a, **k):
-        raise RuntimeError("no providers")
+        raise LLMUnavailableError("no providers")
 
     monkeypatch.setattr(gap_analysis.llm_router, "chat_completion", _boom)
     section = await gap_analysis.build_gap_groups(None, _dimensions(), {}, provenance=None)
@@ -582,7 +584,7 @@ async def test_a_degraded_probe_is_still_grounded_and_carries_no_em_dash(
     generic one is what this section was built to stop producing.
     """
     async def _boom(*a, **k):
-        raise RuntimeError("no providers")
+        raise LLMUnavailableError("no providers")
 
     monkeypatch.setattr(gap_analysis.llm_router, "chat_completion", _boom)
     evidence = {
@@ -604,7 +606,7 @@ async def test_a_degraded_probe_is_still_grounded_and_carries_no_em_dash(
 @pytest.mark.asyncio
 async def test_the_focus_summary_names_a_real_gap(monkeypatch) -> None:
     async def _boom(*a, **k):
-        raise RuntimeError("no providers")
+        raise LLMUnavailableError("no providers")
 
     monkeypatch.setattr(gap_analysis.llm_router, "chat_completion", _boom)
     section = await gap_analysis.build_gap_groups(None, _dimensions(), {}, provenance=None)

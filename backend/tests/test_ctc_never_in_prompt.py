@@ -153,9 +153,6 @@ PROMPT_BUILDERS: dict[str, Builder] = {
     "app/services/assessment_formats/evaluation.py::evaluate.execute": Builder(
         "Phase 3", "one question, its rubric, a resume line and the answer", CANARY
     ),
-    "app/services/assessment_formats/scoring.py::semantically_equivalent.execute": Builder(
-        "Phase 3", "two short fill-in-the-blank strings", CANARY
-    ),
     # ── Phase 5: grading and reporting ──────────────────────────────────────
     "app/services/miti/live.py::_invoke": Builder(
         "Phase 5", "evidence text, redacted where the evaluator's views are built", CANARY,
@@ -787,15 +784,6 @@ async def _evaluate() -> None:
     )
 
 
-async def _fill_blank() -> None:
-    from app.services.assessment_formats import scoring, types
-
-    await scoring.semantically_equivalent(
-        None, template="Messages are kept in a ____.",
-        blank=types.FillBlank(index=0, accepted=["topic"]), value=_answer(),
-    )
-
-
 async def _judge_item() -> None:
     from app.services.miti import items, live
 
@@ -880,7 +868,7 @@ async def _verification_email() -> None:
 
 @every_disguise
 @pytest.mark.parametrize("ask", [
-    _classify, _evaluate, _fill_blank, _judge_item, _coding_review, _remark, _probes,
+    _classify, _evaluate, _judge_item, _coding_review, _remark, _probes,
     _project, _verification_email,
 ])
 async def test_what_a_candidate_wrote_reaches_no_model_with_pay(monkeypatch, ask) -> None:

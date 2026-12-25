@@ -105,10 +105,15 @@ def _is_symlink(info: zipfile.ZipInfo) -> bool:
     return stat.S_ISLNK(info.external_attr >> 16)
 
 
+#: Line breaks outside ASCII: NEL, LINE SEPARATOR, PARAGRAPH SEPARATOR.
+_LINE_BREAKS = frozenset("\x85\u2028\u2029")
+
+
 def _is_traversal(name: str) -> bool:
-    if any(ord(char) < 32 for char in name):
+    if any(ord(char) < 32 or char in _LINE_BREAKS for char in name):
         # A NUL or control character in a name truncates or rewrites the path
-        # on the filesystem that eventually sees it.
+        # on the filesystem that eventually sees it; a Unicode line break
+        # starts a new line wherever the name is printed.
         return True
     normalised = name.replace("\\", "/")
     if normalised.startswith(("/", "~")):

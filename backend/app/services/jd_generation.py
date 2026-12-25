@@ -57,7 +57,7 @@ from typing import Any
 from app import prompts
 from app.schemas.jobs import jd_body_is_empty
 from app.services import generation_sufficiency, llm_router
-from app.prompts import registry
+from app.prompts import fragments, registry
 
 logger = logging.getLogger(__name__)
 
@@ -294,7 +294,7 @@ def _brief_user_message(brief: dict) -> str:
         )
         if brief.get(k) is not None
     }
-    return json.dumps(payload, default=str)
+    return fragments.as_json(payload, default=str)
 
 
 # ── Public API ───────────────────────────────────────────────────────────────
@@ -586,7 +586,7 @@ def _document_user_message(brief: dict) -> str:
         )
         if brief.get(key) not in (None, "", [])
     }
-    return json.dumps(payload, default=str)
+    return fragments.as_json(payload, default=str)
 
 
 def _section_states(brief: dict) -> dict[str, generation_sufficiency.Sufficiency]:

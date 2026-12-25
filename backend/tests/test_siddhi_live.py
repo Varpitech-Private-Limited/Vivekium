@@ -25,6 +25,8 @@ WITHHELD and the report goes to review, rather than the task failing.
 """
 from __future__ import annotations
 
+from app.services.llm_router import LLMUnavailableError
+
 import json
 import re
 
@@ -40,7 +42,7 @@ def _boom(monkeypatch) -> None:
     """No provider. Every test here is about structure, not about prose."""
 
     async def _fail(*args, **kwargs):
-        raise RuntimeError("no providers")
+        raise LLMUnavailableError("no providers")
 
     monkeypatch.setattr(gap_analysis.llm_router, "chat_completion", _fail)
 
