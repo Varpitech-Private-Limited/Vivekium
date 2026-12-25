@@ -23,15 +23,17 @@ locals {
     # The Sarvam relay (AI_INTERVIEW_DESIGN 7.1): the api image and app, whose
     # NDJSON events route streams through a RESPONSE_STREAM function URL.
     # 330 s covers a 300 s stream, the drain and the connect. `image` names
-    # the image it runs; every other function runs its own key's image.
+    # the image it runs; every other function runs its own key's image. It
+    # signs and verifies nothing (the events route takes a single-use token
+    # from the store), so it holds no JWT_SECRET and does not require one.
     voice-relay = {
       command = ["api"], timeout = 330, memory = 512, reserved = 30, image = "api"
       env = {
         AWS_LWA_PORT                 = "8000"
         AWS_LWA_READINESS_CHECK_PATH = "/api/health"
         AWS_LWA_INVOKE_MODE          = "response_stream"
-        REQUIRE_JWT_SECRET           = "true"
         VOICE_RELAY_ONLY             = "true"
+        PARAMETER_PATH               = local.relay_parameter_path
       }
     }
     web = { command = null, timeout = 30, memory = 1024, reserved = 100, env = {} }

@@ -22,7 +22,7 @@ All functions run container images from ECR repository `vivekium-app`, by digest
 | Function | Image | Timeout | Role |
 |---|---|---|---|
 | `api` | python | 120 s | FastAPI behind a function URL |
-| `voice-relay` | python (the api image) | 330 s | The Sarvam relay for spoken answers (W-107): CloudFront sends only `GET /api/voice-relay/*` here, a RESPONSE_STREAM function URL; `VOICE_RELAY_ONLY` answers every other path with 404. Its role holds its parameters and the DynamoDB item actions of the short-lived store, nothing else |
+| `voice-relay` | python (the api image) | 330 s | The Sarvam relay for spoken answers (W-107): CloudFront sends only `GET /api/voice-relay/*` here, a RESPONSE_STREAM function URL; `VOICE_RELAY_ONLY` answers every other path with 404. Its role reads only its own parameter path, `/vivekium/production/voice-relay/` (the Sarvam key), and the DynamoDB item actions on its own key namespaces of the short-lived store (`dynamodb:LeadingKeys`), nothing else. It signs nothing and holds no `JWT_SECRET` |
 | `web` | node | 30 s | Next.js behind a function URL |
 | `worker` | python | 120 s | Consumes `waiting-person` and `mail` |
 | `worker-long` | python | 900 s | Consumes `scoring`, `bulk` and `data-duties` |
