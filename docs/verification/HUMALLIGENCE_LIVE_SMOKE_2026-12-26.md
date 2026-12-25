@@ -45,3 +45,16 @@ Not run:
 
 - effort rubric_writing (rubric_writing on gpt-6.2-sol): no key configured
 - effort answer_adjudication (answer_adjudication on gpt-6.2-sol): no key configured
+
+## Luna writing harness (lane L8), live, 2026-12-26
+
+`jd_generation.generate_jd_document` on three synthetic briefs (Senior Backend Engineer, Manager Production, Accounts Executive) and `bgv_agent.draft_verification_email` on two synthetic fact blocks (fictional people and employers), with `LLM_STRICT_JSON_SCHEMA=true` and `LLM_REASONING_EFFORT=true`, both tasks routed to the Luna tier.
+
+| Check | Result |
+|---|---|
+| Calls | 5, all on `gpt-6-luna`; none needed the corrective retry |
+| Tokens | in 5171, out 1326; estimated USD 0.00099 |
+| JD documents | 3 of 3 `generated_by_ai = true` (the harness's style and fact checks passed) |
+| Verification emails | 2 of 2 `generated_by_ai = true`; every email names the employer and designation from the facts; no em dash |
+
+Not checked: quality as a recruiter would judge it, and real briefs. Synthetic inputs only.
