@@ -317,9 +317,17 @@ def _answer_evaluation(model: "GoldenModel", messages: Sequence[Mapping[str, Any
         raise UnscriptedTask("answer_evaluation was asked about no answer")
     if "question" in request:
         # An interview question's grade carries its short reason (W-106).
+        reason = "Names the decision, the reason for it and what changed afterwards."
+        rubric = request.get("rubric") or {}
+        if isinstance(rubric.get("criteria"), Mapping):
+            # A rubric with criteria: every one shown, quoted from the answer
+            # (items.parse_marks believes only a quote that is in it).
+            quote = " ".join(str(request["answer"]).split()[:6])
+            return {"criteria": {key: {"mark": "shown", "quote": quote} for key in rubric["criteria"]},
+                    "company_need_quote": "", "reason": reason}
         # The judge names a band of the rubric it was sent and a position;
         # code writes the number (items.band_score).
-        bands = (request.get("rubric") or {}).get("bands") or {}
+        bands = rubric.get("bands") or {}
         return {
             "band": "Highly Matching" if "Highly Matching" in bands else "90_100", "position": "low",
             "reason": "Names the decision, the reason for it and what changed afterwards.",
