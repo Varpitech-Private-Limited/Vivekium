@@ -32,6 +32,7 @@ from app.api.deps import (
     get_public_db,
     get_tenant_db,
     require_capability,
+    tenant_transaction,
 )
 from app.core import cache
 from app.core.config import get_settings
@@ -103,6 +104,7 @@ from app.services import status_hygiene
 from app.services import telemetry_events
 from app.services.audit import audit, record_action
 from app.services.projects import reading
+from app.services.rate_limit import rate_limit
 from app.services.vhint import job_settings as vhint_job_settings
 from app.services.vhint import spec as vhint_spec
 from app.workers.dispatch import dispatch_after_commit
@@ -1768,11 +1770,17 @@ async def generate_jd(
     # No transaction or connection is held while the model writes (REL-D12):
     # the reads commit, the model is asked, and the draft is written in a new
     # transaction under the company's scope, where the credit is asked again.
-    await ai_writer.release(session)
+    await session.commit()
     generated = await jd_generation.generate_jd_document(brief)
-    await ai_writer.rescope(session, user.tenant_id)
-    await _require_credit(session, user.tenant_id)
+    async with tenant_transaction(user, after=session) as fresh:
+        await _require_credit(fresh, user.tenant_id)
+        return await _record_jd_draft(fresh, user, body, generated)
 
+
+async def _record_jd_draft(
+    session: AsyncSession, user: CurrentUser, body: JDGenerateIn, generated: dict
+) -> JDGenerateOut:
+    """The drafted JD's classification, its `jd_drafts` row and its audit."""
     # ── STEM classification, at THIS moment (Master Directive Part 3 §3) ────
     # Runs on the raw AI draft before the recruiter sees it, is persisted
     # server-side, and is what the created job inherits. The recruiter's later
@@ -2304,7 +2312,12 @@ async def _queue_databank_invitation(
 
 # ── Public (unauthenticated) published-job read (FR-3.4) ─────────────────────
 
-@router.get("/public/{job_id}", response_model=PublicJobOut)
+@router.get(
+    "/public/{job_id}",
+    response_model=PublicJobOut,
+    # Per address: unauthenticated, so the only caller identity is the IP.
+    dependencies=[Depends(rate_limit("public_job", limit=30, window=60))],
+)
 async def get_public_job(
     job_id: uuid.UUID,
     session: AsyncSession = Depends(get_public_db, scope="function"),

@@ -11,6 +11,7 @@
   (FR-11.3).
 """
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import AsyncIterator
 
@@ -268,6 +269,32 @@ async def get_tenant_db(
 
     Org portal only: an owner (or any non-org) token is rejected here so a
     cross-portal token can't reach tenant data (returns 403, never 500)."""
+    _require_tenant_user(user)
+    async with get_session_factory()() as session:
+        async with session.begin():
+            async with tenant_scope(session, user.tenant_id):
+                yield session
+
+
+def _sibling(session: AsyncSession) -> AsyncSession:
+    """A new session on the engine `session` uses (the request's own)."""
+    return AsyncSession(bind=session.bind, expire_on_commit=False)
+
+
+@asynccontextmanager
+async def tenant_transaction(user: CurrentUser, after: AsyncSession) -> AsyncIterator[AsyncSession]:
+    """A new tenant-scoped transaction, as `get_tenant_db` opens one, on the
+    request session's engine. A route that commits its request session before
+    a model call (REL-D12) writes what follows in one of these: the request
+    session takes no command after that commit."""
+    _require_tenant_user(user)
+    async with _sibling(after) as session:
+        async with session.begin():
+            async with tenant_scope(session, user.tenant_id):
+                yield session
+
+
+def _require_tenant_user(user: CurrentUser) -> None:
     if user.audience != AUDIENCE_ORG:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -278,10 +305,6 @@ async def get_tenant_db(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This endpoint requires a tenant-scoped account",
         )
-    async with get_session_factory()() as session:
-        async with session.begin():
-            async with tenant_scope(session, user.tenant_id):
-                yield session
 
 
 async def get_superadmin_db(
@@ -336,6 +359,17 @@ async def get_candidate_db(
     via the Databank), so RLS-by-tenant cannot apply; handlers MUST filter by
     the authenticated candidate's identity."""
     async with get_session_factory()() as session:
+        async with session.begin():
+            async with superadmin_scope(session):
+                yield session
+
+
+@asynccontextmanager
+async def candidate_transaction(after: AsyncSession) -> AsyncIterator[AsyncSession]:
+    """A new candidate-portal transaction, as `get_candidate_db` opens one, on
+    the request session's engine, for the work a route does after committing
+    its request session (REL-D12)."""
+    async with _sibling(after) as session:
         async with session.begin():
             async with superadmin_scope(session):
                 yield session

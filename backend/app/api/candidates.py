@@ -26,6 +26,7 @@ from app.api.deps import (
     get_tenant_db,
     require_capability,
     require_organisation_wide,
+    tenant_transaction,
 )
 from app.models.candidate import (
     Candidate,
@@ -692,7 +693,7 @@ async def rewrite_team_review(
     used_ai = False
     rewritten = fallback
     # No transaction or connection is held while the model writes (REL-D12).
-    await ai_writer.release(session)
+    await session.commit()
     try:
         raw = await llm_router.invoke_llm(
             "report_synthesis",
@@ -717,16 +718,16 @@ async def rewrite_team_review(
             used_ai = True
     except (llm_router.LLMUnavailableError, ValueError):
         pass
-    await ai_writer.rescope(session, user.tenant_id)
-    await audit(
-        session,
-        tenant_id=user.tenant_id,
-        actor_user_id=user.user_id,
-        action="candidate_team_review_rewritten",
-        target_type="job_candidate_link",
-        target_id=link_id,
-        metadata={"used_ai": used_ai},
-    )
+    async with tenant_transaction(user, after=session) as fresh:
+        await audit(
+            fresh,
+            tenant_id=user.tenant_id,
+            actor_user_id=user.user_id,
+            action="candidate_team_review_rewritten",
+            target_type="job_candidate_link",
+            target_id=link_id,
+            metadata={"used_ai": used_ai},
+        )
     return TeamReviewRewriteOut(rewritten_remarks=rewritten, used_ai=used_ai)
 
 
