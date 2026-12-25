@@ -145,7 +145,8 @@ Sarvam has no short-lived token, and a Lambda function URL cannot hold a WebSock
 3. The browser posts 250 ms PCM chunks to `POST audio_url` (`/assessments/conversations/{id}/voice/sessions/{session_id}/audio`, octet-stream, whole PCM16 samples, at least 10 ms and at most 16 KB, header `X-Chunk-Seq`; the last post has no body and `X-Chunk-End: 1`). The API stores each chunk in kv with a 120 s TTL. The relay reads them in order and forwards them to Sarvam.
 4. Lines sent to the browser: `{"type":"partial","text"}`, `{"type":"final","text"}`, `{"type":"ping"}` every 5 s, `{"type":"end","reason"}` with reason `end` (the client's end post), `max_length`, `no_audio` or `superseded` (a newer grant replaced the session), and `{"type":"error","fallback":true|false,"reason"}`.
 5. The relay stops at `{"end"}`, after 20 s with no audio, at `max_seconds`, or on a fatal Sarvam error. It then sends `{"event":"end"}` to Sarvam and closes the socket.
-6. Audio exists only in kv for at most 120 s and in relay memory. It is never logged and never written to S3 or a table.
+6. Audio exists only in kv for at most 120 s and in relay memory.
+7. With `VOICE_UNCERTAIN_SPANS` on (default off), a final whose recogniser `confidence` is below 0.6 is also kept, text only, under `voice:uncertain:{conversation}:{turn}` (two hours, at most twenty segments); the browser line never carries the confidence. The field name is read defensively and is not verified against the live provider: a final without one is never uncertain. Transcribe runs in the browser, so its confidences are not seen. The engine takes the segments once, keeps those still in the answer as sent (`answer_json.uncertain_spans`, `extra_uncertain_spans`; dropped when the question is held) and the grader reads them as data under `uncertain_speech_spans`, leniently. No model rewrites the transcript. It is never logged and never written to S3 or a table.
 
 ### 7.2 Fallback to Amazon Transcribe
 

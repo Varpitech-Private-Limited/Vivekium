@@ -684,6 +684,10 @@ class Settings(BaseSettings):
     #: criterion out gets the one extra turn, asked with that criterion's
     #: probe (`assessment_conversation.probe`). Off: the word-count table only.
     content_aware_probe: bool = False
+    #: Keep the final voice segments the recogniser was unsure of
+    #: (`voice_relay`) and tell the grader those spans, as data, so they are
+    #: read leniently. No model rewrites a transcript.
+    voice_uncertain_spans: bool = False
 
     # ── The interview clock (W-106) ──────────────────────────────────────────
     #

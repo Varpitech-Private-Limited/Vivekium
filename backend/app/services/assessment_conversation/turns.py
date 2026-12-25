@@ -586,6 +586,9 @@ class Judged:
     model_text: str = ""
     #: The missing criterion's probe question (CONTENT_AWARE_PROBE), or None.
     probe: str | None = None
+    #: Spans of a spoken answer the recogniser was unsure of
+    #: (VOICE_UNCERTAIN_SPANS), each one found in `model_text`.
+    uncertain: tuple[str, ...] = ()
 
 
 def _log_injection_attempt(iv: Any, *, confirmed: bool) -> None:
@@ -766,9 +769,13 @@ async def _record_behaviour(
 _REVIEW_RANK = {None: 0, miti_interview.REVIEW_SPAN_REMOVED: 1, miti_interview.REVIEW_NOT_ASSESSED: 2}
 
 
+#: `answer_json` keys of the uncertain spoken spans of each turn.
+UNCERTAIN_KEYS = {"main": "uncertain_spans", "extra": "extra_uncertain_spans"}
+
+
 def revised_answer(
     held: dict[str, Any] | None, text: str, *, extra_kind: str | None, input_kind: str,
-    review: str | None,
+    review: str | None, uncertain: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """`assessment_answers.answer_json` after one answer: the main answer, or
     the extra turn on `held`. Once the question is held for review, both turns
@@ -779,6 +786,8 @@ def revised_answer(
     else:
         merged = held.get("input") if held.get("input") == input_kind else "mixed"
         out = {**held, "extra": text, "extra_kind": extra_kind, "input": merged}
+    if uncertain:
+        out[UNCERTAIN_KEYS["main" if held is None else "extra"]] = list(uncertain)
     review = max(review, (held or {}).get(miti_interview.NEEDS_REVIEW), key=_REVIEW_RANK.__getitem__)
     if review is not None:
         out[miti_interview.NEEDS_REVIEW] = review
@@ -786,6 +795,8 @@ def revised_answer(
         out["main"] = conversation_guardrails.NEUTRALISED
         if "extra" in out:
             out["extra"] = conversation_guardrails.NEUTRALISED
+        for key in UNCERTAIN_KEYS.values():
+            out.pop(key, None)
     return out
 
 
@@ -806,6 +817,7 @@ async def _answer_row(iv: Interview, question: CandidateQuestion) -> AssessmentA
 async def _store_answer(
     iv: Interview, question: CandidateQuestion, message: AssessmentMessage,
     model_text: str, *, extra_kind: str | None, input_kind: str, review: str | None = None,
+    uncertain: tuple[str, ...] = (),
 ) -> None:
     """One `assessment_answers` row per main question; the extra turn revises it."""
     spent = await _spent_on_screen(iv)
@@ -817,7 +829,9 @@ async def _store_answer(
             question_id=question.id,
             message_id=message.id,
             question_type=question.question_type,
-            answer_json=revised_answer(None, model_text, extra_kind=None, input_kind=input_kind, review=review),
+            answer_json=revised_answer(
+                None, model_text, extra_kind=None, input_kind=input_kind, review=review, uncertain=uncertain,
+            ),
             started_at=iv.conversation.prompt_shown_at,
             submitted_at=iv.now,
             time_spent_seconds=spent,
@@ -826,7 +840,7 @@ async def _store_answer(
     else:
         row.answer_json = revised_answer(
             dict(row.answer_json or {}), model_text, extra_kind=extra_kind, input_kind=input_kind,
-            review=review,
+            review=review, uncertain=uncertain,
         )
         row.revision_count += 1
         row.submitted_at = iv.now
@@ -980,7 +994,19 @@ async def judge_answer(taken: Taken) -> tuple[Judged, list[dict[str, Any]]]:
         from app.services.assessment_conversation import probe  # noqa: PLC0415
 
         judged = replace(judged, probe=await probe.missing(taken.prompt, taken.rubric, judged.model_text))
+    if get_settings().voice_uncertain_spans and taken.input_kind != "typed" and judged.model_text:
+        judged = replace(judged, uncertain=await uncertain_spans(taken, judged.model_text))
     return judged, list(view.conversation.composition_json.get("degradations", []))
+
+
+async def uncertain_spans(taken: Taken, model_text: str) -> tuple[str, ...]:
+    """The relay's uncertain segments for this turn that are still in the
+    answer as sent (the candidate may have edited them). Never rewritten."""
+    from app.services import voice_relay  # noqa: PLC0415 -- the voice module reads the engine
+
+    said = " ".join(model_text.split())
+    found = await voice_relay.take_uncertain(taken.conversation_id, taken.turn_seq)
+    return tuple(dict.fromkeys(span for span in found if span and span in said))
 
 
 @dataclass(frozen=True)
@@ -1035,7 +1061,7 @@ async def apply_answer(
     message = await _say(iv, KIND_ANSWER, guard.transcript_text, str(question.id), label=label)
     await _store_answer(
         iv, question, message, judged.model_text, extra_kind=extra_kind, input_kind=taken.input_kind,
-        review=judged.review,
+        review=judged.review, uncertain=judged.uncertain,
     )
     if taken.input_kind != "voice":
         # Spoken words never feed the fast typing or quick answer rules. A
