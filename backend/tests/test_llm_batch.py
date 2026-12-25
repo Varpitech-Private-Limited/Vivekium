@@ -150,3 +150,37 @@ def test_one_model_per_file_and_unique_ids() -> None:
         llm_batch.build_file([_requests()[0], _requests()[0]])
     with pytest.raises(ValueError, match="at least one"):
         llm_batch.build_file([])
+
+
+def test_over_the_cost_ceiling_nothing_is_uploaded(monkeypatch) -> None:
+    """Review M4: the batch path refuses what the live path would."""
+    monkeypatch.setattr(llm_providers, "TASK_COST_CEILING_USD", {"context_prefix": 1e-9})
+    vendor = FakeVendor({"chunk-0": "x"})
+    with pytest.raises(llm_router.LLMUnavailableError, match="ceiling"):
+        asyncio.run(llm_batch.submit(_requests(), vendor))
+    assert vendor.uploaded == []
+
+
+def test_over_the_daily_budget_nothing_is_uploaded(monkeypatch) -> None:
+    import uuid
+
+    from app.services import ai_caps
+
+    monkeypatch.setattr(get_settings(), "ai_call_traces", True)
+    monkeypatch.setattr(get_settings(), "ai_daily_budget_usd_per_company", 1.0)
+
+    async def _spent(_tenant, **_kw):
+        return 5.0
+
+    monkeypatch.setattr(ai_caps, "spend_today_usd", _spent)
+    tenant = uuid.uuid4()
+    requests = [
+        llm_batch.BatchRequest(
+            custom_id=r.custom_id, task_type=r.task_type, messages=r.messages, tenant_id=tenant,
+        )
+        for r in _requests()
+    ]
+    vendor = FakeVendor({"chunk-0": "x"})
+    with pytest.raises(llm_router.SpendCapDeferred):
+        asyncio.run(llm_batch.submit(requests, vendor))
+    assert vendor.uploaded == []
