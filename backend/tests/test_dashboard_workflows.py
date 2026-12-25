@@ -611,6 +611,24 @@ def test_a_page_is_twenty_five_rows_and_the_order_is_total(
     assert first["total"] == second["total"] == len(CANDIDATES)
 
 
+def test_the_light_count_equals_the_rows_the_heavy_query_returns(
+    caller: Caller, world: World
+) -> None:
+    """The total is counted without the laterals; under every filter it is
+    still exactly the number of rows the full page query returns."""
+    _as(caller, world, Role.hr_manager)
+    for params in (
+        {},
+        {"job_id": str(world.job)},
+        {"ai_match": rating.GRADE_MATCHING},
+        {"source_type": "applied"},
+        {"search": f"Candidate {CANDIDATES[0].label}"},
+        {"include_archived": "true"},
+    ):
+        page = caller.http.get(f"{BASE}/candidates", params=params | {"page_size": dashboard.MAX_PAGE_SIZE}).json()
+        assert page["total"] == len(page["rows"]), params
+
+
 def test_an_unknown_filter_value_is_refused_rather_than_ignored(
     caller: Caller, world: World
 ) -> None:
