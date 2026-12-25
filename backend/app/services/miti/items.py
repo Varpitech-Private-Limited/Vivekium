@@ -505,7 +505,10 @@ def parse_marks(raw: str, ids: Sequence[str], sources: Sequence[str]) -> Marks |
     dropped = 0
     for key in ids:
         entry = given.get(key)
-        if not isinstance(entry, Mapping) or (mark := entry.get("mark")) not in MARKS:
+        if not isinstance(entry, Mapping):
+            return None
+        mark = entry.get("mark")
+        if not isinstance(mark, str) or mark not in MARKS:
             return None
         if MARKS[mark] and not grounded(entry.get("quote"), sources):
             mark, dropped = "not_shown", dropped + 1

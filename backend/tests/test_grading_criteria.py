@@ -220,3 +220,10 @@ async def test_a_band_rubric_is_graded_on_a_band_and_a_position_with_its_schema(
     graded = await items._rubric_judgement(None, framing="Why?", rubric=_BANDS, answer="Because.", invoke=spy)
     assert graded.judged.score == 72 and graded.judged.prompt == items.BAND_PROMPT
     assert named == ["rubric_band_position"]
+
+
+@pytest.mark.parametrize("mark", [["shown"], {"m": 1}, 2, None, True])
+def test_an_unusable_mark_is_refused_never_raised(mark) -> None:
+    """Review G4: an unhashable or non-text mark is an unusable answer."""
+    raw = json.dumps({"criteria": {"A": {"mark": mark, "quote": "Postgres"}}, "reason": "x"})
+    assert items.parse_marks(raw, "A", [MAIN]) is None
