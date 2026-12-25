@@ -42,6 +42,7 @@ from typing import Any, Iterable, Sequence
 
 from app.config import llm_providers
 from app.core import cache
+from app.core.config import get_settings
 from app.prompts import fragments, registry
 from app.services import agent_loop, compensation_guard, llm_router, rating
 from app.services.assessment_contract import ContractSkill
@@ -60,6 +61,11 @@ WRITE_TASK = "interview_question_writing"
 RUBRIC_TASK = "rubric_writing"
 PROMPT = "interview_write_question"
 RUBRIC_PROMPT = "interview_write_rubric"
+SAMPLES_PROMPT = "interview_write_samples"
+#: How many bands apart the grades of the weak and the strong sample answer
+#: must be for a rubric to be served (setting RUBRIC_SEPARATION_CHECK).
+MIN_SEPARATION = 2
+FLAT_RUBRIC = "the rubric does not tell a weak answer from a strong one: write criteria an answer visibly meets or misses"
 
 GOOD_LOOKS_LIKE = "what_good_looks_like"
 #: The rubric's observable criteria: what an answer shows or does not. Each
@@ -394,9 +400,71 @@ async def _rubric(
         return _rubric_of(json.loads(raw))
 
     result = await _loop("interview_rubric", execute, rubric_defects, attempts, deadline)
+    if not result.degraded and get_settings().rubric_separation_check:
+        separated = await separates(session, slot, inputs, result.value, deadline=deadline)
+        if not separated:
+            # Not stored, so the next attempt writes a new one; a live write
+            # that keeps failing takes a reserve (`generation.write_live`).
+            logger.warning("interview_writer.rubric_flat slot=%s position=%d", slot.slot, slot.position)
+            return dataclasses.replace(result, value=None, degraded=True, reasons=(FLAT_RUBRIC,))
     if key and not result.degraded:
         await cache.set(key, result.value, ttl=RUBRIC_TTL_SECONDS)
     return result
+
+
+async def _samples(
+    session: Any, slot: Slot, inputs: InterviewInputs, rubric: dict[str, Any], *, deadline: float,
+) -> dict[str, str] | None:
+    """A weak and a strong sample answer written with the rubric, or None
+    (recorded by the loop) when none could be written."""
+    system = registry.render(SAMPLES_PROMPT, authority_text_is_data=fragments.AUTHORITY_TEXT_IS_DATA)
+    payload = {**rubric_request(slot, inputs), "rubric": rubric}
+
+    async def execute(reflection: str) -> dict[str, str]:
+        raw = json.loads(await llm_router.invoke_llm(
+            RUBRIC_TASK, _messages(system, payload, reflection), response_format_json=True,
+            session=session, total_budget=_budget(deadline, RUBRIC_TASK),
+        ))
+        return {key: " ".join(str(raw.get(key) or "").split()) for key in ("weak", "strong")}
+
+    def check(value: dict[str, str]) -> list[str]:
+        return [] if value["weak"] and value["strong"] else ["return both a weak and a strong answer"]
+
+    result = await _loop("interview_rubric_samples", execute, check, 1, deadline)
+    return None if result.degraded else result.value
+
+
+async def _grade_invoke(task: str, messages: list[dict[str, str]], **kwargs: Any) -> str:
+    """The grader's model call for the sample answers: the router, as Miti's
+    live path calls it (`miti.live._item_invoke`)."""
+    return await llm_router.invoke_llm(
+        task, messages, response_format_json=bool(kwargs.get("response_format_json")),
+        session=kwargs.get("session"),
+    )
+
+
+async def separates(
+    session: Any, slot: Slot, inputs: InterviewInputs, rubric: dict[str, Any], *, deadline: float,
+) -> bool:
+    """Whether the GRADER, reading this rubric, puts a strong sample answer at
+    least `MIN_SEPARATION` bands above a weak one. A sample or a grade that
+    could not be had counts as not separated: the check fails closed."""
+    from app.services.miti import items  # noqa: PLC0415 -- the grader reads the engine's rubrics, not the reverse
+
+    samples = await _samples(session, slot, inputs, rubric, deadline=deadline)
+    if samples is None:
+        return False
+    framing = f"A {slot.slot} question about {skill_of(inputs, slot).name}."
+    bands = []
+    for said in (samples["weak"], samples["strong"]):
+        graded = await items._rubric_judgement(
+            session, framing=framing, rubric=rubric, answer=said, invoke=_grade_invoke,
+        )
+        if graded.judged.band not in GRADES:
+            return False
+        bands.append(GRADES.index(graded.judged.band))
+    weak, strong = bands
+    return weak - strong >= MIN_SEPARATION
 
 
 async def write(

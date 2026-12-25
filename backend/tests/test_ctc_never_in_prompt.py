@@ -127,6 +127,19 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "InterviewInputs.for_writer redacts every free text; "
         "test_the_interview_writer_prompt_carries_no_compensation",
     ),
+    "app/services/assessment_conversation/writer.py::_samples.execute": Builder(
+        "L4 the rubric separation check (RUBRIC_SEPARATION_CHECK)",
+        "what the rubric writer is sent and the rubric; never a question or anything a candidate wrote",
+        CANARY,
+        "InterviewInputs.for_writer redacts every free text; "
+        "test_rubric_separation.test_the_sample_writer_reads_no_candidate_text_and_no_pay",
+    ),
+    "app/services/assessment_conversation/writer.py::_grade_invoke": Builder(
+        "L4 the rubric separation check (RUBRIC_SEPARATION_CHECK)",
+        "the grader's request for a model-written sample answer and the rubric; no candidate text",
+        REVIEWED,
+        "the answers graded are the sample writer's own; Miti's grader builds the request",
+    ),
     "app/services/assessment_paper/coding_review.py::review.execute": Builder(
         "W-89 the assessment paper, kept to drain reviews completed papers owe",
         "the coding question, its reviewer notes and the candidate's program",

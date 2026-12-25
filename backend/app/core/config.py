@@ -664,6 +664,10 @@ class Settings(BaseSettings):
     #: (`miti.anchors`, the human verified reasoning set). Empty, and no key
     #: sent, until such labels exist.
     grading_calibration_anchors: bool = False
+    #: Before a freshly written rubric is used, grade a weak and a strong
+    #: sample answer written with it; fewer than two bands apart and the
+    #: rubric is refused (a live position then takes a reserve).
+    rubric_separation_check: bool = False
 
     # ── The interview clock (W-106) ──────────────────────────────────────────
     #
