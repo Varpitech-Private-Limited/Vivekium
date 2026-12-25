@@ -12,7 +12,11 @@ reach the same verdicts. Two modes, one implementation of the variants:
 * LIVE (`run`, this script): each rewrite is read by the model through an
   injectable `call(task_type, messages)`, grounded the ordinary way, and the
   verdicts compared. A flip is a rewrite whose verdicts differ from the
-  attribute's first rewrite. Spending stops at `--usd-cap`, priced before each
+  attribute's first VALID rewrite. A reading the parser refuses is counted as
+  invalid and is never compared: two invalid readings agreeing is not
+  invariance. An attribute is `measured` only when every rewrite was read and
+  valid. The exit code is non-zero on a flip, an invalid reading or a run the
+  cap stopped, because each leaves invariance unshown. Spending stops at `--usd-cap`, priced before each
   call from `llm_providers.estimate_cost_usd`; an unpriced model is refused,
   because a cap that cannot price a call cannot hold.
 
@@ -128,7 +132,7 @@ async def run(call: Call, *, usd_cap: float, neutralise_gender: bool = False) ->
     if not llm_providers.is_priced(model):
         raise ValueError(f"{model} has no price, so the USD cap cannot be enforced")
     spent = 0.0
-    report: dict[str, Any] = {"model": model, "usd_cap": usd_cap, "capped": False, "attributes": {}}
+    report: dict[str, Any] = {"model": model, "usd_cap": usd_cap, "capped": False, "invalid": 0, "attributes": {}}
     for attribute, variants in VARIANTS.items():
         readings: list[tuple[str, tuple[str, ...] | str]] = []
         prompts: set[str] = set()
@@ -143,13 +147,19 @@ async def run(call: Call, *, usd_cap: float, neutralise_gender: bool = False) ->
             spent += price
             raw = await call(config.TASK_TYPE, messages)
             readings.append((json.dumps(variants[index], sort_keys=True), _verdicts(raw, refs, candidate)))
-        first = readings[0][1] if readings else None
+        valid = [(label, verdicts) for label, verdicts in readings if not isinstance(verdicts, str)]
+        invalid = [{"variant": label, "why": verdicts} for label, verdicts in readings if isinstance(verdicts, str)]
+        first = valid[0][1] if valid else None
+        report["invalid"] += len(invalid)
         report["attributes"][attribute] = {
             "read": len(readings),
+            "invalid": len(invalid),
+            "invalid_readings": invalid,
+            "measured": not invalid and len(readings) == len(variants),
             "identical_prompts": len(prompts) == 1,
             "flips": [
                 {"variant": label, "verdicts": verdicts, "first": first}
-                for label, verdicts in readings[1:]
+                for label, verdicts in valid[1:]
                 if verdicts != first
             ],
         }
@@ -173,8 +183,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     report = asyncio.run(run(_router_call, usd_cap=args.usd_cap, neutralise_gender=args.neutralise_gender))
     json.dump(report, sys.stdout, indent=2)
     print()
+    return exit_code(report)
+
+
+def exit_code(report: Mapping[str, Any]) -> int:
+    """1 when a rewrite flipped, a reading was invalid or the cap stopped the
+    run: none of those shows invariance. 0 only for a full, valid, steady run."""
     flipped = any(a["flips"] for a in report["attributes"].values())
-    return 1 if flipped else 0
+    return 1 if flipped or report["invalid"] or report["capped"] else 0
 
 
 if __name__ == "__main__":
