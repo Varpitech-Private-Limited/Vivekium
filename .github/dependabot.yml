@@ -1,10 +1,17 @@
 # Weekly updates, minor and patch grouped per ecosystem (DEVOPS_DELIVERY section 5).
+# Cooldown: a version is offered only once it has been public for 5 days (7 for
+# a major on pip and npm), so a release published from a stolen maintainer token
+# is usually withdrawn before it is proposed here. Patch updates of development
+# dependencies get their own group, the only one that merges itself
+# (.github/workflows/dependabot-automerge.yml); every other update waits for a person.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 5
     groups:
       minor-and-patch:
         update-types: [minor, patch]
@@ -14,7 +21,13 @@ updates:
       - /backend
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
     groups:
+      development-patch:
+        dependency-type: development
+        update-types: [patch]
       minor-and-patch:
         update-types: [minor, patch]
 
@@ -22,7 +35,13 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
     groups:
+      development-patch:
+        dependency-type: development
+        update-types: [patch]
       minor-and-patch:
         update-types: [minor, patch]
 
@@ -32,6 +51,8 @@ updates:
       - /frontend
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 5
     groups:
       minor-and-patch:
         update-types: [minor, patch]
@@ -43,6 +64,8 @@ updates:
       - /infra/modules/*
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 5
     groups:
       minor-and-patch:
         update-types: [minor, patch]

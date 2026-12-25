@@ -1,8 +1,9 @@
-# Grouped minor-and-patch updates of the backend (pip) and frontend (npm)
-# dependencies merge themselves once every required check on main is green
-# (GH-03). Majors, GitHub Actions, Docker and Terraform updates stay with a
-# person. Branch protection, which binds administrators (W-32), is the gate:
-# auto-merge only queues the merge.
+# Only the grouped PATCH updates of DEVELOPMENT dependencies of the backend
+# (pip) and frontend (npm) merge themselves, once every required check on main
+# is green (GH-03). They never run in production. Production dependency
+# updates, minors, majors, GitHub Actions, Docker and Terraform updates still
+# get a pull request and wait for a person. Branch protection, which binds
+# administrators (W-32), is the gate: auto-merge only queues the merge.
 #
 # A merge made through this token does not start release.yml (GitHub does not
 # trigger workflows from GITHUB_TOKEN pushes); the change ships with the next
@@ -23,8 +24,8 @@ jobs:
     # chosen by Dependabot from the ecosystem and group (.github/dependabot.yml).
     if: >-
       github.event.pull_request.user.login == 'dependabot[bot]' &&
-      (startsWith(github.head_ref, 'dependabot/pip/backend/minor-and-patch-') ||
-       startsWith(github.head_ref, 'dependabot/npm_and_yarn/frontend/minor-and-patch-'))
+      (startsWith(github.head_ref, 'dependabot/pip/backend/development-patch-') ||
+       startsWith(github.head_ref, 'dependabot/npm_and_yarn/frontend/development-patch-'))
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
