@@ -693,6 +693,10 @@ class Settings(BaseSettings):
     #: operators (`interview_telemetry.record_assist`). Never a grade, never
     #: shown, never a verdict.
     assist_signals: bool = False
+    #: Answer `respond` as NDJSON when the client asks for it (Accept
+    #: application/x-ndjson): the interviewer's newest, already checked
+    #: message in chunks, then the same view. Off: JSON only.
+    interview_stream_question: bool = False
 
     # ── The interview clock (W-106) ──────────────────────────────────────────
     #

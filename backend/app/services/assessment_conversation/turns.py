@@ -32,8 +32,10 @@ written. `submit_reason` says which.
 """
 from __future__ import annotations
 
+import json
 import logging
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
@@ -1311,3 +1313,31 @@ async def view(iv: Interview) -> dict[str, Any]:
         ),
         "termination_message": termination,
     }
+
+
+# ── Streaming the interviewer's question (setting INTERVIEW_STREAM_QUESTION) ─
+
+#: Words per chunk of a streamed question.
+STREAM_WORDS = 4
+STREAM_MEDIA_TYPE = "application/x-ndjson"
+
+
+def wants_stream(accept: str | None) -> bool:
+    """Whether this request asked for the streamed view and the setting allows it."""
+    return get_settings().interview_stream_question and STREAM_MEDIA_TYPE in (accept or "")
+
+
+async def stream_view(view: dict[str, Any]) -> AsyncIterator[bytes]:
+    """The view (as the response model serialises it) as NDJSON lines: the interviewer's newest message in chunks of
+    `STREAM_WORDS` words, then the whole view. Only text already in the view
+    is streamed, which is text that was stored after its checks (`style`, the
+    outbound guard), never a model's output on its way out. The final line is
+    exactly the JSON response, so the screen is the same."""
+    messages = view.get("messages") or []
+    last = messages[-1] if messages and messages[-1].get("speaker") == "ai" else None
+    if last is not None:
+        words = str(last.get("text") or "").split(" ")
+        for at in range(0, len(words), STREAM_WORDS):
+            piece = " ".join(words[at:at + STREAM_WORDS]) + (" " if at + STREAM_WORDS < len(words) else "")
+            yield (json.dumps({"type": "question_chunk", "text": piece}, ensure_ascii=False) + "\n").encode()
+    yield (json.dumps({"type": "view", "view": view}, ensure_ascii=False) + "\n").encode()

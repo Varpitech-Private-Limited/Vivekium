@@ -112,6 +112,8 @@ InterviewOut {
 }
 ```
 
+With `INTERVIEW_STREAM_QUESTION` on (default off) and `Accept: application/x-ndjson`, `respond` answers as NDJSON after its transaction commits: `{"type":"question_chunk","text"}` lines carrying the interviewer's newest stored message (already style checked and guarded) four words at a time, then `{"type":"view","view": InterviewOut}`, exactly the JSON response. A client that does not ask gets JSON; the shipped client does not ask yet, so nothing on screen changes.
+
 No number other than the question position and the clock reaches the candidate. No grade, score or label reaches any candidate route.
 
 Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate_rules` (no camera, no recording) and takes no `link_id`. `SystemCheckIn` drops `camera`; `microphone` is optional (missing mic only hides the mic button). Session creation reads the request headers and refuses anything but desktop Chrome or Edge with 422 `UNSUPPORTED_BROWSER_DETAIL` (`services/browser_policy.py`). `SessionOut`, `IngestOut` and `HeartbeatOut` carry no `pause`; `MonitoringStateIn` is `{handlers}` only. A batch is validated event by event: refused types come back in `IngestOut.refused` and the valid events are applied. Catalog adds `ABUSIVE_INPUT` and `PROMPT_INJECTION_ATTEMPT` (server only, Path C, recorded, never ends the session) and client events `KEYBOARD_SHORTCUT_BLOCKED` (Path C). Camera and mic Path P events become Path C server only, kept for old reports.
