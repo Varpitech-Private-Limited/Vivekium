@@ -103,6 +103,8 @@ def _slot(slot: Slot, inputs: InterviewInputs) -> dict[str, Any]:
     return {
         "kind": slot.slot, "for": FOCUS[slot.slot], "skill": skill.name,
         "skill_kind": BUCKETS.get(skill.bucket, skill.bucket),
+        # Set in code (`slots.ANGLES`): what keeps two questions on one skill apart.
+        **({"angle": slot.angle} if slot.angle else {}),
         EVIDENCE: compensation_guard.redact_text(skill.evidence_line or ""),
     }
 

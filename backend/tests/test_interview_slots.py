@@ -113,3 +113,22 @@ def test_a_contract_without_a_must_have_or_behavioural_skill_is_refused() -> Non
 def test_a_skill_s_key_is_its_own_in_any_script() -> None:
     assert slots.skill_key("  C++ / Go ") == "c++ go"
     assert slots.skill_key("Données") == slots.skill_key("DONNÉES")
+
+
+@pytest.mark.parametrize("level", JOB_GRADES)
+@pytest.mark.parametrize("sizes", [(1, 0, 1), (2, 1, 1), (5, 5, 5)])
+def test_one_skill_asked_again_in_one_kind_takes_another_angle(level, sizes) -> None:
+    # The live writer is handed the same skill and kind several times when a job
+    # has few skills; without a different angle it writes the same question.
+    plan = slots.plan_for(_skills(*sizes), level)
+    by_key: dict[tuple[str, str], list[str]] = {}
+    for slot in plan:
+        by_key.setdefault((slot.slot, slot.competency_id), []).append(slot.angle)
+    for (kind, _skill), angles in by_key.items():
+        assert all(angles), "every slot has an angle"
+        unique = min(len(angles), len(slots.ANGLES[kind]))
+        assert len(set(angles[:unique])) == unique, (kind, angles)
+    restored = [slots.Slot.from_json(slot.as_json()) for slot in plan]
+    assert restored == plan, "the angle survives the stored plan"
+    reserves = slots.reserves_for(_skills(*sizes), level)
+    assert all(slot.angle for slot in reserves)
