@@ -358,8 +358,8 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     )
 
     # ── Delivered wording of the next BASE question (migration 0039) ─────────
-    # The text question writer (`ppi_interview.write_question`) writes the next
-    # base question for THIS candidate at THIS point and persists it onto the
+    # The PPI text question writer (removed 2026-12-25) wrote the next base
+    # question for THIS candidate at THIS point and persisted it onto the
     # question row WITH its rubric. This column is that same text, held between
     # the request that wrote it and the request that answers it, so the
     # transcript records what the candidate ACTUALLY READ.

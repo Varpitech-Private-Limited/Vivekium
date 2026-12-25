@@ -62,8 +62,8 @@ on a public page, neutral and precise in an internal report.
 | assessment_conversation/writer | interview_write_question.txt | interview_question_writing | candidate-facing | a saved, matched contract (`ContractNotReady`, `NotMatched`); `style.defects` over every question and the rubric's shape |
 
 Generators OUTSIDE this change, listed so the next reader does not think the
-sweep was complete: the live conversation (`services/interviewer`,
-`services/ppi_interview`), the V-HINT remarks themselves
+sweep was complete: the live conversation (`services/interviewer`), the
+V-HINT remarks themselves
 (`services/siddhi`, `services/functional_assessment`), the six question formats
 (`services/assessment_formats`), project evidence (`services/projects`), BD
 reach (`services/web_research`), and resume and reply extraction. Each is owned elsewhere in this programme and

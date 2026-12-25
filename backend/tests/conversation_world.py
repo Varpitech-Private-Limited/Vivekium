@@ -347,9 +347,8 @@ async def messages(factory: async_sessionmaker[AsyncSession], world: World) -> l
 
 def quiet_models(monkeypatch) -> None:
     """Stub every provider call a turn can make, at the attribute the engine
-    reads. The question writer returns the row's own prompt and rubric, which
-    is what a non-degraded write of an unchanged question looks like."""
-    from app.services import agent_loop, answer_classification, ppi_interview
+    reads."""
+    from app.services import answer_classification
     from app.services.assessment_formats import scoring as format_scoring
 
     async def _substantive(**kwargs):
@@ -358,17 +357,10 @@ def quiet_models(monkeypatch) -> None:
             needs_rechallenge=False, scorable=True,
         )
 
-    async def _written(*, row, **kwargs):
-        return agent_loop.LoopResult(
-            value={"question": row.prompt, "rubric": dict(row.rubric_json or {})},
-            degraded=False, attempts=1,
-        )
-
     async def _not_equivalent(session, **kwargs):
         return False
 
     monkeypatch.setattr(answer_classification, "classify", _substantive)
-    monkeypatch.setattr(ppi_interview, "write_question", _written)
     monkeypatch.setattr(format_scoring, "semantically_equivalent", _not_equivalent)
 
 
