@@ -13,7 +13,7 @@ degradation accounting it already had.
 
 WHAT EACH CRITIC IS FOR
 -----------------------
-  ppi_report    graded items, 45-50 word remarks, the Must-have cap, and the
+  ppi_report    graded items, 40 to 60 word remarks, the Must-have cap, and the
                 rule that no number reaches a client
   email         the transition it claims, its link, its placeholders, and the
                 fact that it cannot be recalled once sent

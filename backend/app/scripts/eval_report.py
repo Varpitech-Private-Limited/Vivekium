@@ -14,7 +14,7 @@ the two paths whose bad output is most expensive and least visible:
     measures the blend and the Must-have cap rather than the retired matcher's
     four parameters and their 25-30 word comments.
   * **The PPI Assessment Report**, which is the product's deliverable. A remark
-    that is 38 words instead of 45-50, a stray number, or a borrowed
+    that is 38 words instead of 40 to 60, a stray number, or a borrowed
     third-party instrument name is a defect a client reads before we do.
 
 The interview eval already proves the agent behaves sanely with whatever a
@@ -263,7 +263,7 @@ def _measure_no_weightage_table() -> Result:
 # ── Measurements: the report ─────────────────────────────────────────────────
 
 def _measure_ppi_remark_word_range() -> Result:
-    """Skill and Overall remarks are 45-50 words, in every branch.
+    """Skill and Overall remarks are 40 to 60 words, in every branch.
 
     Including the fixed sentences, which is the point: a template or a
     catalogue sentence is what a client reads when a provider is down, and a

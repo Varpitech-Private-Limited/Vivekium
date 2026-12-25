@@ -92,11 +92,12 @@ from app.models.cost import (
 
 logger = logging.getLogger(__name__)
 
-#: The router task type that IS Siddhi's synthesis call. Broken out onto its
+#: The router task types that ARE Siddhi's writing: the synthesis call, each
+#: remark and each gap's probes. Broken out onto its
 #: own line on the record because it is routinely the largest single call in an
 #: assessment, and a total that hides it cannot answer "is the report or the
 #: conversation what costs money".
-SYNTHESIS_TASK_TYPE = "report_synthesis"
+SYNTHESIS_TASK_TYPES = frozenset({"report_synthesis", "remark_writing", "gap_probe_writing"})
 
 
 @dataclass(frozen=True)
@@ -165,7 +166,7 @@ class UsageTally:
         if event.cached_prompt_tokens is not None:
             self.cached_prompt_tokens += event.cached_prompt_tokens
             self.calls_reporting_cache += 1
-        if event.task_type == SYNTHESIS_TASK_TYPE:
+        if event.task_type in SYNTHESIS_TASK_TYPES:
             self.synthesis_prompt_tokens += event.prompt_tokens
             self.synthesis_completion_tokens += event.completion_tokens
             self.synthesis_cost_usd += cost

@@ -6,7 +6,7 @@ Siddhi states Miti's grades; it never decides one. Every rated line here is a
 `SkillGrade` Miti produced, in contract order, and the Overall is Miti's
 aggregate. What this stage adds is prose and citations:
 
-  * a 45 to 50 word remark per skill (`siddhi.remarks`), a fixed catalogue
+  * a 40 to 60 word remark per skill (`siddhi.remarks`), a fixed catalogue
     sentence for an unanswered or a not assessed skill, and the template
     fallback marked `remark_provenance="template"` so it can never read as
     generation;

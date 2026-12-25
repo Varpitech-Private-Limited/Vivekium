@@ -99,7 +99,7 @@ PROBE_PROMPT = "report_gap_probes"
 #: The task type the probes are written on. ONE constant for the call and for
 #: the provenance record, so `model_id` names the model that actually wrote
 #: them: two literals would let the call move tier while the record did not.
-PROBE_TASK_TYPE = "report_synthesis"
+PROBE_TASK_TYPE = "gap_probe_writing"
 
 #: A gap is an item graded Partly Matching or Not Matching. The rule is the
 #: same for all three aspects (spec §9.6, "Probe count Dynamically"); what
@@ -118,7 +118,7 @@ def gap_order() -> tuple[str, ...]:
     return tuple(ppi.CATEGORIES)
 
 #: A probe is a prompt for the interviewer, not a written assessment, and is
-#: capped shorter than an item's 45-50 word remark for exactly that reason. The
+#: capped shorter than an item's 40 to 60 word remark for exactly that reason. The
 #: contract lives with the other report word contracts in `siddhi.remarks`.
 PROBE_WORDS = siddhi_remarks.PROBE_REMARK_WORDS
 

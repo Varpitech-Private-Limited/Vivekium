@@ -55,7 +55,7 @@ on a public page, neutral and precise in an internal report.
 | services/company_research     | company_research_system.txt     | company_profile_research  | public           | `company_profile_states` |
 | services/jd_generation        | jd_document.txt                 | jd_generation             | public           | `jd_document_states` |
 | services/jd_generation        | jd_generation_system.txt        | jd_generation             | public           | `jd_json_states` |
-| services/gap_analysis         | report_gap_probes.txt           | report_synthesis          | internal         | `gap_probe_state` |
+| services/gap_analysis         | report_gap_probes.txt           | gap_probe_writing         | internal         | `gap_probe_state` |
 | services/hiring/sutra         | sutra_skills_draft.txt          | skills_drafting           | internal         | `skills_draft_input_state` (a JD to draft from) |
 | services/hiring/sutra         | sutra_assessment_context.txt    | assessment_context        | internal, hidden | `skills.validate_for_save` |
 | services/yukti/judge          | yukti_matching_system.txt       | yukti_matching            | internal         | `grounding` over every tag and quote; a failure is `not_assessed`, never a default |

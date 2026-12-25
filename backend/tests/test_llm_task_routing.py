@@ -128,6 +128,10 @@ SPEC_B3_ASSIGNMENT = {
     "triangulation": llm_providers.MODEL_TERRA,
     # Siddhi -- dossier / V-HINT generation -> the reasoning tier
     "report_synthesis": llm_providers.MODEL_TERRA,
+    # Siddhi's remarks and gap probes are writing too: the reasoning tier, on
+    # their own task types so their ceilings fit a short text.
+    "remark_writing": llm_providers.MODEL_TERRA,
+    "gap_probe_writing": llm_providers.MODEL_TERRA,
     # ── Assessment question formats (assessment-spec-doc.md) ────────────────
     # Writing a structured question's payload and anchoring an evidence
     # question to a quotable resume item is evidence-grounded WRITING, and
@@ -530,3 +534,23 @@ def test_the_reasoning_tier_costs_more_than_the_extraction_tier() -> None:
     reasoning = llm_providers.estimate_cost_usd(llm_providers.MODEL_TERRA, 10_000, 2_000)
     extraction = llm_providers.estimate_cost_usd(llm_providers.MODEL_LUNA, 10_000, 2_000)
     assert reasoning > extraction > 0
+
+
+@pytest.mark.parametrize("task_type", ["remark_writing", "gap_probe_writing"])
+def test_a_short_siddhi_text_has_short_ceilings(task_type: str) -> None:
+    """A remark or a gap's probes is a few dozen words: its call is bounded
+    for that, not for a whole report on `report_synthesis`."""
+    assert 1024 <= llm_providers.max_tokens_for(task_type) <= 2048
+    assert llm_providers.timeout_for(task_type) == 60.0
+    assert llm_providers.total_budget_for(task_type) <= (
+        llm_providers.timeout_for(task_type) * llm_providers.retry_budget_for(task_type)
+    )
+    assert llm_providers.max_tokens_for(task_type) < llm_providers.max_tokens_for("report_synthesis")
+
+
+def test_remarks_and_probes_are_written_on_their_own_task_types() -> None:
+    from app.services import gap_analysis
+    from app.services.siddhi import remarks
+
+    assert remarks.REMARK_TASK_TYPE == "remark_writing"
+    assert gap_analysis.PROBE_TASK_TYPE == "gap_probe_writing"
