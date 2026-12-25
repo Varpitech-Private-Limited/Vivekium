@@ -624,6 +624,13 @@ class Settings(BaseSettings):
     #: stops a permanent state re-paying the other skills' evaluations forever.
     miti_not_assessed_attempts: int = Field(default=3, ge=1)
 
+    # ── Humalligence L7: outcome calibration records (F1) ───────────────────
+    #: On: a move to shortlisted, interview completed, offer extended, joined
+    #: or rejected writes a `calibration_records` outcome row carrying the
+    #: prediction's words frozen at that moment (`calibration.record_outcome_signal`).
+    #: Off: nothing is written. Internal data; no screen reads it.
+    calibration_outcome_records: bool = False
+
     @model_validator(mode="after")
     def _siddhi_support_similarity_in_range(self) -> "Settings":
         """A cosine floor outside (0, 1] is a verdict decided by configuration.

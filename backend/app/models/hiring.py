@@ -322,10 +322,21 @@ class CalibrationRecord(Base, UUIDPKMixin, CreatedAtMixin):
         ForeignKey("candidate_team_reviews.id", ondelete="CASCADE"),
     )
     #: The grade the pipeline gave. Copied, so a rescore cannot rewrite history.
-    predicted_grade: Mapped[str] = mapped_column(String(30), nullable=False)
+    #: Nullable since 0172: a candidate can be shortlisted before any grade.
+    predicted_grade: Mapped[str | None] = mapped_column(String(30))
     predicted_confidence: Mapped[str | None] = mapped_column(String(10))
-    #: interviewed | offered | hired | rejected | withdrew.
+    #: shortlisted | interviewed | offered | hired | rejected | withdrew.
     outcome: Mapped[str | None] = mapped_column(String(20))
+    #: The application an outcome row is about (0172). CASCADE, so erasing the
+    #: candidate erases it; the job-closure purge sets it NULL (de-identified).
+    job_candidate_link_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("job_candidate_links.id", ondelete="CASCADE")
+    )
+    #: `recruiter_decision` (a signal, not the truth) or `observed_event`.
+    signal_kind: Mapped[str | None] = mapped_column(String(30))
+    #: The words and versions the decision was made against, frozen then.
+    #: Words only, never a number (`calibration.prediction_snapshot`).
+    prediction_snapshot: Mapped[dict | None] = mapped_column(JSONB)
     #: A human's later judgment: was the grade right? too high? too low?
     outcome_assessment: Mapped[str | None] = mapped_column(String(20))
     recorded_by: Mapped[uuid.UUID | None] = mapped_column(
