@@ -60,6 +60,9 @@ async def test_the_planner_uses_each_index() -> None:
     try:
         async with engine.connect() as conn:
             await conn.execute(text("SET enable_seqscan = off"))
+            # An empty table makes a sort free; refuse it so an ordered query must
+            # take the index that already holds its order.
+            await conn.execute(text("SET enable_sort = off"))
             for name, sql in QUERIES.items():
                 exists = await conn.scalar(
                     text("SELECT count(*) FROM pg_indexes WHERE indexname = :n"), {"n": name}
