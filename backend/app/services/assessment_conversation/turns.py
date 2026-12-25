@@ -584,6 +584,8 @@ class Judged:
     review: str | None = None
     #: The text every later model reads and the answer row stores.
     model_text: str = ""
+    #: The missing criterion's probe question (CONTENT_AWARE_PROBE), or None.
+    probe: str | None = None
 
 
 def _log_injection_attempt(iv: Any, *, confirmed: bool) -> None:
@@ -874,6 +876,8 @@ class Taken:
     answer_row: Any = None
     #: This request's claim on the turn (`claim_turn`).
     claim: str = ""
+    #: The question's hidden rubric, read under the lock, for the probe.
+    rubric: Any = None
 
 
 @dataclass
@@ -909,7 +913,7 @@ async def take_answer(
         conversation_id=iv.conversation.id, turn_seq=int(turn_seq), question_id=question.id,
         prompt=question.prompt, extra_kind=extra_kind, input_kind=input_kind, text=text,
         words=followup.word_count(text), guard=conversation_guardrails.inspect_answer(text),
-        now=iv.now, position=iv.position,
+        now=iv.now, position=iv.position, rubric=question.rubric_json,
         # A copy of what `_screen_unit` reads, not the row: rows are re-read in
         # phase two.
         answer_row=None if held is None else _HeldAnswer(dict(held.answer_json or {})),
@@ -969,6 +973,13 @@ async def judge_answer(taken: Taken) -> tuple[Judged, list[dict[str, Any]]]:
     judged = await _judge(view, question, taken.guard, extra=taken.extra_kind is not None, words=taken.words)
     if taken.extra_kind is not None:
         judged = await _screen_unit(view, question, judged)
+    elif (
+        get_settings().content_aware_probe and judged.violation is None and not judged.off_topic
+        and judged.review is None and taken.words >= followup.FOLLOW_UP_WORDS and judged.model_text
+    ):
+        from app.services.assessment_conversation import probe  # noqa: PLC0415
+
+        judged = replace(judged, probe=await probe.missing(taken.prompt, taken.rubric, judged.model_text))
     return judged, list(view.conversation.composition_json.get("degradations", []))
 
 
@@ -1033,6 +1044,7 @@ async def apply_answer(
         await _record_behaviour(iv, proctoring, question, behaviour, final_length=len(text))
     action = followup.decide(
         extra_turn=extra_kind is not None, violation=violation, words=words, off_topic=off_topic,
+        probe=judged.probe,
     )
     if violation is not None:
         await _record_violation(iv, proctoring, question, violation)
@@ -1045,9 +1057,11 @@ async def apply_answer(
         await finish(iv, REASON_TIME_UP)
         return
     if action in followup.EXTRA_TEXT:
-        await _say(iv, action, followup.EXTRA_TEXT[action], str(question.id))
+        said = judged.probe if action == followup.ASK_FOLLOW_UP and words >= followup.FOLLOW_UP_WORDS else None
+        said = said or followup.EXTRA_TEXT[action]
+        await _say(iv, action, said, str(question.id))
         conversation.pending_kind = action
-        conversation.pending_prompt = followup.EXTRA_TEXT[action]
+        conversation.pending_prompt = said
         _open_turn(conversation, iv.now)
         await iv.session.flush()
         return

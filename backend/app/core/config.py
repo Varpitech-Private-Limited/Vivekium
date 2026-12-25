@@ -680,6 +680,10 @@ class Settings(BaseSettings):
     #: thinnest answered evidence so far (`slots.retarget`), keeping every
     #: skill covered. Off: the plan's own skill and angle.
     live_angle_from_evidence: bool = False
+    #: An on-topic main answer of fifteen words or more that leaves a rubric
+    #: criterion out gets the one extra turn, asked with that criterion's
+    #: probe (`assessment_conversation.probe`). Off: the word-count table only.
+    content_aware_probe: bool = False
 
     # ── The interview clock (W-106) ──────────────────────────────────────────
     #

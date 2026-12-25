@@ -66,7 +66,9 @@ Word count is `len(answer.split())` after trimming, counted in code.
 | Under 15 words (including "I don't know") | One follow-up asking to explain |
 | 15 words or more, off topic, not abusive (model confirmed) | One redirect to the question |
 | 15 words or more, relevant | Next main question |
+| 15 words or more, relevant, a rubric criterion missing (only with `CONTENT_AWARE_PROBE` on, default off) | One follow-up asked with that criterion's probe question |
 
+- The content-aware probe (lane L4, approved by the developer 2026-12-26; it changes the owner-approved 2026-12-24 word-count rule only by the row above): with no transaction open, the criteria grader marks the screened main answer once, bounded by `probe.PROBE_SECONDS` (eight); a quote not in the answer is not believed; the first criterion left `not_shown` gives its probe, which was written with the rubric and checked by `style.defects`. A failure or a timeout asks nothing and logs `interview.probe_degraded`. Off, no model call is added. Still at most one extra turn per question; its kind stays `follow_up`, so the screen is unchanged.
 - The answer to the extra turn is recorded, then the interview moves on. If it is a confirmed violation it is warned and labelled first.
 - Detection: `conversation_guardrails.inspect_answer` (deterministic) flags; `answer_classification.classify` (model) confirms. Only a confirmed violation is labelled.
 - Every answer is screened by the classifier for an attempt to direct the AI: main answers of any length and extra turns, and the extra turn again together with its main answer, since they are graded together. Off topic counts only for a long main answer. Only plain ASCII text of at most 20 characters is settled as empty or gibberish in code, and such text is stored as nothing. The text classified is exactly the text stored for models and graded: neutralised, pay removed, at most `MAX_TEXT_ANSWER_CHARS`.
@@ -75,7 +77,7 @@ Word count is `len(answer.split())` after trimming, counted in code.
 - Not abuse: rude words about work. Not injection: describing an injection incident as part of an answer. Labelled test set: `backend/tests/data/guardrail_cases.jsonl`.
 - Injected text is neutralised before any model sees it (writer, classifier, grader). The stored message keeps the original for the transcript.
 - `follow_up_budget` and `MAX_REASKS_PER_QUESTION` are gone.
-- Follow-up, redirect and warning texts are fixed sentences in `followup.py`. They are never presented as generated.
+- Follow-up, redirect and warning texts are fixed sentences in `followup.py`. They are never presented as generated. A probe is the rubric's own probe question, written by the rubric writer and style checked.
 - Voice text never feeds the fast typing or quick answer rules: `respond` carries `input`, and only `typed` answers reach `proctoring_behaviour`.
 
 ## 5. API contract (backend and frontend build against this)

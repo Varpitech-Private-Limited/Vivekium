@@ -140,6 +140,12 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         REVIEWED,
         "the answers graded are the sample writer's own; Miti's grader builds the request",
     ),
+    "app/services/assessment_conversation/probe.py::missing": Builder(
+        "L4 the content-aware probe (CONTENT_AWARE_PROBE)",
+        "the question, the rubric's criteria and the screened answer",
+        REVIEWED,
+        "the answer is the text answer_classification.screened stored, pay removed; the criteria read the job only",
+    ),
     "app/services/assessment_paper/coding_review.py::review.execute": Builder(
         "W-89 the assessment paper, kept to drain reviews completed papers owe",
         "the coding question, its reviewer notes and the candidate's program",
