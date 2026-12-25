@@ -31,6 +31,13 @@ FRAMING_ATTRS = {
 #: why that is safe. Each reason names where the framing happens instead.
 ALLOWLIST: dict[str, str] = {
     "app/services/llm_router.py": "the router itself: it sends what a builder framed",
+    "app/scripts/live_model_smoke.py": (
+        "two fixed synthetic sentences; no untrusted text of any kind reaches it"
+    ),
+    "app/scripts/yukti_invariance.py": (
+        "sends yukti.judge.build_messages (fragments framing) over a fixed synthetic "
+        "resume and job; an engineer's hand-run measurement"
+    ),
     "app/services/miti/live.py": (
         "builds no text: it sends miti.dimensions.render_prompt (fragments.as_data "
         "per evidence element) and miti.items' messages"

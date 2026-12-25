@@ -24,7 +24,6 @@ JSON_CALL_SITES: list[tuple[str, str, str | None]] = [
     ("services/assessment_conversation/writer.py", "interview_question_writing", None),
     ("services/assessment_conversation/writer.py", "interview_question_writing", "interview_rubric"),
     ("services/assessment_formats/evaluation.py", "answer_evaluation", "evidence_answer_evaluation"),
-    ("services/assessment_formats/scoring.py", "fill_blank_equivalence", None),
     ("services/assessment_paper/coding_review.py", "coding_quality_review", None),
     ("services/bgv.py", "bgv_reply_extraction", None),
     ("services/bgv_agent.py", "email_composition", None),
@@ -42,6 +41,7 @@ JSON_CALL_SITES: list[tuple[str, str, str | None]] = [
     ("services/web_research.py", "bd_reach_evaluate", None),
     ("services/yukti/judge.py", "yukti_matching", None),
     ("services/yukti/judge.py", "yukti_matching", None),
+    ("scripts/yukti_invariance.py", "yukti_matching", None),
 ]
 
 #: `vhint/prose.invoke` passes `schema=prompt`, one call for these six prompts.

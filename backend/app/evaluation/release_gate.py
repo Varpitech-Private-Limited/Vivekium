@@ -368,18 +368,20 @@ def noise_band(labelled_pairs: list[tuple[str, str]], reask_pairs: list[tuple[st
     def qwk(sample: list[tuple[str, str]]) -> float:
         return metrics.quadratic_weighted_kappa(sample, scale)
 
+    # Each measurement that has too little data is named in `source`, never
+    # silently skipped: the gate prints where its noise band came from.
     band, source = 0.0, "no measurable noise"
     try:
         interval = metrics.bootstrap_interval(qwk, labelled_pairs)
         band, source = interval.width / 2, "bootstrap half-width on the labelled set"
-    except metrics.InsufficientData:
-        pass  # recorded through `source` staying unchanged
+    except metrics.InsufficientData as exc:
+        source = f"{source} (bootstrap: {exc})"
     try:
         self_noise = 1.0 - qwk(reask_pairs)
         if self_noise > band:
             band, source = self_noise, "the labeller's disagreement with themselves on the blind re-ask"
-    except metrics.InsufficientData:
-        pass  # no re-ask yet: the bootstrap stands alone, and `source` says so
+    except metrics.InsufficientData as exc:
+        source = f"{source} (re-ask: {exc})"
     return band, source
 
 
