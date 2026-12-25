@@ -11,9 +11,11 @@ locals {
   ai_functions = { for k, n in var.function_names : k => n if contains(["api", "worker", "worker-long"], k) }
 
   ai_patterns = {
-    calls       = { metric = "AiCalls", pattern = "\"ai.call \"" }
-    spend-cap   = { metric = "AiSpendCapExceeded", pattern = "\"ai.spend_cap_exceeded_live\"" }
-    injection   = { metric = "AiInjectionFlags", pattern = "\"interview.violation\" \"label=injection\"" }
+    calls     = { metric = "AiCalls", pattern = "\"ai.call \"" }
+    spend-cap = { metric = "AiSpendCapExceeded", pattern = "\"ai.spend_cap_exceeded_live\"" }
+    # Every detection, confirmed or not. The interview.violation line of a
+    # confirmed one is not counted, so no attempt counts twice.
+    injection   = { metric = "AiInjectionFlags", pattern = "\"interview.injection_attempt\"" }
     quarantined = { metric = "AiInjectionFlags", pattern = "\"safety.chunk_quarantined\"" }
 
     # Model output the router could not use, by its `outcome=` field.

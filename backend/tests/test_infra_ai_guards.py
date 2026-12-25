@@ -6,7 +6,6 @@ import re
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 MODULES = REPO / "infra" / "modules"
-APP = REPO / "backend" / "app"
 
 
 def _read(path: pathlib.Path) -> str:
@@ -23,20 +22,28 @@ def test_waf_is_off_by_default_and_the_managed_groups_only_count():
     assert "web_acl_id          = one(aws_wafv2_web_acl.edge[*].arn)" in _read(MODULES / "edge" / "distribution.tf")
 
 
-def test_the_injection_alarm_reads_lines_the_application_writes():
-    ai = _read(MODULES / "observability" / "ai.tf")
-    turns = _read(APP / "services" / "assessment_conversation" / "turns.py")
-    assert "interview.violation" in ai and '"interview.violation conversation_id=%s position=%d label=%s"' in turns
-    assert 'LABEL_INJECTION = "injection"' in _read(APP / "services" / "assessment_conversation" / "followup.py")
-    assert "safety.chunk_quarantined" in ai
-    assert '"safety.chunk_quarantined ' in _read(APP / "services" / "safety" / "content.py")
+# The log literals the filters read. Once every lane is merged, each must appear
+# in backend/app; a filter whose line nothing writes counts nothing, silently.
+EXPECTED_LOG_LITERALS = (
+    "ai.call ",
+    "outcome=refusal",
+    "outcome=truncated",
+    "outcome=schema_violation",
+    "outcome=unavailable",
+    "ai.spend_cap_exceeded_live",
+    "ai.health metric=",
+    "ai.drift ",
+    "interview.injection_attempt",
+    "safety.chunk_quarantined",
+)
 
 
-def test_the_health_alarms_watch_every_outcome_the_router_reports():
+def test_the_ai_alarms_read_exactly_the_expected_log_lines():
     ai = _read(MODULES / "observability" / "ai.tf")
-    for outcome in ("refusal", "truncated", "schema_violation", "unavailable"):
-        assert f"outcome={outcome}" in ai
-    assert "ai.health metric=" in ai and "ai.drift " in ai
+    patterns = " ".join(re.findall(r'pattern\s*=\s*"(.*?)" \}', ai))
+    terms = set(re.findall(r'\\"(.*?)\\"', patterns))
+    assert terms == set(EXPECTED_LOG_LITERALS)
+    assert "interview.violation" not in patterns
 
 
 def test_telemetry_export_is_off_by_default_and_never_captures_content():

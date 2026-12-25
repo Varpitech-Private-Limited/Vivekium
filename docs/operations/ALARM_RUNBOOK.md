@@ -35,7 +35,7 @@ Metrics come from log lines of the api, `worker` and `worker-long` functions, na
 |---|---|---|
 | `vivekium-ai-calls-spike` | more than `ai_calls_per_hour` (1000) `ai.call ` lines in an hour | the log groups for one tenant, task or client repeating; the OpenAI usage page |
 | `vivekium-ai-spend-cap-exceeded` | any `ai.spend_cap_exceeded_live` line | which tenant or task the line names |
-| `vivekium-ai-injection-spike` | more than `ai_injection_flags_per_hour` (10) `interview.violation label=injection` or `safety.chunk_quarantined` lines in an hour | the lines' `conversation_id` or `source`: one person probing, or a poisoned document |
+| `vivekium-ai-injection-spike` | more than `ai_injection_flags_per_hour` (10) `interview.injection_attempt` (every detection, `confirmed=true` or `false`) or `safety.chunk_quarantined` lines in an hour | the lines' `conversation_id` or `source`: one person probing, or a poisoned document |
 
 This counts calls, not money: a CloudWatch metric filter cannot read the number out of `cost_usd=` in a text line. The vendor's own usage limit is the hard stop on spend. **Stop the harm:** for a flood, lower the route's limit or the daily cap (`AI_DAILY_CAP_PER_COMPANY`); for a leaked key, rotate it.
 
