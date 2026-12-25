@@ -251,3 +251,16 @@ def test_the_record_backend_remembers_the_due_moment(monkeypatch) -> None:
 @pytest.mark.parametrize("entry", SCHEDULE, ids=lambda e: e.rule)
 def test_every_sweep_name_fits_a_one_time_schedule_name(entry) -> None:
     assert len(f"{entry.rule}-{'0' * 32}") <= 64
+
+
+def test_the_ai_health_report_runs_nightly_on_both_sides() -> None:
+    """Humalligence O2: the `ai.health` alarm watches the worker's log, so the
+    report must be a scheduled task, nightly, in Python and in Terraform."""
+    task = "pickready.report_ai_health"
+    assert task in _terraform_nightly()
+    (entry,) = [e for e in SCHEDULE if e.task == task]
+    assert entry.expression == NIGHTLY_EXPRESSION
+    source = _source(MODULE)
+    for listed in ("working_hours", "weekly"):
+        match = re.search(rf"{listed}\s*=\s*toset\(\[(.*?)\]\)", source, re.S)
+        assert match and task not in match.group(1)

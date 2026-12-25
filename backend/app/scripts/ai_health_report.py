@@ -9,8 +9,10 @@ answers' stored words (`assessment_answers`) and the engine's message labels
 
     ai.health metric=<name> value=<value> threshold=<threshold>
 
-which the alarms match on the `ai.health` prefix (lane L6). An unmeasurable
-metric is reported `unavailable`, never as zero, and never breaches.
+which the alarm matches on the `ai.health` prefix. The nightly task
+`pickready.report_ai_health` (`workers/tasks.py`) runs `nightly` so the line
+reaches the worker's log; the command prints the same report by hand. An
+unmeasurable metric is reported `unavailable`, never as zero, and never breaches.
 
 Repeat disagreement reads `ai_evaluation_json.grading.spread` (H-04: the spread
 of repeated grades, in bands, written by `miti.items._grading` when criterion
@@ -164,13 +166,27 @@ def _thresholds(overrides: Sequence[str]) -> dict[str, float]:
     return out
 
 
-async def _main(args: argparse.Namespace) -> int:
+async def collect(hours: int, sessions: Any = None) -> dict[str, Any]:
     from app.scripts.platform_read import platform_read
 
-    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=args.hours)
-    async with platform_read("ai_health_report", "daily aggregate AI health, counts only") as session:
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)
+    async with platform_read("ai_health_report", "daily aggregate AI health, counts only", sessions) as session:
         report = await gather(session, since)
-    report["window_hours"] = args.hours
+    report["window_hours"] = hours
+    return report
+
+
+async def nightly(sessions: Any = None) -> dict[str, Any]:
+    """The nightly task's body: the last day's report, each breach logged."""
+    report = await collect(24, sessions)
+    lines = breaches(report, THRESHOLDS)
+    for line in lines:
+        logger.warning(line)
+    return {"status": "reported", "model_calls": report["model_calls"], "breaches": len(lines)}
+
+
+async def _main(args: argparse.Namespace) -> int:
+    report = await collect(args.hours)
     print(json.dumps(report, indent=1, sort_keys=True) if args.json else _render(report))
     for line in breaches(report, _thresholds(args.threshold)):
         logger.warning(line)

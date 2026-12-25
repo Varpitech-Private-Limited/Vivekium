@@ -33,7 +33,7 @@ Until human labels exist the gate prints "accuracy is unmeasured: no human label
 
 ## 3. Read the health report
 
-`cd backend && python -m app.scripts.ai_health_report` reads `agent_execution_traces` (one row per model call when `AI_CALL_TRACES` is on) plus the grade tables, and prints: not-assessed rate, schema and validator failures, truncation, refusals, grade-word distribution, repeat disagreement, injection flags, cost per candidate and per task. A breached threshold also logs `ai.health metric=... value=... threshold=...`, which a CloudWatch alarm watches ([ALARM_RUNBOOK.md](ALARM_RUNBOOK.md)). The weekly drift check logs `ai.drift agreement=...`; record its reference run first with `python -m app.scripts.drift_check --record`.
+`cd backend && python -m app.scripts.ai_health_report` reads `agent_execution_traces` (one row per model call when `AI_CALL_TRACES` is on) plus the grade tables, and prints: not-assessed rate, schema and validator failures, truncation, refusals, grade-word distribution, repeat disagreement, injection flags, cost per candidate and per task. The nightly task `pickready.report_ai_health` (02:00 India time, read only, no model key) runs the same report over the last 24 hours and logs `ai.health metric=... value=... threshold=...` for each breached threshold; that worker log line is what the CloudWatch alarm watches ([ALARM_RUNBOOK.md](ALARM_RUNBOOK.md)). Running the command by hand prints the same lines but does not reach that log. The weekly drift check logs `ai.drift agreement=...`; record its reference run first with `python -m app.scripts.drift_check --record`.
 
 ## 4. Settings: what each does, how to flip, how to roll back
 
