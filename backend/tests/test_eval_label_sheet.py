@@ -120,3 +120,14 @@ def test_the_reask_is_blind_shuffled_and_feeds_the_consistency_report(sets, tmp_
     assert report["pairs"] == 20
     expected = sum(1 for n, row in enumerate(again) if n >= 2 or first[row["case_id"]] == "Highly Matching") / 20
     assert report["exact_agreement"] == round(expected, 4)
+
+
+def test_a_candidate_formula_is_never_live_in_the_sheet():
+    from app.scripts.label_sheet import safe_cell
+
+    assert safe_cell("=HYPERLINK(\"http://x\",\"y\")") == "'=HYPERLINK(\"http://x\",\"y\")"
+    assert safe_cell("  @SUM(A1)") == "'  @SUM(A1)"
+    assert safe_cell("+1") == "'+1" and safe_cell("-2") == "'-2"
+    assert safe_cell("\tx") == "'\tx"
+    assert safe_cell("A normal answer") == "A normal answer"
+    assert safe_cell(None) == ""

@@ -105,13 +105,30 @@ def _content(name: str, case: golden.JudgedCase) -> dict[str, str]:
     return row
 
 
+_FORMULA_LEADS = ("=", "+", "-", "@")
+_CONTROL_LEADS = ("\t", "\r", "\n")
+
+
+def safe_cell(value: object) -> str:
+    """A cell a spreadsheet will never run as a formula (CSV injection).
+
+    Answer and resume text is the candidate's own. A leading `=`, `+`, `-` or
+    `@` (after spaces) or a control character makes a spreadsheet evaluate it,
+    so such a cell gets a leading apostrophe. Import never reads content back.
+    """
+    text = str(value or "")
+    if text[:1] in _CONTROL_LEADS or text.lstrip()[:1] in _FORMULA_LEADS:
+        return "'" + text
+    return text
+
+
 def sheet_row(name: str, sheet: str, case: golden.JudgedCase) -> dict[str, str]:
     # Deliberately absent: case.synthetic_target and any grade a model gave.
     return {
         "sheet": sheet, "case_id": case.case_id, "level": case.strata.job_grade,
         "bucket": case.strata.dimension_category,
         "strata": ", ".join(f"{k}={v}" for k, v in sorted(case.extra_strata.items())),
-        **_content(name, case),
+        **{key: safe_cell(value) for key, value in _content(name, case).items()},
         **{column: "" for column in LABEL_COLUMNS},
     }
 
