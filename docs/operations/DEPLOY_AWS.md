@@ -15,7 +15,7 @@ There is one production environment: AWS account `646145579297`, region `ap-sout
 | Plan | `terraform plan` of `infra/production` with both digests, read-only role; the plan's fingerprint is kept |
 | Approval | Only if the `production` environment has a required reviewer ([AWS_BOOTSTRAP.md](AWS_BOOTSTRAP.md)); remove the reviewer for continuous deployment (I-61) |
 | Guard | The plan is refused if it deletes or replaces a protected resource not named in `infra/destroy-overrides.txt` |
-| Verify and copy | Both attestations verified (`gh attestation verify`, this repository and `release.yml`), then both digests copied to ECR (`vivekium-app`, tags `python-sha-<12>` and `node-sha-<12>`); the digest is checked after the copy |
+| Verify and copy | Both attestations verified (`gh attestation verify`, this repository and `release.yml`), then both digests copied to ECR (`vivekium-app`, tags `python-sha-<12>-<digest 12>` and `node-sha-<12>-<digest 12>`, so a re-run that rebuilt the images has its own tags); the digest is checked after the copy |
 | Snapshot | Aurora cluster snapshot `release-<sha12>` only when `backend/alembic/versions/` differs from the last release tag; otherwise the restorable time is recorded |
 | Apply | Re-plans and refuses if the fingerprint differs from the reviewed plan, then applies. New function versions exist; `live` is not moved |
 | Migrate | Invokes the `vivekium-migrate` function (`alembic upgrade head`); a failure stops the release with `live` unmoved |
