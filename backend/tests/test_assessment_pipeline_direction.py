@@ -37,6 +37,8 @@ STAGES: dict[str, int] = {
     "grading": 2,
     "composition": 3,
     "persistence": 4,
+    # The stored stage between composition and the writes (Humalligence T2).
+    "checkpoints": 4,
 }
 PACKAGE = "app.services.assessment_pipeline"
 ORCHESTRATOR = "app.services.functional_assessment"

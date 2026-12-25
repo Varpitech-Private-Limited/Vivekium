@@ -631,6 +631,14 @@ class Settings(BaseSettings):
     #: Off: nothing is written. Internal data; no screen reads it.
     calibration_outcome_records: bool = False
 
+    # ── Humalligence L7: durable scoring pipeline (T2) ──────────────────────
+    #: On: a scoring run stores its graded and composed stage before writing
+    #: (`assessment_pipeline.checkpoints`), so a failure in the writes resumes
+    #: without paying the models again; and a sweep's re-run of scoring is sent
+    #: to the bulk queue (`dispatch.PRIORITY_BULK`), so it cannot take the
+    #: scoring capacity of a run that was just ordered. Off: neither.
+    durable_scoring_pipeline: bool = False
+
     @model_validator(mode="after")
     def _siddhi_support_similarity_in_range(self) -> "Settings":
         """A cosine floor outside (0, 1] is a verdict decided by configuration.

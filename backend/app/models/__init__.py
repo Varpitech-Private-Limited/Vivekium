@@ -11,6 +11,7 @@ from app.models.assessment import (
     JobCompetency,
     ReportDimension,
     ReportSkillEvidence,
+    ScoringCheckpoint,
 )
 from app.models.bd import (
     CHANNELS,
@@ -212,6 +213,7 @@ __all__ = [
     "EmailTemplate",
     "HiringManager",
     "FunctionalSkillsReport",
+    "ScoringCheckpoint",
     "Interview",
     "Job",
     "JobApproval",

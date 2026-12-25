@@ -1,4 +1,4 @@
-"""Outcome calibration records (Humalligence L7).
+"""Outcome calibration records and scoring stage checkpoints (Humalligence L7).
 
 Revision ID: 0172_outcome_records
 Revises: 0171_model_call_traces
@@ -21,6 +21,11 @@ wrote it. The writer (`calibration.record_outcome_signal`) needs:
   and 0069's per-evaluation index would refuse the second. Nothing ever wrote
   an outcome row, so the old index guarded nothing.
 
+`scoring_checkpoints` (T2) holds the completed stage of one application's
+scoring run (`assessment_pipeline.checkpoints`), so a run that fails after its
+paid model work resumes from it. One row per (application, stage), tenant
+RLS, deleted in the transaction that writes the report.
+
 Additive except the index swap. The downgrade refuses while an outcome row
 only this revision can hold exists, then restores the per-evaluation index and
 the vocabulary and drops the columns.
@@ -34,6 +39,7 @@ down_revision = "0171_model_call_traces"
 branch_labels = None
 depends_on = None
 
+TABLE = "scoring_checkpoints"
 OUTCOMES_BEFORE = "('interviewed', 'offered', 'hired', 'rejected', 'withdrew')"
 OUTCOMES_AFTER = "('shortlisted', 'interviewed', 'offered', 'hired', 'rejected', 'withdrew')"
 
@@ -63,15 +69,47 @@ def upgrade() -> None:
     )
 
 
+    op.execute(
+        f"""
+        CREATE TABLE {TABLE} (
+            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+            job_candidate_link_id uuid NOT NULL
+                REFERENCES job_candidate_links(id) ON DELETE CASCADE,
+            stage varchar(40) NOT NULL,
+            input_digest varchar(64) NOT NULL,
+            payload jsonb NOT NULL,
+            created_at timestamptz NOT NULL DEFAULT now(),
+            CONSTRAINT uq_scoring_checkpoint_stage UNIQUE (job_candidate_link_id, stage)
+        )
+        """
+    )
+    op.execute(f"CREATE INDEX ix_{TABLE}_tenant ON {TABLE} (tenant_id)")
+    scope = (
+        "tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid "
+        "OR current_setting('app.bypass_rls', true) = 'on'"
+    )
+    op.execute(f"ALTER TABLE {TABLE} ENABLE ROW LEVEL SECURITY")
+    op.execute(f"ALTER TABLE {TABLE} FORCE ROW LEVEL SECURITY")
+    op.execute(
+        f"CREATE POLICY {TABLE}_tenant_isolation ON {TABLE} USING ({scope}) WITH CHECK ({scope})"
+    )
+    op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {TABLE} TO pickready_app")
+
+
 def downgrade() -> None:
     # REFUSES once an outcome row this revision alone can hold exists: the
     # frozen snapshot cannot be rebuilt, so deleting it would be an
     # irreversible loss of calibration data.
     op.execute("SELECT set_config('app.bypass_rls', 'on', true)")
     op.execute(
-        """
+        f"""
         DO $$
         BEGIN
+            IF EXISTS (SELECT 1 FROM {TABLE}) THEN
+                RAISE EXCEPTION '{TABLE} holds a stage a scoring run will resume from; '
+                    'let the runs finish before downgrading';
+            END IF;
             IF EXISTS (
                 SELECT 1 FROM calibration_records WHERE source = 'outcome'
                 AND (job_candidate_link_id IS NOT NULL OR signal_kind IS NOT NULL
@@ -83,6 +121,7 @@ def downgrade() -> None:
         END $$
         """
     )
+    op.execute(f"DROP TABLE {TABLE}")
     op.execute("DROP INDEX IF EXISTS uq_calibration_outcome_per_link_event")
     op.execute(
         "CREATE UNIQUE INDEX uq_calibration_outcome_per_evaluation "
