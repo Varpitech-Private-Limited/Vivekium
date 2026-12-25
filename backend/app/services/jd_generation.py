@@ -19,9 +19,19 @@ two layers cannot drift because one is derived from the other.
 snapshotted company sections (see api/jobs), and a direct-report count was
 never used by anything.
 
-Degrades, never crashes (claude.md rule 9): the LLM output is used as-is when
-it is plausible Markdown, retried once when it is not, and finally replaced by
-a deterministic template document built from the brief and clearly marked.
+THE WRITING HARNESS (Luna tier, 2026-12-26)
+-------------------------------------------
+The model no longer writes the document. Code fills the seven headings, the
+Skills bullets (the brief's skills, verbatim), the Experience sentence, the
+Education line and the reporting line; the model writes four prose slots
+(Description, Role, Responsibilities, Accountabilities) as JSON under the
+strict `jd_document_prose` schema. Before the call, the sufficiency gate
+decides which slots are backed, and a brief that backs none is answered by
+code alone with no call. After it, `check_prose` runs the style and fact
+checks of `services/writing_harness`; one failure is fed back once through
+`agent_loop`, and a second ends at the template, which carries
+`TEMPLATE_NOTICE` and `generated_by_ai = False` (claude.md rule 9: degrade,
+never crash, never present a template as generation).
 
 NO EM DASHES. The prompt forbids them and `_strip_em_dashes` enforces it on the
 way out, because this text is displayed verbatim to candidates.
@@ -56,21 +66,20 @@ from typing import Any
 
 from app import prompts
 from app.schemas.jobs import jd_body_is_empty
-from app.services import generation_sufficiency, llm_router
+from app.services import agent_loop, generation_sufficiency, llm_router, writing_harness
 from app.prompts import fragments, registry
 
 logger = logging.getLogger(__name__)
 
-# Task-type routing: JD generation is long-form structured writing, so it runs
-# on Sonnet 5 (config/llm_providers.MODEL_FOR_TASK). It used to ride the generic
-# "extraction" chain; the dedicated task type is a policy change in that table,
-# never a change in call shape here.
+# Task-type routing: `jd_generation` runs on the Luna tier behind the writing
+# harness below (config/model_registry.json, 2026-12-26). The tier is a policy
+# change in the registry, never a change in call shape here.
 _ROLE_HINT = "jd_generation"
 
 #: Marker prepended to template-built fields so HR knows the AI was unavailable.
 #: No em dash: this string is shown to a recruiter and can reach a published JD
 #: if nobody rewrites the draft, and `strip_em_dashes` would rewrite it anyway.
-TEMPLATE_NOTICE = "[Draft generated from the brief. AI unavailable, please review.]"
+TEMPLATE_NOTICE = "[Draft built from the brief, not written by the AI. Please review.]"
 
 #: The JD section keys carried on `jd_json`. `reportees` was removed on
 #: 2026-07-28 and is deliberately absent: nothing read it, and the Create Job
@@ -203,7 +212,7 @@ def _as_opt_str(value: Any) -> str | None:
     return s or None
 
 
-def _coerce_jd(data: Any) -> dict | None:
+def _coerce_jd(data: Any) -> dict[str, Any] | None:
     """Coerce an LLM result into the JDIn shape. Returns None if unusable
     (not a dict, or no usable role/responsibilities/skills signal)."""
     if not isinstance(data, dict):
@@ -228,7 +237,7 @@ def _coerce_jd(data: Any) -> dict | None:
 # ── Deterministic fallback ───────────────────────────────────────────────────
 
 
-def _template_jd(brief: dict) -> dict:
+def _template_jd(brief: dict[str, Any]) -> dict[str, Any]:
     """Build a valid JD directly from the brief when the LLM is unavailable.
 
     Deterministic and clearly marked so HR knows to review it  -  never raises,
@@ -260,7 +269,7 @@ def _template_jd(brief: dict) -> dict:
 
     return {
         "description": (
-            f"{title} is an opportunity to join {company or 'the hiring team'} "
+            f"{TEMPLATE_NOTICE} {title} is an opportunity to join {company or 'the hiring team'} "
             f"and take ownership of meaningful role outcomes. "
             + " ".join(responsibilities)
         ),
@@ -279,7 +288,7 @@ def _template_jd(brief: dict) -> dict:
     }
 
 
-def _brief_user_message(brief: dict) -> str:
+def _brief_user_message(brief: dict[str, Any]) -> str:
     """Compact JSON view of the brief for the prompt."""
     payload = {
         k: brief.get(k)
@@ -317,7 +326,7 @@ _GATED_JD_KEYS: dict[str, str] = {
 }
 
 
-def _apply_key_states(jd: dict, states: dict) -> dict:
+def _apply_key_states(jd: dict[str, Any], states: dict[str, Any]) -> dict[str, Any]:
     """Clear every `jd_json` key whose backing field the brief does not carry.
 
     Applied to the generated JD and to the deterministic template alike, in one
@@ -330,80 +339,86 @@ def _apply_key_states(jd: dict, states: dict) -> dict:
     return jd
 
 
-async def generate_job_description(brief: dict) -> dict:
+async def generate_job_description(brief: dict[str, Any]) -> dict[str, Any]:
     """Generate a structured job description from a staff brief.
 
     `brief` keys (all optional except title in practice): title, requirements,
     skills (list), experience, company_context, department, level.
 
-    Returns a dict in the JDIn/JobJD shape: reporting_to, reportees, role,
+    Returns a dict in the JDIn/JobJD shape: reporting_to, role,
     responsibilities (list[str]), accountabilities (list[str]), education,
     skills (list[str]), experience_years (int|None).
 
-    Never raises on LLM/content problems  -  if the provider chain is unavailable
-    or every attempt is unusable, a deterministic template JD built from the
-    brief is returned (clearly marked). Only unexpected programmer errors
-    propagate.
+    The same harness as the document path: no call when the brief backs no
+    key, style and fact checks on what the model wrote, one corrective retry,
+    then the template, which carries `TEMPLATE_NOTICE`. Never raises on LLM or
+    content problems.
     """
     brief = brief or {}
     key_states = generation_sufficiency.jd_json_states(brief)
+    if not any(state.sufficient for state in key_states.values()):
+        logger.info("jd_generation.template_only reason=no_key_backed")
+        return _apply_key_states(_template_jd(brief), key_states)
     messages = [
         {"role": "system", "content": _SYSTEM_PROMPT},
         {"role": "user", "content": _brief_user_message(brief)},
     ]
-
-    raw: str | None = None
-    try:
-        raw = await llm_router.chat_completion(
-            _ROLE_HINT, messages, response_format_json=True
-        )
-    except llm_router.LLMUnavailableError:
-        logger.warning("jd_generation.llm_unavailable  -  deterministic template JD")
-        return _apply_key_states(_template_jd(brief), key_states)
-    except Exception as exc:  # noqa: BLE001  -  never crash the caller on the LLM
-        logger.warning("jd_generation.llm_error error=%s", type(exc).__name__)
-        return _apply_key_states(_template_jd(brief), key_states)
-
-    jd = _try_parse(raw)
-    if jd is not None:
-        return _apply_key_states(jd, key_states)
-
-    # One corrective retry: the model returned prose or a wrong shape.
-    corrective = (
-        "Your previous response was not valid JSON in the required shape. "
-        "Re-emit ONLY a JSON object with exactly these keys: description, reporting_to, "
-        "role, responsibilities (array of strings), accountabilities "
-        "(array of strings), education, skills (array of strings), "
-        "experience_years (integer or null). No prose, no markdown."
+    result = await agent_loop.run_loop(
+        name="jd_description",
+        execute=lambda instruction: _write_jd_json(messages, instruction),
+        evaluate=lambda jd: _check_jd_json(jd, brief),
+        fallback=_template_jd(brief),
+        max_attempts=2,  # one corrective retry, never more
     )
-    retry_messages = messages + [
-        {"role": "assistant", "content": raw},
-        {"role": "user", "content": corrective},
-    ]
-    try:
-        raw_retry = await llm_router.chat_completion(
-            _ROLE_HINT, retry_messages, response_format_json=True
+    if result.degraded:
+        logger.warning(
+            "jd_generation.description_degraded attempts=%d error=%s",
+            result.attempts, result.error,
         )
-    except llm_router.LLMUnavailableError:
-        logger.warning("jd_generation.llm_unavailable_on_retry  -  deterministic template JD")
-        return _apply_key_states(_template_jd(brief), key_states)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("jd_generation.llm_retry_error error=%s", type(exc).__name__)
-        return _apply_key_states(_template_jd(brief), key_states)
-
-    jd = _try_parse(raw_retry)
-    if jd is not None:
-        return _apply_key_states(jd, key_states)
-
-    logger.warning("jd_generation.unparseable_after_retry  -  deterministic template JD")
-    return _apply_key_states(_template_jd(brief), key_states)
+    return _apply_key_states(result.value, key_states)
 
 
-def _try_parse(raw: str) -> dict | None:
-    try:
-        return _coerce_jd(_loads_lenient(raw))
-    except (json.JSONDecodeError, ValueError):
-        return None
+async def _write_jd_json(messages: list[dict[str, Any]], instruction: str) -> dict[str, Any]:
+    """One attempt of the per-key path, parsed. An unusable answer is a
+    ValueError, which `agent_loop` counts as a failed attempt."""
+    sent = messages + [{"role": "user", "content": instruction}] if instruction else messages
+    raw = await llm_router.invoke_llm(_ROLE_HINT, sent, response_format_json=True)
+    jd = _coerce_jd(_loads_lenient(raw))
+    if jd is None:
+        raise ValueError("no usable role, responsibilities or skills")
+    return jd
+
+
+#: Brief keys of the per-key path whose values a draft may repeat.
+_JSON_FACT_KEYS: tuple[str, ...] = (
+    "title", "requirements", "skills", "experience", "experience_years",
+    "company_context", "department", "level", "education", "reporting_to",
+)
+
+
+def _check_jd_json(jd: dict[str, Any], brief: dict[str, Any]) -> agent_loop.Critique:
+    """Style and fact checks on every text the per-key path wrote."""
+    allowed = writing_harness.numbers_in(
+        str(item) for key in _JSON_FACT_KEYS for item in _as_str_list(brief.get(key))
+    )
+    texts: list[tuple[str, str, int]] = [
+        (key, str(jd[key]), 4000) for key in ("description", "role", "education") if jd[key]
+    ]
+    texts += [
+        (f"{key}[{i}]", item, _BULLET_CHARS)
+        for key in ("responsibilities", "accountabilities")
+        for i, item in enumerate(jd[key])
+    ]
+    defects: list[agent_loop.Defect] = []
+    for location, text, limit in texts:
+        defects.extend(writing_harness.style_defects(text, location=location, max_chars=limit))
+        defects.extend(writing_harness.fact_defects(text, location=location, allowed_numbers=allowed))
+    if jd["experience_years"] is not None and str(jd["experience_years"]) not in allowed:
+        defects.append(agent_loop.Defect(
+            "grounding", "experience_years",
+            "experience_years: use the number in the brief, or null.",
+        ))
+    return agent_loop.reject_defects(*defects) if defects else agent_loop.ok()
 
 
 # ── The unified JD document (2026-07-28) ─────────────────────────────────────
@@ -472,7 +487,7 @@ def _bullets(values: Any) -> str:
     return "\n".join(f"- {item}" for item in items)
 
 
-def render_jd_markdown(jd: dict, *, min_years: Any = None, max_years: Any = None) -> str:
+def render_jd_markdown(jd: dict[str, Any], *, min_years: Any = None, max_years: Any = None) -> str:
     """Render a `jd_json`-shaped dict into the seven-section Markdown document.
 
     Used to (a) build the deterministic fallback document, and (b) backfill
@@ -509,21 +524,14 @@ def _heading_text(line: str) -> str | None:
     return text[1:]
 
 
-def _unfence(document: str) -> str:
-    """The document without a code fence the model wrapped it in (plain string
-    code, linear in the length); a document that is not fenced is unchanged."""
-    body = document.strip()
-    if len(body) < 6 or not (body.startswith("```") and body.endswith("```")):
-        return document
-    body = body[3:-3]
-    for tag in ("markdown", "md"):
-        if body.startswith(tag):
-            body = body[len(tag):]
-            break
-    return body.strip()
+#: The longest line `parse_jd_markdown` reads (SVC-01). Parsing is linear, so
+#: this is a ceiling, not a speed fix: one pasted line of a megabyte stays
+#: bounded work on the event loop. A longer line is cut here and logged as a
+#: degradation; the stored document itself is never changed.
+MAX_JD_LINE_CHARS = 2_000
 
 
-def parse_jd_markdown(markdown: str) -> dict:
+def parse_jd_markdown(markdown: str) -> dict[str, Any]:
     """Split the unified document back into the `jd_json` section shape.
 
     The document is canonical; this derivation is what keeps `jd_json.skills`
@@ -548,7 +556,11 @@ def parse_jd_markdown(markdown: str) -> dict:
 
     sections: dict[str, list[str]] = {}
     current: str | None = None
+    capped = 0
     for line in markdown.splitlines():
+        if len(line) > MAX_JD_LINE_CHARS:
+            line = line[:MAX_JD_LINE_CHARS]
+            capped += 1
         heading = _heading_text(line)
         if heading is not None:
             heading = heading.strip()
@@ -566,12 +578,17 @@ def parse_jd_markdown(markdown: str) -> dict:
         else:
             result[key] = body or None
 
+    if capped:
+        logger.warning(
+            "jd_generation.parse_line_capped lines=%d max_chars=%d", capped, MAX_JD_LINE_CHARS
+        )
+
     experience_body = "\n".join(sections.get("experience", [])).strip()
     result["experience_years"] = _as_opt_int(experience_body)
     return result
 
 
-def _document_user_message(brief: dict) -> str:
+def _document_user_message(brief: dict[str, Any]) -> str:
     """Compact JSON view of the brief for the document prompt."""
     payload = {
         key: brief.get(key)
@@ -589,12 +606,12 @@ def _document_user_message(brief: dict) -> str:
     return fragments.as_json(payload, default=str)
 
 
-def _section_states(brief: dict) -> dict[str, generation_sufficiency.Sufficiency]:
+def _section_states(brief: dict[str, Any]) -> dict[str, generation_sufficiency.Sufficiency]:
     """One verdict per `##` heading, keyed by the lowercased heading."""
     return generation_sufficiency.jd_document_states(brief)
 
 
-def _heading_list(states: dict, wanted: bool) -> str:
+def _heading_list(states: dict[str, Any], wanted: bool, sections: tuple[str, ...] = JD_SECTIONS) -> str:
     """The headings on one side of the gate, named for the prompt.
 
     Written out as the document's own headings rather than as the internal keys,
@@ -603,13 +620,13 @@ def _heading_list(states: dict, wanted: bool) -> str:
     """
     names = [
         heading
-        for heading in JD_SECTIONS
+        for heading in sections
         if bool(states[heading.lower()].sufficient) is wanted
     ]
     return ", ".join(names) or "none"
 
 
-def _apply_empty_states(document: str, states: dict) -> str:
+def _apply_empty_states(document: str, states: dict[str, Any]) -> str:
     """Replace every gated-out section's body with its fixed catalogue line.
 
     Applied AFTER generation and to the deterministic template alike, so there
@@ -621,7 +638,7 @@ def _apply_empty_states(document: str, states: dict) -> str:
     it through `render_jd_markdown`, which rewrites the Experience sentence from
     a single `experience_years` and would silently have turned a recruiter's
     "3 to 6 years" band into "around 3 years". Only the gated-out sections are
-    touched; every other byte the model wrote survives.
+    touched; every other byte survives.
     """
     for heading in JD_SECTIONS:
         state = states[heading.lower()]
@@ -638,10 +655,8 @@ def _apply_empty_states(document: str, states: dict) -> str:
 def _replace_section(document: str, heading: str, body: str) -> str:
     """Rewrite one `## Heading` block's body, leaving the rest byte for byte.
 
-    A heading the model dropped is APPENDED rather than treated as an error:
-    `_looks_like_jd_document` accepts a document carrying three of the seven, so
-    a missing heading is a state this function is reachable in, and raising here
-    would turn a usable draft into a template over one absent section.
+    A missing heading is APPENDED rather than treated as an error, so a document
+    edited by hand still gets its catalogue line.
     """
     pattern = re.compile(
         rf"(^##[ \t]+{re.escape(heading)}[ \t]*\n)(.*?)(?=^##[ \t]+|\Z)",
@@ -653,51 +668,146 @@ def _replace_section(document: str, heading: str, body: str) -> str:
     return f"{document.rstrip()}\n\n## {heading}\n\n{body}\n"
 
 
-def _looks_like_jd_document(text: str | None) -> bool:
-    """Is this plausibly the seven-section document rather than prose or JSON?
+# ── The Luna writing harness (2026-12-26) ────────────────────────────────────
+#
+# The model writes FOUR prose slots under a strict JSON schema and nothing
+# else. Code fills the layout (the seven headings), the Skills bullets (the
+# brief's skills, verbatim), the Experience sentence, the Education line (the
+# brief's own text when it has one) and the reporting line. `check_prose` runs
+# style and fact checks on every slot; one failure is fed back once through
+# `agent_loop`, a second ends at the template, labelled as the template.
 
-    Deliberately lenient: it asks for at least three of the seven headings, so
-    a model that dropped one heading still produces a usable draft the
-    recruiter can edit, instead of being thrown away for a template.
+#: The schema the prose call names (config/output_schemas.py).
+PROSE_SCHEMA = "jd_document_prose"
+
+#: The slots the model writes, in document order. Every other section is code.
+PROSE_SECTIONS: tuple[str, ...] = ("description", "role", "responsibilities", "accountabilities")
+
+#: The prose headings, as the prompt names them.
+_PROSE_HEADINGS: tuple[str, ...] = tuple(h for h in JD_SECTIONS if h.lower() in PROSE_SECTIONS)
+
+#: Characters per paragraph slot (minimum, maximum).
+_PARAGRAPH_LIMITS: dict[str, tuple[int, int]] = {"description": (150, 2000), "role": (40, 1000)}
+
+#: Bullets per list slot, and characters per bullet.
+_MIN_BULLETS, _MAX_BULLETS, _BULLET_CHARS = 2, 8, 300
+
+#: The reporting line is a fact the code writes; a model sentence about it is
+#: either a duplicate or an invented manager.
+_REPORTING_PHRASES: tuple[str, ...] = ("reports to", "report to", "reporting to")
+
+#: Brief keys whose values a draft may repeat (numbers included).
+_FACT_KEYS: tuple[str, ...] = (
+    "title", "skills", "experience_min_years", "experience_max_years", "grade",
+    "reporting_to", "department", "education",
+)
+
+
+def _clean_item(value: Any) -> str:
+    """One bullet as the document prints it: one line, no list marker."""
+    return " ".join(str(value or "").split()).lstrip("-*\u2022 ").strip()
+
+
+def _coerce_prose(data: dict[str, Any]) -> dict[str, Any]:
+    """The model's slots in the shape `check_prose` reads. A wrong type is a
+    malformed answer (ValueError), which `agent_loop` counts as a failed attempt."""
+    prose: dict[str, Any] = {}
+    for key in PROSE_SECTIONS:
+        value = data.get(key)
+        if key in _LIST_SECTIONS:
+            if not isinstance(value, list):
+                raise ValueError(f"{key} is not a list")
+            prose[key] = [item for item in (_clean_item(v) for v in value) if item]
+        else:
+            if not isinstance(value, str):
+                raise ValueError(f"{key} is not a string")
+            prose[key] = value.strip()
+    return prose
+
+
+def check_prose(prose: dict[str, Any], brief: dict[str, Any], wanted: tuple[str, ...]) -> agent_loop.Critique:
+    """Style and fact checks on every requested slot. Deterministic.
+
+    Each defect names its slot and the fix, because it is fed back verbatim as
+    the corrective instruction. A slot that was not requested is ignored: the
+    caller replaces it with its catalogue line whatever it holds.
     """
-    if not text or not text.strip():
-        return False
-    lowered = text.lower()
-    found = sum(1 for heading in JD_SECTIONS if f"## {heading.lower()}" in lowered)
-    return found >= 3
+    allowed = writing_harness.numbers_in(
+        str(item) for key in _FACT_KEYS for item in _as_str_list(brief.get(key))
+    )
+    defects: list[agent_loop.Defect] = []
+    for section in wanted:
+        value = prose[section]
+        if section in _LIST_SECTIONS:
+            if not _MIN_BULLETS <= len(value) <= _MAX_BULLETS:
+                defects.append(agent_loop.Defect(
+                    "length", section,
+                    f"{section}: write {_MIN_BULLETS} to {_MAX_BULLETS} bullet points.",
+                ))
+            texts = [(f"{section}[{i}]", item) for i, item in enumerate(value)]
+            for location, item in texts:
+                defects.extend(writing_harness.style_defects(
+                    item, location=location, min_chars=10, max_chars=_BULLET_CHARS
+                ))
+        else:
+            low, high = _PARAGRAPH_LIMITS[section]
+            texts = [(section, value)]
+            defects.extend(writing_harness.style_defects(
+                value, location=section, min_chars=low, max_chars=high
+            ))
+        for location, text in texts:
+            defects.extend(writing_harness.fact_defects(
+                text, location=location, allowed_numbers=allowed
+            ))
+            if any(phrase in text.casefold() for phrase in _REPORTING_PHRASES):
+                defects.append(agent_loop.Defect(
+                    "grounding", location,
+                    f"{location}: leave out the reporting line; the system adds it.",
+                ))
+    title = str(brief.get("title") or "").strip()
+    if "description" in wanted and title and title.casefold() not in prose["description"].casefold():
+        defects.append(agent_loop.Defect(
+            "grounding", "description",
+            "description: name the role exactly as the title in the brief.",
+        ))
+    return agent_loop.reject_defects(*defects) if defects else agent_loop.ok()
 
 
-def _template_document(brief: dict) -> str:
-    """Deterministic seven-section document, used when the LLM is unavailable.
-
-    Clearly marked so the recruiter knows to rewrite it before publishing
-    (claude.md rule 9: degrade, do not crash).
-    """
+def _template_prose(brief: dict[str, Any]) -> dict[str, Any]:
+    """The four prose slots written by code, marked so nobody mistakes them for
+    the model's writing (claude.md rule 9: degrade, do not crash)."""
     title = str(brief.get("title") or "").strip() or "this role"
-    skills = _as_skill_list(brief.get("skills"))
-    reporting_to = _as_opt_str(brief.get("reporting_to"))
     department = _as_opt_str(brief.get("department"))
-
-    role_bits = [f"{title} sits within the hiring team and owns the outcomes below."]
+    role = f"{title} sits within the hiring team and owns the outcomes below."
     if department:
-        role_bits.append(f"The role sits in {department}.")
-    if reporting_to:
-        role_bits.append(f"This role reports to the {reporting_to}.")
-
-    jd = {
+        role += f" The role sits in {department}."
+    return {
         "description": (
-            f"{TEMPLATE_NOTICE} We are hiring for {title}. "
-            "This draft was written from the brief because the AI writer was "
-            "not reachable. Please review and rewrite it before publishing."
+            f"{TEMPLATE_NOTICE} We are hiring for {title}. Please review and "
+            "rewrite this draft before publishing."
         ),
-        "role": " ".join(role_bits),
+        "role": role,
         "responsibilities": [
             f"Deliver the core work of {title} as agreed with the hiring team.",
             "Collaborate with colleagues across the function.",
         ],
         "accountabilities": [f"Own the outcomes and deliverables associated with {title}."],
-        "education": "As appropriate for the role. See the skills section.",
-        "skills": skills or ["To be confirmed by the hiring team."],
+    }
+
+
+def _assemble(brief: dict[str, Any], prose: dict[str, Any]) -> str:
+    """The seven-section document: the prose slots plus every code-filled slot."""
+    role = prose["role"]
+    reporting_to = _as_opt_str(brief.get("reporting_to"))
+    if reporting_to:
+        role = f"{role} This role reports to the {reporting_to}.".strip()
+    jd = {
+        "description": prose["description"],
+        "role": role,
+        "responsibilities": prose["responsibilities"],
+        "accountabilities": prose["accountabilities"],
+        "education": _as_opt_str(brief.get("education")),
+        "skills": _as_skill_list(brief.get("skills")),
     }
     return render_jd_markdown(
         jd,
@@ -706,7 +816,22 @@ def _template_document(brief: dict) -> str:
     )
 
 
-async def generate_jd_document(brief: dict) -> dict:
+def _template_document(brief: dict[str, Any]) -> str:
+    """The deterministic seven-section document, used when the model is not."""
+    return _assemble(brief, _template_prose(brief))
+
+
+async def _write_prose(messages: list[dict[str, Any]], instruction: str) -> dict[str, Any]:
+    """One attempt: the model's four slots, parsed. `instruction` is the
+    corrective reflection from `agent_loop` (empty on the first attempt)."""
+    sent = messages + [{"role": "user", "content": instruction}] if instruction else messages
+    raw = await llm_router.invoke_llm(
+        _ROLE_HINT, sent, response_format_json=True, schema=PROSE_SCHEMA
+    )
+    return _coerce_prose(agent_loop.json_object(raw))
+
+
+async def generate_jd_document(brief: dict[str, Any]) -> dict[str, Any]:
     """Generate the unified JD document from a recruiter brief.
 
     `brief` keys: title, skills (list or string), experience_min_years,
@@ -714,70 +839,54 @@ async def generate_jd_document(brief: dict) -> dict:
 
     Returns `{"jd_markdown": str, "jd": {...}, "generated_by_ai": bool}` where
     `jd` is the per-section dict parsed straight back out of the document, so
-    the two can never disagree.
+    the two can never disagree. `generated_by_ai` is True only when the model's
+    prose passed every check; the template, and a brief backing no prose slot
+    at all (no model call), are False.
 
-    Never raises on LLM or content problems: an unreachable provider chain, an
-    unusable response after one corrective retry, or empty output all fall back
-    to the marked deterministic template.
+    Never raises on LLM or content problems.
     """
     brief = brief or {}
     states = _section_states(brief)
-    messages = [
-        {
-            "role": "system",
-            "content": prompts.render(
-                "jd_document",
-                requested_sections=_heading_list(states, True),
-                skipped_sections=_heading_list(states, False),
-            ),
-        },
-        {"role": "user", "content": _document_user_message(brief)},
-    ]
-
-    document: str | None = None
-    generated_by_ai = True
-    try:
-        raw = await llm_router.chat_completion(_ROLE_HINT, messages)
-        if _looks_like_jd_document(raw):
-            document = raw
-        else:
-            corrective = (
-                "That response was not the required document. Re-emit ONLY the "
-                "Markdown job description, using the seven '## ' headings in "
-                "order: Description, Role, Responsibilities, Accountabilities, "
-                "Education, Skills, Experience. No code fences, no JSON, no em "
-                "dashes."
+    wanted = tuple(section for section in PROSE_SECTIONS if states[section].sufficient)
+    prose = _template_prose(brief)
+    generated_by_ai = False
+    if not wanted:
+        # The sufficiency gate's "no": nothing for the model to write, so it is
+        # not asked. The code-filled slots and catalogue lines are the document.
+        logger.info("jd_generation.template_only reason=no_prose_section_backed")
+    else:
+        messages = [
+            {
+                "role": "system",
+                "content": prompts.render(
+                    "jd_document",
+                    requested_sections=_heading_list(states, True, _PROSE_HEADINGS),
+                    skipped_sections=_heading_list(states, False, _PROSE_HEADINGS),
+                ),
+            },
+            {"role": "user", "content": _document_user_message(brief)},
+        ]
+        result = await agent_loop.run_loop(
+            name="jd_document",
+            execute=lambda instruction: _write_prose(messages, instruction),
+            evaluate=lambda candidate: check_prose(candidate, brief, wanted),
+            fallback=prose,
+            max_attempts=2,  # one corrective retry, never more
+        )
+        prose, generated_by_ai = result.value, not result.degraded
+        if result.degraded:
+            logger.warning(
+                "jd_generation.document_degraded attempts=%d error=%s",
+                result.attempts, result.error,
             )
-            retry = await llm_router.chat_completion(
-                _ROLE_HINT,
-                messages + [
-                    {"role": "assistant", "content": raw or ""},
-                    {"role": "user", "content": corrective},
-                ],
-            )
-            if _looks_like_jd_document(retry):
-                document = retry
-    except llm_router.LLMUnavailableError:
-        logger.warning("jd_generation.document_llm_unavailable  -  template document")
-    except Exception as exc:  # noqa: BLE001  -  never crash the caller on the LLM
-        logger.warning("jd_generation.document_llm_error error=%s", type(exc).__name__)
 
-    if document is None:
-        document = _template_document(brief)
-        generated_by_ai = False
-
-    # Strip any code fence the model wrapped the document in, then enforce the
-    # no-dash rule regardless of what the prompt asked for.
-    document = _unfence(document)
-    document = strip_em_dashes(document.strip()) + "\n"
-    # THE GATE'S OTHER HALF. The prompt was told which sections to leave alone;
-    # this is what makes that a guarantee rather than a request, and it also
-    # covers the template path, which never saw the prompt at all.
+    document = strip_em_dashes(_assemble(brief, prose).strip()) + "\n"
+    # The gate's other half: an unbacked section gets its catalogue line on
+    # every path, the model's and the template's alike.
     document = _apply_empty_states(document, states)
 
     sections = parse_jd_markdown(document)
-    # The recruiter's own inputs are authoritative over anything the model
-    # inferred: they typed them, the model guessed.
+    # The recruiter's own inputs are authoritative over anything parsed.
     if _as_opt_str(brief.get("reporting_to")):
         sections["reporting_to"] = _as_opt_str(brief.get("reporting_to"))
     if sections["experience_years"] is None:

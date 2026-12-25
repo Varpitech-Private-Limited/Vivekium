@@ -661,6 +661,10 @@ EXPECTED_TIER = {
     "bgv_reply_extraction": "luna",
     "context_prefix": "luna",
     "fill_blank_equivalence": "luna",
+    # Luna behind the writing harness (2026-12-26): code fills every fact slot
+    # and checks the prose (services/writing_harness).
+    "jd_generation": "luna",
+    "email_composition": "luna",
     # Terra: judge, write, converse.
     "skills_drafting": "terra",
     "assessment_context": "terra",
@@ -678,9 +682,6 @@ EXPECTED_TIER = {
     "gap_probe_writing": "terra",
     "company_profile_research": "terra",
     "bd_reach_evaluate": "terra",
-    # Kept on Terra until the Luna writing harness lands (a later lane).
-    "jd_generation": "terra",
-    "email_composition": "terra",
     # Sol: the rubric, and the third grade code asks for.
     "rubric_writing": "sol",
     "answer_adjudication": "sol",

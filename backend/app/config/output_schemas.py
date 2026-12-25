@@ -140,7 +140,7 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
             "bucket": {"type": "string", "enum": _SKILL_BUCKETS}, "name": _STR,
         })},
     }), True),
-    # services/jd_generation.py (both JSON calls).
+    # services/jd_generation.generate_job_description.
     "jd_generation": (_obj({
         "description": _STR_OR_NULL,
         "reporting_to": _STR_OR_NULL,
@@ -150,6 +150,14 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
         "education": _STR_OR_NULL,
         "skills": _STRINGS,
         "experience_years": {"type": ["integer", "null"]},
+    }), True),
+    # services/jd_generation.generate_jd_document: the four prose slots only;
+    # every other part of the document is written by code.
+    "jd_document_prose": (_obj({
+        "description": _STR,
+        "role": _STR,
+        "responsibilities": _STRINGS,
+        "accountabilities": _STRINGS,
     }), True),
     # services/leadership/draft.py (one shape for both scopes).
     "leadership_draft": (_obj({"goals": _STR, "requirements": _STR, "ideal_person": _STR}), True),
