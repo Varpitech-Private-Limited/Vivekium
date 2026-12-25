@@ -307,6 +307,13 @@ class Settings(BaseSettings):
     # log line and no empty result to notice.
     voyage_context_4: str = ""
 
+    # Humalligence L1
+    # The model layer (I-43): `config/model_registry.json` names one key per
+    # model. Sol and Astra are the two tiers above Terra; Astra serves offline
+    # work only. Unset keys raise for the tasks that need them, never a switch.
+    openai_gpt_sol: str = ""
+    openai_gpt_astra: str = ""
+
     # `llm_key_encryption_secret` WAS DELETED ON 2026-09-24. Nothing in the tree
     # read it: the router that decrypted the multi-vendor key roster went with
     # that roster, and migration 0128 drops the roster's table (only when it is

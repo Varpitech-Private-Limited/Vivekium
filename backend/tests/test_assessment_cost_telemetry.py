@@ -128,22 +128,19 @@ def test_the_stats_counter_separates_reported_from_unreported() -> None:
 # ── 28A: pricing a cached token ──────────────────────────────────────────────
 
 
-def test_no_cached_rate_is_on_file_so_no_discount_is_invented() -> None:
-    """A cached token is charged at the FULL rate until a rate says otherwise.
-
-    The uncached rates themselves are carried forward from a previous roster
-    and have never been read off a price sheet for these ids. Inventing a
-    cache discount on top of that would be a second unverified number
-    multiplying the first, and it would move the estimate in the unsafe
-    direction: under-stating a bill.
-    """
+def test_a_cached_token_is_priced_at_the_registry_cached_rate() -> None:
+    """Every model carries a dated cached-input rate (registry, 2026-12-26), so
+    a cached token is priced at it and the estimate drops by exactly that."""
     for model in sorted(llm_providers.ALLOWED_MODELS):
-        assert not llm_providers.cached_input_price_known(model), model
-        full = llm_providers.estimate_cost_usd(model, 1_000_000, 0)
+        assert llm_providers.cached_input_price_known(model), model
+        rates = llm_providers.TOKEN_PRICES_USD_PER_MILLION[model]
         with_cache = llm_providers.estimate_cost_usd(
             model, 1_000_000, 0, cached_prompt_tokens=900_000
         )
-        assert with_cache == full
+        assert with_cache == pytest.approx(
+            0.1 * rates["prompt"] + 0.9 * rates["cached_prompt"]
+        )
+        assert with_cache < llm_providers.estimate_cost_usd(model, 1_000_000, 0)
 
 
 def test_a_cached_rate_would_be_applied_the_day_one_is_written(monkeypatch) -> None:
@@ -174,9 +171,9 @@ def test_cached_tokens_are_a_subset_and_can_never_exceed_the_prompt() -> None:
     silently pays the platform.
     """
     model = llm_providers.MODEL_TERRA
-    assert llm_providers.estimate_cost_usd(
-        model, 100, 0, cached_prompt_tokens=10_000
-    ) == llm_providers.estimate_cost_usd(model, 100, 0)
+    clamped = llm_providers.estimate_cost_usd(model, 100, 0, cached_prompt_tokens=10_000)
+    assert clamped == llm_providers.estimate_cost_usd(model, 100, 0, cached_prompt_tokens=100)
+    assert clamped > 0
 
 
 # ── 28A: the prefix is what makes caching possible at all ────────────────────
@@ -275,7 +272,7 @@ def test_a_provider_name_prices_to_nothing() -> None:
     and say it is unpriced, never pass for a free call."""
     assert llm_providers.estimate_cost_usd(llm_providers.PROVIDER, 1_000_000, 0) == 0.0
     assert not llm_providers.is_priced(llm_providers.PROVIDER)
-    assert llm_providers.estimate_cost_usd(llm_providers.MODEL_TERRA, 1_000_000, 100_000) == pytest.approx(3.00 + 1.50)
+    assert llm_providers.estimate_cost_usd(llm_providers.MODEL_TERRA, 1_000_000, 100_000) == pytest.approx(1.00 + 0.50)
 
 
 # ── The tally ────────────────────────────────────────────────────────────────
@@ -310,9 +307,9 @@ def test_synthesis_is_attributed_to_its_own_line_by_task_type() -> None:
         _usage("dimension_evaluation", llm_providers.MODEL_TERRA)
         _usage("report_synthesis", llm_providers.MODEL_TERRA)
     assert tally.calls == 2
-    assert tally.estimated_cost_usd == pytest.approx(6.00)
+    assert tally.estimated_cost_usd == pytest.approx(2.00)
     assert tally.synthesis_prompt_tokens == 1_000_000
-    assert tally.synthesis_cost_usd == pytest.approx(3.00)
+    assert tally.synthesis_cost_usd == pytest.approx(1.00)
 
 
 def test_an_inner_scope_does_not_hide_the_spend_from_an_outer_one() -> None:
@@ -332,7 +329,7 @@ def test_the_tally_counts_the_calls_that_reported_a_cache_separately() -> None:
     assert tally.calls_reporting_cache == 1
     assert tally.cached_prompt_tokens == 250_000
     assert tally.by_model[llm_providers.MODEL_LUNA]["calls"] == 2
-    assert tally.by_model[llm_providers.MODEL_LUNA]["cache_priced"] is False
+    assert tally.by_model[llm_providers.MODEL_LUNA]["cache_priced"] is True
 
 
 def test_a_scope_bound_in_one_task_cannot_reach_the_next_one() -> None:

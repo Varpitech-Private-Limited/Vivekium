@@ -1,16 +1,20 @@
 # AI design
 
-**Status:** decided, pending (register A-29 to A-32 and I-43). **Reviewed:** 2026-12-23. Section 1 is built (I-55 records the live check of both model ids). The rest is not, except where [the project evidence specification](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md) and [the AI rules](../engineering/ai-runtime.md) say so. Today's runtime is [AI_RUNTIME.md](AI_RUNTIME.md).
+**Status:** decided, pending (register A-29 to A-32 and I-43). **Reviewed:** 2026-12-23. Section 1 is built (I-55 records the live check of Terra and Luna; Sol and Astra are not called live yet). The model list of section 4 is built (2026-12-26). The rest is not, except where [the project evidence specification](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md) and [the AI rules](../engineering/ai-runtime.md) say so. Today's runtime is [AI_RUNTIME.md](AI_RUNTIME.md).
 ## 1. Models and vendors (A-32)
 
 Owner decision, 2026-12-08, final: models and embeddings are called directly from OpenAI and Voyage. No Anthropic model is used.
 
-| Use | Model | Key (environment variable) | Vendor |
-|---|---|---|---|
-| Judgment and writing | `gpt-6.1-terra` | `OPENAI_GPT_TERRA` | OpenAI |
-| Extraction and classification | `gpt-6-luna` | `OPENAI_GPT_LUNA` | OpenAI |
-| Embeddings, 1024 wide | `voyage-4` | `VOYAGE_CONTEXT_4` (the name is kept; `voyage-context-4` does not exist) | Voyage |
-| Reranking | Voyage rerank model (`VOYAGE_RERANK_2_5`) | the Voyage key | Voyage |
+Every model id, tier, ability and dated price is in one data file, [`backend/app/config/model_registry.json`](../../backend/app/config/model_registry.json) (I-43, built 2026-12-26). A task names a tier, never a model id. Sol and Astra were approved by the developer on 2026-12-26 and have not been called live.
+
+| Tier | Use | Model | Key (environment variable) | Vendor |
+|---|---|---|---|---|
+| Luna | Extraction and classification | `gpt-6-luna` | `OPENAI_GPT_LUNA` | OpenAI |
+| Terra | Judgment and writing | `gpt-6.1-terra` | `OPENAI_GPT_TERRA` | OpenAI |
+| Sol | Rubric writing, and a third grade when two Terra grades disagree | `gpt-6.2-sol` | `OPENAI_GPT_SOL` | OpenAI |
+| Astra | Offline only: prompt optimisation and draft adjudication; no live product task | `gpt-6.3-astra` | `OPENAI_GPT_ASTRA` | OpenAI |
+| | Embeddings, 1024 wide | `voyage-4` | `VOYAGE_CONTEXT_4` (the name is kept; `voyage-context-4` does not exist) | Voyage |
+| | Reranking | Voyage rerank model (`VOYAGE_RERANK_2_5`) | the Voyage key | Voyage |
 
 Open on this section:
 
@@ -55,8 +59,8 @@ Vendors are OpenAI for models and Voyage for embeddings and reranking, called di
 
 | Part | Rule |
 |---|---|
-| Tasks | Ask for a tier (deep or fast), never a model name |
-| Model list | One data file: model id, abilities (effort levels, temperature, fixed-shape answers, caching, limits) and prices with their date |
+| Tasks | Ask for a tier (luna, terra, sol, astra), never a model name. Code picks the tier, never a model's confidence |
+| Model list | One data file, `config/model_registry.json`: per model the tier, key, accepted effort levels, fixed-shape answers, caching, batch, and prices dated 2026-12-26 with their source; per task the tier, effort, completion limit and whether a person waits |
 | Connector | One module per vendor: OpenAI for models, Voyage for embeddings and reranking |
 | Request and answer | One neutral shape, with token counts and finish reason normalised; a setting a model cannot take is dropped and recorded |
 | Other services | Speech, storage, queues, short-term store, mail, sign-in, payments and web search each sit behind a connector module |

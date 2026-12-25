@@ -97,7 +97,7 @@ export AWS_DEFAULT_REGION="ap-south-1"
 # deterministic fallback, and a key here would let a vendor outage fail the
 # build. `tests/test_ai_reach_semantic.py` skips one test for this reason and
 # `docs/operations/SKIPS.md` records it as the one legitimate skip in the inventory.
-unset OPENAI_GPT_TERRA OPENAI_GPT_LUNA VOYAGE_CONTEXT_4 || true
+unset OPENAI_GPT_TERRA OPENAI_GPT_LUNA OPENAI_GPT_SOL OPENAI_GPT_ASTRA VOYAGE_CONTEXT_4 || true
 
 teardown() {
   if [[ "${KEEP}" -eq 1 ]]; then
