@@ -529,7 +529,7 @@ def _extra_strata(raw: Any, where: str) -> dict[str, str]:
     return out
 
 
-def _judged_case(entry: Mapping[str, Any]) -> JudgedCase:
+def judged_case(entry: Mapping[str, Any]) -> JudgedCase:
     case_id = str(entry["case_id"])
     where = f"case {case_id}"
     payload = entry.get("payload") or {}
@@ -584,7 +584,7 @@ def load_judged_set(name: str, version: str = GOLDEN_VERSION) -> JudgedSet:
     cases: list[JudgedCase] = []
     seen: set[str] = set()
     for entry in body.get("cases", []):
-        case = _judged_case(entry)
+        case = judged_case(entry)
         if case.case_id in seen:
             raise GoldenSetError(f"duplicate case id {case.case_id!r} in {path}")
         seen.add(case.case_id)

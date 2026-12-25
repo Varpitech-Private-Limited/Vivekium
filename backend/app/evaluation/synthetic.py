@@ -10,7 +10,7 @@ Content to LABEL, not truth. Every case is `provenance: synthetic`,
 `synthetic_target` is the band this generator was AIMING for when it chose the
 answer's sentences; it is the generator's intent, kept so a person can later see
 how often a templated "strong" answer was actually strong. No metric reads it as
-truth (`golden._judged_case` refuses a synthetic case that carries a label).
+truth (`golden.judged_case` refuses a synthetic case that carries a label).
 
 Why templates and not a model: a model-written answer graded by a model of the
 same family measures agreement with that family (the rule in `golden.py`). A

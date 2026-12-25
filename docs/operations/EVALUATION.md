@@ -86,3 +86,7 @@ The best candidate is saved under `backend/app/evaluation/prompt_candidates/<pro
 ## Gap reports
 
 `python -m app.scripts.gap_report` splits the interview answers' grade words and not-assessed rate by typed or spoken, length band (word count computed in SQL, no answer text read) and recogniser confidence band, and Yukti's not-assessed rate by full or truncated resume. Recogniser confidence is not stored today, so that split reads "not recorded".
+
+## The weekly review sheet
+
+`python -m app.scripts.review_sheet export --days 7 --out week.csv` finds the window's interview answers a reviewer disagreed with (Team Review divergence) or whose grade is uncertain (not assessed, held for review, repeated grades spread), anonymises question and answer with Yukti's scrub (name, employers and colleges the parser found, emails, phones, profile links) and writes an E2 sheet plus `week.csv.cases.json`. Fill it as above, then `import --sheet week.csv --labeller <id>`: only the graded rows enter `datasets/reasoning/2026.Q4.review/` as `production_sample` cases with human labels. A refused sheet leaves the dataset unchanged.

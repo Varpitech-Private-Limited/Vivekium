@@ -105,7 +105,7 @@ def _content(name: str, case: golden.JudgedCase) -> dict[str, str]:
     return row
 
 
-def _row(name: str, sheet: str, case: golden.JudgedCase) -> dict[str, str]:
+def sheet_row(name: str, sheet: str, case: golden.JudgedCase) -> dict[str, str]:
     # Deliberately absent: case.synthetic_target and any grade a model gave.
     return {
         "sheet": sheet, "case_id": case.case_id, "level": case.strata.job_grade,
@@ -167,7 +167,7 @@ def export(name: str, version: str, batch: str, count: int, out: Path) -> int:
     done = {label.case_id for label in golden.load_labels(name, version) if label.round == "first"}
     chosen = select_batch(cases, count, done)
     sheet = f"{name}/{version}/first/{batch}"
-    _write(out, name, [_row(name, sheet, case) for case in chosen])
+    _write(out, name, [sheet_row(name, sheet, case) for case in chosen])
     return len(chosen)
 
 
@@ -182,7 +182,7 @@ def reask(name: str, version: str, count: int, seed: int, out: Path) -> int:
     by_id = {case.case_id: case for case in golden.load_judged_set(name, version).cases}
     sheet = f"{name}/{version}/reask/seed{seed}"
     # Shuffled by `sample`; no prior label in any column.
-    _write(out, name, [_row(name, sheet, by_id[case_id]) for case_id in picked])
+    _write(out, name, [sheet_row(name, sheet, by_id[case_id]) for case_id in picked])
     return len(picked)
 
 
