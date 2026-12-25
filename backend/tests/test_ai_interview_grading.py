@@ -136,7 +136,7 @@ async def test_the_main_and_the_follow_up_answer_are_graded_together_on_the_rubr
     assert "accent" in system and "speech recognition" in system
     assert record.ai_evaluation_json == {
         "grade_word": rating.GRADE_MATCHING, "reason": "Names the trade-off and what it cost.",
-        items.GRADING_KEY: {"models": [llm_providers.model_for(items.EVALUATION_TASK)], "dropped_quotes": 0},
+        items.GRADING_KEY: {"models": [llm_providers.model_for(items.EVALUATION_TASK)], "spread": 0, "dropped_quotes": 0},
     }
 
 

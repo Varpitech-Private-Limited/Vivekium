@@ -100,7 +100,7 @@ async def test_every_criterion_quoted_from_the_answer_grades_and_records_the_mod
     assert grade.grade == rating.GRADE_MATCHING
     assert grade.score == items.band_score(rating.GRADE_MATCHING, "high")
     assert record.ai_evaluation_json[items.GRADING_KEY] == {
-        "models": [llm_providers.model_for(items.EVALUATION_TASK)], "dropped_quotes": 0,
+        "models": [llm_providers.model_for(items.EVALUATION_TASK)], "spread": 0, "dropped_quotes": 0,
     }
 
 

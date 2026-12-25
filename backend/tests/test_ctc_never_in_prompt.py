@@ -785,7 +785,7 @@ async def _fill_blank() -> None:
 async def _judge_item() -> None:
     from app.services.miti import items, live
 
-    await items._rubric_score(
+    await items._rubric_judgement(
         None, framing=QUESTION, rubric={"strong": "Ran it in production."}, answer=_answer(),
         invoke=live._item_invoke, related=f"Another answer.\n{_answer()}",
     )

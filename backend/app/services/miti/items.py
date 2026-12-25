@@ -97,6 +97,7 @@ from app.services.miti.grades import (
     METHOD_RUBRIC,
     METHOD_UNANSWERED,
     RETRIEVAL_DEGRADED,
+    REVIEW_GRADE_SPREAD,
     RETRIEVAL_NOT_REQUESTED,
     RETRIEVAL_USED,
     ItemEvaluation,
@@ -489,25 +490,7 @@ def _critic(want_reason: bool, *, criteria: bool = False) -> Callable[[Any], age
     return critique
 
 
-async def _rubric_score(
-    session: Any,
-    *,
-    framing: str,
-    rubric: Mapping[str, Any],
-    answer: str,
-    invoke: Invoke,
-    related: str = "",
-    leadership_needs: Sequence[str] = (),
-) -> tuple[int | None, str | None]:
-    """One judgement against `rubric`. Returns (score, failure)."""
-    judged = await _rubric_judgement(
-        session, framing=framing, rubric=rubric, answer=answer, invoke=invoke,
-        related=related, leadership_needs=leadership_needs,
-    )
-    return judged.score, judged.failure
-
-
-async def _rubric_judgement(
+async def _judge_once(
     session: Any,
     *,
     framing: str,
@@ -518,8 +501,9 @@ async def _rubric_judgement(
     leadership_needs: Sequence[str] = (),
     extra: str = "",
     want_reason: bool = False,
+    task: str = EVALUATION_TASK,
 ) -> Judgement:
-    """One judgement against `rubric`, and its reason when `want_reason`.
+    """ONE grade against `rubric` on `task`, and its reason when `want_reason`.
 
     A rubric with criteria (`criteria_of`) is graded criterion by criterion
     (`CRITERIA_PROMPT`): the grader marks each one shown, partly or not shown
@@ -587,9 +571,7 @@ async def _rubric_judgement(
         messages = list(base)
         if reflection:
             messages.append({"role": "user", "content": reflection})
-        raw = await invoke(
-            EVALUATION_TASK, messages, response_format_json=True, session=session
-        )
+        raw = await invoke(task, messages, response_format_json=True, session=session)
         judged = judged_of(raw)
         score = None if judged is None else band_score(judged[0], judged[1])
         if judged is None or score is None:
@@ -609,7 +591,7 @@ async def _rubric_judgement(
         deadline_seconds=agent_loop.BACKGROUND_DEADLINE,
         max_generated_tokens=agent_loop.BACKGROUND_TOKEN_BUDGET,
     )
-    model = (llm_providers.model_for(EVALUATION_TASK),)
+    model = (llm_providers.model_for(task),)
     if result.degraded or result.value is None:
         return Judgement(None, None, result.error or FAILURE_EVALUATION_DEGRADED, models=model)
     if result.value.dropped_quotes:
@@ -617,6 +599,86 @@ async def _rubric_judgement(
         logger.info("miti.quote_dropped count=%d", result.value.dropped_quotes)
     judged: Judgement = result.value
     return dataclasses.replace(judged, models=model)
+
+
+# ── The grading cascade (setting GRADING_CASCADE) ───────────────────────────
+
+#: The task the third grade runs on when the first two disagree.
+ADJUDICATION_TASK = "answer_adjudication"
+
+
+def on_band_edge(judged: Judgement) -> bool:
+    """A grade next to another band: low in any band but the lowest, or high
+    in any band but the highest."""
+    if judged.band is None:
+        return False
+    return (judged.position == "low" and judged.band != rating.GRADES[-1]) or (
+        judged.position == "high" and judged.band != rating.GRADES[0]
+    )
+
+
+def spread_of(grades: Sequence[Judgement]) -> int:
+    """How many bands apart the grades of one answer are."""
+    places = [rating.GRADES.index(g.band) for g in grades if g.band in rating.GRADES]
+    return max(places) - min(places) if places else 0
+
+
+def settle(grades: Sequence[Judgement]) -> Judgement:
+    """The median band wins; the first grade in that band gives the position
+    and the reason. Code picks, the same way for every candidate."""
+    places = sorted(rating.GRADES.index(g.band) for g in grades if g.band in rating.GRADES)
+    median = rating.GRADES[places[(len(places) - 1) // 2]]
+    return next(g for g in grades if g.band == median)
+
+
+@dataclass(frozen=True)
+class Graded:
+    """The settled grade of one answer and how it was reached. INTERNAL."""
+
+    judged: Judgement
+    models: tuple[str, ...]
+    spread: int
+    #: Two bands or more between the grades of a Must-have answer: a person
+    #: reads the report (`aggregation`).
+    doubt: str | None = None
+
+
+async def _rubric_judgement(
+    session: Any, *, must_have: bool = False, **asked: Any,
+) -> Graded:
+    """The grade of one answer. One grade (`EVALUATION_TASK`) by default.
+
+    With `GRADING_CASCADE` on: a second grade on the same task when the skill
+    is a Must-have or the first grade sits on a band edge (`on_band_edge`); a
+    third on `ADJUDICATION_TASK` when the two disagree; the median band wins
+    (`settle`). The spread and every grading model are kept. Two bands of
+    spread on a Must-have answer routes the report to a person. The rule reads
+    the bucket and the grades, never a model's confidence. A grade that fails
+    is recorded and the others stand; the answer is not assessed only when
+    every grade failed."""
+    from app.core.config import get_settings
+
+    first = await _judge_once(session, **asked)
+    grades, models = [first], list(first.models)
+    if get_settings().grading_cascade and first.score is not None and (must_have or on_band_edge(first)):
+        second = await _judge_once(session, **asked)
+        models += second.models
+        if second.score is None:
+            logger.warning("miti.cascade_degraded grade=second reason=%s", second.failure)
+        else:
+            grades.append(second)
+            if second.band != first.band:
+                third = await _judge_once(session, task=ADJUDICATION_TASK, **asked)
+                models += third.models
+                if third.score is None:
+                    logger.warning("miti.cascade_degraded grade=third reason=%s", third.failure)
+                else:
+                    grades.append(third)
+    if first.score is None:
+        return Graded(first, tuple(models), 0)
+    spread = spread_of(grades)
+    doubt = REVIEW_GRADE_SPREAD if must_have and spread >= 2 else None
+    return Graded(settle(grades), tuple(models), spread, doubt)
 
 
 async def _interview_item(
@@ -663,18 +725,21 @@ async def _interview_item(
         from app.services.ppi_interview import DEFAULT_RUBRIC
 
         rubric, method = DEFAULT_RUBRIC, METHOD_GENERAL_STANDARD
-    judged = await _rubric_judgement(
-        session, framing=question.prompt, rubric=rubric, answer=main, extra=extra,
-        invoke=invoke, related=await related(), leadership_needs=context.leadership_needs,
-        want_reason=True,
+    graded = await _rubric_judgement(
+        session, must_have=skill.bucket == BUCKET_MUST_HAVE, framing=question.prompt, rubric=rubric,
+        answer=main, extra=extra, invoke=invoke, related=await related(),
+        leadership_needs=context.leadership_needs, want_reason=True,
     )
+    judged = graded.judged
     if judged.score is None:
         failure = judged.failure or FAILURE_EVALUATION_DEGRADED
         _log_not_assessed(context, skill, question.id, failure)
-        _store_word(record, None, NOT_ASSESSED_REASON, grading=_grading(judged))
+        _store_word(record, None, NOT_ASSESSED_REASON, grading=_grading(graded))
         return ItemEvaluation(question.id, ANSWER_NOT_ASSESSED, None, weight, method, failure, review), said
-    _store_word(record, rating.grade_for_percent(judged.score), judged.reason, grading=_grading(judged))
-    return ItemEvaluation(question.id, ANSWER_GRADED, judged.score, weight, method, review=review), said
+    _store_word(record, rating.grade_for_percent(judged.score), judged.reason, grading=_grading(graded))
+    return ItemEvaluation(
+        question.id, ANSWER_GRADED, judged.score, weight, method, review=review, doubt=graded.doubt,
+    ), said
 
 
 #: `ai_evaluation_json` key of what graded the answer. INTERNAL: the report
@@ -682,8 +747,11 @@ async def _interview_item(
 GRADING_KEY = "grading"
 
 
-def _grading(judged: Judgement) -> dict[str, Any]:
-    return {"models": list(judged.models), "dropped_quotes": judged.dropped_quotes}
+def _grading(graded: Graded) -> dict[str, Any]:
+    """Which model graded the answer, every grade's, how far apart the grades
+    were and how many quotes were dropped."""
+    return {"models": list(graded.models), "spread": graded.spread,
+            "dropped_quotes": graded.judged.dropped_quotes}
 
 
 def _store_word(
@@ -1035,6 +1103,7 @@ async def _rubric_scored(
             continue
         used.append(compensation_guard.redact_answer(question.prompt, answer))
         await _record_evidence(session, context, skill, question, locators.get(key, ()))
+        doubt: str | None = None
         if question_type == question_types.EVIDENCE_BASED:
             score, prose_failure = await _format_evaluation(
                 session, skill=skill, question=question, answer=answer, record=record
@@ -1060,8 +1129,9 @@ async def _rubric_scored(
                     locators=locators,
                     passages=passages,
                 )
-            score, prose_failure = await _rubric_score(
+            graded = await _rubric_judgement(
                 session,
+                must_have=skill.bucket == BUCKET_MUST_HAVE,
                 framing=question.prompt,
                 rubric=rubric,
                 answer=answer,
@@ -1069,11 +1139,12 @@ async def _rubric_scored(
                 related=retrieval.text,
                 leadership_needs=context.leadership_needs,
             )
+            score, prose_failure, doubt = graded.judged.score, graded.judged.failure, graded.doubt
         if score is None:
             _log_not_assessed(context, skill, question.id, prose_failure or FAILURE_EVALUATION_DEGRADED)
             items.append(ItemEvaluation(question.id, ANSWER_NOT_ASSESSED, None, weight, method, prose_failure))
         else:
-            items.append(ItemEvaluation(question.id, ANSWER_GRADED, score, weight, method))
+            items.append(ItemEvaluation(question.id, ANSWER_GRADED, score, weight, method, doubt=doubt))
     return _grade_skill(skill, items, used, retrieval or _NOT_REQUESTED)
 
 
@@ -1122,7 +1193,7 @@ async def _behavioural(
         f"Behavioural skill '{skill.name}'. "
         f"The candidate answered {len(collected)} question(s) probing it."
     )
-    score, failure = await _rubric_score(
+    graded = await _rubric_judgement(
         session,
         framing=framing,
         rubric=BEHAVIOURAL_STANDARD,
@@ -1131,6 +1202,7 @@ async def _behavioural(
         related=retrieval.text,
         leadership_needs=context.leadership_needs,
     )
+    score, failure = graded.judged.score, graded.judged.failure
     if score is None:
         _log_not_assessed(context, skill, None, failure or FAILURE_EVALUATION_DEGRADED)
         item = ItemEvaluation(None, ANSWER_NOT_ASSESSED, None, 1.0, METHOD_BEHAVIOURAL_STANDARD, failure)

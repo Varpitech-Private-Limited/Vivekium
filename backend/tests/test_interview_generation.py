@@ -25,7 +25,7 @@ from app.models.vhint import JobVHintSettings
 from app.config import llm_providers
 from app.models.cost import AssessmentCostRecord
 from app.services import cost_telemetry, evaluation_cycles, llm_router
-from app.services.assessment_conversation import generation, slots
+from app.services.assessment_conversation import generation, slots, writer
 from harness.doubles import interview_model
 from tests import evaluation_fixtures
 
@@ -258,7 +258,8 @@ async def test_preparation_writes_the_prepared_half_and_two_reserves(world, monk
         assert row.question_type == "interview" and row.rubric_json["bands"].keys() == {
             "Highly Matching", "Matching", "Partly Matching", "Not Matching"}
         kind = "reserve" if row.ordinal in slots.RESERVE_ORDINALS else "prepared"
-        assert row.payload_json == {"slot": row.section, "written": kind}
+        assert {k: v for k, v in row.payload_json.items() if k != writer.PIN} == {"slot": row.section, "written": kind}
+        assert len(row.payload_json[writer.PIN]) == 64
         if kind == "prepared":
             assert row.section == plan[row.ordinal]["slot"] and str(row.competency_id) == plan[row.ordinal]["competency_id"]
     # Every question writer read the screened resume and the philosophies; no
@@ -313,7 +314,7 @@ async def test_a_live_question_is_written_from_the_earlier_answers(world, monkey
 
     model = _install(monkeypatch)
     row = await world.write_live(link, position)
-    assert row.ordinal == position and row.payload_json == {"slot": row.section, "written": "live"}
+    assert row.ordinal == position and row.payload_json["written"] == "live" and row.payload_json["slot"] == row.section
     [request], [rubric] = model.asked, model.graded
     assert ANSWERED in json.dumps(request["earlier_answers"])
     assert ANSWERED not in json.dumps(rubric) and row.prompt not in json.dumps(rubric) and "question" not in rubric
@@ -434,6 +435,39 @@ async def test_a_second_candidate_on_the_same_job_pays_for_no_rubric(world, monk
     rubrics = {(r.section, str(r.competency_id)): r.rubric_json for r in await world.questions(first)}
     for row in await world.questions(second):
         assert row.rubric_json == rubrics[(row.section, str(row.competency_id))]
+
+
+async def test_a_rubric_model_change_reaches_new_jobs_only(world, monkeypatch) -> None:
+    """A rubric is the job's: pinned to the locked contract, the skill and its
+    request, never to the model. A later candidate on the same job is graded
+    against the first candidate's rubric after the rubric model changed and the
+    short-lived store forgot it; a new job gets a rubric from the new model."""
+    from app.core import cache
+
+    first = await world.application()
+    _install(monkeypatch)
+    await world.prepare(first)
+    rubrics = {(r.section, str(r.competency_id), r.payload_json[writer.PIN]): r.rubric_json
+               for r in await world.questions(first)}
+    real = llm_providers.model_for
+    monkeypatch.setattr(llm_providers, "model_for",
+                        lambda task: "gpt-new-rubric" if task == writer.RUBRIC_TASK else real(task))
+
+    async def _forgotten(key):
+        return None
+
+    monkeypatch.setattr(cache, "get", _forgotten)
+    second = await world.second_application(first)
+    again = _install(monkeypatch)
+    await world.prepare(second)
+    assert again.graded == [], "no rubric is written for a job that has one"
+    for row in await world.questions(second):
+        assert row.rubric_json == rubrics[(row.section, str(row.competency_id), row.payload_json[writer.PIN])]
+
+    other = await world.application()
+    fresh = _install(monkeypatch)
+    await world.prepare(other)
+    assert fresh.graded, "a new job writes its own rubrics"
 
 
 async def _spend(world, link: uuid.UUID) -> int:

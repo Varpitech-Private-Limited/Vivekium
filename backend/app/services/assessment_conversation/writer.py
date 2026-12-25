@@ -200,6 +200,43 @@ def rubric_key(slot: Slot, inputs: InterviewInputs, system: str) -> str | None:
     return cache.key("interview_rubric", inputs.tenant_id, inputs.contract.job_id, digest)
 
 
+#: `candidate_questions.payload_json` key of the rubric's pin (`rubric_pin`).
+PIN = "rubric_pin"
+
+
+def rubric_pin(slot: Slot, inputs: InterviewInputs) -> str | None:
+    """What makes a rubric THE job's for a slot: the contract digest (the
+    locked snapshot), the skill and everything the rubric writer is sent. Not
+    the model and not the prompt: a rubric written for a job is reused for
+    every later candidate on it, so a rubric model or prompt change reaches new
+    jobs (and a re-saved contract) only. None when the job's tenant is not
+    known, as for `rubric_key`."""
+    if inputs.tenant_id is None:
+        return None
+    return hashlib.sha256(json.dumps({
+        "contract": inputs.contract.digest, "skill_id": slot.competency_id, "request": rubric_request(slot, inputs),
+    }, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+async def _pinned(session: Any, inputs: InterviewInputs, pin: str | None) -> dict[str, Any] | None:
+    """The rubric an earlier candidate on this job was graded against for
+    this pin, or None. Read only, in the caller's tenant scope."""
+    if session is None or pin is None:
+        return None
+    from sqlalchemy import select  # noqa: PLC0415
+
+    from app.models.assessment import CandidateQuestion  # noqa: PLC0415
+
+    stored = (await session.execute(
+        select(CandidateQuestion.rubric_json).where(
+            CandidateQuestion.job_id == inputs.contract.job_id,
+            CandidateQuestion.payload_json[PIN].astext == pin,
+            CandidateQuestion.rubric_json.is_not(None),
+        ).limit(1)
+    )).scalar_one_or_none()
+    return stored if isinstance(stored, dict) else None
+
+
 def _rubric_shaped(value: Any) -> bool:
     return (
         isinstance(value, dict) and set(value) == {GOOD_LOOKS_LIKE, CRITERIA, "bands"}
@@ -336,6 +373,10 @@ async def _question(
 async def _rubric(
     session: Any, slot: Slot, inputs: InterviewInputs, *, attempts: int, deadline: float,
 ) -> agent_loop.LoopResult:
+    if (pinned := await _pinned(session, inputs, rubric_pin(slot, inputs))) is not None:
+        # The job's own rubric for this slot, whatever model or prompt is
+        # current: every candidate on one job is graded to one standard.
+        return agent_loop.LoopResult(value=pinned)
     system = registry.render(RUBRIC_PROMPT, authority_text_is_data=fragments.AUTHORITY_TEXT_IS_DATA)
     payload = rubric_request(slot, inputs)
     key = rubric_key(slot, inputs, system)
@@ -379,7 +420,9 @@ async def write(
         )
         result = dataclasses.replace(
             graded, attempts=asked.attempts + graded.attempts,
-            value=None if graded.degraded else {"question": asked.value, "rubric": graded.value},
+            value=None if graded.degraded else {
+                "question": asked.value, "rubric": graded.value, PIN: rubric_pin(slot, inputs),
+            },
             elapsed_ms=asked.elapsed_ms + graded.elapsed_ms,
         )
     if result.degraded:

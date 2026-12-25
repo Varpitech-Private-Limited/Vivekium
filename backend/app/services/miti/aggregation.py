@@ -1030,6 +1030,14 @@ def aggregate(
             "answers carried text that tried to direct the AI, so a person should read them, on: "
             + ", ".join(held)
         )
+    doubted = sorted({
+        grade.name for grade in skill_grades for item in grade.items if item.doubt
+    })
+    if doubted:
+        reasons.append(
+            "the grades of an answer disagreed too far to stand without a person, on: "
+            + ", ".join(doubted)
+        )
     partial = sorted(grade.name for grade in skill_grades if grade.partially_assessed)
     if partial:
         reasons.append(

@@ -655,6 +655,12 @@ class Settings(BaseSettings):
     #: with a sentence attached is not a reasoning a recruiter can act on.
     assessment_evaluation_min_reasoning_words: int = 40
 
+    # ── Grading the interview (lane L4, approved 2026-12-26) ─────────────────
+    #: Repeated grading (`miti.items._rubric_judgement`): a second grade for a
+    #: Must-have answer or one on a band edge, a third on `answer_adjudication`
+    #: when the two disagree, the median band wins. Off: one grade.
+    grading_cascade: bool = False
+
     # ── The interview clock (W-106) ──────────────────────────────────────────
     #
     # ONE 60 minute server clock per interview (`assessment_conversation.clock`),
