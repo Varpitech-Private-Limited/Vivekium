@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import re
 
+from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -81,6 +82,24 @@ def is_free_provider_domain(email: str) -> bool:
     return domain in blocked or any(
         domain.endswith("." + entry) for entry in blocked
     )
+
+
+COMPANY_HR_EMAIL_REQUIRED = (
+    "Use your previous employer's own company email address, such as hr@ on "
+    "their domain. A personal mailbox cannot confirm employment on their behalf."
+)
+
+
+def require_company_hr_email(address: str) -> None:
+    """The one check every previous-employer HR address passes, at the
+    declaration, the append, the correction and the portal inquiry alike: 422
+    unless it parses and is not on a free or personal provider. A form emailed
+    to a personal mailbox would let a candidate confirm their own employment.
+    """
+    if email_domain(address) is None:
+        raise HTTPException(status_code=422, detail="That does not look like an email address.")
+    if is_free_provider_domain(address):
+        raise HTTPException(status_code=422, detail=COMPANY_HR_EMAIL_REQUIRED)
 
 
 def registrable_label(domain: str) -> str | None:

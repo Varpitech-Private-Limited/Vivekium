@@ -252,3 +252,27 @@ async def test_a_recruiters_email_without_a_mailbox_goes_from_the_platform(
     row = await _email_row(sent.json()["logs"][0]["id"])
     assert row["mailbox_connection_id"] is None
     assert row["sent_by"] == world.recruiter
+
+
+async def test_a_company_cannot_pass_its_daily_mail_cap(world, as_staff, monkeypatch) -> None:
+    """A self-registered company (it has paid nothing) is held to the trial
+    cap. The send that would pass it is refused whole, and queues nothing."""
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "mail_daily_cap_trial", 1)
+    http, _ = as_staff
+    message = {
+        "email_type": "shortlist",
+        "messages": [{"link_id": str(world.link), "subject": "S", "body": "B"}],
+    }
+    assert http.post("/api/v1/emails/send", json=message).status_code == 202
+    refused = http.post("/api/v1/emails/send", json=message)
+    assert refused.status_code == 429, refused.text
+    assert "today's email limit" in refused.json()["detail"]
+    rows = await comms_world.rows(
+        comms_world.factory(),
+        "SELECT id FROM email_log WHERE job_candidate_link_id = :l",
+        {"l": str(world.link)},
+    )
+    assert len(rows) == 1
+    assert len([i for i in dispatch_mod.recorded() if i.name == SEND]) == 1
