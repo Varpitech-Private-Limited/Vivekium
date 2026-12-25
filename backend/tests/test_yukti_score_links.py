@@ -238,3 +238,45 @@ async def test_leadership_input_joins_the_next_cycle_and_no_skills_lock_is_held(
     assert lf.CEO_LINE not in json.dumps(router.calls[0]["needs"])
     assert lf.CEO_LINE in json.dumps(router.calls[1]["needs"])
     assert free == [True, True]
+
+
+async def _score_and_commit(w: fx.World, link_id: uuid.UUID) -> None:
+    from app.models import JobCandidateLink, Profile
+    from app.models.job import Job
+
+    async with fx.sessions()() as session:
+        async with session.begin():
+            async with superadmin_scope(session):
+                job = await session.get(Job, w.job)
+                link = await session.get(JobCandidateLink, link_id)
+                profile = await session.get(Profile, link.profile_id)
+                await scoring.score_links(session, job, [(link, profile)])
+
+
+async def test_an_unchanged_reading_is_not_read_again_and_a_changed_resume_is(monkeypatch) -> None:
+    """A second matching run over a link whose stored reading has the same
+    cycle, candidate inputs, prompt and model makes no judge call and writes
+    nothing; a changed resume is read again."""
+    router = Router()
+    monkeypatch.setattr(llm_router, "chat_completion", router)
+    w, link_id = await _seed()
+    try:
+        await _score_and_commit(w, link_id)
+        assert len(router.calls) == 1
+        summary, written = await _score(w, link_id)
+        assert len(router.calls) == 1, "the unchanged link cost no model call"
+        assert summary.outcomes == {} and summary.unchanged == {link_id: config.STATUS_SCORED}
+        assert summary.count(config.STATUS_SCORED) == 1 and written["status"] == config.STATUS_SCORED
+
+        async with fx.sessions()() as session:
+            async with session.begin():
+                async with superadmin_scope(session):
+                    await session.execute(
+                        text("UPDATE profiles SET resume_text = :r WHERE id = "
+                             "(SELECT profile_id FROM job_candidate_links WHERE id = :l)"),
+                        {"r": RESUME + "\nRan the on-call rota for the ingestion team", "l": link_id},
+                    )
+        summary, _ = await _score(w, link_id)
+        assert len(router.calls) == 2 and link_id in summary.outcomes and not summary.unchanged
+    finally:
+        await fx.drop(w)

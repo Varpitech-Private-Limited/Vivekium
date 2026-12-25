@@ -48,6 +48,9 @@ ranked table shows in words ("Not assessed"), never as a silently unscored row.
 """
 from __future__ import annotations
 
+import dataclasses
+import hashlib
+import json
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -76,7 +79,9 @@ __all__ = [
     "outcome_from_judgement",
     "pre_score",
     "prior_of",
+    "reading_digest",
     "score_links",
+    "unchanged_since",
 ]
 
 
@@ -417,6 +422,43 @@ def apply_outcome(link: Any, outcome: YuktiOutcome, *, now: datetime) -> bool:
     return True
 
 
+# ── A reading that would not change ──────────────────────────────────────────
+
+
+def reading_digest(candidate: inputs.CandidateInput, validation: Any) -> str:
+    """Everything a stored reading of one link was made from on the candidate's
+    side: the profile, the resume text the judge read, what the projects
+    showed and the application answers. The job's side is the cycle."""
+    return hashlib.sha256(json.dumps({
+        "profile": str(candidate.profile_id),
+        "resume": candidate.resume_text,
+        "projects": {
+            str(skill): {"lifts": support.lifts, "findings": [dict(item) for item in support.findings]}
+            for skill, support in candidate.projects.items()
+        },
+        "answers": validation,
+    }, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()
+
+
+def unchanged_since(
+    link: Any, *, cycle_id: uuid.UUID, digest: str, model_id: str, prompt_version: str
+) -> bool:
+    """Whether the link already holds a finished reading made from exactly
+    this: the same cycle, candidate inputs, prompt and model. Reading it again
+    would pay for the same answer. A failed or pending reading never counts."""
+    provenance = getattr(link, "yukti_provenance_json", None)
+    status = getattr(link, "yukti_status", None)
+    return (
+        isinstance(provenance, Mapping)
+        and status in (config.STATUS_SCORED, config.STATUS_NOT_ASSESSED)
+        and not provenance.get("degraded")
+        and provenance.get("cycle_id") == str(cycle_id)
+        and provenance.get("reading_digest") == digest
+        and provenance.get("model_id") == model_id
+        and provenance.get("prompt_version") == prompt_version
+    )
+
+
 # ── The run over many links ──────────────────────────────────────────────────
 
 
@@ -428,13 +470,19 @@ class ScoreSummary:
     skipped_locked: list[uuid.UUID] = field(default_factory=list)
     #: Links whose earlier result survived a transient failure (`keep_prior`).
     kept_prior: list[uuid.UUID] = field(default_factory=list)
+    #: Links whose stored reading was made from exactly these inputs
+    #: (`unchanged_since`), by status: not read again, and nothing written.
+    unchanged: dict[uuid.UUID, str] = field(default_factory=dict)
 
     @property
     def degraded(self) -> bool:
         return any(o.is_transient_failure for o in self.outcomes.values())
 
     def count(self, status: str) -> int:
-        return sum(1 for o in self.outcomes.values() if o.status == status)
+        """Links that hold `status` after the run, read now or unchanged."""
+        return sum(1 for o in self.outcomes.values() if o.status == status) + sum(
+            1 for held in self.unchanged.values() if held == status
+        )
 
 
 async def score_links(
@@ -505,6 +553,7 @@ async def _score_links(
         contexts[cycle.id] = await inputs.job_context(db, job, cycle)
 
     ready: dict[uuid.UUID, list[tuple[Any, inputs.CandidateInput]]] = {}
+    digests: dict[uuid.UUID, str] = {}
     for link, profile in unique.values():
         token = await locks.try_lease(locks.YUKTI_LINK, link.id)
         if token is None:
@@ -524,6 +573,11 @@ async def _score_links(
                 prompt_version=prompt_version,
             )
             continue
+        digest = reading_digest(prepared, getattr(link, "validation_json", None))
+        if unchanged_since(link, cycle_id=cycle.id, digest=digest, model_id=model_id, prompt_version=prompt_version):
+            summary.unchanged[link.id] = link.yukti_status
+            continue
+        digests[link.id] = digest
         ready.setdefault(cycle.id, []).append((link, prepared))
 
     total = sum(len(group) for group in ready.values())
@@ -552,7 +606,7 @@ async def _score_links(
                     grounding.ground(ctx.skills, needs_by_ref, result, candidate.resume_text),
                     candidate.projects,
                 )
-                summary.outcomes[link.id] = outcome_from_judgement(
+                outcome = outcome_from_judgement(
                     ctx,
                     candidate,
                     grounded,
@@ -560,6 +614,11 @@ async def _score_links(
                     model_id=model_id,
                     prompt_version=prompt_version,
                 )
+                # What the reading was made from, so an unchanged link is not
+                # read again (`unchanged_since`).
+                summary.outcomes[link.id] = dataclasses.replace(outcome, provenance=MappingProxyType({
+                    **outcome.provenance, "cycle_id": str(cycle_id), "reading_digest": digests[link.id],
+                }))
             done += len(batch)
             if on_progress is not None:
                 on_progress(done, total)
@@ -583,12 +642,13 @@ async def _score_links(
 
     logger.info(
         "yukti.score_links job_id=%s scored=%d not_assessed=%d kept_prior=%d "
-        "skipped_locked=%d degraded=%s",
+        "skipped_locked=%d unchanged=%d degraded=%s",
         getattr(job, "id", None),
         summary.count(config.STATUS_SCORED),
         summary.count(config.STATUS_NOT_ASSESSED),
         len(summary.kept_prior),
         len(summary.skipped_locked),
+        len(summary.unchanged),
         summary.degraded,
     )
     return summary
