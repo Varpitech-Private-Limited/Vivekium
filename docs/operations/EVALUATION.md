@@ -82,3 +82,7 @@ The best candidate is saved under `backend/app/evaluation/prompt_candidates/<pro
 ## Calibration tables
 
 `python -m app.scripts.calibration_tables [--min-count 20]` tables the grade word, the "Likely to join" word and the "Likely to stay" word against the outcomes recorded later (`calibration_records`, `source = 'outcome'`; the writer is another lane's): pooled, per job family (`jobs.department`, the product has no family column) and per tenant. A cell under the minimum count reads "not enough data" with no share.
+
+## Gap reports
+
+`python -m app.scripts.gap_report` splits the interview answers' grade words and not-assessed rate by typed or spoken, length band (word count computed in SQL, no answer text read) and recogniser confidence band, and Yukti's not-assessed rate by full or truncated resume. Recogniser confidence is not stored today, so that split reads "not recorded".
