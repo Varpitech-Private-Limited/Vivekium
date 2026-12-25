@@ -62,9 +62,12 @@ describe("proxy across hosts", () => {
   });
 
   it("refuses a next that a browser would read as another host", () => {
-    for (const bad of ["/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/\\evil.example", "//evil.example", "https://evil.example"]) {
+    for (const bad of ["/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/\\evil.example", "//evil.example", "https://evil.example", "/.//evil.example", "/a/..//evil.example", "/%2F%2Fevil.example", "/%5cevil.example", "/%09/evil.example", "/x\u007f", "@evil.example", "javascript:alert(1)"]) {
       expect(safeNextPath(bad), JSON.stringify(bad)).toBeNull();
     }
     expect(safeNextPath("/org?x=1")).toBe("/org?x=1");
+    expect(safeNextPath("/portal/applications?application=a%2Fb#top")).toBe(
+      "/portal/applications?application=a%2Fb#top",
+    );
   });
 });
