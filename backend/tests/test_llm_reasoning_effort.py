@@ -18,6 +18,18 @@ def effort_on(monkeypatch):
     monkeypatch.setattr(get_settings(), "llm_reasoning_effort", True)
 
 
+@pytest.fixture
+def effort_off(monkeypatch):
+    monkeypatch.setattr(get_settings(), "llm_reasoning_effort", False)
+
+
+def test_effort_is_on_by_default() -> None:
+    """Verified live 2026-12-26 (docs/verification/HUMALLIGENCE_LIVE_SMOKE_2026-12-26.md)."""
+    from app.core.config import Settings
+
+    assert Settings.model_fields["llm_reasoning_effort"].default is True
+
+
 def _install(monkeypatch) -> list[dict[str, Any]]:
     sent: list[dict[str, Any]] = []
     monkeypatch.setattr(
@@ -43,7 +55,7 @@ def _call(task: str) -> None:
     asyncio.run(llm_router.invoke_llm(task, [{"role": "user", "content": "x"}]))
 
 
-def test_with_the_setting_off_no_effort_is_sent(monkeypatch) -> None:
+def test_with_the_setting_off_no_effort_is_sent(monkeypatch, effort_off) -> None:
     sent = _install(monkeypatch)
     _call("remark_writing")
     assert "reasoning_effort" not in sent[0]
@@ -54,7 +66,7 @@ def test_with_the_setting_on_the_task_effort_is_sent(monkeypatch, effort_on) -> 
     _call("remark_writing")
     _call("context_prefix")
     assert sent[0]["reasoning_effort"] == "low"
-    assert sent[1]["reasoning_effort"] == "minimal"
+    assert sent[1]["reasoning_effort"] == "none"
 
 
 @pytest.mark.parametrize("task", sorted(llm_providers.TASK_POLICY))
@@ -66,10 +78,14 @@ def test_every_task_sends_an_effort_its_model_accepts(effort_on, task: str) -> N
 
 
 def test_an_override_onto_a_stricter_model_moves_the_effort_up(monkeypatch) -> None:
-    """Sol and Astra reject `none`; a task asking for it gets the next one up."""
-    monkeypatch.setitem(llm_providers.TASK_POLICY["context_prefix"], "reasoning_effort", "none")
+    """Sol and Astra list neither `none` nor `minimal`; a task asking for one
+    gets the lowest effort they accept."""
+    assert llm_providers.reasoning_effort_for("context_prefix") == "none"
     assert llm_providers.effort_for("context_prefix", llm_providers.MODEL_LUNA) == "none"
-    assert llm_providers.effort_for("context_prefix", llm_providers.MODEL_SOL) == "minimal"
+    assert llm_providers.effort_for("context_prefix", llm_providers.MODEL_SOL) == "low"
+    # Nobody sends `minimal`: Luna and Terra answered 400 to it live.
+    for model in llm_providers.ALLOWED_MODELS:
+        assert "minimal" not in llm_providers.accepted_efforts(model)
 
 
 @pytest.mark.parametrize("task", sorted(llm_providers.TASK_POLICY))

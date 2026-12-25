@@ -60,7 +60,7 @@
     "extraction": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 8192, "interactive": false},
     "bgv_reply_extraction": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": false},
     "context_prefix": {"tier": "luna", "reasoning_effort": "none", "max_completion_tokens": 256, "interactive": false},
-    "fill_blank_equivalence": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 256, "interactive": true},
+    "fill_blank_equivalence": {"tier": "luna", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": true},
 
     "skills_drafting": {"tier": "terra", "reasoning_effort": "medium", "max_completion_tokens": 3072, "interactive": false},
     "assessment_context": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 2048, "interactive": true},

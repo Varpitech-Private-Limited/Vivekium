@@ -314,12 +314,12 @@ class Settings(BaseSettings):
     openai_gpt_sol: str = ""
     openai_gpt_astra: str = ""
     # Strict structured output: every JSON call sends its schema from
-    # `config/output_schemas.py` instead of `json_object`. Off until the lead's
-    # live check.
-    llm_strict_json_schema: bool = False
+    # `config/output_schemas.py` instead of `json_object`. On: verified live
+    # 2026-12-26 (docs/verification/HUMALLIGENCE_LIVE_SMOKE_2026-12-26.md).
+    llm_strict_json_schema: bool = True
     # Send each task's `reasoning_effort` from the registry, never a value the
-    # model rejects. Off until the lead's live check.
-    llm_reasoning_effort: bool = False
+    # model rejects. On: verified live 2026-12-26 (same record).
+    llm_reasoning_effort: bool = True
     # One `agent_execution_traces` row per model call (agent_type
     # 'model_call'), written in its own short session after the call; a failed
     # write is logged and never fails the call. Off by default: with no

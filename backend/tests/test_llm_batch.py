@@ -93,9 +93,11 @@ def test_submit_poll_and_apply_by_custom_id(traced) -> None:
     # Each line is the published shape, and its body is the router's payload.
     line = vendor.uploaded[0]
     assert (line["method"], line["url"]) == ("POST", "/v1/chat/completions")
+    shape = llm_router.request_shape("context_prefix", llm_providers.MODEL_LUNA, json_mode=False)
     assert line["body"] == llm_router.build_payload(
         model=llm_providers.MODEL_LUNA, messages=_requests()[0].messages, json_mode=False,
         max_tokens=llm_providers.max_tokens_for("context_prefix"),
+        reasoning_effort=shape.reasoning_effort,
     )
     # Answers come back out of order and land on their own ids.
     assert results["chunk-0"].content == "first"
