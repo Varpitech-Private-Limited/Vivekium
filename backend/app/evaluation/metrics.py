@@ -623,3 +623,264 @@ def behavioural_rate(probes: Sequence[str]) -> float:
         if not any(marker in str(probe).casefold() for marker in _HYPOTHETICAL)
     )
     return round(behavioural / len(probes), 4)
+
+
+# ── Ordinal agreement with human labels (Humalligence E3) ────────────────────
+#
+# The grade is ORDINAL: "Matching" for a "Highly Matching" answer is a smaller
+# miss than "Not Matching". Exact agreement and kappa treat both misses alike;
+# quadratic weighted kappa and adjacent agreement do not. All of them need a
+# PERSON's label on the other side, and `human_label_report` renders every one
+# of them `unavailable` when none exists. Run-to-run agreement needs no label
+# (the same input graded N times) and is the one measure available today.
+#
+# A `scale` is always passed, best first, so the label set is declared rather
+# than inferred (the `ConfusionMatrix.from_pairs` rule).
+
+#: Resamples for a bootstrap interval. Seeded: an interval that moved between
+#: two runs on the same data would read as a change.
+BOOTSTRAP_RESAMPLES = 1000
+BOOTSTRAP_SEED = 20261226
+
+
+def _positions(pairs: Sequence[tuple[str, str]], scale: Sequence[str]) -> list[tuple[int, int]]:
+    index = {label: position for position, label in enumerate(scale)}
+    out = []
+    for truth, predicted in pairs:
+        if truth not in index or predicted not in index:
+            raise ValueError(f"({truth!r}, {predicted!r}) is outside the declared scale")
+        out.append((index[truth], index[predicted]))
+    return out
+
+
+def quadratic_weighted_kappa(pairs: Sequence[tuple[str, str]], scale: Sequence[str]) -> float:
+    """Cohen's kappa with quadratic disagreement weights, over (human, model).
+
+        w_ij = (i - j)^2 / (k - 1)^2
+        QWK  = 1 - sum(w_ij * O_ij) / sum(w_ij * E_ij)
+
+    with O the observed counts and E = outer(truth totals, predicted totals) / n.
+    Undefined, not zero, when the expected weighted disagreement is 0 (every
+    truth and every prediction on one label).
+    """
+    if len(scale) < 2:
+        raise ValueError("an ordinal scale needs at least two labels")
+    if not pairs:
+        raise InsufficientData("weighted kappa needs at least one labelled judgment")
+    matrix = ConfusionMatrix.from_pairs(pairs, scale)
+    k, n = len(scale), matrix.total
+    truth, predicted = matrix.truth_totals(), matrix.predicted_totals()
+    observed = expected = 0.0
+    for i in range(k):
+        for j in range(k):
+            weight = ((i - j) ** 2) / ((k - 1) ** 2)
+            observed += weight * matrix.counts[i][j]
+            expected += weight * truth[i] * predicted[j] / n
+    if math.isclose(expected, 0.0):
+        raise InsufficientData(
+            "expected weighted disagreement is 0, so weighted kappa is undefined; "
+            "every label and every grade sit on one band"
+        )
+    return 1.0 - observed / expected
+
+
+def exact_agreement(pairs: Sequence[tuple[str, str]], scale: Sequence[str]) -> float:
+    """Share of judgments on exactly the human's band."""
+    positions = _positions(pairs, scale)
+    if not positions:
+        raise InsufficientData("agreement needs at least one labelled judgment")
+    return sum(1 for truth, predicted in positions if truth == predicted) / len(positions)
+
+
+def adjacent_agreement(pairs: Sequence[tuple[str, str]], scale: Sequence[str]) -> float:
+    """Share of judgments within one band of the human's."""
+    positions = _positions(pairs, scale)
+    if not positions:
+        raise InsufficientData("agreement needs at least one labelled judgment")
+    return sum(1 for truth, predicted in positions if abs(truth - predicted) <= 1) / len(positions)
+
+
+def _top_set(values: Mapping[str, float], k: int) -> set[str]:
+    """The ids at or above the k-th largest value. Ties at the cut are all in:
+    excluding some of a tie would make the answer depend on dict order."""
+    cut = sorted(values.values(), reverse=True)[k - 1]
+    return {key for key, value in values.items() if value >= cut}
+
+
+def top_quartile_recall(human: Mapping[str, float], model: Mapping[str, float]) -> float:
+    """Of the cases a person put in the top quarter, the share the model did too.
+
+    Higher value is better on both sides. k = ceil(n / 4); each side's top set
+    is every case at or above its own k-th largest value (ties included).
+    recall = |human top AND model top| / |human top|. Cases graded on one side
+    only are refused: the two sides must describe the same cases.
+    """
+    if set(human) != set(model):
+        raise ValueError("human and model values must cover the same cases")
+    if not human:
+        raise InsufficientData("top-quartile recall needs at least one labelled case")
+    k = math.ceil(len(human) / 4)
+    wanted = _top_set(human, k)
+    return len(wanted & _top_set(model, k)) / len(wanted)
+
+
+def run_to_run_agreement(runs: Mapping[str, Sequence[str]]) -> float:
+    """The same input graded N times: the mean, over cases, of the share of
+    runs that gave the case's most common grade. 1.0 is perfectly repeatable.
+
+    A case graded fewer than twice RAISES: one run cannot disagree with itself.
+    It is not accuracy: a grader answering "Matching" every time scores 1.0.
+    """
+    if not runs:
+        raise InsufficientData("run-to-run agreement needs at least one case")
+    shares = []
+    for case_id, grades in runs.items():
+        if len(grades) < 2:
+            raise InsufficientData(f"case {case_id} was graded {len(grades)} time(s); need at least two")
+        counts: dict[str, int] = {}
+        for grade in grades:
+            counts[grade] = counts.get(grade, 0) + 1
+        shares.append(max(counts.values()) / len(grades))
+    return sum(shares) / len(shares)
+
+
+def bootstrap_interval(
+    statistic: Any,
+    items: Sequence[Any],
+    *,
+    resamples: int = BOOTSTRAP_RESAMPLES,
+    seed: int = BOOTSTRAP_SEED,
+    confidence: float = DEFAULT_CONFIDENCE,
+) -> Interval:
+    """Percentile bootstrap of `statistic(sample)` over `items`, seeded.
+
+    A resample on which the statistic is undefined (`InsufficientData`, e.g. a
+    one-label resample for kappa) is skipped and counted; when more than half
+    are undefined the interval itself is refused rather than drawn from the
+    lucky minority.
+    """
+    import random
+
+    if len(items) < 2:
+        raise InsufficientData("a bootstrap interval needs at least two items")
+    rng = random.Random(seed)
+    values: list[float] = []
+    for _ in range(resamples):
+        sample = [items[rng.randrange(len(items))] for _ in items]
+        try:
+            values.append(float(statistic(sample)))
+        except InsufficientData:
+            continue
+    if len(values) * 2 < resamples:
+        raise InsufficientData("the statistic is undefined on most resamples")
+    values.sort()
+    tail = (1.0 - confidence) / 2.0
+    low = values[int(math.floor(tail * (len(values) - 1)))]
+    high = values[int(math.ceil((1.0 - tail) * (len(values) - 1)))]
+    return Interval(low, high)
+
+
+@dataclass(frozen=True)
+class LabelledGrade:
+    """One case: the person's label (None when unlabelled), the grade under
+    test, and the strata it is reported under."""
+
+    case_id: str
+    human: str | None
+    predicted: str
+    strata: Mapping[str, str]
+
+
+ALL_STRATUM = "all"
+NO_HUMAN_LABELS = (
+    "no human labels: accuracy is unmeasured until a person labels cases with "
+    "app/scripts/label_sheet.py; a grader's agreement with itself or with a "
+    "model is not accuracy"
+)
+
+
+def _strata_groups(items: Sequence[Any]) -> dict[str, list[Any]]:
+    groups: dict[str, list[Any]] = {ALL_STRATUM: list(items)}
+    for item in items:
+        for axis, value in sorted(item.strata.items()):
+            groups.setdefault(f"{axis}={value}", []).append(item)
+    return groups
+
+
+def _proportion(fn: Any, pairs: list[tuple[str, str]], scale: Sequence[str]) -> Measurement:
+    value = fn(pairs, scale)
+    hits = round(value * len(pairs))
+    return Measurement.measured(value, wilson_interval(hits, len(pairs)), sample_size=len(pairs))
+
+
+def _measure(compute: Any) -> Measurement:
+    try:
+        result: Measurement = compute()
+        return result
+    except InsufficientData as exc:
+        return Measurement.unavailable(exc.reason)
+
+
+def human_label_report(
+    items: Sequence[LabelledGrade], scale: Sequence[str]
+) -> dict[str, dict[str, Measurement]]:
+    """Weighted kappa, exact and adjacent agreement and top-quartile recall,
+    against human labels, for the whole set and per stratum.
+
+    Every value is a `Measurement`; with no human label at all every one is
+    `unavailable` with `NO_HUMAN_LABELS`, never a zero.
+    """
+    labelled = [item for item in items if item.human is not None]
+    metrics = ("quadratic_weighted_kappa", "exact_agreement", "adjacent_agreement", "top_quartile_recall")
+    if not labelled:
+        return {name: {ALL_STRATUM: Measurement.unavailable(NO_HUMAN_LABELS)} for name in metrics}
+    worth = {label: float(len(scale) - position) for position, label in enumerate(scale)}
+    report: dict[str, dict[str, Measurement]] = {name: {} for name in metrics}
+    for stratum, group in _strata_groups(labelled).items():
+        pairs = [(str(item.human), item.predicted) for item in group]
+
+        def qwk(sample: Sequence[tuple[str, str]]) -> float:
+            return quadratic_weighted_kappa(sample, scale)
+
+        def top(sample: Sequence[Any]) -> float:
+            return top_quartile_recall(
+                {item.case_id: worth[str(item.human)] for item in sample},
+                {item.case_id: worth[item.predicted] for item in sample},
+            )
+
+        report["quadratic_weighted_kappa"][stratum] = _measure(
+            lambda: Measurement.measured(qwk(pairs), bootstrap_interval(qwk, pairs), sample_size=len(pairs))
+        )
+        report["exact_agreement"][stratum] = _measure(lambda: _proportion(exact_agreement, pairs, scale))
+        report["adjacent_agreement"][stratum] = _measure(lambda: _proportion(adjacent_agreement, pairs, scale))
+        unique = list({item.case_id: item for item in group}.values())
+        report["top_quartile_recall"][stratum] = _measure(
+            lambda: Measurement.measured(top(unique), bootstrap_interval(top, unique), sample_size=len(unique))
+        )
+    return report
+
+
+def run_to_run_report(
+    runs: Mapping[str, Sequence[str]], strata: Mapping[str, Mapping[str, str]]
+) -> dict[str, Measurement]:
+    """Run-to-run agreement for the whole set and per stratum. Needs no label."""
+    from types import SimpleNamespace
+
+    items = [SimpleNamespace(case_id=case_id, strata=strata.get(case_id, {})) for case_id in runs]
+    report: dict[str, Measurement] = {}
+    for stratum, group in _strata_groups(items).items():
+        subset = {item.case_id: runs[item.case_id] for item in group}
+
+        def agreement(sample: Sequence[str]) -> float:
+            return run_to_run_agreement({str(i): runs[case] for i, case in enumerate(sample)})
+
+        report[stratum] = _measure(
+            lambda: Measurement.measured(
+                run_to_run_agreement(subset),
+                bootstrap_interval(agreement, list(subset)) if len(subset) > 1
+                else Interval(run_to_run_agreement(subset), run_to_run_agreement(subset)),
+                sample_size=len(subset),
+                note=None if len(subset) > 1 else "one case: the interval is a point, not certainty",
+            )
+        )
+    return report

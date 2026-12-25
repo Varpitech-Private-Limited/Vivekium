@@ -15,3 +15,17 @@
 The 2026.Q4.1 sets come from `backend/app/evaluation/synthetic.py` (seeded templates, no model call). Every case is `provenance: synthetic`, `source: synthetic`, `human_verified: false` and has no expected label. `synthetic_target` is the generator's intent and is never read as truth. Regenerate with `python -m app.evaluation.synthetic`; `--check` fails when the committed files differ.
 
 Strata: level (four job grades), bucket, typed or spoken, length band (answers); level, job family, full or truncated resume (pairs).
+
+## The metrics
+
+`backend/app/evaluation/metrics.py`, each hand-checked in `tests/test_eval_ordinal_metrics.py`:
+
+| Metric | Needs a human label | Meaning |
+|---|---|---|
+| Quadratic weighted kappa | yes | Chance-corrected agreement on the ordinal grade; a two-band miss costs four times a one-band miss |
+| Exact agreement | yes | Share on the person's band |
+| Adjacent agreement | yes | Share within one band |
+| Top-quartile recall | yes | Of the cases the person put in the top quarter, the share the grader did too |
+| Run-to-run agreement | no | The same input graded N times: mean share of the most common grade. Repeatability, not accuracy |
+
+`human_label_report` gives each one for the whole set and per stratum, with an interval (Wilson for shares, a seeded bootstrap otherwise). With no human label every one is `unavailable` and carries no number.
