@@ -244,3 +244,61 @@ def test_an_embedding_call_is_traced_the_same_way(monkeypatch) -> None:
     assert (call.task_type, call.model_id, call.outcome_class) == ("embedding", "voyage-4", "ok")
     assert call.input_tokens == 14
     assert SECRET not in repr(call)
+
+
+def _slow_writes(monkeypatch, seconds: float) -> list[str]:
+    monkeypatch.setattr(get_settings(), "ai_call_traces", True)
+    written: list[str] = []
+
+    async def _write(call):
+        await asyncio.sleep(seconds)
+        written.append(call.task_type)
+        return True
+
+    monkeypatch.setattr(trace, "_write_model_call", _write)
+    return written
+
+
+def test_a_finished_calls_row_is_written_before_the_call_returns(monkeypatch) -> None:
+    """Durable on the normal path: awaited (under a shield), not left behind."""
+    written = _slow_writes(monkeypatch, 0.2)
+    _vendor(monkeypatch, _ok())
+    assert _invoke() == "fine"
+    assert written == ["remark_writing"]
+
+
+def test_a_worker_task_finishes_its_trace_writes_before_it_returns(monkeypatch) -> None:
+    """Past the call's own wait, the runtime drains before its loop closes."""
+    from app.workers import runtime
+
+    written = _slow_writes(monkeypatch, trace.TRACE_WAIT_SECONDS + 0.5)
+    _vendor(monkeypatch, _ok())
+
+    async def body() -> str:
+        return await llm_router.invoke_llm("remark_writing", [{"role": "user", "content": "x"}])
+
+    assert runtime._run(body()) == "fine"
+    assert written == ["remark_writing"]
+
+
+def test_a_request_finishes_its_trace_writes_before_its_last_byte(monkeypatch) -> None:
+    written = _slow_writes(monkeypatch, 0.3)
+    events: list[str] = []
+
+    async def app(scope, receive, send):
+        trace.submit_model_call(trace.ModelCall(
+            task_type="remark_writing", model_id="m", model_tier="terra",
+            outcome_class="ok", duration_ms=1,
+        ))
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok", "more_body": False})
+
+    async def send(message):
+        if message["type"] == "http.response.body":
+            events.append(f"body after {list(written)}")
+
+    async def receive():
+        return {"type": "http.request"}
+
+    asyncio.run(trace.TraceDrainMiddleware(app)({"type": "http"}, receive, send))
+    assert events == ["body after ['remark_writing']"]

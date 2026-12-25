@@ -58,6 +58,7 @@ from app.core.config import get_settings
 from app.core.logging import RequestIdMiddleware, configure_logging
 from app.core.origin_check import OriginCheckMiddleware
 from app.services.bgv_workflow import BGVIncomplete
+from app.services.observability import trace
 
 # Before anything logs. structlog was previously running unconfigured, beside
 # the stdlib rather than through it; `configure_logging` is the one place that
@@ -182,6 +183,10 @@ if get_settings().expose_request_diagnostics:
 
     install_query_counter()
     app.add_middleware(BaseHTTPMiddleware, dispatch=timing_middleware)
+
+# Pending model-call trace rows finish before a response's last byte, so a
+# Lambda invocation never freezes with one half written (spend would be lost).
+app.add_middleware(trace.TraceDrainMiddleware)
 
 # Outermost. Registered after the conditional block above so the id is bound
 # first in every environment, production included, where the timer is absent.

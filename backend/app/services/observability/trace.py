@@ -460,32 +460,77 @@ _MODEL_CALL_INSERT = text(
 _pending: set[asyncio.Task[bool]] = set()
 
 
-def submit_model_call(call: ModelCall) -> None:
-    """Log the call now and write its row in the background (review M3).
+#: How long a finished call waits for its own trace row. The write is shielded,
+#: so it carries on past this; the wait only bounds the caller's delay.
+TRACE_WAIT_SECONDS = 1.0
 
-    Synchronous, so it is safe while the caller is being cancelled (a
-    `wait_for` timing out around a billed call), and the row's connection is
-    never opened inside the caller's deadline. The worker runtime drains the
-    pending writes before its event loop closes (`drain`).
+#: How long the end of a request or a worker task waits for pending writes.
+DRAIN_SECONDS = 5.0
+
+
+def submit_model_call(call: ModelCall) -> asyncio.Task[bool] | None:
+    """Log the call now and start writing its row (review M3).
+
+    Synchronous, so it is safe while the caller is being cancelled: that path
+    only starts the write. The normal path awaits the returned task under
+    `asyncio.shield` (`await_model_call`), and whatever is still pending is
+    drained at the end of every request (`TraceDrainMiddleware`) and every
+    worker task (`workers.runtime._run`), so a frozen Lambda loses none.
     """
     from app.core.config import get_settings  # noqa: PLC0415
 
     log_model_call(call)
     if not get_settings().ai_call_traces:
-        return
+        return None
     try:
         task = asyncio.get_running_loop().create_task(_write_model_call(call))
     except RuntimeError:  # no running loop: nothing to write on
         logger.warning("ai.call_trace_failed task=%s err=NoRunningLoop", call.task_type)
-        return
+        return None
     _pending.add(task)
     task.add_done_callback(_pending.discard)
+    return task
 
 
-async def drain(timeout: float = 10.0) -> None:
+async def await_model_call(call: ModelCall, wait: float = TRACE_WAIT_SECONDS) -> None:
+    """Write the row and wait for it, up to `wait`. Shielded: a caller's
+    cancellation or the bound stops the WAIT, never the write."""
+    task = submit_model_call(call)
+    if task is None:
+        return
+    try:
+        await asyncio.wait_for(asyncio.shield(task), wait)
+    except asyncio.TimeoutError:
+        logger.warning("ai.call_trace_slow task=%s left_pending=1", call.task_type)
+
+
+async def drain(timeout: float = DRAIN_SECONDS) -> None:
     """Wait for the trace writes this process started, bounded."""
     if _pending:
         await asyncio.wait(list(_pending), timeout=timeout)
+
+
+class TraceDrainMiddleware:
+    """Finish pending model-call trace writes before a response completes.
+
+    Pure ASGI: the drain runs before the LAST body message is sent, so on
+    Lambda the invocation cannot end (and freeze) with a write half done.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def _send(message: dict[str, Any]) -> None:
+            if message.get("type") == "http.response.body" and not message.get("more_body"):
+                await drain()
+            await send(message)
+
+        await self.app(scope, receive, _send)
 
 
 async def record_model_call(call: ModelCall) -> bool:

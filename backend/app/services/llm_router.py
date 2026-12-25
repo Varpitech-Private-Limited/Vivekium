@@ -1840,12 +1840,19 @@ async def invoke_llm(
             )
     except BaseException as exc:
         # BaseException: a caller's `wait_for` cancelling a billed call is
-        # still one call to trace and to count (review M3). Nothing here awaits.
-        _trace_call(
+        # still one call to trace and to count (review M3). The cancelled path
+        # only starts the write; it never awaits.
+        call = _trace_record(
             task_type, model, shape, record, started, prompt_version, _outcome_of(exc, record)
         )
+        if isinstance(exc, asyncio.CancelledError):
+            call_trace.submit_model_call(call)
+        else:
+            await call_trace.await_model_call(call)
         raise
-    _trace_call(task_type, model, shape, record, started, prompt_version, OUTCOME_OK)
+    await call_trace.await_model_call(
+        _trace_record(task_type, model, shape, record, started, prompt_version, OUTCOME_OK)
+    )
     return text
 
 
@@ -1865,7 +1872,7 @@ def _outcome_of(exc: BaseException, record: _CallRecord) -> str:
     return OUTCOME_ERROR
 
 
-def _trace_call(
+def _trace_record(
     task_type: str,
     model: str,
     shape: RequestShape,
@@ -1873,31 +1880,28 @@ def _trace_call(
     started: float,
     prompt_version: str | None,
     outcome: str,
-) -> None:
-    """One trace per logical call, after it ended: logged and counted now,
-    its row written in the background. Never raises, never awaits."""
+) -> call_trace.ModelCall:
+    """One logical call's trace, after it ended, with its spend counted."""
     from app.core.db import current_tenant_id  # noqa: PLC0415 -- import cycle
     from app.services import ai_caps  # noqa: PLC0415 -- import cycle
 
     ai_caps.note_spend(current_tenant_id(), record.cost_usd)
-    call_trace.submit_model_call(
-        call_trace.ModelCall(
-            task_type=task_type,
-            model_id=model,
-            model_tier=tier_of_model(model),
-            outcome_class=outcome,
-            duration_ms=int((time.monotonic() - started) * 1000),
-            tenant_id=current_tenant_id(),
-            link_id=call_trace.current_link_id(),
-            prompt_version=prompt_version,
-            input_tokens=record.input_tokens,
-            cached_input_tokens=record.cached_input_tokens,
-            output_tokens=record.output_tokens,
-            reasoning_effort=shape.reasoning_effort,
-            attempts=max(record.attempts, 1),
-            cost_usd=record.cost_usd,
-            schema_mode=shape.schema_mode,
-        )
+    return call_trace.ModelCall(
+        task_type=task_type,
+        model_id=model,
+        model_tier=tier_of_model(model),
+        outcome_class=outcome,
+        duration_ms=int((time.monotonic() - started) * 1000),
+        tenant_id=current_tenant_id(),
+        link_id=call_trace.current_link_id(),
+        prompt_version=prompt_version,
+        input_tokens=record.input_tokens,
+        cached_input_tokens=record.cached_input_tokens,
+        output_tokens=record.output_tokens,
+        reasoning_effort=shape.reasoning_effort,
+        attempts=max(record.attempts, 1),
+        cost_usd=record.cost_usd,
+        schema_mode=shape.schema_mode,
     )
 
 
