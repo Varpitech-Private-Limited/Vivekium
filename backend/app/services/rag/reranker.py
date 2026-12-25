@@ -68,10 +68,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from typing import Callable, Protocol, Sequence, TypeVar
+from typing import TYPE_CHECKING, Callable, Protocol, Sequence, TypeVar
 
-import voyageai
-import voyageai.error
+if TYPE_CHECKING:
+    import voyageai
 
 from app.core.config import get_settings
 
@@ -211,6 +211,8 @@ def _client(api_key: str) -> voyageai.AsyncClient:
     multiply against `workers/runtime`'s loop; stating it means the bump
     changes nothing here.
     """
+    import voyageai  # imported here: the SDK costs seconds of cold start
+
     return voyageai.AsyncClient(
         api_key=api_key,
         max_retries=0,
@@ -238,6 +240,8 @@ async def _voyage_order(
             REASON_NO_CREDENTIAL,
             f"{CREDENTIAL_ATTR.upper()} is not set",
         )
+
+    import voyageai.error  # imported here: the SDK costs seconds of cold start
 
     client = _client(api_key)
     try:

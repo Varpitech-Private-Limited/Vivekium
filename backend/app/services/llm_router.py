@@ -175,7 +175,6 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 import httpx
-from langgraph.graph import END, START, StateGraph
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing_extensions import TypedDict
 
@@ -1548,6 +1547,8 @@ def _terminal(state: RouterState) -> dict[str, Any]:
 
 
 def _build_graph() -> Any:
+    from langgraph.graph import END, START, StateGraph  # imported here: LangGraph costs seconds of cold start
+
     graph = StateGraph(RouterState)
     graph.add_node("attempt", _attempt)
     graph.add_node("succeeded", _terminal)
@@ -1563,7 +1564,15 @@ def _build_graph() -> Any:
     return graph.compile()
 
 
-_router_graph = _build_graph()
+#: Compiled on first use, then kept. Stateless: every call passes its own state.
+_router_graph: Any = None
+
+
+def _graph() -> Any:
+    global _router_graph
+    if _router_graph is None:
+        _router_graph = _build_graph()
+    return _router_graph
 
 #: A second, independent bound on the loop. The retry budget is the intended
 #: one; this is the backstop that makes a pathological graph impossible rather
@@ -1725,7 +1734,7 @@ async def _invoke_llm_inner(
             validate=validate,
             cost_ceiling_usd=ceiling,
         )
-        final: RouterState = await _router_graph.ainvoke(
+        final: RouterState = await _graph().ainvoke(
             {"task_type": task_type, "attempts": 0, "result": None,
              "error": None, "ctx": ctx},
             config={"recursion_limit": _RECURSION_LIMIT},

@@ -61,7 +61,6 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
-from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
 from app.core import kv
@@ -1306,6 +1305,8 @@ async def _shape_node(state: ResearchState) -> dict:
 
 
 def _build_graph():
+    from langgraph.graph import END, START, StateGraph  # imported here: LangGraph costs seconds of cold start
+
     graph = StateGraph(ResearchState)
     graph.add_node("plan", _plan_node)
     graph.add_node("search", _search_node)
@@ -1321,8 +1322,15 @@ def _build_graph():
     return graph.compile()
 
 
-#: Compiled once at import. Stateless: every call passes its own state.
-_research_graph = _build_graph()
+#: Compiled on first use, then kept. Stateless: every call passes its own state.
+_research_graph: Any = None
+
+
+def _graph() -> Any:
+    global _research_graph
+    if _research_graph is None:
+        _research_graph = _build_graph()
+    return _research_graph
 
 
 async def search_jobs(
@@ -1347,7 +1355,7 @@ async def search_jobs(
     )
     try:
         final: ResearchState = await asyncio.wait_for(
-            _research_graph.ainvoke(
+            _graph().ainvoke(
                 {"ctx": ctx, "status": "ok", "queries": [], "cards": []}
             ),
             timeout=budget_seconds,

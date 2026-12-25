@@ -67,7 +67,6 @@ from app.schemas.portal import (
     UpdatesSummaryOut,
 )
 from app.services import account_deletion
-from app.services import candidate_data_export
 from app.services import intelligence_events
 from app.services import object_storage
 from app.services import profile_autofill
@@ -955,6 +954,8 @@ async def download_my_data(
 ) -> Response:
     """A copy of the caller's own data as a PDF (owner 2026-12-21)."""
     candidate = await candidate_identity.require_candidate(session, user.user_id)
+    from app.services import candidate_data_export  # imported here: reportlab costs cold start
+
     content = await candidate_data_export.render(session, candidate)
     return Response(
         content=content,

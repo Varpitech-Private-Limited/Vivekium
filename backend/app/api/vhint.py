@@ -56,7 +56,7 @@ from app.services import (
     rating,
     report_access,
 )
-from app.services.vhint import job_settings, legacy, pdf, reading, spec
+from app.services.vhint import job_settings, legacy, reading, spec
 from app.services.vhint.text_rules import EM_DASH, word_count
 from app.workers.dispatch import dispatch_after_commit
 
@@ -476,6 +476,8 @@ async def download_analysis_pdf(
         await _require_assessment_records_readable(session, user, link)
     report_access.enforce((await report_access.load_sharing(session, link.id)).download)
     loaded = await _load(session, user, link, request)
+    from app.services.vhint import pdf  # imported here: reportlab costs cold start
+
     payload = await run_in_threadpool(pdf.render, loaded.report)
     # Written only once the bytes exist: a refused or failed render downloaded
     # nothing.
