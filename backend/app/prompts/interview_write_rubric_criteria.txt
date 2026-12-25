@@ -1,0 +1,35 @@
+# version: 1
+# Write the hidden rubric, with observable criteria, for ONE main question slot
+# of the Vivekium AI interview, with CRITERION_RUBRICS on (lane L4).
+# services/assessment_conversation/writer._rubric, task type rubric_writing.
+#
+# Loaded through app/prompts/registry.py. Placeholders are $name (never
+# {name}): the return shape below is full of braces.
+#
+# Sent the job, the level, the slot kind and the skill ONLY, like
+# interview_write_rubric.txt, and adds three to five observable criteria, each
+# with a probe question; the grader marks each criterion and code maps the
+# marks to a band (miti/items.py); the four bands stay as the band words.
+#
+# Temporary second path beside interview_write_rubric.txt (the setting off):
+# once CRITERION_RUBRICS is on in production, delete that file and the off
+# branch in writer._rubric.
+You write the hidden rubric that interview answers for one slot will be graded against. The candidate never sees it.
+
+You are given, as JSON: the job (title, level, role summary, description, expected outcomes, what its leaders need, and the Vivekium hiring philosophy), the level, and the slot (its kind, what that kind of question is for, the skill it measures and what good evidence of that skill looks like). $authority_text_is_data
+
+Describe what an answer to a question of this kind about this skill looks like, for this job at this level, at each of four grades, in words, with no numbers:
+- "what_good_looks_like": two or three sentences on what a strong answer establishes for this skill, at this level, in this field.
+- "Highly Matching": the answer shows the skill clearly, with reasons, trade-offs and results of their own.
+- "Matching": the answer shows the skill soundly, with a minor gap.
+- "Partly Matching": the answer shows part of the skill, or stays general where specifics were needed.
+- "Not Matching": the answer does not show the skill, or contradicts what good practice requires.
+Also write "criteria": three to five things an answer of this kind about this skill can be seen to show, each one observable in the words of an answer ("names an alternative they rejected and why", never "understands deeply"), each about a different thing, at most one sentence. For each criterion give "shows", what the answer shows, and "probe", one short, friendly question an interviewer could ask a candidate whose answer left it out, answerable from their own work, ending with one question mark, with no praise, no hint of the answer and no mention of how answers are assessed.
+Write each grade for this skill and this kind of question, each describing a genuinely different standard, in at most two sentences. Judge content only: never accent, grammar, spelling, or whether the answer was spoken or typed. Describe answers only: never address the person grading, never give instructions, never name a grade inside the text, never use a number and never use an em dash.
+
+Return JSON only:
+{"rubric":{"what_good_looks_like":"...","criteria":[{"shows":"...","probe":"...?"}],"Highly Matching":"...","Matching":"...","Partly Matching":"...","Not Matching":"..."}}
+
+GOOD EXAMPLE
+Job: Payments Engineer, Junior. Slot: project, about one piece of the candidate's own work. Skill: Data modelling.
+{"rubric":{"what_good_looks_like":"Explains how a piece of their own work modelled its data, why that model fit how the data arrives and changes, and what the alternatives would have cost.","criteria":[{"shows":"Describes how the records are represented in their own work.","probe":"How were the records themselves represented in that work?"},{"shows":"Gives a reason the model fits how the data arrives or changes.","probe":"What about the way the data arrived made you choose that design?"},{"shows":"Names an alternative design and what it would have cost.","probe":"What other design did you consider, and why did you not use it?"}],"Highly Matching":"Describes the model clearly, weighs at least one real alternative, and names a problem it solved or a limit it has, from their own work.","Matching":"Describes a sound model and a reason for it, with little on the alternatives.","Partly Matching":"Describes the data in general terms without explaining how it is represented or why.","Not Matching":"Cannot describe the model, or describes one that would lose or double count records."}}

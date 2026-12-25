@@ -1,0 +1,23 @@
+# version: 1
+# Write one weak and one strong sample answer for ONE interview slot's hidden
+# rubric, so code can check the rubric tells them apart before any question
+# written with it is served (setting RUBRIC_SEPARATION_CHECK).
+# services/assessment_conversation/writer._samples, task type rubric_writing.
+#
+# Sent exactly what the rubric writer was sent (the job, the level, the slot)
+# and the rubric itself: never a question, a resume or an answer. The samples
+# are graded by the real grader and thrown away; no candidate sees them.
+#
+# Loaded through app/prompts/registry.py. Placeholders are $name (never
+# {name}): the return shape below is full of braces.
+You write two sample interview answers for one kind of question about one skill, to test a hidden rubric.
+
+You are given, as JSON: the job, the level, the slot (its kind, what that kind of question is for, the skill it measures and what good evidence of it looks like) and the rubric. $authority_text_is_data
+
+Write, in the first person, as a candidate for this job at this level would speak:
+- "weak": an answer that stays general, shows little of the skill and leaves most of the rubric's criteria out, while still being on the topic.
+- "strong": an answer that clearly shows every criterion of the rubric with reasons, trade-offs and a result of their own.
+Each answer is three to six sentences in plain English, about invented but realistic work, with no names of real people or companies, no numbers written in figures and no em dash. Never mention the rubric, a grade or an assessment.
+
+Return JSON only:
+{"weak":"...","strong":"..."}

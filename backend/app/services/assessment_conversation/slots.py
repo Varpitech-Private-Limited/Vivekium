@@ -14,7 +14,7 @@ import itertools
 from collections import Counter
 import unicodedata
 from dataclasses import dataclass, replace
-from typing import Any, Collection, Iterator, Sequence
+from typing import Any, Collection, Iterator, Mapping, Sequence
 
 from app.services.assessment_contract import ContractSkill
 from app.services.vhint import spec
@@ -220,3 +220,36 @@ def _check(slots: list[Slot], must: list[ContractSkill], behavioural: list[Contr
     missing = [s.name for s in (*must, *behavioural) if str(s.id) not in asked]
     if missing:
         raise ValueError(f"the plan asks nothing about {missing}")
+
+
+#: The slot kinds about the work, which a live retarget may point at the
+#: thinnest Must-have. People slots stay on their Behavioural skill.
+FUNCTIONAL_KINDS = frozenset({CONCEPT, PROJECT, DEPTH, STRATEGY})
+
+
+def retarget(
+    plan: Sequence[Slot], position: int, evidence: Mapping[str, int], must: Sequence[str],
+) -> Slot:
+    """The live slot at `position`, pointed at the Must-have skill with the
+    thinnest evidence so far, deterministically (setting
+    LIVE_ANGLE_FROM_EVIDENCE).
+
+    `evidence` is words answered so far per competency id (main and extra
+    turn); `must` the Must-have competency ids in contract priority order,
+    which breaks a tie. Only a functional slot (`FUNCTIONAL_KINDS`) on a
+    functional skill moves, and only when its own skill is asked at another
+    position too, so every skill stays covered. The angle is the first of the
+    kind's angles not used by the new skill in that kind elsewhere in the plan.
+    """
+    slot = next(s for s in plan if s.position == position)
+    functional = {s.competency_id for s in plan if s.slot in (CONCEPT, DEPTH, PROJECT)} | set(must)
+    if slot.phase != LIVE or slot.slot not in FUNCTIONAL_KINDS or slot.competency_id not in functional or not must:
+        return slot
+    thinnest = min(must, key=lambda competency: (evidence.get(competency, 0), must.index(competency)))
+    covered = any(s.competency_id == slot.competency_id for s in plan if s.position != position)
+    if thinnest == slot.competency_id or not covered:
+        return slot
+    used = {s.angle for s in plan if s.slot == slot.slot and s.competency_id == thinnest and s.position != position}
+    angle = next((a for a in ANGLES[slot.slot] if a not in used), _angle(slot.slot, len(used)))
+    name = next((s.skill_name for s in plan if s.competency_id == thinnest), slot.skill_name)
+    return replace(slot, competency_id=thinnest, skill_name=name, angle=angle)

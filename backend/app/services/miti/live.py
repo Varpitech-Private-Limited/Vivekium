@@ -165,7 +165,7 @@ class MitiResult:
         calls: set[tuple[str, str]] = set()
         for grade in self.skills:
             for item in grade.items:
-                prompt = items.MODEL_PROMPT_FOR_METHOD.get(item.method)
+                prompt = item.prompt or items.MODEL_PROMPT_FOR_METHOD.get(item.method)
                 if prompt is not None and item.status == ANSWER_GRADED:
                     calls.add((items.MODEL_TASK_FOR_METHOD[item.method], prompt))
         if self.outcome is not None and any(
@@ -533,16 +533,19 @@ async def _item_invoke(
     *,
     response_format_json: bool = False,
     session: Any = None,
+    schema: str | None = None,
 ) -> str:
     """The real model call for the item stage, injected into `items`.
 
     `items.EVALUATION_TASK` routes it (Terra). The session is
-    passed so the router attributes the cost to this scoring run.
+    passed so the router attributes the cost to this scoring run. `schema`
+    is the output shape the call names (CRITERION_RUBRICS on); None keeps the
+    task's default.
     """
     from app.services import llm_router
 
     return await llm_router.invoke_llm(
-        task, messages, response_format_json=response_format_json, session=session
+        task, messages, response_format_json=response_format_json, session=session, schema=schema,
     )
 
 

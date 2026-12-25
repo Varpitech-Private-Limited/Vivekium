@@ -619,3 +619,34 @@ async def test_a_failure_the_relay_saw_is_recorded_for_its_turn_and_taken_once(m
     assert await voice_relay.take_failure(conversation, 3)
     assert not await voice_relay.take_failure(conversation, 3)
     assert not await voice_relay.take_failure(conversation, 4)
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_uncertain_finals_are_kept_for_the_turn_and_never_sent_as_numbers(monkeypatch, fast, on) -> None:
+    """VOICE_UNCERTAIN_SPANS: a final below the recogniser confidence floor is
+    kept for its turn (taken once by the engine); the browser line carries the
+    text only."""
+    async def handler(ws: ServerConnection) -> None:
+        await ws.send(json.dumps({"event": "session.begin"}))
+        async for raw in ws:
+            if json.loads(raw)["event"] == "end":
+                await ws.send(json.dumps({"event": "transcript.final", "text": "I used  Kafka streams", "confidence": 0.31}))
+                await ws.send(json.dumps({"event": "transcript.final", "text": "for the ledger", "confidence": 0.97}))
+                await ws.send(json.dumps({"event": "session.end"}))
+                return
+
+    server = await _fake_sarvam(handler, monkeypatch, {})
+    settings = voice_relay.get_settings().model_copy(update={"voice_uncertain_spans": on})
+    monkeypatch.setattr(voice_relay, "get_settings", lambda: settings)
+    try:
+        relay, token, conversation, user = await _session()
+        await _post(relay, conversation, user, 0, _pcm(0))
+        await _post(relay, conversation, user, 1, end=True)
+        lines = await _lines(await voice_relay.claim(relay.session_id, token))
+    finally:
+        server.close()
+    finals = [line for line in lines if line["type"] == "final"]
+    assert finals == [{"type": "final", "text": "I used  Kafka streams"}, {"type": "final", "text": "for the ledger"}]
+    taken = await voice_relay.take_uncertain(conversation, 3)
+    assert taken == (["I used Kafka streams"] if on else [])
+    assert await voice_relay.take_uncertain(conversation, 3) == [], "taken once"

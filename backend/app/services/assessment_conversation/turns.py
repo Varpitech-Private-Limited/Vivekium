@@ -32,8 +32,10 @@ written. `submit_reason` says which.
 """
 from __future__ import annotations
 
+import json
 import logging
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
@@ -584,6 +586,21 @@ class Judged:
     review: str | None = None
     #: The text every later model reads and the answer row stores.
     model_text: str = ""
+    #: The missing criterion's probe question (CONTENT_AWARE_PROBE), or None.
+    probe: str | None = None
+    #: Spans of a spoken answer the recogniser was unsure of
+    #: (VOICE_UNCERTAIN_SPANS), each one found in `model_text`.
+    uncertain: tuple[str, ...] = ()
+
+
+def _log_injection_attempt(iv: Any, *, confirmed: bool) -> None:
+    """One line per detected attempt to direct the AI, confirmed or not, for
+    the alarm's metric filter (prefix `interview.injection_attempt`). Never
+    any text of the answer."""
+    logger.warning(
+        "interview.injection_attempt conversation_id=%s position=%d confirmed=%s",
+        iv.conversation.id, iv.position, confirmed,
+    )
 
 
 #: The labels only code gives: text settled without the model.
@@ -633,21 +650,36 @@ async def _judge(
     conduct penalty beyond a violation the guard flagged and the model
     confirmed."""
     flag = guard.flag
+    logged = False
+
+    def note(confirmed: bool) -> None:
+        # One line per answer, however many reads saw the attempt.
+        nonlocal logged
+        if not logged:
+            _log_injection_attempt(iv, confirmed=confirmed)
+            logged = True
+
     text = answer_classification.screened(question.prompt, guard.model_text)
     if text is None:
         _record_degradation(iv, "over_length")
+        if guard.injection_fired:
+            note(False)
         return _held()
     verdict = await _screen(iv, question, text, flag)
     if verdict is None:
+        if guard.injection_fired:
+            note(False)
         return _held()
-    if verdict.label in _SETTLED:
-        return Judged()
     violation = flag if flag is not None and verdict.label == flag else None
     # Decided before pay redaction can merge the marker away: the guard's own
     # injection flag, or its marker in the text it neutralised.
     removed = flag == followup.LABEL_INJECTION or conversation_guardrails.NEUTRALISED in guard.model_text
     # An injection label that confirms no flag is an attempt too.
     attempt = verdict.injection or (verdict.label == followup.LABEL_INJECTION and violation is None)
+    if attempt or guard.injection_fired:
+        note(violation == followup.LABEL_INJECTION)
+    if verdict.label in _SETTLED:
+        return Judged()
     if attempt:
         if not verdict.spans:
             return _held(violation)
@@ -657,6 +689,8 @@ async def _judge(
     if removed:
         rest = answer_classification.screened(question.prompt, text)
         again = None if rest is None else await _screen(iv, question, rest, None)
+        if again is not None and (again.injection or again.label == followup.LABEL_INJECTION):
+            note(False)
         if rest is None or again is None or again.injection or again.label == followup.LABEL_INJECTION:
             return _held(violation)
         text = "" if again.label in _SETTLED else rest
@@ -677,6 +711,8 @@ async def _screen_unit(iv: Interview, question: CandidateQuestion, judged: Judge
         return judged
     unit = answer_classification.screened(question.prompt, f"{main}\n\n{judged.model_text}")
     verdict = None if unit is None else await _screen(iv, question, unit, None)
+    if verdict is not None and (verdict.injection or verdict.label == followup.LABEL_INJECTION):
+        _log_injection_attempt(iv, confirmed=False)
     if unit is None or verdict is None or verdict.injection or verdict.label == followup.LABEL_INJECTION:
         return _held(judged.violation)
     return judged
@@ -735,9 +771,13 @@ async def _record_behaviour(
 _REVIEW_RANK = {None: 0, miti_interview.REVIEW_SPAN_REMOVED: 1, miti_interview.REVIEW_NOT_ASSESSED: 2}
 
 
+#: `answer_json` keys of the uncertain spoken spans of each turn.
+UNCERTAIN_KEYS = {"main": "uncertain_spans", "extra": "extra_uncertain_spans"}
+
+
 def revised_answer(
     held: dict[str, Any] | None, text: str, *, extra_kind: str | None, input_kind: str,
-    review: str | None,
+    review: str | None, uncertain: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """`assessment_answers.answer_json` after one answer: the main answer, or
     the extra turn on `held`. Once the question is held for review, both turns
@@ -748,6 +788,8 @@ def revised_answer(
     else:
         merged = held.get("input") if held.get("input") == input_kind else "mixed"
         out = {**held, "extra": text, "extra_kind": extra_kind, "input": merged}
+    if uncertain:
+        out[UNCERTAIN_KEYS["main" if held is None else "extra"]] = list(uncertain)
     review = max(review, (held or {}).get(miti_interview.NEEDS_REVIEW), key=_REVIEW_RANK.__getitem__)
     if review is not None:
         out[miti_interview.NEEDS_REVIEW] = review
@@ -755,6 +797,8 @@ def revised_answer(
         out["main"] = conversation_guardrails.NEUTRALISED
         if "extra" in out:
             out["extra"] = conversation_guardrails.NEUTRALISED
+        for key in UNCERTAIN_KEYS.values():
+            out.pop(key, None)
     return out
 
 
@@ -775,6 +819,7 @@ async def _answer_row(iv: Interview, question: CandidateQuestion) -> AssessmentA
 async def _store_answer(
     iv: Interview, question: CandidateQuestion, message: AssessmentMessage,
     model_text: str, *, extra_kind: str | None, input_kind: str, review: str | None = None,
+    uncertain: tuple[str, ...] = (),
 ) -> None:
     """One `assessment_answers` row per main question; the extra turn revises it."""
     spent = await _spent_on_screen(iv)
@@ -786,7 +831,9 @@ async def _store_answer(
             question_id=question.id,
             message_id=message.id,
             question_type=question.question_type,
-            answer_json=revised_answer(None, model_text, extra_kind=None, input_kind=input_kind, review=review),
+            answer_json=revised_answer(
+                None, model_text, extra_kind=None, input_kind=input_kind, review=review, uncertain=uncertain,
+            ),
             started_at=iv.conversation.prompt_shown_at,
             submitted_at=iv.now,
             time_spent_seconds=spent,
@@ -795,7 +842,7 @@ async def _store_answer(
     else:
         row.answer_json = revised_answer(
             dict(row.answer_json or {}), model_text, extra_kind=extra_kind, input_kind=input_kind,
-            review=review,
+            review=review, uncertain=uncertain,
         )
         row.revision_count += 1
         row.submitted_at = iv.now
@@ -845,6 +892,8 @@ class Taken:
     answer_row: Any = None
     #: This request's claim on the turn (`claim_turn`).
     claim: str = ""
+    #: The question's hidden rubric, read under the lock, for the probe.
+    rubric: Any = None
 
 
 @dataclass
@@ -880,7 +929,7 @@ async def take_answer(
         conversation_id=iv.conversation.id, turn_seq=int(turn_seq), question_id=question.id,
         prompt=question.prompt, extra_kind=extra_kind, input_kind=input_kind, text=text,
         words=followup.word_count(text), guard=conversation_guardrails.inspect_answer(text),
-        now=iv.now, position=iv.position,
+        now=iv.now, position=iv.position, rubric=question.rubric_json,
         # A copy of what `_screen_unit` reads, not the row: rows are re-read in
         # phase two.
         answer_row=None if held is None else _HeldAnswer(dict(held.answer_json or {})),
@@ -940,7 +989,27 @@ async def judge_answer(taken: Taken) -> tuple[Judged, list[dict[str, Any]]]:
     judged = await _judge(view, question, taken.guard, extra=taken.extra_kind is not None, words=taken.words)
     if taken.extra_kind is not None:
         judged = await _screen_unit(view, question, judged)
+    elif (
+        get_settings().content_aware_probe and get_settings().criterion_rubrics
+        and judged.violation is None and not judged.off_topic
+        and judged.review is None and taken.words >= followup.FOLLOW_UP_WORDS and judged.model_text
+    ):
+        from app.services.assessment_conversation import probe  # noqa: PLC0415
+
+        judged = replace(judged, probe=await probe.missing(taken.prompt, taken.rubric, judged.model_text))
+    if get_settings().voice_uncertain_spans and taken.input_kind != "typed" and judged.model_text:
+        judged = replace(judged, uncertain=await uncertain_spans(taken, judged.model_text))
     return judged, list(view.conversation.composition_json.get("degradations", []))
+
+
+async def uncertain_spans(taken: Taken, model_text: str) -> tuple[str, ...]:
+    """The relay's uncertain segments for this turn that are still in the
+    answer as sent (the candidate may have edited them). Never rewritten."""
+    from app.services import voice_relay  # noqa: PLC0415 -- the voice module reads the engine
+
+    said = " ".join(model_text.split())
+    found = await voice_relay.take_uncertain(taken.conversation_id, taken.turn_seq)
+    return tuple(dict.fromkeys(span for span in found if span and span in said))
 
 
 @dataclass(frozen=True)
@@ -995,15 +1064,26 @@ async def apply_answer(
     message = await _say(iv, KIND_ANSWER, guard.transcript_text, str(question.id), label=label)
     await _store_answer(
         iv, question, message, judged.model_text, extra_kind=extra_kind, input_kind=taken.input_kind,
-        review=judged.review,
+        review=judged.review, uncertain=judged.uncertain,
     )
     if taken.input_kind != "voice":
         # Spoken words never feed the fast typing or quick answer rules. A
         # mixed answer's behaviour covers only its typed characters, so those
         # are still checked.
         await _record_behaviour(iv, proctoring, question, behaviour, final_length=len(text))
+    if get_settings().assist_signals and extra_kind is None:
+        from app.services import interview_telemetry  # noqa: PLC0415
+
+        # Internal telemetry: never stored where a grade, a report or a
+        # response reads, never a verdict.
+        await interview_telemetry.record_assist(
+            conversation_id=conversation.id, position=iv.position,
+            behaviour=behaviour if taken.input_kind != "voice" else None,
+            answer=judged.model_text, rubric=question.rubric_json,
+        )
     action = followup.decide(
         extra_turn=extra_kind is not None, violation=violation, words=words, off_topic=off_topic,
+        probe=judged.probe,
     )
     if violation is not None:
         await _record_violation(iv, proctoring, question, violation)
@@ -1016,9 +1096,11 @@ async def apply_answer(
         await finish(iv, REASON_TIME_UP)
         return
     if action in followup.EXTRA_TEXT:
-        await _say(iv, action, followup.EXTRA_TEXT[action], str(question.id))
+        said = judged.probe if action == followup.ASK_FOLLOW_UP and words >= followup.FOLLOW_UP_WORDS else None
+        said = said or followup.EXTRA_TEXT[action]
+        await _say(iv, action, said, str(question.id))
         conversation.pending_kind = action
-        conversation.pending_prompt = followup.EXTRA_TEXT[action]
+        conversation.pending_prompt = said
         _open_turn(conversation, iv.now)
         await iv.session.flush()
         return
@@ -1232,3 +1314,31 @@ async def view(iv: Interview) -> dict[str, Any]:
         ),
         "termination_message": termination,
     }
+
+
+# ── Streaming the interviewer's question (setting INTERVIEW_STREAM_QUESTION) ─
+
+#: Words per chunk of a streamed question.
+STREAM_WORDS = 4
+STREAM_MEDIA_TYPE = "application/x-ndjson"
+
+
+def wants_stream(accept: str | None) -> bool:
+    """Whether this request asked for the streamed view and the setting allows it."""
+    return get_settings().interview_stream_question and STREAM_MEDIA_TYPE in (accept or "")
+
+
+async def stream_view(view: dict[str, Any]) -> AsyncIterator[bytes]:
+    """The view (as the response model serialises it) as NDJSON lines: the interviewer's newest message in chunks of
+    `STREAM_WORDS` words, then the whole view. Only text already in the view
+    is streamed, which is text that was stored after its checks (`style`, the
+    outbound guard), never a model's output on its way out. The final line is
+    exactly the JSON response, so the screen is the same."""
+    messages = view.get("messages") or []
+    last = messages[-1] if messages and messages[-1].get("speaker") == "ai" else None
+    if last is not None:
+        words = str(last.get("text") or "").split(" ")
+        for at in range(0, len(words), STREAM_WORDS):
+            piece = " ".join(words[at:at + STREAM_WORDS]) + (" " if at + STREAM_WORDS < len(words) else "")
+            yield (json.dumps({"type": "question_chunk", "text": piece}, ensure_ascii=False) + "\n").encode()
+    yield (json.dumps({"type": "view", "view": view}, ensure_ascii=False) + "\n").encode()

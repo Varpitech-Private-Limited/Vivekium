@@ -702,6 +702,58 @@ class Settings(BaseSettings):
     #: with a sentence attached is not a reasoning a recruiter can act on.
     assessment_evaluation_min_reasoning_words: int = 40
 
+    # ── Grading the interview (lane L4, approved 2026-12-26) ─────────────────
+    #: Criterion rubrics (lane L4 Q1 and Q2): the rubric writer adds three to
+    #: five observable criteria (`rubric_writing`), the grader marks them, or
+    #: names a band and a position, and code writes the number. Applies only
+    #: to jobs whose rubrics are written with it on; a job already graded on
+    #: the old format keeps it. Off: the rubric writer and the grader exactly
+    #: as before. The cascade, the anchors, the separation check, the
+    #: abstention and the content-aware probe need it on. Temporary second
+    #: path: once on in production, delete the setting and the off branch.
+    criterion_rubrics: bool = False
+    #: Repeated grading (`miti.items._rubric_judgement`): a second grade for a
+    #: Must-have answer or one on a band edge, a third on `answer_adjudication`
+    #: when the two disagree, the median band wins. Off: one grade.
+    grading_cascade: bool = False
+    #: Send the grader anchor answers a person graded per band
+    #: (`miti.anchors`, the human verified reasoning set). Empty, and no key
+    #: sent, until such labels exist.
+    grading_calibration_anchors: bool = False
+    #: Before a freshly written rubric is used, grade a weak and a strong
+    #: sample answer written with it; fewer than two bands apart and the
+    #: rubric is refused (a live position then takes a reserve).
+    rubric_separation_check: bool = False
+    #: How many skills Miti grades at once (`miti.items.evaluate_skills`).
+    #: One grades them one at a time. Above one, the model calls run
+    #: concurrently and every database read and write stays sequential.
+    grading_concurrency: int = 1
+    #: Route a grade whose repeated grades sit too far apart to a person, at
+    #: a threshold calibrated on human labels (`miti.abstention`). Inactive,
+    #: and says so, until enough labels exist.
+    grading_abstention: bool = False
+    #: Point each live functional question at the Must-have skill with the
+    #: thinnest answered evidence so far (`slots.retarget`), keeping every
+    #: skill covered. Off: the plan's own skill and angle.
+    live_angle_from_evidence: bool = False
+    #: An on-topic main answer of fifteen words or more that leaves a rubric
+    #: criterion out gets the one extra turn, asked with that criterion's
+    #: probe (`assessment_conversation.probe`). Off: the word-count table only.
+    content_aware_probe: bool = False
+    #: Keep the final voice segments the recogniser was unsure of
+    #: (`voice_relay`) and tell the grader those spans, as data, so they are
+    #: read leniently. No model rewrites a transcript.
+    voice_uncertain_spans: bool = False
+    #: Log assisted-answer signals per main answer (time to first key, its
+    #: variance, blocked pastes, overlap with the rubric's reference) for
+    #: operators (`interview_telemetry.record_assist`). Never a grade, never
+    #: shown, never a verdict.
+    assist_signals: bool = False
+    #: Answer `respond` as NDJSON when the client asks for it (Accept
+    #: application/x-ndjson): the interviewer's newest, already checked
+    #: message in chunks, then the same view. Off: JSON only.
+    interview_stream_question: bool = False
+
     # ── The interview clock (W-106) ──────────────────────────────────────────
     #
     # ONE 60 minute server clock per interview (`assessment_conversation.clock`),

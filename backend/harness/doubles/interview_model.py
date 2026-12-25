@@ -11,6 +11,7 @@ import string
 from typing import Any, Mapping
 
 WRITE_TASK = "interview_question_writing"
+RUBRIC_TASK = "rubric_writing"
 
 _serial = itertools.count(1)
 
@@ -37,6 +38,11 @@ def write(request: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "rubric": {
             "what_good_looks_like": f"Explains a real decision about {skill} and the reason it worked.",
+            "criteria": [
+                {"shows": "Names the decision they took.", "probe": "What exactly did you decide in that work?"},
+                {"shows": "Gives the reason the decision worked.", "probe": "Why did that choice work out the way it did?"},
+                {"shows": "Names an alternative they weighed.", "probe": "What other option did you weigh before choosing?"},
+            ],
             "Highly Matching": f"Names the decision, the alternatives weighed and the result, all about {skill}.",
             "Matching": "Names the decision and a sound reason, with little on the alternatives.",
             "Partly Matching": "Stays general where the decision itself was asked for.",
@@ -45,4 +51,4 @@ def write(request: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-ANSWERS = {WRITE_TASK: write}
+ANSWERS = {WRITE_TASK: write, RUBRIC_TASK: write}

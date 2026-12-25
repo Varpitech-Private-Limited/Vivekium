@@ -23,6 +23,10 @@ JSON_CALL_SITES: list[tuple[str, str, str | None]] = [
     ("services/answer_classification.py", "conversation_turn", None),
     ("services/assessment_conversation/writer.py", "interview_question_writing", None),
     ("services/assessment_conversation/writer.py", "interview_question_writing", "interview_rubric"),
+    # The sample answers of the rubric separation check (lane L4).
+    ("services/assessment_conversation/writer.py", "rubric_writing", "interview_rubric_samples"),
+    # The content-aware probe's criterion marks (lane L4).
+    ("services/assessment_conversation/probe.py", "answer_evaluation", "rubric_criteria_marks"),
     ("services/assessment_formats/evaluation.py", "answer_evaluation", "evidence_answer_evaluation"),
     ("services/assessment_paper/coding_review.py", "coding_quality_review", None),
     ("services/bgv.py", "bgv_reply_extraction", None),

@@ -25,7 +25,7 @@ from app.models.vhint import JobVHintSettings
 from app.config import llm_providers
 from app.models.cost import AssessmentCostRecord
 from app.services import cost_telemetry, evaluation_cycles, llm_router
-from app.services.assessment_conversation import generation, slots
+from app.services.assessment_conversation import generation, slots, writer
 from harness.doubles import interview_model
 from tests import evaluation_fixtures
 
@@ -45,7 +45,7 @@ class Model:
         self.requests: list[dict] = []
 
     async def __call__(self, task: str, messages: list[dict], *args: Any, **kwargs: Any) -> str:
-        assert task == interview_model.WRITE_TASK
+        assert task in (interview_model.WRITE_TASK, interview_model.RUBRIC_TASK)
         request = json.loads(messages[1]["content"])
         self.requests.append(request)
         answer = self.bend(len(self.requests), request, interview_model.write(request))
@@ -258,7 +258,11 @@ async def test_preparation_writes_the_prepared_half_and_two_reserves(world, monk
         assert row.question_type == "interview" and row.rubric_json["bands"].keys() == {
             "Highly Matching", "Matching", "Partly Matching", "Not Matching"}
         kind = "reserve" if row.ordinal in slots.RESERVE_ORDINALS else "prepared"
-        assert row.payload_json == {"slot": row.section, "written": kind}
+        assert {k: v for k, v in row.payload_json.items() if k not in (writer.PIN, writer.FORMAT)} == {
+            "slot": row.section, "written": kind,
+        }
+        assert row.payload_json[writer.FORMAT] == writer.FORMAT_BANDS
+        assert len(row.payload_json[writer.PIN]) == 64
         if kind == "prepared":
             assert row.section == plan[row.ordinal]["slot"] and str(row.competency_id) == plan[row.ordinal]["competency_id"]
     # Every question writer read the screened resume and the philosophies; no
@@ -313,7 +317,7 @@ async def test_a_live_question_is_written_from_the_earlier_answers(world, monkey
 
     model = _install(monkeypatch)
     row = await world.write_live(link, position)
-    assert row.ordinal == position and row.payload_json == {"slot": row.section, "written": "live"}
+    assert row.ordinal == position and row.payload_json["written"] == "live" and row.payload_json["slot"] == row.section
     [request], [rubric] = model.asked, model.graded
     assert ANSWERED in json.dumps(request["earlier_answers"])
     assert ANSWERED not in json.dumps(rubric) and row.prompt not in json.dumps(rubric) and "question" not in rubric
@@ -327,6 +331,35 @@ async def test_a_live_question_is_written_from_the_earlier_answers(world, monkey
     # Idempotent: a redelivered task writes nothing.
     await world.write_live(link, position)
     assert len(model.requests) == 2
+
+
+async def test_a_live_question_targets_the_thinnest_must_have_when_on(world, monkeypatch) -> None:
+    """LIVE_ANGLE_FROM_EVIDENCE: the live write asks about the Must-have with
+    the least answered so far (`slots.retarget` over the stored answers), and
+    the plan records what was asked."""
+    from app.services.assessment_conversation import inputs as interview_inputs
+
+    monkeypatch.setattr(get_settings(), "live_angle_from_evidence", True)
+    _install(monkeypatch)
+    link = await world.application()
+    await world.prepare(link)
+    conversation = await world.conversation(link)
+    position = generation.next_live_position(conversation, 2)
+    plan = [slots.Slot.from_json(row) for row in conversation.composition_json["slots"]]
+    for earlier in range(1, position):
+        await world.answer(link, earlier, "I reconciled the ledgers nightly and fixed every break I found there.")
+    async with world.session() as s:
+        inputs = await interview_inputs.read_inputs(s, await s.get(Job, conversation.job_id), conversation)
+        evidence = await generation._evidence(s, conversation, position)
+    assert sum(evidence.values()) == 12 * (position - 1)
+    must = [str(k.id) for k in sorted(inputs.contract.skills, key=lambda k: (k.priority, k.name))
+            if k.bucket == "must_have"]
+    expected = slots.retarget(plan, position, evidence, must)
+    _install(monkeypatch)
+    row = await world.write_live(link, position)
+    stored = {r["position"]: r for r in (await world.conversation(link)).composition_json["slots"]}
+    assert str(row.competency_id) == expected.competency_id == stored[position]["competency_id"]
+    assert stored[position]["angle"] == expected.angle
 
 
 async def test_a_failed_live_write_is_retried_once(world, monkeypatch) -> None:
@@ -434,6 +467,85 @@ async def test_a_second_candidate_on_the_same_job_pays_for_no_rubric(world, monk
     rubrics = {(r.section, str(r.competency_id)): r.rubric_json for r in await world.questions(first)}
     for row in await world.questions(second):
         assert row.rubric_json == rubrics[(row.section, str(row.competency_id))]
+
+
+async def test_a_rubric_model_change_reaches_new_jobs_only(world, monkeypatch) -> None:
+    """A rubric is the job's: pinned to the locked contract, the skill and its
+    request, never to the model. A later candidate on the same job is graded
+    against the first candidate's rubric after the rubric model changed and the
+    short-lived store forgot it; a new job gets a rubric from the new model."""
+    from app.core import cache
+
+    first = await world.application()
+    _install(monkeypatch)
+    await world.prepare(first)
+    rubrics = {(r.section, str(r.competency_id), r.payload_json[writer.PIN]): r.rubric_json
+               for r in await world.questions(first)}
+    real = llm_providers.model_for
+    monkeypatch.setattr(llm_providers, "model_for",
+                        lambda task: "gpt-new-rubric" if task in (writer.RUBRIC_TASK, writer.WRITE_TASK) else real(task))
+
+    async def _forgotten(key):
+        return None
+
+    monkeypatch.setattr(cache, "get", _forgotten)
+    second = await world.second_application(first)
+    again = _install(monkeypatch)
+    await world.prepare(second)
+    assert again.graded == [], "no rubric is written for a job that has one"
+    for row in await world.questions(second):
+        assert row.rubric_json == rubrics[(row.section, str(row.competency_id), row.payload_json[writer.PIN])]
+
+    other = await world.application()
+    fresh = _install(monkeypatch)
+    await world.prepare(other)
+    assert fresh.graded, "a new job writes its own rubrics"
+
+
+async def test_criterion_rubrics_reach_new_jobs_only(world, monkeypatch) -> None:
+    """CRITERION_RUBRICS: a job pinned under the old format keeps it, and so
+    does a job whose questions were written before the pin existed; a new job
+    gets criteria rubrics."""
+    first = await world.application()
+    _install(monkeypatch)
+    await world.prepare(first)
+    old = {(r.section, str(r.competency_id)): r.rubric_json for r in await world.questions(first)}
+    assert all(writer.CRITERIA not in rubric for rubric in old.values())
+
+    monkeypatch.setattr(get_settings(), "criterion_rubrics", True)
+    second = await world.second_application(first)
+    again = _install(monkeypatch)
+    await world.prepare(second)
+    assert again.graded == [], "the job's bands rubrics are reused"
+    for row in await world.questions(second):
+        assert row.payload_json[writer.FORMAT] == writer.FORMAT_BANDS
+        assert row.rubric_json == old[(row.section, str(row.competency_id))]
+
+    fresh_job = await world.application()
+    fresh = _install(monkeypatch)
+    await world.prepare(fresh_job)
+    assert fresh.graded, "a new job writes its own rubrics"
+    rows = await world.questions(fresh_job)
+    assert rows and all(r.payload_json[writer.FORMAT] == writer.FORMAT_CRITERIA for r in rows)
+    assert all(len(r.rubric_json[writer.CRITERIA]) == 3 for r in rows)
+
+
+async def test_a_job_written_before_the_pin_keeps_the_old_format(world, monkeypatch) -> None:
+    first = await world.application()
+    _install(monkeypatch)
+    await world.prepare(first)
+    async with world.session() as s:
+        await s.execute(text(
+            "UPDATE candidate_questions SET payload_json = payload_json - 'rubric_pin' - 'rubric_format' "
+            "WHERE job_candidate_link_id = :l"), {"l": first})
+        await s.commit()
+    monkeypatch.setattr(get_settings(), "criterion_rubrics", True)
+    second = await world.second_application(first)
+    _install(monkeypatch)
+    await world.prepare(second)
+    rows = await world.questions(second)
+    assert rows and all(r.payload_json[writer.FORMAT] == writer.FORMAT_BANDS for r in rows)
+    assert all(writer.CRITERIA not in r.rubric_json for r in rows)
 
 
 async def _spend(world, link: uuid.UUID) -> int:
