@@ -235,7 +235,12 @@ async def _project_pack(text: str, capture: Capture) -> Any:
         "own_words": f"# Ledger\n{text}",
         "potential_gaps": [],
     }
-    pack = evidence.build_evidence_pack(record, [], limits.from_settings())
+    # A file whose path and excerpt carry the payload, as a parsed finding.
+    unit = evidence.EvidenceUnit(
+        evidence.UNIT_TECHNOLOGY, "Kafka in use", f"src/{text}/ledger.py", "line 4",
+        ("ledger",), f"consumer = Consumer() {text}",
+    )
+    pack = evidence.build_evidence_pack(record, [unit], limits.from_settings())
     messages = [
         {"role": "system", "content": "Interpret the project evidence pack."},
         {"role": "user", "content": pack},

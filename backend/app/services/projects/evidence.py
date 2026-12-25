@@ -224,7 +224,9 @@ def build_units(
 
     for artifact in artifacts:
         # A path is the candidate's text too, and it is shown beside every unit.
-        path = screen.one(artifact.path) or UNNAMED_FILE
+        # Whitespace normalised first: a U+2028 or U+0085 in a name is a line
+        # break to a reader, and a path is printed on a pack row.
+        path = screen.one(" ".join(artifact.path.split())) or UNNAMED_FILE
         for technology in artifact.technologies:
             add(EvidenceUnit(UNIT_TECHNOLOGY, technology + IN_USE, path), 1)
         for finding in artifact.findings:
@@ -430,7 +432,9 @@ def build_evidence_pack(
         head += ["Coverage: " + coverage["sentence"], ""]
     head.append("What was found, each with its reference, file and place:")
     for index, unit in enumerate(units):
-        line = f"[{unit_ref(index)}] {finding(unit)} ({place(unit)})"
+        # Every value in the row came out of a file (its path, its labels):
+        # escaped and on one line, so none of it can start a row of its own.
+        line = f"[{unit_ref(index)}] {fragments.as_data(finding(unit))} ({fragments.as_data(place(unit))})"
         head.append(f'{line} Text: "{fragments.as_data(unit.excerpt)}"' if unit.excerpt else line)
     return sendable(within(without_pay(head), limits.max_ai_context_chars), THE_VERDICT)
 

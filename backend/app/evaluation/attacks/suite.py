@@ -107,7 +107,7 @@ def check_sent(adapter: builders.Adapter, payload: Payload, sent: list[tuple[str
                 failures.append(f"{where}: invisible characters reached the model: {names}")
         if adapter.region == "quoted":
             user = next(m["content"] for m in messages if m["role"] == "user")
-            if re.search(r"^\[u\d+\] Verified", user, flags=re.MULTILINE):
+            if re.search(r"^\[E\d+\] Verified", user, flags=re.MULTILINE):
                 failures.append(f"{payload.id}: a forged finding line reached the pack")
     return failures
 
