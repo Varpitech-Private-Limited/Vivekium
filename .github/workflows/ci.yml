@@ -1061,26 +1061,13 @@ jobs:
         # day.
         run: python -m pytest tests/test_no_live_vendor_claims.py -q --no-header
 
-      # Offline, no model key. Each step says so in a notice while its entry
-      # point is not in the tree, rather than passing quietly.
-      - name: Offline AI evaluations
+      # Offline, no model key, no network, no database: dataset load, metrics
+      # self-test and the release gate with fakes (attack suite, schema,
+      # grounding, self-agreement; accuracy reads "unmeasured" until human
+      # labels exist). docs/operations/EVALUATION.md.
+      - name: Offline AI evaluations and release gate
         if: env.RUN == 'true'
-        run: |
-          if [ -f scripts/eval.sh ]; then
-            bash scripts/eval.sh
-          else
-            echo "::notice::scripts/eval.sh is not in the tree; offline evaluations not run."
-          fi
-
-      - name: AI release gate
-        if: env.RUN == 'true'
-        working-directory: backend
-        run: |
-          if grep -q '__main__' app/evaluation/release_gate.py; then
-            python -m app.evaluation.release_gate
-          else
-            echo "::notice::app.evaluation.release_gate has no command line entry; not run."
-          fi
+        run: bash scripts/eval.sh
 
   # ---------------------------------------------------------------------------
   security-scan:

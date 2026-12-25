@@ -291,11 +291,12 @@ async def _scoring_request(contract) -> dict:
         sent.append(json.loads(messages[1]["content"]))
         return json.dumps({"score": 82, "band": "75_89"})
 
-    score, failure = await items._rubric_score(
+    graded = await items._rubric_judgement(
         None, framing="Tell me about an incident.", rubric={"90_100": "Names the decision."},
         answer="I rolled the release back.", invoke=_judge,
         leadership_needs=live._leadership_needs(contract),
     )
+    score, failure = graded.judged.score, graded.judged.failure
     assert (score, failure) == (82, None)
     return sent[0]
 

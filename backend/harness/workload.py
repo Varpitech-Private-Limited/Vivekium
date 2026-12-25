@@ -1317,7 +1317,7 @@ def _prepare_an_interview(ctx: ScenarioContext, *, writer_works: bool) -> None:
             said = {"question": "What is in settle.py? And which test failed?"}
         return said
 
-    model = GoldenModel(script={interview_model.WRITE_TASK: _answer})
+    model = GoldenModel(script={interview_model.WRITE_TASK: _answer, interview_model.RUBRIC_TASK: _answer})
     try:
         with model.installed():
             generate_candidate_questions(str(ctx.world.id("link")))

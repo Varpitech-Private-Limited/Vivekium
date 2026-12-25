@@ -536,6 +536,7 @@ NEVER_COMPRESSED_TASKS: frozenset[str] = frozenset(
     {
         "dimension_evaluation",
         "answer_evaluation",
+        "answer_adjudication",
         "coding_quality_review",
         "yukti_matching",
         "fill_blank_equivalence",

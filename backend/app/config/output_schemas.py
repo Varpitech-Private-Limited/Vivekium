@@ -63,6 +63,32 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
         "Partly Matching": _STR,
         "Not Matching": _STR,
     })}), True),
+    # The same rubric with observable criteria (CRITERION_RUBRICS on), on
+    # rubric_writing: writer._rubric.
+    "interview_rubric_criteria": (_obj({"rubric": _obj({
+        "what_good_looks_like": _STR,
+        "criteria": {"type": "array", "items": _obj({"shows": _STR, "probe": _STR})},
+        "Highly Matching": _STR,
+        "Matching": _STR,
+        "Partly Matching": _STR,
+        "Not Matching": _STR,
+    })}), True),
+    # writer._samples, rubric_writing: a weak and a strong sample answer.
+    "interview_rubric_samples": (_obj({"weak": _STR, "strong": _STR}), True),
+    # services/miti/items.py with CRITERION_RUBRICS on, answer_evaluation and
+    # answer_adjudication: a band of the rubric and where inside it.
+    "rubric_band_position": (_obj({
+        "band": _STR, "position": {"type": "string", "enum": ["low", "mid", "high"]}, "reason": _STR,
+    }), True),
+    # items.py (criteria) and assessment_conversation/probe.py: one mark per
+    # criterion id; ids the rubric does not use are null.
+    "rubric_criteria_marks": (_obj({
+        "criteria": _obj({key: {"anyOf": [_obj({
+            "mark": {"type": "string", "enum": ["shown", "partly", "not_shown"]}, "quote": _STR,
+        }), {"type": "null"}]} for key in "ABCDE"}),
+        "company_need_quote": _STR,
+        "reason": _STR,
+    }), True),
     # services/assessment_formats/evaluation.py, answer_evaluation.
     "evidence_answer_evaluation": (_obj({
         "score": {"type": "integer"},
@@ -140,7 +166,7 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
             "bucket": {"type": "string", "enum": _SKILL_BUCKETS}, "name": _STR,
         })},
     }), True),
-    # services/jd_generation.py (both JSON calls).
+    # services/jd_generation.generate_job_description.
     "jd_generation": (_obj({
         "description": _STR_OR_NULL,
         "reporting_to": _STR_OR_NULL,
@@ -150,6 +176,14 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
         "education": _STR_OR_NULL,
         "skills": _STRINGS,
         "experience_years": {"type": ["integer", "null"]},
+    }), True),
+    # services/jd_generation.generate_jd_document: the four prose slots only;
+    # every other part of the document is written by code.
+    "jd_document_prose": (_obj({
+        "description": _STR,
+        "role": _STR,
+        "responsibilities": _STRINGS,
+        "accountabilities": _STRINGS,
     }), True),
     # services/leadership/draft.py (one shape for both scopes).
     "leadership_draft": (_obj({"goals": _STR, "requirements": _STR, "ideal_person": _STR}), True),
@@ -257,6 +291,9 @@ DEFAULT_SCHEMA_FOR_TASK: dict[str, str] = {
     "interview_question_writing": "interview_question",
     # services/assessment_formats/evaluation.py names "evidence_answer_evaluation".
     "answer_evaluation": "rubric_band_score",
+    # Both run only with CRITERION_RUBRICS on and name their schema at the call.
+    "rubric_writing": "interview_rubric_criteria",
+    "answer_adjudication": "rubric_band_position",
     "fill_blank_equivalence": "fill_blank_equivalence",
     "coding_quality_review": "coding_review",
     "dimension_evaluation": "dimension_evaluation",

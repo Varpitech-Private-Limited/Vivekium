@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.candidate import Profile
 from app.models.job import Job
+from app.services import embeddings
 from app.services.candidate_profile_form import searchable_text
 from app.services.hiring import ontology
 # The GRADE, never `jobs.level`: that free-text field went out of the Create
@@ -190,7 +191,13 @@ async def semantic_scores(
             text(
                 """
                 SELECT j.id AS job_id,
-                       1 - (j.embedding <=> p.embedding) AS similarity
+                       1 - (j.embedding <=> p.embedding) AS similarity,
+                       (j.embedding_model IS NOT DISTINCT FROM :embedding_model
+                        AND j.embedding_contract_version
+                            IS NOT DISTINCT FROM :embedding_contract_version
+                        AND p.embedding_model IS NOT DISTINCT FROM :embedding_model
+                        AND p.embedding_contract_version
+                            IS NOT DISTINCT FROM :embedding_contract_version) AS same_space
                   FROM jobs j
                   CROSS JOIN profiles p
                  WHERE p.id = :profile_id
@@ -199,12 +206,24 @@ async def semantic_scores(
                    AND j.id = ANY(CAST(:job_ids AS uuid[]))
                 """
             ),
-            {"profile_id": str(profile_id), "job_ids": [str(j) for j in job_ids]},
+            {
+                "profile_id": str(profile_id),
+                "job_ids": [str(j) for j in job_ids],
+                **embeddings.current_stamp(),
+            },
         )
     except Exception as exc:  # pragma: no cover - degrade, never crash a board read
         logger.warning("job_relevance.semantic_unavailable error=%s", type(exc).__name__)
         return {}
-    return {row.job_id: float(row.similarity) for row in rows}
+    fetched = rows.all()
+    # AI-04: a pair stamped with another model or contract is two spaces, so
+    # its cosine is excluded; the job falls back to keyword scoring, recorded.
+    if not embeddings.provenance_filter_on():
+        return {row.job_id: float(row.similarity) for row in fetched}
+    stale = sum(1 for row in fetched if not row.same_space)
+    if stale:
+        logger.warning("job_relevance.stale_embeddings_excluded count=%d", stale)
+    return {row.job_id: float(row.similarity) for row in fetched if row.same_space}
 
 
 def matches_search(job: Job, query: str) -> bool:

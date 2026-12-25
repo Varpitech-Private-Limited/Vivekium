@@ -128,6 +128,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [BGV_LEGACY_DOCUMENTS.md](operations/BGV_LEGACY_DOCUMENTS.md) | Candidate verification-document upload is retired; retention and erasure plan for the legacy files (purge decided, pending) |
 | [LEGACY_TABLES.md](operations/LEGACY_TABLES.md) | Every table and column dropped or kept as history, with the reason |
 | [EVALUATION.md](operations/EVALUATION.md) | The evaluation sets, the solo labelling tool, `scripts/eval.sh`, the release gate and the AI health, drift and calibration reports |
+| [HUMALLIGENCE_RUNBOOK.md](operations/HUMALLIGENCE_RUNBOOK.md) | Humalligence (H-01 to H-04): how to label, evaluate, read the AI health report, flip each setting and roll back |
 | [SKIPS.md](operations/SKIPS.md) | The declared skip inventory, enforced by a test |
 | [development-storage-policy.md](engineering/development-storage-policy.md) | Permanent workspace hygiene policy |
 
@@ -155,6 +156,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [OWNER_SPECS_RELEASE_2026-12-22.md](verification/OWNER_SPECS_RELEASE_2026-12-22.md) | The release of job access, the Intelligence Dashboard and the owner's website text |
 | [OPTIMISATION_2026-12-22.md](verification/OPTIMISATION_2026-12-22.md) | Local before and after measurements of the 2026-12-22 performance and reliability change: defects fixed, query growth, read latency, first-load scripts, suites |
 | [DEMO_BOOKINGS_RELEASE_2026-12-21.md](verification/DEMO_BOOKINGS_RELEASE_2026-12-21.md) | The release of demo bookings, the theme choice, loaders and the legal card (W-72 to W-75) |
+| [AI_SECURITY_L2_2026-12-26.md](verification/AI_SECURITY_L2_2026-12-26.md) | Test evidence for the AI security findings AI-01, 02, 04, 08, 09, 12, 13 and the attack suite (branch, not released) |
 
 ### `history/`: provenance, never instructions
 

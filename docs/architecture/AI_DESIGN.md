@@ -9,7 +9,7 @@ Every model id, tier, ability and dated price is in one data file, [`backend/app
 
 | Tier | Use | Model | Key (environment variable) | Vendor |
 |---|---|---|---|---|
-| Luna | Extraction and classification | `gpt-6-luna` | `OPENAI_GPT_LUNA` | OpenAI |
+| Luna | Extraction and classification; short writing behind the writing harness (section 4) | `gpt-6-luna` | `OPENAI_GPT_LUNA` | OpenAI |
 | Terra | Judgment and writing | `gpt-6.1-terra` | `OPENAI_GPT_TERRA` | OpenAI |
 | Sol | Rubric writing, and a third grade when two Terra grades disagree | `gpt-6.2-sol` | `OPENAI_GPT_SOL` | OpenAI |
 | Astra | Offline only: prompt optimisation and draft adjudication; no live product task | `gpt-6.3-astra` | `OPENAI_GPT_ASTRA` | OpenAI |
@@ -74,10 +74,12 @@ Routing (built 2026-12-26; the full table is the registry, transcribed in `tests
 
 | Tier | Tasks |
 |---|---|
-| Luna | extraction, BGV reply extraction, context prefix, fill-blank equivalence |
-| Terra | skills, assessment context, leadership draft, Yukti matching, the interview turn and its questions, answer, dimension and coding evaluation, triangulation, project evidence, the report, remarks, gap probes, company research, BD reach; JD and email writing stay here until the Luna writing harness lands |
+| Luna | extraction, BGV reply extraction, context prefix, fill-blank equivalence; JD writing (`jd_generation`) and the BGV verification email (`email_composition`) behind the writing harness below |
+| Terra | skills, assessment context, leadership draft, Yukti matching, the interview turn and its questions, answer, dimension and coding evaluation, triangulation, project evidence, the report, remarks, gap probes, company research, BD reach |
 | Sol | `rubric_writing` and `answer_adjudication` (a third grade when two Terra grades disagree, sit on a band edge, or a must-have is about to fail). Registered; their callers are another lane's |
 | Astra | offline only: `prompt_optimisation`, `draft_adjudication` |
+
+**The writing harness (built 2026-12-26).** A writing task runs on Luna only inside it: code fixes the layout and fills every fact slot (names, dates, employer, titles, skills, years, the reporting line, the subject line); the model writes only the prose slots under a strict schema (`jd_document_prose`, `bgv_verification_email_body`); `generation_sufficiency` decides before the call which slots are backed, and nothing backed means no call; after it `services/writing_harness` checks every slot (no em or en dash, house banned phrases, length, no heading, no number the facts lack, no email or web address) and each caller checks its required facts are present. One corrective retry through `agent_loop`, then the template, labelled as the template (`generated_by_ai = False`, the JD's `TEMPLATE_NOTICE`). No "small form filling" task exists in the registry; the nearest, `leadership_draft` (three fields drafted from the Company Profile), stays on Terra. Details: [AI rules](../engineering/ai-runtime.md), "Model output is untrusted".
 
 `invoke_llm(..., tier_override=...)` is refused unless the call is inside `llm_router.evaluation_run()`, which only `app/evaluation/` may enter: the comparison runner puts Luna, Terra and Sol on the same cases.
 

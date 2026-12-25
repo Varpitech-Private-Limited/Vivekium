@@ -69,7 +69,7 @@ from app.services import (
     hiring_pipeline,
     locks,
 )
-from app.services.embeddings import EmbeddingError, embed, provenance_for
+from app.services.embeddings import EmbeddingError, embed, provenance_filter_on, provenance_for
 from app.services.hiring import ontology
 from app.services.rag.retrieval import fuse
 from app.services.yukti import config as yukti_config
@@ -212,6 +212,8 @@ async def _semantic_stage(
     were excluded is logged as a degradation (`matching.semantic_stale_excluded`);
     `scripts/reembed.py` is the repair. A linked candidate is read whatever
     their vector says.
+    Behind `EMBEDDING_PROVENANCE_FILTER` (off until every vector is stamped,
+    the same switch as `rag/retrieval`): off reads every vector, as before.
     """
     eligible = """
                   AND (
@@ -221,7 +223,8 @@ async def _semantic_stage(
                         WHERE l.job_id = :job_id AND l.candidate_id = c.id
                     )
                   )"""
-    stale = (
+    filtered = provenance_filter_on()
+    stale = 0 if not filtered else (
         await session.execute(
             text(
                 "SELECT count(*) FROM profiles p JOIN candidates c ON c.id = p.candidate_id "
@@ -246,9 +249,14 @@ async def _semantic_stage(
                        p.embedding <=> CAST(:jd_vec AS vector) AS dist
                 FROM profiles p
                 JOIN candidates c ON c.id = p.candidate_id
-                WHERE p.embedding IS NOT NULL
+                WHERE p.embedding IS NOT NULL"""
+            + (
+                """
                   AND p.embedding_model = :model
                   AND p.embedding_contract_version = :contract"""
+                if filtered
+                else ""
+            )
             + eligible
             + """
                 ORDER BY p.candidate_id, dist

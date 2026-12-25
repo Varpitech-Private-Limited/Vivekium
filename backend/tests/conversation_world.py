@@ -349,7 +349,6 @@ def quiet_models(monkeypatch) -> None:
     """Stub every provider call a turn can make, at the attribute the engine
     reads."""
     from app.services import answer_classification
-    from app.services.assessment_formats import scoring as format_scoring
 
     async def _substantive(**kwargs):
         return answer_classification.Classification(
@@ -357,11 +356,7 @@ def quiet_models(monkeypatch) -> None:
             needs_rechallenge=False, scorable=True,
         )
 
-    async def _not_equivalent(session, **kwargs):
-        return False
-
     monkeypatch.setattr(answer_classification, "classify", _substantive)
-    monkeypatch.setattr(format_scoring, "semantically_equivalent", _not_equivalent)
 
 
 #: Desktop Chrome: the only browsers the interview admits are desktop Chrome

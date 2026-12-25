@@ -114,6 +114,26 @@ def is_semantic() -> bool:
     return bool(get_settings().voyage_context_4)
 
 
+def current_stamp() -> dict[str, str | None]:
+    """The model and contract a vector written NOW is stamped with, as bind
+    parameters. A read that compares vectors keeps only rows carrying exactly
+    this stamp (AI-04): a vector from another model or contract is another
+    space, and its cosine against this one is a number that means nothing.
+    NULL for both under the development fallback, which stamps NULL."""
+    if not is_semantic():
+        return {"embedding_model": None, "embedding_contract_version": None}
+    return {
+        "embedding_model": EMBEDDING_MODEL,
+        "embedding_contract_version": EMBEDDING_CONTRACT_VERSION,
+    }
+
+
+def provenance_filter_on() -> bool:
+    """Whether semantic reads exclude a vector of another stamp (AI-04,
+    `EMBEDDING_PROVENANCE_FILTER`). Writes stamp either way."""
+    return bool(get_settings().embedding_provenance_filter)
+
+
 def provenance_for(vector: list[float] | None) -> dict[str, object]:
     """The three provenance columns for one vector, as bind parameters.
 
@@ -129,11 +149,7 @@ def provenance_for(vector: list[float] | None) -> dict[str, object]:
             "embedding_contract_version": None,
             "embedding_generated_at": None,
         }
-    return {
-        "embedding_model": EMBEDDING_MODEL,
-        "embedding_contract_version": EMBEDDING_CONTRACT_VERSION,
-        "embedding_generated_at": datetime.now(timezone.utc),
-    }
+    return {**current_stamp(), "embedding_generated_at": datetime.now(timezone.utc)}
 
 
 class EmbeddingUnavailable(RuntimeError):

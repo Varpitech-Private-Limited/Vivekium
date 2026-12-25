@@ -192,6 +192,25 @@ def _exempt_coordinate(path_parts: Sequence[str], key: str) -> bool:
     )
 
 
+def _grade_word_pattern() -> re.Pattern[str]:
+    from app.services import rating  # noqa: PLC0415
+
+    words = sorted((*rating.GRADES, "Not assessed"), key=len, reverse=True)
+    # A bare "Matching" counts only as the grade is written (capitalised),
+    # never as the ordinary word; the two-word grades in any case.
+    return re.compile("|".join(
+        rf"\b(?i:{re.escape(word)})\b" if " " in word else rf"\b{re.escape(word)}\b"
+        for word in words
+    ))
+
+
+def grade_words(text: str) -> list[str]:
+    """The product's grade words in a free text (S4). A free-text field the
+    model writes must not carry one it was not given: the grade is code's,
+    and a grade word in prose reads as a verdict."""
+    return _grade_word_pattern().findall(text or "")
+
+
 def scan_text(text: str, *, path: str = "text") -> list[NumberViolation]:
     """Rule 3, on one string. Public because an email body is a bare string.
 

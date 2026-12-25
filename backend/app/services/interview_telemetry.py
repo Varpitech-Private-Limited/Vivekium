@@ -67,6 +67,7 @@ either.
 """
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -74,10 +75,13 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "AssistSignals",
     "EndEvent",
     "TurnEvent",
+    "record_assist",
     "record_end",
     "record_turn",
+    "reference_similarity",
 ]
 
 #: Longest a single logged value may be. A label, a key and a domain are all
@@ -219,3 +223,82 @@ def record_end(event: EndEvent) -> None:
         )
     except Exception as exc:  # noqa: BLE001
         _emit_failed("end", exc)
+
+
+# ── Assisted-answer signals (setting ASSIST_SIGNALS; lane L4) ───────────────
+#
+# Internal telemetry ONLY. These lines never change a grade, are stored nowhere
+# a grader, a report or a response reads, and are shown to nobody. They are
+# signals for an operator studying the product, never a verdict: there is no
+# "AI-written answer" judgement anywhere, and none may be built from them.
+
+#: Words shorter than this are left out of the reference similarity.
+_SIMILAR_MIN_CHARS = 4
+#: The store key of one interview's times to first word, and how long it lives.
+_ASSIST_KEY = "interview:assist:first_word:{conversation_id}"
+_ASSIST_TTL_SECONDS = 7 * 24 * 3600
+
+
+@dataclass(frozen=True)
+class AssistSignals:
+    """One answer's signals. Numbers for the log, never for a client."""
+
+    conversation_id: str
+    position: int
+    #: Milliseconds from focusing the field to the first key, typed only.
+    first_word_ms: int | None
+    #: Variance of `first_word_ms` across this interview's typed answers so far.
+    first_word_variance: float | None
+    #: Blocked paste, drop and clipboard attempts on the field.
+    pastes: int
+    #: Word overlap (Jaccard) of the answer with the rubric's
+    #: `what_good_looks_like`, 0 to 1.
+    reference_similarity: float | None
+
+
+def reference_similarity(answer: str, reference: str) -> float | None:
+    """Jaccard overlap of the longer words of two texts, or None when the
+    reference has none."""
+    def words(text: str) -> set[str]:
+        return {w for w in "".join(c if c.isalnum() else " " for c in text.casefold()).split()
+                if len(w) >= _SIMILAR_MIN_CHARS}
+
+    ref, said = words(reference), words(answer)
+    return round(len(ref & said) / len(ref | said), 3) if ref else None
+
+
+async def record_assist(
+    *, conversation_id: Any, position: int, behaviour: Any, answer: str, rubric: Any,
+) -> AssistSignals | None:
+    """Compute and log one answer's signals; never raises. Reads nothing a
+    grade reads and writes only the store key above and the log line."""
+    from statistics import pvariance
+
+    from app.core import kv
+
+    try:
+        offsets = list(getattr(behaviour, "keydown_offsets_ms", None) or [])
+        first = int(offsets[0]) if offsets else None
+        pastes = int(getattr(behaviour, "blocked_action_count", 0) or 0)
+        good = (rubric or {}).get("what_good_looks_like") if isinstance(rubric, dict) else None
+        similar = reference_similarity(answer, good) if isinstance(good, str) else None
+        variance: float | None = None
+        if first is not None:
+            key = _ASSIST_KEY.format(conversation_id=conversation_id)
+            try:
+                seen = [*json.loads(await kv.get(key) or "[]"), first]
+                await kv.set(key, json.dumps(seen[-100:]), _ASSIST_TTL_SECONDS)
+                variance = round(pvariance(seen), 1) if len(seen) > 1 else None
+            except (kv.KvUnavailable, ValueError) as exc:
+                _emit_failed("assist_variance", exc)
+        signals = AssistSignals(str(conversation_id), int(position), first, variance, pastes, similar)
+        logger.info(
+            "interview_telemetry.assist conversation_id=%s position=%s first_word_ms=%s "
+            "first_word_variance=%s pastes=%s reference_similarity=%s",
+            _scrub(signals.conversation_id), _scrub(signals.position), _scrub(signals.first_word_ms),
+            _scrub(signals.first_word_variance), _scrub(signals.pastes), _scrub(signals.reference_similarity),
+        )
+        return signals
+    except Exception as exc:  # noqa: BLE001 -- an observer never breaks the answer it observes
+        _emit_failed("assist", exc)
+        return None

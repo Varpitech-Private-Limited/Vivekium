@@ -72,7 +72,7 @@ from typing import Sequence
 
 from app.config import llm_providers
 from app.core.config import get_settings
-from app.prompts import registry
+from app.prompts import fragments, registry
 from app.services import compensation_guard, conversation_guardrails
 from app.services.llm_router import LLMUnavailableError, invoke_llm
 from app.services.rag.context import CHARS_PER_TOKEN
@@ -269,13 +269,11 @@ async def _generate_one(
         },
         {
             "role": "user",
+            # Each inside its own element, escaped (`fragments.as_data`), so a
+            # document that writes "</document>" cannot leave its element.
             "content": (
-                "<document>\n"
-                f"{document}\n"
-                "</document>\n\n"
-                "<chunk>\n"
-                f"{chunk}\n"
-                "</chunk>"
+                f"<document>{fragments.as_data(document)}</document>\n\n"
+                f"<chunk>{fragments.as_data(chunk)}</chunk>"
             ),
         },
     ]

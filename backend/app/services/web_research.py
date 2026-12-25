@@ -65,7 +65,7 @@ from typing_extensions import TypedDict
 
 from app.core import kv
 from app.services.llm_router import LLMUnavailableError, invoke_llm
-from app.prompts import registry
+from app.prompts import fragments, registry
 
 logger = logging.getLogger(__name__)
 
@@ -531,18 +531,21 @@ def build_evaluate_prompt(
     Retrieved text is fenced inside a clearly labelled block so the boundary
     between the task and the untrusted data is unambiguous.
     """
+    # One <result> element per hit, every value flattened and escaped
+    # (`fragments.as_data`), so a page cannot close its element, end the block
+    # or forge another result's number. The targets are staff text, escaped too.
     lines = []
     for index, hit in enumerate(hits[:MAX_EVALUATE_HITS], start=1):
         snippet = str(hit.get("content") or "")[:_SNIPPET_CHARS]
         lines.append(
-            f"[{index}] url: {hit.get('url')}\n"
-            f"title: {hit.get('title')}\n"
-            f"content: {snippet}"
+            f"<result>[{index}] url: {fragments.as_data(hit.get('url') or '')} "
+            f"title: {fragments.as_data(hit.get('title') or '')} "
+            f"content: {fragments.as_data(snippet)}</result>"
         )
     target = (
-        f"Target role: {job_role}\nTarget city: {city}\n"
-        f"Target industry: {industry}\n"
-        f"Target company: {company or 'any'}"
+        f"Target role: {fragments.as_data(job_role)}\nTarget city: {fragments.as_data(city)}\n"
+        f"Target industry: {fragments.as_data(industry)}\n"
+        f"Target company: {fragments.as_data(company or 'any')}"
     )
     user = (
         f"{target}\n\n"

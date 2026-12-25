@@ -10,6 +10,8 @@ same rule and carry `probes_source` on the stored entry.
 """
 from __future__ import annotations
 
+from app.services.llm_router import LLMUnavailableError
+
 import json
 import re
 
@@ -65,7 +67,7 @@ async def test_an_accepted_model_remark_records_the_call_and_says_model(monkeypa
     )
     assert remark.source == remarks.SOURCE_MODEL
     assert remark.text == GOOD_REMARK
-    assert recorder.models == [(remarks.REMARK_TASK_TYPE, None)]
+    assert recorder.models == [(remarks.REMARK_TASK_TYPE, remarks.REMARK_PROMPT)]
     assert recorder.templates == []
     assert remark.row_fields() == {"remark": GOOD_REMARK, "remark_provenance": "model"}
 
@@ -73,7 +75,7 @@ async def test_an_accepted_model_remark_records_the_call_and_says_model(monkeypa
 @pytest.mark.asyncio
 async def test_an_outage_returns_the_template_says_so_and_records_no_model(monkeypatch) -> None:
     async def _down(*args, **kwargs):
-        raise RuntimeError("no providers")
+        raise LLMUnavailableError("no providers")
 
     monkeypatch.setattr(remarks.llm_router, "chat_completion", _down)
     recorder = _Recorder()
@@ -168,7 +170,7 @@ def _gap_exchanges() -> dict:
 @pytest.mark.asyncio
 async def test_fallback_probes_are_marked_template_and_recorded(monkeypatch) -> None:
     async def _down(*args, **kwargs):
-        raise RuntimeError("no providers")
+        raise LLMUnavailableError("no providers")
 
     monkeypatch.setattr(gap_analysis.llm_router, "chat_completion", _down)
     recorder = _Recorder()

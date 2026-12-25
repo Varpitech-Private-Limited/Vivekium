@@ -94,14 +94,18 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "the resume text, through compensation_guard.redact_text",
         CANARY,
     ),
-    "app/services/jd_generation.py::generate_job_description": Builder(
-        "Phase 1",
-        "a staff brief through an allowlist (no compensation key)",
+    "app/services/jd_generation.py::_write_jd_json": Builder(
+        "Phase 1 (Luna writing harness 2026-12-26)",
+        "a staff brief through an allowlist (no compensation key); a corrective "
+        "instruction names slots and numbers the model itself wrote",
         CANARY,
         "the free-text `requirements` key is typed by staff; the only caller is a backfill script",
     ),
-    "app/services/jd_generation.py::generate_jd_document": Builder(
-        "Phase 1", "a staff brief through an allowlist (no compensation key)", CANARY
+    "app/services/jd_generation.py::_write_prose": Builder(
+        "Phase 1 (Luna writing harness 2026-12-26)",
+        "a staff brief through an allowlist (no compensation key); a corrective "
+        "instruction names slots and numbers the model itself wrote",
+        CANARY,
     ),
     # ── Phase 1: Sutra ──────────────────────────────────────────────────────
     "app/services/hiring/sutra.py::draft_skills._execute": Builder(
@@ -141,6 +145,25 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "InterviewInputs.for_writer redacts every free text; "
         "test_the_interview_writer_prompt_carries_no_compensation",
     ),
+    "app/services/assessment_conversation/writer.py::_samples.execute": Builder(
+        "L4 the rubric separation check (RUBRIC_SEPARATION_CHECK)",
+        "what the rubric writer is sent and the rubric; never a question or anything a candidate wrote",
+        CANARY,
+        "InterviewInputs.for_writer redacts every free text; "
+        "test_rubric_separation.test_the_sample_writer_reads_no_candidate_text_and_no_pay",
+    ),
+    "app/services/assessment_conversation/writer.py::_grade_invoke": Builder(
+        "L4 the rubric separation check (RUBRIC_SEPARATION_CHECK)",
+        "the grader's request for a model-written sample answer and the rubric; no candidate text",
+        REVIEWED,
+        "the answers graded are the sample writer's own; Miti's grader builds the request",
+    ),
+    "app/services/assessment_conversation/probe.py::missing": Builder(
+        "L4 the content-aware probe (CONTENT_AWARE_PROBE)",
+        "the question, the rubric's criteria and the screened answer",
+        REVIEWED,
+        "the answer is the text answer_classification.screened stored, pay removed; the criteria read the job only",
+    ),
     "app/services/assessment_paper/coding_review.py::review.execute": Builder(
         "W-89 the assessment paper, kept to drain reviews completed papers owe",
         "the coding question, its reviewer notes and the candidate's program",
@@ -152,9 +175,6 @@ PROMPT_BUILDERS: dict[str, Builder] = {
     ),
     "app/services/assessment_formats/evaluation.py::evaluate.execute": Builder(
         "Phase 3", "one question, its rubric, a resume line and the answer", CANARY
-    ),
-    "app/services/assessment_formats/scoring.py::semantically_equivalent.execute": Builder(
-        "Phase 3", "two short fill-in-the-blank strings", CANARY
     ),
     # ── Phase 5: grading and reporting ──────────────────────────────────────
     "app/services/miti/live.py::_invoke": Builder(
@@ -787,21 +807,25 @@ async def _evaluate() -> None:
     )
 
 
-async def _fill_blank() -> None:
-    from app.services.assessment_formats import scoring, types
-
-    await scoring.semantically_equivalent(
-        None, template="Messages are kept in a ____.",
-        blank=types.FillBlank(index=0, accepted=["topic"]), value=_answer(),
-    )
-
-
 async def _judge_item() -> None:
     from app.services.miti import items, live
 
-    await items._rubric_score(
+    await items._rubric_judgement(
         None, framing=QUESTION, rubric={"strong": "Ran it in production."}, answer=_answer(),
         invoke=live._item_invoke, related=f"Another answer.\n{_answer()}",
+    )
+
+
+async def _judge_criteria() -> None:
+    """The criterion grader: an AI interview rubric with criteria, main and
+    extra turn answers, both carrying pay."""
+    from app.services.miti import items, live
+
+    await items._rubric_judgement(
+        None, framing=QUESTION, invoke=live._item_invoke, answer=_answer(), extra=_answer(),
+        rubric={"what_good_looks_like": "Ran it.", "criteria": [{"shows": "Names a run.", "probe": "Which run?"}] * 3,
+                "bands": {}},
+        related=f"Another answer.\n{_answer()}", want_reason=True,
     )
 
 
@@ -880,7 +904,7 @@ async def _verification_email() -> None:
 
 @every_disguise
 @pytest.mark.parametrize("ask", [
-    _classify, _evaluate, _fill_blank, _judge_item, _coding_review, _remark, _probes,
+    _classify, _evaluate, _judge_item, _judge_criteria, _coding_review, _remark, _probes,
     _project, _verification_email,
 ])
 async def test_what_a_candidate_wrote_reaches_no_model_with_pay(monkeypatch, ask) -> None:

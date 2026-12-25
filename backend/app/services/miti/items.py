@@ -62,11 +62,14 @@ the stored-rubric guarantee is proven rather than asserted.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import re
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
@@ -96,6 +99,7 @@ from app.services.miti.grades import (
     METHOD_RUBRIC,
     METHOD_UNANSWERED,
     RETRIEVAL_DEGRADED,
+    REVIEW_GRADE_SPREAD,
     RETRIEVAL_NOT_REQUESTED,
     RETRIEVAL_USED,
     ItemEvaluation,
@@ -118,8 +122,14 @@ __all__ = [
     "UNANSWERED_SCORE",
     "evaluate_skill",
     "evaluate_skills",
+    "CRITERIA_PROMPT",
+    "POSITIONS",
+    "band_score",
+    "criteria_band",
+    "grounded",
+    "parse_marks",
+    "parse_band",
     "parse_reason",
-    "parse_score",
 ]
 
 #: The score for an item the candidate was asked and did not answer. Grades
@@ -132,8 +142,12 @@ UNANSWERED_SCORE = 25
 #: route a grading call anywhere else.
 EVALUATION_TASK = "answer_evaluation"
 
-#: The registry prompt the rubric and behavioural judgements render.
+#: The registry prompt the rubric and behavioural judgements render with
+#: CRITERION_RUBRICS off: the judge writes a 0-100 score inside a band.
 SCORING_PROMPT = "assessment_answer_scoring"
+#: With CRITERION_RUBRICS on, a rubric without criteria is graded here: the
+#: judge names a band and a position, code writes the number.
+BAND_PROMPT = "assessment_answer_band"
 
 #: The user-payload key the related passages ride under. Named once: the
 #: scoring prompt tells the judge what this key holds, so the two must agree.
@@ -148,6 +162,12 @@ EXTRA_KEY = "extra_turn_answer"
 REASON_WORDS = 40
 UNANSWERED_REASON = interview.UNANSWERED_REASON
 NOT_ASSESSED_REASON = interview.NOT_ASSESSED_REASON
+#: The user payload key for the spans of a spoken answer the speech
+#: recogniser was unsure of: data, read leniently, never rewritten.
+UNCERTAIN_KEY = "uncertain_speech_spans"
+#: The user payload key for answers a person graded at each band
+#: (`miti.anchors`), when any exist: calibration data, never graded.
+ANCHORS_KEY = "calibration_anchors"
 #: The user payload key for what the company's leaders need (owner 2026-12-20,
 #: W-54). It places a score inside the band the answer earned, never the band.
 LEADERSHIP_KEY = "what_this_company_needs"
@@ -250,8 +270,76 @@ class ItemContext:
 # ── The model-backed judgement ───────────────────────────────────────────────
 
 
+#: Where inside its band an answer sits, as the judge says it in a word. Code
+#: turns (band, position) into the internal number (`band_score`): the model
+#: never writes one.
+POSITIONS: dict[str, float] = {"low": 1 / 6, "mid": 1 / 2, "high": 5 / 6}
+#: The keys of a rubric that describe the whole rubric, never a band.
+_NOT_BANDS = frozenset({"what_good_looks_like", "criteria"})
+
+
+def rubric_bands(rubric: Mapping[str, Any]) -> dict[str, str]:
+    """The band key to band text map of any stored rubric: an AI interview
+    rubric's `bands`, or a flat map of bands (the general and behavioural
+    standards, a paper rubric)."""
+    bands = rubric.get("bands")
+    source = bands if isinstance(bands, Mapping) else rubric
+    return {str(key): str(text) for key, text in source.items() if str(key) not in _NOT_BANDS}
+
+
+def _band_range(band: str) -> tuple[int, int] | None:
+    """The internal range of a band key: a grade word on `rating`'s cut-points,
+    or a range key written as "<low>_<high>". None for any other key."""
+    floors = dict(rating.GRADE_FLOORS)
+    if band in rating.GRADES:
+        floor = floors.get(band, 0)
+        above = [f for _, f in rating.GRADE_FLOORS if f > floor]
+        return floor, (min(above) - 1 if above else 100)
+    low, sep, high = band.partition("_")
+    if sep and low.isdigit() and high.isdigit() and int(low) <= int(high) <= 100:
+        return int(low), int(high)
+    return None
+
+
+def band_score(band: str, position: str) -> int | None:
+    """The INTERNAL number code gives an answer in `band` at `position`, or
+    None when either is not usable. Never shown, never asked of a model."""
+    span = _band_range(band)
+    if span is None or position not in POSITIONS:
+        return None
+    low, high = span
+    return int(low + (high - low) * POSITIONS[position] + 0.5)
+
+
+def band_word(band: str) -> str | None:
+    """The grade word a band key falls in."""
+    span = _band_range(band)
+    return None if span is None else rating.grade_for_percent(span[0])
+
+
+def parse_band(raw: str, bands: Mapping[str, Any]) -> tuple[str, str] | None:
+    """The judge's (band key, position), or None when the response is not
+    usable: a JSON object whose `band` is one of `bands` and whose `position`
+    is one of `POSITIONS`. Anything else is None, and the loop's critic turns
+    None into an instruction for the next attempt: nothing here substitutes a
+    value."""
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, Mapping):
+        return None
+    band, position = payload.get("band"), payload.get("position")
+    if not isinstance(band, str) or band not in bands or not isinstance(position, str):
+        return None
+    if band_score(band, position) is None:
+        return None
+    return band, position
+
+
 def parse_score(raw: str) -> int | None:
-    """The judge's score, or None when the response is not usable.
+    """The judge's score with CRITERION_RUBRICS off, or None when the
+    response is not usable.
 
     A JSON object with a numeric `score` in 0..100. Anything else is None, and
     the loop's critic turns None into an instruction for the next attempt:
@@ -272,6 +360,17 @@ def parse_score(raw: str) -> int | None:
     return score
 
 
+def criteria_on() -> bool:
+    """Whether criterion rubrics and the band and position grader are on
+    (setting CRITERION_RUBRICS). Off, the grader is exactly as it was before
+    lane L4; the cascade, the anchors, the abstention, the uncertain spans and
+    the grading record are inert. Temporary: once on in production, delete the
+    off branch (`SCORING_PROMPT`, `parse_score`, the legacy payload)."""
+    from app.core.config import get_settings
+
+    return bool(get_settings().criterion_rubrics)
+
+
 #: A number written as words. "one" is left out: it is a pronoun as often as a
 #: count ("no one", "one of the risks"), and a tally of it is caught below.
 _NUMBER_WORD = re.compile(
@@ -289,12 +388,13 @@ _GRADE_WORD = re.compile("|".join(
 ))
 
 
-def parse_reason(raw: str) -> str | None:
+def parse_reason(raw: str, given: str | None = None) -> str | None:
     """The judge's short reason, or None when it may not reach a reader: empty,
     longer than `REASON_WORDS`, breaking the report's reader rules, carrying a
-    number in figures or in words or a tally, or naming a grade other than the
-    one code gives the score. A reason is shown in the report, and no number
-    reaches a client. None is refused by the critic, so the judge retries."""
+    number in figures or in words or a tally, or naming a grade other than
+    `given`, the one code gives the answer. A reason is shown in the report,
+    and no number reaches a client. None is refused by the critic, so the judge
+    retries."""
     from app.services.vhint import text_rules
 
     try:
@@ -309,57 +409,152 @@ def parse_reason(raw: str) -> str | None:
         return None
     if any(char.isdigit() for char in reason) or _NUMBER_WORD.search(reason) or _TALLY_WORD.search(reason):
         return None
-    given = rating.grade_for_percent(parse_score(raw)) or ""
-    if any(word.casefold() != given.casefold() for word in _GRADE_WORD.findall(reason)):
+    if given is None:
+        # The off path: the grade is the score's.
+        given = rating.grade_for_percent(parse_score(raw))
+    if any(word.casefold() != (given or "").casefold() for word in _GRADE_WORD.findall(reason)):
         return None
     return reason
 
 
 @dataclass(frozen=True)
 class Judgement:
-    """One rubric judgement. `reason` is set only when it was asked for."""
+    """One rubric judgement. `reason` is set only when it was asked for.
+
+    `band` is the grade word code gave, `position` where inside it; `models`
+    names the model of every grade that was asked (the router's
+    `model_for`, never a typed id); `dropped_quotes` counts criterion quotes
+    that were not in the answer and so were not believed. INTERNAL."""
 
     score: int | None
     reason: str | None
     failure: str | None
+    band: str | None = None
+    position: str | None = None
+    models: tuple[str, ...] = ()
+    dropped_quotes: int = 0
+    #: The registry prompt the grade was written with, for provenance.
+    prompt: str | None = None
 
 
-def _critic(want_reason: bool) -> Callable[[Any], agent_loop.Critique]:
-    shape = (
-        '{"score": <integer 0-100>, "band": "<band key>", "reason": "<one or two plain '
-        f'sentences, at most {REASON_WORDS} words, no figures>"}}'
-        if want_reason else '{"score": <integer 0-100>, "band": "<band key>"}'
-    )
+# ── Criteria: the grader marks, code decides the band ───────────────────────
+
+#: The prompt a rubric WITH criteria is graded through.
+CRITERIA_PROMPT = "assessment_answer_criteria"
+#: What the grader may say of one criterion, and what code counts it as.
+MARKS: dict[str, int] = {"shown": 2, "partly": 1, "not_shown": 0}
+#: How a criterion is named to the grader: a letter, never a number.
+CRITERION_IDS = "ABCDE"
+#: The share of the criteria's marks each band needs, best first, with the
+#: share where the band above starts. Code alone maps marks to a band.
+CRITERIA_BANDS: tuple[tuple[str, float, float], ...] = (
+    (rating.GRADE_HIGHLY, 0.85, 1.0),
+    (rating.GRADE_MATCHING, 0.6, 0.85),
+    (rating.GRADE_PARTLY, 0.3, 0.6),
+    (rating.GRADE_NOT, 0.0, 0.3),
+)
+_POSITION_ORDER = ("low", "mid", "high")
+FAILURE_UNGROUNDED = "quote_not_in_answer"
+
+
+def criteria_of(rubric: Mapping[str, Any]) -> list[str]:
+    """What each criterion of a stored rubric looks for, or [] for a rubric
+    written before criteria existed (it is graded on its bands)."""
+    criteria = rubric.get("criteria")
+    if not isinstance(criteria, list):
+        return []
+    return [str(c["shows"]) for c in criteria if isinstance(c, Mapping) and str(c.get("shows") or "").strip()][
+        : len(CRITERION_IDS)
+    ]
+
+
+def _normal(text: str) -> str:
+    return " ".join(str(text or "").split())
+
+
+def grounded(quote: Any, sources: Sequence[str]) -> bool:
+    """Whether `quote` is an exact substring of one of `sources` after
+    whitespace is normalised. Nothing else counts: a paraphrase is not a
+    quote."""
+    said = _normal(quote) if isinstance(quote, str) else ""
+    return bool(said) and any(said in _normal(source) for source in sources)
+
+
+@dataclass(frozen=True)
+class Marks:
+    """The grader's marks after grounding: one per criterion id."""
+
+    marks: dict[str, str]
+    dropped: int
+    company_need: bool
+
+
+def parse_marks(raw: str, ids: Sequence[str], sources: Sequence[str]) -> Marks | None:
+    """The grader's criterion marks, or None when the response is not usable
+    (a criterion missing, a mark that is not one of `MARKS`). A `shown` or
+    `partly` whose quote is not in the answer is DROPPED to `not_shown` and
+    counted: the grader cannot credit what the candidate did not say."""
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    given = payload.get("criteria") if isinstance(payload, Mapping) else None
+    if not isinstance(given, Mapping):
+        return None
+    marks: dict[str, str] = {}
+    dropped = 0
+    for key in ids:
+        entry = given.get(key)
+        if not isinstance(entry, Mapping) or (mark := entry.get("mark")) not in MARKS:
+            return None
+        if MARKS[mark] and not grounded(entry.get("quote"), sources):
+            mark, dropped = "not_shown", dropped + 1
+        marks[key] = str(mark)
+    return Marks(marks, dropped, grounded(payload.get("company_need_quote"), sources))
+
+
+def criteria_band(marks: Mapping[str, str], *, lift: bool = False) -> tuple[str, str]:
+    """(grade word, position) for a set of marks: code, never the model.
+    `lift` moves the position one step up inside the band (a need of this
+    company's leaders the answer itself shows), never into another band."""
+    share = sum(MARKS[mark] for mark in marks.values()) / (2 * max(1, len(marks)))
+    word, low, high = next(band for band in CRITERIA_BANDS if share >= band[1])
+    at = (share - low) / (high - low)
+    step = 0 if at < 1 / 3 else 1 if at < 2 / 3 else 2
+    return word, _POSITION_ORDER[min(step + int(lift), 2)]
+
+
+#: How the grader answers: a 0-100 score (CRITERION_RUBRICS off), a band and
+#: a position, or criterion marks.
+MODE_SCORE, MODE_BAND, MODE_CRITERIA = "score", "band", "criteria"
+#: The output schema each mode names at the call (`config/output_schemas`).
+SCHEMA_FOR_MODE = {MODE_SCORE: "rubric_band_score", MODE_BAND: "rubric_band_position",
+                   MODE_CRITERIA: "rubric_criteria_marks"}
+
+
+def _critic(want_reason: bool, *, mode: str = MODE_SCORE) -> Callable[[Any], agent_loop.Critique]:
+    reason = f', "reason": "<one or two plain sentences, at most {REASON_WORDS} words, no figures>"'
+    if mode == MODE_SCORE:
+        shape = '{"score": <integer 0-100>, "band": "<band key>"' + (reason if want_reason else "") + "}"
+        asked = "with the score inside the band you chose"
+    elif mode == MODE_CRITERIA:
+        shape = ('{"criteria": {"<criterion id>": {"mark": "shown" | "partly" | "not_shown", '
+                 '"quote": "<the answer\'s own words>"}}, "company_need_quote": "<the answer\'s own words or empty>"'
+                 + (reason if want_reason else "") + "}")
+        asked = "with every criterion id marked"
+    else:
+        shape = '{"band": "<band key>", "position": "low" | "mid" | "high"' + (reason if want_reason else "") + "}"
+        asked = "with a band key from the rubric's bands"
 
     def critique(value: Any) -> agent_loop.Critique:
-        if value is None or (want_reason and value[1] is None):
-            return agent_loop.reject(
-                f"return one JSON object {shape} with the score inside the band you chose"
-            )
+        if value is None or (want_reason and value.reason is None):
+            return agent_loop.reject(f"return one JSON object {shape}, {asked}")
         return agent_loop.ok()
 
     return critique
 
 
-async def _rubric_score(
-    session: Any,
-    *,
-    framing: str,
-    rubric: Mapping[str, Any],
-    answer: str,
-    invoke: Invoke,
-    related: str = "",
-    leadership_needs: Sequence[str] = (),
-) -> tuple[int | None, str | None]:
-    """One judgement against `rubric`. Returns (score, failure)."""
-    judged = await _rubric_judgement(
-        session, framing=framing, rubric=rubric, answer=answer, invoke=invoke,
-        related=related, leadership_needs=leadership_needs,
-    )
-    return judged.score, judged.failure
-
-
-async def _rubric_judgement(
+async def _judge_once(
     session: Any,
     *,
     framing: str,
@@ -370,12 +565,21 @@ async def _rubric_judgement(
     leadership_needs: Sequence[str] = (),
     extra: str = "",
     want_reason: bool = False,
+    task: str = EVALUATION_TASK,
+    uncertain: Sequence[str] = (),
 ) -> Judgement:
-    """One judgement against `rubric`, and its reason when `want_reason`.
+    """ONE grade against `rubric` on `task`, and its reason when `want_reason`.
+
+    A rubric with criteria (`criteria_of`) is graded criterion by criterion
+    (`CRITERIA_PROMPT`): the grader marks each one shown, partly or not shown
+    with a verbatim quote, an ungrounded quote is dropped and counted, and
+    code maps the marks to a band and a position (`criteria_band`). Any other
+    rubric is graded on its bands (`SCORING_PROMPT`): the grader names a band
+    and a position. Either way code writes the number (`band_score`).
 
     Runs inside `agent_loop.run_loop` with a deterministic critic and
-    `fallback=None`, so a response that is not a usable score is fed back as
-    an instruction and, after the background attempts, becomes `None` with the
+    `fallback=None`, so a response that is not usable is fed back as an
+    instruction and, after the background attempts, becomes `None` with the
     failure recorded. There is no default score on any path.
 
     `related` is the retrieved block of the candidate's OTHER answers bearing
@@ -387,51 +591,189 @@ async def _rubric_judgement(
     `extra` is an AI interview question's extra turn answer, graded together
     with the main answer under its own key.
     """
+    from app.config import llm_providers
     from app.prompts import fragments, registry
 
-    system = registry.render(
-        SCORING_PROMPT, candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
-    )
-    payload: dict[str, Any] = {
-        "question": framing,
-        RUBRIC_KEY: {str(band): str(text) for band, text in rubric.items()},
-        "answer": compensation_guard.redact_answer(framing, answer),
-    }
+    on = criteria_on()
+    criteria = criteria_of(rubric) if on else []
+    ids = CRITERION_IDS[: len(criteria)]
+    mode = MODE_CRITERIA if criteria else MODE_BAND if on else MODE_SCORE
+    prompt = {MODE_CRITERIA: CRITERIA_PROMPT, MODE_BAND: BAND_PROMPT, MODE_SCORE: SCORING_PROMPT}[mode]
+    system = registry.render(prompt, candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA)
+    bands = rubric_bands(rubric)
+    shown: dict[str, Any]
+    if mode == MODE_SCORE:
+        # Exactly the request before lane L4.
+        shown = {str(band): str(text) for band, text in rubric.items()}
+    else:
+        shown = {"criteria": dict(zip(ids, criteria))} if criteria else {"bands": bands}
+        if isinstance(good := rubric.get("what_good_looks_like"), str) and good:
+            shown = {"what_good_looks_like": good, **shown}
+    sources = [compensation_guard.redact_answer(framing, answer)]
+    payload: dict[str, Any] = {"question": framing, RUBRIC_KEY: shown, "answer": sources[0]}
     if extra.strip():
         payload[EXTRA_KEY] = compensation_guard.redact_answer(framing, extra)
+        sources.append(payload[EXTRA_KEY])
     related = conversation_guardrails.inspect_answer(related).sanitized if related else ""
     if (related := compensation_guard.redact_answer("", related)).strip():
         payload[RELATED_KEY] = related
     if leadership_needs:
         payload[LEADERSHIP_KEY] = list(leadership_needs)
+    if on and uncertain:
+        payload[UNCERTAIN_KEY] = list(uncertain)
+    if on and (calibration := _anchors()):
+        payload[ANCHORS_KEY] = {word: list(texts) for word, texts in calibration.items()}
     base = [
         {"role": "system", "content": system},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ]
+    # The off path calls exactly as before; on, every call names its schema.
+    named = {"schema": SCHEMA_FOR_MODE[mode]} if on else {}
 
-    async def execute(reflection: str) -> tuple[int, str | None] | None:
+    def judged_of(raw: str) -> tuple[str, str | None, int] | None:
+        """(band key, position, dropped quotes), or None when unusable."""
+        if mode == MODE_CRITERIA:
+            marked = parse_marks(raw, ids, sources)
+            if marked is None:
+                return None
+            word, position = criteria_band(marked.marks, lift=bool(leadership_needs) and marked.company_need)
+            return word, position, marked.dropped
+        picked = parse_band(raw, bands)
+        return None if picked is None else (*picked, 0)
+
+    async def execute(reflection: str) -> Judgement | None:
         messages = list(base)
         if reflection:
             messages.append({"role": "user", "content": reflection})
-        raw = await invoke(
-            EVALUATION_TASK, messages, response_format_json=True, session=session
+        raw = await invoke(task, messages, response_format_json=True, session=session, **named)
+        if mode == MODE_SCORE:
+            score = parse_score(raw)
+            if score is None:
+                return None
+            word = rating.grade_for_percent(score)
+            return Judgement(score, parse_reason(raw, word) if want_reason else None, None, word, prompt=prompt)
+        judged = judged_of(raw)
+        score = None if judged is None else band_score(judged[0], judged[1] or "")
+        if judged is None or score is None:
+            return None
+        word = band_word(judged[0])
+        return Judgement(
+            score, parse_reason(raw, word) if want_reason else None, None, word, judged[1],
+            dropped_quotes=judged[2], prompt=prompt,
         )
-        score = parse_score(raw)
-        return None if score is None else (score, parse_reason(raw) if want_reason else None)
 
     result = await agent_loop.run_loop(
         name="miti_item_evaluation",
         execute=execute,
-        evaluate=_critic(want_reason),
+        evaluate=_critic(want_reason, mode=mode),
         fallback=None,
         max_attempts=agent_loop.BACKGROUND_ATTEMPTS,
         deadline_seconds=agent_loop.BACKGROUND_DEADLINE,
         max_generated_tokens=agent_loop.BACKGROUND_TOKEN_BUDGET,
     )
+    model = (llm_providers.model_for(task),)
     if result.degraded or result.value is None:
-        return Judgement(None, None, result.error or FAILURE_EVALUATION_DEGRADED)
-    score, reason = result.value
-    return Judgement(int(score), reason, None)
+        return Judgement(None, None, result.error or FAILURE_EVALUATION_DEGRADED, models=model)
+    if result.value.dropped_quotes:
+        # Recorded, never silent: a mark the answer did not bear out.
+        logger.info("miti.quote_dropped count=%d", result.value.dropped_quotes)
+    judged: Judgement = result.value
+    return dataclasses.replace(judged, models=model)
+
+
+def _anchors() -> Mapping[str, Sequence[str]]:
+    """Human-graded anchor answers per band, with GRADING_CALIBRATION_ANCHORS
+    on; empty until a person has labelled any (`miti.anchors`)."""
+    from app.core.config import get_settings
+    from app.services.miti import anchors
+
+    return anchors.load() if get_settings().grading_calibration_anchors else {}
+
+
+# ── The grading cascade (setting GRADING_CASCADE) ───────────────────────────
+
+#: The task the third grade runs on when the first two disagree.
+ADJUDICATION_TASK = "answer_adjudication"
+
+
+def on_band_edge(judged: Judgement) -> bool:
+    """A grade next to another band: low in any band but the lowest, or high
+    in any band but the highest."""
+    if judged.band is None:
+        return False
+    return (judged.position == "low" and judged.band != rating.GRADES[-1]) or (
+        judged.position == "high" and judged.band != rating.GRADES[0]
+    )
+
+
+def spread_of(grades: Sequence[Judgement]) -> int:
+    """How many bands apart the grades of one answer are."""
+    places = [rating.GRADES.index(g.band) for g in grades if g.band in rating.GRADES]
+    return max(places) - min(places) if places else 0
+
+
+def settle(grades: Sequence[Judgement]) -> Judgement:
+    """The median band wins; the first grade in that band gives the position
+    and the reason. Code picks, the same way for every candidate."""
+    places = sorted(rating.GRADES.index(g.band) for g in grades if g.band in rating.GRADES)
+    median = rating.GRADES[places[(len(places) - 1) // 2]]
+    return next(g for g in grades if g.band == median)
+
+
+@dataclass(frozen=True)
+class Graded:
+    """The settled grade of one answer and how it was reached. INTERNAL."""
+
+    judged: Judgement
+    models: tuple[str, ...]
+    spread: int
+    #: Two bands or more between the grades of a Must-have answer: a person
+    #: reads the report (`aggregation`).
+    doubt: str | None = None
+
+
+async def _rubric_judgement(
+    session: Any, *, must_have: bool = False, **asked: Any,
+) -> Graded:
+    """The grade of one answer. One grade (`EVALUATION_TASK`) by default.
+
+    With `GRADING_CASCADE` on: a second grade on the same task when the skill
+    is a Must-have or the first grade sits on a band edge (`on_band_edge`); a
+    third on `ADJUDICATION_TASK` when the two disagree; the median band wins
+    (`settle`). The spread and every grading model are kept. Two bands of
+    spread on a Must-have answer routes the report to a person. The rule reads
+    the bucket and the grades, never a model's confidence. A grade that fails
+    is recorded and the others stand; the answer is not assessed only when
+    every grade failed."""
+    from app.core.config import get_settings
+
+    first = await _judge_once(session, **asked)
+    grades, models = [first], list(first.models)
+    cascade = get_settings().grading_cascade and criteria_on()
+    if cascade and first.score is not None and (must_have or on_band_edge(first)):
+        second = await _judge_once(session, **asked)
+        models += second.models
+        if second.score is None:
+            logger.warning("miti.cascade_degraded grade=second reason=%s", second.failure)
+        else:
+            grades.append(second)
+            if second.band != first.band:
+                third = await _judge_once(session, task=ADJUDICATION_TASK, **asked)
+                models += third.models
+                if third.score is None:
+                    logger.warning("miti.cascade_degraded grade=third reason=%s", third.failure)
+                else:
+                    grades.append(third)
+    if first.score is None:
+        return Graded(first, tuple(models), 0)
+    spread = spread_of(grades)
+    doubt = REVIEW_GRADE_SPREAD if must_have and spread >= 2 else None
+    if doubt is None and cascade and get_settings().grading_abstention:
+        from app.services.miti import abstention
+
+        # Inactive until human labels calibrate it (`abstention.current`).
+        doubt = abstention.ABSTAINED if abstention.current().doubtful(spread) else None
+    return Graded(settle(grades), tuple(models), spread, doubt)
 
 
 async def _interview_item(
@@ -478,25 +820,59 @@ async def _interview_item(
         from app.services.ppi_interview import DEFAULT_RUBRIC
 
         rubric, method = DEFAULT_RUBRIC, METHOD_GENERAL_STANDARD
-    judged = await _rubric_judgement(
-        session, framing=question.prompt, rubric=rubric, answer=main, extra=extra,
-        invoke=invoke, related=await related(), leadership_needs=context.leadership_needs,
-        want_reason=True,
+    graded = await _rubric_judgement(
+        session, must_have=skill.bucket == BUCKET_MUST_HAVE, framing=question.prompt, rubric=rubric,
+        answer=main, extra=extra, invoke=invoke, related=await related(),
+        leadership_needs=context.leadership_needs, want_reason=True, uncertain=_uncertain_spans(record),
     )
+    judged = graded.judged
     if judged.score is None:
         failure = judged.failure or FAILURE_EVALUATION_DEGRADED
         _log_not_assessed(context, skill, question.id, failure)
-        _store_word(record, None, NOT_ASSESSED_REASON)
+        _store_word(record, None, NOT_ASSESSED_REASON, grading=_grading(graded))
         return ItemEvaluation(question.id, ANSWER_NOT_ASSESSED, None, weight, method, failure, review), said
-    _store_word(record, rating.grade_for_percent(judged.score), judged.reason)
-    return ItemEvaluation(question.id, ANSWER_GRADED, judged.score, weight, method, review=review), said
+    _store_word(record, rating.grade_for_percent(judged.score), judged.reason, grading=_grading(graded))
+    return ItemEvaluation(
+        question.id, ANSWER_GRADED, judged.score, weight, method, review=review, doubt=graded.doubt,
+        prompt=judged.prompt if criteria_on() else None,
+    ), said
 
 
-def _store_word(record: Any, word: str | None, reason: str | None) -> None:
+#: `ai_evaluation_json` key of what graded the answer. INTERNAL: the report
+#: reads `grade_word` and `reason` only (`miti.interview.report_word`).
+GRADING_KEY = "grading"
+
+
+def _grading(graded: Graded) -> dict[str, Any] | None:
+    """Which model graded the answer, every grade's, how far apart the grades
+    were and how many quotes were dropped. None with CRITERION_RUBRICS off,
+    so the stored record is exactly as it was."""
+    if not criteria_on():
+        return None
+    return {"models": list(graded.models), "spread": graded.spread,
+            "dropped_quotes": graded.judged.dropped_quotes}
+
+
+def _uncertain_spans(record: Any) -> tuple[str, ...]:
+    """The spoken spans the recogniser was unsure of, main turn then extra
+    (`assessment_conversation.turns.UNCERTAIN_KEYS`)."""
+    stored = getattr(record, "answer_json", None) or {}
+    return tuple(
+        str(span) for key in ("uncertain_spans", "extra_uncertain_spans")
+        for span in (stored.get(key) or []) if isinstance(span, str) and span.strip()
+    )
+
+
+def _store_word(
+    record: Any, word: str | None, reason: str | None, *, grading: Mapping[str, Any] | None = None,
+) -> None:
     """The report's word and reason for one interview question. Words only:
-    None is "Not assessed"."""
+    None is "Not assessed". `grading` (which model graded it, quotes dropped)
+    rides beside them for the record and is never shown."""
     if record is not None:
-        record.ai_evaluation_json = {"grade_word": word, "reason": reason}
+        record.ai_evaluation_json = {
+            "grade_word": word, "reason": reason, **({GRADING_KEY: dict(grading)} if grading else {}),
+        }
 
 
 async def _format_evaluation(
@@ -590,6 +966,11 @@ async def _record_evidence(
     """
     from app.services.assessment_pipeline import evidence as answer_evidence
 
+    if (deferred := _DEFERRED.get()) is not None:
+        # Skills graded concurrently: the write waits for its skill's turn, in
+        # contract order, after every model call (`evaluate_skills`).
+        deferred.append(lambda: _record_evidence(session, context, skill, question, records))
+        return
     await answer_evidence.backfill_answer_evidence(
         session,
         tenant_id=context.tenant_id,
@@ -602,6 +983,22 @@ async def _record_evidence(
         question_id=getattr(question, "id", None),
         records=records,
     )
+
+
+def _own_message_ids(questions: Sequence[Any], locators: Mapping[str, Sequence[Any]]) -> tuple[uuid.UUID, ...]:
+    """The skill's own answers, which a passage read leaves out."""
+    own: list[uuid.UUID] = []
+    for question in questions:
+        for record in locators.get(str(question.id), ()):
+            message_id = getattr(record, "message_id", None)
+            if message_id is not None and message_id not in own:
+                own.append(message_id)
+    return tuple(own)
+
+
+#: Set while skills are graded concurrently: the ledger writes of one skill,
+#: kept to run after every model call, in contract order.
+_DEFERRED: ContextVar[list[Callable[[], Awaitable[None]]] | None] = ContextVar("miti_deferred_writes", default=None)
 
 
 @dataclass(frozen=True)
@@ -635,18 +1032,12 @@ async def _read_passages(
     """
     if passages is None or skill.bucket not in RETRIEVED_BUCKETS:
         return _NOT_REQUESTED
-    own: list[uuid.UUID] = []
-    for question in questions:
-        for record in locators.get(str(question.id), ()):
-            message_id = getattr(record, "message_id", None)
-            if message_id is not None and message_id not in own:
-                own.append(message_id)
     read = await passages(
         session,
         tenant_id=context.tenant_id,
         link_id=context.link_id,
         skill=skill,
-        exclude_message_ids=tuple(own),
+        exclude_message_ids=_own_message_ids(questions, locators),
     )
     if read.degraded:
         # Recorded, never silent, never fatal. The reader has already logged
@@ -836,6 +1227,8 @@ async def _rubric_scored(
             continue
         used.append(compensation_guard.redact_answer(question.prompt, answer))
         await _record_evidence(session, context, skill, question, locators.get(key, ()))
+        doubt: str | None = None
+        prompt: str | None = None
         if question_type == question_types.EVIDENCE_BASED:
             score, prose_failure = await _format_evaluation(
                 session, skill=skill, question=question, answer=answer, record=record
@@ -861,8 +1254,9 @@ async def _rubric_scored(
                     locators=locators,
                     passages=passages,
                 )
-            score, prose_failure = await _rubric_score(
+            graded = await _rubric_judgement(
                 session,
+                must_have=skill.bucket == BUCKET_MUST_HAVE,
                 framing=question.prompt,
                 rubric=rubric,
                 answer=answer,
@@ -870,11 +1264,13 @@ async def _rubric_scored(
                 related=retrieval.text,
                 leadership_needs=context.leadership_needs,
             )
+            score, prose_failure, doubt = graded.judged.score, graded.judged.failure, graded.doubt
+            prompt = graded.judged.prompt if criteria_on() else None
         if score is None:
             _log_not_assessed(context, skill, question.id, prose_failure or FAILURE_EVALUATION_DEGRADED)
             items.append(ItemEvaluation(question.id, ANSWER_NOT_ASSESSED, None, weight, method, prose_failure))
         else:
-            items.append(ItemEvaluation(question.id, ANSWER_GRADED, score, weight, method))
+            items.append(ItemEvaluation(question.id, ANSWER_GRADED, score, weight, method, doubt=doubt, prompt=prompt))
     return _grade_skill(skill, items, used, retrieval or _NOT_REQUESTED)
 
 
@@ -923,7 +1319,7 @@ async def _behavioural(
         f"Behavioural skill '{skill.name}'. "
         f"The candidate answered {len(collected)} question(s) probing it."
     )
-    score, failure = await _rubric_score(
+    graded = await _rubric_judgement(
         session,
         framing=framing,
         rubric=BEHAVIOURAL_STANDARD,
@@ -932,11 +1328,15 @@ async def _behavioural(
         related=retrieval.text,
         leadership_needs=context.leadership_needs,
     )
+    score, failure = graded.judged.score, graded.judged.failure
     if score is None:
         _log_not_assessed(context, skill, None, failure or FAILURE_EVALUATION_DEGRADED)
         item = ItemEvaluation(None, ANSWER_NOT_ASSESSED, None, 1.0, METHOD_BEHAVIOURAL_STANDARD, failure)
     else:
-        item = ItemEvaluation(None, ANSWER_GRADED, score, 1.0, METHOD_BEHAVIOURAL_STANDARD)
+        item = ItemEvaluation(
+            None, ANSWER_GRADED, score, 1.0, METHOD_BEHAVIOURAL_STANDARD,
+            prompt=graded.judged.prompt if criteria_on() else None,
+        )
     return _grade_skill(skill, [item], collected, retrieval)
 
 
@@ -1009,36 +1409,63 @@ async def evaluate_skills(
     invoke: Invoke,
     passages: PassageReader | None = None,
 ) -> tuple[SkillGrade, ...]:
-    """Every skill in the contract, in contract order. Sequential on purpose.
+    """Every skill in the contract, in contract order.
 
     `passages` is the injected Evidence RAG reader (`PassageReader`). None is
     an explicit choice by the caller, recorded as `not_requested` on every
     skill; it is never read as "retrieval found nothing".
 
-    One `AsyncSession` is not safe to share across concurrent tasks, and every
-    skill writes ledger rows through it. The model calls are the cost; running
-    them one skill at a time bounds the concurrent load a single scoring run
-    puts on the provider as well.
+    `GRADING_CONCURRENCY` above one grades that many skills at once. One
+    `AsyncSession` is not safe to share across concurrent tasks, so nothing
+    touches the session while the model calls run: the passage reads come
+    first, one skill at a time in contract order; the model calls run
+    concurrently; then every skill's ledger writes run, one skill at a time,
+    in contract order. The grades are the same either way. One (the default)
+    grades one skill at a time, as before.
     """
+    from app.core.config import get_settings
+
     by_skill: dict[uuid.UUID, list[Any]] = {}
     for question in questions:
         skill_id = getattr(question, "competency_id", None)
         if skill_id is None:
             continue
         by_skill.setdefault(skill_id, []).append(question)
-    grades: list[SkillGrade] = []
-    for skill in skills:
-        grades.append(
-            await evaluate_skill(
-                session,
-                context=context,
-                skill=skill,
-                questions=by_skill.get(skill.id, []),
-                answers=answers,
-                locators=locators,
-                structured=structured,
-                invoke=invoke,
-                passages=passages,
-            )
+
+    def one(skill: ContractSkill, reader: PassageReader | None) -> Awaitable[SkillGrade]:
+        return evaluate_skill(
+            session, context=context, skill=skill, questions=by_skill.get(skill.id, []), answers=answers,
+            locators=locators, structured=structured, invoke=invoke, passages=reader,
         )
-    return tuple(grades)
+
+    limit = max(1, int(get_settings().grading_concurrency))
+    if limit == 1:
+        return tuple([await one(skill, passages) for skill in skills])
+
+    read: dict[uuid.UUID, Any] = {}
+    if passages is not None:
+        for skill in skills:
+            if skill.bucket in RETRIEVED_BUCKETS and by_skill.get(skill.id):
+                read[skill.id] = await passages(
+                    session, tenant_id=context.tenant_id, link_id=context.link_id, skill=skill,
+                    exclude_message_ids=_own_message_ids(by_skill[skill.id], locators),
+                )
+
+    async def replay(session: Any, *, skill: ContractSkill, **_: Any) -> Any:
+        return read[skill.id]
+
+    gate = asyncio.Semaphore(limit)
+
+    async def graded(skill: ContractSkill) -> tuple[SkillGrade, list[Callable[[], Awaitable[None]]]]:
+        writes: list[Callable[[], Awaitable[None]]] = []
+        async with gate:
+            # Each task runs in its own copy of the context.
+            _DEFERRED.set(writes)
+            grade = await one(skill, replay if passages is not None else None)
+        return grade, writes
+
+    done = await asyncio.gather(*(graded(skill) for skill in skills))
+    for _grade, writes in done:
+        for write in writes:
+            await write()
+    return tuple(grade for grade, _ in done)

@@ -57,7 +57,6 @@ writer genuinely could not describe a skill, a sentence naming EVERY such skill.
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
 from dataclasses import dataclass
@@ -543,7 +542,7 @@ async def draft_skills(session: AsyncSession, job: Job) -> DraftResult:
         agent="sutra",
     )
     narrative = await _narrative(session, job)
-    payload = json.dumps(_payload(job, None, narrative=narrative), ensure_ascii=False)
+    payload = fragments.as_json(_payload(job, None, narrative=narrative))
     system = _system(DRAFT_PROMPT, narrative, ())
     jd_skills = _jd_skills(job)
 
@@ -557,7 +556,7 @@ async def draft_skills(session: AsyncSession, job: Job) -> DraftResult:
         raw = await llm_router.chat_completion(
             DRAFT_TASK_TYPE, messages, response_format_json=True, session=session
         )
-        parsed: dict[str, Any] = json.loads(raw)
+        parsed: dict[str, Any] = agent_loop.json_object(raw)
         return parsed
 
     result: agent_loop.LoopResult[dict[str, Any]] = await agent_loop.run_loop(
@@ -742,9 +741,7 @@ async def build_context(
     lines = _leadership_lines(leadership)
     submitted = [(bucket, name) for bucket, name in skills]
     narrative = await _narrative(session, job)
-    payload = json.dumps(
-        _payload(job, lines, skills=submitted, narrative=narrative), ensure_ascii=False
-    )
+    payload = fragments.as_json(_payload(job, lines, skills=submitted, narrative=narrative))
     system = _system(CONTEXT_PROMPT, narrative, lines)
 
     async def _execute(reflection: str) -> dict[str, Any]:
@@ -757,7 +754,7 @@ async def build_context(
         raw = await llm_router.chat_completion(
             CONTEXT_TASK_TYPE, messages, response_format_json=True, session=session
         )
-        parsed: dict[str, Any] = json.loads(raw)
+        parsed: dict[str, Any] = agent_loop.json_object(raw)
         return parsed
 
     result: agent_loop.LoopResult[dict[str, Any]] = await agent_loop.run_loop(

@@ -39,7 +39,7 @@ from app.models.bd import (
     BDLead,
 )
 from app.models.tenant import CUSTOMER_ARCHIVED, TENANT_DELETED, Tenant
-from app.services import employer_pages
+from app.services import embeddings, employer_pages
 from app.schemas.bd import CSV_COLUMNS, BDCustomerOut, JobCardOut
 from app.services.reach_embeddings import (
     ReachEmbeddingError,
@@ -576,7 +576,15 @@ async def similar_to_customers(
             sql_text(
                 """
                 SELECT j.id AS job_id, j.title, j.jd_json,
-                       j.reach_embedding::text AS reach_embedding,
+                       -- AI-04: a vector of another model or contract is
+                       -- another space; read as missing, so it is re-embedded
+                       -- and stamped below.
+                       CASE WHEN NOT :provenance_filter
+                              OR (j.reach_embedding_model IS NOT DISTINCT FROM :embedding_model
+                                  AND j.reach_embedding_contract_version
+                                      IS NOT DISTINCT FROM :embedding_contract_version)
+                            THEN j.reach_embedding::text END AS reach_embedding,
+                       (j.reach_embedding IS NOT NULL) AS had_reach_embedding,
                        t.name AS tenant_name, t.industry AS tenant_industry,
                        t.website_domain, t.domain AS tenant_domain,
                        COALESCE(
@@ -598,10 +606,18 @@ async def similar_to_customers(
             {
                 "company": (company or "").strip(),
                 "company_pattern": f"%{(company or '').strip()}%",
+                **embeddings.current_stamp(),
+                "provenance_filter": embeddings.provenance_filter_on(),
             },
         )
     ).all()
     candidates = [_candidate_from_row(row) for row in rows]
+    stale = sum(
+        1 for row in rows
+        if row._mapping["had_reach_embedding"] and row._mapping["reach_embedding"] is None
+    )
+    if stale:
+        logger.warning("bd.reach_embedding_stale_excluded count=%d", stale)
 
     query_vector: tuple[float, ...] | None = None
     missing = [candidate for candidate in candidates if candidate.vector is None]
@@ -622,12 +638,16 @@ async def similar_to_customers(
         for candidate, vector in zip(missing, vectors):
             await session.execute(
                 sql_text(
-                    "UPDATE jobs SET reach_embedding = CAST(:vector AS vector) "
+                    "UPDATE jobs SET reach_embedding = CAST(:vector AS vector), "
+                    "reach_embedding_model = :embedding_model, "
+                    "reach_embedding_contract_version = :embedding_contract_version, "
+                    "reach_embedding_generated_at = :embedding_generated_at "
                     "WHERE id = :job_id"
                 ),
                 {
                     "job_id": str(candidate.job_id),
                     "vector": "[" + ",".join(str(value) for value in vector) + "]",
+                    **embeddings.provenance_for(vector),
                 },
             )
         candidates = [
