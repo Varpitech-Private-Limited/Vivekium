@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import pathlib
 import random
 import sys
 from typing import Any
@@ -457,13 +458,47 @@ def render(body: dict[str, Any]) -> str:
     return text
 
 
+#: The fixed cases the weekly drift check re-grades (O4). Read by
+#: `app/scripts/drift_check.py` as a file, never imported: the worker that
+#: runs it must not reach this package (`tests/test_judge_isolation.py`).
+DRIFT_PATH = pathlib.Path(__file__).resolve().parent / "drift" / "cases.json"
+
+
+def drift_cases(reasoning: dict[str, Any]) -> dict[str, Any]:
+    """One answer case per level, bucket and modality cell (24), the lowest id
+    first, flattened to what a grader reads."""
+    seen: set[tuple[str, str, str]] = set()
+    cases = []
+    for case in sorted(reasoning["cases"], key=lambda c: c["case_id"]):
+        cell = (case["strata"]["job_grade"], case["strata"]["dimension_category"], case["extra_strata"]["modality"])
+        if cell in seen:
+            continue
+        seen.add(cell)
+        rubric = case["payload"]["rubric"]
+        cases.append({
+            "case_id": case["case_id"],
+            "question": case["payload"]["question"],
+            "rubric": {"what_good_looks_like": rubric["what_good_looks_like"], "bands": rubric["bands"]},
+            "answer": case["payload"]["answer"],
+        })
+    return {"artefact": "drift_cases", "version": VERSION, "generated_by": "app/evaluation/synthetic.py",
+            "why": "fixed synthetic answers re-graded weekly; agreement with the stored run is the drift signal",
+            "cases": cases}
+
+
+def outputs() -> dict[pathlib.Path, dict[str, Any]]:
+    built = build()
+    files = {golden.set_path(name, VERSION) / "cases.json": body for name, body in built.items()}
+    files[DRIFT_PATH] = drift_cases(built[golden.SET_REASONING])
+    return files
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--check", action="store_true", help="exit 1 if the files would change")
     args = parser.parse_args(argv)
     stale = []
-    for name, body in build().items():
-        path = golden.set_path(name, VERSION) / "cases.json"
+    for path, body in outputs().items():
         text = render(body)
         if args.check:
             if not path.exists() or path.read_text(encoding="utf-8").replace("\r\n", "\n") != text:
