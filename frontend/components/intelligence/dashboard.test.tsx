@@ -112,6 +112,19 @@ describe("the dashboard", () => {
     expect(document.activeElement?.id).toBe("funnel");
   });
 
+  it("draws the people in each stage under Hiring Funnel Effectiveness, and nowhere else", async () => {
+    render(
+      <IntelligenceDashboard
+        source={source as unknown as IntelligenceSource}
+        jobHref={jobHref}
+        funnelExtra={<p>People in each stage</p>}
+      />,
+    );
+    await screen.findAllByRole("heading", { level: 2 });
+    const stages = screen.getByText("People in each stage");
+    expect(stages.closest("section")?.id).toBe("funnel");
+  });
+
   it("follows a link to a section once the results are there", async () => {
     window.location.hash = "team";
     show();

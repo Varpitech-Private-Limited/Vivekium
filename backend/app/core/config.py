@@ -703,9 +703,9 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-25.2"
+    assessment_consent_version: str = "2026-12-26.1"
     assessment_privacy_policy_version: str = "2026-12-25"
-    assessment_terms_version: str = "2026-12-25"
+    assessment_terms_version: str = "2026-12-26"
     #: The full assessment terms of the AI interview (W-106), one statement on
     #: each line, shown in the scrolling box above the one tick
     #: (`assessment_consent.CHECKBOX_LABEL`). The Terms and the Privacy Policy

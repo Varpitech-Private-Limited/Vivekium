@@ -14,7 +14,6 @@ import {
   CreditCard,
   FileText,
   Gauge,
-  LayoutDashboard,
   LifeBuoy,
   Settings,
   ShieldCheck,
@@ -163,7 +162,6 @@ export default function OrgLayout({
     APPROVE_CAPABILITIES.some(hasCapability)
       ? { href: "/org/approvals", label: "Approvals", icon: CheckCheck, group: "Hiring" }
       : null,
-    { href: "/org/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Insights" },
     hasCapability(CAP.viewIntelligenceDashboards)
       ? { href: "/org/intelligence", label: "Intelligence", icon: Gauge, group: "Insights" }
       : null,

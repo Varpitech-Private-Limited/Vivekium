@@ -1,11 +1,13 @@
 import type { MetadataRoute } from "next";
 
+import { INSIGHTS } from "@/lib/insights";
 import { SITE_URL } from "@/lib/site";
 
 /**
  * The sitemap lists ONLY the genuinely public marketing and legal pages.
- * /insights and /clients are hidden and redirect to Home, and /investment
- * moved to /pricing (owner brief 2026-12-24), so none of the three is listed.
+ * /clients is hidden and redirects to Home, and /investment moved to /pricing
+ * (owner brief 2026-12-24), so neither is listed. The Insights list and every
+ * article in lib/insights.ts are listed.
  *
  * It deliberately does NOT fetch from the backend and does NOT enumerate
  * employer slugs. That would require a network call at build time against an
@@ -34,6 +36,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${SITE_URL}/pricing`, lastModified, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/company`, lastModified, changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/demo`, lastModified, changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/insights`, lastModified, changeFrequency: "monthly", priority: 0.6 },
+    ...INSIGHTS.map((insight) => ({
+      url: `${SITE_URL}/insights/${insight.slug}`,
+      lastModified: new Date(insight.published),
+      changeFrequency: "yearly" as const,
+      priority: 0.5,
+    })),
     {
       url: `${SITE_URL}/privacy`,
       lastModified,

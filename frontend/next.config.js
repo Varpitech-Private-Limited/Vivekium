@@ -178,8 +178,7 @@ const nextConfig = {
       { source: "/investment", destination: "/pricing", permanent: true },
       { source: "/contact", destination: "/company#contact", permanent: true },
       { source: "/faq", destination: "/#faq", permanent: true },
-      // Hidden for now, temporary so they can come back; their pages stay in app/(public).
-      { source: "/insights", destination: "/", permanent: false },
+      // Hidden for now, temporary so it can come back; its page stays in app/(public).
       { source: "/clients", destination: "/", permanent: false },
       // Retired 2026-12-19 (docs/DECISIONS.md F-11): stale and internal.
       { source: "/docs", destination: "/why", permanent: false },
@@ -187,6 +186,8 @@ const nextConfig = {
       // navigation, such as after sign-in, that shows an empty workspace until
       // the router has moved on.
       { source: "/org", destination: "/org/jobs", permanent: false },
+      // The stage table moved into Intelligence, under Hiring Funnel Effectiveness (owner, 2026-12-26).
+      { source: "/org/dashboard", destination: "/org/intelligence#funnel", permanent: true },
       ...Object.entries(RETIRED_DASHBOARDS).map(([key, section]) => ({
         source: `/org/intelligence/${key}`,
         destination: `/org/intelligence${section ? `#${section}` : ""}`,

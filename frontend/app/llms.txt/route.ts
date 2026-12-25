@@ -1,5 +1,7 @@
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL, TAGLINE } from "@/lib/site";
 
+import { INSIGHTS } from "@/lib/insights";
+
 import sitemap from "../sitemap";
 
 /**
@@ -39,6 +41,8 @@ const NOTES: Record<string, string> = {
   "/demo": "Book a 30-minute Vivekium demo with a role of your own.",
   "/privacy": "Privacy Policy, with the Cancellation and Refund Policy.",
   "/terms": "Terms & Conditions.",
+  "/insights": "Insights: clear thinking on people, business and Applied AI, from Humalligence Lab.",
+  ...Object.fromEntries(INSIGHTS.map((insight) => [`/insights/${insight.slug}`, `${insight.title} ${insight.summary}`])),
 };
 
 /** The path a sitemap entry addresses, with no host and no trailing slash. */

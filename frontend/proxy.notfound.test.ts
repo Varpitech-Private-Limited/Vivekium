@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import robots from "./app/robots";
 import sitemap from "./app/sitemap";
+import { INSIGHTS } from "./lib/insights";
 import { proxy } from "./proxy";
 
 const session = "__Host-pr_access=h.e30.s";
@@ -90,7 +91,7 @@ describe("no real route is answered with the 404", () => {
   // The staff consoles are a 404 off the staff host on purpose, the demo
   // mailbox is the demo host's alone, `api` never reaches the proxy, and the
   // hidden pages are redirected by next.config.js before it.
-  const ELSEWHERE = ["admin", "bd", "staff", "demo-sim", "api", "insights", "clients"];
+  const ELSEWHERE = ["admin", "bd", "staff", "demo-sim", "api", "clients"];
   // A folder with no page of its own: its one public route.
   const ENTRY: Record<string, string> = { assessments: "/assessments/invite" };
 
@@ -120,7 +121,6 @@ describe("the redirects", () => {
       { source: "/investment", destination: "/pricing", permanent: true },
       { source: "/contact", destination: "/company#contact", permanent: true },
       { source: "/faq", destination: "/#faq", permanent: true },
-      { source: "/insights", destination: "/", permanent: false },
       { source: "/clients", destination: "/", permanent: false },
     ]) {
       expect(redirects).toContainEqual(expected);
@@ -134,12 +134,15 @@ describe("the search files", () => {
 
   it("list exactly the public pages", () => {
     expect(paths.sort()).toEqual(
-      ["/", "/why", "/report", "/humalligence", "/pricing", "/company", "/demo", "/privacy", "/terms"].sort(),
+      [
+        "/", "/why", "/report", "/humalligence", "/pricing", "/company", "/demo", "/privacy", "/terms",
+        "/insights", ...INSIGHTS.map(({ slug }) => `/insights/${slug}`),
+      ].sort(),
     );
   });
 
   it("never name a hidden or moved page", () => {
     const published = JSON.stringify([robots(), sitemap()]);
-    for (const gone of ["/insights", "/clients", "/investment"]) expect(published).not.toContain(gone);
+    for (const gone of ["/clients", "/investment"]) expect(published).not.toContain(gone);
   });
 });

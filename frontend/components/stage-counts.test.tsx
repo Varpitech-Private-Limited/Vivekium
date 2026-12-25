@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 /**
- * The Dashboard (owner, 2026-12-21): tables, the total across jobs by default,
- * one job's table when a job is chosen (`?job=`), and no narrative cards.
+ * People in each stage (owner, 2026-12-21; in Intelligence since 2026-12-26):
+ * tables, the total across jobs by default, one job's table when a job is
+ * chosen (`?job=`), and no narrative cards.
  */
 
 import * as React from "react";
@@ -24,16 +25,8 @@ const nav = vi.hoisted(() => ({ search: "", replace: vi.fn() }));
 vi.mock("@/lib/api", () => api);
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: nav.replace }),
-  usePathname: () => "/org/dashboard",
+  usePathname: () => "/org/intelligence",
   useSearchParams: () => new URLSearchParams(nav.search),
-}));
-vi.mock("@/components/app-shell", () => ({
-  PageHeader: ({ title, actions }: { title: string; actions?: React.ReactNode }) => (
-    <header>
-      <h1>{title}</h1>
-      {actions}
-    </header>
-  ),
 }));
 vi.mock("@/components/export-xlsx-button", () => ({
   ExportXlsxButton: ({ rows }: { rows: unknown[] }) => (
@@ -46,7 +39,7 @@ vi.mock("@/components/export-xlsx-button", () => ({
 const account = vi.hoisted(() => ({ can: () => true }));
 vi.mock("@/lib/use-permissions", () => ({ usePermissions: () => account }));
 
-import { DashboardSummaryView, exportRows } from "./dashboard-summary";
+import { StageCounts, exportRows } from "./stage-counts";
 
 const ORDER = [
   "sourced", "applied", "assessment_invited", "assessment_in_progress",
@@ -98,11 +91,11 @@ beforeEach(() => {
 
 describe("export", () => {
   it("needs its own permission, asked of the chosen job", async () => {
-    render(<DashboardSummaryView />);
+    render(<StageCounts />);
     expect(await screen.findByRole("button", { name: "Export .xlsx" })).toBeTruthy();
     cleanup();
     nav.search = "job=j2";
-    render(<DashboardSummaryView />);
+    render(<StageCounts />);
     await screen.findByRole("table");
     expect(screen.queryByRole("button", { name: "Export .xlsx" })).toBeNull();
   });
@@ -110,7 +103,7 @@ describe("export", () => {
 
 describe("the dashboard", () => {
   it("shows the total across jobs by default, with a totals row", async () => {
-    render(<DashboardSummaryView />);
+    render(<StageCounts />);
     const table = await screen.findByRole("table", { name: "People per stage, every job" });
     const headers = within(table)
       .getAllByRole("columnheader")
@@ -131,14 +124,14 @@ describe("the dashboard", () => {
     api.apiGet.mockImplementation((path: string) =>
       path === "/jobs?include_archived=true" ? Promise.reject(new api.ApiError(503, "Service unavailable")) : route(path)
     );
-    render(<DashboardSummaryView />);
+    render(<StageCounts />);
     expect((await screen.findByRole("alert")).textContent).toContain("The list of jobs could not be loaded");
     expect(await screen.findByRole("table", { name: "People per stage, every job" })).toBeTruthy();
     expect(screen.queryByLabelText("Job")).toBeNull();
   });
 
   it("has no narrative cards", async () => {
-    render(<DashboardSummaryView />);
+    render(<StageCounts />);
     await screen.findByRole("table");
     expect(screen.queryByText("Worth a look first")).toBeNull();
     expect(screen.queryByText("Jobs worked")).toBeNull();
@@ -147,7 +140,7 @@ describe("the dashboard", () => {
 
   it("shows one job's table when a job is chosen, from the URL", async () => {
     nav.search = "job=j2";
-    render(<DashboardSummaryView />);
+    render(<StageCounts />);
     const table = await screen.findByRole("table", { name: "People per stage, Data Analyst" });
     expect(api.apiGet).toHaveBeenCalledWith("/dashboard/summary?job_id=j2");
     expect(within(table).getByText("Label joined").closest("tr")?.textContent).toContain("1");
@@ -155,16 +148,16 @@ describe("the dashboard", () => {
   });
 
   it("writes the chosen job to the URL, and All jobs clears it", async () => {
-    render(<DashboardSummaryView />);
+    render(<StageCounts />);
     const select = await screen.findByLabelText("Job");
     fireEvent.change(select, { target: { value: "j1" } });
-    expect(nav.replace).toHaveBeenCalledWith("/org/dashboard?job=j1", { scroll: false });
+    expect(nav.replace).toHaveBeenCalledWith("/org/intelligence?job=j1", { scroll: false });
     fireEvent.change(select, { target: { value: "" } });
-    expect(nav.replace).toHaveBeenLastCalledWith("/org/dashboard", { scroll: false });
+    expect(nav.replace).toHaveBeenLastCalledWith("/org/intelligence", { scroll: false });
   });
 
   it("exports one row per job plus the totals row", async () => {
-    render(<DashboardSummaryView />);
+    render(<StageCounts />);
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Export .xlsx" }).getAttribute("data-rows")).toBe("3")
     );

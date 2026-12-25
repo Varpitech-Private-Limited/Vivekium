@@ -146,7 +146,7 @@ What to do: Rewrite the page. Remove “Not another AI-powered hiring tool”, t
 - Image: step-3-talk.png. Alt text: "A candidate has a natural conversation"
 - Number: 3
 - Card or sub-heading: Talk to each person
-- Text: One natural conversation, shaped to the role and to the person.
+- Text: One natural conversation, by voice or by typing, shaped to the role and to the person.
 - Image: step-4-weigh.png. Alt text: "Evidence and open questions are weighed"
 - Number: 4
 - Card or sub-heading: Weigh the evidence
@@ -169,7 +169,7 @@ What to do: Rewrite the page. Remove “Not another AI-powered hiring tool”, t
 - Section heading: What one managerial role can save
 - Text: 13 hours
 - Text: of leaders’ time
-- Text: ₹9,240
+- Text: ₹9,320
 - Text: after paying for the reports
 - Text: Worked example, not a client result. It assumes 8 candidates, two leader-hours for each first meeting and leader time at ₹1,000 an hour. With Vivekium, it assumes 15 minutes to read each report and one hour to agree the role.
 
@@ -244,7 +244,7 @@ What to do: Why and How become one page. Remove the 7-step process, “Additiona
 - Text: The function head and hiring manager confirm the duties, the grade and five results the role is judged on. The role is locked, so every candidate is read against the same need.
 - Number: 3
 - Card or sub-heading: Talk to each person
-- Text: Each candidate has one natural conversation, shaped to the role and to their own experience. Follow-up questions adapt to what they say.
+- Text: One natural conversation, by voice or by typing, shaped to the role and to the person. Follow-up questions adapt to what they say.
 - Number: 4
 - Card or sub-heading: Weigh the evidence
 - Text: Strengths, gaps and open points are kept apart. The report separates what the person said, what was confirmed and what the AI read into it.

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/app-shell";
 import { IntelligenceDashboard } from "@/components/intelligence/dashboard";
 import { LoadingRows } from "@/components/page-primitives";
+import { StageCounts } from "@/components/stage-counts";
 import { Button } from "@/components/ui/button";
 import { intelligenceSource } from "@/lib/intelligence-api";
 import { CAP } from "@/lib/permissions";
@@ -33,7 +34,12 @@ export default function IntelligencePage() {
       />
       {/* The filters live in the address, which needs a boundary to prerender. */}
       <React.Suspense fallback={<LoadingRows rows={6} label="Loading the dashboard" />}>
-        <IntelligenceDashboard source={intelligenceSource} jobHref={jobHref} configurationHref={manages ? CONFIGURATION : undefined} />
+        <IntelligenceDashboard
+          source={intelligenceSource}
+          jobHref={jobHref}
+          configurationHref={manages ? CONFIGURATION : undefined}
+          funnelExtra={<StageCounts />}
+        />
       </React.Suspense>
     </div>
   );

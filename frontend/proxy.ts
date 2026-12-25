@@ -181,6 +181,7 @@ const PUBLIC_PREFIXES = [
   "/company", // the public company page; also covers /company/login and /company/register, which stay listed above
   "/pricing", // the public plans page (/investment redirects here in next.config.js)
   "/demo", // the public book-a-demo page
+  "/insights", // the Insights list and each article (owner, 2026-12-26)
   // THE REST OF THE PUBLIC SITE, WHICH WAS BEING REDIRECTED TO SIGN-IN.
   //
   // This list is a deny-by-default allowlist, and five genuinely public pages
@@ -193,8 +194,8 @@ const PUBLIC_PREFIXES = [
   //    without an account is not a published privacy policy.
   //
   // Found by probing the deployed site. Every route below was checked to exist
-  // under `app/(public)/`. (/insights and /clients are hidden: next.config.js
-  // redirects them to Home before this proxy runs.)
+  // under `app/(public)/`. (/clients is hidden: next.config.js redirects it
+  // to Home before this proxy runs.)
   "/privacy",
   "/terms",
   "/employers", // the public employer directory and each employer page

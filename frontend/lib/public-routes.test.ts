@@ -31,6 +31,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { llmsTxt } from "../app/llms.txt/route";
+import sitemap from "../app/sitemap";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,15 +41,8 @@ const appDir = resolve(here, "..", "app");
 
 /** Every path literal the sitemap publishes, as a route. */
 function sitemapRoutes(): string[] {
-  const source = readFileSync(join(appDir, "sitemap.ts"), "utf8");
-  const found = new Set<string>();
-  // Matches the `${BASE}/about` and `${BASE}` shapes a Next sitemap uses.
-  for (const match of source.matchAll(
-    /\$\{[A-Za-z_$][\w$]*\}(\/[a-z0-9\-/]*)?/g,
-  )) {
-    found.add(match[1] ? match[1].replace(/\/$/, "") || "/" : "/");
-  }
-  return [...found];
+  // Read from the sitemap itself: the Insights entries are built from lib/insights.ts.
+  return sitemap().map(({ url }) => new URL(String(url)).pathname.replace(/\/$/, "") || "/");
 }
 
 /** Every prefix the middleware treats as reachable without a session. */

@@ -16,8 +16,7 @@
  *   * the proxy admits it without a session, so a visitor is never bounced
  *     to /login by a link on a public page;
  *   * an anchor names an id its page actually mounts;
- *   * no link reaches a hidden or retired page (/insights, /clients,
- *     /investment), a token route bare, or a dead parameter;
+ *   * no link reaches a hidden or retired page (/clients, /investment), a token route bare, or a dead parameter;
  *   * mail goes only to contact@vivekium.com and LinkedIn only to the two
  *     leaders' profiles.
  *
@@ -42,7 +41,10 @@ import { LandingPage } from "@/app/(public)/landing-page";
 import PublicLayout from "@/app/(public)/layout";
 import PricingPage from "@/app/(public)/pricing/page";
 import ReportPage from "@/app/(public)/report/page";
+import InsightsPage from "@/app/(public)/insights/page";
+import { InsightArticlePage } from "@/components/site/v/insights";
 import { SiteFooter } from "@/components/site/v/footer";
+import { INSIGHTS } from "@/lib/insights";
 import { SiteHeader } from "@/components/site/v/header";
 import WhyPage from "@/app/(public)/why/page";
 import NotFound from "@/app/not-found";
@@ -62,10 +64,17 @@ const PAGES: Record<string, () => React.ReactElement> = {
   "/pricing": framed(PricingPage),
   "/company": framed(CompanyPage),
   "/demo": framed(DemoPage),
+  "/insights": framed(InsightsPage),
+  ...Object.fromEntries(
+    INSIGHTS.map((insight) => [
+      `/insights/${insight.slug}`,
+      framed(() => createElement("main", { id: "main" }, createElement(InsightArticlePage, { insight }))),
+    ]),
+  ),
   "not-found": () => createElement(NotFound),
 };
 
-const HIDDEN = ["/insights", "/clients", "/investment"];
+const HIDDEN = ["/clients", "/investment"];
 
 /** Routes addressed by a single-use token: a bare link to one is a dead end. */
 const TOKEN_ROUTES = ["/join", "/assessments/invite", "/keep-profile", "/verify-employment", "/leader"];
@@ -74,6 +83,8 @@ const DEAD_PARAMETERS = ["initial_context", "role=candidate"];
 const LINKEDIN = ["https://www.linkedin.com/in/manjuchro", "https://www.linkedin.com/in/saravankumarmk"];
 /** The only other hosts a public page may send a visitor to. */
 const EXTERNAL_HOSTS = new Set(["www.linkedin.com", "cal.com"]);
+/** An article's sources: each opens in a new tab, and only from its own article. */
+const SOURCE_HOSTS = new Set(INSIGHTS.flatMap((insight) => insight.sources.map(({ url }) => new URL(url).host)));
 
 type Rendered = { links: string[]; ids: Set<string> };
 
@@ -159,7 +170,7 @@ describe("the public site's links", () => {
     const routes = pageRoutes();
     const redirects = redirectSources();
     expect(routes).toContain("/");
-    expect(redirects).toEqual(expect.arrayContaining(["/investment", "/insights", "/clients"]));
+    expect(redirects).toEqual(expect.arrayContaining(["/investment", "/clients"]));
     const missing = all
       .filter(({ target }) => internal(target))
       .filter(({ target }) => !routeExists(pathOf(target), routes) && !redirects.includes(pathOf(target)));
@@ -207,7 +218,34 @@ describe("the public site's links", () => {
 
     const external = all.filter(({ target }) => /^[a-z]+:/i.test(target) && !/^(mailto|tel):/.test(target));
     expect(external.filter(({ target }) => !target.startsWith("https://"))).toEqual([]);
-    expect(external.filter(({ target }) => !EXTERNAL_HOSTS.has(new URL(target).host))).toEqual([]);
+    expect(
+      external.filter(({ page, target }) => {
+        const host = new URL(target).host;
+        return !EXTERNAL_HOSTS.has(host) && !(page.startsWith("/insights/") && SOURCE_HOSTS.has(host));
+      }),
+    ).toEqual([]);
+  });
+
+  it("links no LinkedIn or other personal profile from an Insights page (owner, 2026-12-26)", () => {
+    const insights = all.filter(({ page }) => page.startsWith("/insights"));
+    expect(insights.length).toBeGreaterThan(0);
+    expect(insights.filter(({ target }) => /linkedin\.com|twitter\.com|x\.com\//i.test(target))).toEqual([]);
+  });
+
+  it("opens every source in a new tab and lands every citation on its source", () => {
+    for (const insight of INSIGHTS) {
+      const view = render(createElement(InsightArticlePage, { insight }));
+      for (const [i, source] of insight.sources.entries()) {
+        const link = document.querySelector(`#source-${i + 1} a`)!;
+        expect(link.getAttribute("href")).toBe(source.url);
+        expect(link.getAttribute("target")).toBe("_blank");
+        expect(link.getAttribute("rel")).toContain("noopener");
+      }
+      for (const cite of document.querySelectorAll(".ins-cite a")) {
+        expect(document.getElementById(cite.getAttribute("href")!.slice(1)), insight.slug).not.toBeNull();
+      }
+      view.unmount();
+    }
   });
 
   it("names no retired product", () => {
@@ -254,6 +292,7 @@ describe("the header and footer", () => {
     expect(column("Company")).toEqual([
       ["Varpitech", "/company"],
       ["Humalligence Lab", "/humalligence"],
+      ["Insights", "/insights"],
       ["Contact", "/company#contact"],
       ["Book Demo", "/demo"],
     ]);
