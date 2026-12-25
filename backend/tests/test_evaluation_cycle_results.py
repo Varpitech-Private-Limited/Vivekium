@@ -12,8 +12,12 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
 
+from sqlalchemy import event
+from sqlalchemy import select as sa_select
+
 from app.models.assessment import AssessmentConversation
 from app.models.candidate import Candidate, JobCandidateLink, Profile
+from app.models.evaluation_cycle import JobEvaluationCycle
 from app.models.job import Job
 from app.services import assessment_contract, evaluation_cycles
 from app.services.assessment_conversation import inputs as interview_inputs
@@ -141,6 +145,36 @@ async def _change_the_job(factory, world, company, ceo) -> None:
     await _in_scope(factory, save)
 
 
+async def _contracts_counted(factory, job: uuid.UUID) -> tuple[list, int]:
+    statements: list[str] = []
+
+    def seen(_conn, _cursor, statement, *_rest) -> None:
+        statements.append(statement)
+
+    async def read(s):
+        engine = s.get_bind()
+        event.listen(engine, "before_cursor_execute", seen)
+        try:
+            return await evaluation_cycles.contracts(s, job)
+        finally:
+            event.remove(engine, "before_cursor_execute", seen)
+
+    return await _in_scope(factory, read), len(statements)
+
+
+async def _each_contract(s, job: uuid.UUID) -> list[str]:
+    rows = (
+        await s.execute(
+            sa_select(JobEvaluationCycle).where(JobEvaluationCycle.job_id == job)
+            .order_by(JobEvaluationCycle.version)
+        )
+    ).scalars().all()
+    return [
+        (await evaluation_cycles.contract_of(s, evaluation_cycles._read(row))).digest
+        for row in rows
+    ]
+
+
 async def test_paper_grade_and_report_stay_in_the_cycle_the_person_was_matched_in(
     seeded, model  # noqa: F811
 ) -> None:
@@ -158,6 +192,13 @@ async def test_paper_grade_and_report_stay_in_the_cycle_the_person_was_matched_i
         await _change_the_job(factory, world, company, ceo)
         second = await _matched(factory, world, await ex.freeze(world.job))
         people.append(second)
+
+        # Both cycles' contracts in three statements, whatever the cycle count,
+        # and each one the contract its cycle names.
+        found, statements = await _contracts_counted(factory, world.job)
+        assert statements == 3
+        one_by_one = await _in_scope(factory, lambda s: _each_contract(s, world.job))
+        assert [c.digest for c in found] == one_by_one and len(set(one_by_one)) == 2
 
         # Everything about the job moved, and nothing about this person did.
         assert await _asked(factory, first) == before
