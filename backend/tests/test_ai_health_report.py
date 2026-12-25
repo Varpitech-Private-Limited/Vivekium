@@ -87,3 +87,12 @@ async def test_the_report_reads_fixture_trace_rows_on_postgres() -> None:
     assert report["not_assessed_rate"] == "unavailable"  # no interview answers for this tenant
     assert report["injection_messages"] == 0
     assert any(line.startswith("ai.health metric=truncation_rate") for line in health.breaches(report, health.THRESHOLDS))
+
+
+async def test_the_spread_is_read_where_the_grader_stores_it() -> None:
+    """`miti.items._grading` stores `ai_evaluation_json.grading.spread`."""
+    async with fx.sessions()() as session:
+        value = (await session.execute(text(
+            f"SELECT {health.SPREAD_SQL} FROM (SELECT CAST(:j AS jsonb) AS ai_evaluation_json) AS t"
+        ), {"j": '{"grade_word": "Matching", "grading": {"models": ["m"], "spread": 1}}'})).scalar_one()
+    assert value == 1

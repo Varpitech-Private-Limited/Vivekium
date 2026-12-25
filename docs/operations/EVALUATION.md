@@ -77,7 +77,7 @@ The best candidate is saved under `backend/app/evaluation/prompt_candidates/<pro
 
 ## Daily AI health report
 
-`python -m app.scripts.ai_health_report [--hours 24] [--json] [--threshold refusal_rate=0.02]` reads, read-only and across tenants (`app/scripts/platform_read.py`, logged as `platform_read script=... why=...`), the per-call trace rows (`agent_type = 'model_call'`), the interview answers' stored words and the engine's message labels. It prints not-assessed rate, schema failures, validator retries, truncation, refusals, unavailable calls, budget deferrals, the grade-word distribution, repeat disagreement (`ai_evaluation_json.spread`; unavailable until the grader stores it), injection flags, cost per candidate and cost per task. Each threshold breach prints and logs `ai.health metric=<name> value=<value> threshold=<threshold>`; an unavailable metric never breaches.
+`python -m app.scripts.ai_health_report [--hours 24] [--json] [--threshold refusal_rate=0.02]` reads, read-only and across tenants (`app/scripts/platform_read.py`, logged as `platform_read script=... why=...`), the per-call trace rows (`agent_type = 'model_call'`), the interview answers' stored words and the engine's message labels. It prints not-assessed rate, schema failures, validator retries, truncation, refusals, unavailable calls, budget deferrals, the grade-word distribution, repeat disagreement (`ai_evaluation_json.grading.spread`, written when criterion rubrics are on; unavailable when no answer carries it), injection flags, cost per candidate and cost per task. Each threshold breach prints and logs `ai.health metric=<name> value=<value> threshold=<threshold>`; an unavailable metric never breaches.
 
 ## Calibration tables
 

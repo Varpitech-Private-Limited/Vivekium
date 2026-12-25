@@ -103,3 +103,11 @@ async def test_the_sql_runs_on_postgres() -> None:
             async with superadmin_scope(session):
                 rows = await rs.load(session, dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7))
     assert isinstance(rows, list)
+
+
+def test_a_spread_stored_under_grading_flags_the_answer() -> None:
+    """`miti.items._grading` stores `ai_evaluation_json.grading.spread`."""
+    row = _row("a9", ai_evaluation_json={"grade_word": "Matching", "grading": {"spread": 1}})
+    assert rs.why_flagged(row) == "repeated grades disagreed"
+    assert rs.why_flagged(_row("a8", ai_evaluation_json={"grade_word": "Matching", "spread": 1})) == ""
+    assert "'grading'->'spread'" in rs.SQL

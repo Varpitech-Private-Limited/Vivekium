@@ -9,7 +9,8 @@ Interview answers from the window that a person should look at:
   * a reviewer disagreed with the grade on that application (a Team Review
     divergence in `calibration_records`);
   * the grade is uncertain: not assessed, held for review (`needs_review`), or
-    repeated grades spread across bands (`ai_evaluation_json.spread`, H-04).
+    repeated grades spread across bands (`ai_evaluation_json.grading.spread`,
+    H-04, written by `miti.items._grading`).
 
 ANONYMISED BEFORE IT IS WRITTEN ANYWHERE
 -----------------------------------------
@@ -71,7 +72,8 @@ LEFT JOIN profiles p ON p.id = l.profile_id
 WHERE f.reviewer_disagreed
    OR f.ai_evaluation_json->>'grade_word' IS NULL
    OR f.answer_json->>'needs_review' IS NOT NULL
-   OR (jsonb_typeof(f.ai_evaluation_json->'spread') = 'number' AND (f.ai_evaluation_json->>'spread')::float > 0)
+   OR (jsonb_typeof(f.ai_evaluation_json->'grading'->'spread') = 'number'
+       AND (f.ai_evaluation_json->'grading'->>'spread')::float > 0)
 ORDER BY f.id
 """
 
@@ -85,7 +87,7 @@ def why_flagged(row: Mapping[str, Any]) -> str:
         reasons.append("not assessed")
     if (row.get("answer_json") or {}).get("needs_review"):
         reasons.append("held for review")
-    spread = evaluation.get("spread")
+    spread = (evaluation.get("grading") or {}).get("spread")
     if isinstance(spread, (int, float)) and spread > 0:
         reasons.append("repeated grades disagreed")
     return ", ".join(reasons)

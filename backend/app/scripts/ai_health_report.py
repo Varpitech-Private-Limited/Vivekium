@@ -12,8 +12,9 @@ answers' stored words (`assessment_answers`) and the engine's message labels
 which the alarms match on the `ai.health` prefix (lane L6). An unmeasurable
 metric is reported `unavailable`, never as zero, and never breaches.
 
-Repeat disagreement reads `ai_evaluation_json.spread` (H-04: the spread of
-repeated grades, in bands). Until the grader stores it, it is unavailable.
+Repeat disagreement reads `ai_evaluation_json.grading.spread` (H-04: the spread
+of repeated grades, in bands, written by `miti.items._grading` when criterion
+rubrics are on). Answers without it are not counted; none at all is unavailable.
 """
 from __future__ import annotations
 
@@ -60,10 +61,13 @@ WHERE agent_type = 'model_call' AND created_at >= :since AND link_id IS NOT NULL
   AND (CAST(:tenant AS uuid) IS NULL OR tenant_id = CAST(:tenant AS uuid))
 """
 
-ANSWER_SQL = """
+#: Where `miti.items._grading` stores the spread of repeated grades.
+SPREAD_SQL = "ai_evaluation_json->'grading'->'spread'"
+
+ANSWER_SQL = f"""
 SELECT ai_evaluation_json->>'grade_word' AS grade_word,
        answer_json->>'needs_review' AS needs_review,
-       ai_evaluation_json->'spread' AS spread
+       {SPREAD_SQL} AS spread
 FROM assessment_answers
 WHERE question_type = 'interview' AND ai_evaluation_json IS NOT NULL AND submitted_at >= :since
   AND (CAST(:tenant AS uuid) IS NULL OR tenant_id = CAST(:tenant AS uuid))
