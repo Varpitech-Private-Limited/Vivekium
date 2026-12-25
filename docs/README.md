@@ -127,6 +127,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [SECURITY_HARDENING_2026-12-25.md](operations/SECURITY_HARDENING_2026-12-25.md) | The infrastructure and CI/CD hardening of 2026-12-25: what was built (release and a bootstrap apply pending) and the decisions owed by the owner (review gate, WAF, DMARC, egress, logging, CAA) |
 | [BGV_LEGACY_DOCUMENTS.md](operations/BGV_LEGACY_DOCUMENTS.md) | Candidate verification-document upload is retired; retention and erasure plan for the legacy files (purge decided, pending) |
 | [LEGACY_TABLES.md](operations/LEGACY_TABLES.md) | Every table and column dropped or kept as history, with the reason |
+| [EVALUATION.md](operations/EVALUATION.md) | The evaluation sets, the solo labelling tool, `scripts/eval.sh`, the release gate and the AI health, drift and calibration reports |
 | [SKIPS.md](operations/SKIPS.md) | The declared skip inventory, enforced by a test |
 | [development-storage-policy.md](engineering/development-storage-policy.md) | Permanent workspace hygiene policy |
 
