@@ -871,6 +871,10 @@ class Settings(BaseSettings):
     #: text per Must-have skill (`yukti.inputs.select_passages`), within the
     #: same character budget, instead of its first `RESUME_CHARS`.
     yukti_whole_resume_passages: bool = False
+    #: A reading with a Must-have read as "some", a dropped quote, or a pre
+    #: score near a grade floor is read twice more and the majority kept
+    #: (`yukti.reread`). Up to three model calls for such a resume.
+    yukti_reread: bool = False
 
     # Payments: Razorpay Orders, one-time credit purchases. The Key ID is public
     # (Checkout needs it in the browser and receives it on the purchase
