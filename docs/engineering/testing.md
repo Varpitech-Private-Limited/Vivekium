@@ -34,7 +34,7 @@ Moving or rewording these breaks a test. Treat the path and the cited content as
 
 | Path | Read by | What must stay |
 |---|---|---|
-| `docs/product/Readypick Hiring Philosophy.md` | `test_runbook_parity.py`, `test_runbook_reconciliation.py`, `test_vaada_live.py`, `services/hiring/runbook_data/` | The file, its section numbers and cited values |
+| `docs/product/Readypick Hiring Philosophy.md` | `test_runbook_parity.py`, `test_runbook_reconciliation.py`, `services/hiring/runbook_data/` | The file, its section numbers and cited values |
 | `docs/operations/SKIPS.md` | `test_skip_inventory.py` | The table format |
 | `docs/verification/VERIFICATION_RESULTS.md` | `test_no_live_vendor_claims.py` | Mentions reasoning, extraction, embedding, PASS and every model id the code calls |
 | `docs/verification/VERIFICATION_PENDING.md` | same | The phrases "not executed against a live provider" and "recorded fixtures and a stub provider" |

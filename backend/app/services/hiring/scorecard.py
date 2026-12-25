@@ -12,7 +12,7 @@ and what every candidate is assessed against is the skills CONTRACT
 What survives is what the scoring path still reads until the grading phase
 moves it onto the contract: `MatrixItem`, `FrozenMatrix`, `item_from_row`,
 `load_frozen_matrix`, `require_frozen_matrix` (gate G1) and `plain_provenance`.
-Readers today: `functional_assessment`, `hiring/evidence_graph`, `miti/live`,
+Readers today: `functional_assessment`, `miti/live`,
 `siddhi/synthesis`, `orchestration/enforcement` and `api/jobs`' publication
 check. The grading phase deletes this module when the last of them reads the
 contract instead.

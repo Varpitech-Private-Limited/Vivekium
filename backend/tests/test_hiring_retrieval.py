@@ -6,9 +6,6 @@ Vocabulary is not randomly distributed -- it tracks employer, country and
 training -- so a retrieval layer that scores "semantic technologies" below
 "graph database" is measuring which words somebody was taught, not what they can
 do.
-
-Vaada's Department Evidence Graph is the same idea applied to the conversation
-and is tested in `test_vaada_live.py`, beside the live path that reads it.
 """
 from __future__ import annotations
 
