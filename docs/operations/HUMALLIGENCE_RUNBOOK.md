@@ -56,13 +56,29 @@ Every row is an environment setting in `backend/app/core/config.py` and `.env.ex
 | `DURABLE_SCORING_PIPELINE` | false | checkpointed scoring; sweep re-runs go to the bulk queue | none |
 | `AI_DRIFT_CHECK_ENABLED` | false | weekly drift re-grade | Record a reference run first |
 | `EVAL_LIVE_USD_CAP`, `EVAL_LIVE_GRADER`, `EVAL_LIVE_PRICES` | 10, empty, empty | live evaluation wiring | none |
-| Grading and interview settings | false | see section 5 | Live smoke of grading, then human labels |
+| Grading and interview settings | false, `GRADING_CONCURRENCY=1` | see section 5 | Live smoke of grading, then human labels |
 
 Infrastructure: the WAF is built and off (`enable_waf=false`) because register row W-34 says "No WAF"; turning it on needs a new owner decision and `wafv2:*` on the release role. The AI alarms are not gated and are created at the next release.
 
 ## 5. Grading and interview settings
 
-Filled in when the grading lane merges: the criterion rubric switch, cascade, separation check, calibration anchors, concurrency, abstention, live angle, content-aware probe, uncertain voice spans, assisted-answer signals, question streaming. All default off. A rubric change applies to new jobs only: each job pins its rubric format.
+All default off. `CRITERION_RUBRICS` is the master switch: with it off, the rubric writer and the grader behave exactly as before the build (rubric prompt v3, scoring v5), and every setting that needs criteria (cascade, anchors, separation check, abstention, content-aware probe, uncertain spans in the grader) does nothing. A rubric change applies to new jobs only: each job pins its rubric format (`payload_json.rubric_format`), and a job with any question written in the old format keeps it.
+
+| Setting | What on means | Order to turn on |
+|---|---|---|
+| `CRITERION_RUBRICS` | rubrics of 3 to 5 observable criteria (task `rubric_writing`, Sol tier); the grader returns a band and a position, or marks criteria with verbatim quotes, and code maps them to the band | 1. After a live grading smoke and, ideally, the first human labels. Needs `OPENAI_GPT_SOL`, or rubric writing fails to not-assessed |
+| `GRADING_CASCADE` | a second Terra grade on a must-have or a band edge, a third (`answer_adjudication`, Sol) on disagreement, the median wins, the spread is stored; a two-band spread on a must-have goes to human review | 2 |
+| `RUBRIC_SEPARATION_CHECK` | a rubric must separate a weak and a strong sample answer by two bands, else a reserve question is used | 3 |
+| `GRADING_CALIBRATION_ANCHORS` | per-band anchors from human labels in the grader prompt (empty until labels exist) | after labels |
+| `GRADING_ABSTENTION` | doubtful grades go to human review; inactive until 30 human-labelled cases exist | after labels |
+| `GRADING_CONCURRENCY` | skills graded in parallel up to this number (1 is today's sequential order); saves stay in contract order | any time |
+| `LIVE_ANGLE_FROM_EVIDENCE` | a live work question aims at the must-have with the least evidence so far | any time |
+| `CONTENT_AWARE_PROBE` | an on-topic answer of 15 or more words that misses a criterion gets the one extra turn (H-03), capped at 8 s | after `CRITERION_RUBRICS` |
+| `VOICE_UNCERTAIN_SPANS` | low-confidence voice spans are marked for the grader as data; the transcript is never rewritten. Sarvam's confidence field is not verified live | after a voice check |
+| `ASSIST_SIGNALS` | time to first word, its variance, paste events and similarity to a reference answer are recorded internally; they never change a grade and are shown to nobody | any time |
+| `INTERVIEW_STREAM_QUESTION` | the already-checked question streams as NDJSON; the client does not request the stream yet, so nothing changes on screen | with a client change |
+
+Removing the old path, once `CRITERION_RUBRICS` is on in production: delete the setting, `assessment_answer_scoring.txt`, `interview_write_rubric.txt` and the off branches in `miti/items._judge_once` and `assessment_conversation/writer._rubric`.
 
 ## 6. Roll back the whole build
 
