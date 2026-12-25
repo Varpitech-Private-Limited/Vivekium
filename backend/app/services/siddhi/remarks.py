@@ -24,8 +24,9 @@ as generation, which rule 6 forbids. It now returns a `Remark(text, source)`:
 
 REMARKS ARE GENERATED COMPLETE INSIDE THEIR WORD CONTRACT AND NEVER TRUNCATED
 ------------------------------------------------------------------------------
-Out-of-range output is regenerated in full (CLAUDE.md hard rule). Every rated
-skill and the Overall remark are 45 to 50 words. The 25 to 30 word contract
+Out-of-range output is regenerated in full (CLAUDE.md hard rule). A model's
+remark for a rated skill or the Overall is accepted at 40 to 60 words; every
+fixed sentence is 45 to 50, inside that window. The 25 to 30 word contract
 belonged to the AI Score's per-category remarks, which Phase 2 retires, and the
 fallback written for it is not carried here.
 """
@@ -74,16 +75,20 @@ REMARK_SOURCES: frozenset[str] = frozenset(
     {SOURCE_MODEL, SOURCE_TEMPLATE, SOURCE_CATALOGUE}
 )
 
-#: Every rated skill's remark and the Overall remark (spec section 9.5).
-SKILL_REMARK_WORDS = (45, 50)
+#: Every rated skill's remark and the Overall remark (spec section 9.5): the
+#: window a model's remark is accepted in, wide enough that a good remark of
+#: 44 or 52 words is kept rather than written again.
+SKILL_REMARK_WORDS = (40, 60)
+#: Every fixed sentence (template and catalogue) is this long, inside the window.
+FIXED_REMARK_WORDS = (45, 50)
 OVERALL_REMARK_WORDS = SKILL_REMARK_WORDS
 #: A gap probe is a prompt for the interviewer, not a written assessment, and
 #: is capped shorter than a remark for exactly that reason.
 PROBE_REMARK_WORDS = (25, 30)
 
-#: The one task type every remark is written on. `report_synthesis` is the
-#: judge-tier task: a remark states what the grade rests on.
-REMARK_TASK_TYPE = "report_synthesis"
+#: The one task type every remark is written on: the writing tier, with
+#: ceilings sized for a few dozen words rather than a whole report.
+REMARK_TASK_TYPE = "remark_writing"
 
 REPORT_BANNED_PHRASES: tuple[str, ...] = (
     "produced usable evidence for",
@@ -148,6 +153,10 @@ def word_count(value: str) -> int:
     return len(re.findall(r"\b[\w&'-]+\b", value or ""))
 
 
+def _fixed_length(value: str) -> bool:
+    return FIXED_REMARK_WORDS[0] <= word_count(value) <= FIXED_REMARK_WORDS[1]
+
+
 # ── Templates ────────────────────────────────────────────────────────────────
 
 
@@ -173,7 +182,7 @@ def template_remark(name: str) -> str:
             "start to finish."
         ),
     ]
-    return next(value for value in candidates if 45 <= word_count(value) <= 50)
+    return next(value for value in candidates if _fixed_length(value))
 
 
 _ANCHOR_IGNORED: frozenset[str] = frozenset(
@@ -226,7 +235,7 @@ def rating_differentiated_template(evidence: str, rating: str | None) -> str:
     if template is None:
         return template_remark("this area")
     value = template.format(anchor=evidence_anchor(evidence))
-    if 45 <= word_count(value) <= 50:
+    if _fixed_length(value):
         return value
     # An unusual anchor cannot usually move these templates out of range; this
     # keeps the contract if one does, with a sentence that is still complete.
@@ -247,7 +256,7 @@ def unanswered_remark(name: str) -> Remark:
             "it as an open question and probe it directly before drawing a conclusion."
         ),
     ]
-    text = next(value for value in candidates if 45 <= word_count(value) <= 50)
+    text = next(value for value in candidates if _fixed_length(value))
     return Remark(text=text, source=SOURCE_CATALOGUE)
 
 
@@ -382,7 +391,7 @@ async def bounded_remark(
     fallback = rating_differentiated_template(evidence, rating)
 
     system = (
-        f"Write one complete, evidence-based assessment remark of exactly {minimum}-{maximum} words "
+        f"Write one complete, evidence-based assessment remark of {minimum} to {maximum} words "
         f"for '{name}'. Ground every clause in the specific evidence supplied: quote or paraphrase what "
         "this candidate actually said. Do not use templated phrasing that would fit any candidate, and "
         "do not include a score, percentage, grade, recommendation, or heading. "

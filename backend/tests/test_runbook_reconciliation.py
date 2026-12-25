@@ -25,7 +25,8 @@ The eight sites this covers, and the section each was checked against:
     layers.py:47              §3.5    precedence and conflict resolution
     layers.py:177             §11.4   normalisation and clamping
     department_models.py:41   Part VI department models, §11.1 baselines
-    evidence_graph.py:42      Part VI observable evidence
+    evidence_graph.py         Part VI observable evidence, DELETED 2026-12-25
+                              with the PPI question writer that read it
     ontology.py:48            §58     the retrieval ontology requirement
     triangulation.py:137      §13.2   the benign-explanation search, §57.4
 """

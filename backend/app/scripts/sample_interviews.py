@@ -146,9 +146,10 @@ async def write_interview(role: Role) -> dict:
     written: dict[int, dict] = {}
     why_missing: dict[str, str] = {}
     for slot in wanted:
+        asked = [(q["question"], q["competency_id"], q["slot"]) for q in written.values()]
         result = await writer.write(
-            None, slot, inputs, personal, avoid=[q["question"] for q in written.values()],
-            attempts=generation.PREPARE_ATTEMPTS,
+            None, slot, inputs, personal, avoid=[text for text, _, _ in asked],
+            related=writer.nearby(slot, asked, []), attempts=generation.PREPARE_ATTEMPTS,
         )
         key = f"{'reserve' if slot.position in slots.RESERVE_ORDINALS else 'position'}-{slot.position}"
         if result.degraded:

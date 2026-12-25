@@ -101,14 +101,12 @@ class JobCompetency(Base, UUIDPKMixin, CreatedAtMixin):
     #
     # ALL NULLABLE, because a row written before 0064 has none of them and a
     # NOT NULL column would have required inventing values for criteria that
-    # were never derived this way. `hiring.scorecard.load_frozen_matrix` reads
-    # the absence as "this job predates the seven-stage pipeline" and refuses,
-    # rather than filling in a weight nobody derived.
+    # were never derived this way. Nothing reads them since the frozen matrix's
+    # read half was deleted (2026-12-25); grading reads the skills contract.
     #
     # INTERNAL. `weight`, `threshold_json` and `provenance_json` are ranking
     # data of the same status as `report_dimensions.required_level`: they are
-    # projected to words by `ppi._matrix_item` and to sentences by
-    # `hiring.scorecard.plain_provenance`, and never serialised as numbers.
+    # never serialised as numbers.
 
     #: Stage 1's second output: which of the five evaluation dimensions this
     #: competency speaks to. The situation-type multiplier acts through it.
@@ -358,8 +356,8 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     )
 
     # ── Delivered wording of the next BASE question (migration 0039) ─────────
-    # The text question writer (`ppi_interview.write_question`) writes the next
-    # base question for THIS candidate at THIS point and persists it onto the
+    # The PPI text question writer (removed 2026-12-25) wrote the next base
+    # question for THIS candidate at THIS point and persisted it onto the
     # question row WITH its rubric. This column is that same text, held between
     # the request that wrote it and the request that answers it, so the
     # transcript records what the candidate ACTUALLY READ.

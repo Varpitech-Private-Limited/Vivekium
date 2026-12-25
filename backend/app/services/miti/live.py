@@ -10,8 +10,8 @@
 
 WHAT CHANGED IN THE VIVEKIUM RELEASE (WP5-B)
 ---------------------------------------------
-* **G1 reads the CONTRACT, not a frozen matrix.** `hiring.scorecard` is no
-  longer imported. The contract is the snapshot the candidate's conversation is
+* **G1 reads the CONTRACT, not a frozen matrix.** `hiring.scorecard` is
+  deleted (2026-12-25). The contract is the snapshot the candidate's conversation is
   bound to, loaded through the one read API, and Miti logs its digest with
   `assessment_contract.log_digest("miti", ...)`: the same line the conversation
   logs at its start with `stage=vaada`, so a single log query proves the two

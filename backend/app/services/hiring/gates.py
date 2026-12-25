@@ -44,7 +44,7 @@ do on its own.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 from app.services.verification import base as verification
 
@@ -59,7 +59,6 @@ __all__ = [
     "GATES",
     "GateResult",
     "contract_gate",
-    "scorecard_gate",
     "evidence_sufficiency_gate",
     "integrity_gate",
     "human_review_gate",
@@ -166,52 +165,6 @@ def contract_gate(contract: "AssessmentContract | None") -> GateResult:
             reasons.append("The assessment contract has no Must-have skill.")
         if BUCKET_BEHAVIOURAL not in buckets:
             reasons.append("The assessment contract has no Behavioural skill.")
-    return GateResult(G1, not reasons, blocking=True, reasons=tuple(reasons))
-
-
-# ── G1, matrix form: RETIRING ────────────────────────────────────────────────
-#
-# `scorecard_gate` is the frozen-MATRIX form of G1. Grading no longer asks it
-# (Miti asks `contract_gate` above); its one remaining caller is
-# `hiring.scorecard.require_frozen_matrix`, which question generation still
-# reaches until the assessment phase moves it onto the contract. PLAN-p1
-# section 7 schedules the deletion of both together, with the scorecard read
-# half. Kept here, beside the gate that replaces it, so there is exactly one
-# module where G1 is stated.
-
-
-def scorecard_gate(
-    *,
-    matrix_items: Sequence[Mapping[str, Any]],
-    approved_at: Any,
-    frozen: bool = False,
-) -> GateResult:
-    """BLOCKING. Nothing may be evaluated against an unapproved scorecard.
-
-    The reason is the product's only comparability guarantee. The matrix is the
-    fixed criteria EVERY candidate on this job is graded against, and it is
-    frozen once anyone has been assessed. If a candidate could be scored before
-    a human confirmed those criteria, the first candidate would set the criteria
-    for everyone by being assessed against a draft.
-
-    THE APPROVAL STAMP IS NOT ENOUGH ON ITS OWN, and this codebase has already
-    paid for believing otherwise: 19 of 35 live jobs carried
-    `framework_generated_at` and had ZERO competency rows, so every one was
-    permanently stuck with an empty framework nobody could approve. A TIMESTAMP
-    IS NOT EVIDENCE THAT WORK HAPPENED. This gate asks the TABLE first and the
-    stamp second, in that order, for exactly that reason.
-    """
-    reasons: list[str] = []
-    if not matrix_items:
-        reasons.append(
-            "The scorecard has no items. A stamp is not evidence that generation "
-            "happened -- check the table, not the timestamp."
-        )
-    if not approved_at:
-        reasons.append(
-            "The scorecard has not been approved by a human. It is the fixed "
-            "criteria every candidate on this job is graded against."
-        )
     return GateResult(G1, not reasons, blocking=True, reasons=tuple(reasons))
 
 

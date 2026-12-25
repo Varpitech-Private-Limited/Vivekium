@@ -23,7 +23,7 @@ Three properties, and each has cost the product something before:
   they read "Matching" and conclude the mandatory criteria were met, so a
   report where the arithmetic and the cap disagree is worse than no report.
 
-  Remarks are 45-50 words AND specific. The word range is a spec constant
+  Remarks are 40 to 60 words AND specific. The word range is a spec constant
   imported from `siddhi.remarks`; the specificity is why the generic
   language finding is HIGH severity here and medium elsewhere. A 48-word remark
   built from filler satisfies every mechanical check and tells a hiring manager
@@ -37,7 +37,7 @@ from app.services import conversation_guardrails, ppi, rating
 from app.services.verification import base, generic_language
 
 def _remark_bounds() -> tuple[int, int]:
-    """The 45-50 word band, read WHEN NEEDED rather than at import.
+    """The 40 to 60 word band, read WHEN NEEDED rather than at import.
 
     This was `_remark_min, _remark_max = functional_assessment.PPI_REMARK_WORDS`
     at module scope, and that one line made every import cycle through this

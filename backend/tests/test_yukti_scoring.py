@@ -444,3 +444,50 @@ def test_apply_outcome_refuses_another_links_outcome() -> None:
     outcome = _outcome(_judgement({MH1: "strong"}))
     with pytest.raises(ValueError):
         scoring.apply_outcome(_link(uuid.uuid4()), outcome, now=datetime.now(timezone.utc))
+
+
+# ── A reading that would not change (`unchanged_since`) ───────────────────────
+
+
+def _stored(**provenance) -> object:
+    from types import SimpleNamespace
+
+    cycle = uuid.uuid4()
+    candidate = _candidate()
+    digest = scoring.reading_digest(candidate, {"notice": "30 days"})
+    base = {"cycle_id": str(cycle), "reading_digest": digest, "model_id": "m", "prompt_version": "v", "degraded": False}
+    link = SimpleNamespace(yukti_status=config.STATUS_SCORED, yukti_provenance_json={**base, **provenance})
+    return link, cycle, digest
+
+
+def test_a_stored_reading_of_the_same_inputs_is_unchanged() -> None:
+    link, cycle, digest = _stored()
+    assert scoring.unchanged_since(link, cycle_id=cycle, digest=digest, model_id="m", prompt_version="v")
+
+
+@pytest.mark.parametrize("changed", ["cycle", "digest", "model", "prompt", "degraded", "pending"])
+def test_any_changed_input_reads_the_link_again(changed) -> None:
+    link, cycle, digest = _stored(degraded=changed == "degraded")
+    if changed == "pending":
+        link.yukti_status = config.STATUS_PENDING
+    assert not scoring.unchanged_since(
+        link,
+        cycle_id=uuid.uuid4() if changed == "cycle" else cycle,
+        digest="other" if changed == "digest" else digest,
+        model_id="m2" if changed == "model" else "m",
+        prompt_version="v2" if changed == "prompt" else "v",
+    )
+
+
+def test_the_digest_follows_the_resume_the_projects_and_the_answers() -> None:
+    import dataclasses
+
+    from app.services.yukti.projects import ProjectSupport
+
+    candidate = _candidate()
+    base = scoring.reading_digest(candidate, {"notice": "30 days"})
+    assert base == scoring.reading_digest(candidate, {"notice": "30 days"})
+    assert base != scoring.reading_digest(dataclasses.replace(candidate, resume_text="Owned the Kafka pipelines"), {"notice": "30 days"})
+    assert base != scoring.reading_digest(candidate, {"notice": "60 days"})
+    lifted = dataclasses.replace(candidate, projects={MH1.id: ProjectSupport(True, ({"finding": "built it"},))})
+    assert base != scoring.reading_digest(lifted, {"notice": "30 days"})

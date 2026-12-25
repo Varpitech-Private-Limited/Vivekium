@@ -9,7 +9,6 @@ import pytest
 from app.services import ppi, rating
 from app.services import application_validation as av
 from app.services import skills
-from app.services.hiring import scorecard
 
 
 # ── The one rating scale (spec §10.2) ────────────────────────────────────────
@@ -121,73 +120,11 @@ def test_the_single_pass_generator_and_its_fallback_are_gone() -> None:
         "verify_matrix_for_consumer",
     ):
         assert not hasattr(ppi, symbol), f"ppi.{symbol} came back"
-    for symbol in ("compile_matrix", "freeze", "_enrich_reviewed_rows", "_name_unanchored"):
-        assert not hasattr(scorecard, symbol), f"scorecard.{symbol} came back"
+    # The scorecard's read half went too (2026-12-25): `test_scorecard_removed.py`.
     from app.prompts import registry
 
     assert "ppi_framework_system" not in registry.names()
     assert "sutra_competency_naming" not in registry.names()
-
-
-def test_a_row_that_never_ran_the_stages_is_not_a_matrix_item() -> None:
-    """A row written by the retired generator has no dimension and no weight.
-
-    None rather than a filled-in default: substituting values would present
-    criteria nobody derived as though the pipeline had derived them, and G1
-    would then pass on a job that has never been through setup.
-    """
-    row = SimpleNamespace(
-        id=uuid.uuid4(), name="Python", category=ppi.CATEGORY_MUST_HAVE,
-        description="", required_level=95, ordinal=1,
-        dimension=None, observable_evidence=None, evidence_sources=None,
-        assessment_method=None, weight=None, threshold_json=None,
-        disqualifier=None, provenance_json=None,
-        anchor_key=None, force_rank=None,
-    )
-    assert scorecard.item_from_row(row) is None
-
-
-def test_the_provenance_a_hiring_manager_reads_carries_no_number() -> None:
-    """spec-doc6 §4.3 asks for the traceability "in plain language".
-
-    A hiring manager confirming "1.4850" is confirming that the arithmetic looks
-    plausible; a hiring manager confirming "you said the last person never owned
-    anything in production" is confirming the thing they actually said. The
-    standing no-numbers rule and the usability requirement point the same way
-    here.
-    """
-    item = scorecard.MatrixItem(
-        competency_id=uuid.uuid4(),
-        competency="Production incident ownership",
-        category=ppi.CATEGORY_MUST_HAVE,
-        dimension="verified_competence",
-        observable_evidence="Has carried production on-call and can narrate an incident.",
-        evidence_sources=("assessment_answer",),
-        assessment_method="conversation",
-        weight=0.35,
-        threshold={"independence_required": 2},
-        disqualifier=None,
-        provenance={
-            "terms": {
-                "baseline_layer1": 1.2,
-                "situation_layer3": 1.25,
-                "role_layer3": 1.35,
-            },
-            "situation_key": "turnaround",
-            "unreachable_sources": ["reference"],
-        },
-        anchor_key="delivery_ownership",
-        force_rank=1,
-        required_level="Highly Matching",
-        ordinal=1,
-    )
-    lines = scorecard.plain_provenance(item)
-    assert lines, "a derived item must be able to say where its weight came from"
-    blob = " ".join(lines)
-    assert not any(character.isdigit() for character in blob), blob
-    # Every layer that moved the weight is accounted for by a sentence.
-    assert "Turnaround" in blob
-
 
 
 def test_required_levels_never_offer_not_matching() -> None:

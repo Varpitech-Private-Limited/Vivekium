@@ -393,7 +393,7 @@ def _report_synthesis(model: "GoldenModel", messages: Sequence[Mapping[str, Any]
         return _remark(system)
     if isinstance(_user_payload(messages[:2]), Mapping):
         return model.report_writer.answer(messages)  # the V-HINT Analysis, by its own script
-    raise UnscriptedTask("report_synthesis was asked for something other than a report")
+    raise UnscriptedTask("Siddhi was asked for something other than a report, a remark or probes")
 
 
 def _context_prefix(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
@@ -421,6 +421,10 @@ SCRIPT: dict[str, Answer] = {
     "answer_evaluation": _answer_evaluation,
     "dimension_evaluation": _dimension,
     "report_synthesis": _report_synthesis,
+    # Siddhi's remarks and gap probes, on their own task types since
+    # 2026-12-25, answered exactly as they were under `report_synthesis`.
+    "remark_writing": _report_synthesis,
+    "gap_probe_writing": _report_synthesis,
     "context_prefix": _context_prefix,
 }
 

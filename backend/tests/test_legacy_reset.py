@@ -413,7 +413,7 @@ def test_the_wiring_inspector_finds_the_gate_call_site() -> None:
     never runs, and a grep for its name cannot tell the difference.
     """
     wiring = reset.inspect_gate_wiring()
-    assert wiring.call_sites, "scorecard_gate is not called anywhere in app/"
+    assert wiring.call_sites, "contract_gate (G1) is not called anywhere in app/"
     assert any("hiring/gates.py" not in site for site in wiring.call_sites)
 
 

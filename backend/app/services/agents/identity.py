@@ -188,12 +188,14 @@ AGENTS: dict[str, Agent] = {
         trigger="Immediately after the candidate completes the profile form.",
         portal=PORTAL_CANDIDATE,
         skills=("plan_conversation", "generate_probe", "request_followup", "close_assessment"),
+        # The AI interview (W-106): the engine, the question writer, and the
+        # repeat check they share.
         implemented_by=(
+            "app.services.assessment_conversation.turns",
+            "app.services.assessment_conversation.writer",
             "app.services.interviewer",
-            "app.services.ppi_interview",
-            "app.services.hiring.evidence_graph",
         ),
-        activates_to=("app.services.hiring.evidence_graph",),
+        activates_to=("app.services.assessment_conversation.writer",),
         produces=("answer_event",),
         consumes=("tatva_matrix", "job_description", "evidence_gap"),
     ),

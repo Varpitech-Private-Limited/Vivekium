@@ -50,7 +50,7 @@ from app.models.candidate import Candidate, JobCandidateLink, Profile
 from app.models.job import Job
 from app.models.vhint import JoinStayAnswers, VHintAnalysis
 from app.prompts import registry
-from app.services import assessment_contract, compensation_guard, evaluation_cycles, rating
+from app.services import assessment_contract, compensation_guard, cost_telemetry, evaluation_cycles, rating
 from app.services.agent_loop import Defect
 from app.services.miti import interview, paper
 from app.services.projects.skills import project_evidence_for_skills
@@ -609,7 +609,8 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
     if report is None:
         return None
     source = await _load(session, link, report, given)
-    content, prompts = await _build(session, source)
+    async with cost_telemetry.record_for(session, tenant_id=link.tenant_id, job_id=link.job_id, link_id=link.id):
+        content, prompts = await _build(session, source)
     content = text_rules.plain_facts(content)
     text_rules.assert_writable(content)
     row = VHintAnalysis(

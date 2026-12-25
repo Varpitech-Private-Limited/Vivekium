@@ -133,10 +133,6 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         CANARY,
         "every comment is emptied; a program that states pay in a string or a name is sent to no model",
     ),
-    "app/services/ppi_interview.py::write_question.execute": Builder(
-        "Phase 3", "JD markdown, resume, anchor and recent turns, each redacted", CANARY,
-        "test_the_question_writer_prompt_carries_no_compensation",
-    ),
     "app/services/answer_classification.py::classify._execute": Builder(
         "Phase 3", "the question and the candidate's answer", CANARY
     ),
@@ -702,31 +698,11 @@ async def test_the_interview_writer_prompt_carries_no_compensation(monkeypatch) 
     _install(monkeypatch, router)
     for level in ("Junior", "CXO"):
         for slot in {s.slot: s for s in slots.plan_for(skills, level)}.values():
-            await writer.write(None, slot, job, personal, avoid=[RESUME_WITH_PAY], attempts=1)
+            await writer.write(None, slot, job, personal, avoid=[RESUME_WITH_PAY], related=[RESUME_WITH_PAY], attempts=1)
     _assert_no_pay(router)
     assert "Owned the Kafka ingestion pipeline" in router.text()
     rubric_calls = [m for m in router.sent if '"candidate"' not in m[1]["content"]]
     assert rubric_calls, "the rubric writer was reached"
-
-
-@every_disguise
-async def test_the_question_writer_prompt_carries_no_compensation(monkeypatch) -> None:
-    from app.services import ppi_interview
-    from tests import test_loop_engineering as le
-
-    router = CapturingRouter(lambda task, messages: "{}")
-    _install(monkeypatch, router)
-    job, row, competency, context = le._question()
-    job.jd_markdown = JD_WITH_PAY
-    row.question_type = "evidence_based"
-    row.resume_anchor = PAY(f"Current CTC: {AMOUNT} per annum ({SENTINEL})")
-    await ppi_interview.write_question(
-        session=None, job=job, row=row, competency=competency, context=context,
-        resume_excerpt=RESUME_WITH_PAY,
-        transcript=[{"speaker": "candidate", "content": PAY(f"I earn {AMOUNT} CTC {SENTINEL}.") + "\nI ran Kafka."}],
-    )
-    _assert_no_pay(router)
-    assert "Owned the Kafka ingestion pipeline" in router.text()
 
 
 @every_disguise

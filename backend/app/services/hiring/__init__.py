@@ -5,7 +5,6 @@
     situations           the six role situation types and their weight effects
     sutra                the Skills draft and the hidden assessment context
     ontology             vocabulary equivalence, so a synonym is not a gap
-    evidence_graph       what evidences what, per department
     gates                G1-G4
 
 The role intake probes module and Sutra's seven-stage transformation were DELETED in the Vivekium release with the Tatva matrix they served.

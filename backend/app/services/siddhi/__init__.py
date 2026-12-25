@@ -5,7 +5,7 @@
     synthesis     assembles every statement (unrendered) from the rated rows
     report        THE composer: render the cited, withhold the rest, check support
     support       does the cited text support the statement, not merely exist
-    remarks       the 45-50 word prose beside every grade, and how it was written
+    remarks       the 40 to 60 word prose beside every grade, and how it was written
     quality_gate  the composed report against the grades Miti decided
     ai_score      Yukti's pre-assessment snapshot, checked and frozen
     trail         the citation trail's read model, served behind the transcript

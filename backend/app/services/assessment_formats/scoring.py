@@ -183,7 +183,7 @@ async def semantically_equivalent(
     async def execute(reflection: str) -> bool:
         messages = [
             {"role": "system", "content": system},
-            {"role": "user", "content": json.dumps(payload)},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ]
         if reflection:
             messages.append({"role": "user", "content": reflection})
