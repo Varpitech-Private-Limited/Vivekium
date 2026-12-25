@@ -284,7 +284,7 @@ async def _finalize_single(
 # network call to Google. Cheapest endpoint in the product to hit, one of the
 # most expensive to serve.
 @router.post("/firebase/session", response_model=SessionOut,
-    dependencies=[Depends(rate_limit("auth_exchange", limit=20, window=60))],
+    dependencies=[Depends(rate_limit("auth_exchange", limit=20, window=60, fail_closed=True))],
 )
 async def firebase_session(
     request: Request,
@@ -699,13 +699,19 @@ async def available_workspaces(
     # shares it. The proof was recorded when the session opened; a session
     # with none (a demo seat, one opened before proofs were recorded) offers
     # only its own account.
-    proof = (
-        await auth_sessions.proof(current.session_id, current.user_id)
+    record = (
+        await auth_sessions.record(current.session_id, current.user_id)
         if current.session_id else None
     )
+    proof = (record or {}).get("proof")
     users = (
         await login_context.users_for_proof(session, proof) if proof else [source]
     )
+    # The provider rule of a fresh sign-in holds for a switch too.
+    users = [
+        user for user in users
+        if login_context.proof_allows(proof, user, current_user_id=source.id)
+    ]
     eligible = login_context.eligible_login_users(
         users, owner_email=get_settings().owner_email,
     )
@@ -721,7 +727,7 @@ async def available_workspaces(
         (proof or {}).get("email") or source.email or "",
         [context.user_id for context in contexts],
         source_user_id=source.id,
-        proof=proof,
+        source_sid=current.session_id,
     )
     return SessionOut(
         contexts=[_context_out(context) for context in contexts],
@@ -781,7 +787,7 @@ async def select_context(
     await session.commit()
     await _issue_session(
         response, user, audience_for_role(user.role),
-        proof=token_payload.get("proof"),
+        proof=result.proof,
     )
     return SessionOut(
         user=selected_workspace,
@@ -978,7 +984,7 @@ async def _identity_uid(email: str) -> str | None:
 @router.post(
     "/password-reset/request",
     response_model=SecurityCodeSentOut,
-    dependencies=[Depends(rate_limit("password_reset", limit=10, window=600))],
+    dependencies=[Depends(rate_limit("password_reset", limit=10, window=600, fail_closed=True))],
 )
 async def password_reset_request(
     body: PasswordResetRequestIn,
@@ -1014,7 +1020,7 @@ async def password_reset_request(
 @router.post(
     "/password-reset/verify",
     response_model=PasswordResetVerifyOut,
-    dependencies=[Depends(rate_limit("password_reset_verify", limit=20, window=600))],
+    dependencies=[Depends(rate_limit("password_reset_verify", limit=20, window=600, fail_closed=True))],
 )
 async def password_reset_verify(body: PasswordResetVerifyIn) -> PasswordResetVerifyOut:
     """Exchange a right code for a single-use reset token (ten minutes)."""
@@ -1029,7 +1035,7 @@ async def password_reset_verify(body: PasswordResetVerifyIn) -> PasswordResetVer
 @router.post(
     "/password-reset/complete",
     response_model=PasswordChangedOut,
-    dependencies=[Depends(rate_limit("password_reset_complete", limit=20, window=600))],
+    dependencies=[Depends(rate_limit("password_reset_complete", limit=20, window=600, fail_closed=True))],
 )
 async def password_reset_complete(
     body: PasswordResetCompleteIn,
@@ -1065,7 +1071,7 @@ async def password_reset_complete(
 @router.post(
     "/password-change/request",
     response_model=SecurityCodeSentOut,
-    dependencies=[Depends(rate_limit("password_change", limit=10, window=600))],
+    dependencies=[Depends(rate_limit("password_change", limit=10, window=600, fail_closed=True))],
 )
 async def password_change_request(
     body: PasswordChangeRequestIn,
@@ -1104,7 +1110,7 @@ async def password_change_request(
 @router.post(
     "/password-change/verify",
     response_model=PasswordChangeVerifyOut,
-    dependencies=[Depends(rate_limit("password_change_verify", limit=20, window=600))],
+    dependencies=[Depends(rate_limit("password_change_verify", limit=20, window=600, fail_closed=True))],
 )
 async def password_change_verify(
     body: PasswordChangeVerifyIn,
@@ -1122,7 +1128,7 @@ async def password_change_verify(
 @router.post(
     "/password-change/complete",
     response_model=PasswordChangedOut,
-    dependencies=[Depends(rate_limit("password_change_complete", limit=20, window=600))],
+    dependencies=[Depends(rate_limit("password_change_complete", limit=20, window=600, fail_closed=True))],
 )
 async def password_change_complete(
     body: PasswordChangeCompleteIn,
@@ -1153,10 +1159,11 @@ async def password_change_complete(
         )
     await _replace_password(uid, body.password)
     # Read before the revocation below deletes the record it lives in.
-    proof = (
-        await auth_sessions.proof(current.session_id, current.user_id)
+    record = (
+        await auth_sessions.record(current.session_id, current.user_id)
         if current.session_id else None
     )
+    proof = (record or {}).get("proof")
     accounts = await _accounts_for_email(session, user.email.strip().lower())
     for account_id in {user.id, *(account.id for account in accounts)}:
         await auth_sessions.revoke_all(account_id)

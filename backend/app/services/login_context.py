@@ -39,6 +39,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Sequence
 
 import jwt as pyjwt
+from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,7 +49,7 @@ from app.core.security import ALGORITHM
 from app.models.enums import Role, UserStatus
 from app.models.tenant import Tenant
 from app.models.user import User
-from app.services import staff_invites
+from app.services import auth_sessions, firebase_auth, staff_invites
 
 #: A context token is a short-lived proof that an identity was verified, listing
 #: the workspaces it may be exchanged for. Five minutes: long enough to read a
@@ -165,6 +166,7 @@ def make_context_token(
     *,
     now: datetime | None = None,
     source_user_id: uuid.UUID | str | None = None,
+    source_sid: str | None = None,
     proof: dict | None = None,
 ) -> str:
     """Short-TTL JWT proving a verified identity for `identifier`, listing the
@@ -184,6 +186,10 @@ def make_context_token(
         # Present only for an in-session workspace switch. It gives the audit
         # trail an unambiguous previous context without granting authority.
         payload["source_user_id"] = str(source_user_id)
+    if source_sid is not None:
+        # The session that offered the switch. The pick is refused once it
+        # has ended, and its live record, not this token, supplies the proof.
+        payload["source_sid"] = source_sid
     if proof is not None:
         # The identity behind the listed contexts, so the session the pick
         # opens can switch again on the same proof (`proof_of`).
@@ -248,6 +254,8 @@ class SelectionResult:
     session; this module never mints a cookie."""
 
     user: User
+    #: The identity proof the new session is opened with.
+    proof: dict | None = None
 
 
 async def find_users(
@@ -301,7 +309,24 @@ def proof_of(identity) -> dict:
         "uid": identity.uid,
         "email": (identity.email or "").strip().lower() or None,
         "email_verified": bool(identity.email_verified),
+        "provider": identity.provider,
     }
+
+
+def proof_allows(
+    proof: dict | None, user: User, *, current_user_id: uuid.UUID | str | None
+) -> bool:
+    """Whether the sign-in behind `proof` may open `user`'s account.
+
+    The provider rule of a fresh sign-in holds for a switch too (a Google
+    sign-in never opens a password-only company seat,
+    `firebase_auth.providers_for_role`). A proof that names no provider
+    proves nothing about it, so it opens only the account already open.
+    """
+    provider = (proof or {}).get("provider")
+    if not provider:
+        return current_user_id is not None and str(user.id) == str(current_user_id)
+    return provider in firebase_auth.providers_for_role(user.role.value)
 
 
 async def users_for_proof(session: AsyncSession, proof: dict) -> list[User]:
@@ -359,6 +384,34 @@ async def select_context(
     if user is None or not eligible_login_users([user], owner_email=settings.owner_email):
         raise UserNotFound("account unavailable")
 
+    # A SWITCH DIES WITH THE SESSION THAT OFFERED IT, and answers from that
+    # session's live record. A chooser token (no source session) carries the
+    # proof of the sign-in that minted it, and dies when the account's
+    # sessions are revoked after it was issued.
+    source_user_id = payload.get("source_user_id")
+    try:
+        record = (
+            await auth_sessions.record(payload["source_sid"], source_user_id)
+            if payload.get("source_sid") else None
+        )
+        revoked = await auth_sessions.revoked_after(user.id)
+    except HTTPException as exc:
+        # `auth_sessions` answers an unavailable store as a 503; anything
+        # else it raised is not ours to translate.
+        if exc.status_code != 503:
+            raise
+        raise ContextStoreUnavailable("the session store is unavailable") from exc
+    if payload.get("source_sid"):
+        if record is None:
+            raise ContextTokenInvalid("the session that offered this switch has ended")
+        proof = record.get("proof")
+    else:
+        proof = payload.get("proof")
+    if revoked is not None and int(payload["iat"]) <= revoked:
+        raise ContextTokenInvalid("invalid or expired context token")
+    if not proof_allows(proof, user, current_user_id=source_user_id):
+        raise UserNotFound("account unavailable")
+
     await _consume_once(payload["jti"])
 
     # Invited -> active on the first proven sign-in, exactly as
@@ -368,4 +421,4 @@ async def select_context(
     # Same session issuance, same acceptance (services/staff_invites).
     await staff_invites.accept_pending_invite(session, user.id)
     await session.flush()
-    return SelectionResult(user=user)
+    return SelectionResult(user=user, proof=proof)

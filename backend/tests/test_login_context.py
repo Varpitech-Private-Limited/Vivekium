@@ -197,7 +197,10 @@ async def world(state_table):
         )
         session.add_all([client, recruiter])
         await session.commit()
-    token = make_context_token(email, [client.id, recruiter.id])
+    token = make_context_token(
+        email, [client.id, recruiter.id],
+        proof={"uid": f"fb-{uuid.uuid4().hex}", "email": email, "email_verified": True, "provider": "password"},
+    )
     try:
         yield factory, client.id, recruiter.id, token
     finally:
@@ -300,6 +303,9 @@ async def test_a_store_error_mid_call_also_refuses(world, monkeypatch) -> None:
     from botocore.exceptions import EndpointConnectionError
 
     class _Broken:
+        def get_item(self, **_kwargs):
+            return {}  # reads answer: nothing revoked
+
         def put_item(self, **_kwargs):
             raise EndpointConnectionError(endpoint_url="http://store.invalid")
 

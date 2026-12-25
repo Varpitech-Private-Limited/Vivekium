@@ -330,6 +330,14 @@ async def test_multi_context_returns_chooser_then_select_issues_cookies() -> Non
 
         # A live session can reopen the chooser without a full sign-out. The
         # token records the previous context for the selection audit trail.
+        # The session is the one the pick opened, so it carries the proof.
+        from app.core.security import decode_token
+
+        access = next(
+            v.decode().split(";", 1)[0].split("=", 1)[1]
+            for (k, v) in sel_response.raw_headers
+            if k == b"set-cookie" and v.decode().startswith(ACCESS_COOKIE + "=")
+        )
         async with factory() as session:
             choices = await available_workspaces(
                 Request({"type": "http", "headers": []}),
@@ -338,6 +346,7 @@ async def test_multi_context_returns_chooser_then_select_issues_cookies() -> Non
                     tenant_id=ta,
                     role=Role.recruiter,
                     audience="pickready:org",
+                    session_id=decode_token(access, audience="pickready:org")["sid"],
                 ),
                 session,
             )

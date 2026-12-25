@@ -168,19 +168,33 @@ async def rotate(
     return await _update(sid, user_id, decide)
 
 
-async def proof(sid: str, user_id: uuid.UUID | str) -> dict | None:
-    """The identity proof this session was opened with, or None.
+async def record(sid: str, user_id: uuid.UUID | str) -> dict[str, Any] | None:
+    """The live session record, or None when the session has ended.
 
-    None for a session no Firebase identity opened, and for one written before
-    the proof was recorded: either may switch to no other account.
+    Its `proof` is the identity the session was opened with; it is None for a
+    session no Firebase identity opened, and absent from one written before
+    proofs were recorded. Either may switch to no other account.
     """
     try:
         raw = await kv.get(_pk(user_id), sk=sid)
     except kv.KvUnavailable as exc:
         raise _unavailable() from exc
-    if raw is None:
-        return None
-    return json.loads(raw).get("proof")
+    return None if raw is None else json.loads(raw)
+
+
+def _revoked_pk(user_id: uuid.UUID | str) -> str:
+    return f"auth:revoked:{user_id}"
+
+
+async def revoked_after(user_id: uuid.UUID | str) -> int | None:
+    """When every session of this user was last revoked (epoch seconds), while
+    that still matters: a workspace-chooser token issued at or before it is
+    refused, because the sign-in that minted it has been revoked too."""
+    try:
+        raw = await kv.get(_revoked_pk(user_id))
+    except kv.KvUnavailable as exc:
+        raise _unavailable() from exc
+    return None if raw is None else int(raw)
 
 
 async def revoke(sid: str, user_id: uuid.UUID | str) -> None:
@@ -190,8 +204,17 @@ async def revoke(sid: str, user_id: uuid.UUID | str) -> None:
         raise _unavailable() from exc
 
 
+#: How long a revocation mark is kept: longer than any context token lives
+#: (`login_context.CONTEXT_TOKEN_TTL_MINUTES`, five minutes).
+REVOKED_MARK_SECONDS = 10 * 60
+
+
 async def revoke_all(user_id: uuid.UUID | str) -> None:
+    """End every session of this user, and every workspace-chooser token that
+    could still open one (`revoked_after`). The mark is written first, so a
+    failure part way leaves nothing usable."""
     try:
+        await kv.set(_revoked_pk(user_id), str(int(time.time())), REVOKED_MARK_SECONDS)
         await kv.delete_prefix(_pk(user_id), "")
     except kv.KvUnavailable as exc:
         raise _unavailable() from exc

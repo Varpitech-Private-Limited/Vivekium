@@ -35,7 +35,7 @@ from app.core.config import get_settings
 from app.core.db import superadmin_scope
 from app.main import app
 from app.schemas.companies import StaffOut
-from app.services import firebase_auth, rate_limit
+from app.services import auth_sessions, firebase_auth, rate_limit
 from app.services.firebase_auth import FirebaseIdentity
 from app.workers import dispatch
 
@@ -79,11 +79,11 @@ def world(monkeypatch, state_table):
     tag = uuid.uuid4().hex[:10]
     tenants: list[uuid.UUID] = []
 
-    def identity(email: str, *, verified: bool = True) -> str:
+    def identity(email: str, *, verified: bool = True, provider: str = "password") -> str:
         token = f"tok-{uuid.uuid4().hex}"
         identities[token] = FirebaseIdentity(
             uid=f"fb-{uuid.uuid4().hex}", email=email, name="Person",
-            provider="password", email_verified=verified,
+            provider=provider, email_verified=verified,
         )
         return token
 
@@ -216,6 +216,62 @@ def test_one_verified_person_switches_between_their_own_accounts(world):
     assert picked.json()["user"]["role"] == "recruiter"
     # The session the pick opened carries the same proof, so it switches back.
     assert world.offered(http) == {str(candidate), str(recruiter)}
+
+
+def test_a_google_sign_in_is_not_offered_a_password_only_seat(world):
+    """The provider rule of a fresh sign-in holds for a switch: a company seat
+    takes a password, so a Google session is not offered one."""
+    address = world.email("google")
+    candidate = world.user(address, "candidate")
+    seat = world.user(address, "recruiter", tenant_id=world.tenant())
+    http = world.client()
+    world.sign_in(http, world.identity(address, provider="google.com"), "candidate_login")
+
+    assert world.offered(http) == {str(candidate)}
+    assert str(seat) not in world.offered(http)
+
+
+def test_a_switch_offer_dies_with_the_session_that_made_it(world):
+    address = world.email("ended")
+    world.user(address, "candidate")
+    seat = world.user(address, "recruiter", tenant_id=world.tenant())
+    http = world.client()
+    world.sign_in(http, world.identity(address), "candidate_login")
+    token = http.post(f"{AUTH}/workspaces").json()["context_token"]
+    assert http.post(f"{AUTH}/logout").status_code == 200
+
+    picked = world.client().post(
+        f"{AUTH}/select-context", json={"context_token": token, "user_id": str(seat)}
+    )
+    assert picked.status_code == 401, picked.text
+    status = _run(_exec("SELECT status FROM users WHERE id = :i", {"i": str(seat)}))
+    assert status[0][0] == "active"
+
+
+def test_a_chooser_token_dies_when_the_accounts_sessions_are_revoked(world):
+    address = world.email("chooser")
+    first = world.user(address, "recruiter", tenant_id=world.tenant())
+    second = world.user(address, "recruiter", tenant_id=world.tenant())
+    token = world.identity(address)
+
+    # The positive control: the chooser opens either account.
+    chooser = world.sign_in(world.client(), token, "company_login")
+    assert {c["user_id"] for c in chooser["contexts"]} == {str(first), str(second)}
+    picked = world.client().post(
+        f"{AUTH}/select-context",
+        json={"context_token": chooser["context_token"], "user_id": str(second)},
+    )
+    assert picked.status_code == 200, picked.text
+
+    # A password reset revokes every session of the account, and with them
+    # any chooser token minted before it.
+    chooser = world.sign_in(world.client(), token, "company_login")
+    _run(auth_sessions.revoke_all(first))
+    refused = world.client().post(
+        f"{AUTH}/select-context",
+        json={"context_token": chooser["context_token"], "user_id": str(first)},
+    )
+    assert refused.status_code == 401, refused.text
 
 
 # ── The staff invitation link goes to the mailbox only ───────────────────────
