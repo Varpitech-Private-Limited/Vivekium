@@ -492,7 +492,15 @@ class EvaluatorInput:
 
 
 MAX_DROPPED_REFS = 10
-DROPPED_REF_CHARS = 64
+
+
+def ref_digest(ref: str) -> str:
+    """A short hash of a ref the evaluator invented. The text itself is never
+    stored: it is the model's and may be the candidate's, and a NUL or a lone
+    surrogate in it would abort the JSONB write and the scoring transaction."""
+    import hashlib  # noqa: PLC0415
+
+    return hashlib.sha256(ref.encode("utf-8", "surrogatepass")).hexdigest()[:12]
 
 
 @dataclass
@@ -523,8 +531,9 @@ class DimensionResult:
     per_competency: dict[str, str] = field(default_factory=dict)
     #: Refs the evaluator cited that it was never shown (AI-02): a defect of
     #: this answer, recorded on the result rather than only in a log line.
-    #: Each is cut to `DROPPED_REF_CHARS` and at most `MAX_DROPPED_REFS` kept,
-    #: because the text is the model's and may be the candidate's.
+    #: How many, and a `ref_digest` of at most `MAX_DROPPED_REFS` of them;
+    #: never the text.
+    dropped_count: int = 0
     dropped_refs: tuple[str, ...] = ()
 
     @property
@@ -538,6 +547,7 @@ class DimensionResult:
             "evidence_refs": list(self.evidence_refs),
             "insufficient_evidence": self.insufficient_evidence,
             "per_competency": dict(self.per_competency),
+            "dropped_count": self.dropped_count,
             "dropped_refs": list(self.dropped_refs),
         }
 

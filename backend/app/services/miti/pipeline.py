@@ -323,6 +323,7 @@ def parse_result(
         if ref is not None and str(ref).strip()
     )
     dropped: tuple[str, ...] = ()
+    dropped_unknown: list[str] = []
     if supplied_refs is not None:
         unknown = [ref for ref in refs if ref not in supplied_refs]
         if unknown:
@@ -330,9 +331,9 @@ def parse_result(
                 "miti.citation_not_supplied dimension=%s dropped=%d", dimension, len(unknown)
             )
             refs = tuple(ref for ref in refs if ref in supplied_refs)
+            dropped_unknown = unknown
             dropped = tuple(
-                ref[: dimensions.DROPPED_REF_CHARS]
-                for ref in unknown[: dimensions.MAX_DROPPED_REFS]
+                dimensions.ref_digest(ref) for ref in unknown[: dimensions.MAX_DROPPED_REFS]
             )
     insufficient = bool(payload.get("insufficient_evidence"))
     if not refs and not insufficient:
@@ -341,6 +342,7 @@ def parse_result(
         # a citation or not reported at all.
         return replace(
             _degraded(dimension, "band given with no evidence citation"),
+            dropped_count=len(dropped_unknown),
             dropped_refs=dropped,
         )
     per_competency = {
@@ -356,6 +358,7 @@ def parse_result(
         rationale=str(payload.get("rationale") or "").strip(),
         insufficient_evidence=insufficient,
         per_competency=per_competency,
+        dropped_count=len(dropped_unknown),
         dropped_refs=dropped,
     )
 

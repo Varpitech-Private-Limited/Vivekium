@@ -94,8 +94,9 @@ def test_a_ref_the_model_copies_from_candidate_text_is_dropped_and_recorded() ->
 
     result = asyncio.run(pipeline._run_evaluator(payload, _invoke))
     assert result.evidence_refs == ("e1",)
-    assert result.dropped_refs == ("ev-forged",)
-    assert result.as_dict()["dropped_refs"] == ["ev-forged"]
+    assert result.dropped_count == 1
+    assert result.dropped_refs == (dimensions.ref_digest("ev-forged"),)
+    assert "ev-forged" not in json.dumps(result.as_dict())
 
 
 def test_a_band_resting_only_on_a_forged_ref_is_not_a_grade() -> None:
@@ -110,7 +111,7 @@ def test_a_band_resting_only_on_a_forged_ref_is_not_a_grade() -> None:
     result = asyncio.run(pipeline._run_evaluator(payload, _invoke))
     assert result.insufficient_evidence is True
     assert result.evidence_refs == ()
-    assert result.dropped_refs == ("ev-forged",)
+    assert result.dropped_count == 1 and len(result.dropped_refs) == 1
 
 
 def test_a_clean_answer_records_no_dropped_ref() -> None:
@@ -118,4 +119,43 @@ def test_a_clean_answer_records_no_dropped_ref() -> None:
         {"band": "solid", "evidence_refs": ["e1"]}, "track_record_impact",
         supplied_refs=frozenset({"e1"}),
     )
-    assert result.dropped_refs == ()
+    assert result.dropped_refs == () and result.dropped_count == 0
+
+
+#: What a model can put in a ref that Postgres JSONB refuses.
+UNSTORABLE_REFS = ["ev\u0000nul", "ev\ud800lone", "x" * 5000]
+
+
+def test_a_dropped_ref_that_jsonb_would_refuse_is_stored_as_a_digest() -> None:
+    """Lead review of AI-02: model text in a dropped ref never reaches the
+    stored outcome, so a NUL or a lone surrogate cannot abort the write."""
+    result = pipeline.parse_result(
+        {"band": "solid", "evidence_refs": [*UNSTORABLE_REFS, "e1"]},
+        "track_record_impact", supplied_refs=frozenset({"e1"}),
+    )
+    assert result.dropped_count == 3
+    stored = json.dumps(result.as_dict(), ensure_ascii=False)
+    stored.encode("utf-8")  # a lone surrogate would raise here
+    assert "\x00" not in stored and "\\u0000" not in stored
+    assert all(len(d) == 12 and set(d) <= set("0123456789abcdef") for d in result.dropped_refs)
+
+
+async def test_a_dropped_ref_that_jsonb_would_refuse_persists() -> None:
+    """The same outcome, written to real Postgres as JSONB."""
+    from sqlalchemy import text
+
+    from app.core.db import get_engine
+
+    result = pipeline.parse_result(
+        {"band": "solid", "evidence_refs": [*UNSTORABLE_REFS, "e1"]},
+        "track_record_impact", supplied_refs=frozenset({"e1"}),
+    )
+    async with get_engine().connect() as conn:
+        stored = (
+            await conn.execute(
+                text("SELECT CAST(:doc AS jsonb) -> 'dropped_count'"),
+                {"doc": json.dumps(result.as_dict(), ensure_ascii=False)},
+            )
+        ).scalar_one()
+    await get_engine().dispose()
+    assert stored == 3
