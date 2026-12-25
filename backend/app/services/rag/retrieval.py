@@ -54,7 +54,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.services.embeddings import EmbeddingError, embed_query
+from app.services.embeddings import EmbeddingError, current_stamp, embed_query
 from app.services.rag import chunking, reranker
 from app.services.safety import content as safety_content
 
@@ -230,15 +230,32 @@ async def _semantic(
     rows = await session.execute(
         text(
             f"""
-            SELECT id FROM context_chunks
+            SELECT id,
+                   (embedding_model IS NOT DISTINCT FROM :embedding_model
+                    AND embedding_contract_version
+                        IS NOT DISTINCT FROM :embedding_contract_version) AS same_space
+              FROM context_chunks
              WHERE embedding IS NOT NULL {where}
              ORDER BY embedding <=> CAST(:query_vector AS vector)
              LIMIT :depth
             """
         ),
-        {**params, "query_vector": _vector_literal(query_vector), "depth": depth},
+        {
+            **params,
+            **current_stamp(),
+            "query_vector": _vector_literal(query_vector),
+            "depth": depth,
+        },
     )
-    return [row.id for row in rows]
+    fetched = rows.all()
+    # AI-04: a chunk stamped with another model or contract sits in another
+    # space; its distance to this query means nothing. Excluded, and counted,
+    # until `pickready.repair_semantic_index` re-embeds it. Filtered after the
+    # ANN scan rather than in its predicate, so the scan keeps its index.
+    stale = sum(1 for row in fetched if not row.same_space)
+    if stale:
+        logger.warning("rag.retrieval.stale_vectors_excluded count=%d", stale)
+    return [row.id for row in fetched if row.same_space]
 
 
 def _tsquery(query: str) -> str:
