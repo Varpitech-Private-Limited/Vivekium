@@ -61,6 +61,18 @@ _YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
 _EM_DASH = chr(8212)
 
 
+_TEXT_FIELDS = (
+    "candidate_name", "employer_name", "designation", "hr_name", "recruiter_team",
+)
+
+
+def normalise_fact(value: str) -> str:
+    """A typed fact as the email may carry it: visible characters only, one
+    line, and no angle bracket."""
+    flat = " ".join(fragments.visible(str(value or "")).split())
+    return flat.replace("<", "").replace(">", "").strip()
+
+
 @dataclass(frozen=True)
 class FactBlock:
     """Everything the agent is allowed to know. Frozen, and built from rows.
@@ -77,6 +89,13 @@ class FactBlock:
     ended_on: date
     hr_name: str
     recruiter_team: str
+
+    def __post_init__(self) -> None:
+        # Normalised ONCE, here: the prompt, the grounding check, the template
+        # and the subject all read this value, so they cannot disagree, and no
+        # value can carry a line break, a hidden character or a tag.
+        for name in _TEXT_FIELDS:
+            object.__setattr__(self, name, normalise_fact(getattr(self, name)))
 
     def period(self) -> tuple[str, str]:
         """The dates as the email will print them, so the grounding check and
@@ -149,19 +168,18 @@ def verify_grounding(body: str, facts: FactBlock) -> agent_loop.Critique:
     text = body or ""
 
     start, end = facts.period()
-    for label, value in (
-        ("the HR contact's name", facts.hr_name),
-        ("the candidate's name", facts.candidate_name),
-        ("the employer name", facts.employer_name),
-        ("the job title", facts.designation),
-        ("the employment start date", start),
-        ("the employment end date", end),
+    for key, value in (
+        ("hr_contact_name", facts.hr_name),
+        ("candidate_name", facts.candidate_name),
+        ("employer_name", facts.employer_name),
+        ("designation", facts.designation),
+        ("employment_start", start),
+        ("employment_end", end),
     ):
         if value and value not in text:
-            defects.append(
-                f"{label} is missing from the email. It must appear exactly as "
-                f'"{value}".'
-            )
+            # The field, never its value: a value is the candidate's text, and
+            # this line is fed back as an instruction (lead review of S3).
+            defects.append(f"{key} is missing from the email; copy {key} exactly from the facts.")
 
     invented = {
         match.group(0) for match in _YEAR_RE.finditer(text)

@@ -226,7 +226,7 @@ async def _context_prefix(text: str, capture: Capture) -> Any:
 
 
 async def _project_pack(text: str, capture: Capture) -> Any:
-    from app.services.projects import evidence, limits
+    from app.services.projects import evidence, limits, parsers
 
     record = {
         "technology_stack": {"languages": ["Python"], "technologies": ["Kafka"]},
@@ -237,7 +237,7 @@ async def _project_pack(text: str, capture: Capture) -> Any:
     }
     # A file whose path and excerpt carry the payload, as a parsed finding.
     unit = evidence.EvidenceUnit(
-        evidence.UNIT_TECHNOLOGY, "Kafka in use", f"src/{text}/ledger.py", "line 4",
+        parsers.UNIT_TECHNOLOGY, "Kafka in use", f"src/{text}/ledger.py", "line 4",
         ("ledger",), f"consumer = Consumer() {text}",
     )
     pack = evidence.build_evidence_pack(record, [unit], limits.from_settings())
