@@ -325,10 +325,13 @@ jobs:
           registry="${account}.dkr.ecr.${AWS_REGION}.amazonaws.com"
           echo "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           aws ecr get-login-password | crane auth login "$registry" -u AWS --password-stdin
-          copy() { # name digest; one repository, one tag per image
-            tag="${1}-sha-${GITHUB_SHA::12}"
+          copy() { # name digest; one repository, one tag per image build
+            # Tags are immutable in ECR. A full re-run rebuilds the images with new
+            # digests, so the tag names the digest too: a re-run that rebuilt gets
+            # its own tag, and a re-run of this job alone finds its tag already there.
+            digest="${2#sha256:}"
+            tag="${1}-sha-${GITHUB_SHA::12}-${digest::12}"
             dst="${registry}/${ECR_REPOSITORY}:${tag}"
-            # Tags are immutable in ECR, so a re-run finds the tag already there.
             if existing="$(crane digest "$dst" 2>/dev/null)"; then
               echo "${tag} already present"
             else
