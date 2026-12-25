@@ -76,7 +76,7 @@ cited). It crosses the tool boundary as its own READ tool instead.
 
 | Reader | From |
 |---|---|
-| Interview writer | `assessment_conversation/inputs.py` (W-106, built, release pending): resume passages per skill, project evidence once |
+| Interview writer | `assessment_conversation/inputs.py` (W-106, released 2026-12-25): resume passages per skill, project evidence once |
 | Miti | `assessment_pipeline/grading.py`: transcript passages per skill, before the grading call |
 | Siddhi | `assessment_pipeline/composition.py`: support passages per statement |
 

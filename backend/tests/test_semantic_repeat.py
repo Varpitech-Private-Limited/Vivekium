@@ -76,3 +76,26 @@ def test_a_short_question_is_not_matched_on_shingles_alone() -> None:
         "Why that database?", ["Why that queue?"]
     )
 
+
+
+def test_two_questions_on_one_project_and_skill_are_not_repeats() -> None:
+    # Live sample, 2026-12-25: the term rule called these the same question
+    # because both name one project and one skill.
+    assert not interviewer.is_semantic_repeat(
+        "In LedgerLens, how did SQL handle duplicate ledger rows?",
+        ["In LedgerLens, why did you pick SQL window functions for matching settlements?"],
+    )
+
+
+def test_the_interview_s_shared_context_is_not_what_makes_a_repeat() -> None:
+    asked = [
+        "Tell me about a time you found a data issue in the bank's nightly reporting pipelines close to a deadline?",
+        "When you moved the bank's nightly reporting pipelines to a scheduler, what drove your choice of tool?",
+        "In the bank's nightly reporting pipelines, how did you use SQL to prepare data for a report?",
+    ]
+    assert not interviewer.is_semantic_repeat(
+        "Tell me about a mistake you made in the bank's nightly reporting pipelines and how you corrected it?", asked,
+    )
+    assert interviewer.is_semantic_repeat(
+        "How did you use SQL to prepare the data for a report in the bank's nightly reporting pipelines?", asked,
+    )

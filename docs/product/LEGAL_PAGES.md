@@ -1,6 +1,6 @@
 # Legal pages: the published text and its open points
 
-**Status:** the owner's text of 2026-12-21 is published since 2026-12-22 ([record](../verification/OWNER_SPECS_RELEASE_2026-12-22.md)). No lawyer's review of it is recorded (OPEN O-L1). The additions in section 5 are released with W-88 on the owner's instruction of 2026-12-22; the lawyer has not reviewed them either. The assessment terms of W-106 (section 8) are built, release pending, and need legal review.
+**Status:** the owner's text of 2026-12-21 is published since 2026-12-22 ([record](../verification/OWNER_SPECS_RELEASE_2026-12-22.md)). No lawyer's review of it is recorded (OPEN O-L1). The additions in section 5 are released with W-88 on the owner's instruction of 2026-12-22; the lawyer has not reviewed them either. The assessment terms of W-106 (section 8) were released on 2026-12-25 and still need legal review.
 **Rule:** later owner statements win. This text replaces the draft set of 5 November 2026 and the rulings listed in section 3.
 
 ## 1. Where the text lives

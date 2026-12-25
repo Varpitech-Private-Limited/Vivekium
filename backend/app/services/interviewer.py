@@ -7,6 +7,8 @@ reworded question already asked is never asked again.
 """
 from __future__ import annotations
 
+from collections import Counter
+
 import re
 from typing import Any, Sequence
 
@@ -95,6 +97,10 @@ _SHINGLE_SIZE = 3
 #: catches the common case; this floor governs the near-miss, and two shingles
 #: of three consecutive content words each is already a strong signal.
 _MIN_SHINGLES = 2
+#: A word in this many earlier questions is shared context, not substance.
+_SHARED_CONTEXT_COUNT = 3
+#: The specific-term rule compares only questions naming at least this many terms.
+_MIN_TERMS = 3
 
 #: Share of shingles two questions must have in common. Set high on purpose: a
 #: false positive here silently throws away a well-written adaptive question and
@@ -162,23 +168,33 @@ def is_semantic_repeat(text: str, asked_before: Sequence[str] | None) -> bool:
     Compared on substance rather than on the exact string, because a model told
     not to repeat itself will cheerfully reword the same question and return it.
     """
-    words = _content_words(text)
+    asked = list(asked_before or ())
+    # Words most earlier questions share are the interview's context (the
+    # candidate's employer, project, pipeline), not what a question asks: a
+    # question that names them again is not a repeat for doing so.
+    shared = {
+        word for word, count in Counter(w for q in asked for w in set(_content_words(q))).items()
+        if count >= _SHARED_CONTEXT_COUNT
+    }
+    words = [w for w in _content_words(text) if w not in shared]
     if not words:
         return False
     terms = _tokens(text)
     shingles = _shingles(words)
 
-    for previous in asked_before or ():
-        earlier_words = _content_words(previous)
+    for previous in asked:
+        earlier_words = [w for w in _content_words(previous) if w not in shared]
         if not earlier_words:
             continue
         if words == earlier_words:
             # Identical once the filler is gone. No threshold can argue with
             # this one and none should have to.
             return True
-        if terms:
+        # Two or one named terms (a project and a skill) are shared by most
+        # questions about one skill; the term rule needs more to mean anything.
+        if len(terms) >= _MIN_TERMS:
             earlier_terms = _tokens(previous)
-            if earlier_terms and _overlap(terms, earlier_terms) > REPEAT_TERM_THRESHOLD:
+            if len(earlier_terms) >= _MIN_TERMS and _overlap(terms, earlier_terms) > REPEAT_TERM_THRESHOLD:
                 return True
         earlier_shingles = _shingles(earlier_words)
         if (

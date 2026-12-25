@@ -11,8 +11,9 @@ covered, because grading groups answers by skill (`competency_id`).
 from __future__ import annotations
 
 import itertools
+from collections import Counter
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Collection, Iterator, Sequence
 
 from app.services.assessment_contract import ContractSkill
@@ -44,6 +45,33 @@ ALWAYS_PREPARED = (1, 2)
 RESERVE_ORDINALS = (1001, 1002)
 
 
+#: The sides of a skill a question can take, per slot kind. Code hands each
+#: repeat of one skill in one kind the next angle, so the writer is never asked
+#: the same thing twice and the repeat check has nothing to refuse.
+ANGLES: dict[str, tuple[str, ...]] = {
+    CONCEPT: (
+        "how it works and why", "when to choose it over an alternative", "what goes wrong and how to find out why",
+        "how to make it faster or cheaper at scale", "how to keep it correct and tested", "a design decision it forces",
+        "a common misunderstanding about it", "how it changed in their own use over time",
+    ),
+    PROJECT: (
+        "why that stack, tool or method", "the hardest problem and how they solved it", "the old design against the new and what improved",
+        "how many users or what load it served, and how they knew", "how they tested it and kept quality", "what they would do next or differently",
+        "their own part against the team's", "how they measured success", "a trade-off they made and its cost",
+    ),
+    SITUATION: (
+        "a hard deadline", "a disagreement with a colleague", "a mistake they made", "unclear or changing requirements",
+        "helping a teammate who was stuck", "pressure from a customer or a senior person",
+    ),
+    DEPTH: ("a core process of the function and how they run it", "a metric they own and how they move it",
+            "a hard call within the function", "how the function works with others"),
+    STRATEGY: ("a big problem they framed and solved", "a choice between two strategies", "a market or business shift they responded to",
+               "a plan that failed and what they changed"),
+    LEADERSHIP: ("a crisis they led a team through", "building or changing a team", "a low performer they dealt with",
+                 "getting work done across teams they do not lead"),
+}
+
+
 @dataclass(frozen=True)
 class Slot:
     position: int
@@ -51,14 +79,18 @@ class Slot:
     skill_name: str
     competency_id: str
     phase: str
+    #: Which side of the skill this question takes, set in code so that two
+    #: questions on one skill and kind never ask the same thing (see ANGLES).
+    angle: str = ""
 
     def as_json(self) -> dict[str, Any]:
         return {"position": self.position, "slot": self.slot, "skill": self.skill_name,
-                "competency_id": self.competency_id, "phase": self.phase}
+                "competency_id": self.competency_id, "phase": self.phase, "angle": self.angle}
 
     @classmethod
     def from_json(cls, row: dict[str, Any]) -> "Slot":
-        return cls(int(row["position"]), row["slot"], row["skill"], str(row["competency_id"]), row["phase"])
+        return cls(int(row["position"]), row["slot"], row["skill"], str(row["competency_id"]), row["phase"],
+                   str(row.get("angle") or ""))
 
 
 def skill_key(name: str) -> str:
@@ -150,7 +182,7 @@ def plan_for(contract_or_inputs: Any, level: str, *, claimed: Collection[str] = 
         for n, kind in enumerate(kinds, start=1)
     ]
     _check(slots, must, behavioural)
-    return slots
+    return _with_angles(slots)
 
 
 def reserves_for(contract_or_inputs: Any, level: str, *, claimed: Collection[str] = ()) -> list[Slot]:
@@ -158,8 +190,28 @@ def reserves_for(contract_or_inputs: Any, level: str, *, claimed: Collection[str
     slots = plan_for(contract_or_inputs, level, claimed=claimed)
     work = next(s for s in slots if s.slot == PROJECT)
     people = next(s for s in slots if s.slot in (SITUATION, LEADERSHIP))
-    return [Slot(ordinal, base.slot, base.skill_name, base.competency_id, "reserve")
-            for ordinal, base in zip(RESERVE_ORDINALS, (work, people))]
+    taken = Counter((s.slot, s.competency_id) for s in slots)
+    return [
+        Slot(ordinal, base.slot, base.skill_name, base.competency_id, "reserve",
+             _angle(base.slot, taken[(base.slot, base.competency_id)]))
+        for ordinal, base in zip(RESERVE_ORDINALS, (work, people))
+    ]
+
+
+def _angle(kind: str, occurrence: int) -> str:
+    angles = ANGLES[kind]
+    return angles[occurrence % len(angles)]
+
+
+def _with_angles(slots: list[Slot]) -> list[Slot]:
+    """Give each repeat of one skill in one kind the next angle, in order."""
+    seen: Counter[tuple[str, str]] = Counter()
+    out = []
+    for slot in slots:
+        key = (slot.slot, slot.competency_id)
+        out.append(replace(slot, angle=_angle(slot.slot, seen[key])))
+        seen[key] += 1
+    return out
 
 
 def _check(slots: list[Slot], must: list[ContractSkill], behavioural: list[ContractSkill]) -> None:

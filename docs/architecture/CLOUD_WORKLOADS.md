@@ -49,7 +49,7 @@ Two things wake the database for nobody today and change: the landing page write
 
 ## 3. Group 3: background work
 
-All work is queued in SQS and keeps the `background_jobs` ledger as the status of record. Each queue has a dead-letter queue with an alarm and its own concurrency cap, so bulk work cannot use up the model quota a candidate is waiting on. Idle queue polling costs cents to about a dollar a month (E). Built (3.5): two worker functions run one handler, `worker` (120 s) for waiting-person and mail and `worker-long` (900 s) for scoring, bulk and data-duties, one message per invocation. The pinned task-to-queue table is `backend/tests/test_task_registry.py`; it adds `write_interview_question` to waiting-person (W-106, built, release pending; the paper's `review_paper_coding` and the batch `transcribe_voice_answer` go with it).
+All work is queued in SQS and keeps the `background_jobs` ledger as the status of record. Each queue has a dead-letter queue with an alarm and its own concurrency cap, so bulk work cannot use up the model quota a candidate is waiting on. Idle queue polling costs cents to about a dollar a month (E). Built (3.5): two worker functions run one handler, `worker` (120 s) for waiting-person and mail and `worker-long` (900 s) for scoring, bulk and data-duties, one message per invocation. The pinned task-to-queue table is `backend/tests/test_task_registry.py`; it adds `write_interview_question` to waiting-person (W-106, released 2026-12-25; the paper's `review_paper_coding` and the batch `transcribe_voice_answer` go with it).
 
 | Queue | Tasks | Placement | Why |
 |---|---|---|---|
@@ -59,7 +59,7 @@ All work is queued in SQS and keeps the `background_jobs` ledger as the status o
 | **Mail** | `send_email`, `send_lifecycle_email`, `send_application_confirmation`, `send_assessment_invitation`, `send_assessment_reminder`, `notify_candidate_of_message`, `notify_support_message`, `send_bgv_inquiry`, `send_credit_warning_email`, `send_credit_invoice_email` | Function | Short; capped at the mail send rate |
 | **Data duties** | `cascade_erasure`, `release_held_assessments`, `bgv_auto_maintenance` and the timed jobs of group 4 | Function | Short, retried |
 
-No workload runs in a container. Video processing was the last one, and it went with the session recording (W-106, built, release pending): no new video is recorded, and the media task and its Terraform module are removed. Spoken answers stream through the `voice-relay` function (the api image, relay routes only), which records nothing.
+No workload runs in a container. Video processing was the last one, and it went with the session recording (W-106, released 2026-12-25): no new video is recorded, and the media task and its Terraform module are removed. Spoken answers stream through the `voice-relay` function (the api image, relay routes only), which records nothing.
 
 ## 4. Group 4: timed jobs
 
@@ -82,7 +82,7 @@ Trade-off: a silently lost task is found within an hour in working hours and by 
 | Workload | Placement | Why | Start, speed, scale | Cost and trade-off |
 |---|---|---|---|---|
 | Watching a stored video | Browser from a signed link, for videos stored before W-106 | No server decoding | Plays as it loads | Download traffic only |
-| Voice to text | Amazon Transcribe streaming, browser to AWS on a URL the API presigns (W-106, built, release pending) | The candidate sees the words while speaking | No server work: the API only signs; capped at 25 concurrent streams by the account quota ([../operations/TRANSCRIBE_STREAMING.md](../operations/TRANSCRIBE_STREAMING.md)) | No audio stored, no job, no bucket |
+| Voice to text | Sarvam AI realtime (`saaras:v4`) through the `voice-relay` function in response streaming mode, with Amazon Transcribe streaming on a URL the API presigns as the fallback (W-106, W-107, released 2026-12-25) | The candidate sees the words while speaking | The relay holds one Sarvam socket per mic session, at most 300 s; Transcribe needs no server work, the API only signs; capped at 25 concurrent streams by the account quota ([../operations/TRANSCRIBE_STREAMING.md](../operations/TRANSCRIBE_STREAMING.md)) | No audio stored, no job, no bucket |
 | Project parsing (ZIP, GitHub) | Own function, more disk and memory, least permissions | Candidate waits at upload (S-30); each run is isolated, which suits untrusted files | Cold start seconds (E); 100 MB projects fit | Large repositories need strict size caps |
 | Resume reading, report PDF | Bulk queue; PDF inside the API | Short | Fine | none |
 | Models and embeddings | OpenAI and Voyage API calls from the functions above (A-32) | Not a compute workload | Rate limits are the limit | New database starts empty, so nothing is re-embedded at launch |
@@ -92,11 +92,11 @@ Trade-off: a silently lost task is found within an hour in working hours and by 
 
 ### Video processing
 
-No new assessment records video (W-106, built, release pending), so there is nothing to re-encode; the measurement that weighed the re-encode is in `git show 68409fc3:docs/architecture/CLOUD_WORKLOADS.md`. Videos stored before W-106 are only watched and downloaded.
+No new assessment records video (W-106, released 2026-12-25), so there is nothing to re-encode; the measurement that weighed the re-encode is in `git show 68409fc3:docs/architecture/CLOUD_WORKLOADS.md`. Videos stored before W-106 are only watched and downloaded.
 
 ## 6. Removed workloads
 
-The speaker analysis service (P-32); the code sandbox and its tasks (S-20; deleted 2026-12-23, never enabled in production, [record](../history/removal-code-sandbox-2026-12-23.md)); with W-106 (built, release pending): `transcribe_voice_answer` and the voice working bucket grants, `review_paper_coding`, the video upload and `process_assessment_video` with its container; demo mode (I-36); OpenAI and Voyage (A-26).
+The speaker analysis service (P-32); the code sandbox and its tasks (S-20; deleted 2026-12-23, never enabled in production, [record](../history/removal-code-sandbox-2026-12-23.md)); with W-106 (released 2026-12-25): `transcribe_voice_answer` and the voice working bucket grants, `review_paper_coding`, the video upload and `process_assessment_video` with its container; demo mode (I-36); OpenAI and Voyage (A-26).
 
 ## 7. Latency a person will feel
 

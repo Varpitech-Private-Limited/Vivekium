@@ -64,7 +64,7 @@ Details in [engineering/documentation-policy.md](engineering/documentation-polic
 | [EMAIL_DELIVERY.md](architecture/EMAIL_DELIVERY.md) | Platform email: providers, senders, retries, bounces, SES status |
 | [AI_DESIGN.md](architecture/AI_DESIGN.md) | New models, approved AI fixes and principles; decided, pending |
 | [AI_RUNTIME.md](architecture/AI_RUNTIME.md) | The AI runtime as built: retrieval, tool layer, scoring lock, evaluation, and what is not built |
-| [AI_INTERVIEW_DESIGN.md](architecture/AI_INTERVIEW_DESIGN.md) | The Vivekium AI interview: slot plan, turns and guardrails, the API, grading, voice, restart (W-106, built, release pending) |
+| [AI_INTERVIEW_DESIGN.md](architecture/AI_INTERVIEW_DESIGN.md) | The Vivekium AI interview: slot plan, turns and guardrails, the API, grading, voice, restart (W-106, released 2026-12-25) |
 | [JOB_ACCESS_AND_INTELLIGENCE.md](architecture/JOB_ACCESS_AND_INTELLIGENCE.md) | Job teams, access and the Intelligence Dashboard: the contracts |
 | [sign-in-across-hosts.md](architecture/sign-in-across-hosts.md) | Sign-in on `vivekium.com`, product on `app.vivekium.com`, staff on `admin.vivekium.com` only: how the session crosses (V-51, W-97) |
 | [adr/](architecture/adr/) | Architecture decision records |
@@ -144,6 +144,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md](verification/STAFF_HOST_AND_CANDIDATES_RELEASE_2026-12-23.md) | Staff host, two-way sign-in, demo scope and the candidates page: release and live check, 2026-12-23 |
 | [DEMO_WALK_2026-12-23.md](verification/DEMO_WALK_2026-12-23.md) | Every page and control of the demo walked in CI as every sample person: 0 faults |
 | [ASSESSMENT_RELEASE_2026-12-24.md](verification/ASSESSMENT_RELEASE_2026-12-24.md) | The 30 question paper, readiness, projects, V-HINT report 4.0 and the demo (W-89 to W-99): release and live check, 2026-12-24 |
+| [AI_INTERVIEW_RELEASE_2026-12-25.md](verification/AI_INTERVIEW_RELEASE_2026-12-25.md) | The Vivekium AI interview and Sarvam voice relay (W-106, W-107): release, live checks and what was not checked, 2026-12-25 |
 | [SITE_REWORK_RELEASE_2026-12-24.md](verification/SITE_REWORK_RELEASE_2026-12-24.md) | The website rework, light only and violet as accent (W-102 to W-105): release and live check, 2026-12-24 |
 | [DEMO_DATA_RELEASE_2026-12-24.md](verification/DEMO_DATA_RELEASE_2026-12-24.md) | The demo's sample names and the jobs across industries (W-101): release and live check, 2026-12-24 |
 | [OWNER_SPECS_RELEASE_2026-12-22.md](verification/OWNER_SPECS_RELEASE_2026-12-22.md) | The release of job access, the Intelligence Dashboard and the owner's website text |

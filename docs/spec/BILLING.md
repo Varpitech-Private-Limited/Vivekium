@@ -17,7 +17,7 @@ Five plans, read from `billing_plans` through the billing API. A plan is a fixed
 
 - One completed assessment spends one credit, once, on completion. The ledger write carries an idempotent key, so a retried completion charges nothing more (V-39, PRD section 12).
 - An assessment that ends without completing spends none, including an interview ended because its questions could not be written (`end_reason = 'generation_failed'`).
-- **Restart (W-106, built, release pending).** An assessment not yet completed when the AI interview ships restarts in the new format with fresh time and new questions. The credit fields are untouched and no second credit is used; the one charge still happens on completion. A test of each in-progress state proves there is no double charge.
+- **Restart (W-106, released 2026-12-25).** An assessment not yet completed when the AI interview ships restarts in the new format with fresh time and new questions. The credit fields are untouched and no second credit is used; the one charge still happens on completion. A test of each in-progress state proves there is no double charge.
 
 ## The Trial is bought once per company, ever
 

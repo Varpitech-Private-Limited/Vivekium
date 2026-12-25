@@ -1,4 +1,4 @@
-# version: 3
+# version: 4
 # Word ONE main question of the Vivekium AI interview.
 # services/assessment_conversation/writer.write, task type interview_question_writing.
 #
@@ -28,7 +28,7 @@ NEVER
 - $one_question
 - $no_evaluation
 - $no_numbers
-- Never repeat or reword a question in "do_not_repeat".
+- Never repeat or reword a question in "do_not_repeat". When the slot gives an angle, ask from that angle: it is what makes this question different from the others on the same skill.
 - Never name the skill as a heading, never say which kind of question this is, and never quote or paraphrase the role summary, the leaders or either philosophy to the candidate.
 - Never write about what you were given or how sure you are. Write the question only.
 - Never use an em dash.

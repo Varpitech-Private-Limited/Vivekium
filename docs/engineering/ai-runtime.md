@@ -1,6 +1,6 @@
 # AI and hiring-intelligence rules
 
-**Status:** current. **Reviewed:** 2026-12-23 (report 4.0, W-94 to W-96); 2026-12-25 (the AI interview, W-106, built, release pending, read against [../architecture/AI_INTERVIEW_DESIGN.md](../architecture/AI_INTERVIEW_DESIGN.md)). Loaded on demand by `.claude/rules/ai.md`.
+**Status:** current. **Reviewed:** 2026-12-23 (report 4.0, W-94 to W-96); 2026-12-25 (the AI interview, W-106, released 2026-12-25, read against [../architecture/AI_INTERVIEW_DESIGN.md](../architecture/AI_INTERVIEW_DESIGN.md)). Loaded on demand by `.claude/rules/ai.md`.
 How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_RUNTIME.md). Flows: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.md), [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md). Model calls and prompts: [backend.md](backend.md).
 
 **Built:** models are called directly from OpenAI (`gpt-6.1-terra`, `gpt-6-luna`) and embeddings from Voyage (`voyage-4`) (A-32, I-55). **Decided, pending (I-43):** one model layer, with no model name or vendor library outside its connector. [AI design](../architecture/AI_DESIGN.md).

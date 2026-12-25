@@ -1,6 +1,6 @@
 # Transcribe streaming runbook
 
-**Status:** built, release pending (register W-106). **Reviewed:** 2026-12-25 against the owner's AI interview specification of 2026-12-24 and [../architecture/AI_INTERVIEW_DESIGN.md](../architecture/AI_INTERVIEW_DESIGN.md) section 7. The account facts below were reported on 2026-12-24 and were not re-checked for this page; evidence of a live check belongs in `docs/verification/`. Account, region and profile: [DEPLOY_AWS.md](DEPLOY_AWS.md). Other alarms: [ALARM_RUNBOOK.md](ALARM_RUNBOOK.md).
+**Status:** current. Released 2026-12-25 (register W-106, W-107, [evidence](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md)). **Reviewed:** 2026-12-25 against the owner's AI interview specification of 2026-12-24 and [../architecture/AI_INTERVIEW_DESIGN.md](../architecture/AI_INTERVIEW_DESIGN.md) section 7. The account facts below were checked with the operator profile on 2026-12-24 and 25; the record is [AI_INTERVIEW_RELEASE_2026-12-25.md](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md). Account, region and profile: [DEPLOY_AWS.md](DEPLOY_AWS.md). Other alarms: [ALARM_RUNBOOK.md](ALARM_RUNBOOK.md).
 
 ## What runs
 
