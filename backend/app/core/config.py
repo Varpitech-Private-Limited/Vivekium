@@ -313,6 +313,10 @@ class Settings(BaseSettings):
     # work only. Unset keys raise for the tasks that need them, never a switch.
     openai_gpt_sol: str = ""
     openai_gpt_astra: str = ""
+    # Strict structured output: every JSON call sends its schema from
+    # `config/output_schemas.py` instead of `json_object`. Off until the lead's
+    # live check.
+    llm_strict_json_schema: bool = False
 
     # `llm_key_encryption_secret` WAS DELETED ON 2026-09-24. Nothing in the tree
     # read it: the router that decrypted the multi-vendor key roster went with

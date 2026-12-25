@@ -62,7 +62,7 @@ Vendors are OpenAI for models and Voyage for embeddings and reranking, called di
 | Tasks | Ask for a tier (luna, terra, sol, astra), never a model name. Code picks the tier, never a model's confidence |
 | Model list | One data file, `config/model_registry.json`: per model the tier, key, accepted effort levels, fixed-shape answers, caching, batch, and prices dated 2026-12-26 with their source; per task the tier, effort, completion limit and whether a person waits |
 | Connector | One module per vendor: OpenAI for models, Voyage for embeddings and reranking |
-| Request and answer | One neutral shape, with token counts and finish reason normalised; a setting a model cannot take is dropped and recorded |
+| Request and answer | One neutral shape, with token counts and finish reason normalised; a setting a model cannot take is dropped and recorded. Fixed-shape answers: every JSON call has a schema in `config/output_schemas.py` (a task with several shapes names its schema at the call), sent as a strict `json_schema` when `LLM_STRICT_JSON_SCHEMA` is on (default off). Four per-call-keyed shapes (Miti per-competency bands, V-HINT tagging, writing, join and stay) are sent as non-strict schemas. The callers' validators still decide meaning |
 | Other services | Speech, storage, queues, short-term store, mail, sign-in, payments and web search each sit behind a connector module |
 | Guard | A test fails when a vendor library or a model name appears outside its connector or the list file |
 | Changing a model | Edit the list file; it ships only after agreeing with the human-checked samples (fix 14) |

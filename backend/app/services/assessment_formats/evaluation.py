@@ -201,7 +201,8 @@ async def evaluate(
         if reflection:
             messages.append({"role": "user", "content": reflection})
         raw = await llm_router.invoke_llm(
-            "answer_evaluation", messages, response_format_json=True, session=session
+            "answer_evaluation", messages, response_format_json=True, session=session,
+            schema="evidence_answer_evaluation",
         )
         return _parse(raw, criteria)
 

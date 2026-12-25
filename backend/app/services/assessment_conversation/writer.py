@@ -317,7 +317,7 @@ async def _rubric(
     async def execute(reflection: str) -> dict[str, Any]:
         raw = await llm_router.invoke_llm(
             WRITE_TASK, _messages(system, payload, reflection), response_format_json=True,
-            session=session, total_budget=_budget(deadline),
+            session=session, total_budget=_budget(deadline), schema="interview_rubric",
         )
         return _rubric_of(json.loads(raw))
 

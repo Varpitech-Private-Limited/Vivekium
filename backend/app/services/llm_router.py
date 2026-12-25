@@ -217,6 +217,7 @@ from app.config.llm_providers import (
     timeout_for,
     total_budget_for,
 )
+from app.config import output_schemas
 from app.services import context_budget, cost_telemetry
 from app.services.observability import otel
 from app.services.agent_loop import reflection_text
@@ -893,18 +894,59 @@ def split_system(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, An
 #: the product gave up.
 _SEED = 20260829
 
+
+@dataclass(frozen=True)
+class RequestShape:
+    """What a call asks of the vendor besides its messages: the answer format
+    and the trace's label for it. Built once per logical call by
+    `request_shape`, shared with `services/llm_batch`."""
+
+    #: None for a text call; `json_object` or a `json_schema` format otherwise.
+    response_format: dict[str, Any] | None
+    #: `output_schemas.MODE_*`, recorded on the call's trace.
+    schema_mode: str
+
+    @property
+    def is_legacy(self) -> bool:
+        """True when the request is the shape every call had before M2."""
+        return self.schema_mode in (output_schemas.MODE_TEXT, output_schemas.MODE_JSON_OBJECT)
+
+
+def request_shape(
+    task_type: str, model: str, *, json_mode: bool, schema: str | None = None
+) -> RequestShape:
+    """The answer format for one call, from the settings and the schema table.
+
+    With `LLM_STRICT_JSON_SCHEMA` on, a JSON call sends its schema and never
+    `json_object`; a JSON task with no schema raises (a programming error).
+    """
+    from app.core.config import get_settings  # noqa: PLC0415 -- import cycle
+
+    if not json_mode:
+        return RequestShape(None, output_schemas.MODE_TEXT)
+    if not get_settings().llm_strict_json_schema:
+        return RequestShape(dict(JSON_OBJECT_RESPONSE_FORMAT), output_schemas.MODE_JSON_OBJECT)
+    response_format, mode = output_schemas.json_schema_format(
+        output_schemas.schema_name_for(task_type, schema)
+    )
+    return RequestShape(response_format, mode)
+
+
 def build_payload(
     *,
     model: str,
     messages: list[dict[str, Any]],
     json_mode: bool,
     max_tokens: int,
+    response_format: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The request body, built once so the shape is reviewable in one place.
 
     The system prompt goes back on the FRONT of the message array, which is
     where Chat Completions takes it. There is no prefill and no trailing
-    assistant turn: JSON mode is `response_format`, natively.
+    assistant turn: JSON mode is `response_format`, natively. A JSON call with
+    no `response_format` given sends `json_object`; `request_shape` decides
+    when a strict schema goes instead.
     """
     system, turns = split_system(messages)
     payload: dict[str, Any] = {
@@ -954,7 +996,9 @@ def build_payload(
         # the system suffix is what the API demands before it will accept the
         # format at all, because the token "json" must appear in the messages.
         system = f"{system}\n\n{_JSON_SYSTEM_SUFFIX}".strip()
-        payload["response_format"] = dict(JSON_OBJECT_RESPONSE_FORMAT)
+        payload["response_format"] = (
+            dict(response_format) if response_format else dict(JSON_OBJECT_RESPONSE_FORMAT)
+        )
     if system:
         payload["messages"] = [{"role": "system", "content": system}] + turns
     return payload
@@ -1049,12 +1093,14 @@ async def _call_openai(
     messages: list[dict[str, Any]],
     json_mode: bool,
     max_tokens: int,
+    shape: RequestShape | None = None,
 ) -> _Result:
     payload = build_payload(
         model=model,
         messages=messages,
         json_mode=json_mode,
         max_tokens=max_tokens,
+        response_format=shape.response_format if shape else None,
     )
     resp = await client.post(
         OPENAI_CHAT_COMPLETIONS_URL,
@@ -1147,6 +1193,12 @@ class _RouteContext:
     #: How many truncation retries this call has made, bounded by
     #: `MAX_TRUNCATION_RETRIES`. Each one doubles `max_tokens` above.
     truncations: int = 0
+    #: The answer format (M2). Passed to the call layer only when it differs
+    #: from the legacy shape, so a call layer stub with the old signature
+    #: keeps working while the settings are off.
+    shape: RequestShape = field(
+        default_factory=lambda: RequestShape(None, output_schemas.MODE_TEXT)
+    )
     #: True when the LAST attempt came back truncated, read by
     #: `_invoke_llm_inner` to raise `ResponseTruncated` rather than the generic
     #: exhaustion error. Cleared by any later attempt that fails differently, so
@@ -1290,6 +1342,7 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
             outgoing,
             ctx.json_mode,
             ctx.max_tokens,
+            **({} if ctx.shape.is_legacy else {"shape": ctx.shape}),
         )
     except Exception as exc:  # noqa: BLE001 -- classified immediately below
         elapsed = time.monotonic() - started
@@ -1366,6 +1419,7 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
                     messages=outgoing,
                     json_mode=ctx.json_mode,
                     max_tokens=ctx.max_tokens,
+                    response_format=ctx.shape.response_format,
                 ),
             ):
                 ctx.errors.append(f"known request hazard: {hazard}")
@@ -1637,6 +1691,7 @@ async def invoke_llm(
     validate: Callable[[str], None] | None = None,
     *,
     tier_override: str | None = None,
+    schema: str | None = None,
 ) -> str:
     """Run a completion for `task_type` through the router.
 
@@ -1668,6 +1723,9 @@ async def invoke_llm(
 
     `tier_override` runs the task on another tier's model, and is refused
     unless the call is inside `evaluation_run()` (the comparison runner).
+
+    `schema` names the answer shape in `config/output_schemas.py` for a task
+    with several JSON shapes; a task with one uses its default.
     """
     if validate is not None and not response_format_json:
         raise ValueError(
@@ -1689,7 +1747,10 @@ async def invoke_llm(
     # REL-D12: a worker run that opted in never holds a transaction across this call.
     from app.core.db import end_transaction_for_model_call  # noqa: PLC0415
 
+    if schema is not None and not response_format_json:
+        raise ValueError("schema is only accepted with response_format_json=True")
     model = _resolve_model(task_type, tier_override)
+    shape = request_shape(task_type, model, json_mode=response_format_json, schema=schema)
     await end_transaction_for_model_call()
     with otel.genai_span(
         otel.OPERATION_CHAT,
@@ -1698,7 +1759,7 @@ async def invoke_llm(
     ):
         return await _invoke_llm_inner(
             task_type, messages, response_format_json, timeout, total_budget,
-            validate, model=model,
+            validate, model=model, shape=shape,
         )
 
 
@@ -1711,6 +1772,7 @@ async def _invoke_llm_inner(
     validate: Callable[[str], None] | None = None,
     *,
     model: str | None = None,
+    shape: RequestShape | None = None,
 ) -> str:
     """The retry loop itself.
 
@@ -1787,6 +1849,8 @@ async def _invoke_llm_inner(
             validate=validate,
             cost_ceiling_usd=ceiling,
         )
+        if shape is not None:
+            ctx.shape = shape
         final: RouterState = await _graph().ainvoke(
             {"task_type": task_type, "attempts": 0, "result": None,
              "error": None, "ctx": ctx},
