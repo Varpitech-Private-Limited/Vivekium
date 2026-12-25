@@ -48,10 +48,12 @@ as unconfigured for exactly that reason.
 """
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import logging
 import math
 import random
+import time
 from datetime import datetime, timezone
 
 import httpx
@@ -84,6 +86,17 @@ INPUT_TYPE_DOCUMENT = "document"
 INPUT_TYPE_QUERY = "query"
 
 logger = logging.getLogger(__name__)
+
+
+#: Voyage's reported `usage.total_tokens`, summed over one `embed` call's
+#: batches for its trace. None outside an `embed` call.
+_usage_sink: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar(
+    "embedding_usage_sink", default=None
+)
+
+#: The task type and tier label an embedding call's trace carries.
+TRACE_TASK_TYPE = "embedding"
+TRACE_TIER = "embedding"
 
 
 class EmbeddingError(RuntimeError):
@@ -210,6 +223,10 @@ async def _embed_batch(
     vendor_contract.check_voyage_response(
         payload, expected_rows=len(texts), expected_dimension=None
     )
+    sink = _usage_sink.get()
+    usage = payload.get("usage") if isinstance(payload, dict) else None
+    if sink is not None and isinstance(usage, dict):
+        sink.append(int(usage.get("total_tokens") or 0))
     return vectors
 
 
@@ -269,17 +286,50 @@ async def embed(
         )
         return [_dev_fallback_vector(t) for t in texts]
 
-    embeddings: list[list[float]] = []
-    async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
-        for batch in _chunks(texts, MAX_BATCH):
-            embeddings.extend(await _embed_batch(client, api_key, batch, input_type))
+    from app.services import ai_caps  # noqa: PLC0415 -- import cycle
 
-    if len(embeddings) != len(texts) or any(len(e) != EMBEDDING_DIM for e in embeddings):
-        raise EmbeddingError(
-            f"Voyage returned a malformed batch "
-            f"(expected {len(texts)} x {EMBEDDING_DIM})"
-        )
+    # S5: inside a background job, a company over today's budget waits.
+    await ai_caps.check_spend(TRACE_TASK_TYPE, 0.0, background_only=True)
+    embeddings: list[list[float]] = []
+    tokens: list[int] = []
+    sink = _usage_sink.set(tokens)
+    started = time.monotonic()
+    try:
+        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
+            for batch in _chunks(texts, MAX_BATCH):
+                embeddings.extend(await _embed_batch(client, api_key, batch, input_type))
+
+        if len(embeddings) != len(texts) or any(len(e) != EMBEDDING_DIM for e in embeddings):
+            raise EmbeddingError(
+                f"Voyage returned a malformed batch "
+                f"(expected {len(texts)} x {EMBEDDING_DIM})"
+            )
+    except Exception:
+        _usage_sink.reset(sink)
+        await _trace("unavailable", tokens, started)
+        raise
+    _usage_sink.reset(sink)
+    await _trace("ok", tokens, started)
     return embeddings
+
+
+async def _trace(outcome: str, tokens: list[int], started: float) -> None:
+    """One trace per `embed` call that reached Voyage (O1). Unpriced: the
+    registry carries no Voyage rate, so the cost is recorded as 0."""
+    from app.core.db import current_tenant_id  # noqa: PLC0415 -- import cycle
+    from app.services.observability import trace  # noqa: PLC0415
+
+    await trace.record_model_call(
+        trace.ModelCall(
+            task_type=TRACE_TASK_TYPE,
+            model_id=EMBEDDING_MODEL,
+            model_tier=TRACE_TIER,
+            outcome_class=outcome,
+            duration_ms=int((time.monotonic() - started) * 1000),
+            tenant_id=current_tenant_id(),
+            input_tokens=sum(tokens),
+        )
+    )
 
 
 async def embed_query(text: str) -> list[float]:

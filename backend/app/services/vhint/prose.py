@@ -209,7 +209,7 @@ async def invoke(
     if reflection:
         messages.append({"role": "user", "content": reflection})
     raw = await llm_router.invoke_llm(
-        TASK_TYPE, messages, response_format_json=True, session=session
+        TASK_TYPE, messages, response_format_json=True, session=session, schema=prompt
     )
     parsed = json.loads(raw)
     if not isinstance(parsed, dict):

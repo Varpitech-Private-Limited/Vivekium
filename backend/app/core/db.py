@@ -12,9 +12,9 @@ import asyncio
 import functools
 import re
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from typing import AsyncIterator
+from typing import AsyncIterator, Iterator
 
 from sqlalchemy import URL, event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -161,6 +161,26 @@ def _app_role() -> str | None:
     return role
 
 
+#: The tenant the current task is working for, set by `tenant_scope` (and the
+#: worker's tenant session) and read by the model layer to attribute a model
+#: call's trace and spend. Attribution only: RLS is still the boundary.
+_current_tenant: ContextVar[uuid.UUID | None] = ContextVar("current_tenant", default=None)
+
+
+def current_tenant_id() -> uuid.UUID | None:
+    return _current_tenant.get()
+
+
+@contextmanager
+def tenant_attribution(tenant_id: uuid.UUID | str | None) -> Iterator[None]:
+    """Attribute model calls inside this block to `tenant_id`."""
+    token = _current_tenant.set(uuid.UUID(str(tenant_id)) if tenant_id else None)
+    try:
+        yield
+    finally:
+        _current_tenant.reset(token)
+
+
 @asynccontextmanager
 async def tenant_scope(session: AsyncSession, tenant_id: uuid.UUID | str):
     """Set the RLS tenant variable for the current transaction (SET LOCAL) and
@@ -173,7 +193,8 @@ async def tenant_scope(session: AsyncSession, tenant_id: uuid.UUID | str):
     await session.execute(
         text("SELECT set_config('app.tenant_id', :tid, true)"), {"tid": str(tenant_id)}
     )
-    yield session
+    with tenant_attribution(tenant_id):
+        yield session
 
 
 @asynccontextmanager

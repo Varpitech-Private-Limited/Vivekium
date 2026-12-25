@@ -3,7 +3,7 @@
 **Status:** current. **Reviewed:** 2026-12-23 (report 4.0, W-94 to W-96); 2026-12-25 (the AI interview, W-106, released 2026-12-25, read against [../architecture/AI_INTERVIEW_DESIGN.md](../architecture/AI_INTERVIEW_DESIGN.md)). Loaded on demand by `.claude/rules/ai.md`.
 How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_RUNTIME.md). Flows: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.md), [../spec/ASSESSMENT_FLOW.md](../spec/ASSESSMENT_FLOW.md), [../spec/RETRIEVAL.md](../spec/RETRIEVAL.md). Model calls and prompts: [backend.md](backend.md).
 
-**Built:** models are called directly from OpenAI (`gpt-6.1-terra`, `gpt-6-luna`) and embeddings from Voyage (`voyage-4`) (A-32, I-55). **Decided, pending (I-43):** one model layer, with no model name or vendor library outside its connector. [AI design](../architecture/AI_DESIGN.md).
+**Built:** models are called directly from OpenAI and embeddings from Voyage (`voyage-4`) (A-32, I-55). A task names a tier, and one data file, `config/model_registry.json`, maps it to a model: Luna `gpt-6-luna` (extracts, classifies), Terra `gpt-6.1-terra` (judges, writes), Sol `gpt-6.2-sol` (rubrics, a third grade), Astra `gpt-6.3-astra` (offline only) (I-43, built 2026-12-26). [AI design](../architecture/AI_DESIGN.md).
 
 ## The agents and who owns what
 

@@ -1,0 +1,230 @@
+"""Strict structured output (M2): every JSON call has a schema, and the setting
+decides whether it is sent. Pure unit tests, no database and no network."""
+from __future__ import annotations
+
+import asyncio
+import pathlib
+import re
+from typing import Any
+
+import pytest
+
+from app.config import llm_providers, output_schemas
+from app.core.config import get_settings
+from app.services import llm_router
+from app.services.llm_router import _RouterKey
+
+APP_ROOT = pathlib.Path(__file__).resolve().parents[1] / "app"
+
+#: Every `response_format_json=True` call in `app/`: (file, task type, schema
+#: named at the call or None for the task's default). The sweep below counts
+#: the call sites, so a new JSON call without a row here fails.
+JSON_CALL_SITES: list[tuple[str, str, str | None]] = [
+    ("services/answer_classification.py", "conversation_turn", None),
+    ("services/assessment_conversation/writer.py", "interview_question_writing", None),
+    ("services/assessment_conversation/writer.py", "interview_question_writing", "interview_rubric"),
+    ("services/assessment_formats/evaluation.py", "answer_evaluation", "evidence_answer_evaluation"),
+    ("services/assessment_formats/scoring.py", "fill_blank_equivalence", None),
+    ("services/assessment_paper/coding_review.py", "coding_quality_review", None),
+    ("services/bgv.py", "bgv_reply_extraction", None),
+    ("services/bgv_agent.py", "email_composition", None),
+    ("services/company_research.py", "company_profile_research", None),
+    ("services/gap_analysis.py", "gap_probe_writing", None),
+    ("services/hiring/sutra.py", "skills_drafting", None),
+    ("services/hiring/sutra.py", "assessment_context", None),
+    ("services/jd_generation.py", "jd_generation", None),
+    ("services/jd_generation.py", "jd_generation", None),
+    ("services/leadership/draft.py", "leadership_draft", None),
+    ("services/miti/items.py", "answer_evaluation", None),
+    ("services/miti/pipeline.py", "dimension_evaluation", None),
+    ("services/projects/ai_reasoning.py", "project_evidence", None),
+    ("services/resume_parsing.py", "extraction", None),
+    ("services/web_research.py", "bd_reach_evaluate", None),
+    ("services/yukti/judge.py", "yukti_matching", None),
+    ("services/yukti/judge.py", "yukti_matching", None),
+]
+
+#: `vhint/prose.invoke` passes `schema=prompt`, one call for these six prompts.
+VHINT_PROMPTS = (
+    "vhint_tagging", "vhint_writing", "vhint_overall", "vhint_join_stay",
+    "vhint_outcomes", "vhint_role_offer",
+)
+
+#: The shapes strict mode cannot express (per-call keys), sent as
+#: `strict: false` schemas. A new one is a reviewed decision.
+NON_STRICT = {"dimension_evaluation", "vhint_tagging", "vhint_writing", "vhint_join_stay"}
+
+_ALLOWED_KEYWORDS = {
+    "type", "properties", "required", "additionalProperties", "items", "enum",
+    "anyOf", "description", "$defs", "$ref",
+}
+
+
+@pytest.fixture
+def strict_on(monkeypatch):
+    monkeypatch.setattr(get_settings(), "llm_strict_json_schema", True)
+
+
+def _walk_strict(node: Any, where: str, depth: int = 0) -> list[str]:
+    problems: list[str] = []
+    if depth > 10:
+        return [f"{where}: deeper than 10 levels"]
+    if not isinstance(node, dict):
+        return problems
+    unknown = set(node) - _ALLOWED_KEYWORDS
+    if unknown:
+        problems.append(f"{where}: unsupported keywords {sorted(unknown)}")
+    types = node.get("type")
+    if types == "object" or (isinstance(types, list) and "object" in types):
+        props = node.get("properties", {})
+        if node.get("additionalProperties") is not False:
+            problems.append(f"{where}: additionalProperties must be false")
+        if sorted(node.get("required", [])) != sorted(props):
+            problems.append(f"{where}: every property must be required")
+        for name, child in props.items():
+            problems += _walk_strict(child, f"{where}.{name}", depth + 1)
+    if "items" in node:
+        problems += _walk_strict(node["items"], f"{where}[]", depth + 1)
+    for index, option in enumerate(node.get("anyOf", [])):
+        problems += _walk_strict(option, f"{where}|{index}", depth + 1)
+    return problems
+
+
+@pytest.mark.parametrize("name", sorted(output_schemas.SCHEMAS))
+def test_every_schema_has_an_object_root(name: str) -> None:
+    body, _strict = output_schemas.SCHEMAS[name]
+    assert body["type"] == "object"
+    assert re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name)
+
+
+@pytest.mark.parametrize(
+    "name", sorted(n for n, (_, strict) in output_schemas.SCHEMAS.items() if strict)
+)
+def test_every_strict_schema_obeys_the_strict_rules(name: str) -> None:
+    body, _ = output_schemas.SCHEMAS[name]
+    assert _walk_strict(body, name) == []
+
+
+def test_the_rule_walker_catches_an_open_object() -> None:
+    """Positive control for the walker above."""
+    loose = {"type": "object", "properties": {"a": {"type": "string"}}}
+    assert _walk_strict(loose, "x")
+
+
+def test_only_the_reviewed_shapes_are_not_strict() -> None:
+    assert {n for n, (_, strict) in output_schemas.SCHEMAS.items() if not strict} == NON_STRICT
+
+
+def test_every_default_names_a_known_schema_for_a_known_task() -> None:
+    for task, name in output_schemas.DEFAULT_SCHEMA_FOR_TASK.items():
+        assert llm_providers.is_known_task(task), task
+        assert name in output_schemas.SCHEMAS, name
+
+
+def test_the_call_site_table_covers_every_json_call() -> None:
+    """Counts `response_format_json=True` per file; the table must match."""
+    counted: dict[str, int] = {}
+    for path in sorted(APP_ROOT.rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        hits = text.count("response_format_json=True")
+        if hits and path.name != "llm_router.py":
+            counted[path.relative_to(APP_ROOT).as_posix()] = hits
+    table: dict[str, int] = {}
+    for file, _task, _schema in JSON_CALL_SITES:
+        table[file] = table.get(file, 0) + 1
+    table["services/vhint/prose.py"] = 1
+    assert counted == table
+    assert sum(counted.values()) >= 20
+
+
+@pytest.mark.parametrize("file,task,schema", JSON_CALL_SITES)
+def test_with_the_setting_on_no_call_site_sends_json_object(strict_on, file, task, schema) -> None:
+    shape = llm_router.request_shape(
+        task, llm_providers.model_for(task), json_mode=True, schema=schema
+    )
+    assert shape.response_format["type"] == "json_schema"
+    assert shape.schema_mode in (output_schemas.MODE_STRICT, output_schemas.MODE_JSON_SCHEMA)
+
+
+@pytest.mark.parametrize("prompt", VHINT_PROMPTS)
+def test_every_vhint_prompt_has_a_schema(strict_on, prompt: str) -> None:
+    shape = llm_router.request_shape(
+        "report_synthesis", llm_providers.MODEL_TERRA, json_mode=True, schema=prompt
+    )
+    assert shape.response_format["json_schema"]["name"] == prompt
+
+
+def test_a_json_task_without_a_schema_is_refused_when_strict(strict_on) -> None:
+    with pytest.raises(ValueError, match="No output schema"):
+        llm_router.request_shape("report_synthesis", llm_providers.MODEL_TERRA, json_mode=True)
+
+
+@pytest.mark.parametrize("file,task,schema", JSON_CALL_SITES)
+def test_with_the_setting_off_behaviour_is_unchanged(file, task, schema) -> None:
+    assert get_settings().llm_strict_json_schema is False
+    shape = llm_router.request_shape(
+        task, llm_providers.model_for(task), json_mode=True, schema=schema
+    )
+    assert shape.response_format == {"type": "json_object"}
+    assert shape.schema_mode == output_schemas.MODE_JSON_OBJECT
+    assert shape.is_legacy
+
+
+def test_a_text_call_has_no_response_format(strict_on) -> None:
+    shape = llm_router.request_shape("report_synthesis", llm_providers.MODEL_TERRA, json_mode=False)
+    assert shape.response_format is None
+    assert shape.schema_mode == output_schemas.MODE_TEXT
+
+
+def _install(monkeypatch) -> list[dict[str, Any]]:
+    """A call layer that records the payload it would send, with no network."""
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        llm_router, "key_for_model", lambda model: _RouterKey(api_key="k", fingerprint="fp")
+    )
+
+    async def _call(client, key, model, messages, json_mode, max_tokens, shape=None):
+        sent.append(
+            llm_router.build_payload(
+                model=model, messages=messages, json_mode=json_mode, max_tokens=max_tokens,
+                response_format=shape.response_format if shape else None,
+            )
+        )
+        return llm_router._Result(content='{"equivalent": true, "reason": "same"}')
+
+    monkeypatch.setattr(llm_router, "_call_openai", _call)
+    llm_router.reset_provider_stats()
+    return sent
+
+
+def test_the_router_sends_the_schema_when_strict(monkeypatch, strict_on) -> None:
+    sent = _install(monkeypatch)
+    asyncio.run(
+        llm_router.invoke_llm(
+            "fill_blank_equivalence", [{"role": "user", "content": "a b"}], response_format_json=True
+        )
+    )
+    fmt = sent[0]["response_format"]
+    assert fmt["type"] == "json_schema"
+    assert fmt["json_schema"]["name"] == "fill_blank_equivalence"
+    assert fmt["json_schema"]["strict"] is True
+    assert "json" in sent[0]["messages"][0]["content"]
+
+
+def test_the_router_sends_json_object_when_off(monkeypatch) -> None:
+    sent = _install(monkeypatch)
+    asyncio.run(
+        llm_router.invoke_llm(
+            "fill_blank_equivalence", [{"role": "user", "content": "a b"}], response_format_json=True
+        )
+    )
+    assert sent[0]["response_format"] == {"type": "json_object"}
+
+
+def test_a_schema_name_needs_json_mode() -> None:
+    with pytest.raises(ValueError, match="response_format_json"):
+        asyncio.run(
+            llm_router.invoke_llm(
+                "fill_blank_equivalence", [{"role": "user", "content": "x"}], schema="gap_probes"
+            )
+        )

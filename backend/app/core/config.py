@@ -307,6 +307,32 @@ class Settings(BaseSettings):
     # log line and no empty result to notice.
     voyage_context_4: str = ""
 
+    # Humalligence L1
+    # The model layer (I-43): `config/model_registry.json` names one key per
+    # model. Sol and Astra are the two tiers above Terra; Astra serves offline
+    # work only. Unset keys raise for the tasks that need them, never a switch.
+    openai_gpt_sol: str = ""
+    openai_gpt_astra: str = ""
+    # Strict structured output: every JSON call sends its schema from
+    # `config/output_schemas.py` instead of `json_object`. Off until the lead's
+    # live check.
+    llm_strict_json_schema: bool = False
+    # Send each task's `reasoning_effort` from the registry, never a value the
+    # model rejects. Off until the lead's live check.
+    llm_reasoning_effort: bool = False
+    # One `agent_execution_traces` row per model call (agent_type
+    # 'model_call'), written in its own short session after the call; a failed
+    # write is logged and never fails the call. Off by default: with no
+    # database every write costs a refused connection. The per-company spend
+    # cap reads these rows, so it needs this on.
+    ai_call_traces: bool = False
+    # S5: a company's estimated model spend per India calendar day, in USD,
+    # over every paid AI call, read from the traces above (so it needs
+    # AI_CALL_TRACES on). Over it, background work is deferred to midnight;
+    # a live interview turn and finished-assessment scoring go on with an
+    # alert. 0 disables it.
+    ai_daily_budget_usd_per_company: float = 20.0
+
     # `llm_key_encryption_secret` WAS DELETED ON 2026-09-24. Nothing in the tree
     # read it: the router that decrypted the multi-vendor key roster went with
     # that roster, and migration 0128 drops the roster's table (only when it is

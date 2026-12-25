@@ -1,16 +1,20 @@
 # AI design
 
-**Status:** decided, pending (register A-29 to A-32 and I-43). **Reviewed:** 2026-12-23. Section 1 is built (I-55 records the live check of both model ids). The rest is not, except where [the project evidence specification](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md) and [the AI rules](../engineering/ai-runtime.md) say so. Today's runtime is [AI_RUNTIME.md](AI_RUNTIME.md).
+**Status:** decided, pending (register A-29 to A-32 and I-43). **Reviewed:** 2026-12-23. Section 1 is built (I-55 records the live check of Terra and Luna; Sol and Astra are not called live yet). The model list of section 4 is built (2026-12-26). The rest is not, except where [the project evidence specification](../spec/PROJECT_EVIDENCE_INTELLIGENCE.md) and [the AI rules](../engineering/ai-runtime.md) say so. Today's runtime is [AI_RUNTIME.md](AI_RUNTIME.md).
 ## 1. Models and vendors (A-32)
 
 Owner decision, 2026-12-08, final: models and embeddings are called directly from OpenAI and Voyage. No Anthropic model is used.
 
-| Use | Model | Key (environment variable) | Vendor |
-|---|---|---|---|
-| Judgment and writing | `gpt-6.1-terra` | `OPENAI_GPT_TERRA` | OpenAI |
-| Extraction and classification | `gpt-6-luna` | `OPENAI_GPT_LUNA` | OpenAI |
-| Embeddings, 1024 wide | `voyage-4` (alternatives measured in section 7) | `VOYAGE_CONTEXT_4` (named after `voyage-context-4`, which is not the model in use) | Voyage |
-| Reranking | `rerank-2.5` by default, `rerank-3` selectable (`RETRIEVAL_RERANK_MODEL`, section 7) | `VOYAGE_RERANK_2_5` | Voyage |
+Every model id, tier, ability and dated price is in one data file, [`backend/app/config/model_registry.json`](../../backend/app/config/model_registry.json) (I-43, built 2026-12-26). A task names a tier, never a model id. Sol and Astra were approved by the developer on 2026-12-26 and have not been called live.
+
+| Tier | Use | Model | Key (environment variable) | Vendor |
+|---|---|---|---|---|
+| Luna | Extraction and classification | `gpt-6-luna` | `OPENAI_GPT_LUNA` | OpenAI |
+| Terra | Judgment and writing | `gpt-6.1-terra` | `OPENAI_GPT_TERRA` | OpenAI |
+| Sol | Rubric writing, and a third grade when two Terra grades disagree | `gpt-6.2-sol` | `OPENAI_GPT_SOL` | OpenAI |
+| Astra | Offline only: prompt optimisation and draft adjudication; no live product task | `gpt-6.3-astra` | `OPENAI_GPT_ASTRA` | OpenAI |
+| | Embeddings, 1024 wide | `voyage-4` (alternatives measured in section 7) | `VOYAGE_CONTEXT_4` (named after `voyage-context-4`, which is not the model in use) | Voyage |
+| | Reranking | `rerank-2.5` by default, `rerank-3` selectable (`RETRIEVAL_RERANK_MODEL`, section 7) | `VOYAGE_RERANK_2_5` | Voyage |
 
 Open on this section:
 
@@ -55,13 +59,27 @@ Vendors are OpenAI for models and Voyage for embeddings and reranking, called di
 
 | Part | Rule |
 |---|---|
-| Tasks | Ask for a tier (deep or fast), never a model name |
-| Model list | One data file: model id, abilities (effort levels, temperature, fixed-shape answers, caching, limits) and prices with their date |
+| Tasks | Ask for a tier (luna, terra, sol, astra), never a model name. Code picks the tier, never a model's confidence |
+| Model list | One data file, `config/model_registry.json`: per model the tier, key, accepted effort levels, fixed-shape answers, caching, batch, and prices dated 2026-12-26 with their source; per task the tier, effort, completion limit and whether a person waits |
+| Effort | Each task's `reasoning_effort` is in the registry and is sent when `LLM_REASONING_EFFORT` is on (default off); a value the model rejects is never sent (Sol and Astra reject `none`). A task above minimal effort has a completion limit of at least 2048, because thinking tokens count against it (fix 2) |
+| Prompt caching | Stable instruction text first, candidate text last; a correction on retry goes after the candidate turn (`tests/test_llm_prompt_prefix.py`). Cached input is priced at the registry's cached rate in every estimate, and the owner's cost summary reports the saving at each record's snapshotted rates (fix 8) |
+| Batch | `services/llm_batch.py` (built 2026-12-26, M6): one JSONL file per model built with the router's own payload, submitted to the Batch API, polled, applied by `custom_id`, each answer traced at the registry's batch price. Opt-in `run_batch` helper only; intended callers (bulk rescoring, context prefixes, evaluation runs) are later changes |
 | Connector | One module per vendor: OpenAI for models, Voyage for embeddings and reranking |
-| Request and answer | One neutral shape, with token counts and finish reason normalised; a setting a model cannot take is dropped and recorded |
+| Request and answer | One neutral shape, with token counts and finish reason normalised; a setting a model cannot take is dropped and recorded. Fixed-shape answers: every JSON call has a schema in `config/output_schemas.py` (a task with several shapes names its schema at the call), sent as a strict `json_schema` when `LLM_STRICT_JSON_SCHEMA` is on (default off). Four per-call-keyed shapes (Miti per-competency bands, V-HINT tagging, writing, join and stay) are sent as non-strict schemas. The callers' validators still decide meaning |
 | Other services | Speech, storage, queues, short-term store, mail, sign-in, payments and web search each sit behind a connector module |
 | Guard | A test fails when a vendor library or a model name appears outside its connector or the list file |
 | Changing a model | Edit the list file; it ships only after agreeing with the human-checked samples (fix 14) |
+
+Routing (built 2026-12-26; the full table is the registry, transcribed in `tests/test_llm_task_routing.py`):
+
+| Tier | Tasks |
+|---|---|
+| Luna | extraction, BGV reply extraction, context prefix, fill-blank equivalence |
+| Terra | skills, assessment context, leadership draft, Yukti matching, the interview turn and its questions, answer, dimension and coding evaluation, triangulation, project evidence, the report, remarks, gap probes, company research, BD reach; JD and email writing stay here until the Luna writing harness lands |
+| Sol | `rubric_writing` and `answer_adjudication` (a third grade when two Terra grades disagree, sit on a band edge, or a must-have is about to fail). Registered; their callers are another lane's |
+| Astra | offline only: `prompt_optimisation`, `draft_adjudication` |
+
+`invoke_llm(..., tier_override=...)` is refused unless the call is inside `llm_router.evaluation_run()`, which only `app/evaluation/` may enter: the comparison runner puts Luna, Terra and Sol on the same cases.
 
 Limits: changing the embedding model means re-indexing every document.
 
@@ -71,7 +89,8 @@ Measured on 2026-11-30 (before A-32, so the figures describe the code as it was)
 
 | Need | Where |
 |---|---|
-| Each call: task, model, input, output, cached and thinking tokens, cost, time, result, company and job. No candidate text | Recorded by the model layer, extending `services/cost_telemetry.py` and the OpenTelemetry instrumentation |
+| Each call: task, model, input, output, cached and thinking tokens, cost, time, result, company and job. No candidate text | Built 2026-12-26 (O1): `llm_router.invoke_llm` and `embeddings.embed` trace every call once it ends, success or failure. Always one `ai.call task= tier= model= outcome= in= cached_in= out= effort= retries= cost_usd= tenant=` log line (CloudWatch metric filters match that prefix); with `AI_CALL_TRACES` on (default off) also one `agent_execution_traces` row (`agent_type` `model_call`, migration 0171) written in its own short session, a failed write logged and never fatal. The company comes from `core.db.tenant_scope` and the worker's tenant session. Thinking tokens are inside the output count; the job is not recorded |
+| A company's daily AI budget | Built 2026-12-26 (S5) inside the W-34 caps, `services/ai_caps.py`: `AI_DAILY_BUDGET_USD_PER_COMPANY` (default 20, 0 disables) against today's model-call traces (India day), so it needs `AI_CALL_TRACES` on. `admit` defers a capped job over it to midnight like the item cap; the router checks every other call against its worst case and raises `SpendCapDeferred`, which the worker runtime turns into the same deferral for a tracked job. A candidate's live turn and the scoring of a finished assessment are never refused: they log `ai.spend_cap_exceeded_live tenant=...`. Voyage calls are unpriced in the registry, so they count nothing yet |
 | Engineer dashboard and alerts | CloudWatch, defined in Terraform |
 | AWS bill | Cost Explorer, for the AWS services only |
 | Vendor bills (OpenAI and Voyage) | Reconciled monthly against the recorded cost; a difference raises an alert |
