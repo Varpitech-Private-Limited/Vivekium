@@ -93,9 +93,8 @@ SKILLS: tuple[tuple[str, str], ...] = (
 #: its only reader.
 STAGE_MODULES: dict[str, tuple[str, str]] = {
     provenance.STAGE_MATRIX: (
-        "app.services.hiring.scorecard",
-        "the frozen scorecard's read half (gate G1), which the grading phase "
-        "moves onto the saved skills contract",
+        "app.services.assessment_contract",
+        "the locked skills contract every candidate is graded against (gate G1)",
     ),
     #: The stage KEY stays `prescreen` because stored traces carry it (the
     #: `dna` correlation-kind precedent); what supplies the stage is Yukti's

@@ -470,8 +470,8 @@ def test_the_verdict_confidence_is_arithmetic_not_a_models_opinion() -> None:
 # These tests used to go through an orchestration enforcement layer that
 # wrapped each gate and recorded it against a flow ledger. Nothing on the live
 # path ever called that layer, and it was deleted in the Vivekium release. The
-# gates themselves are what `miti/pipeline.py` and
-# `scorecard.require_frozen_matrix` run, so that is what is tested now: one
+# gates themselves are what `miti/pipeline.py` and `miti/live.py` run, so
+# that is what is tested now: one
 # implementation, asserted where it is used.
 #
 # spec-doc6 17 asks for "a test that attempts to bypass it and fails" per gate.
@@ -488,58 +488,62 @@ _JOB = uuid.uuid4()
 _HUMAN = uuid.uuid4()
 
 
-# -- G1: nothing is evaluated against an unapproved scorecard -----------------
+# -- G1: nothing is graded against a contract nobody locked ------------------
+#
+# G1 reads the locked assessment contract (`hiring.gates.contract_gate`), and
+# Miti asks it before it grades (`miti.live.load_contract`). Its matrix form
+# (`scorecard_gate`, `hiring.scorecard`) was deleted on 2026-12-25 with the
+# last reader of the frozen matrix (`test_scorecard_removed.py`).
 
 
 def test_g1_is_reachable_from_the_live_path_at_all() -> None:
     """The regression that matters most: G1's implementation must be a module a
-    route or a worker can reach. It was not, for a whole phase."""
+    route or a worker can reach, and the live grader must call it. It was not
+    reachable, for a whole phase."""
+    import inspect
+
     from app.import_graph import reachable_modules
+    from app.services.miti import live
 
-    assert "app.services.hiring.scorecard" in reachable_modules()
     assert "app.services.hiring.gates" in reachable_modules()
+    assert "app.services.miti.live" in reachable_modules()
+    assert "gates.contract_gate(contract)" in inspect.getsource(live.load_contract)
 
 
-def test_g1_refuses_a_scorecard_with_a_stamp_and_no_rows() -> None:
+def test_g1_refuses_a_lock_with_no_skills_in_it() -> None:
     """A TIMESTAMP IS NOT EVIDENCE THAT WORK HAPPENED. Nineteen of thirty-five
-    live jobs carried `framework_generated_at` with zero competency rows, and
-    every health check asked the stamp rather than the table."""
-    result = pipeline_gates.scorecard_gate(matrix_items=[], approved_at="2026-08-01")
+    live jobs once carried `framework_generated_at` with zero competency rows,
+    and every health check asked the stamp rather than the table."""
+    from tests import miti_fixtures as mf
+
+    result = pipeline_gates.contract_gate(mf.contract(()))
     assert not result.passed
     assert result.blocking
     assert any("stamp is not evidence" in reason for reason in result.reasons)
 
 
-def test_g1_refuses_rows_that_nobody_approved() -> None:
-    result = pipeline_gates.scorecard_gate(
-        matrix_items=[{"name": "distributed systems"}], approved_at=None
-    )
+def test_g1_refuses_a_contract_nobody_locked() -> None:
+    from tests import miti_fixtures as mf
+
+    result = pipeline_gates.contract_gate(mf.contract(locked=False))
     assert not result.passed
     assert result.blocking
 
 
 @pytest.mark.asyncio
-async def test_g1_bypass_attempt_evaluating_a_job_with_no_frozen_matrix() -> None:
-    """BYPASS ATTEMPT. Call the live entry point for a job that has no frozen
-    scorecard and confirm it raises rather than returning an empty matrix.
+async def test_g1_bypass_attempt_grading_a_conversation_with_no_contract(monkeypatch) -> None:
+    """BYPASS ATTEMPT. Ask the live grader for the contract of a conversation
+    no contract is bound to and confirm it raises rather than grading against
+    the live rows. The refusal arrives before any answer is read."""
+    from app.services import assessment_contract
+    from app.services.miti import live
 
-    The refusal must arrive BEFORE any resume or transcript is read. Ordering,
-    not politeness: a refusal that ran the work first has already spent the
-    credit it was refusing.
-    """
-    from app.services.hiring import scorecard
+    async def _unbound(session, conversation_id):
+        raise assessment_contract.ContractNotBound("no snapshot is bound to this conversation")
 
-    class _EmptySession:
-        """Returns nothing for everything, which is what a job with no matrix
-        looks like from the gate's side."""
-
-        async def get(self, *_args, **_kwargs):
-            return None
-
-    with pytest.raises(scorecard.ScorecardNotFrozen) as exc:
-        await scorecard.require_frozen_matrix(_EmptySession(), _JOB)
-    assert exc.value.result.gate == pipeline_gates.G1
-    assert exc.value.result.blocking
+    monkeypatch.setattr(assessment_contract, "load_contract_for_conversation", _unbound)
+    with pytest.raises(live.ScorecardUnavailable):
+        await live.load_contract(None, _JOB)
 
 
 # -- G2: evidence sufficiency, non-blocking, and it must still FIRE -----------
