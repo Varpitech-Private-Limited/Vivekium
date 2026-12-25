@@ -298,6 +298,7 @@ def outcome_from_judgement(
             "unknown_needs": list(judgement.unknown_needs),
             "resume_compensation_redacted": candidate.redacted,
             "resume_truncated": candidate.truncated,
+            "resume_passages": candidate.passages,
             "resume_instruction_neutralised": candidate.neutralised,
             "degraded": False,
         }
@@ -603,7 +604,7 @@ async def _score_links(
                     )
                     continue
                 grounded = projects.apply(
-                    grounding.ground(ctx.skills, needs_by_ref, result, candidate.resume_text),
+                    grounding.ground(ctx.skills, needs_by_ref, result, candidate.grounding_text),
                     candidate.projects,
                 )
                 outcome = outcome_from_judgement(

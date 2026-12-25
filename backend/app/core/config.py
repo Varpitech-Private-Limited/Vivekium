@@ -865,6 +865,13 @@ class Settings(BaseSettings):
     #: degradation rather than an embedding outage wearing a reranker's name.
     voyage_rerank_2_5: str = ""
 
+    # ── Yukti resume reading (lane L5, 2026-12-26). Default off: each changes
+    # what the model reads or how often, and none has had a live check. ──
+    #: An over-long resume reaches the model as passages chosen from the whole
+    #: text per Must-have skill (`yukti.inputs.select_passages`), within the
+    #: same character budget, instead of its first `RESUME_CHARS`.
+    yukti_whole_resume_passages: bool = False
+
     # Payments: Razorpay Orders, one-time credit purchases. The Key ID is public
     # (Checkout needs it in the browser and receives it on the purchase
     # response); the Key Secret and the webhook secret are server-side only
