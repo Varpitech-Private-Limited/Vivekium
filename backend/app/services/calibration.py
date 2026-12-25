@@ -426,7 +426,10 @@ async def anonymise_job_outcomes(session: AsyncSession, job_id: uuid.UUID) -> in
     """
     result = await session.execute(
         text(
-            "UPDATE calibration_records SET job_candidate_link_id = NULL, evaluation_ref = NULL "
+            # evaluation_id too: the FK's ON DELETE SET NULL (0062) clears it
+            # only when the purge deletes the evaluation, so it is said here.
+            "UPDATE calibration_records SET job_candidate_link_id = NULL, evaluation_ref = NULL, "
+            "evaluation_id = NULL "
             "WHERE job_id = :jid AND source = :source AND job_candidate_link_id IS NOT NULL "
             "RETURNING id"
         ),

@@ -169,11 +169,13 @@ def test_the_job_closure_purge_de_identifies_and_keeps_the_words(co: Company, on
     _move(co, link, "shortlisted")
     co.bypass(lambda s: erasure.job_closure_erasure(s, job_id=job))
     rows = co.sql(
-        "SELECT job_candidate_link_id, evaluation_ref, prediction_snapshot FROM calibration_records "
-        "WHERE job_id = :j AND source = 'outcome'", j=job,
+        "SELECT job_candidate_link_id, evaluation_id, evaluation_ref, prediction_snapshot "
+        "FROM calibration_records WHERE job_id = :j AND source = 'outcome'", j=job,
     )
     assert len(rows) == 1
     assert rows[0]["job_candidate_link_id"] is None and rows[0]["evaluation_ref"] is None
+    # The purge deletes the evaluations; the id must not outlive them (review M5).
+    assert rows[0]["evaluation_id"] is None
     assert rows[0]["prediction_snapshot"]["analysis"]["overall"] == "Highly Matching"
 
 
