@@ -78,3 +78,7 @@ The best candidate is saved under `backend/app/evaluation/prompt_candidates/<pro
 ## Daily AI health report
 
 `python -m app.scripts.ai_health_report [--hours 24] [--json] [--threshold refusal_rate=0.02]` reads, read-only and across tenants (`app/scripts/platform_read.py`, logged as `platform_read script=... why=...`), the per-call trace rows (`agent_type = 'model_call'`), the interview answers' stored words and the engine's message labels. It prints not-assessed rate, schema failures, validator retries, truncation, refusals, unavailable calls, budget deferrals, the grade-word distribution, repeat disagreement (`ai_evaluation_json.spread`; unavailable until the grader stores it), injection flags, cost per candidate and cost per task. Each threshold breach prints and logs `ai.health metric=<name> value=<value> threshold=<threshold>`; an unavailable metric never breaches.
+
+## Calibration tables
+
+`python -m app.scripts.calibration_tables [--min-count 20]` tables the grade word, the "Likely to join" word and the "Likely to stay" word against the outcomes recorded later (`calibration_records`, `source = 'outcome'`; the writer is another lane's): pooled, per job family (`jobs.department`, the product has no family column) and per tenant. A cell under the minimum count reads "not enough data" with no share.
