@@ -369,7 +369,7 @@ export const config = {
     // public/brand/), so the extension clause covers them. A new GENERATED
     // route with no extension must be named here, or its first signed-out
     // reader gets the 404.
-    "/((?!api|__/auth|__/firebase|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|llms.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!api|__/auth|__/firebase|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|llms.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|mp4)$).*)",
     // The generated files again, on their own rule: the public hosts let them
     // through untouched (GENERATED_FILES) and the staff host has none.
     "/(robots.txt|sitemap.xml|llms.txt)",

@@ -79,7 +79,7 @@ function proxiedPublicFiles(): string[] {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = `${prefix}/${entry.name}`;
       if (entry.isDirectory()) walk(join(dir, entry.name), path);
-      else if (!/\.(?:svg|png|jpg|jpeg|gif|webp|ico)$/.test(entry.name)) files.push(path);
+      else if (!/\.(?:svg|png|jpg|jpeg|gif|webp|ico|mp4)$/.test(entry.name)) files.push(path);
     }
   };
   walk(join(__dirname, "public"), "");
