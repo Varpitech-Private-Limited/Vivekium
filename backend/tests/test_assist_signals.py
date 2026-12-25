@@ -76,7 +76,7 @@ async def test_a_bad_behaviour_or_a_store_outage_never_raises(monkeypatch, caplo
 
 async def _graded(record) -> tuple[str, str]:
     async def judge(task, messages, **kwargs):
-        return json.dumps({"band": "Matching", "position": "mid", "reason": "It names the retry design."})
+        return json.dumps({"score": 82, "band": "Matching", "reason": "It names the retry design."})
 
     skill = ContractSkill(id=mf.skill_id("Retries"), name="Retries", bucket="must_have", priority=1, evidence_line="x")
     question = SimpleNamespace(id=uuid.UUID(int=7), competency_id=skill.id, prompt="Why retries?", weight=None,

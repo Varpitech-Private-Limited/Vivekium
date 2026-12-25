@@ -60,6 +60,7 @@ async def _payload(monkeypatch, found) -> dict:
 
 @pytest.mark.parametrize("on", [True, False])
 async def test_anchors_ride_as_data_only_when_on_and_present(monkeypatch, on) -> None:
+    monkeypatch.setattr(get_settings(), "criterion_rubrics", True)
     monkeypatch.setattr(get_settings(), "grading_calibration_anchors", on)
     found = {rating.GRADE_MATCHING: ("I built the queue and measured it.",)}
     payload = await _payload(monkeypatch, found)
@@ -68,3 +69,5 @@ async def test_anchors_ride_as_data_only_when_on_and_present(monkeypatch, on) ->
         assert payload[items.ANCHORS_KEY] == {rating.GRADE_MATCHING: ["I built the queue and measured it."]}
     monkeypatch.setattr(get_settings(), "grading_calibration_anchors", True)
     assert items.ANCHORS_KEY not in await _payload(monkeypatch, {}), "no labels, no key"
+    monkeypatch.setattr(get_settings(), "criterion_rubrics", False)
+    assert items.ANCHORS_KEY not in await _payload(monkeypatch, found), "inert with CRITERION_RUBRICS off"

@@ -703,6 +703,15 @@ class Settings(BaseSettings):
     assessment_evaluation_min_reasoning_words: int = 40
 
     # ── Grading the interview (lane L4, approved 2026-12-26) ─────────────────
+    #: Criterion rubrics (lane L4 Q1 and Q2): the rubric writer adds three to
+    #: five observable criteria (`rubric_writing`), the grader marks them, or
+    #: names a band and a position, and code writes the number. Applies only
+    #: to jobs whose rubrics are written with it on; a job already graded on
+    #: the old format keeps it. Off: the rubric writer and the grader exactly
+    #: as before. The cascade, the anchors, the separation check, the
+    #: abstention and the content-aware probe need it on. Temporary second
+    #: path: once on in production, delete the setting and the off branch.
+    criterion_rubrics: bool = False
     #: Repeated grading (`miti.items._rubric_judgement`): a second grade for a
     #: Must-have answer or one on a band edge, a third on `answer_adjudication`
     #: when the two disagree, the median band wins. Off: one grade.

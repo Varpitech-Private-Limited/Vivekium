@@ -38,7 +38,7 @@ class World:
         await asyncio.sleep(DELAY * (1 - NAMES.index(name) / 10))
         self.events.append(("model_end", name))
         self.in_flight -= 1
-        return '{"band": "75_89", "position": "mid", "reason": "It names the trade-off."}'
+        return '{"score": 82, "band": "75_89", "reason": "It names the trade-off."}'
 
     async def ledger(self, session, *, skill_name, **kwargs):
         assert self.in_flight == 0, "a ledger write ran while a model call was in flight"

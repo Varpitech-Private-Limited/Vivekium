@@ -19,6 +19,13 @@ from app.services.assessment_conversation import inputs, slots, writer
 from harness.doubles import interview_model
 from tests.test_ctc_never_in_prompt import JD_WITH_PAY, RESUME_WITH_PAY, _leaked
 
+
+@pytest.fixture(autouse=True)
+def _criterion_rubrics(monkeypatch):
+    """Everything here is CRITERION_RUBRICS behaviour; off is tested in
+    tests/test_criterion_rubrics_setting.py."""
+    monkeypatch.setattr(get_settings(), "criterion_rubrics", True)
+
 WEAK = "I have used it on a few projects and it generally worked well for the team."
 STRONG = "I chose it over the queue we had because retries were lost, measured the drop and kept a fallback."
 

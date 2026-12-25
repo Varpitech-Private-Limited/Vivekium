@@ -45,7 +45,7 @@ class Model:
         self.requests: list[dict] = []
 
     async def __call__(self, task: str, messages: list[dict], *args: Any, **kwargs: Any) -> str:
-        assert task == (interview_model.WRITE_TASK if "candidate" in json.loads(messages[1]["content"]) else interview_model.RUBRIC_TASK)
+        assert task in (interview_model.WRITE_TASK, interview_model.RUBRIC_TASK)
         request = json.loads(messages[1]["content"])
         self.requests.append(request)
         answer = self.bend(len(self.requests), request, interview_model.write(request))
@@ -258,7 +258,10 @@ async def test_preparation_writes_the_prepared_half_and_two_reserves(world, monk
         assert row.question_type == "interview" and row.rubric_json["bands"].keys() == {
             "Highly Matching", "Matching", "Partly Matching", "Not Matching"}
         kind = "reserve" if row.ordinal in slots.RESERVE_ORDINALS else "prepared"
-        assert {k: v for k, v in row.payload_json.items() if k != writer.PIN} == {"slot": row.section, "written": kind}
+        assert {k: v for k, v in row.payload_json.items() if k not in (writer.PIN, writer.FORMAT)} == {
+            "slot": row.section, "written": kind,
+        }
+        assert row.payload_json[writer.FORMAT] == writer.FORMAT_BANDS
         assert len(row.payload_json[writer.PIN]) == 64
         if kind == "prepared":
             assert row.section == plan[row.ordinal]["slot"] and str(row.competency_id) == plan[row.ordinal]["competency_id"]
@@ -480,7 +483,7 @@ async def test_a_rubric_model_change_reaches_new_jobs_only(world, monkeypatch) -
                for r in await world.questions(first)}
     real = llm_providers.model_for
     monkeypatch.setattr(llm_providers, "model_for",
-                        lambda task: "gpt-new-rubric" if task == writer.RUBRIC_TASK else real(task))
+                        lambda task: "gpt-new-rubric" if task in (writer.RUBRIC_TASK, writer.WRITE_TASK) else real(task))
 
     async def _forgotten(key):
         return None
@@ -497,6 +500,52 @@ async def test_a_rubric_model_change_reaches_new_jobs_only(world, monkeypatch) -
     fresh = _install(monkeypatch)
     await world.prepare(other)
     assert fresh.graded, "a new job writes its own rubrics"
+
+
+async def test_criterion_rubrics_reach_new_jobs_only(world, monkeypatch) -> None:
+    """CRITERION_RUBRICS: a job pinned under the old format keeps it, and so
+    does a job whose questions were written before the pin existed; a new job
+    gets criteria rubrics."""
+    first = await world.application()
+    _install(monkeypatch)
+    await world.prepare(first)
+    old = {(r.section, str(r.competency_id)): r.rubric_json for r in await world.questions(first)}
+    assert all(writer.CRITERIA not in rubric for rubric in old.values())
+
+    monkeypatch.setattr(get_settings(), "criterion_rubrics", True)
+    second = await world.second_application(first)
+    again = _install(monkeypatch)
+    await world.prepare(second)
+    assert again.graded == [], "the job's bands rubrics are reused"
+    for row in await world.questions(second):
+        assert row.payload_json[writer.FORMAT] == writer.FORMAT_BANDS
+        assert row.rubric_json == old[(row.section, str(row.competency_id))]
+
+    fresh_job = await world.application()
+    fresh = _install(monkeypatch)
+    await world.prepare(fresh_job)
+    assert fresh.graded, "a new job writes its own rubrics"
+    rows = await world.questions(fresh_job)
+    assert rows and all(r.payload_json[writer.FORMAT] == writer.FORMAT_CRITERIA for r in rows)
+    assert all(len(r.rubric_json[writer.CRITERIA]) == 3 for r in rows)
+
+
+async def test_a_job_written_before_the_pin_keeps_the_old_format(world, monkeypatch) -> None:
+    first = await world.application()
+    _install(monkeypatch)
+    await world.prepare(first)
+    async with world.session() as s:
+        await s.execute(text(
+            "UPDATE candidate_questions SET payload_json = payload_json - 'rubric_pin' - 'rubric_format' "
+            "WHERE job_candidate_link_id = :l"), {"l": first})
+        await s.commit()
+    monkeypatch.setattr(get_settings(), "criterion_rubrics", True)
+    second = await world.second_application(first)
+    _install(monkeypatch)
+    await world.prepare(second)
+    rows = await world.questions(second)
+    assert rows and all(r.payload_json[writer.FORMAT] == writer.FORMAT_BANDS for r in rows)
+    assert all(writer.CRITERIA not in r.rubric_json for r in rows)
 
 
 async def _spend(world, link: uuid.UUID) -> int:

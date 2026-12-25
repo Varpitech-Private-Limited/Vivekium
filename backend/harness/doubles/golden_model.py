@@ -329,6 +329,9 @@ def _answer_evaluation(model: "GoldenModel", messages: Sequence[Mapping[str, Any
         # code writes the number (items.band_score).
         bands = rubric.get("bands") or {}
         return {
+            # The score is the off path's answer (CRITERION_RUBRICS off); on,
+            # code reads the band and the position and ignores it.
+            "score": JUDGED_SCORE,
             "band": "Highly Matching" if "Highly Matching" in bands else "90_100", "position": "low",
             "reason": "Names the decision, the reason for it and what changed afterwards.",
         }

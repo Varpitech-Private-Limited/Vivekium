@@ -122,6 +122,10 @@ class ItemEvaluation:
     #: abstention reason). Routes the report to a person; never moves a grade.
     #: In-process only.
     doubt: str | None = None
+    #: The registry prompt a model-backed grade was written with when it is
+    #: not the method's own (`items.MODEL_PROMPT_FOR_METHOD`), for provenance.
+    #: In-process only.
+    prompt: str | None = None
 
     def __post_init__(self) -> None:
         if self.status not in ANSWER_STATUSES:

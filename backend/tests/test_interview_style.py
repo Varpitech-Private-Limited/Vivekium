@@ -4,7 +4,6 @@ from __future__ import annotations
 import pytest
 
 from app.prompts import registry
-from harness.doubles import interview_model
 from app.services.assessment_conversation import style, writer
 
 #: What a real interviewer asks, from the owner's own list, in several fields.
@@ -99,8 +98,7 @@ def test_the_prompts_own_examples_are_judged_as_they_say() -> None:
 def _rubric(**bands: str) -> dict:
     return writer._rubric_of({"rubric": {
         "what_good_looks_like": "Explains the choice.", "Highly Matching": "a", "Matching": "b",
-        "Partly Matching": "c", "Not Matching": "d",
-        "criteria": interview_model.write({"slot": {"skill": "Caching"}})["rubric"]["criteria"], **bands,
+        "Partly Matching": "c", "Not Matching": "d", **bands,
     }})
 
 

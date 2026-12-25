@@ -61,6 +61,18 @@ WRITE_TASK = "interview_question_writing"
 RUBRIC_TASK = "rubric_writing"
 PROMPT = "interview_write_question"
 RUBRIC_PROMPT = "interview_write_rubric"
+#: With CRITERION_RUBRICS on: the rubric with observable criteria.
+CRITERIA_RUBRIC_PROMPT = "interview_write_rubric_criteria"
+#: A rubric's format, stored beside its pin (`payload_json[FORMAT]`).
+FORMAT = "rubric_format"
+FORMAT_BANDS, FORMAT_CRITERIA = "bands", "criteria"
+#: How each format is written: (prompt, task type, output schema). The bands
+#: format is exactly the writer before lane L4. Temporary second path: once
+#: CRITERION_RUBRICS is on in production, delete FORMAT_BANDS's writing.
+WRITING = {
+    FORMAT_BANDS: (RUBRIC_PROMPT, WRITE_TASK, "interview_rubric"),
+    FORMAT_CRITERIA: (CRITERIA_RUBRIC_PROMPT, RUBRIC_TASK, "interview_rubric_criteria"),
+}
 SAMPLES_PROMPT = "interview_write_samples"
 #: How many bands apart the grades of the weak and the strong sample answer
 #: must be for a rubric to be served (setting RUBRIC_SEPARATION_CHECK).
@@ -190,7 +202,7 @@ def rubric_request(slot: Slot, inputs: InterviewInputs) -> dict[str, Any]:
     return {"job": inputs.for_writer(), "level": inputs.level, "slot": _slot(slot, inputs)}
 
 
-def rubric_key(slot: Slot, inputs: InterviewInputs, system: str) -> str | None:
+def rubric_key(slot: Slot, inputs: InterviewInputs, system: str, fmt: str = FORMAT_BANDS) -> str | None:
     """Where this slot's rubric is stored for the job, or None when the job's
     tenant is not known (nothing is then stored). Covers the job, its contract
     digest, everything the rubric writer is sent (the job's inputs, the level,
@@ -200,8 +212,8 @@ def rubric_key(slot: Slot, inputs: InterviewInputs, system: str) -> str | None:
         return None
     digest = hashlib.sha256(json.dumps({
         "contract": inputs.contract.digest, "skill_id": slot.competency_id,
-        "prompt": registry.version(RUBRIC_PROMPT), "system": system,
-        "model": llm_providers.model_for(RUBRIC_TASK), "request": rubric_request(slot, inputs),
+        "prompt": registry.version(WRITING[fmt][0]), "system": system,
+        "model": llm_providers.model_for(WRITING[fmt][1]), "request": rubric_request(slot, inputs),
     }, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return cache.key("interview_rubric", inputs.tenant_id, inputs.contract.job_id, digest)
 
@@ -210,18 +222,42 @@ def rubric_key(slot: Slot, inputs: InterviewInputs, system: str) -> str | None:
 PIN = "rubric_pin"
 
 
-def rubric_pin(slot: Slot, inputs: InterviewInputs) -> str | None:
+def rubric_pin(slot: Slot, inputs: InterviewInputs, fmt: str = FORMAT_BANDS) -> str | None:
     """What makes a rubric THE job's for a slot: the contract digest (the
     locked snapshot), the skill and everything the rubric writer is sent. Not
     the model and not the prompt: a rubric written for a job is reused for
     every later candidate on it, so a rubric model or prompt change reaches new
     jobs (and a re-saved contract) only. None when the job's tenant is not
-    known, as for `rubric_key`."""
+    known, as for `rubric_key`. The format is part of the pin, so a criteria
+    rubric is never read where a bands one was pinned."""
     if inputs.tenant_id is None:
         return None
     return hashlib.sha256(json.dumps({
         "contract": inputs.contract.digest, "skill_id": slot.competency_id, "request": rubric_request(slot, inputs),
+        **({"format": fmt} if fmt != FORMAT_BANDS else {}),
     }, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+async def job_format(session: Any, inputs: InterviewInputs) -> str:
+    """The rubric format of this job: bands with CRITERION_RUBRICS off;
+    with it on, criteria for a job none of whose interview questions was
+    written otherwise. A job with any question in the bands format, or written
+    before the pin existed, keeps bands: a format change reaches new jobs only."""
+    if not get_settings().criterion_rubrics:
+        return FORMAT_BANDS
+    if session is None:
+        return FORMAT_CRITERIA
+    from sqlalchemy import select  # noqa: PLC0415
+
+    from app.models.assessment import CandidateQuestion  # noqa: PLC0415
+
+    written = (await session.execute(
+        select(CandidateQuestion.payload_json).where(
+            CandidateQuestion.job_id == inputs.contract.job_id, CandidateQuestion.question_type == "interview",
+        )
+    )).scalars().all()
+    older = any((row or {}).get(PIN) is None or (row or {}).get(FORMAT) != FORMAT_CRITERIA for row in written)
+    return FORMAT_BANDS if older else FORMAT_CRITERIA
 
 
 async def _pinned(session: Any, inputs: InterviewInputs, pin: str | None) -> dict[str, Any] | None:
@@ -244,6 +280,8 @@ async def _pinned(session: Any, inputs: InterviewInputs, pin: str | None) -> dic
 
 
 def _rubric_shaped(value: Any) -> bool:
+    if isinstance(value, dict) and set(value) == {GOOD_LOOKS_LIKE, "bands"}:
+        value = {**value, CRITERIA: []}
     return (
         isinstance(value, dict) and set(value) == {GOOD_LOOKS_LIKE, CRITERIA, "bands"}
         and isinstance(value[GOOD_LOOKS_LIKE], str) and isinstance(value["bands"], dict)
@@ -260,19 +298,21 @@ def _question_of(answer: Any) -> str:
     return " ".join(str(answer.get("question") or "").split())
 
 
-def _rubric_of(answer: Any) -> dict[str, Any]:
+def _rubric_of(answer: Any, fmt: str = FORMAT_BANDS) -> dict[str, Any]:
     rubric = answer.get("rubric") if isinstance(answer, dict) else None
     if not isinstance(rubric, dict):
         raise ValueError("response was not the expected shape")
-    criteria = rubric.get(CRITERIA)
-    return {
+    out: dict[str, Any] = {
         GOOD_LOOKS_LIKE: " ".join(str(rubric.get(GOOD_LOOKS_LIKE) or "").split()),
-        CRITERIA: [
-            {key: " ".join(str(c.get(key) or "").split()) for key in ("shows", "probe")}
-            for c in (criteria if isinstance(criteria, list) else []) if isinstance(c, dict)
-        ],
         "bands": {grade: " ".join(str(rubric.get(grade) or "").split()) for grade in GRADES},
     }
+    if fmt == FORMAT_CRITERIA:
+        criteria = rubric.get(CRITERIA)
+        out[CRITERIA] = [
+            {key: " ".join(str(c.get(key) or "").split()) for key in ("shows", "probe")}
+            for c in (criteria if isinstance(criteria, list) else []) if isinstance(c, dict)
+        ]
+    return out
 
 
 def question_defects(question: str, avoid: Sequence[str], hidden: Sequence[str] = ()) -> list[str]:
@@ -290,8 +330,8 @@ def rubric_defects(rubric: dict[str, Any]) -> list[str]:
     """Why this rubric may not be stored. Empty: it may."""
     found: list[str] = []
     bands = rubric["bands"]
-    criteria = rubric[CRITERIA]
-    shows = [c["shows"] for c in criteria]
+    criteria = rubric.get(CRITERIA)
+    shows = [c["shows"] for c in criteria or []]
     texts = [text for text in (rubric[GOOD_LOOKS_LIKE], *bands.values(), *shows) if text]
     said = " ".join(texts)
     if re.search(r"\d", said):
@@ -307,6 +347,18 @@ def rubric_defects(rubric: dict[str, Any]) -> list[str]:
     filled = [text for text in bands.values() if text]
     if len(set(filled)) < len(filled):
         found.append("each grade must describe a DIFFERENT standard")
+    if criteria is not None:
+        found += _criteria_defects(criteria, shows)
+    if style.EM_DASH in json.dumps(rubric, ensure_ascii=False):
+        found.append("never use an em dash in the rubric")
+    if screen.steering(texts, also=ADDRESSED):
+        found.append("describe answers to the question only: never instruct an assessor or a model")
+    return found
+
+
+def _criteria_defects(criteria: list[dict[str, str]], shows: list[str]) -> list[str]:
+    """Why a criteria rubric's criteria may not be stored (CRITERION_RUBRICS)."""
+    found: list[str] = []
     if not MIN_CRITERIA <= len(criteria) <= MAX_CRITERIA:
         found.append(f"the rubric needs {MIN_CRITERIA} to {MAX_CRITERIA} criteria, each one thing an answer shows")
     if any(not c["shows"] or len(c["shows"]) > MAX_CRITERION_CHARS for c in criteria):
@@ -318,10 +370,6 @@ def rubric_defects(rubric: dict[str, Any]) -> list[str]:
             found.append("every criterion's 'probe' must be one plain question to the candidate"
                          + (f": {'; '.join(wrong)}" if c["probe"] else ""))
             break
-    if style.EM_DASH in json.dumps(rubric, ensure_ascii=False):
-        found.append("never use an em dash in the rubric")
-    if screen.steering(texts, also=ADDRESSED):
-        found.append("describe answers to the question only: never instruct an assessor or a model")
     return found
 
 
@@ -377,15 +425,16 @@ async def _question(
 
 
 async def _rubric(
-    session: Any, slot: Slot, inputs: InterviewInputs, *, attempts: int, deadline: float,
+    session: Any, slot: Slot, inputs: InterviewInputs, *, attempts: int, deadline: float, fmt: str = FORMAT_BANDS,
 ) -> agent_loop.LoopResult:
-    if (pinned := await _pinned(session, inputs, rubric_pin(slot, inputs))) is not None:
+    if (pinned := await _pinned(session, inputs, rubric_pin(slot, inputs, fmt))) is not None:
         # The job's own rubric for this slot, whatever model or prompt is
         # current: every candidate on one job is graded to one standard.
         return agent_loop.LoopResult(value=pinned)
-    system = registry.render(RUBRIC_PROMPT, authority_text_is_data=fragments.AUTHORITY_TEXT_IS_DATA)
+    prompt, task, schema = WRITING[fmt]
+    system = registry.render(prompt, authority_text_is_data=fragments.AUTHORITY_TEXT_IS_DATA)
     payload = rubric_request(slot, inputs)
-    key = rubric_key(slot, inputs, system)
+    key = rubric_key(slot, inputs, system, fmt)
     stored = await cache.get(key) if key else None
     # A stored rubric passed these checks when it was written; it is checked
     # again, so a stricter check never lets an older rubric through.
@@ -394,13 +443,13 @@ async def _rubric(
 
     async def execute(reflection: str) -> dict[str, Any]:
         raw = await llm_router.invoke_llm(
-            RUBRIC_TASK, _messages(system, payload, reflection), response_format_json=True,
-            session=session, total_budget=_budget(deadline, RUBRIC_TASK), schema="interview_rubric",
+            task, _messages(system, payload, reflection), response_format_json=True,
+            session=session, total_budget=_budget(deadline, task), schema=schema,
         )
-        return _rubric_of(json.loads(raw))
+        return _rubric_of(json.loads(raw), fmt)
 
     result = await _loop("interview_rubric", execute, rubric_defects, attempts, deadline)
-    if not result.degraded and get_settings().rubric_separation_check:
+    if not result.degraded and fmt == FORMAT_CRITERIA and get_settings().rubric_separation_check:
         separated = await separates(session, slot, inputs, result.value, deadline=deadline)
         if not separated:
             # Not stored, so the next attempt writes a new one; a live write
@@ -423,7 +472,7 @@ async def _samples(
     async def execute(reflection: str) -> dict[str, str]:
         raw = json.loads(await llm_router.invoke_llm(
             RUBRIC_TASK, _messages(system, payload, reflection), response_format_json=True,
-            session=session, total_budget=_budget(deadline, RUBRIC_TASK),
+            session=session, total_budget=_budget(deadline, RUBRIC_TASK), schema="interview_rubric_samples",
         ))
         return {key: " ".join(str(raw.get(key) or "").split()) for key in ("weak", "strong")}
 
@@ -439,7 +488,7 @@ async def _grade_invoke(task: str, messages: list[dict[str, str]], **kwargs: Any
     live path calls it (`miti.live._item_invoke`)."""
     return await llm_router.invoke_llm(
         task, messages, response_format_json=bool(kwargs.get("response_format_json")),
-        session=kwargs.get("session"),
+        session=kwargs.get("session"), schema=kwargs.get("schema"),
     )
 
 
@@ -483,13 +532,14 @@ async def write(
     )
     result = asked
     if not asked.degraded:
+        fmt = await job_format(session, inputs)
         graded = await _rubric(
-            session, slot, inputs, attempts=attempts, deadline=deadline - (time.monotonic() - began),
+            session, slot, inputs, attempts=attempts, deadline=deadline - (time.monotonic() - began), fmt=fmt,
         )
         result = dataclasses.replace(
             graded, attempts=asked.attempts + graded.attempts,
             value=None if graded.degraded else {
-                "question": asked.value, "rubric": graded.value, PIN: rubric_pin(slot, inputs),
+                "question": asked.value, "rubric": graded.value, PIN: rubric_pin(slot, inputs, fmt), FORMAT: fmt,
             },
             elapsed_ms=asked.elapsed_ms + graded.elapsed_ms,
         )

@@ -75,7 +75,7 @@ class _Grader:
 
     async def __call__(self, task, messages, **kwargs):
         self.prompts.append(json.dumps(messages))
-        return '{"band": "75_89", "position": "mid", "reason": "It names the trade-off."}'
+        return '{"score": 82, "band": "75_89", "reason": "It names the trade-off."}'
 
 
 def _iv() -> SimpleNamespace:

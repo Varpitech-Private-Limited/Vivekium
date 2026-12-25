@@ -17,6 +17,13 @@ from app.services import answer_classification, conversation_guardrails, llm_rou
 from app.services.assessment_conversation import followup, probe, turns
 from harness.doubles import interview_model
 
+
+@pytest.fixture(autouse=True)
+def _criterion_rubrics(monkeypatch):
+    """Everything here is CRITERION_RUBRICS behaviour; off is tested in
+    tests/test_criterion_rubrics_setting.py."""
+    monkeypatch.setattr(get_settings(), "criterion_rubrics", True)
+
 RUBRIC = interview_model.write({"slot": {"skill": "Ledgers"}})["rubric"]
 ANSWER = "I decided to rebuild the nightly ledger job so that each account settles in its own transaction."
 

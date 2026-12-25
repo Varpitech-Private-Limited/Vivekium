@@ -12,6 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.core.config import get_settings
+
 from app.config import llm_providers
 from app.services import rating
 from app.services.assessment_contract import ContractSkill
@@ -20,9 +22,16 @@ from app.services.miti import interview, items
 from harness.doubles import interview_model
 from tests import miti_fixtures as mf
 
+
+@pytest.fixture(autouse=True)
+def _criterion_rubrics(monkeypatch):
+    """Everything here is CRITERION_RUBRICS behaviour; off is tested in
+    tests/test_criterion_rubrics_setting.py."""
+    monkeypatch.setattr(get_settings(), "criterion_rubrics", True)
+
 MAIN = "I chose  Postgres because   the ledger needed transactions across accounts."
 EXTRA = "We looked at a document store and rejected it for the joins."
-RUBRIC = writer._rubric_of(interview_model.write({"slot": {"skill": "Data modelling"}}))
+RUBRIC = writer._rubric_of(interview_model.write({"slot": {"skill": "Data modelling"}}), writer.FORMAT_CRITERIA)
 
 
 class _Judge:
@@ -148,7 +157,7 @@ def test_the_rubric_is_written_on_its_own_task_type() -> None:
 
 
 def test_a_written_rubric_carries_three_to_five_observable_criteria() -> None:
-    assert writer._rubric_shaped(RUBRIC) and writer.rubric_defects(RUBRIC) == []
+    assert writer._rubric_shaped(RUBRIC) and writer.rubric_defects(RUBRIC) == [] and len(RUBRIC["criteria"]) == 3
     criterion = RUBRIC["criteria"][0]
     for count in (2, 6):
         wrong = {**RUBRIC, "criteria": [{**criterion, "shows": f"Shows thing {chr(65 + i)}."} for i in range(count)]}
@@ -159,3 +168,55 @@ def test_a_written_rubric_carries_three_to_five_observable_criteria() -> None:
     assert any("probe" in reason for reason in writer.rubric_defects(stacked))
     graded = {**RUBRIC, "criteria": [{**criterion, "shows": "A Matching answer names it."}, *RUBRIC["criteria"][1:]]}
     assert writer.rubric_defects(graded)
+
+
+# ── the band and position grader (Q2) ────────────────────────────────────────
+
+_BANDS = {"0_39": "a", "40_59": "b", "60_74": "c", "75_89": "d", "90_100": "e"}
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [('{"band": "75_89", "position": "mid"}', ("75_89", "mid")),
+     ('{"band": "0_39", "position": "low"}', ("0_39", "low")),
+     ('{"score": 82}', None), ('{"band": "75_89"}', None), ('{"band": "75_89", "position": 2}', None),
+     ('{"band": "x", "position": "mid"}', None), ('{"band": "99_100", "position": "mid"}', None), ("", None)],
+)
+def test_parse_band_accepts_only_a_band_of_the_rubric_and_a_position(raw, expected) -> None:
+    assert items.parse_band(raw, _BANDS) == expected
+
+
+@pytest.mark.parametrize(
+    ("band", "position", "score", "word"),
+    [("75_89", "mid", 82, rating.GRADE_MATCHING), ("60_74", "low", 62, rating.GRADE_PARTLY),
+     ("90_100", "high", 98, rating.GRADE_HIGHLY), ("0_39", "mid", 20, rating.GRADE_NOT),
+     (rating.GRADE_HIGHLY, "low", 92, rating.GRADE_HIGHLY), (rating.GRADE_MATCHING, "high", 87, rating.GRADE_MATCHING),
+     (rating.GRADE_PARTLY, "mid", 67, rating.GRADE_PARTLY), (rating.GRADE_NOT, "high", 49, rating.GRADE_NOT)],
+)
+def test_code_assigns_the_number_inside_the_band_it_was_given(band, position, score, word) -> None:
+    assert items.band_score(band, position) == score
+    assert rating.grade_for_percent(score) == word == items.band_word(band)
+
+
+def test_no_grading_prompt_with_criterion_rubrics_asks_for_a_number() -> None:
+    import re
+
+    from app.prompts import fragments, registry
+
+    for name in (items.BAND_PROMPT, items.CRITERIA_PROMPT):
+        text = registry.render(name, candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA)
+        assert not re.search(r"\binteger\b|\b0\s*-\s*100\b|\"score\"|\d", text), name
+
+
+async def test_a_band_rubric_is_graded_on_a_band_and_a_position_with_its_schema() -> None:
+    judge = _Judge('{"band": "60_74", "position": "high", "reason": "It names part of it."}')
+    named = []
+    original = judge.__call__
+
+    async def spy(task, messages, **kwargs):
+        named.append(kwargs.get("schema"))
+        return await original(task, messages, **kwargs)
+
+    graded = await items._rubric_judgement(None, framing="Why?", rubric=_BANDS, answer="Because.", invoke=spy)
+    assert graded.judged.score == 72 and graded.judged.prompt == items.BAND_PROMPT
+    assert named == ["rubric_band_position"]

@@ -76,7 +76,7 @@ async def written(monkeypatch):
         monkeypatch.setattr(format_evaluation, "evaluate", _evaluation)
         result, _miti = await _run(
             factory, w, monkeypatch,
-            judge=_Script('{"band": "75_89", "position": "mid"}'),
+            judge=_Script('{"score": 82, "band": "75_89"}'),
             evaluators=_Script(_INSUFFICIENT),
         )
         assert result.report_id is not None

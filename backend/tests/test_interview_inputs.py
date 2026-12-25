@@ -281,11 +281,6 @@ async def test_nothing_a_candidate_wrote_reaches_the_rubric_writer(monkeypatch) 
             return json.dumps({"rubric": {
                 "what_good_looks_like": "Explains the close and why it works.", "Highly Matching": "Clear, with reasons.",
                 "Matching": "Sound, with a gap.", "Partly Matching": "General.", "Not Matching": "No account of it.",
-                "criteria": [
-                    {"shows": "Names the steps of the close.", "probe": "Which steps did the close go through?"},
-                    {"shows": "Gives the reason for the order.", "probe": "Why did you run it in that order?"},
-                    {"shows": "Names a check they added.", "probe": "What check did you add to the close?"},
-                ],
             }})
         return json.dumps({"question": "How did you run the month end close for the lender, and why that way?"})
 

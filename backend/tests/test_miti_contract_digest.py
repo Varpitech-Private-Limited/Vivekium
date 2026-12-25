@@ -92,7 +92,7 @@ async def test_a_digest_mismatch_is_refused_before_any_model_call_or_ledger_writ
 
         async def _judge(task, messages, **kwargs):
             calls.append(task)
-            return '{"band": "90_100", "position": "mid"}'
+            return '{"score": 90}'
 
         from app.services import ppi_interview
         from app.services.assessment_pipeline import evidence as answer_evidence

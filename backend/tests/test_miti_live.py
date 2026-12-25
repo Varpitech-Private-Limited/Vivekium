@@ -874,7 +874,7 @@ def test_an_injected_phrase_reaches_neither_the_item_judge_nor_an_evaluator(monk
 
     async def item_invoke(task, messages, **kwargs):
         judged.append(messages)
-        return '{"band": "75_89", "position": "mid", "reason": "It names the trade-off."}'
+        return '{"score": 82, "band": "75_89", "reason": "It names the trade-off."}'
 
     questions, structured = [], {}
     for name, _bucket in _SKILLS:

@@ -990,7 +990,8 @@ async def judge_answer(taken: Taken) -> tuple[Judged, list[dict[str, Any]]]:
     if taken.extra_kind is not None:
         judged = await _screen_unit(view, question, judged)
     elif (
-        get_settings().content_aware_probe and judged.violation is None and not judged.off_topic
+        get_settings().content_aware_probe and get_settings().criterion_rubrics
+        and judged.violation is None and not judged.off_topic
         and judged.review is None and taken.words >= followup.FOLLOW_UP_WORDS and judged.model_text
     ):
         from app.services.assessment_conversation import probe  # noqa: PLC0415

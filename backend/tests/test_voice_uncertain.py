@@ -68,7 +68,8 @@ def test_the_answer_row_keeps_the_spans_beside_the_words() -> None:
     assert "uncertain_spans" not in held and "extra_uncertain_spans" not in held
 
 
-async def test_the_grader_is_told_the_uncertain_spans_as_data() -> None:
+async def test_the_grader_is_told_the_uncertain_spans_as_data(monkeypatch) -> None:
+    monkeypatch.setattr(get_settings(), "criterion_rubrics", True)
     sent = []
 
     async def judge(task, messages, **kwargs):

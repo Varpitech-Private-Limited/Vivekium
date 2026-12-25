@@ -6,11 +6,20 @@ import json
 import uuid
 from types import SimpleNamespace
 
+import pytest
+
 from app.core.config import get_settings
 from app.services import rating
 from app.services.assessment_contract import ContractSkill
 from app.services.miti import abstention, anchors, interview, items
 from tests import miti_fixtures as mf
+
+
+@pytest.fixture(autouse=True)
+def _criterion_rubrics(monkeypatch):
+    """Everything here is CRITERION_RUBRICS behaviour; off is tested in
+    tests/test_criterion_rubrics_setting.py."""
+    monkeypatch.setattr(get_settings(), "criterion_rubrics", True)
 
 H, M, P, N = rating.GRADES
 

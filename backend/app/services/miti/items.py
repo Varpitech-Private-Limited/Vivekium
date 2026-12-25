@@ -142,8 +142,12 @@ UNANSWERED_SCORE = 25
 #: route a grading call anywhere else.
 EVALUATION_TASK = "answer_evaluation"
 
-#: The registry prompt the rubric and behavioural judgements render.
+#: The registry prompt the rubric and behavioural judgements render with
+#: CRITERION_RUBRICS off: the judge writes a 0-100 score inside a band.
 SCORING_PROMPT = "assessment_answer_scoring"
+#: With CRITERION_RUBRICS on, a rubric without criteria is graded here: the
+#: judge names a band and a position, code writes the number.
+BAND_PROMPT = "assessment_answer_band"
 
 #: The user-payload key the related passages ride under. Named once: the
 #: scoring prompt tells the judge what this key holds, so the two must agree.
@@ -333,6 +337,40 @@ def parse_band(raw: str, bands: Mapping[str, Any]) -> tuple[str, str] | None:
     return band, position
 
 
+def parse_score(raw: str) -> int | None:
+    """The judge's score with CRITERION_RUBRICS off, or None when the
+    response is not usable.
+
+    A JSON object with a numeric `score` in 0..100. Anything else is None, and
+    the loop's critic turns None into an instruction for the next attempt:
+    nothing here substitutes a value.
+    """
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, Mapping):
+        return None
+    value = payload.get("score")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    score = int(round(float(value)))
+    if score < 0 or score > 100:
+        return None
+    return score
+
+
+def criteria_on() -> bool:
+    """Whether criterion rubrics and the band and position grader are on
+    (setting CRITERION_RUBRICS). Off, the grader is exactly as it was before
+    lane L4; the cascade, the anchors, the abstention, the uncertain spans and
+    the grading record are inert. Temporary: once on in production, delete the
+    off branch (`SCORING_PROMPT`, `parse_score`, the legacy payload)."""
+    from app.core.config import get_settings
+
+    return bool(get_settings().criterion_rubrics)
+
+
 #: A number written as words. "one" is left out: it is a pronoun as often as a
 #: count ("no one", "one of the risks"), and a tally of it is caught below.
 _NUMBER_WORD = re.compile(
@@ -350,7 +388,7 @@ _GRADE_WORD = re.compile("|".join(
 ))
 
 
-def parse_reason(raw: str, given: str | None) -> str | None:
+def parse_reason(raw: str, given: str | None = None) -> str | None:
     """The judge's short reason, or None when it may not reach a reader: empty,
     longer than `REASON_WORDS`, breaking the report's reader rules, carrying a
     number in figures or in words or a tally, or naming a grade other than
@@ -371,6 +409,9 @@ def parse_reason(raw: str, given: str | None) -> str | None:
         return None
     if any(char.isdigit() for char in reason) or _NUMBER_WORD.search(reason) or _TALLY_WORD.search(reason):
         return None
+    if given is None:
+        # The off path: the grade is the score's.
+        given = rating.grade_for_percent(parse_score(raw))
     if any(word.casefold() != (given or "").casefold() for word in _GRADE_WORD.findall(reason)):
         return None
     return reason
@@ -392,6 +433,8 @@ class Judgement:
     position: str | None = None
     models: tuple[str, ...] = ()
     dropped_quotes: int = 0
+    #: The registry prompt the grade was written with, for provenance.
+    prompt: str | None = None
 
 
 # ── Criteria: the grader marks, code decides the band ───────────────────────
@@ -481,14 +524,27 @@ def criteria_band(marks: Mapping[str, str], *, lift: bool = False) -> tuple[str,
     return word, _POSITION_ORDER[min(step + int(lift), 2)]
 
 
-def _critic(want_reason: bool, *, criteria: bool = False) -> Callable[[Any], agent_loop.Critique]:
+#: How the grader answers: a 0-100 score (CRITERION_RUBRICS off), a band and
+#: a position, or criterion marks.
+MODE_SCORE, MODE_BAND, MODE_CRITERIA = "score", "band", "criteria"
+#: The output schema each mode names at the call (`config/output_schemas`).
+SCHEMA_FOR_MODE = {MODE_SCORE: "rubric_band_score", MODE_BAND: "rubric_band_position",
+                   MODE_CRITERIA: "rubric_criteria_marks"}
+
+
+def _critic(want_reason: bool, *, mode: str = MODE_SCORE) -> Callable[[Any], agent_loop.Critique]:
     reason = f', "reason": "<one or two plain sentences, at most {REASON_WORDS} words, no figures>"'
-    shape = (
-        '{"criteria": {"<criterion id>": {"mark": "shown" | "partly" | "not_shown", '
-        '"quote": "<the answer\'s own words>"}}, "company_need_quote": "<the answer\'s own words or empty>"'
-        if criteria else '{"band": "<band key>", "position": "low" | "mid" | "high"'
-    ) + (reason if want_reason else "") + "}"
-    asked = "with every criterion id marked" if criteria else "with a band key from the rubric's bands"
+    if mode == MODE_SCORE:
+        shape = '{"score": <integer 0-100>, "band": "<band key>"' + (reason if want_reason else "") + "}"
+        asked = "with the score inside the band you chose"
+    elif mode == MODE_CRITERIA:
+        shape = ('{"criteria": {"<criterion id>": {"mark": "shown" | "partly" | "not_shown", '
+                 '"quote": "<the answer\'s own words>"}}, "company_need_quote": "<the answer\'s own words or empty>"'
+                 + (reason if want_reason else "") + "}")
+        asked = "with every criterion id marked"
+    else:
+        shape = '{"band": "<band key>", "position": "low" | "mid" | "high"' + (reason if want_reason else "") + "}"
+        asked = "with a band key from the rubric's bands"
 
     def critique(value: Any) -> agent_loop.Critique:
         if value is None or (want_reason and value.reason is None):
@@ -538,18 +594,21 @@ async def _judge_once(
     from app.config import llm_providers
     from app.prompts import fragments, registry
 
-    criteria = criteria_of(rubric)
+    on = criteria_on()
+    criteria = criteria_of(rubric) if on else []
     ids = CRITERION_IDS[: len(criteria)]
-    system = registry.render(
-        CRITERIA_PROMPT if criteria else SCORING_PROMPT,
-        candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
-    )
+    mode = MODE_CRITERIA if criteria else MODE_BAND if on else MODE_SCORE
+    prompt = {MODE_CRITERIA: CRITERIA_PROMPT, MODE_BAND: BAND_PROMPT, MODE_SCORE: SCORING_PROMPT}[mode]
+    system = registry.render(prompt, candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA)
     bands = rubric_bands(rubric)
-    shown: dict[str, Any] = (
-        {"criteria": dict(zip(ids, criteria))} if criteria else {"bands": bands}
-    )
-    if isinstance(good := rubric.get("what_good_looks_like"), str) and good:
-        shown = {"what_good_looks_like": good, **shown}
+    shown: dict[str, Any]
+    if mode == MODE_SCORE:
+        # Exactly the request before lane L4.
+        shown = {str(band): str(text) for band, text in rubric.items()}
+    else:
+        shown = {"criteria": dict(zip(ids, criteria))} if criteria else {"bands": bands}
+        if isinstance(good := rubric.get("what_good_looks_like"), str) and good:
+            shown = {"what_good_looks_like": good, **shown}
     sources = [compensation_guard.redact_answer(framing, answer)]
     payload: dict[str, Any] = {"question": framing, RUBRIC_KEY: shown, "answer": sources[0]}
     if extra.strip():
@@ -560,18 +619,20 @@ async def _judge_once(
         payload[RELATED_KEY] = related
     if leadership_needs:
         payload[LEADERSHIP_KEY] = list(leadership_needs)
-    if uncertain:
+    if on and uncertain:
         payload[UNCERTAIN_KEY] = list(uncertain)
-    if calibration := _anchors():
+    if on and (calibration := _anchors()):
         payload[ANCHORS_KEY] = {word: list(texts) for word, texts in calibration.items()}
     base = [
         {"role": "system", "content": system},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ]
+    # The off path calls exactly as before; on, every call names its schema.
+    named = {"schema": SCHEMA_FOR_MODE[mode]} if on else {}
 
-    def judged_of(raw: str) -> tuple[str, str, int] | None:
+    def judged_of(raw: str) -> tuple[str, str | None, int] | None:
         """(band key, position, dropped quotes), or None when unusable."""
-        if criteria:
+        if mode == MODE_CRITERIA:
             marked = parse_marks(raw, ids, sources)
             if marked is None:
                 return None
@@ -584,21 +645,27 @@ async def _judge_once(
         messages = list(base)
         if reflection:
             messages.append({"role": "user", "content": reflection})
-        raw = await invoke(task, messages, response_format_json=True, session=session)
+        raw = await invoke(task, messages, response_format_json=True, session=session, **named)
+        if mode == MODE_SCORE:
+            score = parse_score(raw)
+            if score is None:
+                return None
+            word = rating.grade_for_percent(score)
+            return Judgement(score, parse_reason(raw, word) if want_reason else None, None, word, prompt=prompt)
         judged = judged_of(raw)
-        score = None if judged is None else band_score(judged[0], judged[1])
+        score = None if judged is None else band_score(judged[0], judged[1] or "")
         if judged is None or score is None:
             return None
         word = band_word(judged[0])
         return Judgement(
             score, parse_reason(raw, word) if want_reason else None, None, word, judged[1],
-            dropped_quotes=judged[2],
+            dropped_quotes=judged[2], prompt=prompt,
         )
 
     result = await agent_loop.run_loop(
         name="miti_item_evaluation",
         execute=execute,
-        evaluate=_critic(want_reason, criteria=bool(criteria)),
+        evaluate=_critic(want_reason, mode=mode),
         fallback=None,
         max_attempts=agent_loop.BACKGROUND_ATTEMPTS,
         deadline_seconds=agent_loop.BACKGROUND_DEADLINE,
@@ -682,7 +749,8 @@ async def _rubric_judgement(
 
     first = await _judge_once(session, **asked)
     grades, models = [first], list(first.models)
-    if get_settings().grading_cascade and first.score is not None and (must_have or on_band_edge(first)):
+    cascade = get_settings().grading_cascade and criteria_on()
+    if cascade and first.score is not None and (must_have or on_band_edge(first)):
         second = await _judge_once(session, **asked)
         models += second.models
         if second.score is None:
@@ -700,7 +768,7 @@ async def _rubric_judgement(
         return Graded(first, tuple(models), 0)
     spread = spread_of(grades)
     doubt = REVIEW_GRADE_SPREAD if must_have and spread >= 2 else None
-    if doubt is None and get_settings().grading_abstention:
+    if doubt is None and cascade and get_settings().grading_abstention:
         from app.services.miti import abstention
 
         # Inactive until human labels calibrate it (`abstention.current`).
@@ -766,6 +834,7 @@ async def _interview_item(
     _store_word(record, rating.grade_for_percent(judged.score), judged.reason, grading=_grading(graded))
     return ItemEvaluation(
         question.id, ANSWER_GRADED, judged.score, weight, method, review=review, doubt=graded.doubt,
+        prompt=judged.prompt if criteria_on() else None,
     ), said
 
 
@@ -774,9 +843,12 @@ async def _interview_item(
 GRADING_KEY = "grading"
 
 
-def _grading(graded: Graded) -> dict[str, Any]:
+def _grading(graded: Graded) -> dict[str, Any] | None:
     """Which model graded the answer, every grade's, how far apart the grades
-    were and how many quotes were dropped."""
+    were and how many quotes were dropped. None with CRITERION_RUBRICS off,
+    so the stored record is exactly as it was."""
+    if not criteria_on():
+        return None
     return {"models": list(graded.models), "spread": graded.spread,
             "dropped_quotes": graded.judged.dropped_quotes}
 
@@ -1156,6 +1228,7 @@ async def _rubric_scored(
         used.append(compensation_guard.redact_answer(question.prompt, answer))
         await _record_evidence(session, context, skill, question, locators.get(key, ()))
         doubt: str | None = None
+        prompt: str | None = None
         if question_type == question_types.EVIDENCE_BASED:
             score, prose_failure = await _format_evaluation(
                 session, skill=skill, question=question, answer=answer, record=record
@@ -1192,11 +1265,12 @@ async def _rubric_scored(
                 leadership_needs=context.leadership_needs,
             )
             score, prose_failure, doubt = graded.judged.score, graded.judged.failure, graded.doubt
+            prompt = graded.judged.prompt if criteria_on() else None
         if score is None:
             _log_not_assessed(context, skill, question.id, prose_failure or FAILURE_EVALUATION_DEGRADED)
             items.append(ItemEvaluation(question.id, ANSWER_NOT_ASSESSED, None, weight, method, prose_failure))
         else:
-            items.append(ItemEvaluation(question.id, ANSWER_GRADED, score, weight, method, doubt=doubt))
+            items.append(ItemEvaluation(question.id, ANSWER_GRADED, score, weight, method, doubt=doubt, prompt=prompt))
     return _grade_skill(skill, items, used, retrieval or _NOT_REQUESTED)
 
 
@@ -1259,7 +1333,10 @@ async def _behavioural(
         _log_not_assessed(context, skill, None, failure or FAILURE_EVALUATION_DEGRADED)
         item = ItemEvaluation(None, ANSWER_NOT_ASSESSED, None, 1.0, METHOD_BEHAVIOURAL_STANDARD, failure)
     else:
-        item = ItemEvaluation(None, ANSWER_GRADED, score, 1.0, METHOD_BEHAVIOURAL_STANDARD)
+        item = ItemEvaluation(
+            None, ANSWER_GRADED, score, 1.0, METHOD_BEHAVIOURAL_STANDARD,
+            prompt=graded.judged.prompt if criteria_on() else None,
+        )
     return _grade_skill(skill, [item], collected, retrieval)
 
 

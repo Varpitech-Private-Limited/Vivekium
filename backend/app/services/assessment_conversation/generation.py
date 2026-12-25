@@ -336,7 +336,8 @@ def _store(
         id=uuid.uuid4(), tenant_id=job.tenant_id, job_id=job.id, job_candidate_link_id=link.id,
         competency_id=uuid.UUID(slot.competency_id), ordinal=slot.position, prompt=written["question"],
         rubric_json=written["rubric"], question_type=QUESTION_TYPE, section=slot.slot,
-        payload_json={"slot": slot.slot, "written": kind, writer.PIN: written.get(writer.PIN)},
+        payload_json={"slot": slot.slot, "written": kind, writer.PIN: written.get(writer.PIN),
+                      writer.FORMAT: written.get(writer.FORMAT)},
         generated_at=datetime.now(timezone.utc),
     )
     session.add(row)

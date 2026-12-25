@@ -22,6 +22,13 @@ from app.services.miti import aggregation, interview, items
 from app.services.miti.grades import ANSWER_GRADED, REVIEW_GRADE_SPREAD, SkillGrade
 from tests import miti_fixtures as mf
 
+
+@pytest.fixture(autouse=True)
+def _criterion_rubrics(monkeypatch):
+    """Everything here is CRITERION_RUBRICS behaviour; off is tested in
+    tests/test_criterion_rubrics_setting.py."""
+    monkeypatch.setattr(get_settings(), "criterion_rubrics", True)
+
 RUBRIC = {"what_good_looks_like": "Explains it.", "bands": {
     "Highly Matching": "a", "Matching": "b", "Partly Matching": "c", "Not Matching": "d"}}
 ANSWER = "I designed the retry queue and measured the drop in failed orders each week."
