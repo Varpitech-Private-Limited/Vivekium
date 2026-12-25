@@ -172,7 +172,7 @@ class Settings(BaseSettings):
     # interview and staff invitations; `services/mail_caps`). A company that
     # has paid gets the first; every other company, the second.
     mail_daily_cap_per_tenant: int = Field(default=200, ge=1)
-    mail_daily_cap_trial: int = Field(default=50, ge=1)
+    mail_daily_cap_trial: int = Field(default=200, ge=1)
 
     # Whether to install the per-request timing and query-count middleware.
     #
