@@ -68,3 +68,9 @@ The offline gate is BLOCKED until lane L2's attack suite lands (`attack suite no
 ## Comparing tiers
 
 `python -m app.scripts.eval_live --compare luna,terra,sol --grader ... --prices ...` grades the same cases on each tier (`app/evaluation/compare_tiers.py`) under one cap and writes a markdown report and its JSON twin beside the evidence: run-to-run agreement, schema validity, grounding, cost (token counts times the passed prices) and p50 and p95 latency per tier. With human labels it adds weighted kappa and agreement against them; without, every quality figure is marked "indicative only until human labels exist".
+
+## Prompt optimisation (GEPA)
+
+`backend/app/evaluation/gepa.py` evolves the answer scoring, rubric writing or Yukti prompt by reflection with a Pareto front over cases, choosing on a held-out split. Model calls are injected (offline, Astra `prompt_optimisation`, wired by the lead); `python -m app.evaluation.gepa --dry-run --target answer_scoring` runs it with a fake. A child that changes a `$placeholder` or carries an em dash is refused.
+
+The best candidate is saved under `backend/app/evaluation/prompt_candidates/<prompt>/v<N>-<id>.txt` in the registry format with a manifest; nothing is written to `app/prompts/`. Activation: `never` when optimised on labels a model made, `blocked_by_gate` when the release gate failed, `eligible_for_review` only with human labels and a passing gate. A person copies an eligible candidate in by hand.
