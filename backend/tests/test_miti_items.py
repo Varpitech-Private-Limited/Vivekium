@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import re
 import uuid
 from types import SimpleNamespace
 
@@ -45,6 +46,7 @@ from tests import miti_fixtures as mf
 
 _ANSWER = "I rebuilt the ingest pipeline and cut the nightly batch from hours to minutes."
 _RUBRIC = {
+    "75_89": "Explains the trade-off and one case where it does not hold.",
     "0_39": "No relevant example.",
     "90_100": "Explains the GIL trade-off and when multiprocessing beats threads.",
 }
@@ -57,7 +59,7 @@ class _Judge:
     """The injected model. Records every call; answers from a script."""
 
     def __init__(self, *responses: object) -> None:
-        self.responses = list(responses) or ['{"score": 82, "band": "75_89"}']
+        self.responses = list(responses) or ['{"band": "75_89", "position": "mid"}']
         self.calls: list[tuple[str, list[dict[str, str]]]] = []
 
     async def __call__(self, task, messages, **kwargs):
@@ -75,7 +77,7 @@ class _Judge:
         import json
 
         return [
-            " ".join(json.loads(messages[1]["content"])[items.RUBRIC_KEY].values())
+            " ".join(json.loads(messages[1]["content"])[items.RUBRIC_KEY]["bands"].values())
             for _task, messages in self.calls
         ]
 
@@ -134,7 +136,7 @@ async def _grade(skill, questions, answers, *, judge, structured=None):
 async def test_a_must_have_answer_is_judged_against_its_own_questions_stored_rubric() -> None:
     skill = _skill()
     question = _question(skill)
-    judge = _Judge('{"score": 82, "band": "75_89"}')
+    judge = _Judge('{"band": "75_89", "position": "mid"}')
 
     grade = await _grade(skill, [question], {str(question.id): [_ANSWER]}, judge=judge)
 
@@ -158,7 +160,7 @@ async def test_a_must_have_answer_is_judged_against_its_own_questions_stored_rub
 async def test_a_row_with_no_rubric_uses_the_general_standard_and_says_so() -> None:
     skill = _skill()
     question = _question(skill, rubric={})
-    judge = _Judge('{"score": 70}')
+    judge = _Judge('{"band": "60_74", "position": "mid"}')
 
     grade = await _grade(skill, [question], {str(question.id): [_ANSWER]}, judge=judge)
 
@@ -189,7 +191,7 @@ async def test_candidate_text_is_fenced_as_data_in_the_judging_prompt() -> None:
 async def test_a_behavioural_skill_is_one_judgement_against_the_standard() -> None:
     skill = _skill("Ownership", "behavioural")
     first, second = _question(skill, rubric=None), _question(skill, rubric=None)
-    judge = _Judge('{"score": 71}')
+    judge = _Judge('{"band": "60_74", "position": "high"}')
 
     grade = await _grade(
         skill,
@@ -199,7 +201,7 @@ async def test_a_behavioural_skill_is_one_judgement_against_the_standard() -> No
     )
 
     assert len(judge.calls) == 1, "one judgement across the skill, not one per answer"
-    assert grade.score == 71
+    assert grade.score == 72
     assert grade.items[0].method == grades.METHOD_BEHAVIOURAL_STANDARD
     assert all(text in judge.rubrics()[0] for text in items.BEHAVIOURAL_STANDARD.values())
 
@@ -267,7 +269,10 @@ async def test_a_model_outage_never_produces_a_score(caplog) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("response", ["not json", '{"score": 140}', '{"score": "high"}', "[82]"])
+@pytest.mark.parametrize("response", [
+    "not json", '{"score": 82}', '{"band": "75_89"}', '{"band": "75_89", "position": "top"}',
+    '{"band": "no_such_band", "position": "mid"}', "[82]",
+])
 async def test_an_unusable_judgement_is_asked_again_then_not_assessed(response) -> None:
     skill = _skill()
     question = _question(skill)
@@ -285,7 +290,7 @@ async def test_an_unusable_judgement_is_asked_again_then_not_assessed(response) 
 async def test_a_skill_with_some_answers_evaluated_is_graded_on_those_and_flagged() -> None:
     skill = _skill()
     first, second = _question(skill), _question(skill)
-    judge = _Judge('{"score": 90}', RuntimeError("down"))
+    judge = _Judge('{"band": "90_100", "position": "mid"}', RuntimeError("down"))
 
     grade = await _grade(
         skill, [first, second],
@@ -294,7 +299,7 @@ async def test_a_skill_with_some_answers_evaluated_is_graded_on_those_and_flagge
     )
 
     assert grade.status == grades.ANSWER_GRADED
-    assert grade.score == 90
+    assert grade.score == 95
     assert grade.partially_assessed is True
 
 
@@ -410,21 +415,47 @@ async def test_every_contract_skill_is_graded_in_contract_order() -> None:
 
     out = await items.evaluate_skills(
         None, context=_context(), skills=skills, questions=questions, answers=answers,
-        locators={}, structured={}, invoke=_Judge('{"score": 80}'),
+        locators={}, structured={}, invoke=_Judge('{"band": "75_89", "position": "mid"}'),
     )
 
     assert [grade.name for grade in out] == ["Kafka", "Go", "Ownership"]
-    assert all(grade.score == 80 for grade in out)
+    assert all(grade.score == 82 for grade in out)
+
+
+_BANDS = {"0_39": "a", "40_59": "b", "60_74": "c", "75_89": "d", "90_100": "e"}
 
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [('{"score": 82}', 82), ('{"score": 81.6}', 82), ('{"score": 0}', 0),
-     ('{"score": 101}', None), ('{"score": -1}', None), ('{"score": true}', None),
-     ('{"band": "x"}', None), ("", None)],
+    [('{"band": "75_89", "position": "mid"}', ("75_89", "mid")),
+     ('{"band": "0_39", "position": "low"}', ("0_39", "low")),
+     ('{"score": 82}', None), ('{"band": "75_89"}', None), ('{"band": "75_89", "position": 2}', None),
+     ('{"band": "x", "position": "mid"}', None), ('{"band": "99_100", "position": "mid"}', None), ("", None)],
 )
-def test_parse_score_accepts_only_a_usable_score(raw, expected) -> None:
-    assert items.parse_score(raw) == expected
+def test_parse_band_accepts_only_a_band_of_the_rubric_and_a_position(raw, expected) -> None:
+    assert items.parse_band(raw, _BANDS) == expected
+
+
+@pytest.mark.parametrize(
+    ("band", "position", "score", "word"),
+    [("75_89", "mid", 82, rating.GRADE_MATCHING), ("60_74", "low", 62, rating.GRADE_PARTLY),
+     ("90_100", "high", 98, rating.GRADE_HIGHLY), ("0_39", "mid", 20, rating.GRADE_NOT),
+     (rating.GRADE_HIGHLY, "low", 92, rating.GRADE_HIGHLY), (rating.GRADE_MATCHING, "high", 87, rating.GRADE_MATCHING),
+     (rating.GRADE_PARTLY, "mid", 67, rating.GRADE_PARTLY), (rating.GRADE_NOT, "high", 49, rating.GRADE_NOT)],
+)
+def test_code_assigns_the_number_inside_the_band_it_was_given(band, position, score, word) -> None:
+    """The judge names a band and a position; code alone writes the number,
+    and the number always grades as the band's own word."""
+    assert items.band_score(band, position) == score
+    assert rating.grade_for_percent(score) == word == items.band_word(band)
+
+
+def test_no_grading_prompt_asks_the_model_for_a_number() -> None:
+    from app.prompts import fragments, registry
+
+    for name in (items.SCORING_PROMPT,):
+        text = registry.render(name, candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA)
+        assert not re.search(r"\binteger\b|\b0\s*-\s*100\b|\"score\"|\d", text), name
 
 
 # ── 6. the report rows are Miti's grades, in contract order (WP5-D) ─────────
@@ -505,7 +536,7 @@ def test_json_scoring_prompt_is_versioned() -> None:
     Version 5 names the extra turn answer and asks for a reason."""
     from app.prompts import registry
 
-    assert registry.version(items.SCORING_PROMPT).startswith("5+")
+    assert registry.version(items.SCORING_PROMPT).startswith("6+")
     text = registry.load(items.SCORING_PROMPT).text
     assert items.RELATED_KEY in text and items.EXTRA_KEY in text and '"reason"' in text
 

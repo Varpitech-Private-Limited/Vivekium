@@ -118,8 +118,10 @@ __all__ = [
     "UNANSWERED_SCORE",
     "evaluate_skill",
     "evaluate_skills",
+    "POSITIONS",
+    "band_score",
+    "parse_band",
     "parse_reason",
-    "parse_score",
 ]
 
 #: The score for an item the candidate was asked and did not answer. Grades
@@ -250,26 +252,71 @@ class ItemContext:
 # ── The model-backed judgement ───────────────────────────────────────────────
 
 
-def parse_score(raw: str) -> int | None:
-    """The judge's score, or None when the response is not usable.
+#: Where inside its band an answer sits, as the judge says it in a word. Code
+#: turns (band, position) into the internal number (`band_score`): the model
+#: never writes one.
+POSITIONS: dict[str, float] = {"low": 1 / 6, "mid": 1 / 2, "high": 5 / 6}
+#: The keys of a rubric that describe the whole rubric, never a band.
+_NOT_BANDS = frozenset({"what_good_looks_like", "criteria"})
 
-    A JSON object with a numeric `score` in 0..100. Anything else is None, and
-    the loop's critic turns None into an instruction for the next attempt:
-    nothing here substitutes a value.
-    """
+
+def rubric_bands(rubric: Mapping[str, Any]) -> dict[str, str]:
+    """The band key to band text map of any stored rubric: an AI interview
+    rubric's `bands`, or a flat map of bands (the general and behavioural
+    standards, a paper rubric)."""
+    bands = rubric.get("bands")
+    source = bands if isinstance(bands, Mapping) else rubric
+    return {str(key): str(text) for key, text in source.items() if str(key) not in _NOT_BANDS}
+
+
+def _band_range(band: str) -> tuple[int, int] | None:
+    """The internal range of a band key: a grade word on `rating`'s cut-points,
+    or a range key written as "<low>_<high>". None for any other key."""
+    floors = dict(rating.GRADE_FLOORS)
+    if band in rating.GRADES:
+        floor = floors.get(band, 0)
+        above = [f for _, f in rating.GRADE_FLOORS if f > floor]
+        return floor, (min(above) - 1 if above else 100)
+    low, sep, high = band.partition("_")
+    if sep and low.isdigit() and high.isdigit() and int(low) <= int(high) <= 100:
+        return int(low), int(high)
+    return None
+
+
+def band_score(band: str, position: str) -> int | None:
+    """The INTERNAL number code gives an answer in `band` at `position`, or
+    None when either is not usable. Never shown, never asked of a model."""
+    span = _band_range(band)
+    if span is None or position not in POSITIONS:
+        return None
+    low, high = span
+    return int(low + (high - low) * POSITIONS[position] + 0.5)
+
+
+def band_word(band: str) -> str | None:
+    """The grade word a band key falls in."""
+    span = _band_range(band)
+    return None if span is None else rating.grade_for_percent(span[0])
+
+
+def parse_band(raw: str, bands: Mapping[str, Any]) -> tuple[str, str] | None:
+    """The judge's (band key, position), or None when the response is not
+    usable: a JSON object whose `band` is one of `bands` and whose `position`
+    is one of `POSITIONS`. Anything else is None, and the loop's critic turns
+    None into an instruction for the next attempt: nothing here substitutes a
+    value."""
     try:
         payload = json.loads(raw)
     except (TypeError, ValueError):
         return None
     if not isinstance(payload, Mapping):
         return None
-    value = payload.get("score")
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    band, position = payload.get("band"), payload.get("position")
+    if not isinstance(band, str) or band not in bands or not isinstance(position, str):
         return None
-    score = int(round(float(value)))
-    if score < 0 or score > 100:
+    if band_score(band, position) is None:
         return None
-    return score
+    return band, position
 
 
 #: A number written as words. "one" is left out: it is a pronoun as often as a
@@ -289,12 +336,13 @@ _GRADE_WORD = re.compile("|".join(
 ))
 
 
-def parse_reason(raw: str) -> str | None:
+def parse_reason(raw: str, given: str | None) -> str | None:
     """The judge's short reason, or None when it may not reach a reader: empty,
     longer than `REASON_WORDS`, breaking the report's reader rules, carrying a
-    number in figures or in words or a tally, or naming a grade other than the
-    one code gives the score. A reason is shown in the report, and no number
-    reaches a client. None is refused by the critic, so the judge retries."""
+    number in figures or in words or a tally, or naming a grade other than
+    `given`, the one code gives the answer. A reason is shown in the report,
+    and no number reaches a client. None is refused by the critic, so the judge
+    retries."""
     from app.services.vhint import text_rules
 
     try:
@@ -309,8 +357,7 @@ def parse_reason(raw: str) -> str | None:
         return None
     if any(char.isdigit() for char in reason) or _NUMBER_WORD.search(reason) or _TALLY_WORD.search(reason):
         return None
-    given = rating.grade_for_percent(parse_score(raw)) or ""
-    if any(word.casefold() != given.casefold() for word in _GRADE_WORD.findall(reason)):
+    if any(word.casefold() != (given or "").casefold() for word in _GRADE_WORD.findall(reason)):
         return None
     return reason
 
@@ -326,15 +373,15 @@ class Judgement:
 
 def _critic(want_reason: bool) -> Callable[[Any], agent_loop.Critique]:
     shape = (
-        '{"score": <integer 0-100>, "band": "<band key>", "reason": "<one or two plain '
+        '{"band": "<band key>", "position": "low" | "mid" | "high", "reason": "<one or two plain '
         f'sentences, at most {REASON_WORDS} words, no figures>"}}'
-        if want_reason else '{"score": <integer 0-100>, "band": "<band key>"}'
+        if want_reason else '{"band": "<band key>", "position": "low" | "mid" | "high"}'
     )
 
     def critique(value: Any) -> agent_loop.Critique:
         if value is None or (want_reason and value[1] is None):
             return agent_loop.reject(
-                f"return one JSON object {shape} with the score inside the band you chose"
+                f"return one JSON object {shape}, with a band key from the rubric's bands"
             )
         return agent_loop.ok()
 
@@ -392,9 +439,13 @@ async def _rubric_judgement(
     system = registry.render(
         SCORING_PROMPT, candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
     )
+    bands = rubric_bands(rubric)
+    shown: dict[str, Any] = {"bands": bands}
+    if isinstance(good := rubric.get("what_good_looks_like"), str) and good:
+        shown = {"what_good_looks_like": good, **shown}
     payload: dict[str, Any] = {
         "question": framing,
-        RUBRIC_KEY: {str(band): str(text) for band, text in rubric.items()},
+        RUBRIC_KEY: shown,
         "answer": compensation_guard.redact_answer(framing, answer),
     }
     if extra.strip():
@@ -416,8 +467,11 @@ async def _rubric_judgement(
         raw = await invoke(
             EVALUATION_TASK, messages, response_format_json=True, session=session
         )
-        score = parse_score(raw)
-        return None if score is None else (score, parse_reason(raw) if want_reason else None)
+        judged = parse_band(raw, bands)
+        score = None if judged is None else band_score(*judged)
+        if judged is None or score is None:
+            return None
+        return score, parse_reason(raw, band_word(judged[0])) if want_reason else None
 
     result = await agent_loop.run_loop(
         name="miti_item_evaluation",

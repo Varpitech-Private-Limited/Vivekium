@@ -104,7 +104,7 @@ async def test_the_report_carries_mitis_grades_and_nothing_else(monkeypatch) -> 
         monkeypatch.setattr(format_evaluation, "evaluate", _evaluation)
         result, miti = await _run(
             factory, w, monkeypatch,
-            judge=_Script('{"score": 82, "band": "75_89"}'),
+            judge=_Script('{"band": "75_89", "position": "mid"}'),
             evaluators=_Script(_INSUFFICIENT),
         )
         assert miti is not None and miti.complete

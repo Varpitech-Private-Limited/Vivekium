@@ -47,6 +47,7 @@ from tests.test_assessment_contract import _drop, _factory, _lock, _seed
 _SQL_RUBRIC = {
     "0_39": "Cannot say what a query plan is.",
     "60_74": "Reads a plan and names the slow node.",
+    "75_89": "Reads a plan, names the slow node and fixes it.",
     "90_100": "Rewrote a join order from the plan and measured the change.",
 }
 _ANSWERS = {
@@ -206,7 +207,7 @@ async def test_miti_grades_every_skill_on_real_rows_and_the_writes_are_committed
             return agent_loop.LoopResult(value=dict(_EVIDENCE_VALUE), degraded=False)
 
         monkeypatch.setattr(format_evaluation, "evaluate", _evaluation)
-        judge = _Script('{"score": 82, "band": "75_89"}')
+        judge = _Script('{"band": "75_89", "position": "mid"}')
         evaluators = _Script(_INSUFFICIENT)
         result = await _grade(factory, w, judge=judge, evaluators=evaluators)
 
@@ -393,7 +394,7 @@ async def test_a_recorded_disposition_reaches_g4_through_the_live_path(monkeypat
 
         # Five insufficient evaluators fail G2, which routes the run to a person.
         flagged = await _grade(
-            factory, w, judge=_Script('{"score": 82}'), evaluators=_Script(_INSUFFICIENT)
+            factory, w, judge=_Script('{"band": "75_89", "position": "mid"}'), evaluators=_Script(_INSUFFICIENT)
         )
         assert flagged.aggregate.needs_human_review
         assert not _g4(flagged).passed
@@ -401,7 +402,7 @@ async def test_a_recorded_disposition_reaches_g4_through_the_live_path(monkeypat
 
         await _record_disposition(factory, w)
         decided = await _grade(
-            factory, w, judge=_Script('{"score": 82}'), evaluators=_Script(_INSUFFICIENT)
+            factory, w, judge=_Script('{"band": "75_89", "position": "mid"}'), evaluators=_Script(_INSUFFICIENT)
         )
         assert decided.aggregate.needs_human_review, "the flag stands; a person decided on it"
         assert _g4(decided).passed

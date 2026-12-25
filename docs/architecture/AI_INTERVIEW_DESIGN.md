@@ -115,6 +115,7 @@ Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate
 ## 6. Grading and the report
 
 - Each main question is graded with its hidden rubric on the main answer and the extra turn answer together: one word (Highly Matching, Matching, Partly Matching, Not Matching) and a short reason. Content only; never accent, grammar or voice versus typing; transcription errors are tolerated.
+- The grader never writes a number. It names a band of the rubric and where inside it the answer sits (`low`, `mid` or `high`); code turns that into the internal number (`miti/items.band_score`: a grade word band takes its range from `rating.GRADE_FLOORS`, a `"60_74"` style key its own range).
 - Unanswered questions follow the Miti not assessed rules.
 - An answer marked `needs_review` routes the report to a person (`aggregation` review reasons). A held question is never read by the grader: it keeps its weight at Not Matching with the reason "The answer contained text that tried to direct the AI, so it was not graded on its content.", so an attempt never helps a score. A question with spans removed is graded on the rest.
 - Conduct penalty: each `abusive` or `injection` label lowers the overall grade one step, at most two, never below Not Matching. Ranking follows the lowered grade. The report says why in words. Computed in grading from `assessment_messages.answer_label`; no import of `services.proctoring`.

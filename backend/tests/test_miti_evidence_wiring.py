@@ -167,10 +167,10 @@ def _fixture(*, answer: str = _ANSWER, category: str = "must_have"):
 
 
 async def _score_stub(task, messages, **kwargs):
-    """The injected model: the item stage's judgement, always 80. Scoring is not
+    """The injected model: the item stage's judgement, always 82. Scoring is not
     what this file is about, and an unstubbed call would make every assertion
     depend on whether a provider happened to answer."""
-    return json.dumps({"score": 80, "band": "75_89"})
+    return json.dumps({"band": "75_89", "position": "mid"})
 
 
 def _context(state) -> items.ItemContext:
@@ -230,7 +230,7 @@ async def test_a_ledger_failure_never_fails_scoring(monkeypatch) -> None:
 
     assert not recorder.evidence, "the injected failure did not fire"
     assert grade.name == competency.name
-    assert grade.score == 80
+    assert grade.score == 82
     assert grade.status == "graded"
 
 
@@ -254,7 +254,7 @@ async def test_a_ledger_read_failure_raises_rather_than_passing_as_no_contradict
     state, competency, question, _message_id = _fixture()
 
     grade = await _grade(state, competency, question)
-    assert grade.score == 80, "the item grade itself never read the ledger back"
+    assert grade.score == 82, "the item grade itself never read the ledger back"
     with pytest.raises(RuntimeError, match="the ledger is unreadable"):
         await _uncertainty(state)
 
@@ -531,7 +531,7 @@ async def test_a_material_contradiction_flags_the_report_and_moves_no_grade(
         for finding in findings
     )
     # The grade is untouched. Not lowered, not raised, not blended.
-    assert grade.score == 80
+    assert grade.score == 82
 
 
 @pytest.mark.asyncio
@@ -667,7 +667,7 @@ async def test_a_behavioural_item_grades_the_same_and_is_still_recorded(
 
     grade = await _grade(state, competency, question)
 
-    assert grade.score == 80
+    assert grade.score == 82
     assert len(recorder.evidence) == 1
     assert recorder.claims[0]["dimension"] == competency.name
 

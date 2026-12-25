@@ -317,8 +317,11 @@ def _answer_evaluation(model: "GoldenModel", messages: Sequence[Mapping[str, Any
         raise UnscriptedTask("answer_evaluation was asked about no answer")
     if "question" in request:
         # An interview question's grade carries its short reason (W-106).
+        # The judge names a band of the rubric it was sent and a position;
+        # code writes the number (items.band_score).
+        bands = (request.get("rubric") or {}).get("bands") or {}
         return {
-            "score": JUDGED_SCORE, "band": "90_100",
+            "band": "Highly Matching" if "Highly Matching" in bands else "90_100", "position": "low",
             "reason": "Names the decision, the reason for it and what changed afterwards.",
         }
     words = str(request["answer"]).split()
