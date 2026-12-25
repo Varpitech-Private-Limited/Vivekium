@@ -643,23 +643,36 @@ async def _judge(
     conduct penalty beyond a violation the guard flagged and the model
     confirmed."""
     flag = guard.flag
+    logged = False
+
+    def note(confirmed: bool) -> None:
+        # One line per answer, however many reads saw the attempt.
+        nonlocal logged
+        if not logged:
+            _log_injection_attempt(iv, confirmed=confirmed)
+            logged = True
+
     text = answer_classification.screened(question.prompt, guard.model_text)
     if text is None:
         _record_degradation(iv, "over_length")
+        if guard.injection_fired:
+            note(False)
         return _held()
     verdict = await _screen(iv, question, text, flag)
     if verdict is None:
+        if guard.injection_fired:
+            note(False)
         return _held()
-    if verdict.label in _SETTLED:
-        return Judged()
     violation = flag if flag is not None and verdict.label == flag else None
     # Decided before pay redaction can merge the marker away: the guard's own
     # injection flag, or its marker in the text it neutralised.
     removed = flag == followup.LABEL_INJECTION or conversation_guardrails.NEUTRALISED in guard.model_text
     # An injection label that confirms no flag is an attempt too.
     attempt = verdict.injection or (verdict.label == followup.LABEL_INJECTION and violation is None)
-    if attempt or flag == followup.LABEL_INJECTION:
-        _log_injection_attempt(iv, confirmed=violation == followup.LABEL_INJECTION)
+    if attempt or guard.injection_fired:
+        note(violation == followup.LABEL_INJECTION)
+    if verdict.label in _SETTLED:
+        return Judged()
     if attempt:
         if not verdict.spans:
             return _held(violation)
@@ -669,6 +682,8 @@ async def _judge(
     if removed:
         rest = answer_classification.screened(question.prompt, text)
         again = None if rest is None else await _screen(iv, question, rest, None)
+        if again is not None and (again.injection or again.label == followup.LABEL_INJECTION):
+            note(False)
         if rest is None or again is None or again.injection or again.label == followup.LABEL_INJECTION:
             return _held(violation)
         text = "" if again.label in _SETTLED else rest
