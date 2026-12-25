@@ -1,0 +1,198 @@
+"""One trace per model call (O1), without a database: the `ai.call` line, the
+outcome classes, and a trace write that fails never failing the call.
+
+The database half (one row per call, no content, the caller's transaction
+untouched) is `tests/test_model_call_traces_db.py`.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import uuid
+
+import httpx
+import pytest
+
+from app.config import llm_providers
+from app.core.config import get_settings
+from app.core.db import tenant_attribution
+from app.services import llm_router
+from app.services.llm_router import _RouterKey
+from app.services.observability import trace
+
+SECRET = "CANDIDATE-SAID-ZEBRA-42"
+
+_LINE = re.compile(
+    r"^ai\.call task=(?P<task>\S+) tier=(?P<tier>\S+) model=(?P<model>\S+) "
+    r"outcome=(?P<outcome>\S+) in=(?P<in>\d+) cached_in=(?P<cached>\d+) out=(?P<out>\d+) "
+    r"effort=(?P<effort>\S+) retries=(?P<retries>\d+) cost_usd=(?P<cost>[\d.]+) "
+    r"tenant=(?P<tenant>\S+)$"
+)
+
+
+@pytest.fixture(autouse=True)
+def _key(monkeypatch):
+    monkeypatch.setattr(
+        llm_router, "key_for_model", lambda model: _RouterKey(api_key="k", fingerprint="fp")
+    )
+    llm_router.reset_provider_stats()
+    yield
+    llm_router.reset_provider_stats()
+
+
+def _vendor(monkeypatch, *results):
+    """A call layer returning `results` in turn (an exception is raised)."""
+    queue = list(results)
+
+    async def _call(client, key, model, messages, json_mode, max_tokens, shape=None):
+        item = queue.pop(0) if len(queue) > 1 else queue[0]
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+    monkeypatch.setattr(llm_router, "_call_openai", _call)
+
+
+def _ok(text: str = "fine") -> llm_router._Result:
+    return llm_router._Result(
+        content=text, prompt_tokens=1000, completion_tokens=200, had_usage=True,
+        cached_prompt_tokens=400, finish_reason="stop",
+    )
+
+
+def _lines(caplog) -> list[re.Match]:
+    return [
+        m for r in caplog.records
+        if (m := _LINE.match(r.getMessage())) is not None
+    ]
+
+
+def _invoke(task="remark_writing", **kwargs):
+    return asyncio.run(
+        llm_router.invoke_llm(task, [{"role": "user", "content": SECRET}], **kwargs)
+    )
+
+
+def test_one_ai_call_line_per_call_with_counts_and_no_content(monkeypatch, caplog) -> None:
+    _vendor(monkeypatch, _ok())
+    caplog.set_level(logging.INFO)
+    tenant = uuid.uuid4()
+    with tenant_attribution(tenant):
+        _invoke()
+    lines = _lines(caplog)
+    assert len(lines) == 1
+    line = lines[0]
+    assert line["task"] == "remark_writing"
+    assert line["tier"] == "terra"
+    assert line["model"] == llm_providers.MODEL_TERRA
+    assert line["outcome"] == "ok"
+    assert (line["in"], line["cached"], line["out"]) == ("1000", "400", "200")
+    assert line["retries"] == "0"
+    assert float(line["cost"]) == pytest.approx(
+        llm_providers.estimate_cost_usd(
+            llm_providers.MODEL_TERRA, 1000, 200, cached_prompt_tokens=400
+        ),
+        abs=1e-6,
+    )
+    assert line["tenant"] == str(tenant)
+    assert all(SECRET not in r.getMessage() for r in caplog.records)
+
+
+def test_a_failed_call_is_traced_as_unavailable_with_its_retries(monkeypatch, caplog) -> None:
+    request = httpx.Request("POST", llm_providers.OPENAI_CHAT_COMPLETIONS_URL)
+    boom = httpx.HTTPStatusError("x", request=request, response=httpx.Response(500, request=request))
+    _vendor(monkeypatch, boom)
+    monkeypatch.setattr(llm_providers, "jittered_backoff_seconds", lambda *_: 0.0)
+    monkeypatch.setattr(llm_router, "jittered_backoff_seconds", lambda *_: 0.0)
+    caplog.set_level(logging.INFO)
+    with pytest.raises(llm_router.LLMUnavailableError):
+        _invoke()
+    (line,) = _lines(caplog)
+    assert line["outcome"] == "unavailable"
+    assert int(line["retries"]) == llm_providers.retry_budget_for("remark_writing") - 1
+    assert line["tenant"] == "-"
+
+
+def test_a_refusal_and_a_schema_violation_have_their_own_outcomes(monkeypatch, caplog) -> None:
+    caplog.set_level(logging.INFO)
+    _vendor(monkeypatch, llm_router._Result(content="", finish_reason="content_filter"))
+    with pytest.raises(llm_router.ModelRefusal):
+        _invoke()
+
+    def _never(_text: str) -> None:
+        raise ValueError("not the shape")
+
+    _vendor(monkeypatch, _ok("{}"))
+    with pytest.raises(llm_router.LLMUnavailableError):
+        _invoke("fill_blank_equivalence", response_format_json=True, validate=_never)
+    outcomes = [line["outcome"] for line in _lines(caplog)]
+    assert outcomes == ["refusal", "schema_violation"]
+
+
+def test_with_traces_off_nothing_touches_a_database(monkeypatch) -> None:
+    assert get_settings().ai_call_traces is False
+
+    def _no(*_a, **_k):
+        raise AssertionError("no session may be opened with AI_CALL_TRACES off")
+
+    monkeypatch.setattr(trace, "_trace_sessions", _no)
+    _vendor(monkeypatch, _ok())
+    assert _invoke() == "fine"
+
+
+def test_a_failing_trace_write_never_fails_the_call(monkeypatch, caplog) -> None:
+    monkeypatch.setattr(get_settings(), "ai_call_traces", True)
+
+    def _down(*_a, **_k):
+        raise ConnectionRefusedError("database down")
+
+    monkeypatch.setattr(trace, "_trace_sessions", _down)
+    _vendor(monkeypatch, _ok())
+    caplog.set_level(logging.WARNING)
+    assert _invoke() == "fine"
+    assert any("ai.call_trace_failed" in r.getMessage() for r in caplog.records)
+
+
+def test_prompt_version_and_effort_reach_the_trace(monkeypatch) -> None:
+    seen: list[trace.ModelCall] = []
+
+    async def _capture(call: trace.ModelCall) -> bool:
+        seen.append(call)
+        return True
+
+    monkeypatch.setattr(trace, "record_model_call", _capture)
+    monkeypatch.setattr(get_settings(), "llm_reasoning_effort", True)
+    _vendor(monkeypatch, _ok())
+    _invoke(prompt_version="remark.v3")
+    (call,) = seen
+    assert call.prompt_version == "remark.v3"
+    assert call.reasoning_effort == "low"
+    assert call.schema_mode == "text"
+    assert call.cached_input_tokens == 400
+    assert SECRET not in repr(call)
+
+
+def test_an_embedding_call_is_traced_the_same_way(monkeypatch) -> None:
+    from app.services import embeddings
+
+    seen: list[trace.ModelCall] = []
+
+    async def _capture(call: trace.ModelCall) -> bool:
+        seen.append(call)
+        return True
+
+    async def _batch(_client, _key, texts, _input_type):
+        sink = embeddings._usage_sink.get()
+        if sink is not None:
+            sink.append(7 * len(texts))
+        return [[0.0] * embeddings.EMBEDDING_DIM for _ in texts]
+
+    monkeypatch.setattr(trace, "record_model_call", _capture)
+    monkeypatch.setattr(embeddings, "_embed_batch", _batch)
+    monkeypatch.setattr(get_settings(), "voyage_context_4", "a-key")
+    asyncio.run(embeddings.embed([SECRET, "two"]))
+    (call,) = seen
+    assert (call.task_type, call.model_id, call.outcome_class) == ("embedding", "voyage-4", "ok")
+    assert call.input_tokens == 14
+    assert SECRET not in repr(call)

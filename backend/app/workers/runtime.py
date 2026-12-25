@@ -291,7 +291,7 @@ async def tenant_worker_session(tenant_id: uuid.UUID):
     - `app.bypass_rls` is set to 'off' EXPLICITLY. "off" is the value the
       policies compare against, and saying it costs nothing.
     """
-    from app.core.db import _app_role
+    from app.core.db import _app_role, tenant_attribution
 
     tid = uuid.UUID(str(tenant_id))
     scope = {"app.tenant_id": str(tid), "app.bypass_rls": "off"}
@@ -304,8 +304,10 @@ async def tenant_worker_session(tenant_id: uuid.UUID):
     )
     try:
         factory = async_sessionmaker(engine, expire_on_commit=False)
-        async with factory() as session:
-            yield session
+        # Model calls in the run are traced and costed to this tenant (O1).
+        with tenant_attribution(tid):
+            async with factory() as session:
+                yield session
     finally:
         await engine.dispose()
 

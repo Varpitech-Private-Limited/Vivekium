@@ -320,6 +320,12 @@ class Settings(BaseSettings):
     # Send each task's `reasoning_effort` from the registry, never a value the
     # model rejects. Off until the lead's live check.
     llm_reasoning_effort: bool = False
+    # One `agent_execution_traces` row per model call (agent_type
+    # 'model_call'), written in its own short session after the call; a failed
+    # write is logged and never fails the call. Off by default: with no
+    # database every write costs a refused connection. The per-company spend
+    # cap reads these rows, so it needs this on.
+    ai_call_traces: bool = False
 
     # `llm_key_encryption_secret` WAS DELETED ON 2026-09-24. Nothing in the tree
     # read it: the router that decrypted the multi-vendor key roster went with
