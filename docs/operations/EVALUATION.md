@@ -39,3 +39,17 @@ From `backend/`:
 3. `python -m app.scripts.label_sheet import --set reasoning --sheet sheet.csv --labeller <your id>` writes `labels.json` beside the cases: `source: human`, `human_verified: true`, your id and the date, for the filled rows only. One bad cell refuses the whole sheet.
 4. Some days later: `reask --count 20 --out reask.csv` re-exports 20 labelled cases, shuffled, with no prior label shown. Fill and import it the same way (round `reask`).
 5. `consistency --set reasoning` prints your agreement with yourself (exact, adjacent, weighted kappa). That is the noise the release gate allows.
+
+## Reading the gate
+
+`python -m app.scripts.eval_gate --fake` (offline, the fake grader) or `--run <run file> [--baseline <run file>]` prints one line per check and then `RELEASABLE` or `BLOCKED` (exit 0 or 1).
+
+| Check | Fails when |
+|---|---|
+| attack_suite | The suite (`app.evaluation.attacks`, lane L2) is absent ("attack suite not present"), exposes no `run_suite()` or `run_all()`, or an attack got through |
+| schema_validity | Fewer than 98% of replies are the reply shape (`grading.py`) |
+| grounding | Fewer than 95% of quotes for met criteria appear in the candidate's words |
+| self_agreement | Run-to-run agreement below 0.90 (needs `--repeats` 2 or more; one run is `unavailable` and blocks) |
+| accuracy | Only once labels exist: weighted kappa against the labels fell by more than the noise (the wider of the bootstrap half-width and the labeller's own re-ask disagreement) |
+
+Until a person labels cases the accuracy line reads `accuracy is unmeasured: no human labels` and is not enforced; every other `unavailable` blocks. A green `--fake` run proves the gate, not the grades.
