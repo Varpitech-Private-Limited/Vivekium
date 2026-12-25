@@ -666,7 +666,7 @@ async def _issue_session(
         refresh_token, get_settings().jwt_secret,
         algorithms=[ALGORITHM], audience=audience,
     )["jti"]
-    await auth_sessions.create(sid, user.id, jti, refresh_token, proof=proof)
+    await auth_sessions.create(sid, user.id, jti, proof=proof)
     _set_auth_cookies(response, access, refresh_token)
 
 
@@ -879,7 +879,7 @@ async def refresh(
     # how a forgotten tab used to stay signed in for ever (services/auth_sessions).
     refresh_token = await auth_sessions.rotate(
         payload["sid"], user.id, payload["jti"], new_jti, refresh_candidate,
-        touch=is_user_activity(request),
+        old_token=token, touch=is_user_activity(request),
     )
     if refresh_token is None:
         return _dead_session("Session expired or revoked")
