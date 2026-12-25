@@ -74,7 +74,7 @@ Routing (built 2026-12-26; the full table is the registry, transcribed in `tests
 
 | Tier | Tasks |
 |---|---|
-| Luna | extraction, BGV reply extraction, context prefix, fill-blank equivalence; JD writing (`jd_generation`) and the BGV verification email (`email_composition`) behind the writing harness below |
+| Luna | extraction, BGV reply extraction, context prefix; JD writing (`jd_generation`) and the BGV verification email (`email_composition`) behind the writing harness below |
 | Terra | skills, assessment context, leadership draft, Yukti matching, the interview turn and its questions, answer, dimension and coding evaluation, triangulation, project evidence, the report, remarks, gap probes, company research, BD reach |
 | Sol | `rubric_writing` and `answer_adjudication` (a third grade when two Terra grades disagree, sit on a band edge, or a must-have is about to fail). Registered; their callers are another lane's |
 | Astra | offline only: `prompt_optimisation`, `draft_adjudication` |

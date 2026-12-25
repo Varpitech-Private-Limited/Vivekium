@@ -125,7 +125,7 @@ def test_a_refusal_and_a_schema_violation_have_their_own_outcomes(monkeypatch, c
 
     _vendor(monkeypatch, _ok("{}"))
     with pytest.raises(llm_router.LLMUnavailableError):
-        _invoke("fill_blank_equivalence", response_format_json=True, validate=_never)
+        _invoke("gap_probe_writing", response_format_json=True, validate=_never)
     outcomes = [line["outcome"] for line in _lines(caplog)]
     assert outcomes == ["refusal", "schema_violation"]
 

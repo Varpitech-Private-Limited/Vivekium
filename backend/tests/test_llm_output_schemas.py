@@ -155,23 +155,54 @@ def test_the_call_site_table_covers_every_json_call() -> None:
     assert sum(counted.values()) >= 20
 
 
-#: Calls whose schema is chosen at run time; each has its own test here.
-DYNAMIC_SCHEMA_CALLS = {"services/vhint/prose.py"}
+def _parameter_calls() -> dict[str, list[tuple[str, str | None]]]:
+    """Calls whose task or schema is a variable: every (task, schema) pair the
+    caller can pass, read from the caller's own constants."""
+    from app.services.assessment_conversation import writer
+    from app.services.miti import items
 
-#: Calls whose task type is a parameter, and the task their callers pass.
-PARAMETER_TASK_CALLS = {"scripts/yukti_invariance.py": "yukti_matching"}
+    return {
+        "services/vhint/prose.py": [("report_synthesis", prompt) for prompt in VHINT_PROMPTS],
+        "services/assessment_conversation/writer.py": [
+            (task, schema) for _prompt, task, schema in writer.WRITING.values()
+        ],
+        "services/miti/items.py": [
+            (task, schema)
+            for task in (items.EVALUATION_TASK, items.ADJUDICATION_TASK)
+            for schema in (*items.SCHEMA_FOR_MODE.values(), None)
+        ],
+        "scripts/yukti_invariance.py": [("yukti_matching", None)],
+    }
 
 
-def _resolve(module: object, node: ast.expr) -> object:
+def _namespace(module: object, tree: ast.AST) -> dict[str, object]:
+    """The module's globals plus every import in the file, function-local ones
+    included (several callers import their constants inside the function)."""
+    names: dict[str, object] = dict(vars(module))
+    for node in ast.walk(tree):
+        # Only the app's own modules: an optional vendor library imported
+        # inside a function may not be installed here, and is never a task.
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("app"):
+            source = importlib.import_module(str(node.module))
+            for alias in node.names:
+                value = getattr(source, alias.name, None)
+                if value is None:
+                    value = importlib.import_module(f"{node.module}.{alias.name}")
+                names[alias.asname or alias.name] = value
+    return names
+
+
+def _resolve(names: dict[str, object], node: ast.expr) -> object:
     """A literal, or a module-level name or attribute, as the module sees it."""
     if isinstance(node, ast.Constant):
         return node.value
-    return eval(compile(ast.Expression(node), "<site>", "eval"), vars(module))  # noqa: S307
+    return eval(compile(ast.Expression(node), "<site>", "eval"), dict(names))  # noqa: S307
 
 
 def _json_call_sites() -> list[tuple[str, str, str | None]]:
     """Every call in `app/` passing `response_format_json=True`, read from the
-    source: (file, task type, schema or None, or "<dynamic>")."""
+    source: (file, task type, schema or None), or "<parameter>" for both when
+    the call passes a variable."""
     sites: list[tuple[str, str, str | None]] = []
     for path in sorted(APP_ROOT.rglob("*.py")):
         if path.name == "llm_router.py":
@@ -181,24 +212,21 @@ def _json_call_sites() -> list[tuple[str, str, str | None]]:
             continue
         rel = path.relative_to(APP_ROOT).as_posix()
         module = importlib.import_module("app." + rel[:-3].replace("/", "."))
-        for node in ast.walk(ast.parse(text)):
+        tree = ast.parse(text)
+        names = _namespace(module, tree)
+        for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             kws = {kw.arg: kw.value for kw in node.keywords}
             flag = kws.get("response_format_json")
             if not (isinstance(flag, ast.Constant) and flag.value is True):
                 continue
-            try:
-                task = str(_resolve(module, node.args[0]))
-            except NameError:
-                task = PARAMETER_TASK_CALLS[rel]
             schema_node = kws.get("schema")
-            if schema_node is None:
-                schema = None
-            elif isinstance(schema_node, ast.Constant):
-                schema = str(schema_node.value)
-            else:
-                schema = "<dynamic>"
+            try:
+                task = str(_resolve(names, node.args[0]))
+                schema = None if schema_node is None else str(_resolve(names, schema_node))
+            except NameError:
+                task, schema = "<parameter>", "<parameter>"
             sites.append((rel, task, schema))
     return sites
 
@@ -208,20 +236,27 @@ def test_every_json_call_site_resolves_a_schema(strict_on) -> None:
     default schema and none named at the call would raise under strict mode."""
     sites = _json_call_sites()
     assert len(sites) >= 20
-    unresolved = []
+    parameters = _parameter_calls()
+    pairs: list[tuple[str, str, str | None]] = []
     for file, task, schema in sites:
-        if schema == "<dynamic>":
-            assert file in DYNAMIC_SCHEMA_CALLS, file
-            continue
+        if task == "<parameter>":
+            assert file in parameters, f"{file}: declare the pairs it can pass"
+            pairs += [(file, t, s) for t, s in parameters[file]]
+        else:
+            pairs.append((file, task, schema))
+    unresolved = []
+    for file, task, schema in pairs:
         try:
-            llm_router.request_shape(task, llm_providers.model_for(task), json_mode=True, schema=schema)
+            shape = llm_router.request_shape(
+                task, llm_providers.model_for(task), json_mode=True, schema=schema
+            )
+            assert shape.response_format["type"] == "json_schema"
         except ValueError:
             unresolved.append((file, task, schema))
     assert unresolved == []
-    def key(site: tuple[str, str, str | None]) -> tuple[str, str, str]:
-        return site[0], site[1], site[2] or ""
-
-    assert sorted((s for s in sites if s[2] != "<dynamic>"), key=key) == sorted(JSON_CALL_SITES, key=key)
+    # The table below stays complete: every literal call site is in it.
+    literal = {site for site in sites if site[1] != "<parameter>"}
+    assert literal <= set(JSON_CALL_SITES), literal - set(JSON_CALL_SITES)
 
 
 def test_the_sweep_catches_a_json_call_with_no_schema(strict_on) -> None:
@@ -292,12 +327,12 @@ def test_the_router_sends_the_schema_when_strict(monkeypatch, strict_on) -> None
     sent = _install(monkeypatch)
     asyncio.run(
         llm_router.invoke_llm(
-            "fill_blank_equivalence", [{"role": "user", "content": "a b"}], response_format_json=True
+            "gap_probe_writing", [{"role": "user", "content": "a b"}], response_format_json=True
         )
     )
     fmt = sent[0]["response_format"]
     assert fmt["type"] == "json_schema"
-    assert fmt["json_schema"]["name"] == "fill_blank_equivalence"
+    assert fmt["json_schema"]["name"] == "gap_probes"
     assert fmt["json_schema"]["strict"] is True
     assert "json" in sent[0]["messages"][0]["content"]
 
@@ -306,7 +341,7 @@ def test_the_router_sends_json_object_when_off(monkeypatch, strict_off) -> None:
     sent = _install(monkeypatch)
     asyncio.run(
         llm_router.invoke_llm(
-            "fill_blank_equivalence", [{"role": "user", "content": "a b"}], response_format_json=True
+            "gap_probe_writing", [{"role": "user", "content": "a b"}], response_format_json=True
         )
     )
     assert sent[0]["response_format"] == {"type": "json_object"}
@@ -316,6 +351,6 @@ def test_a_schema_name_needs_json_mode() -> None:
     with pytest.raises(ValueError, match="response_format_json"):
         asyncio.run(
             llm_router.invoke_llm(
-                "fill_blank_equivalence", [{"role": "user", "content": "x"}], schema="gap_probes"
+                "gap_probe_writing", [{"role": "user", "content": "x"}], schema="gap_probes"
             )
         )
