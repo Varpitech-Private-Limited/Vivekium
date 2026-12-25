@@ -94,3 +94,7 @@ The best candidate is saved under `backend/app/evaluation/prompt_candidates/<pro
 ## Shadow weights for Yukti
 
 `backend/app/evaluation/shadow_weights.py` fits a non-negative (monotone) logistic model from Yukti's five part values to recruiter decisions and reports the shares beside the owner's S-21 weights. It never affects ranking: it imports nothing from the product and nothing reaches it (tested). Below 50 decisions, or with one kind of decision only, it reports "not enough data". Yukti stores which parts were present, not their values, so it runs on fixtures until a writer records the values.
+
+## Recogniser word error rate
+
+`python -m app.scripts.voice_wer --manifest samples.json` gives per-sample and pooled word error rate (word-level Levenshtein after case folding and removing punctuation) of the recogniser's transcript against a person's reference. Every sample needs `consent: true` and a `consent_ref`; one without refuses the whole run and nothing is measured. The output carries ids and numbers, never transcript text.
