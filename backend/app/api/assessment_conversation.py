@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     CurrentUser,
+    candidate_transaction,
     get_candidate_db,
     get_current_candidate,
     get_optional_candidate,
@@ -321,7 +322,8 @@ async def _interview_by_link(
 
 
 async def _interview_by_id(
-    session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID
+    session: AsyncSession, user: CurrentUser, conversation_id: uuid.UUID,
+    *, now: datetime | None = None,
 ) -> turns.Interview:
     """The conversation, row-locked, when it is the caller's own; else 404.
     Ownership is part of the locking query, so nobody can hold a lock on a
@@ -340,7 +342,7 @@ async def _interview_by_id(
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
     link, job = await _candidate_link(session, user, conversation.job_candidate_link_id)
-    return await turns.open_interview(session, job=job, link=link, conversation=conversation)
+    return await turns.open_interview(session, job=job, link=link, conversation=conversation, now=now)
 
 
 def _require_supported_browser(request: Request) -> None:
@@ -420,25 +422,43 @@ async def respond(
 ) -> dict[str, Any] | JSONResponse:
     """Answer the prompt on screen, and only that one. A stale `turn_seq` is
     a 409 with nothing written; an answer after the deadline and its grace is
-    a 409 and is not recorded."""
+    a 409 and is not recorded.
+
+    IN TWO PHASES, so no row lock, transaction or connection is held while
+    the classifier reads (REL-D12). Phase one validates the turn under the
+    lock and stashes the answer; the lock is released and the classifier runs;
+    phase two locks again, re-checks that the same prompt is on screen (else
+    409, nothing written) and records it. Of two requests for one turn, the
+    first to reach phase two writes and the other is refused."""
     tally = cost_telemetry.begin()
     iv = await _interview_by_id(session, user, conversation_id)
-    refused = await _committed(turns.respond(
+    taken = await _committed(turns.take_answer(
         iv, turn_seq=body.turn_seq, answer=body.answer, input_kind=body.input,
-        behaviour=body.behaviour,
     ))
-    if isinstance(refused, JSONResponse):
-        return refused
-    await cost_telemetry.flush(
-        session,
-        scope=cost_telemetry.AssessmentScope(
-            tenant_id=iv.job.tenant_id, job_id=iv.job.id, link_id=iv.link.id
-        ),
-        tally=tally,
-        conversation_turns=1,
-        questions_asked=iv.conversation.next_question_index,
-    )
-    return await turns.view(iv)
+    if isinstance(taken, JSONResponse):
+        return taken
+    await session.commit()
+    judged, degradations = await turns.judge_answer(taken)
+    # Phase two: a new transaction that reads the conversation afresh under
+    # its lock. What it opens (closing a finished interview, say) commits with
+    # a refusal too.
+    async with candidate_transaction(after=session) as fresh:
+        iv = await _interview_by_id(fresh, user, conversation_id, now=taken.now)
+        refused = await _committed(turns.apply_answer(
+            iv, taken, judged, degradations, behaviour=body.behaviour,
+        ))
+        if isinstance(refused, JSONResponse):
+            return refused
+        await cost_telemetry.flush(
+            fresh,
+            scope=cost_telemetry.AssessmentScope(
+                tenant_id=iv.job.tenant_id, job_id=iv.job.id, link_id=iv.link.id
+            ),
+            tally=tally,
+            conversation_turns=1,
+            questions_asked=iv.conversation.next_question_index,
+        )
+        return await turns.view(iv)
 
 
 @router.put(

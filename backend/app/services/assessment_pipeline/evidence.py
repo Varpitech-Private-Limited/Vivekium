@@ -341,16 +341,14 @@ async def structured_answers(
 async def ensure_transcript_indexed(session: AsyncSession, link_id: uuid.UUID) -> Any:
     """Index this application's transcript INLINE, before Miti reads passages.
 
-    Completing a conversation dispatches `pickready.index_document` after the
-    commit, and scoring is dispatched by the same commit, so the two race:
-    Miti's `transcript_passages_for_skill` read would find an empty index and
-    look like a transcript with nothing related in it, with nothing recording
-    why (PLAN-p5 3.6). Scoring is already a background task, so it indexes the
-    one transcript itself first.
+    THE ONE PLACE a transcript is indexed. The finish dispatches no indexing
+    task: a separate one would race scoring, and Miti's
+    `transcript_passages_for_skill` read would find an empty index and look
+    like a transcript with nothing related in it (PLAN-p5 3.6). Scoring is
+    already a background task, so it indexes the one transcript itself first.
 
     IDEMPOTENT: `index_document` re-embeds only a chunk whose content changed,
-    so when the dispatched indexing already ran this costs one SELECT and
-    writes nothing. An embedding or prefix outage DEGRADES inside the indexer
+    so a re-run of scoring costs one SELECT and writes nothing. An embedding or prefix outage DEGRADES inside the indexer
     (text indexed, no vector, recorded on the result and logged here), which
     leaves lexical retrieval working and never fails the scoring run. A
     database failure raises: it has aborted the transaction the report would
