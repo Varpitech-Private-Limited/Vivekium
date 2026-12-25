@@ -202,6 +202,10 @@ TaskType = Literal[
     # (pickready.write_interview_question).
     "interview_question_writing",
     "coding_quality_review",
+    # The hidden rubric of an interview slot, and the third grade of an answer
+    # whose first two disagree (lane L4, 2026-12-26).
+    "rubric_writing",
+    "answer_adjudication",
     # ── Background verification (add-features spec 2026-09-05) ──
     "bgv_reply_extraction",
     # ── Web research (BD Portal AI Reach, Company Profile research) ──
@@ -284,6 +288,10 @@ MODEL_FOR_TASK: dict[str, str] = {
     # Writes the questions every candidate is judged by, and the rubric each
     # answer is graded against: the writing tier.
     "interview_question_writing": MODEL_TERRA,
+    # The hidden rubric of an interview slot: writing, on its own task type.
+    "rubric_writing": MODEL_TERRA,
+    # The third grade of an answer whose first two disagree: judging.
+    "answer_adjudication": MODEL_TERRA,
     # Judges the quality of a candidate's program against its reviewer
     # notes. It JUDGES, so it is on the reasoning tier with the other judges.
     "coding_quality_review": MODEL_TERRA,
@@ -460,6 +468,8 @@ TASK_TIMEOUTS: dict[str, float] = {
     # Background: one question and its rubric. A live one is written while the
     # candidate's clock is paused, so it is bounded like `answer_evaluation`.
     "interview_question_writing": 60.0,
+    "rubric_writing": 60.0,
+    "answer_adjudication": 60.0,
     # Background, inside the submission task. One review with reasoning and
     # verbatim citations, the same size of job as `answer_evaluation`.
     "coding_quality_review": 60.0,
@@ -511,6 +521,8 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     "fill_blank_equivalence": 24.0,
     # One full attempt and a short second one; the writer's own loop asks again.
     "interview_question_writing": 90.0,
+    "rubric_writing": 90.0,
+    "answer_adjudication": 140.0,
     "coding_quality_review": 140.0,
 }
 
@@ -581,6 +593,8 @@ TASK_MAX_TOKENS: dict[str, int] = {
     "answer_evaluation": 4096,
     # One question, four short grades, plus the reasoning tier's own tokens.
     "interview_question_writing": 4096,
+    "rubric_writing": 4096,
+    "answer_adjudication": 4096,
     # Four criterion scores, reasoning and a handful of quoted fragments.
     "coding_quality_review": 4096,
     # A boolean and one sentence of reason.
@@ -613,6 +627,7 @@ NEVER_COMPRESSED_TASKS: frozenset[str] = frozenset(
     {
         "dimension_evaluation",
         "answer_evaluation",
+        "answer_adjudication",
         "coding_quality_review",
         "yukti_matching",
         "fill_blank_equivalence",
@@ -652,6 +667,8 @@ TASK_RETRY_BUDGET: dict[str, int] = {
     "answer_evaluation": 3,
     "fill_blank_equivalence": 2,
     "interview_question_writing": 2,
+    "rubric_writing": 2,
+    "answer_adjudication": 3,
     "coding_quality_review": 3,
     # TWO, NOT THREE, and both are interactive. Measured on the live pilot
     # 2026-09-08: the judge timed out at 25 seconds, the router spent a second
@@ -1190,6 +1207,8 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     "answer_evaluation": 0.25,
     # 4096 output tokens on the reasoning tier: the `answer_evaluation` row.
     "interview_question_writing": 0.25,
+    "rubric_writing": 0.25,
+    "answer_adjudication": 0.25,
     # The same row as `answer_evaluation`, the same size of judging call.
     "coding_quality_review": 0.25,
     # A source pack in and 3072 tokens out on the reasoning tier: the
