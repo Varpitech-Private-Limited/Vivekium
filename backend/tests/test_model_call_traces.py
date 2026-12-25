@@ -179,6 +179,14 @@ def test_a_call_its_caller_cancelled_is_still_traced(monkeypatch) -> None:
     with pytest.raises(asyncio.TimeoutError):
         asyncio.run(go())
     assert [c.outcome_class for c in seen] == ["cancelled"]
+    # Charged its worst case: the request had left and may be billed.
+    assert seen[0].cost_usd > 0
+    assert seen[0].cost_usd == pytest.approx(
+        llm_router._worst_case_cost_usd(
+            llm_providers.MODEL_TERRA, [{"role": "user", "content": "x"}],
+            llm_providers.max_tokens_for("remark_writing"),
+        )
+    )
 
 
 def test_the_trace_write_is_outside_the_callers_deadline(monkeypatch) -> None:

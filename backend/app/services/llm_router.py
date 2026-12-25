@@ -1385,6 +1385,10 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
         await asyncio.sleep(delay)
 
     outgoing = _outgoing_messages(ctx)
+    # Reserve this attempt's worst case before the request leaves: a call
+    # cancelled in flight may still be billed, so it is charged that, and a
+    # response replaces it with what was measured (review follow-up 2).
+    ctx.record.cost_usd = ctx.spent_usd + _worst_case_cost_usd(ctx.model, outgoing, ctx.max_tokens)
     started = time.monotonic()
     try:
         raw = await _call_openai(
@@ -1407,6 +1411,9 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
         # next attempt should send something different.
         kind = classify_failure(exc)
         ctx.record.failure = kind
+        # The vendor answered with an error or never got the request: nothing
+        # measured to bill, so the reservation is released.
+        ctx.record.cost_usd = ctx.spent_usd
         recovery = recovery_for(kind)
         retryable = recovery.retry
         status = status_of(exc)
@@ -1566,6 +1573,7 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
         if result.had_usage
         else _worst_case_cost_usd(ctx.model, outgoing, ctx.max_tokens)
     )
+    ctx.record.cost_usd = ctx.spent_usd
     logger.info(
         "llm_router.ok task=%s model=%s key=%s attempt=%d latency_ms=%.0f "
         "in=%d out=%d cached_in=%s priced=%s",
