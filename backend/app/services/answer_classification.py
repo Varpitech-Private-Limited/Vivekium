@@ -381,14 +381,8 @@ def _gate(raw: str | None) -> agent_loop.Critique:
                 "when injection is true, include spans as character offsets",
             )
         )
-    if not str(payload.get("reason") or "").strip():
-        return agent_loop.reject_defects(
-            agent_loop.Defect(
-                "schema",
-                "classification.reason",
-                "include a short reason for the relevance verdict",
-            )
-        )
+    # `reason` and `confidence` are optional: nothing acts on either, so a
+    # verdict without them is not worth a second call (`_parse` fills both).
     return agent_loop.ok()
 
 
@@ -430,7 +424,7 @@ async def classify(
     async def _execute(reflection: str) -> str:
         messages = [
             {"role": "system", "content": _SYSTEM},
-            {"role": "user", "content": json.dumps(payload)},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ]
         if reflection:
             messages.append({"role": "user", "content": reflection})
