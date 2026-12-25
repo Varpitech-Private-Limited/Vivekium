@@ -67,6 +67,17 @@ Vendors are OpenAI for models and Voyage for embeddings and reranking, called di
 | Guard | A test fails when a vendor library or a model name appears outside its connector or the list file |
 | Changing a model | Edit the list file; it ships only after agreeing with the human-checked samples (fix 14) |
 
+Routing (built 2026-12-26; the full table is the registry, transcribed in `tests/test_llm_task_routing.py`):
+
+| Tier | Tasks |
+|---|---|
+| Luna | extraction, BGV reply extraction, context prefix, fill-blank equivalence |
+| Terra | skills, assessment context, leadership draft, Yukti matching, the interview turn and its questions, answer, dimension and coding evaluation, triangulation, project evidence, the report, remarks, gap probes, company research, BD reach; JD and email writing stay here until the Luna writing harness lands |
+| Sol | `rubric_writing` and `answer_adjudication` (a third grade when two Terra grades disagree, sit on a band edge, or a must-have is about to fail). Registered; their callers are another lane's |
+| Astra | offline only: `prompt_optimisation`, `draft_adjudication` |
+
+`invoke_llm(..., tier_override=...)` is refused unless the call is inside `llm_router.evaluation_run()`, which only `app/evaluation/` may enter: the comparison runner puts Luna, Terra and Sol on the same cases.
+
 Limits: changing the embedding model means re-indexing every document.
 
 Measured on 2026-11-30 (before A-32, so the figures describe the code as it was): the AWS library was imported in 11 files, Redis directly in 6, LangGraph or LangChain in 3, and model names appeared in 17 files outside the configuration file. These are re-measured in the build.

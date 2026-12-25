@@ -648,3 +648,154 @@ def test_remarks_and_probes_are_written_on_their_own_task_types() -> None:
 
     assert remarks.REMARK_TASK_TYPE == "remark_writing"
     assert gap_analysis.PROBE_TASK_TYPE == "gap_probe_writing"
+
+
+# ── The tier table (developer approval 2026-12-26), transcribed ──────────────
+#
+# Written out literally, independently of the registry: a task that moves tier
+# has to be moved twice to pass.
+
+EXPECTED_TIER = {
+    # Luna: extract, classify, route.
+    "extraction": "luna",
+    "bgv_reply_extraction": "luna",
+    "context_prefix": "luna",
+    "fill_blank_equivalence": "luna",
+    # Terra: judge, write, converse.
+    "skills_drafting": "terra",
+    "assessment_context": "terra",
+    "leadership_draft": "terra",
+    "yukti_matching": "terra",
+    "conversation_turn": "terra",
+    "interview_question_writing": "terra",
+    "answer_evaluation": "terra",
+    "dimension_evaluation": "terra",
+    "triangulation": "terra",
+    "project_evidence": "terra",
+    "coding_quality_review": "terra",
+    "report_synthesis": "terra",
+    "remark_writing": "terra",
+    "gap_probe_writing": "terra",
+    "company_profile_research": "terra",
+    "bd_reach_evaluate": "terra",
+    # Kept on Terra until the Luna writing harness lands (a later lane).
+    "jd_generation": "terra",
+    "email_composition": "terra",
+    # Sol: the rubric, and the third grade code asks for.
+    "rubric_writing": "sol",
+    "answer_adjudication": "sol",
+    # Astra: offline only.
+    "prompt_optimisation": "astra",
+    "draft_adjudication": "astra",
+}
+
+
+def test_the_tier_table_covers_every_task_and_nothing_else() -> None:
+    assert set(EXPECTED_TIER) == set(llm_providers.TIER_FOR_TASK)
+
+
+@pytest.mark.parametrize("task_type,tier", sorted(EXPECTED_TIER.items()))
+def test_each_task_runs_on_its_tier(task_type: str, tier: str) -> None:
+    assert llm_providers.tier_for(task_type) == tier
+    assert llm_providers.model_for(task_type) == llm_providers.MODEL_FOR_TIER[tier]
+
+
+def test_the_interactive_tasks_include_the_live_turn() -> None:
+    for task in ("conversation_turn", "interview_question_writing", "fill_blank_equivalence"):
+        assert llm_providers.is_interactive(task), task
+    for task in ("report_synthesis", "dimension_evaluation", "answer_adjudication"):
+        assert not llm_providers.is_interactive(task), task
+
+
+# ── tier_override: evaluation only ───────────────────────────────────────────
+
+
+def test_product_code_cannot_override_a_tier() -> None:
+    import asyncio
+
+    from app.services import llm_router
+
+    with pytest.raises(ValueError, match="evaluation_run"):
+        asyncio.run(
+            llm_router.invoke_llm(
+                "answer_evaluation",
+                [{"role": "user", "content": "x"}],
+                tier_override="sol",
+            )
+        )
+
+
+def test_an_evaluation_run_may_override_a_tier(monkeypatch) -> None:
+    import asyncio
+
+    from app.services import llm_router
+
+    seen: list[str] = []
+
+    async def inner(task_type, messages, *args, model=None, **kwargs):
+        seen.append(model)
+        return "ok"
+
+    monkeypatch.setattr(llm_router, "_invoke_llm_inner", inner)
+
+    async def compare() -> None:
+        with llm_router.evaluation_run():
+            for tier in ("luna", "terra", "sol"):
+                await llm_router.invoke_llm(
+                    "answer_evaluation", [{"role": "user", "content": "x"}], tier_override=tier
+                )
+        await llm_router.invoke_llm("answer_evaluation", [{"role": "user", "content": "x"}])
+
+    asyncio.run(compare())
+    assert seen == [
+        llm_providers.MODEL_LUNA,
+        llm_providers.MODEL_TERRA,
+        llm_providers.MODEL_SOL,
+        llm_providers.MODEL_TERRA,
+    ]
+    with pytest.raises(ValueError, match="Unknown tier"):
+        with llm_router.evaluation_run():
+            asyncio.run(
+                llm_router.invoke_llm(
+                    "answer_evaluation", [{"role": "user", "content": "x"}], tier_override="nova"
+                )
+            )
+
+
+def _override_users(source: str) -> list[int]:
+    """Lines that pass `tier_override=` or enter `evaluation_run`."""
+    import ast
+
+    lines: list[int] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.keyword) and node.arg == "tier_override":
+            lines.append(node.value.lineno)
+        elif isinstance(node, ast.Attribute) and node.attr == "evaluation_run":
+            lines.append(node.lineno)
+        elif isinstance(node, ast.Name) and node.id == "evaluation_run":
+            lines.append(node.lineno)
+        elif isinstance(node, ast.alias) and node.name == "evaluation_run":
+            lines.append(0)
+    return lines
+
+
+def test_the_override_sweep_sees_a_caller() -> None:
+    """Positive control, so the sweep below cannot pass by seeing nothing."""
+    assert _override_users("llm_router.invoke_llm('x', [], tier_override='sol')")
+    assert _override_users("with llm_router.evaluation_run():\n    pass")
+    assert not _override_users("llm_router.invoke_llm('x', [])")
+
+
+def test_no_product_code_overrides_a_tier() -> None:
+    offenders = []
+    scanned = 0
+    for path in sorted(APP_ROOT.rglob("*.py")):
+        if path.is_relative_to(APP_ROOT / "evaluation"):
+            continue
+        if path == APP_ROOT / "services" / "llm_router.py":
+            continue
+        scanned += 1
+        lines = _override_users(path.read_text(encoding="utf-8"))
+        offenders += [f"{path.relative_to(APP_ROOT.parent)}:{n}" for n in lines]
+    assert scanned > 100, scanned
+    assert not offenders, offenders

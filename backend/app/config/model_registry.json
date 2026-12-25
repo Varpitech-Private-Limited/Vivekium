@@ -80,6 +80,9 @@
     "jd_generation": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 4096, "interactive": true, "_note": "stays on terra until the Luna writing harness lands (a later lane)"},
     "email_composition": {"tier": "terra", "reasoning_effort": "low", "max_completion_tokens": 1024, "interactive": true, "_note": "stays on terra until the Luna writing harness lands (a later lane)"},
 
+    "rubric_writing": {"tier": "sol", "reasoning_effort": "medium", "max_completion_tokens": 4096, "interactive": false, "_note": "split from interview_question_writing; another lane wires the caller"},
+    "answer_adjudication": {"tier": "sol", "reasoning_effort": "high", "max_completion_tokens": 4096, "interactive": false, "_note": "third grade when two terra grades disagree, sit on a band edge, or a must-have is about to fail"},
+
     "prompt_optimisation": {"tier": "astra", "reasoning_effort": "high", "max_completion_tokens": 4096, "interactive": false},
     "draft_adjudication": {"tier": "astra", "reasoning_effort": "high", "max_completion_tokens": 4096, "interactive": false}
   }

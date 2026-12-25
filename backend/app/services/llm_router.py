@@ -167,10 +167,13 @@ log lines and not enough to reconstruct anything.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import hashlib
 import logging
 import random
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -192,6 +195,7 @@ from app.config.llm_providers import (
     FAILURE_TRANSPORT,
     FAILURE_UNCLASSIFIED,
     JSON_OBJECT_RESPONSE_FORMAT,
+    MODEL_FOR_TIER,
     OPENAI_CHAT_COMPLETIONS_URL,
     PROVIDER,
     SETTINGS_ATTR_FOR_MODEL,
@@ -1580,6 +1584,46 @@ def _graph() -> Any:
 _RECURSION_LIMIT = 32
 
 
+# ── Evaluation-only tier override ────────────────────────────────────────────
+
+#: Set only inside `evaluation_run()`. The comparison runner needs Luna, Terra
+#: and Sol on the same cases; product code picks a tier through the registry
+#: and nothing else, so `tier_override` is refused outside this context and
+#: `tests/test_llm_task_routing.py` sweeps `app/` for any other user of it.
+_evaluation_run: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "llm_router_evaluation_run", default=False
+)
+
+
+@contextlib.contextmanager
+def evaluation_run() -> Iterator[None]:
+    """Allow `invoke_llm(..., tier_override=...)` inside this block. Evaluation
+    code under `app/evaluation/` only."""
+    token = _evaluation_run.set(True)
+    try:
+        yield
+    finally:
+        _evaluation_run.reset(token)
+
+
+def _resolve_model(task_type: str, tier_override: str | None) -> str:
+    """The model a call runs on: the task's tier, or an evaluation override."""
+    if tier_override is None:
+        return model_for(task_type)
+    if not _evaluation_run.get():
+        raise ValueError(
+            "tier_override is accepted only inside llm_router.evaluation_run(); "
+            "product code picks its tier through the model registry"
+        )
+    model_for(task_type)  # an unknown task type still raises
+    try:
+        return MODEL_FOR_TIER[tier_override]
+    except KeyError as exc:
+        raise ValueError(
+            f"Unknown tier {tier_override!r}; expected one of {sorted(MODEL_FOR_TIER)}"
+        ) from exc
+
+
 # ── Public API ───────────────────────────────────────────────────────────────
 
 
@@ -1591,6 +1635,8 @@ async def invoke_llm(
     timeout: float | None = None,
     total_budget: float | None = None,
     validate: Callable[[str], None] | None = None,
+    *,
+    tier_override: str | None = None,
 ) -> str:
     """Run a completion for `task_type` through the router.
 
@@ -1619,6 +1665,9 @@ async def invoke_llm(
     answered and declined, or `ResponseTruncated` when every answer it gave was
     cut off at the completion budget. The last two are subclasses, so an
     existing `except LLMUnavailableError` still degrades.
+
+    `tier_override` runs the task on another tier's model, and is refused
+    unless the call is inside `evaluation_run()` (the comparison runner).
     """
     if validate is not None and not response_format_json:
         raise ValueError(
@@ -1640,15 +1689,16 @@ async def invoke_llm(
     # REL-D12: a worker run that opted in never holds a transaction across this call.
     from app.core.db import end_transaction_for_model_call  # noqa: PLC0415
 
+    model = _resolve_model(task_type, tier_override)
     await end_transaction_for_model_call()
     with otel.genai_span(
         otel.OPERATION_CHAT,
-        request_model=model_for(task_type),
+        request_model=model,
         task_type=task_type,
     ):
         return await _invoke_llm_inner(
             task_type, messages, response_format_json, timeout, total_budget,
-            validate,
+            validate, model=model,
         )
 
 
@@ -1659,13 +1709,16 @@ async def _invoke_llm_inner(
     timeout: float | None,
     total_budget: float | None,
     validate: Callable[[str], None] | None = None,
+    *,
+    model: str | None = None,
 ) -> str:
     """The retry loop itself.
 
     Split out so `invoke_llm` is only the span wrapper, and so a tracing
     failure can never be mistaken for a router bug.
     """
-    model = model_for(task_type)  # raises ValueError on an unknown task type
+    if model is None:
+        model = model_for(task_type)  # raises ValueError on an unknown task type
 
     if provider_is_written_off():
         raise LLMUnavailableError(

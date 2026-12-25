@@ -211,6 +211,11 @@ TaskType = Literal[
     # ── Web research (BD Portal AI Reach, Company Profile research) ──
     "bd_reach_evaluate",
     "company_profile_research",
+    # ── Sol: the rubric an answer is graded against, split from question
+    #    writing, and a third grade when two Terra grades disagree, sit on a
+    #    band edge, or a must-have is about to fail ──
+    "rubric_writing",
+    "answer_adjudication",
     # ── Offline only (Astra): evaluation and prompt work, never a product path ──
     "prompt_optimisation",
     "draft_adjudication",
@@ -225,7 +230,9 @@ TaskType = Literal[
 #: does it EXTRACT, CLASSIFY or ROUTE (Luna)? An extraction task is Luna and
 #: MUST NOT EVALUATE: Runbook §57.1 makes extraction a narrow mechanical step
 #: so a model's opinion cannot leak into the pipeline before the components
-#: allowed to hold one. Code picks the tier, never a model's own confidence.
+#: allowed to hold one. Code picks the tier, never a model's own confidence:
+#: Sol adjudicates when CODE sees two Terra grades disagree, a band edge or a
+#: must-have about to fail, and Astra serves offline work only.
 #:
 #: What is NOT here: the aggregator. spec-doc5 §B.3 assigns it "No model.
 #: Deterministic code only", so it has no task type at all, and
@@ -407,6 +414,9 @@ TASK_TIMEOUTS: dict[str, float] = {
     # only when the exact match failed. Same cap as `conversation_turn`, for
     # the same reason.
     "fill_blank_equivalence": 12.0,
+    # Background, on Sol: one rubric, or one adjudicating grade with reasoning.
+    "rubric_writing": 60.0,
+    "answer_adjudication": 60.0,
     # Offline only (Astra): an evaluation or prompt-optimisation run, nobody
     # waiting, a high reasoning effort.
     "prompt_optimisation": 120.0,
@@ -455,6 +465,8 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     # One full attempt and a short second one; the writer's own loop asks again.
     "interview_question_writing": 90.0,
     "coding_quality_review": 140.0,
+    "rubric_writing": 140.0,
+    "answer_adjudication": 140.0,
     "prompt_optimisation": 300.0,
     "draft_adjudication": 300.0,
 }
@@ -1068,6 +1080,9 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     # A source pack in and 3072 tokens out on the reasoning tier: the
     # company_profile_research row, which reads the same pack.
     "leadership_draft": 0.40,
+    # Sol, 4096 output tokens: a full context is about 0.07 USD.
+    "rubric_writing": 0.25,
+    "answer_adjudication": 0.25,
     # Offline Astra work: a full context and 4096 output tokens at Astra's
     # rate is about 0.28 USD; twice it stays under the platform backstop.
     "prompt_optimisation": 0.60,
