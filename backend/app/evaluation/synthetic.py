@@ -477,6 +477,10 @@ def drift_cases(reasoning: dict[str, Any]) -> dict[str, Any]:
         rubric = case["payload"]["rubric"]
         cases.append({
             "case_id": case["case_id"],
+            # Each case says what it is, so a copy lifted out of this file
+            # still cannot pass as a label (the rule `golden.judged_case` pins).
+            "source": golden.SOURCE_SYNTHETIC,
+            "human_verified": False,
             "question": case["payload"]["question"],
             "rubric": {"what_good_looks_like": rubric["what_good_looks_like"], "bands": rubric["bands"]},
             "answer": case["payload"]["answer"],
