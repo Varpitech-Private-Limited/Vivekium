@@ -326,6 +326,12 @@ class Settings(BaseSettings):
     # database every write costs a refused connection. The per-company spend
     # cap reads these rows, so it needs this on.
     ai_call_traces: bool = False
+    # S5: a company's estimated model spend per India calendar day, in USD,
+    # over every paid AI call, read from the traces above (so it needs
+    # AI_CALL_TRACES on). Over it, background work is deferred to midnight;
+    # a live interview turn and finished-assessment scoring go on with an
+    # alert. 0 disables it.
+    ai_daily_budget_usd_per_company: float = 20.0
 
     # `llm_key_encryption_secret` WAS DELETED ON 2026-09-24. Nothing in the tree
     # read it: the router that decrypted the multi-vendor key roster went with

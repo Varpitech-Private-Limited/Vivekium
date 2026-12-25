@@ -286,6 +286,10 @@ async def embed(
         )
         return [_dev_fallback_vector(t) for t in texts]
 
+    from app.services import ai_caps  # noqa: PLC0415 -- import cycle
+
+    # S5: inside a background job, a company over today's budget waits.
+    await ai_caps.check_spend(TRACE_TASK_TYPE, 0.0, background_only=True)
     embeddings: list[list[float]] = []
     tokens: list[int] = []
     sink = _usage_sink.set(tokens)

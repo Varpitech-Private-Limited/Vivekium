@@ -473,21 +473,35 @@ def run_task(
     # run still heartbeats and records its end. UNTRACKED has no row to write.
     tracked = bool(run_id) and verdict != jobs.UNTRACKED
     # W-34: a company's paid AI work over its daily or simultaneous-jobs cap
-    # goes back to the ledger with a retry time, before anything is paid for.
+    # (or, S5, its daily dollar budget) goes back to the ledger with a retry
+    # time, before anything is paid for.
+    admitted = False
     if verdict == jobs.CLAIMED and name in ai_caps.CAPPED_KINDS:
         if _ledger(ai_caps.admit, run_id, name) not in (None, ai_caps.ADMITTED):
             return None
+        admitted = True
     heartbeat = _Heartbeat(run_id) if tracked else None
     if heartbeat is not None:
         heartbeat.__enter__()
     # A model loop inside the task ends before the platform kills the run.
     budget = agent_loop.platform_remaining.set(remaining_seconds)
+    # The router reads this to tell an admitted job from one to defer (S5).
+    job = ai_caps.current_job.set(
+        ai_caps.RunningJob(run_id=run_id, kind=name, admitted=admitted) if tracked else None
+    )
     try:
         return _execute(spec, name, run_id, args, kwargs, cap, remaining_seconds, tracked)
     finally:
+        ai_caps.current_job.reset(job)
         agent_loop.platform_remaining.reset(budget)
         if heartbeat is not None:
             heartbeat.__exit__(None, None, None)
+
+
+def _is_spend_deferral(exc: BaseException) -> bool:
+    from app.services.llm_router import SpendCapDeferred  # noqa: PLC0415 -- heavy import
+
+    return isinstance(exc, SpendCapDeferred)
 
 
 def _execute(spec, name, run_id, args, kwargs, cap, remaining_seconds, tracked):
@@ -504,6 +518,11 @@ def _execute(spec, name, run_id, args, kwargs, cap, remaining_seconds, tracked):
         except BaseException as exc:  # noqa: BLE001 -- classified immediately below
             longest = max(longest, time.monotonic() - attempt_started)
             last_error = exc
+            if tracked and _is_spend_deferral(exc):
+                # S5: the company's daily AI budget is spent. Deferred to
+                # midnight India time like the item cap, never failed.
+                if _ledger(ai_caps.defer_for_spend, run_id) is not None:
+                    return None
             retryable = isinstance(exc, spec.retry_on) and not isinstance(
                 exc, PermanentTaskFailure
             )

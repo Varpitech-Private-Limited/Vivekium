@@ -321,6 +321,20 @@ class ResponseTruncated(LLMUnavailableError):
         self.max_completion_tokens = max_completion_tokens
 
 
+class SpendCapDeferred(LLMUnavailableError):
+    """The company's daily AI budget is spent (`services/ai_caps`).
+
+    A SUBCLASS, so a request handler degrades exactly as on an outage. The
+    worker runtime catches it from a tracked job and defers the job to
+    midnight India time instead of failing it. Never raised for a candidate's
+    live turn or for scoring a finished assessment.
+    """
+
+    def __init__(self, message: str, *, tenant_id: Any = None) -> None:
+        super().__init__(message)
+        self.tenant_id = tenant_id
+
+
 # ── Credential ───────────────────────────────────────────────────────────────
 
 
@@ -1817,6 +1831,12 @@ async def invoke_llm(
     record = _CallRecord()
     started = time.monotonic()
     try:
+        from app.services import ai_caps  # noqa: PLC0415 -- import cycle
+
+        # S5: the company's daily budget, against this call's worst case.
+        await ai_caps.check_spend(
+            task_type, _worst_case_cost_usd(model, messages, max_tokens_for(task_type))
+        )
         with otel.genai_span(
             otel.OPERATION_CHAT,
             request_model=model,
@@ -1836,6 +1856,8 @@ async def invoke_llm(
 
 
 def _outcome_of(exc: Exception, record: _CallRecord) -> str:
+    if isinstance(exc, SpendCapDeferred):
+        return OUTCOME_BUDGET_DEFERRED
     if isinstance(exc, ModelRefusal):
         return OUTCOME_REFUSAL
     if isinstance(exc, ResponseTruncated):
@@ -1858,7 +1880,9 @@ async def _trace_call(
 ) -> None:
     """One trace per logical call, written after it ended. Never raises."""
     from app.core.db import current_tenant_id  # noqa: PLC0415 -- import cycle
+    from app.services import ai_caps  # noqa: PLC0415 -- import cycle
 
+    ai_caps.note_spend(current_tenant_id(), record.cost_usd)
     await call_trace.record_model_call(
         call_trace.ModelCall(
             task_type=task_type,
