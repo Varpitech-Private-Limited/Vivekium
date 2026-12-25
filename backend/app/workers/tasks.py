@@ -1925,10 +1925,13 @@ def index_document(source_type: str, source_id: str):
             # after the run read the existing chunks. Holding that read open
             # across a long document was killed by the idle-in-transaction
             # timeout (incident 2026-12-20); the writes run in a fresh one.
+            from app.services import cost_telemetry
+
             async with commit_before_model_calls(session):
-                result = await rag_index.index_source(
-                    session, source_type=source_type, source_id=uuid.UUID(str(source_id))
-                )
+                async with cost_telemetry.record_for_index(session, source_type, uuid.UUID(str(source_id))):
+                    result = await rag_index.index_source(
+                        session, source_type=source_type, source_id=uuid.UUID(str(source_id))
+                    )
             if result is None:
                 logger.info(
                     "rag.index.nothing_to_index source_type=%s source_id=%s",

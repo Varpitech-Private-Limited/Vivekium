@@ -299,3 +299,29 @@ async def test_a_new_job_starts_again_and_the_earlier_report_still_opens(world, 
     assert [(r[0], r[1]) for r in rows] == [(link, w.job)]
     async with http.api(w) as api:
         assert (await api.http.get(f"/api/v2/vhint/links/{link2}")).status_code == 404
+
+
+async def test_the_analysis_spend_is_on_the_application_cost_record(world, monkeypatch) -> None:
+    """Every model call the V-HINT Analysis makes is billed to the application
+    (`cost_telemetry.record_for`), so the owner's dashboard sees it."""
+    from app.config import llm_providers
+    from app.services import cost_telemetry
+
+    class Counted(Model):
+        async def __call__(self, task_type, messages, *args, **kwargs) -> str:
+            # What the real router does on every successful call.
+            cost_telemetry.note_usage(
+                task_type=task_type, model=llm_providers.MODEL_TERRA, provider=llm_providers.PROVIDER,
+                prompt_tokens=100, completion_tokens=10, cached_prompt_tokens=None, had_usage=True,
+            )
+            return await super().__call__(task_type, messages, *args, **kwargs)
+
+    w = world
+    link = await _application(w)
+    await _lock(w)
+    monkeypatch.setattr(llm_router, "invoke_llm", model := Counted())
+    await asyncio.to_thread(tasks.generate_vhint_analysis, FIRST, str(link))
+    ((calls, prompt),) = await _sql(
+        "SELECT calls, input_tokens FROM assessment_cost_records WHERE job_candidate_link_id = :l", l=link
+    )
+    assert calls == sum(model.calls.values()) > 0 and prompt == 100 * calls

@@ -22,7 +22,9 @@ from app.models.candidate import Candidate, JobCandidateLink, LinkSource, Profil
 from app.models.job import Job, JobStatus
 from app.models.tenant import Tenant
 from app.models.vhint import JobVHintSettings
-from app.services import evaluation_cycles, llm_router
+from app.config import llm_providers
+from app.models.cost import AssessmentCostRecord
+from app.services import cost_telemetry, evaluation_cycles, llm_router
 from app.services.assessment_conversation import generation, slots
 from harness.doubles import interview_model
 from tests import evaluation_fixtures
@@ -49,6 +51,11 @@ class Model:
         answer = self.bend(len(self.requests), request, interview_model.write(request))
         if answer is None:
             raise llm_router.LLMUnavailableError("down in this test")
+        # What the real router does on every successful call.
+        cost_telemetry.note_usage(
+            task_type=task, model=llm_providers.MODEL_TERRA, provider=llm_providers.PROVIDER,
+            prompt_tokens=len(messages[1]["content"]), completion_tokens=10, cached_prompt_tokens=None, had_usage=True,
+        )
         return json.dumps(answer)
 
     @property
@@ -427,3 +434,50 @@ async def test_a_second_candidate_on_the_same_job_pays_for_no_rubric(world, monk
     rubrics = {(r.section, str(r.competency_id)): r.rubric_json for r in await world.questions(first)}
     for row in await world.questions(second):
         assert row.rubric_json == rubrics[(row.section, str(row.competency_id))]
+
+
+async def _spend(world, link: uuid.UUID) -> int:
+    async with world.session() as s:
+        row = (await s.execute(
+            select(AssessmentCostRecord).where(AssessmentCostRecord.job_candidate_link_id == link)
+        )).scalar_one_or_none()
+        return row.calls if row else 0
+
+
+async def test_question_writing_is_billed_to_the_application(world, monkeypatch) -> None:
+    """Preparation and live writing record their model calls on the
+    application's cost record, so the owner's dashboard sees them."""
+    model = _install(monkeypatch)
+    link = await world.application()
+    await world.prepare(link)
+    assert await _spend(world, link) == len(model.requests) > 0
+    position = min(_live((await world.conversation(link)).composition_json))
+    live = _install(monkeypatch)
+    await world.write_live(link, position)
+    assert await _spend(world, link) == len(model.requests) + len(live.requests)
+
+
+async def test_a_failed_preparation_still_records_what_it_spent(world, monkeypatch) -> None:
+    model = _install(monkeypatch, lambda n, request, answer: None if n > 4 else answer)
+    link = await world.application(level="CXO")
+    with pytest.raises(generation.QuestionsIncomplete):
+        await world.prepare(link)
+    assert len(model.requests) > 4 and await _spend(world, link) == 4, "the four calls that answered"
+
+
+async def test_indexing_a_transcript_is_billed_to_its_application(world) -> None:
+    link = await world.application()
+    async with world.session() as s:
+        async with cost_telemetry.record_for_index(s, "assessment", link):
+            cost_telemetry.note_usage(
+                task_type="context_prefix", model=llm_providers.MODEL_LUNA, provider=llm_providers.PROVIDER,
+                prompt_tokens=50, completion_tokens=5, cached_prompt_tokens=None, had_usage=True,
+            )
+        async with cost_telemetry.record_for_index(s, "resume", uuid.uuid4()) as tally:
+            cost_telemetry.note_usage(
+                task_type="context_prefix", model=llm_providers.MODEL_LUNA, provider=llm_providers.PROVIDER,
+                prompt_tokens=50, completion_tokens=5, cached_prompt_tokens=None, had_usage=True,
+            )
+            assert tally.calls == 1, "a resume is tallied, and is no one application's"
+        await s.commit()
+    assert await _spend(world, link) == 1

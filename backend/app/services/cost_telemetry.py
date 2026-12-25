@@ -329,6 +329,28 @@ async def record_for(
 
 
 @contextlib.asynccontextmanager
+async def record_for_index(
+    session: AsyncSession, source_type: str, source_id: uuid.UUID
+) -> AsyncIterator[UsageTally]:
+    """`record_for` around indexing one document. A transcript is one
+    application's, so its spend is that application's; a resume or a JD is no
+    one application's, and is tallied only."""
+    from app.models.candidate import JobCandidateLink  # noqa: PLC0415
+    from app.services.rag.chunking import SOURCE_ASSESSMENT  # noqa: PLC0415
+
+    # An assessment source's id IS the application's id.
+    link = await session.get(JobCandidateLink, source_id) if source_type == SOURCE_ASSESSMENT else None
+    if link is None:
+        with collect() as tally:
+            yield tally
+        return
+    async with record_for(
+        session, tenant_id=link.tenant_id, job_id=link.job_id, link_id=link.id
+    ) as tally:
+        yield tally
+
+
+@contextlib.asynccontextmanager
 async def _savepoint(session: Any) -> AsyncIterator[None]:
     """Run the accounting write inside a SAVEPOINT.
 
