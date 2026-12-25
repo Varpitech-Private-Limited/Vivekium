@@ -330,6 +330,35 @@ async def test_a_live_question_is_written_from_the_earlier_answers(world, monkey
     assert len(model.requests) == 2
 
 
+async def test_a_live_question_targets_the_thinnest_must_have_when_on(world, monkeypatch) -> None:
+    """LIVE_ANGLE_FROM_EVIDENCE: the live write asks about the Must-have with
+    the least answered so far (`slots.retarget` over the stored answers), and
+    the plan records what was asked."""
+    from app.services.assessment_conversation import inputs as interview_inputs
+
+    monkeypatch.setattr(get_settings(), "live_angle_from_evidence", True)
+    _install(monkeypatch)
+    link = await world.application()
+    await world.prepare(link)
+    conversation = await world.conversation(link)
+    position = generation.next_live_position(conversation, 2)
+    plan = [slots.Slot.from_json(row) for row in conversation.composition_json["slots"]]
+    for earlier in range(1, position):
+        await world.answer(link, earlier, "I reconciled the ledgers nightly and fixed every break I found there.")
+    async with world.session() as s:
+        inputs = await interview_inputs.read_inputs(s, await s.get(Job, conversation.job_id), conversation)
+        evidence = await generation._evidence(s, conversation, position)
+    assert sum(evidence.values()) == 12 * (position - 1)
+    must = [str(k.id) for k in sorted(inputs.contract.skills, key=lambda k: (k.priority, k.name))
+            if k.bucket == "must_have"]
+    expected = slots.retarget(plan, position, evidence, must)
+    _install(monkeypatch)
+    row = await world.write_live(link, position)
+    stored = {r["position"]: r for r in (await world.conversation(link)).composition_json["slots"]}
+    assert str(row.competency_id) == expected.competency_id == stored[position]["competency_id"]
+    assert stored[position]["angle"] == expected.angle
+
+
 async def test_a_failed_live_write_is_retried_once(world, monkeypatch) -> None:
     _install(monkeypatch)
     link = await world.application()

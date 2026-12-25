@@ -676,6 +676,10 @@ class Settings(BaseSettings):
     #: a threshold calibrated on human labels (`miti.abstention`). Inactive,
     #: and says so, until enough labels exist.
     grading_abstention: bool = False
+    #: Point each live functional question at the Must-have skill with the
+    #: thinnest answered evidence so far (`slots.retarget`), keeping every
+    #: skill covered. Off: the plan's own skill and angle.
+    live_angle_from_evidence: bool = False
 
     # ── The interview clock (W-106) ──────────────────────────────────────────
     #
