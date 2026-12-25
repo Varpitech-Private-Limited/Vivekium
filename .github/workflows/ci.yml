@@ -1061,6 +1061,27 @@ jobs:
         # day.
         run: python -m pytest tests/test_no_live_vendor_claims.py -q --no-header
 
+      # Offline, no model key. Each step says so in a notice while its entry
+      # point is not in the tree, rather than passing quietly.
+      - name: Offline AI evaluations
+        if: env.RUN == 'true'
+        run: |
+          if [ -f scripts/eval.sh ]; then
+            bash scripts/eval.sh
+          else
+            echo "::notice::scripts/eval.sh is not in the tree; offline evaluations not run."
+          fi
+
+      - name: AI release gate
+        if: env.RUN == 'true'
+        working-directory: backend
+        run: |
+          if grep -q '__main__' app/evaluation/release_gate.py; then
+            python -m app.evaluation.release_gate
+          else
+            echo "::notice::app.evaluation.release_gate has no command line entry; not run."
+          fi
+
   # ---------------------------------------------------------------------------
   security-scan:
     name: Security scan
@@ -1151,6 +1172,20 @@ jobs:
           trivyignores: .trivyignore.yaml
           # THE LINE THAT MAKES THIS A GATE.
           exit-code: '1'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # REPORTS, DOES NOT GATE (yet). Trivy above refuses a fixable CRITICAL or
+      # HIGH and any committed secret. This lists every advisory of every
+      # severity against the production lock, AI packages included, from the
+      # PyPI advisory database. Drop `continue-on-error` once a run is clean.
+      - name: Dependency advisories of the backend lock (report only)
+        continue-on-error: true
+        run: |
+          pip install pip-audit==2.9.0
+          pip-audit --disable-pip --require-hashes -r backend/requirements.txt
 
   # ---------------------------------------------------------------------------
   # STATIC TERRAFORM GATES over the whole of `infra/`, all blocking, all offline.

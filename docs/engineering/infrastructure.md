@@ -29,6 +29,12 @@ What runs where: [../operations/INFRA_TOPOLOGY.md](../operations/INFRA_TOPOLOGY.
 - Rollback moves `live` back; it never rolls back the schema.
 - Switches that are off on production (transcription, inbound email) are described as off until observed working ([../verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md)).
 
+## Supply chain checks in CI
+
+- Secrets and fixable CRITICAL or HIGH advisories fail the `Security scan` job (Trivy, `.trivyignore.yaml`). `pip-audit` then lists every advisory against the hashed lock `backend/requirements.txt`; it reports and does not gate.
+- Every backend package is pinned with hashes (`requirements.txt`, compiled from `requirements.in`).
+- `Typing, structure and vendor honesty` runs `scripts/eval.sh` and `python -m app.evaluation.release_gate` offline, each only when its entry point exists.
+
 ## Workspace hygiene (permanent)
 
 `C:\Vivekium` is canonical. Worktrees are temporary and need an owner and purpose; never trade tens of GB for agent parallelism without approval. One Compose project (`vivekium`, plus the test stack `readypick-test`); throwaways are named `pickready-tmp-<task>`, labelled `readypick.temporary=true` and removed before the task ends (`scripts/hygiene-check.sh --clean-temp`). Reproducible artifacts (`node_modules`, `.next`, caches, build output, provider downloads, Docker build cache) are not data. Never delete a PostgreSQL, MinIO or user-data volume without verifying and backing it up. End of every substantial task: confirm work is preserved, remove finished worktrees, clear safe artifacts, remove temporary containers, confirm the canonical stack config, report in two lines what was cleaned.
