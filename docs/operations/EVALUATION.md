@@ -29,3 +29,13 @@ Strata: level (four job grades), bucket, typed or spoken, length band (answers);
 | Run-to-run agreement | no | The same input graded N times: mean share of the most common grade. Repeatability, not accuracy |
 
 `human_label_report` gives each one for the whole set and per stratum, with an interval (Wilson for shares, a seeded bootstrap otherwise). With no human label every one is `unavailable` and carries no number.
+
+## How to label (solo)
+
+From `backend/`:
+
+1. `python -m app.scripts.label_sheet export --set reasoning --batch 1 --out sheet.csv` writes 60 cases chosen to cover every level, bucket and typed or spoken cell (deterministic). The sheet shows the case and the rubric, never a model's grade and never `synthetic_target`.
+2. Fill the `GRADE` column with one of the four grade words, and `met_1` to `met_5` with `y` or `n` where you can. Leave a row empty to skip it.
+3. `python -m app.scripts.label_sheet import --set reasoning --sheet sheet.csv --labeller <your id>` writes `labels.json` beside the cases: `source: human`, `human_verified: true`, your id and the date, for the filled rows only. One bad cell refuses the whole sheet.
+4. Some days later: `reask --count 20 --out reask.csv` re-exports 20 labelled cases, shuffled, with no prior label shown. Fill and import it the same way (round `reask`).
+5. `consistency --set reasoning` prints your agreement with yourself (exact, adjacent, weighted kappa). That is the noise the release gate allows.
