@@ -14,7 +14,7 @@ There is one production environment: AWS account `646145579297`, region `ap-sout
 | Build | Two images, built once natively for ARM (`python` from `backend/`, `node` from `frontend/`), pushed to GHCR by digest, scanned by Trivy (a fixable CRITICAL or HIGH fails), with an SBOM and a build attestation |
 | Plan | `terraform plan` of `infra/production` with both digests, read-only role; the plan's fingerprint is kept |
 | Approval | Only if the `production` environment has a required reviewer ([AWS_BOOTSTRAP.md](AWS_BOOTSTRAP.md)); remove the reviewer for continuous deployment (I-61) |
-| Guard | The plan is refused if it deletes or replaces a protected resource not named in `infra/destroy-overrides.txt` |
+| Guard | The plan is refused if it deletes or replaces a protected resource not named in `infra/destroy-overrides.txt`, or if a role's trust, a resource policy or a Lambda permission reaches outside this account (no override: the administrator applies such a change) |
 | Verify and copy | Both attestations verified (`gh attestation verify`, this repository and `release.yml`), then both digests copied to ECR (`vivekium-app`, tags `python-sha-<12>-<digest 12>` and `node-sha-<12>-<digest 12>`, so a re-run that rebuilt the images has its own tags); the digest is checked after the copy |
 | Snapshot | Aurora cluster snapshot `release-<sha12>` only when `backend/alembic/versions/` differs from the last release tag; otherwise the restorable time is recorded |
 | Apply | Re-plans and refuses if the fingerprint differs from the reviewed plan, then applies. New function versions exist; `live` is not moved |
@@ -48,9 +48,23 @@ No other workflow reaches production. The pilot pipeline and its Terraform (`inf
 
 ## Secrets
 
-Application secrets are SecureString parameters under `/vivekium/production/` (webhooks: `/vivekium/production/webhooks/`), typed by the owner and read at cold start. Terraform never writes a value. Which are still missing on production is in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md).
+Application secrets are SecureString parameters under `/vivekium/production/` (webhooks: `/vivekium/production/webhooks/`; the voice relay: `/vivekium/production/voice-relay/`, which holds only its copy of `SARVAM_API_KEY`), typed by the owner and read at cold start, one level deep: no function may read its path recursively. A new Sarvam key is written to both `SARVAM_API_KEY` parameters. Terraform never writes a value. Which are still missing on production is in [PRODUCTION_WIRING_AUDIT_2026-12-11.md](../history/verification/PRODUCTION_WIRING_AUDIT_2026-12-11.md).
 
 The Cal.com webhook secret has its own script, `scripts/set-cal-webhook-secret.ps1`: it writes `CAL_WEBHOOK_SECRET` to the local `.env` and to Parameter Store without printing it. The api function reads it, so it is not under `webhooks/`. The webhook is `https://app.vivekium.com/api/v1/webhooks/cal`.
+
+## Owed by the administrator (hardening of 2026-12-25)
+
+Decided, pending until the owner does it. Reasons: [SECURITY_HARDENING_2026-12-25.md](SECURITY_HARDENING_2026-12-25.md).
+
+1. **Before the release that narrows the voice relay's role:** copy the Sarvam key to the relay's own path, `/vivekium/production/voice-relay/SARVAM_API_KEY` (SecureString, the same value as `/vivekium/production/SARVAM_API_KEY`), without printing it. Until it exists the relay starts with no key, Sarvam refuses it and every mic session falls back to Amazon Transcribe (the `voice-provider-fallback` alarm fires).
+
+   ```powershell
+   $v = aws ssm get-parameter --name /vivekium/production/SARVAM_API_KEY --with-decryption --query Parameter.Value --output text --profile vivekium-admin --region ap-south-1
+   aws ssm put-parameter --name /vivekium/production/voice-relay/SARVAM_API_KEY --type SecureString --value $v --profile vivekium-admin --region ap-south-1 | Out-Null
+   Remove-Variable v
+   ```
+
+2. **Apply `infra/bootstrap`** ([AWS_BOOTSTRAP.md](AWS_BOOTSTRAP.md), plan then apply the saved file). The plan changes only the release role's `scoped-iam` policy (`iam:UpdateAssumeRolePolicy` removed) and its `guardrails` policy (new denies `NoTrustPolicyChanges`, `NoPublicFunctionUrls`, `OnlyCloudFrontMayInvoke`, `NoResourcePolicyGrants`, `NoDirectKeyGrants`, `NoAcls` (no bucket, object or object version ACL write on any bucket), `DataBucketAccessIsNotAReleaseResource`). After it, a change to a trust document, to the mail events key's policy, or to a data bucket's policy, ACL or public access block, is applied from the administrator profile, never by a release.
 
 ## Mail events subscription
 

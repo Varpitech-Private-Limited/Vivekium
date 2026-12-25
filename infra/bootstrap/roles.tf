@@ -4,6 +4,17 @@
 #
 # Neither role can change these roles, the OIDC provider or the permissions
 # boundary (guardrails below), so a pipeline run cannot widen its own trust.
+#
+# APPLIED BY THE ADMINISTRATOR ONLY. The release never applies this directory;
+# a change here takes effect when the owner runs `terraform apply` in
+# infra/bootstrap with the admin profile (docs/operations/DEPLOY_AWS.md).
+# The 2026-12-25 hardening (docs/operations/SECURITY_HARDENING_2026-12-25.md)
+# added NoTrustPolicyChanges, NoPublicFunctionUrls, OnlyCloudFrontMayInvoke,
+# NoResourcePolicyGrants, NoDirectKeyGrants, NoAcls and
+# DataBucketAccessIsNotAReleaseResource; they are in
+# force only once applied. What IAM cannot condition on (the principals inside
+# a new role's trust or a resource policy, the source of an invoke
+# permission) scripts/release/guard_plan.py refuses in every release plan.
 
 # ── Plan role ────────────────────────────────────────────────────────────────
 
@@ -226,7 +237,6 @@ data "aws_iam_policy_document" "release_iam" {
     actions = [
       "iam:DeleteRole",
       "iam:UpdateRole",
-      "iam:UpdateAssumeRolePolicy",
       "iam:TagRole",
       "iam:UntagRole",
     ]
@@ -407,6 +417,55 @@ data "aws_iam_policy_document" "release_guardrails" {
     resources = ["*"]
   }
 
+  # A trust document names who may become a role. A release that rewrote one
+  # could hand a workload role (its secrets, buckets, database) to another
+  # account for good. Trust documents change rarely; the administrator applies
+  # that change. A NEW role's trust is set at CreateRole, which IAM cannot
+  # condition on its principals: guard_plan.py refuses any role whose trust
+  # names anything but an AWS service.
+  statement {
+    sid       = "NoTrustPolicyChanges"
+    effect    = "Deny"
+    actions   = ["iam:UpdateAssumeRolePolicy"]
+    resources = ["*"]
+  }
+
+  # Every function URL is AWS_IAM behind CloudFront origin access control. A
+  # URL or a permission with auth type NONE would put a function on the
+  # internet past CloudFront.
+  statement {
+    sid    = "NoPublicFunctionUrls"
+    effect = "Deny"
+    actions = [
+      "lambda:AddPermission",
+      "lambda:CreateFunctionUrlConfig",
+      "lambda:UpdateFunctionUrlConfig",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "lambda:FunctionUrlAuthType"
+      values   = ["NONE"]
+    }
+  }
+
+  # The only resource-based permission on a function is CloudFront's
+  # (infra/modules/edge/distribution.tf). Any other principal, another
+  # account or "*", is refused. IAM has no condition key for the permission's
+  # SourceArn, so guard_plan.py checks that it is this distribution, a
+  # schedule or a queue of this account.
+  statement {
+    sid       = "OnlyCloudFrontMayInvoke"
+    effect    = "Deny"
+    actions   = ["lambda:AddPermission"]
+    resources = ["*"]
+    condition {
+      test     = "StringNotEquals"
+      variable = "lambda:Principal"
+      values   = ["cloudfront.amazonaws.com"]
+    }
+  }
+
   # A release deploys; it does not open a shell on running workloads or copy a
   # table out. None of these is in the approved design.
   statement {
@@ -517,8 +576,91 @@ data "aws_iam_policy_document" "release_guardrails" {
     resources = ["*"]
   }
 
+  # Resource policies are how another account is given a table, a secret, a
+  # queue, a topic, a key, a mail identity, an image, an event bus, a backup
+  # vault, a layer, a log destination or a parameter. None of these actions is
+  # used by infra/ or the release today: queue and topic policies are set with
+  # SetQueueAttributes and SetTopicAttributes, the one key (infra/modules/mail)
+  # got its policy at CreateKey, and the policies that remain writable are
+  # checked by guard_plan.py in every plan.
+  statement {
+    sid    = "NoResourcePolicyGrants"
+    effect = "Deny"
+    actions = [
+      "backup:PutBackupVaultAccessPolicy",
+      "dynamodb:DeleteResourcePolicy",
+      "dynamodb:PutResourcePolicy",
+      "ecr:PutRegistryPolicy",
+      "ecr:SetRepositoryPolicy",
+      "events:PutPermission",
+      "kms:PutKeyPolicy",
+      "lambda:AddLayerVersionPermission",
+      "logs:PutDestinationPolicy",
+      "secretsmanager:DeleteResourcePolicy",
+      "secretsmanager:PutResourcePolicy",
+      "ses:CreateEmailIdentityPolicy",
+      "ses:DeleteEmailIdentityPolicy",
+      "ses:DeleteIdentityPolicy",
+      "ses:PutIdentityPolicy",
+      "ses:UpdateEmailIdentityPolicy",
+      "sns:AddPermission",
+      "sqs:AddPermission",
+      "ssm:ModifyDocumentPermission",
+      "ssm:PutResourcePolicy",
+    ]
+    resources = ["*"]
+  }
+
+  # A grant hands a key's use to another principal. Lambda, RDS and EC2 create
+  # grants on the caller's behalf when they encrypt with a key; those carry
+  # kms:GrantIsForAWSResource and stay allowed. A grant made directly does not.
+  statement {
+    sid       = "NoDirectKeyGrants"
+    effect    = "Deny"
+    actions   = ["kms:CreateGrant"]
+    resources = ["*"]
+    condition {
+      test     = "BoolIfExists"
+      variable = "kms:GrantIsForAWSResource"
+      values   = ["false"]
+    }
+  }
+
+  # Every bucket is BucketOwnerEnforced, so no ACL is ever written; the web
+  # assets upload sends none. An ACL write is refused on every bucket.
+  statement {
+    sid       = "NoAcls"
+    effect    = "Deny"
+    actions   = ["s3:PutBucketAcl", "s3:PutObjectAcl", "s3:PutObjectVersionAcl"]
+    resources = ["*"]
+  }
+
+  # Who may read the data buckets is the bucket policy's to say. The release
+  # cannot read an object (NoObjectReadsOutsideDeployBuckets), so it must not
+  # be able to grant another principal that read either: the policy, the
+  # ownership setting and the public access block of these buckets are
+  # administrator changes, as for the state bucket.
+  statement {
+    sid    = "DataBucketAccessIsNotAReleaseResource"
+    effect = "Deny"
+    actions = [
+      "s3:DeleteBucketPolicy",
+      "s3:PutBucketOwnershipControls",
+      "s3:PutBucketPolicy",
+      "s3:PutBucketPublicAccessBlock",
+    ]
+    resources = [
+      "arn:${local.partition}:s3:::vivekium-uploads-*",
+      "arn:${local.partition}:s3:::vivekium-uploads-*/*",
+      "arn:${local.partition}:s3:::vivekium-media-*",
+      "arn:${local.partition}:s3:::vivekium-media-*/*",
+    ]
+  }
+
   # Secrets are created empty and filled by the owner; values never enter state
-  # (DEVOPS_DELIVERY section 4). Nothing in a release reads application data.
+  # (DEVOPS_DELIVERY section 4). The release reads no application data, and
+  # the denies above keep it from granting that read to anyone else. It can
+  # still deploy code that runs as a workload role; that is what a release is.
   statement {
     sid    = "NoApplicationDataReads"
     effect = "Deny"
@@ -598,6 +740,7 @@ data "aws_iam_policy_document" "release_guardrails" {
       "s3:DeleteBucket",
       "s3:DeleteBucketPolicy",
       "s3:PutBucketAcl",
+      "s3:PutBucketOwnershipControls",
       "s3:PutBucketPolicy",
       "s3:PutBucketPublicAccessBlock",
       "s3:PutBucketVersioning",

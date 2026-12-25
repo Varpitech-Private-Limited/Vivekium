@@ -213,7 +213,7 @@ def _audit_rows(w: World, action: str) -> list[dict]:
 
 def _sign_in(user_id: uuid.UUID) -> str:
     sid = auth_sessions.new_id()
-    _run(auth_sessions.create(sid, user_id, "jti", "token"))
+    _run(auth_sessions.create(sid, user_id, "jti"))
     return sid
 
 

@@ -74,7 +74,7 @@ aws sqs send-message --queue-url https://sqs.ap-south-1.amazonaws.com/6461455792
 
 `vivekium-voice-provider-fallback`: a mic session left Sarvam AI (primary, through the relay) for Amazon Transcribe (AI_INTERVIEW_DESIGN 7.2). One metric from two log groups: `/aws/lambda/vivekium-voice-relay` logs `voice_provider_fallback reason=` for failures the relay saw, and `/aws/lambda/vivekium-api` logs `voice_provider_fallback reason=client code=` for failures only the browser saw (posted as `voice/limit` with `reason=sarvam_error`). Any one alarms. The candidate kept their text and went on speaking on Transcribe.
 
-- **`reason=auth`:** Sarvam refused the key. Check the SecureString `/vivekium/production/SARVAM_API_KEY` (never print it).
+- **`reason=auth`:** Sarvam refused the key. Check the SecureString `/vivekium/production/voice-relay/SARVAM_API_KEY`, which the relay reads, and `/vivekium/production/SARVAM_API_KEY`, which the api reads; they hold the same value (never print either).
 - **`reason=quota`:** close code 1003 or HTTP 429: rate limit or quota on the Sarvam account.
 - **`reason=connect_failed` or `provider_internal`:** Sarvam could not be reached or failed on its side (close 1011).
 - **`reason=client code=events_timeout`, `events_5xx`, `audio_5xx`, `audio_network`:** the relay function or its CloudFront path did not answer the browser. Check `/aws/lambda/vivekium-voice-relay` for errors and throttles (reserved concurrency 30).

@@ -140,7 +140,9 @@ async def test_renewing_and_upgrading_add_reports_on_their_own_term() -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_api_refuses_a_second_trial_after_a_free_checkout() -> None:
+async def test_the_api_grants_one_free_plan_per_company() -> None:
+    """While payments are off a checkout charges nothing, so it is granted
+    once per company: a second of any plan would be free credits on demand."""
     engine, factory = await _factory_or_skip()
     try:
         async with factory() as session:
@@ -149,16 +151,14 @@ async def test_the_api_refuses_a_second_trial_after_a_free_checkout() -> None:
             trial = CreditPurchaseIn(plan_id="trial")
             first = await billing_api.create_credit_purchase(trial, user, session)
             assert first.settled and first.credits == 20
-            with pytest.raises(HTTPException) as refused:
-                await billing_api.create_credit_purchase(trial, user, session)
-            assert refused.value.status_code == 422
-            assert refused.value.detail == credit_packs.TRIAL_ALREADY_BOUGHT
+            for plan_id in ("trial", "growth", "starter"):
+                with pytest.raises(HTTPException) as refused:
+                    await billing_api.create_credit_purchase(
+                        CreditPurchaseIn(plan_id=plan_id), user, session
+                    )
+                assert refused.value.status_code == 422
+                assert refused.value.detail == credit_packs.FREE_GRANT_USED
             assert await _reports(session, tenant) == 20
-            # Every other plan stays on sale.
-            after = await billing_api.create_credit_purchase(
-                CreditPurchaseIn(plan_id="growth"), user, session
-            )
-            assert after.settled
             await session.rollback()
     finally:
         await engine.dispose()

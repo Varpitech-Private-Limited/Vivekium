@@ -236,7 +236,10 @@ async def test_the_workspace_chooser_accepts_the_invitation(world, state_table) 
     through the chooser, which issues the session for the picked user."""
     factory, build = world
     _tid, uid, email, _token = await build()
-    token = login_context.make_context_token(email, [uid])
+    token = login_context.make_context_token(
+        email, [uid],
+        proof={"uid": f"fb-{uuid.uuid4().hex}", "email": email, "email_verified": True, "provider": "password"},
+    )
     async with factory() as session:
         await login_context.select_context(session, context_token=token, user_id=uid)
         await session.commit()

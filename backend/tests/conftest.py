@@ -56,6 +56,9 @@ os.environ.setdefault("JWT_SECRET", "readypick-test-suite-signing-key-not-a-secr
 # which is what lets a test assert WHICH task a route dispatched instead of
 # monkeypatching the transport and proving only that the call site ran.
 os.environ.setdefault("TASK_DISPATCH_BACKEND", "record")
+# The owner address is not an application default (`Settings.owner_email`).
+# The suite names the owner row migration 0005 seeds into every database.
+os.environ.setdefault("OWNER_EMAIL", "manjuchro@gmail.com")
 
 import pytest  # noqa: E402  -- must follow the sys.path insert
 

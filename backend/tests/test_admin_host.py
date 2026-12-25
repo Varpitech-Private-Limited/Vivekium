@@ -173,7 +173,9 @@ def _cookies(people, role: Role) -> str:
         id=people.ids[role], role=role,
         tenant_id=people.tenant if role == Role.recruiter else None,
     )
-    _run(auth._issue_session(response, user, audience_for_role(role)))
+    proof = {"uid": f"fb-{uuid.uuid4().hex}", "email": people.email,
+             "email_verified": True, "provider": "password"}
+    _run(auth._issue_session(response, user, audience_for_role(role), proof=proof))
     return "; ".join(raw.split(";", 1)[0] for raw in response.headers.getlist("set-cookie"))
 
 
@@ -182,7 +184,7 @@ def http(monkeypatch):
     # Each request runs on its own loop, so the app gets an unpooled engine.
     monkeypatch.setattr(core_db, "_session_factory", _sessions())
 
-    async def _allow(_bucket, _identifier, *, limit, window):  # not under test
+    async def _allow(_bucket, _identifier, *, limit, window, **_kw):  # not under test
         return rate_limit.Decision(True, limit, limit, 0)
 
     monkeypatch.setattr(rate_limit, "check", _allow)
@@ -272,7 +274,10 @@ def test_the_workspace_switcher_never_crosses_hosts(production, people, http):
     assert offered.status_code == 200, offered.text
     assert {c["role"] for c in offered.json()["contexts"]} == {"recruiter", "candidate"}
     # A context token that names the staff account anyway is refused, unspent.
-    token = login_context.make_context_token(people.email, list(people.ids.values()))
+    token = login_context.make_context_token(
+        people.email, list(people.ids.values()),
+        proof={"uid": "fb-x", "email": people.email, "email_verified": True, "provider": "password"},
+    )
     choose = lambda role, host: http.post(  # noqa: E731
         "/api/v1/auth/select-context",
         json={"context_token": token, "user_id": str(people.ids[role])}, headers=_viewer(host),

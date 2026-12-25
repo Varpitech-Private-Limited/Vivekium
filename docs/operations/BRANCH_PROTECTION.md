@@ -60,7 +60,7 @@ Applied and read back 2026-12-16 with `gh api` (CICD-04, GH-01 to GH-04).
 | Dependabot alerts and security updates | on |
 | Secret scanning and push protection | on |
 | Code scanning | CodeQL and Trivy upload on every pull request; both are required checks and fail on a new alert of high or critical security severity. Alerts on a path that no longer exists close when the next default-branch analysis stops reporting them. |
-| Dependency updates | `.github/dependabot.yml` groups minor and patch updates per ecosystem weekly. `dependabot-automerge.yml` queues the merge of the grouped pip (`backend/`) and npm (`frontend/`) minor-and-patch pull requests; they merge only when the required checks pass. Majors and GitHub Actions, Docker and Terraform updates are merged by a person. A merge made by the workflow's token does not start a release; the change ships with the next one. |
+| Dependency updates | `.github/dependabot.yml` groups minor and patch updates per ecosystem weekly, and offers a version only once it has been public for 5 days (7 for a pip or npm major). `dependabot-automerge.yml` queues the merge only of the grouped pip (`backend/`) and npm (`frontend/`) `development-patch` pull requests, patch updates of development dependencies; they merge only when the required checks pass. Production dependency updates, minors, majors and GitHub Actions, Docker and Terraform updates get a pull request and are merged by a person. A merge made by the workflow's token does not start a release; the change ships with the next one. |
 | Repository secrets | none. Variables are all read by a workflow. |
 
 ```bash

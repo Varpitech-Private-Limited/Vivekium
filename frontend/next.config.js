@@ -218,8 +218,10 @@ const nextConfig = {
   // oversight. A nonce CSP in Next has to be minted per request in the proxy
   // middleware, which forces every route into dynamic rendering and gives up
   // static optimisation on the public marketing pages for a benefit this app
-  // largely does not collect: there is no `dangerouslySetInnerHTML` anywhere in
-  // the tree and React escapes interpolated text, so the reflected-XSS surface
+  // largely does not collect: the one `dangerouslySetInnerHTML` in the tree is
+  // the JSON-LD block (components/json-ld.tsx), which serialises with JSON and
+  // escapes every `<`, so it cannot close its script element. React escapes
+  // interpolated text everywhere else, so the reflected-XSS surface
   // `unsafe-inline` protects against is already very small. What the allowlist
   // DOES buy is the part that was missing entirely: a script can no longer be
   // loaded from an arbitrary origin, the page cannot be framed, `base-uri`
