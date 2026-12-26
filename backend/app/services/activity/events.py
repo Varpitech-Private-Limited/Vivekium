@@ -44,11 +44,16 @@ from typing import Mapping
 
 TASK_JOB_CANDIDATE_MATCHING = "job_candidate_matching"
 TASK_ASSESSMENT_REPORT = "assessment_report"
+# The record of the monitored session (`pickready.generate_proctoring_report`),
+# written before the V-HINT Analysis and followed on the same report screen.
+TASK_SESSION_RECORD = "assessment_session_record"
 
 TASK_KINDS: frozenset[str] = frozenset(
     {
         TASK_JOB_CANDIDATE_MATCHING,
         TASK_ASSESSMENT_REPORT,
+        # The record of the monitored session.
+        TASK_SESSION_RECORD,
     }
 )
 
