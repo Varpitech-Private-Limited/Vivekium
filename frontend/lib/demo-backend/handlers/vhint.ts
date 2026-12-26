@@ -338,6 +338,8 @@ route("GET", `${V}/jobs/:id/analyses`, ({ params }): VHintListRow[] => {
         row: {
           link_id: item.id,
           candidate_name: findCandidate(state, item.candidateId)?.profile.name ?? null,
+          status: "Available" as const,
+          detail: null,
           phrase: PHRASE[report!.overall],
           grades: {
             A: grades["Job-based requirements"].grade ?? "Not assessed",

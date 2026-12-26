@@ -22,6 +22,7 @@ from pypdf import PdfReader
 
 from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
 from app.schemas.vhint_report import VHintReport, VHintReportOut
+from app.services import assessment_video_access as video_access
 from app.services import audit, bgv_workflow, report_access
 from app.services.proctoring import phrasing
 from app.services.vhint import gate, generation, reading, spec
@@ -578,6 +579,30 @@ def test_a_paper_ended_by_monitoring_counts_as_finished(world: World) -> None:  
         False, "Processing", "The assessment is finished. The V-HINT Analysis is being written."
     )
     assert _dashboard_word(world) == "Processing"
+
+
+def _listed(world: World) -> list[tuple]:  # noqa: F811
+    answer = world.call("owner", "GET", f"{V2}/vhint/jobs/{world.job}/analyses")
+    assert answer.status_code == 200, answer.text
+    return [(row["status"], row["detail"], row["grades"]) for row in answer.json()]
+
+
+def test_the_job_list_says_an_analysis_is_being_written_as_the_table_does(world: World) -> None:  # noqa: F811
+    assert _listed(world) == []
+    _conversation(world)
+    assert _listed(world) == []
+    sql("DELETE FROM assessment_conversations WHERE job_candidate_link_id = :l", l=world.link)
+    graded(world, days_ago=0, mode="paper")
+    consent(world, "consented")
+    assert _listed(world) == [_row(world)[1:] + (None,)] == [
+        ("Processing", video_access.VHINT_STATUS_DETAIL["Processing"], None)
+    ]
+    for _ in range(gate.MAX_FAILURES):
+        _analysis_run(world, "failed")
+    assert _listed(world) == [("Not available", gate.WRITING_FAILED, None)]
+    store(world)
+    [(word, detail, grades)] = _listed(world)
+    assert (word, detail, grades["A"]) == ("Available", None, "Matching")
 
 
 @pytest.mark.parametrize("days_ago, failures", [(0, gate.MAX_FAILURES), (8, 0)])
