@@ -139,7 +139,10 @@ describe("V-HINT demo routes", () => {
       ["app-yash-qa", "being_written", "The V-HINT Analysis is being written. The record of the assessment session is added first.", "Processing", written],
       ["app-uday-qa", "failed", failed, "Not available", failed],
     ]) {
-      expect((await call("GET", `/api/v2/vhint/links/${id}/state`)).body).toEqual({ state, message, waiting_for: [] });
+      const { activity, ...said } = (await call("GET", `/api/v2/vhint/links/${id}/state`)).body;
+      expect(said).toEqual({ state, message, waiting_for: [] });
+      // Only a run that has started has milestones to show (vhint-writing.test.ts).
+      expect(Boolean(activity), id as string).toBe(id === "app-kunal-qa");
       expect((await call("GET", `/api/v2/vhint/links/${id}`)).status).toBe(state === "ready" ? 200 : 404);
       expect(results.find((row: { link_id: string }) => row.link_id === id), id as string).toMatchObject({ has_report: state === "ready", vhint_report_status: word, vhint_report_detail: detail });
     }
