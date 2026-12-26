@@ -3,7 +3,7 @@
 EVERY WRITE GOES THROUGH `post_message`, AND THAT IS THE DESIGN
 ----------------------------------------------------------------
 A message can arrive from a recruiter's browser, from a background task
-recording a bounce, from the BGV agent's first send, or from an employer's
+recording a bounce, from the first BGV request, or from an employer's
 reply landing on the inbound webhook. All four call this function, so
 idempotency, the tenant check and the `last_message_at` bump happen once each
 rather than four times with three of them subtly different. The support build's lesson, applied before the drift.

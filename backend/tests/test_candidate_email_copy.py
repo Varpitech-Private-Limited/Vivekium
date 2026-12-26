@@ -5,17 +5,22 @@ praised the candidate's "agentic AI" experience and a rejection said the same
 experience "was not as expected". So no candidate email carries praise, skill
 names, evaluation content, grades or numbers about the candidate; decision
 emails are short; every email reads like a plain recruiting email and is signed.
+Owner, 2026-12-26: every platform email is fixed, formal corporate copy. It
+opens "Dear <name>," (or "Dear Sir or Madam,"), closes "Kind regards,", and
+carries no casual word and no exclamation mark; no model writes a body.
 
 Pure: renders the template tables in code, no database, no model.
 """
 from __future__ import annotations
 
+import datetime
 import re
 
 import pytest
 
 from app.models.email_log import EMAIL_TYPE_QUESTION_BANK_REMINDER, EMAIL_TYPES
 from app.services import (
+    bgv_agent,
     candidate_message_notifications,
     email_render,
     lifecycle_email,
@@ -73,6 +78,12 @@ EVALUATION_PHRASES = (
     "very high",
     "medium",
     "low",
+)
+
+#: Casual openers and words a formal corporate email never uses (owner, 2026-12-26).
+CASUAL_WORDS = (
+    "hi", "hey", "hello", "hiya", "great news", "cheers", "awesome", "excited",
+    "thrilled", "amazing", "fantastic", "super", "thanks", "no worries", "kindly",
 )
 
 DECISION_WORD_BUDGET = 120
@@ -152,6 +163,14 @@ def _every_email() -> list[tuple[str, str, str]]:
         reply_by_email=True,
     )
     rendered.append(("message_notification", subject, body))
+    facts = bgv_agent.FactBlock(
+        candidate_name="Asha Rao", employer_name="Contoso", designation="Engineer",
+        started_on=datetime.date(2019, 1, 7),
+        ended_on=datetime.date(2021, 6, 30),
+        hr_name="Ravi Menon", recruiter_team=f"Recruitment team, {COMPANY}",
+    )
+    rendered.append(("bgv_employer_request", bgv_agent.subject_for(facts),
+                     bgv_agent.deterministic_body(facts)))
     return rendered + _defaults() + _security()
 
 
@@ -210,7 +229,7 @@ def test_shortlist_and_rejection_say_only_the_decision() -> None:
     _s, shortlist = _lifecycle("shortlist")
     assert "shortlisted for the next step" in shortlist
     _s, rejected = _lifecycle("rejected")
-    assert "not to proceed with your application" in rejected
+    assert "we will not be moving forward with your application" in rejected
     assert "Thank you for your interest" in rejected
     # A rejection gives no reason and no portal pitch.
     assert "because" not in rejected and PORTAL not in rejected
@@ -233,6 +252,27 @@ def test_every_email_passes_the_lint(name: str, subject: str, body: str) -> None
     assert "{" not in text and "}" not in text, (name, "unfilled placeholder")
     assert not re.search(r"\b(BGV Verified|not responded)\b", text, re.IGNORECASE)
     assert "Regards," not in body or body.count("\n") > 2
+
+
+@pytest.mark.parametrize(("name", "subject", "body"), EVERY_EMAIL, ids=[e[0] for e in EVERY_EMAIL])
+def test_every_email_is_formal_corporate_copy(name: str, subject: str, body: str) -> None:
+    first_line = body.split("\n", 1)[0]
+    assert first_line.startswith("Dear ") and first_line.endswith(","), (name, first_line)
+    assert "\nKind regards,\n" in body, name
+    assert "!" not in subject and "!" not in body, name
+    text = f"{subject}\n{body}".casefold()
+    for word in CASUAL_WORDS:
+        assert not re.search(rf"\b{re.escape(word)}\b", text), (name, word)
+
+
+def test_a_missing_name_is_addressed_formally() -> None:
+    body = lifecycle_email.draft("rejected", {"company_name": COMPANY})["body"]
+    assert body.startswith("Dear Sir or Madam,")
+    _s, note = candidate_message_notifications.compose_email(
+        candidate_name=None, company_name=COMPANY, message_body="x",
+        portal_url=PORTAL, reply_by_email=False,
+    )
+    assert note.startswith("Dear Sir or Madam,")
 
 
 def test_html_layout_is_one_and_says_who_sent_it() -> None:

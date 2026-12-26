@@ -60,7 +60,6 @@ on a public page, neutral and precise in an internal report.
 | services/hiring/sutra         | sutra_assessment_context.txt    | assessment_context        | internal, hidden | `skills.validate_for_save` |
 | services/yukti/judge          | yukti_matching_system.txt       | yukti_matching            | internal         | `grounding` over every tag and quote; a failure is `not_assessed`, never a default |
 | assessment_conversation/writer | interview_write_question.txt | interview_question_writing | candidate-facing | a saved, matched contract (`ContractNotReady`, `NotMatched`); `style.defects` over every question and the rubric's shape |
-| services/bgv_agent            | bgv_verification_request.txt    | email_composition         | employer email   | `verification_email_state` (every fact the email must carry is present) |
 
 Generators OUTSIDE this change, listed so the next reader does not think the
 sweep was complete: the live conversation (`services/interviewer`), the
@@ -105,7 +104,6 @@ __all__ = [
     "gap_probe_state",
     "jd_document_states",
     "jd_json_states",
-    "verification_email_state",
     "meta_commentary_defects",
 ]
 
@@ -138,9 +136,6 @@ GATED_PROMPTS: tuple[str, ...] = (
     # reviews. Its text becomes the leader's own words once they save it, so a
     # model narrating how thin the company profile was must never reach it.
     "leadership_draft_system",
-    # The BGV verification email (Luna writing harness, 2026-12-26): read by a
-    # recruiter and then by an employer's HR contact.
-    "bgv_verification_request",
 )
 
 #: The few-shot block every gated prompt carries, and the fence around the one
@@ -277,11 +272,6 @@ EMPTY_STATE_COPY: dict[str, str] = {
     "leadership.draft.no_inputs": (
         "Write this section yourself. Completing the Company Profile, or posting "
         "a job in this department, gives the next draft something to work from."
-    ),
-    # employment verification email, internal: the draft a recruiter reviews
-    "bgv_email.body.missing_fact": (
-        "An employment detail is blank. Add it to the verification and draft "
-        "the email again."
     ),
     # gap analysis, internal
     "gap_analysis.probes.no_recorded_answer": (
@@ -781,22 +771,6 @@ def jd_json_states(brief: Mapping[str, Any]) -> dict[str, Sufficiency]:
         },
         "job_description",
     )
-
-
-# ── Employment verification email (internal draft) ───────────────────────────
-
-
-def verification_email_state(facts: Mapping[str, str]) -> Sufficiency:
-    """Whether every fact the verification email must state is present.
-
-    An email asking an employer to confirm a blank job title asks nothing, and a
-    model handed the blank would fill it. So a missing fact means no call: the
-    caller uses its template and labels it as the template.
-    """
-    blank = sorted(key for key, value in facts.items() if not str(value or "").strip())
-    if not blank:
-        return _ok()
-    return _no("bgv_email.body.missing_fact", f"blank facts: {', '.join(blank)}")
 
 
 # ── Gap analysis (internal) ──────────────────────────────────────────────────

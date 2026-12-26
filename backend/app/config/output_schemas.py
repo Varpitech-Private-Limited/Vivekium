@@ -136,8 +136,6 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
         "reporting_manager": _STR_OR_NULL,
         "relieving_method": _STR_OR_NULL,
     }), True),
-    # services/bgv_agent.py, email_composition.
-    "bgv_verification_email_body": (_obj({"body": _STR}), True),
     # services/company_research.py.
     "company_profile_draft": (_obj({
         "about_company": _STR, "work_life": _STR, "benefits": _STR, "sources": _STRINGS,
@@ -295,7 +293,6 @@ DEFAULT_SCHEMA_FOR_TASK: dict[str, str] = {
     "coding_quality_review": "coding_review",
     "dimension_evaluation": "dimension_evaluation",
     "bgv_reply_extraction": "bgv_reply_fields",
-    "email_composition": "bgv_verification_email_body",
     "company_profile_research": "company_profile_draft",
     "gap_probe_writing": "gap_probes",
     "skills_drafting": "sutra_skills_draft",

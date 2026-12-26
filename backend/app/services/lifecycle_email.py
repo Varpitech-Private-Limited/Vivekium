@@ -11,7 +11,9 @@ experience "was not as expected". So the rules are structural, not prompted:
   about the candidate. A template has no slot that could carry any of them.
 * A decision email (shortlist, rejected, hold, offer, closed) is one or two
   short paragraphs: the decision, what happens next, where to see it.
-* Formal, short, polite ("Dear <name>"), signed by the recruiter or "<Company> Hiring Team".
+* Formal corporate copy (owner, 2026-12-26): "Dear <name>," (or "Dear Sir or
+  Madam,"), short paragraphs, "Kind regards," signed by the recruiter or
+  "<Company> Hiring Team". No exclamation mark, no casual word.
 
 `tests/test_candidate_email_copy.py` renders every template with sample data
 and enforces the rules, plus the banned-word lint of walk section 14.
@@ -171,10 +173,11 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     # INTERNAL, to a colleague at the company, never to a candidate.
     EMAIL_TYPE_QUESTION_BANK_REMINDER: (
         "Action needed: save the skills for {job_title}",
-        "Hi,\n\n"
+        "Dear Hiring Team,\n\n"
         "The skills for the {job_title} job have not been saved yet. "
         "Candidates cannot be invited to the assessment until they are.\n\n"
-        "Review and save them here:\n{job_link}\n\nVivekium",
+        "Please review and save them here:\n{job_link}\n\n"
+        "Kind regards,\nVivekium",
     ),
 }
 
@@ -216,8 +219,8 @@ def signoff(company_name: str, sender_name: str | None = None) -> str:
     """The recruiter's name when known, otherwise the company's hiring team."""
     name = (sender_name or "").strip()
     if name:
-        return f"Best regards,\n{name}\n{company_name}"
-    return f"Best regards,\n{company_name} Hiring Team"
+        return f"Kind regards,\n{name}\n{company_name}"
+    return f"Kind regards,\n{company_name} Hiring Team"
 
 
 def _context(email_type: str, context: dict[str, Any]) -> dict[str, str]:
@@ -226,7 +229,7 @@ def _context(email_type: str, context: dict[str, Any]) -> dict[str, str]:
     stage = str(context.get("stage_name") or "").strip() or "interview"
     when = str(context.get("scheduled_at") or "").strip()
     return {
-        "candidate_name": str(context.get("candidate_name") or "").strip() or "there",
+        "candidate_name": str(context.get("candidate_name") or "").strip() or "Sir or Madam",
         "job_title": job,
         "company_name": company,
         "portal_link": str(context.get("portal_link") or "")

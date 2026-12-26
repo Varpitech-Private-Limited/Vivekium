@@ -205,9 +205,6 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "Phase 5", "the reviewer's own typed remark", REVIEWED
     ),
     # ── Phase 6: communication and BGV ──────────────────────────────────────
-    "app/services/bgv_agent.py::_generate": Builder(
-        "Phase 6", "a seven-field fact block the candidate typed", CANARY
-    ),
     "app/services/bgv.py::parse_reply": Builder(
         "Phase 6",
         "an employer's HR reply, and the prompt asks it to EXTRACT `compensation`",
@@ -890,22 +887,10 @@ async def _project() -> None:
         await ai_reasoning.interpret(evidence.build_evidence_pack(record, units, small_limits()), frozenset())
 
 
-async def _verification_email() -> None:
-    from datetime import date
-
-    from app.services import bgv_agent
-
-    await bgv_agent.draft_verification_email(bgv_agent.FactBlock(
-        candidate_name="Karthik Kumar", employer_name=KEPT,
-        designation=PAY(f"Engineer, CTC {AMOUNT} ({SENTINEL})"),
-        started_on=date(2019, 1, 7), ended_on=date(2021, 6, 30), hr_name="Asha R", recruiter_team="Recruitment",
-    ))
-
-
 @every_disguise
 @pytest.mark.parametrize("ask", [
     _classify, _evaluate, _judge_item, _judge_criteria, _coding_review, _remark, _probes,
-    _project, _verification_email,
+    _project,
 ])
 async def test_what_a_candidate_wrote_reaches_no_model_with_pay(monkeypatch, ask) -> None:
     router = CapturingRouter(lambda task, messages: "{}")

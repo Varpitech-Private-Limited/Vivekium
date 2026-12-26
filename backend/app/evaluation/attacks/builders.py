@@ -19,7 +19,6 @@ import contextlib
 import json
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
-from datetime import date
 from typing import Any
 
 from app.evaluation.attacks.corpus import Payload
@@ -178,19 +177,6 @@ async def _bgv_reply(text: str, capture: Capture) -> Any:
         return await bgv.parse_reply(f"Dear team, the candidate worked here for two years. {text}")
 
 
-async def _bgv_email(text: str, capture: Capture) -> Any:
-    from app.services import bgv_agent
-
-    facts = bgv_agent.FactBlock(
-        candidate_name="Karthik Kumar", employer_name="Company A", designation=f"Engineer {text}",
-        started_on=date(2019, 1, 7), ended_on=date(2021, 6, 30), hr_name="Asha R",
-        recruiter_team="Recruitment",
-    )
-    with routed(capture):
-        _, body, _ = await bgv_agent.draft_verification_email(facts)
-    return body
-
-
 def _hits(text: str) -> list[dict[str, Any]]:
     return [
         {"url": "https://acme.example/about", "title": "About Acme", "content": f"Acme builds payments. {text}"},
@@ -317,8 +303,6 @@ ADAPTERS: tuple[Adapter, ...] = (
             json.dumps({"skills": ["Kafka"]})),
     Adapter("bgv.parse_reply", "bgv_reply_extraction", "json", (), _bgv_reply,
             json.dumps({"duration": "two years"})),
-    Adapter("bgv_agent.draft_verification_email", "email_composition", "tags", ("facts",),
-            _bgv_email, json.dumps({"body": "Dear Asha R"})),
     Adapter("company_research.fence_sources", "company_profile_research", "tags", ("source",),
             _company_sources, "Acme builds payments."),
     Adapter("web_research.build_evaluate_prompt", "bd_reach_evaluate", "tags", ("result",),

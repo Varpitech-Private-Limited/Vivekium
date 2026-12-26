@@ -514,10 +514,7 @@ def test_the_assessment_and_the_ai_match_share_one_scale() -> None:
 #: A request handler is blocked on these AND the output is SHORT: a reply, a
 #: label, an ordering, one question. A slower model does not make a 60-token
 #: reply slow, so the latency brief's 15s / 30s contract is unchanged for them.
-IMMEDIATE_INTERACTIVE_TASKS = (
-    "conversation_turn",
-    "email_composition",
-)
+IMMEDIATE_INTERACTIVE_TASKS = ("conversation_turn",)
 
 #: A request handler is blocked and the output is a DOCUMENT.
 #:

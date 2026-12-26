@@ -660,7 +660,6 @@ EXPECTED_TIER = {
     # Luna behind the writing harness (2026-12-26): code fills every fact slot
     # and checks the prose (services/writing_harness).
     "jd_generation": "luna",
-    "email_composition": "luna",
     # Terra: judge, write, converse.
     "skills_drafting": "terra",
     "assessment_context": "terra",

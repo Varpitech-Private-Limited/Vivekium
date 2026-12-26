@@ -386,6 +386,8 @@ async def share_candidate(
         )
     sender = await session.get(User, user.user_id)
     sender_name = (sender.full_name or sender.email) if sender is not None else "A colleague"
+    # `Colleague.name` falls back to the address or a placeholder; neither is a name.
+    addressee = person.name if person.name not in (person.email, "Name pending") else "Colleague"
     dispatch_after_commit(
         session,
         "pickready.send_email",
@@ -396,8 +398,11 @@ async def share_candidate(
             {
                 "subject": f"{sender_name} shared a {words} with you",
                 "body": (
-                    f"{sender_name} shared a {words} on {job.title} with you. Sign in to "
-                    f"open it: {get_settings().frontend_url}/org/jobs/{job.id}"
+                    f"Dear {addressee},\n\n"
+                    f"{sender_name} has shared a {words} on the {job.title} job "
+                    "with you. Please sign in to open it:\n"
+                    f"{get_settings().frontend_url}/org/jobs/{job.id}\n\n"
+                    "Kind regards,\nVivekium"
                 ),
             },
         ],
