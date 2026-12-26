@@ -32,7 +32,7 @@ from app.services.assessment_contract import (
     ContractSkill,
     SkillsLocked,
 )
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 # ── The world ────────────────────────────────────────────────────────────────

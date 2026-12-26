@@ -51,7 +51,7 @@ from app.models.support import (
 from app.services import support as support_fsm
 from app.services.capabilities import OPEN_SUPPORT_THREADS
 from app.workers import dispatch as dispatch_module
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 SUPPORT = "/api/v1/support"
 PROVIDER_SUPPORT = "/api/v1/provider/support"

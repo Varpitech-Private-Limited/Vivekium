@@ -16,7 +16,7 @@ import uuid
 
 import pytest
 from sqlalchemy import text
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 VECTOR = "[" + ",".join(["0.01"] * 1024) + "]"
 

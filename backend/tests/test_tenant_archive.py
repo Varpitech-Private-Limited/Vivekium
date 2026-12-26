@@ -23,7 +23,7 @@ from app.models.tenant import Tenant
 from app.models.user import User
 from app.services import erasure, resume_storage, tenant_deletion
 from tests.removal_sweep import BACKEND, REPO, sweep
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 @pytest.fixture

@@ -48,7 +48,7 @@ from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
 from app.services import departments, department_access, vhint_view
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 V1 = "/api/v1"
 

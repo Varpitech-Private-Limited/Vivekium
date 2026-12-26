@@ -35,7 +35,7 @@ from app.schemas.proctoring import EventBatchIn, EventIn
 from app.services.proctoring import catalog, ingestion, state
 from app.services.proctoring import report as proctoring_report
 from app.services.proctoring.config import get_config
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 CONFIG = get_config()
 MS = 1000

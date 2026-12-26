@@ -43,7 +43,7 @@ from app.config import llm_providers
 from app.main import app
 from app.models.enums import Role
 from app.services import cost_telemetry
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 V1 = "/api/v1"
 ROUTE = f"{V1}/admin/cost/assessments"

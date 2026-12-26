@@ -20,7 +20,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 
 from app.services import retention_consent
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 def _http_request(path: str = "/api/v2/assessments/reports", method: str = "GET"):

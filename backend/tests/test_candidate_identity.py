@@ -45,7 +45,7 @@ from app.models.user import User
 from app.schemas.auth import FirebaseSessionIn
 from app.services import candidate_identity, firebase_auth
 from app.services.firebase_auth import FirebaseIdentity
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 

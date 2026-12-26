@@ -19,7 +19,7 @@ from app.core.db import superadmin_scope
 from app.models.background_job import BackgroundJob
 from app.services import ai_caps
 from app.workers import jobs, schedule
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 KIND = "pickready.run_matching"
 

@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 
 from app.services import bgv_form
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 # ── The pure half ────────────────────────────────────────────────────────────

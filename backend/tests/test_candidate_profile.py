@@ -18,7 +18,7 @@ from sqlalchemy import select, text
 
 from app.services.resume_storage import ResumeAsset
 from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION, complete_profile
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 def _asset(url: str) -> ResumeAsset:

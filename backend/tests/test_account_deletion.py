@@ -35,7 +35,7 @@ import pytest
 from sqlalchemy import text
 
 from app.services import account_deletion
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 EM_DASH = chr(8212)
 

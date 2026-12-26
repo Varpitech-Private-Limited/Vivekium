@@ -31,7 +31,7 @@ from fastapi import HTTPException
 
 from app.models.enums import Role
 from app.services import job_assessment_retention as retention
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 NOW = datetime(2026, 9, 22, 12, 0, tzinfo=timezone.utc)
 

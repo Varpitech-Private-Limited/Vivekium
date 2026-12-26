@@ -32,7 +32,7 @@ from app.services.assessment_contract import ContractSkill
 from app.services.assessment_pipeline import evidence as answer_evidence
 from app.services.evidence import ledger
 from app.services.miti import items as miti_items
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 _ANSWER = "I rebuilt the ingest pipeline on Kafka and cut the nightly batch to minutes."
 _DENIAL = "I have not used Kafka in production, I only read about it."

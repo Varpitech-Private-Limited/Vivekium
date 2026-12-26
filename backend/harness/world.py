@@ -38,7 +38,8 @@ harness exists to prevent.
 
 NOTHING HERE IS CLEANED UP BY TRUNCATION
 ------------------------------------------
-`teardown` deletes the tenant and lets the foreign keys cascade, plus the
+`teardown` deletes the tenant and lets the foreign keys cascade (billing rows,
+which RESTRICT, go in the same statement: `tenant_cleanup`), plus the
 handful of rows that are deliberately tenant-free (`candidates`, `profiles`,
 which span tenants through the databank). Truncating tables would destroy the
 rows every other agent working against this shared stack is relying on.
@@ -60,6 +61,7 @@ from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
 from app.services.ppi import DEFAULT_REQUIRED_LEVEL
+from harness.tenant_cleanup import purge_tenants_sql
 
 __all__ = [
     "SchemaMissing",
@@ -1394,7 +1396,7 @@ async def teardown(
             async with superadmin_scope(session):
                 for tenant in world.tenants:
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = :id"),
+                        sa.text(purge_tenants_sql("id = :id")),
                         {"id": str(tenant)},
                     )
                 if world.candidates:

@@ -49,7 +49,7 @@ from app.core.security import AUDIENCE_CANDIDATE
 from app.main import app
 from app.models.enums import Role
 from app.workers import dispatch as dispatch_module
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 BGV = "/api/v1/bgv"
 TOPIC = "arn:aws:sns:ap-south-1:000000000000:bgv-test-topic"

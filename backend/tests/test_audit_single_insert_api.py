@@ -39,7 +39,7 @@ from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
 from app.services.hiring import pipeline_halt
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 JD = "## The role\nOwns the payments platform and its two services end to end."
 

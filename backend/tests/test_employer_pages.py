@@ -30,7 +30,7 @@ import pytest
 from sqlalchemy import text
 
 from app.services.employer_pages import slugify
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 # ── The slug rule (pure) ─────────────────────────────────────────────────────

@@ -22,7 +22,7 @@ from app.core.config import get_settings
 from app.models.billing import EVENT_COMPLETED, ROLE_STEM
 from app.scripts import grant_internal_billing_exemption as cli
 from app.services import credits, entitlements
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 @pytest.fixture(autouse=True)

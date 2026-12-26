@@ -48,7 +48,7 @@ from tests.candidate_session import close_candidate_session, create_candidate_se
 from tests.test_bgv_documents import (
     _png,
 )
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 BGV = "/api/v1/bgv"
 PREVIOUS_HR = "people@northwind-systems.example.com"

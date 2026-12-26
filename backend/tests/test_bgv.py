@@ -28,7 +28,7 @@ import pytest
 
 from app.models import bgv as bgv_model
 from app.services import bgv as bgv_service
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 # ── The domain matcher: deterministic, words only, never a gate ──────────────

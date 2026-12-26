@@ -19,7 +19,7 @@ from app.services import object_storage, resume_storage
 from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION, complete_profile
 from tests.direct_upload_fixtures import FakeUploads
 from tests.project_fixtures import pdf_bytes
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 PDF = pdf_bytes()
 

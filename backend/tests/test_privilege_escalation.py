@@ -61,7 +61,7 @@ from app.models.enums import Role
 from app.schemas.companies import StaffCreateIn, StaffPermissionsIn, StaffUpdateIn
 from app.services import capabilities as caps
 from app.services import role_hierarchy
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 STAFF = "/api/v1/companies/me/staff"
 

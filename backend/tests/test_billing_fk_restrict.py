@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models.billing import EVENT_COMPLETED, SUBUNITS_PER_CREDIT
 from app.services import credits
-from tests.support.tenant_cleanup import BILLING_TABLES, purge_tenants_sql
+from harness.tenant_cleanup import BILLING_TABLES, purge_tenants_sql
 from tests.test_billing import _factory_or_skip, _tenant
 from tests.test_credit_lots import _bypass, _insert_lot, _seed_balance
 

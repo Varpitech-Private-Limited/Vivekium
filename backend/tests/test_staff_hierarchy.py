@@ -26,7 +26,7 @@ from app.models.enums import Role
 from app.services import auth_sessions
 from app.services import capabilities as caps
 from app.services.role_hierarchy import LEAF_ROLES, ROLE_LABELS, can_manage
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 STAFF = "/api/v1/companies/me/staff"
 COMPANY_ROLES = caps.CLIENT_ROLES

@@ -36,7 +36,7 @@ from app.main import app
 from app.models.enums import Role
 from app.workers import dispatch as dispatch_mod
 from tests import leadership_fixtures as lf
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 URL = "/api/v1/leadership"
 

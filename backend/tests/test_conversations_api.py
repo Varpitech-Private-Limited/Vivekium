@@ -39,7 +39,7 @@ from app.main import app
 from app.models.conversation import KIND_BGV, PARTY_CANDIDATE
 from app.models.enums import Role
 from app.services import conversations as conversation_service
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 CONV = "/api/v1/conversations"
 

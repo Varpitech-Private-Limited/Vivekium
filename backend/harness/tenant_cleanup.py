@@ -1,4 +1,4 @@
-"""The one way a test removes a tenant row.
+"""The one way a test or a harness world teardown removes a tenant row.
 
 Billing and credit rows are ON DELETE RESTRICT onto their tenant and ledger
 parents (migration 0173, SEC-D11): a plain `DELETE FROM tenants` is refused

@@ -34,7 +34,7 @@ from app.core.db import superadmin_scope
 from app.models.conversation import KIND_BGV, PARTY_CANDIDATE, PARTY_EMPLOYER_HR
 from app.services import conversations
 from tests.webhook_delivery import Relay
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 INBOUND = "/api/v1/verification/inbound-email"
 DOMAIN = "reply.readypick.test"

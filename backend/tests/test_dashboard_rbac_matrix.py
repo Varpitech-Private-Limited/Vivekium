@@ -51,7 +51,7 @@ from app.models.enums import Role
 from app.services import capabilities as caps
 from app.services import job_access
 from app.services.capabilities import Invariant
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 BASE = "/api/v1/dashboard"
 

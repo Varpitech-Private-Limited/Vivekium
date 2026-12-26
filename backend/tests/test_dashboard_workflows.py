@@ -49,7 +49,7 @@ from tests.dashboard_world import (  # noqa: F401 - fixtures used by name
     no_permission_cache,
     schema_is_current,
 )
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 #: The tenant weight the migration seeds for every tenant: the assessment
 #: counts for 70 of the blended rank. Read by `yukti.ranking` from the row.

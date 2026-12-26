@@ -42,7 +42,7 @@ from app.core.db import superadmin_scope
 from app.scripts import skills_overflow_report
 from app.services import assessment_contract as contract_api
 from app.services.assessment_contract import ContractSkill
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 MIGRATION_PATH = (
     pathlib.Path(__file__).resolve().parents[1]

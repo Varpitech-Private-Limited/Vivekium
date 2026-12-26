@@ -28,7 +28,7 @@ import uuid
 import pytest
 from sqlalchemy import event
 from tests.job_access_doubles import reach_every_job
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 async def _factory_or_skip():

@@ -39,7 +39,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 BASE = "/api/v2/assessments"
 
@@ -254,10 +254,6 @@ async def cleanup(factory: async_sessionmaker[AsyncSession], world: World) -> No
     async with factory() as s:
         async with s.begin():
             async with superadmin_scope(s):
-                await s.execute(
-                    text("DELETE FROM credit_ledger WHERE tenant_id = :t"),
-                    {"t": str(world.tenant)},
-                )
                 await s.execute(
                     text(purge_tenants_sql("id = :t")), {"t": str(world.tenant)}
                 )

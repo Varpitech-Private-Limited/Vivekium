@@ -56,7 +56,7 @@ from app.core.db import superadmin_scope, tenant_scope
 from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 V1 = "/api/v1"
 V2 = "/api/v2"

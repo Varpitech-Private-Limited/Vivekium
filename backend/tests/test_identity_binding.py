@@ -38,7 +38,7 @@ from app.schemas.companies import StaffOut
 from app.services import auth_sessions, firebase_auth, rate_limit
 from app.services.firebase_auth import FirebaseIdentity
 from app.workers import dispatch
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 AUTH = "/api/v1/auth"
 

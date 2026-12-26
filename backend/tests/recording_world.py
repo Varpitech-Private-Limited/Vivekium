@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import text
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 async def factory_or_skip():

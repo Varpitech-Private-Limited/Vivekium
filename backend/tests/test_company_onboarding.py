@@ -39,7 +39,7 @@ from app.schemas.auth import FirebaseSessionIn
 from app.services import company_onboarding, firebase_auth, razorpay, security_codes, security_email
 from app.services.firebase_auth import FirebaseIdentity
 from app.workers import dispatch
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 BASE = "/api/v1/company-onboarding"
 KEY_SECRET = "rzp-onboarding-test-secret"

@@ -74,7 +74,7 @@ from app.services.agents import envelope as run_envelope
 from app.services.agents import identity, provenance
 from app.services.hiring import gates as pipeline_gates
 from app.services.hiring import situations
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 FROZEN_AT = datetime(2026, 5, 1, 9, 0, tzinfo=timezone.utc)
 APPLIED_AT = FROZEN_AT + timedelta(days=3)

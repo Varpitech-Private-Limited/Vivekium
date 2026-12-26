@@ -21,7 +21,7 @@ from app.models.job import Job
 from app.services import intelligence_engine as engine
 from app.services import intelligence_requisitions as requisitions
 from tests.dashboard_world import sessions
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 #: Noon in Asia/Kolkata on the day every formula test is "today".
 NOW = datetime(2026, 12, 21, 6, 30, tzinfo=timezone.utc)

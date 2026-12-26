@@ -76,7 +76,7 @@ import uuid
 
 import pytest
 from sqlalchemy import text
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 #: The query, already whitespace-normalised because `retrieve` normalises its
 #: input and the planted chunks must embed to the identical vector.

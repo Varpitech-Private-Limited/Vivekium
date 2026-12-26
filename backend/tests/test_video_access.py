@@ -29,7 +29,7 @@ from sqlalchemy import text
 
 from app.services import assessment_video_access as video_access
 from app.services.video import lifecycle
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 

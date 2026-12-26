@@ -18,7 +18,7 @@ from app.core.config import get_settings
 from app.core.db import superadmin_scope, tenant_scope
 from app.models.background_job import BackgroundJob
 from app.workers import dispatch, jobs, status
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 KIND = "pickready.process_candidate_project"
 

@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import text
 from tests.job_access_doubles import reach_every_job
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 def _http_request(path: str = "/api/v2/assessments/reports", method: str = "GET"):

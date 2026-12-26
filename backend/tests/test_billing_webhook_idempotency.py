@@ -67,7 +67,7 @@ WEBHOOK = "/api/v1/billing/webhook/razorpay"
 WEBHOOK_SECRET = "readypick-test-webhook-secret-not-a-real-one"
 
 from app.models.billing import SUBUNITS_PER_CREDIT  # noqa: E402
-from tests.support.tenant_cleanup import purge_tenants_sql
+from harness.tenant_cleanup import purge_tenants_sql
 
 #: The purchase seeded below: the C-11 Starter plan (48 reports, Rs. 24,000
 #: plus GST), as migration 0140 seeds it.
