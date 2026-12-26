@@ -738,3 +738,54 @@ def test_no_session_record_sentence_claims_a_finding():
             assert not re.search(rf"(?<![a-z]){re.escape(word)}", text, re.IGNORECASE), (
                 f"{word!r} in {text!r}"
             )
+
+
+# ── Resume intake (`pickready.parse_resume`) ────────────────────────────────
+
+
+def test_every_resume_intake_stage_is_emitted_by_the_parse():
+    """A declared milestone nothing emits would never reach the upload screen."""
+    from app.services import resume_parsing
+    from app.workers import tasks
+
+    source = inspect.getsource(resume_parsing) + inspect.getsource(tasks.parse_resume)
+    stages = workflows.WORKFLOWS[ev.TASK_RESUME_INTAKE].stages
+    assert len(stages) >= 4  # positive control: the declaration was found
+    missing = [s for s in stages if f"ev.{_event_constant(s)}" not in source]
+    assert missing == []
+    assert "activity.complete()" in source and "activity.fail()" in source
+
+
+def test_resume_intake_shares_no_sentence_with_the_other_workflows():
+    said: dict[str, set[str]] = {}
+    for task, workflow in workflows.WORKFLOWS.items():
+        run = stream.ActivityStream(task, operation_id=f"op-{task}")
+        for kind in workflow.stages:
+            run.emit(kind)
+        run.complete()
+        said[task] = {line.text for line in run.lines}
+    others = set().union(*(v for k, v in said.items() if k != ev.TASK_RESUME_INTAKE))
+    assert not said[ev.TASK_RESUME_INTAKE] & others
+
+
+async def test_the_reading_run_is_read_back_by_profile():
+    """The upload screen finds the run by profile, never by run id."""
+    import uuid
+
+    from app.services import resume_parsing
+    from app.workers import status
+
+    profile = uuid.uuid4()
+    assert await resume_parsing.reading_activity(profile) is None
+    run = stream.ActivityStream(
+        ev.TASK_RESUME_INTAKE, operation_id=f"{resume_parsing.activity_key(profile)}:run"
+    )
+    run.emit(ev.TASK_STARTED)
+    run.emit(ev.FIELDS_EXTRACTED)
+    await status.write(
+        resume_parsing.activity_key(profile), status.STATE_PROGRESS, run.payload()
+    )
+    said = await resume_parsing.reading_activity(profile)
+    assert said is not None
+    assert said["label"] == "Reading this resume"
+    assert said["line"]["kind"] == ev.FIELDS_EXTRACTED

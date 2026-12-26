@@ -98,6 +98,7 @@ MAX_TEXT_FACT_CHARS = 80
 
 _MATCHING = ev.TASK_JOB_CANDIDATE_MATCHING
 _REPORT = ev.TASK_ASSESSMENT_REPORT
+_RESUME = ev.TASK_RESUME_INTAKE
 
 PHRASING: dict[tuple[str, str], Phrase] = {
     # ── AI Matching: Yukti reads every candidate on a job against that job's
@@ -221,6 +222,36 @@ PHRASING: dict[tuple[str, str], Phrase] = {
     (ev.TASK_SESSION_RECORD, ev.TASK_CANCELLED): Phrase(
         plain="Preparing the record of this assessment session was stopped before it finished.",
     ),
+    # ── Reading one uploaded resume (`pickready.parse_resume`). Indexing and
+    #    Yukti's reading are their own tasks, dispatched after this one ends,
+    #    so the completion line names them as next rather than as done.
+    (_RESUME, ev.TASK_STARTED): Phrase(
+        plain="Opening the resume file that was uploaded.",
+    ),
+    (_RESUME, ev.DOCUMENT_PARSED): Phrase(
+        plain="Reading the text of this resume.",
+    ),
+    (_RESUME, ev.FIELDS_EXTRACTED): Phrase(
+        plain="Sorting this resume into skills, experience, education and employment history.",
+    ),
+    (_RESUME, ev.INPUT_PREPARED): Phrase(
+        plain="Turning this resume into the semantic form that retrieval searches.",
+    ),
+    (_RESUME, ev.RESULTS_RECORDED): Phrase(
+        plain="Saving what was read to this candidate's profile.",
+    ),
+    (_RESUME, ev.STEP_UNAVAILABLE): Phrase(
+        plain="One step of reading this resume could not be completed, so the rest was saved without it.",
+    ),
+    (_RESUME, ev.TASK_COMPLETED): Phrase(
+        plain="This resume has been read and saved. Indexing it and checking it against the job follow next.",
+    ),
+    (_RESUME, ev.TASK_FAILED): Phrase(
+        plain="Vivekium could not read this resume. Please check the file and upload it again.",
+    ),
+    (_RESUME, ev.TASK_CANCELLED): Phrase(
+        plain="Reading this resume was stopped before it finished.",
+    ),
 }
 
 
@@ -235,6 +266,7 @@ TASK_DEFAULT: dict[str, str] = {
     _REPORT: "Working through this candidate's assessment.",
     # The record of the monitored session.
     ev.TASK_SESSION_RECORD: "Working through the record of this assessment session.",
+    _RESUME: "Working through this resume.",
 }
 
 #: Priority 4, and the only sentence in this module that says nothing about the

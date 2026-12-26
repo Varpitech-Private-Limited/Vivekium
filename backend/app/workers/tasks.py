@@ -1918,16 +1918,38 @@ def remind_unsaved_skills():
         "a profile is tenant-free (source_tenant_id, shared through the databank)"
     ),
     max_attempts=3,
+    bind=True,
 )
-def parse_resume(profile_id: str):
+def parse_resume(ctx: TaskContext, profile_id: str):
     from app.services import resume_parsing
+    from app.services.activity import events as ev
+    from app.services.activity.stream import ActivityStream
 
     async def _task():
+        # Keyed by profile, so the upload screen can follow the reading without
+        # knowing which run is doing it. Each run is its own operation.
+        key = resume_parsing.activity_key(profile_id)
+        activity = ActivityStream(
+            ev.TASK_RESUME_INTAKE,
+            operation_id=f"{key}:{ctx.run_id}",
+            publish=lambda payload: ctx.publish(payload, run_id=key),
+        )
+        activity.emit(ev.TASK_STARTED)
         async with _worker_session() as session:
-            # REL-D12: the profile read is not held open across the extraction
-            # call (or the embedding after it); the writes stand on their own.
-            async with commit_before_model_calls(session):
-                await resume_parsing.parse_resume(session, profile_id)
+            try:
+                # REL-D12: the profile read is not held open across the
+                # extraction call (or the embedding after it); the writes
+                # stand on their own.
+                async with commit_before_model_calls(session):
+                    await resume_parsing.parse_resume(session, profile_id, activity)
+            except Exception:
+                # A run that will be retried is not the end of the reading.
+                if ctx.is_final_attempt:
+                    activity.fail()
+                raise
+            # A file that could not be read has already ended the activity.
+            if activity.state not in ev.TERMINAL_STATES:
+                activity.complete()
             logger.info("resume.parsed profile_id=%s", profile_id)
             # AFTER the parse, which commits its own transaction, so both read
             # the stored text. Separate tasks rather than inline, because an

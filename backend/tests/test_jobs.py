@@ -1104,3 +1104,31 @@ async def test_job_creation_is_blocked_when_the_credit_pool_is_exhausted(
     assert caught.value.status_code == 402
     assert "reports are used up" in caught.value.detail
     assert "buy a plan" in caught.value.detail.lower()
+
+
+@pytest.mark.asyncio
+async def test_databank_reading_answers_only_resumes_linked_to_the_job(monkeypatch) -> None:
+    """The upload screen polls each resume it just uploaded. A profile id that
+    is not on this job reads as nothing, never as somebody else's resume."""
+    from app.services import resume_parsing
+
+    reach_every_job(monkeypatch)
+    user = _user()
+    job = _draft_job(user, status=JobStatus.ratified,
+                     ratified_at=datetime.now(timezone.utc))
+    mine, elsewhere = uuid.uuid4(), uuid.uuid4()
+
+    class _Linked(_DatabankSession):
+        async def execute(self, *a, **k):
+            return SimpleNamespace(scalars=lambda: [mine])
+
+    async def _activity(profile_id):
+        return {"operation_id": f"op-{profile_id}", "task": "resume_intake",
+                "label": "Reading this resume", "state": "running"}
+
+    monkeypatch.setattr(resume_parsing, "reading_activity", _activity)
+    out = await jobs_api.databank_reading(
+        job.id, profile_id=[mine, elsewhere, mine], user=user, session=_Linked(job)
+    )
+    assert [r.profile_id for r in out.readings] == [mine]
+    assert out.readings[0].activity.operation_id == f"op-{mine}"

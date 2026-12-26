@@ -47,6 +47,8 @@ TASK_ASSESSMENT_REPORT = "assessment_report"
 # The record of the monitored session (`pickready.generate_proctoring_report`),
 # written before the V-HINT Analysis and followed on the same report screen.
 TASK_SESSION_RECORD = "assessment_session_record"
+# Reading one uploaded resume (`pickready.parse_resume`).
+TASK_RESUME_INTAKE = "resume_intake"
 
 TASK_KINDS: frozenset[str] = frozenset(
     {
@@ -54,6 +56,7 @@ TASK_KINDS: frozenset[str] = frozenset(
         TASK_ASSESSMENT_REPORT,
         # The record of the monitored session.
         TASK_SESSION_RECORD,
+        TASK_RESUME_INTAKE,
     }
 )
 
@@ -84,6 +87,9 @@ STEP_UNAVAILABLE = "STEP_UNAVAILABLE"
 TASK_COMPLETED = "TASK_COMPLETED"
 TASK_FAILED = "TASK_FAILED"
 TASK_CANCELLED = "TASK_CANCELLED"
+#: A resume's text sorted into the fixed skills, experience and education
+#: fields (`resume_parsing.extract_structured_fields`).
+FIELDS_EXTRACTED = "FIELDS_EXTRACTED"
 
 EVENT_KINDS: frozenset[str] = frozenset(
     {
@@ -104,6 +110,7 @@ EVENT_KINDS: frozenset[str] = frozenset(
         TASK_COMPLETED,
         TASK_FAILED,
         TASK_CANCELLED,
+        FIELDS_EXTRACTED,
     }
 )
 

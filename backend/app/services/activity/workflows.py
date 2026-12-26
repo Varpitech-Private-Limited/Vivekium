@@ -89,6 +89,17 @@ WORKFLOWS: dict[str, Workflow] = {
             ev.RESULTS_RECORDED,
         ),
     ),
+    ev.TASK_RESUME_INTAKE: Workflow(
+        task=ev.TASK_RESUME_INTAKE,
+        label="Reading this resume",
+        stages=(
+            ev.TASK_STARTED,
+            ev.DOCUMENT_PARSED,
+            ev.FIELDS_EXTRACTED,
+            ev.INPUT_PREPARED,
+            ev.RESULTS_RECORDED,
+        ),
+    ),
 }
 
 #: Every workflow must be able to say all three of these, whatever else it
