@@ -464,12 +464,12 @@ async def test_a_retry_after_longer_than_the_remaining_budget_stops_the_loop(
 # ── The interactive caps ─────────────────────────────────────────────────────
 
 
-def test_the_interactive_cap_is_fifteen_and_thirty_seconds() -> None:
-    # `email_composition` is the short-output interactive call a recruiter
-    # waits on; the `rerank` hint that carried this cap before was deleted
-    # with its last caller (Vivekium release, Phase 2 WP-F).
-    assert llm_providers.timeout_for("email_composition") == 15.0
-    assert llm_providers.total_budget_for("email_composition") == 30.0
+def test_the_short_interactive_call_sits_inside_fifteen_and_thirty_seconds() -> None:
+    # `conversation_turn` is the one short-output interactive call left: the
+    # BGV email that carried the 15s/30s cap became fixed copy on 2026-12-26
+    # (owner: no model writes an email body).
+    assert llm_providers.timeout_for("conversation_turn") == 12.0
+    assert llm_providers.total_budget_for("conversation_turn") == 24.0
 
 
 def test_jd_generation_gets_the_wider_interactive_tier() -> None:

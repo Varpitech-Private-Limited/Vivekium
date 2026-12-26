@@ -597,7 +597,7 @@ async def _issue_invite(
             staff_user.email,
             "staff_invite",
             {
-                "full_name": staff_user.full_name or staff_user.email or "there",
+                "full_name": staff_user.full_name or "Colleague",
                 "role": staff_user.role.value,
                 "role_label": role_hierarchy.title_of(staff_user),
                 "company_name": company_name,

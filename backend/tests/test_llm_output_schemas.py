@@ -32,7 +32,6 @@ JSON_CALL_SITES: list[tuple[str, str, str | None]] = [
     ("services/assessment_formats/evaluation.py", "answer_evaluation", "evidence_answer_evaluation"),
     ("services/assessment_paper/coding_review.py", "coding_quality_review", None),
     ("services/bgv.py", "bgv_reply_extraction", None),
-    ("services/bgv_agent.py", "email_composition", None),
     ("services/company_research.py", "company_profile_research", None),
     ("services/gap_analysis.py", "gap_probe_writing", None),
     ("services/hiring/sutra.py", "skills_drafting", None),

@@ -819,7 +819,7 @@ async def schedule_interview(
                 # The three the template actually addresses the candidate with.
                 # Without them an unknown placeholder renders as "", so the
                 # invitation went out as "Dear ," / "the position at ,".
-                "candidate_name": candidate.full_name or "there",
+                "candidate_name": candidate.full_name or "Sir or Madam",
                 "job_title": job_title,
                 "company_name": tenant.name,
                 # Verbatim, never converted: a reformatted timezone is how

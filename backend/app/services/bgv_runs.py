@@ -373,14 +373,17 @@ async def _send_notice(
     candidate = target["candidate_name"] or "the candidate"
     body = "\n".join(
         [
-            f"Hello {target['to_name'] or 'there'},",
+            f"Dear {target['to_name'] or 'Hiring Team'},",
             "",
             f"Background verification for {candidate}, {target['title']}:",
             "",
             *lines,
             "",
-            "Open the candidate's V-HINT Analysis to see the background "
+            "Please open the candidate's V-HINT Analysis to see the background "
             "verification section.",
+            "",
+            "Kind regards,",
+            "Vivekium",
         ]
     )
     await email_outbox.queue_candidate_email(
@@ -444,12 +447,12 @@ async def _request_message(session: AsyncSession, verification_id: Any) -> dict:
         recruiter_team=f"Recruitment team, {row['tenant_name']}",
     )
     now = datetime.now(timezone.utc)
-    body = bgv_agent.deterministic_body(facts)
     token = await bgv_delivery.issue_form_token(
         session, verification_id=uuid.UUID(str(verification_id)), at=now
     )
-    if token is not None:
-        body = f"{body}\n\n{bgv_delivery.form_link_paragraph(token)}"
+    body = bgv_agent.deterministic_body(
+        facts, bgv_delivery.form_link_paragraph(token) if token is not None else None
+    )
     recipient = await bgv_delivery.effective_hr_email(
         session, uuid.UUID(str(row["candidate_employment_id"]))
     )

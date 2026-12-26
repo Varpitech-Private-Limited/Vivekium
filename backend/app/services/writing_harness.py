@@ -2,8 +2,7 @@
 
 WHY A HARNESS
 -------------
-`jd_generation` and `email_composition` run on the Luna tier (approved
-2026-12-26) only because the model's part is small and checked in code. The
+`jd_generation` runs on the Luna tier (approved 2026-12-26) only because the model's part is small and checked in code. The
 caller fixes the layout and fills every fact slot itself; the model writes the
 prose slots under a strict JSON schema; and these checks run on each slot
 before anything is used. A failed check is fed back once through `agent_loop`

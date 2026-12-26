@@ -288,7 +288,7 @@ async def queue_transition_email(
     draft = lifecycle_email.draft(
         email_type,
         {
-            "candidate_name": candidate.full_name or "there",
+            "candidate_name": candidate.full_name or "Sir or Madam",
             "job_title": job.title,
             "company_name": tenant.name if tenant else "",
             "sender_name": sender.full_name if sender else None,

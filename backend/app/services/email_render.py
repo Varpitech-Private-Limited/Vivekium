@@ -3,8 +3,10 @@
 Rendering picks the tenant's highest active EmailTemplate row by name, else
 the default below. The defaults are the reviewed copy (owner, 2026-12-21):
 plain, short, polite, no praise, no evaluation content, no em dash, signed by
-the company or by Vivekium. `tests/test_candidate_email_copy.py` renders every
-one and enforces the rules. The candidate application emails live in
+the company or by Vivekium. Owner, 2026-12-26: every platform email is fixed,
+formal corporate copy ("Dear <name>," or "Dear Sir or Madam,", a "Kind
+regards," sign-off) and no model writes or personalises a body.
+`tests/test_candidate_email_copy.py` renders every one and enforces the rules. The candidate application emails live in
 `lifecycle_email`; this table holds the rest.
 """
 from __future__ import annotations
@@ -28,10 +30,11 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # templates. The body carries the code; it is never logged (ESD §16).
     "otp": (
         "Your Vivekium verification code",
+        "Dear Sir or Madam,\n\n"
         "Your Vivekium one-time password is {{code}}. It is valid for "
         "{{ttl_minutes}} minutes.\n\n"
-        "If you did not request this code, you can ignore this email.\n\n"
-        "Vivekium",
+        "If you did not request this code, you may disregard this email.\n\n"
+        "Kind regards,\nVivekium",
     ),
     # A pass-through for a fixed message composed in code (the skills reminder
     # in workers/tasks). The name is historical: tenant rows of this name
@@ -46,29 +49,29 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "{{candidate_name}} has listed your organisation as a previous "
         "employer. Please verify their employment details using this secure "
         "form:\n\n{{verification_link}}\n\n"
-        "You can also reply to this email with the details.\n\n"
-        "Best regards,\n{{company_name}} Hiring Team",
+        "You may also reply to this email with the details.\n\n"
+        "Kind regards,\n{{company_name}} Hiring Team",
     ),
     # Master Directive Part 5 §4 — the two credit-balance warning tiers. The
     # figures are computed at send time by the worker; the copy states balance,
     # estimated assessments remaining, and the top-up link, per §4.1's table.
     "credit_warning_low": (
         "Your Vivekium report balance is low",
-        "Hello,\n\n"
+        "Dear Sir or Madam,\n\n"
         "{{company_name}} has {{balance_credits}} reports remaining. At "
         "current usage, this covers about {{estimated_assessments}} more "
         "assessments.{{stem_note}}\n\n"
         "You can add reports from your billing page:\n{{billing_url}}\n\n"
-        "Vivekium",
+        "Kind regards,\nVivekium",
     ),
     "credit_warning_critical": (
         "Action needed: {{balance_credits}} reports remaining",
-        "Hello,\n\n"
+        "Dear Sir or Madam,\n\n"
         "{{company_name}} has {{balance_credits}} reports remaining, and some "
         "assessments may not complete. At current usage, this covers about "
         "{{estimated_assessments}} more assessments.{{stem_note}}\n\n"
-        "Add reports from your billing page:\n{{billing_url}}\n\n"
-        "Vivekium",
+        "Please add reports from your billing page:\n{{billing_url}}\n\n"
+        "Kind regards,\nVivekium",
     ),
     # Master Directive Part 5 §7.3 — the GST invoice email that accompanies a
     # settled credit-pack purchase. The invoice itself is a PDF attachment
@@ -76,23 +79,23 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # the billing page, where the invoice stays downloadable.
     "credit_invoice": (
         "Your Vivekium plan purchase and invoice {{invoice_number}}",
-        "Hello,\n\n"
+        "Dear Sir or Madam,\n\n"
         "Your plan purchase for {{company_name}} is confirmed. "
         "{{credits_total}} reports have been added to your account."
         "\n\n{{validity_sentence}}\n\n"
         "Invoice {{invoice_number}} (total Rs. {{total_inr}} incl. GST) is "
         "attached, and remains available from your billing page:\n"
         "{{billing_url}}\n\n"
-        "Vivekium",
+        "Kind regards,\nVivekium",
     ),
     "interview_invite": (
         "Interview invitation: {{job_title}} at {{company_name}}",
-        "Hi {{candidate_name}},\n\n"
+        "Dear {{candidate_name}},\n\n"
         "You are invited to an interview for the {{job_title}} role at "
         "{{company_name}} on {{scheduled_at}}. A calendar invitation is "
         "attached.\n\n"
         "If this time does not work for you, please reply to this email.\n\n"
-        "Best regards,\n{{company_name}} Hiring Team",
+        "Kind regards,\n{{company_name}} Hiring Team",
     ),
     # ── Names that MUST exist here because a caller sends them ───────────────
     # `render` raises ValueError when a template name resolves to neither a
@@ -110,10 +113,10 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # BACKGROUND VERIFICATION, and it is deliberately a PASS-THROUGH.
     #
     # Every other entry here is a template because the product writes the
-    # words. This one is not: the recruitment team reviews and EDITS the draft
-    # the BGV agent produced, and the whole point of that review step is that
-    # their version is what the employer receives. A template would silently
-    # rewrite it.
+    # words. This one is not: the recruitment team reviews and EDITS the
+    # standard draft (`bgv_agent.deterministic_body`), and the whole point of
+    # that review step is that their version is what the employer receives. A
+    # template would silently rewrite it.
     #
     # It still routes through this module rather than around it, so the BGV
     # email inherits everything the delivery path already guarantees: the
@@ -128,13 +131,15 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # already the thing being written to.
     "account_deleted": (
         "Your Vivekium profile has been deleted",
+        "Dear Sir or Madam,\n\n"
         "Your profile and all of the data held with it have been permanently "
         "deleted at your request. This cannot be undone.\n\n"
         "You are no longer visible to employer clients registered on the "
         "platform, and any application or assessment in progress has been "
         "cancelled.\n\n"
-        "If you did not ask for this, reply to this email immediately.\n\n"
-        "Vivekium",
+        "If you did not request this, please reply to this email "
+        "immediately.\n\n"
+        "Kind regards,\nVivekium",
     ),
     # Feature 8, the six-month renewal. THE ONE SLOT EACH OF THESE CARRIES IS
     # `renewal_url`, and it is the thing that makes their own instruction true.
@@ -152,15 +157,16 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # keep a profile that asked to stay.
     "consent_renewal_reminder": (
         "Confirm you would like to stay on Vivekium",
+        "Dear Sir or Madam,\n\n"
         "It has been six months since you joined or last confirmed your "
         "details, so we are checking that you would still like your profile "
         "kept on the platform.\n\n"
         "Confirm here to stay visible to employer clients registered on the "
         "platform:\n{{renewal_url}}\n\n"
         "You can also sign in and confirm from your profile. If we do not "
-        "hear from you we will write once more before removing your "
+        "hear from you, we will write once more before removing your "
         "profile.\n\n"
-        "Vivekium",
+        "Kind regards,\nVivekium",
     ),
     # THE SENTENCE THIS LETTER HAS TO EARN. It says deletion has not happened
     # yet, so the sweep opens a second window after sending it rather than
@@ -170,6 +176,7 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # something already done.
     "consent_final_warning": (
         "Action needed to keep your Vivekium profile",
+        "Dear Sir or Madam,\n\n"
         "We wrote recently asking you to confirm that you would like to stay "
         "on the platform, and we have not heard back.\n\n"
         "If you do not confirm, your profile will be permanently deleted. "
@@ -178,7 +185,7 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "matching entirely.\n\n"
         "Confirm here to keep your profile:\n{{renewal_url}}\n\n"
         "You can also sign in and confirm from your profile.\n\n"
-        "Vivekium",
+        "Kind regards,\nVivekium",
     ),
     # Feature 8, the INACTIVITY rule, and this letter is the whole of change
     # 17. The dormancy path used to read one boolean and erase: no warning, no
@@ -192,13 +199,14 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # which is why that is what the letter asks for.
     "dormancy_deletion_warning": (
         "Your Vivekium profile will be removed unless you sign in",
+        "Dear Sir or Madam,\n\n"
         "Your profile has been inactive for a long time, and profiles that "
         "are not being used are removed from the platform.\n\n"
         "Sign in to keep your profile. If you do not, it will be permanently "
         "deleted along with your assessment data and any background "
         "verification record, and that record would have to be obtained again "
         "from the beginning.\n\n"
-        "Vivekium",
+        "Kind regards,\nVivekium",
     ),
     "bgv_verification": ("{{subject}}", "{{body}}"),
     # Vivekium feature 4, the three candidate-facing BGV letters. Email 2
@@ -208,38 +216,38 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # ever passes the full address into a template context).
     "bgv_completed": (
         "Your employment verification is complete",
-        "Hello {{candidate_name}},\n\n"
+        "Dear {{candidate_name}},\n\n"
         "A previous employer has completed the employment verification we "
         "requested as part of your application. There is nothing you need "
         "to do.\n\n"
-        "Vivekium",
+        "Kind regards,\nVivekium",
     ),
     "bgv_no_response": (
         "Awaiting response from your previous employer",
-        "Hello {{candidate_name}},\n\n"
+        "Dear {{candidate_name}},\n\n"
         "We asked your previous employer's HR team ({{masked_hr_email}}) to "
         "verify your employment three days ago and have not received a "
         "response.\n\n"
         "It may help to contact their HR team directly and ask them to "
         "complete the verification link we sent. A verification that is not "
-        "completed can hold up an offer.\n\n"
-        "Vivekium",
+        "completed can delay an offer.\n\n"
+        "Kind regards,\nVivekium",
     ),
     "bgv_bounced": (
         "We could not reach your previous employer",
-        "Hello {{candidate_name}},\n\n"
+        "Dear {{candidate_name}},\n\n"
         "The verification email we sent to your previous employer's HR "
         "address ({{masked_hr_email}}) could not be delivered.\n\n"
         "Please sign in, open your employment history and correct the HR "
-        "email address so we can send the request again.\n\n"
-        "Vivekium",
+        "email address so that we can send the request again.\n\n"
+        "Kind regards,\nVivekium",
     ),
     "client_invite": (
         "Your {{tenant_name}} workspace on Vivekium is ready",
-        "Hello,\n\n"
-        "A Vivekium workspace has been created for {{tenant_name}}. Accept "
-        "your invitation and sign in here:\n{{invite_link}}\n\n"
-        "Vivekium",
+        "Dear Sir or Madam,\n\n"
+        "A Vivekium workspace has been created for {{tenant_name}}. Please "
+        "accept your invitation and sign in here:\n{{invite_link}}\n\n"
+        "Kind regards,\nVivekium",
     ),
     # api/companies.py seeds a tenant-EDITABLE row for this name on first use,
     # but a default belongs here too: the seeding and the send are separate
@@ -247,12 +255,12 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # silently lost invitation.
     "staff_invite": (
         "You have been invited to {{company_name}} on Vivekium",
-        "Hi {{full_name}},\n\n"
+        "Dear {{full_name}},\n\n"
         "{{invited_by}} has invited you to join {{company_name}} on Vivekium "
         "as a {{role_label}}.\n\n"
-        "Accept your invitation here:\n{{invite_link}}\n\n"
+        "Please accept your invitation here:\n{{invite_link}}\n\n"
         "This link expires on {{expires_on}}.\n\n"
-        "Best regards,\n{{company_name}}",
+        "Kind regards,\n{{company_name}}",
     ),
     # workers/tasks.py `pickready.send_bgv_inquiry` (add-features spec
     # 2026-09-05, Candidate Verification). A FIXED template by design: the
@@ -279,9 +287,9 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
         "the right record:\n\n"
         "Reference: BGV-{{reply_token}}\n\n"
         "This request was initiated by the candidate. If you are not the "
-        "right contact, we would appreciate a forward to the appropriate "
-        "team.\n\n"
-        "Regards,\nVivekium Verification",
+        "right contact, we would be grateful if you could forward it to the "
+        "appropriate team.\n\n"
+        "Kind regards,\nVivekium Verification",
     ),
     # ── In-product support (2026-09-10) ─────────────────────────────────────
     #
@@ -297,19 +305,19 @@ DEFAULT_TEMPLATES: dict[str, tuple[str, str]] = {
     # had pasted some into the thread.
     "support_reply_to_customer": (
         "Vivekium has replied about: {{subject_line}}",
-        "Hello,\n\n"
+        "Dear Sir or Madam,\n\n"
         "A member of the Vivekium team has replied to your support "
         "conversation, {{subject_line}}.\n\n"
-        "Read the reply and respond here:\n{{support_url}}\n\n"
-        "Vivekium Support",
+        "You can read the reply and respond here:\n{{support_url}}\n\n"
+        "Kind regards,\nVivekium Support",
     ),
     "support_message_for_staff": (
         "{{company_name}} is waiting on a reply: {{subject_line}}",
-        "Hello,\n\n"
+        "Dear Support Team,\n\n"
         "{{company_name}} has written in about {{subject_line}} and the "
         "conversation is waiting on a reply.\n\n"
         "Open it here:\n{{support_url}}\n\n"
-        "Vivekium",
+        "Kind regards,\nVivekium",
     ),
 }
 

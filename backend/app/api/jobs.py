@@ -2265,7 +2265,7 @@ async def _queue_databank_invitation(
     draft = lifecycle_email.draft(
         EMAIL_TYPE_DATABANK_INVITATION,
         {
-            "candidate_name": candidate.full_name or "there",
+            "candidate_name": candidate.full_name or "Sir or Madam",
             "job_title": job.title,
             "company_name": company_name,
             "application_link": application_link,

@@ -163,12 +163,12 @@ async def _open_and_send(
         recruiter_team=f"Recruitment team, {tenant_name}",
     )
     subject = bgv_agent.subject_for(facts)
-    body = bgv_agent.deterministic_body(facts)
     token = await bgv_delivery.issue_form_token(
         session, verification_id=verification_id, at=now
     )
-    if token is not None:
-        body = f"{body}\n\n{bgv_delivery.form_link_paragraph(token)}"
+    body = bgv_agent.deterministic_body(
+        facts, bgv_delivery.form_link_paragraph(token) if token is not None else None
+    )
 
     # The thread carries what was sent, so a recruiter opening the employer's
     # reply can read the question it answers. Written BEFORE the dispatch, the

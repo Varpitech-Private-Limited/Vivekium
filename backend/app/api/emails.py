@@ -171,7 +171,7 @@ async def draft_emails(
     drafts: list[EmailDraftOut] = []
     for link, candidate, job in targets:
         context = {
-            "candidate_name": candidate.full_name or "there",
+            "candidate_name": candidate.full_name or "Sir or Madam",
             "job_title": job.title,
             "company_name": company_name,
             "sender_name": sender.full_name if sender else None,

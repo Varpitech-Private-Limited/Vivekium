@@ -202,10 +202,7 @@ async def auto_open_verifications(
             hr_name=employment["hr_name"],
             recruiter_team=f"Recruitment team, {tenant['name']}",
         )
-        body = (
-            f"{bgv_agent.deterministic_body(facts)}\n\n"
-            f"{bgv_delivery.form_link_paragraph(token)}"
-        )
+        body = bgv_agent.deterministic_body(facts, bgv_delivery.form_link_paragraph(token))
         subject = bgv_agent.subject_for(facts)
         # The corrected address when the candidate has replaced one, so an
         # employer appended after a bounce is not asked at the mailbox that

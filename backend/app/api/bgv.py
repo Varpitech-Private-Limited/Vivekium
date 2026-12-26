@@ -539,8 +539,7 @@ async def _resend_after_correction(
     message is worthless, and reusing it would leave two credentials live for
     one verification if the original ever did arrive somewhere.
 
-    The DETERMINISTIC body, never the agent: nobody is reviewing this draft, so
-    `generated_by_ai` is recorded False rather than claimed.
+    The standard body (`bgv_agent.deterministic_body`), as every request is.
     """
     tenant_id = uuid.UUID(str(verification["tenant_id"]))
     name = candidate_name or (
@@ -559,13 +558,13 @@ async def _resend_after_correction(
         recruiter_team=f"Recruitment team, {verification['tenant_name'] or 'our team'}",
     )
     subject = bgv_agent.subject_for(facts)
-    body_text = bgv_agent.deterministic_body(facts)
     verification_id = uuid.UUID(str(verification["id"]))
     token = await bgv_delivery.issue_form_token(
         session, verification_id=verification_id, at=now
     )
-    if token is not None:
-        body_text = f"{body_text}\n\n{bgv_delivery.form_link_paragraph(token)}"
+    body_text = bgv_agent.deterministic_body(
+        facts, bgv_delivery.form_link_paragraph(token) if token is not None else None
+    )
 
     reply_to = None
     if verification["conversation_id"] is not None:
@@ -1011,14 +1010,12 @@ async def draft(
     user: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> DraftOut:
-    """Ask the BGV Agent for a verification email. Sends nothing.
-
-    Regenerating is allowed and cheap: the recruiter owns the final text, and a
-    draft they discarded costs one model call.
+    """The standard verification email, filled from the stated employment.
+    Sends nothing, and no model writes it (owner 2026-12-26); the recruiter
+    owns the final text.
     """
     row = await _verification_or_404(session, verification_id, user.tenant_id)
     facts = _facts_for(row, await _tenant_name(session, user.tenant_id))
-    subject, body, generated_by_ai = await bgv_agent.draft_verification_email(facts)
     await audit(
         session,
         tenant_id=user.tenant_id,
@@ -1026,13 +1023,13 @@ async def draft(
         action=bgv_workflow.AUDIT_EMAIL_GENERATED,
         target_type="bgv_verification",
         target_id=verification_id,
-        metadata={"generated_by_ai": generated_by_ai},
+        metadata={"generated_by_ai": False},
     )
     return DraftOut(
         verification_id=verification_id,
-        subject=subject,
-        body=body,
-        generated_by_ai=generated_by_ai,
+        subject=bgv_agent.subject_for(facts),
+        body=bgv_agent.deterministic_body(facts),
+        generated_by_ai=False,
     )
 
 
@@ -1146,7 +1143,7 @@ async def send(
         tenant_id=user.tenant_id,
     )
     # The form link travels UNDER the recruiter's edited text, added
-    # server-side so no draft can drop it and no prompt can rewrite it. The
+    # server-side so no edit can drop it. The
     # sentence states the brief's contract: three days, single use.
     outbound_body = body.body
     if token is not None:
@@ -1447,7 +1444,7 @@ async def submit_employer_checkbox_form(
                 str(row["tenant_id"]),
                 row["email"],
                 "bgv_completed",
-                {"candidate_name": row["full_name"] or "there"},
+                {"candidate_name": row["full_name"] or "Sir or Madam"},
             ],
         )
     return {"status": "recorded"}

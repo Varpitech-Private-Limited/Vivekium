@@ -624,7 +624,7 @@ async def _autosend_lifecycle_email(
     settings = get_settings()
     frontend = settings.frontend_url.rstrip("/")
     context = {
-        "candidate_name": candidate.full_name or "there",
+        "candidate_name": candidate.full_name or "Sir or Madam",
         "job_title": job.title,
         "company_name": tenant.name if tenant else "",
         "link_id": link.id,
@@ -1860,7 +1860,16 @@ def remind_unsaved_skills():
                 if not stamped.rowcount:
                     await session.commit()
                     continue
-                link = f"{get_settings().frontend_url}/org/jobs/{job.id}"
+                from app.models.email_log import EMAIL_TYPE_QUESTION_BANK_REMINDER
+                from app.services import lifecycle_email
+
+                reminder = lifecycle_email.draft(
+                    EMAIL_TYPE_QUESTION_BANK_REMINDER,
+                    {
+                        "job_title": job.title,
+                        "job_link": f"{get_settings().frontend_url}/org/jobs/{job.id}",
+                    },
+                )
                 for email in recipients:
                     dispatch_after_commit(
                         session,
@@ -1869,15 +1878,7 @@ def remind_unsaved_skills():
                             str(job.tenant_id),
                             email,
                             "outreach_direct",
-                            {
-                                "subject": f"Skills waiting to be saved, {job.title}",
-                                "body": (
-                                    f"The skills for {job.title} were drafted and have "
-                                    "not been saved. No candidate can be invited to the "
-                                    "assessment until they are. Review them, change "
-                                    f"anything that is wrong, and save them: {link}"
-                                ),
-                            },
+                            {"subject": reminder["subject"], "body": reminder["body"]},
                         ],
                     )
                 await session.commit()
@@ -2331,7 +2332,7 @@ def sweep_bgv_reminders():
                         row["candidate_email"],
                         "bgv_no_response",
                         {
-                            "candidate_name": row["full_name"] or "there",
+                            "candidate_name": row["full_name"] or "Sir or Madam",
                             "masked_hr_email": bgv_form.masked_email(
                                 row["hr_email"]
                             ),

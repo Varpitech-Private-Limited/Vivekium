@@ -193,7 +193,6 @@ TaskType = Literal[
     # (`gap_analysis`): short texts, so not on report_synthesis's ceilings.
     "remark_writing",
     "gap_probe_writing",
-    "email_composition",
     # ── Project Evidence Intelligence ──
     "project_evidence",
     # ── Retrieval intelligence (RPN-AI-UP-001 W6.2) ──
@@ -348,7 +347,6 @@ TASK_TIMEOUTS: dict[str, float] = {
     #    flash-model era put it, so the candidate-facing latency contract is
     #    unmoved by the vendor change.
     "conversation_turn": 12.0,
-    "email_composition": 15.0,
     # ── GENERATIVE interactive: a request handler is blocked and the output is
     #    a DOCUMENT. This is the one number the model consolidation genuinely
     #    moved, and it is worth stating why rather than letting a reader assume
@@ -441,7 +439,6 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     # is 26s and must stay above this number, or the loop's own deadline would
     # be tighter than one router call and the second attempt could never run.
     "conversation_turn": 24.0,
-    "email_composition": 30.0,
     # The generative-interactive exception. See TASK_TIMEOUTS above.
     "jd_generation": 50.0,
     "assessment_context": 50.0,
@@ -554,7 +551,6 @@ TASK_RETRY_BUDGET: dict[str, int] = {
     "leadership_draft": 3,
     # Interactive: a person pressed Save and is waiting.
     "assessment_context": 2,
-    "email_composition": 3,
     "dimension_evaluation": 3,
     "triangulation": 3,
     # Two, for the Lambda budget argued at TASK_TOTAL_BUDGET above.
@@ -1050,7 +1046,6 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     # Interactive, short output. A candidate is waiting; a call here that could
     # cost a fifth of a dollar has a prompt that has gone wrong.
     "conversation_turn": 0.20,
-    "email_composition": 0.15,
     # Interactive, document output.
     "jd_generation": 0.25,
     # Judged over a pack of retrieved web pages, and carrying the largest output
