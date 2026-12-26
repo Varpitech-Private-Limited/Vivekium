@@ -48,7 +48,7 @@ async def test_the_gate_runs_before_the_report_row_is_touched(monkeypatch, mode,
     session.execute.return_value.scalars = lambda: SimpleNamespace(
         first=lambda: SimpleNamespace(mode=mode)
     )
-    graded = SimpleNamespace(complete=True, aggregate=object(), skills=())
+    graded = SimpleNamespace(complete=True, retryable=False, aggregate=object(), skills=())
     monkeypatch.setattr(fa.cost_telemetry, "record_for", lambda *a, **k: contextlib.nullcontext())
     for module, name, value in (
         (fa.ppi_interview, "load_for_link", [object()]),
