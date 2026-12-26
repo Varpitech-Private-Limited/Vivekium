@@ -11,7 +11,7 @@ experience "was not as expected". So the rules are structural, not prompted:
   about the candidate. A template has no slot that could carry any of them.
 * A decision email (shortlist, rejected, hold, offer, closed) is one or two
   short paragraphs: the decision, what happens next, where to see it.
-* Plain, short, polite, signed by the recruiter or "<Company> Hiring Team".
+* Formal, short, polite ("Dear <name>"), signed by the recruiter or "<Company> Hiring Team".
 
 `tests/test_candidate_email_copy.py` renders every template with sample data
 and enforces the rules, plus the banned-word lint of walk section 14.
@@ -52,14 +52,14 @@ _PORTAL = "You can see updates in your candidate portal:\n{portal_link}"
 TEMPLATES: dict[str, tuple[str, str]] = {
     EMAIL_TYPE_APPLICATION_CONFIRMATION: (
         "Application received: {job_title} at {company_name}",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "Thank you for applying for the {job_title} role at {company_name}. "
         "We have received your application and will contact you about the "
         "next step.\n\n" + _PORTAL + "\n\n{signoff}",
     ),
     EMAIL_TYPE_ASSESSMENT_INVITATION: (
         "Assessment invitation: {job_title} at {company_name}",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "As the next step for the {job_title} role at {company_name}, we "
         "invite you to an AI interview with Vivekium AI. It is a text chat "
         "of about one hour on a desktop computer in Chrome or Edge. You may "
@@ -71,7 +71,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     ),
     EMAIL_TYPE_ASSESSMENT_REMINDER: (
         "Assessment reminder: {job_title} at {company_name}",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "This is a reminder that your AI interview for the {job_title} role at "
         "{company_name} is not yet complete. You can continue it here:\n"
         "{assessment_link}\n\n"
@@ -80,29 +80,29 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     ),
     EMAIL_TYPE_ASSESSMENT_COMPLETE: (
         "Assessment received: {job_title} at {company_name}",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "Thank you for completing the AI interview for the {job_title} role at "
         "{company_name}. We have received it and will contact you about the "
         "next step.\n\n" + _PORTAL + "\n\n{signoff}",
     ),
     EMAIL_TYPE_SHORTLIST: (
         "Shortlisted: {job_title} at {company_name}",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "You have been shortlisted for the next step for the {job_title} role "
         "at {company_name}. We will contact you with the details, and you can "
         "see updates in your candidate portal:\n{portal_link}\n\n{signoff}",
     ),
     EMAIL_TYPE_REJECTED: (
         "Your application for {job_title} at {company_name}",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "Thank you for your interest in the {job_title} role at "
-        "{company_name} and for the time you gave to your application. We "
-        "have decided not to proceed with your application.\n\n"
-        "We wish you every success in your search.\n\n{signoff}",
+        "{company_name}. After careful consideration, we will not be moving "
+        "forward with your application.\n\n"
+        "We wish you every success in your job search.\n\n{signoff}",
     ),
     EMAIL_TYPE_HOLD: (
         "Update on your application: {job_title} at {company_name}",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "Your application for the {job_title} role at {company_name} is on "
         "hold for now. We will contact you when there is an update, and you "
         "can check its status in your candidate portal:\n{portal_link}\n\n"
@@ -110,21 +110,21 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     ),
     EMAIL_TYPE_INTERVIEW_SCHEDULED: (
         "Interview scheduled: {job_title} at {company_name}",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "{when_sentence}\n\n"
         "If this time does not work for you, please reply to this email.\n\n"
         + _PORTAL + "\n\n{signoff}",
     ),
     EMAIL_TYPE_INTERVIEW_COMPLETED: (
         "Thank you for interviewing: {job_title}",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "Thank you for interviewing for the {job_title} role at "
         "{company_name}. We will contact you about the next step.\n\n"
         + _PORTAL + "\n\n{signoff}",
     ),
     EMAIL_TYPE_OFFER_EXTENDED: (
         "Your offer for {job_title} at {company_name}",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "We are pleased to offer you the {job_title} role at {company_name}. "
         "The formal offer with the full terms will follow separately. If you "
         "have any questions, please reply to this email.\n\n"
@@ -132,7 +132,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     ),
     EMAIL_TYPE_JOINED: (
         "Welcome to {company_name}",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "Welcome to {company_name}. We look forward to you joining us as "
         "{job_title}. Our team will contact you with the details for your "
         "first day.\n\n"
@@ -141,7 +141,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     ),
     EMAIL_TYPE_APPLICATION_CLOSED: (
         "The {job_title} role at {company_name} has closed",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "{company_name} has closed the {job_title} role you applied for, so "
         "your application will not go further. There is nothing you need to "
         "do.\n\n"
@@ -150,7 +150,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     ),
     EMAIL_TYPE_DATABANK_INVITATION: (
         "Open role at {company_name}: {job_title}",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "Your profile is on file with {company_name}, and we have an open "
         "{job_title} role. You have not applied, and nothing happens unless "
         "you choose to.\n\n"
@@ -160,7 +160,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
     ),
     EMAIL_TYPE_REPORT_ACCESS_REQUEST: (
         "Request to download your V-HINT Analysis: {company_name}",
-        "Hi {candidate_name},\n\n"
+        "Dear {candidate_name},\n\n"
         "{company_name} asks to download your V-HINT Analysis for the "
         "{job_title} role. They have given this undertaking: \"{undertaking}\""
         "\n\n"

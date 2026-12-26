@@ -188,7 +188,7 @@ def test_candidate_email_is_short_signed_and_names_the_company(email_type: str) 
     assert len(subject) < SUBJECT_MAX, (email_type, subject)
     assert COMPANY in subject or COMPANY in body
     assert body.rstrip().endswith(f"{COMPANY} Hiring Team"), body
-    assert body.startswith("Hi Asha Rao,")
+    assert body.startswith("Dear Asha Rao,")
     assert body.count("!") == 0 and subject.count("!") == 0
     if email_type in lifecycle_email.NO_PORTAL_LINK:
         return
