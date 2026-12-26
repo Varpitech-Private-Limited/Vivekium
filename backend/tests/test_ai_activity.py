@@ -18,6 +18,7 @@ at one call site is a rule the next entry breaks, which is the argument
 from __future__ import annotations
 
 import inspect
+import itertools
 import re
 
 import pytest
@@ -83,8 +84,8 @@ def test_two_tasks_render_the_same_event_kind_into_different_lines():
 def test_a_whole_run_of_each_workflow_shares_no_sentence_with_the_other():
     """Two different requests must not produce the same activity messages.
 
-    The prohibition is on the SEQUENCE, not on one line, so this walks both
-    declared workflows end to end and compares the transcripts.
+    The prohibition is on the SEQUENCE, not on one line, so this walks every
+    declared workflow end to end and compares the transcripts pairwise.
     """
     transcripts = {}
     for task, workflow in workflows.WORKFLOWS.items():
@@ -93,11 +94,9 @@ def test_a_whole_run_of_each_workflow_shares_no_sentence_with_the_other():
             run.emit(kind)
         run.complete()
         transcripts[task] = [line.text for line in run.lines]
-    matching, report = (
-        transcripts[ev.TASK_JOB_CANDIDATE_MATCHING],
-        transcripts[ev.TASK_ASSESSMENT_REPORT],
-    )
-    assert not set(matching) & set(report)
+    assert len(transcripts) >= 3  # matching, grading and writing
+    for one, other in itertools.combinations(transcripts, 2):
+        assert not set(transcripts[one]) & set(transcripts[other]), (one, other)
 
 
 # ── No generic rotation, and no timer ───────────────────────────────────────
@@ -680,6 +679,23 @@ def test_every_v_hint_stage_is_emitted_by_the_writer():
     missing = [s for s in stages if f"ev.{_event_constant(s)}" not in source]
     assert missing == []
     assert "activity.complete()" in source and "activity.fail()" in source
+
+
+def test_every_grading_stage_is_emitted_by_the_scoring_run():
+    """The same promise for the grading the recruiter watches before the writing."""
+    from app.services import functional_assessment
+    from app.workers import tasks
+
+    source = inspect.getsource(functional_assessment) + inspect.getsource(
+        tasks.run_functional_assessment
+    )
+    stages = workflows.WORKFLOWS[ev.TASK_ASSESSMENT_GRADING].stages
+    assert len(stages) >= 4  # positive control: the declaration was found
+    missing = [s for s in stages if f"ev.{_event_constant(s)}" not in source]
+    assert missing == []
+    assert "activity.complete()" in source and "activity.fail()" in source
+    # A not-assessed run is graded again by the sweep, so it never reads failed.
+    assert "RUN_NOT_ASSESSED" in source and "activity.cancel()" in source
 
 
 async def test_the_writing_run_is_read_back_by_application():

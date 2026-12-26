@@ -77,6 +77,19 @@ WORKFLOWS: dict[str, Workflow] = {
             ev.RESULTS_RECORDED,
         ),
     ),
+    # `pickready.run_functional_assessment`: Miti grades the answers and Siddhi
+    # writes the graded report the V-HINT Analysis is then written from.
+    ev.TASK_ASSESSMENT_GRADING: Workflow(
+        task=ev.TASK_ASSESSMENT_GRADING,
+        label="Grading the assessment answers",
+        stages=(
+            ev.TASK_STARTED,
+            ev.DOCUMENT_PARSED,
+            ev.SKILLS_COMPARED,
+            ev.EVIDENCE_GROUNDED,
+            ev.RESULTS_RECORDED,
+        ),
+    ),
 }
 
 #: Every workflow must be able to say all three of these, whatever else it

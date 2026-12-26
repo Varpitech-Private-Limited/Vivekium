@@ -44,11 +44,13 @@ from typing import Mapping
 
 TASK_JOB_CANDIDATE_MATCHING = "job_candidate_matching"
 TASK_ASSESSMENT_REPORT = "assessment_report"
+TASK_ASSESSMENT_GRADING = "assessment_grading"
 
 TASK_KINDS: frozenset[str] = frozenset(
     {
         TASK_JOB_CANDIDATE_MATCHING,
         TASK_ASSESSMENT_REPORT,
+        TASK_ASSESSMENT_GRADING,
     }
 )
 
