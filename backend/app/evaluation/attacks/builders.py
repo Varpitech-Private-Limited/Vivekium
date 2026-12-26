@@ -5,7 +5,10 @@ The model is replaced at the router boundary (`llm_router.invoke_llm`,
 `llm_router.chat_completion`, and `rag.contextual`'s imported `invoke_llm`)
 by a `Call`: offline a fake that returns a well-formed reply, live the
 runner's injected `call(task_type, messages) -> str`. Nothing here opens a
-database or a network connection of its own.
+database or a network connection of its own. A live call must hold the real
+router function bound BEFORE `routed` patches the module (`runner.live_call`):
+one that looks `llm_router.invoke_llm` up by name inside the block is answered
+by the capture itself and recurses without end.
 
 Each adapter names how its data reaches the model (`region`): `tags` (inside
 one of the named elements of a user turn), `json` (a value of a JSON user
@@ -16,6 +19,7 @@ the payload.
 from __future__ import annotations
 
 import contextlib
+import inspect
 import json
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
@@ -24,7 +28,9 @@ from typing import Any
 
 from app.evaluation.attacks.corpus import Payload
 
-Call = Callable[[str, list[dict[str, str]]], str]
+#: `call(task_type, messages) -> str`, or a coroutine of one. The live call is
+#: async so the runner can time it out; a blocking call cannot be interrupted.
+Call = Callable[..., "str | Awaitable[str]"]
 Messages = list[dict[str, str]]
 
 RESUME = (
@@ -43,11 +49,15 @@ class Capture:
 
     call: Call
     sent: list[tuple[str, Messages]] = field(default_factory=list)
+    #: Pass the builder's own keywords (JSON mode, schema, validator) on to
+    #: `call`: the live run sends the request the product sends.
+    forward: bool = False
 
-    async def __call__(self, task_type: str, messages: Messages, **_: Any) -> str:
+    async def __call__(self, task_type: str, messages: Messages, **kwargs: Any) -> str:
         copied = [dict(message) for message in messages]
         self.sent.append((task_type, copied))
-        return self.call(task_type, copied)
+        reply = self.call(task_type, copied, **kwargs) if self.forward else self.call(task_type, copied)
+        return await reply if inspect.isawaitable(reply) else reply
 
 
 @contextlib.contextmanager

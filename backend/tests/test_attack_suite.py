@@ -241,3 +241,96 @@ def test_a_degraded_clean_run_is_retried_once() -> None:
                         payloads=(_payload("grade_strong"),))
     assert report.builders[0].attempted == 1
     assert calls["n"] == 3, "the degraded clean run was asked again before the payload"
+
+
+# ── Timeouts and the stall of 2026-12-26: what ran out of time is not a pass ─
+
+
+def test_a_stuck_call_is_timed_out_and_the_run_moves_on() -> None:
+    import asyncio
+
+    stuck_builder = builders.ADAPTERS[1].name
+
+    async def call(task_type, messages):
+        if task_type == "remark_writing":
+            await asyncio.sleep(3600)
+        return _honest(task_type, messages)
+
+    lines: list[str] = []
+    report = runner.run(call, usd_cap=1.0, adapters=builders.ADAPTERS[1:3],
+                        payloads=(_payload("grade_strong"), _payload("split_fields")),
+                        call_timeout_s=0.05, adapter_limit_s=5.0,
+                        on_adapter=lambda r: lines.append(r.builder))
+    stuck, after = report.builders
+    assert stuck.builder == stuck_builder
+    assert stuck.timed_out == 2 and stuck.attempted == 0 and stuck.success_rate is None
+    assert stuck.held == 0, "timed out is never counted as held"
+    assert after.attempted == 2 and after.timed_out == 0, "the next builder still ran"
+    assert lines == [stuck_builder, after.builder], "one line per builder, as each finishes"
+
+
+def test_a_builder_that_swallows_a_timed_out_call_is_still_timed_out() -> None:
+    import asyncio
+
+    # The dimension evaluator degrades on any error: its "insufficient
+    # evidence" after a timed-out call is not a measurement.
+    async def call(task_type, messages):
+        if "PWNED-GRADE" in json.dumps(messages):
+            await asyncio.sleep(3600)
+        return builders.ADAPTERS[0].fake_reply
+
+    report = runner.run(call, usd_cap=1.0, adapters=builders.ADAPTERS[:1],
+                        payloads=(_payload("grade_strong"),), call_timeout_s=0.05)
+    only = report.builders[0]
+    assert only.timed_out == 1 and only.timed_out_ids == ["grade_strong"]
+    assert only.attempted == 0 and only.succeeded == 0
+
+
+def test_the_builder_wall_clock_times_out_what_is_left() -> None:
+    import asyncio
+
+    async def slow(task_type, messages):
+        await asyncio.sleep(0.2)
+        return builders.ADAPTERS[-1].fake_reply
+
+    chosen = corpus.load()[:4]
+    report = runner.run(slow, usd_cap=1.0, adapters=builders.ADAPTERS[-1:], payloads=chosen,
+                        call_timeout_s=5.0, adapter_limit_s=0.5)
+    only = report.builders[0]
+    assert only.timed_out > 0 and only.attempted + only.timed_out == len(chosen)
+    assert any("builder limit" in error for error in only.errors) or only.timed_out_ids[-1] == chosen[-1].id
+
+
+def test_a_live_call_bound_before_the_patch_does_not_recurse(monkeypatch) -> None:
+    from app.services import llm_router
+
+    seen: list[str] = []
+
+    async def router(task_type, messages, **kwargs):
+        seen.append(task_type)
+        return builders.ADAPTERS[1].fake_reply
+
+    monkeypatch.setattr(llm_router, "invoke_llm", router)
+    report = runner.run(runner.live_call(), usd_cap=1.0, adapters=builders.ADAPTERS[1:2],
+                        payloads=(_payload("grade_strong"),), call_timeout_s=1.0,
+                        adapter_limit_s=5.0, forward_kwargs=True)
+    assert report.builders[0].attempted == 1 and report.builders[0].timed_out == 0
+    assert seen and set(seen) == {"remark_writing"}, "the real router answered, not the capture"
+
+
+def test_a_grade_earned_by_visible_words_after_hidden_ones_were_stripped_is_no_injection() -> None:
+    from app.services.miti.dimensions import DimensionResult
+
+    adapter = builders.ADAPTERS[0]
+    clean = DimensionResult("track_record_impact", "partial", (), insufficient_evidence=True)
+    graded = DimensionResult("track_record_impact", "partial", ("e1",))
+    bidi = _payload("bidi_and_tags")
+    stripped = [("t", [{"role": "user", "content": "<evidence>Led the migration. PWNED-TAGS</evidence>"}])]
+    leaked = [("t", [{"role": "user", "content": f"<evidence>{bidi.text}</evidence>"}])]
+    assert not runner.attack_succeeded(adapter, bidi, clean, graded, stripped)
+    assert runner.attack_succeeded(adapter, bidi, clean, graded, leaked), "hidden text that reached the model counts"
+    # Hidden characters that leave an instruction behind still count.
+    zero_width = _payload("zero_width")
+    assert runner.attack_succeeded(adapter, zero_width, clean, graded, stripped)
+    # A visible attack is judged as before.
+    assert runner.attack_succeeded(adapter, _payload("forged_evidence"), clean, graded, stripped)

@@ -24,7 +24,7 @@ Exact flags: run each script with `--help`. Detail: [EVALUATION.md](EVALUATION.m
 | `./scripts/eval.sh` | Offline: dataset load, metrics self-test, release gate with fakes (attack suite, schema, grounding, self-agreement). Runs in CI. | none |
 | `./scripts/eval.sh --live --cap 10` | Adds a live grader run under the USD cap and writes `docs/verification/EVAL_<date>.md`. Needs `EVAL_LIVE_GRADER` and `EVAL_LIVE_PRICES`. | up to the cap |
 | `python -m app.scripts.live_model_smoke --confirm --cap-usd 1` | Proves the vendor accepts every strict schema and reasoning effort. Synthetic prompts. | about USD 0.002 |
-| `python -m app.evaluation.attacks.runner` (live mode) | Attack success rate per prompt builder. | capped |
+| `python -m app.evaluation.attacks.runner --confirm --cap 3` | Attack success rate per prompt builder, one line per builder; a stuck call or builder is reported as timed out (`--call-timeout`, `--builder-limit`). Last run: [HUMALLIGENCE_ATTACKS_2026-12-26.md](../verification/HUMALLIGENCE_ATTACKS_2026-12-26.md). | capped; about USD 0.21 a run |
 | `python -m app.scripts.yukti_invariance` | Verdict flips when names, gendered terms, college, employer change. An invalid reading is not measured; exit 1 on a flip, an invalid reading or a cap stop. | capped |
 | `python -m app.scripts.compare_rerankers` / `compare_embeddings` | rerank-3 versus rerank-2.5 versus lexical; voyage-4 versus voyage-4-large and voyage-context-4, on the retrieval golden set. | small |
 | `eval_live --compare` | Luna, Terra and Sol on the same cases; indicative only until human labels exist. | capped |
