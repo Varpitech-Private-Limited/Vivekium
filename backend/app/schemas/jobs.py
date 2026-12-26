@@ -10,6 +10,7 @@ from pydantic import (
 
 from app.models.enums import JobStatus
 from app.models.job import REPORTING_TO_OPTIONS
+from app.schemas.matching import ActivityOut
 from app.services.intelligence_requisitions import RequisitionIn
 
 # Job grade (spec §5/§6) — REQUIRED on the Create Job form, stored on the
@@ -640,6 +641,18 @@ class DatabankUploadOut(BaseModel):
     created: int
     failed: int
     results: list[DatabankUploadResultOut] = []
+
+
+class DatabankReadingOut(BaseModel):
+    """One uploaded resume being read: the block AI Matching shows. `activity`
+    is None until the reading run has started."""
+
+    profile_id: uuid.UUID
+    activity: ActivityOut | None = None
+
+
+class DatabankReadingsOut(BaseModel):
+    readings: list[DatabankReadingOut] = []
 
 
 # ── The databank invitation (workflow sections 12 and 13) ────────────────────

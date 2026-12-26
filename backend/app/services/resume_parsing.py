@@ -42,6 +42,8 @@ from starlette.concurrency import run_in_threadpool
 
 from app.models import Profile
 from app.services import compensation_guard, llm_router
+from app.services.activity import events as ev
+from app.services.activity.stream import ActivityStream
 from app.services.embeddings import EmbeddingError, embed, provenance_for
 from app.services.projects import invisible_text, reading
 from app.services.resume_storage import ResumeStorageError, fetch_resume_bytes, profile_has_resume
@@ -77,6 +79,19 @@ PARSED_FIELDS_SCHEMA: dict[str, Any] = {
 
 class ResumeParsingError(RuntimeError):
     pass
+
+
+def activity_key(profile_id: uuid.UUID | str) -> str:
+    """Where `pickready.parse_resume` publishes its milestones."""
+    return f"resume-activity:{profile_id}"
+
+
+async def reading_activity(profile_id: uuid.UUID | str) -> dict[str, Any] | None:
+    """The milestones of the run reading this resume, or None before one starts."""
+    from app.workers import status  # the read path only: no worker import at load
+
+    payload = (await status.read(activity_key(profile_id))).payload
+    return payload if payload.get("operation_id") else None
 
 
 # ── Cheap contact identity (databank bulk upload, 2026-07-28) ────────────────
@@ -264,9 +279,18 @@ async def _record_refusal(
 
 # ── Full pipeline for one profile ────────────────────────────────────────────
 
-async def parse_resume(session: AsyncSession, profile_id: uuid.UUID | str) -> None:
+async def parse_resume(
+    session: AsyncSession,
+    profile_id: uuid.UUID | str,
+    activity: ActivityStream | None = None,
+) -> None:
     """Extract text (if needed), run LLM extraction, store parsed fields,
-    resume_text, and the voyage-4 embedding on the profile."""
+    resume_text, and the voyage-4 embedding on the profile. `activity` hears
+    each milestone as it is reached, and a file that cannot be read ends it as
+    failed; the parse is the same without it."""
+    reached = activity.emit if activity is not None else (lambda kind: None)
+    unavailable = activity.unavailable if activity is not None else (lambda note: None)
+    unread = activity.fail if activity is not None else (lambda: None)
     profile = await session.get(Profile, uuid.UUID(str(profile_id)))
     if profile is None:
         raise ValueError(f"Profile {profile_id} not found")
@@ -282,6 +306,7 @@ async def parse_resume(session: AsyncSession, profile_id: uuid.UUID | str) -> No
     resume_text = profile.resume_text
     if not resume_text:
         if (profile.intake_scan_json or {}).get("refused"):
+            unread()
             return  # the verdict on this file stands; a new file clears it
         if not profile_has_resume(profile):
             raise ResumeParsingError(
@@ -296,6 +321,7 @@ async def parse_resume(session: AsyncSession, profile_id: uuid.UUID | str) -> No
         reads = await _count_read(session, profile)
         if reads is None:
             return
+        reached(ev.DOCUMENT_PARSED)
         try:
             if reads > MAX_READS:
                 raise reading.DocumentRefused("gave_up")
@@ -308,8 +334,11 @@ async def parse_resume(session: AsyncSession, profile_id: uuid.UUID | str) -> No
             logger.warning(
                 "resume_parsing.refused profile_id=%s reason=%s", profile_id, exc.reason
             )
-            if await _record_refusal(session, profile, exc) and exc.temporary:
+            recorded = await _record_refusal(session, profile, exc)
+            if recorded and exc.temporary:
                 raise  # the task is tried again
+            if recorded:
+                unread()
             return
         intake_scan = invisible_text.IntakeScan.from_dict(read["scan"])
         # Rule 3: everything downstream of this line -- the extraction prompt,
@@ -336,8 +365,10 @@ async def parse_resume(session: AsyncSession, profile_id: uuid.UUID | str) -> No
         if intake_scan is not None:
             profile.intake_scan_json = intake_scan.as_json()
         await session.commit()
+        unread()
         return
 
+    reached(ev.FIELDS_EXTRACTED)
     try:
         parsed = await extract_structured_fields(resume_text, session=session)
     except llm_router.LLMUnavailableError:
@@ -349,12 +380,17 @@ async def parse_resume(session: AsyncSession, profile_id: uuid.UUID | str) -> No
             "storing text-only fallback",
             profile_id,
         )
+        unavailable(
+            "The skills, experience and education could not be sorted out this "
+            "time, so the text was kept for matching."
+        )
         parsed = dict(_EMPTY_PARSED_FIELDS)
 
     profile.resume_text = resume_text
     profile.parsed_fields_json = parsed
     if intake_scan is not None:
         profile.intake_scan_json = intake_scan.as_json()
+    reached(ev.INPUT_PREPARED)
     try:
         vector = (await embed([resume_text]))[0]
         profile.embedding = vector
@@ -374,4 +410,9 @@ async def parse_resume(session: AsyncSession, profile_id: uuid.UUID | str) -> No
             profile_id,
             exc_info=True,
         )
+        unavailable(
+            "The semantic form could not be made this time, so keyword search "
+            "finds this resume until the next matching run."
+        )
+    reached(ev.RESULTS_RECORDED)
     await session.commit()

@@ -44,11 +44,14 @@ from typing import Mapping
 
 TASK_JOB_CANDIDATE_MATCHING = "job_candidate_matching"
 TASK_ASSESSMENT_REPORT = "assessment_report"
+# Reading one uploaded resume (`pickready.parse_resume`).
+TASK_RESUME_INTAKE = "resume_intake"
 
 TASK_KINDS: frozenset[str] = frozenset(
     {
         TASK_JOB_CANDIDATE_MATCHING,
         TASK_ASSESSMENT_REPORT,
+        TASK_RESUME_INTAKE,
     }
 )
 
@@ -79,6 +82,9 @@ STEP_UNAVAILABLE = "STEP_UNAVAILABLE"
 TASK_COMPLETED = "TASK_COMPLETED"
 TASK_FAILED = "TASK_FAILED"
 TASK_CANCELLED = "TASK_CANCELLED"
+#: A resume's text sorted into the fixed skills, experience and education
+#: fields (`resume_parsing.extract_structured_fields`).
+FIELDS_EXTRACTED = "FIELDS_EXTRACTED"
 
 EVENT_KINDS: frozenset[str] = frozenset(
     {
@@ -99,6 +105,7 @@ EVENT_KINDS: frozenset[str] = frozenset(
         TASK_COMPLETED,
         TASK_FAILED,
         TASK_CANCELLED,
+        FIELDS_EXTRACTED,
     }
 )
 

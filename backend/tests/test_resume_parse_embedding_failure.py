@@ -22,7 +22,9 @@ from sqlalchemy import text
 from app.core.db import superadmin_scope
 from app.services import resume_parsing
 from app.services.embeddings import EmbeddingError
+from app.services.activity import events as ev
 from app.workers import dispatch
+from app.workers.runtime import TaskContext
 from tests import skills_fixtures as fx
 
 RESUME = "Data engineer\nOwned the Kafka ingestion pipeline serving the fraud team"
@@ -117,10 +119,17 @@ def test_the_task_dispatches_the_index_and_yukti_after_its_commit(monkeypatch) -
     candidate, profile = asyncio.run(_seed())
     dispatch.clear_recorded()
     try:
-        tasks.parse_resume(str(profile))
+        tasks.parse_resume(
+            TaskContext(run_id="run-1", name="", attempt=1, max_attempts=3), str(profile)
+        )
         names = dispatch.recorded_names()
         stored = asyncio.run(_stored(profile))
+        said = asyncio.run(resume_parsing.reading_activity(profile))
     finally:
         asyncio.run(_drop(candidate))
     assert names == ["pickready.index_document", "pickready.yukti_score_profile"]
     assert stored["parsed_fields_json"] == PARSED, "the task did not raise past its commit"
+    # The upload screen hears the reading end, and the lost vector as a gap.
+    assert said is not None and said["state"] == ev.STATE_DONE
+    kinds = [line["kind"] for line in said["log"]]
+    assert kinds[0] == ev.TASK_STARTED and ev.STEP_UNAVAILABLE in kinds
