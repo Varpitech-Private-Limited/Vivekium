@@ -1,6 +1,6 @@
 # Humalligence runbook
 
-**Status:** current for branch `feat/humalligence` (built 2026-12-26, not released). Decisions: register rows H-01 to H-04 (approved by Saravan, developer, 2026-12-26). Every new behaviour is a setting; the merge into `main` is the release gate.
+**Status:** current; released 2026-12-26 (PR 222, image `6763e52c`). Decisions: register rows H-01 to H-04 (approved by Saravan, developer, 2026-12-26). Every new behaviour is a setting.
 
 What Humalligence adds: a measured grade. The engineering checks (schema, grounding, style) already existed; what was missing was any way to say whether a grade agrees with a trained person. This runbook covers how to label, evaluate, read the health report, flip each setting and roll back.
 

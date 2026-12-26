@@ -247,7 +247,7 @@ Candidates could tell the emails were generated: a shortlist praised the
 candidate's "agentic AI" experience and a rejection said that experience was
 "not as expected". So no model writes or personalises any candidate email.
 On 2026-12-26 the owner extended this to every email the platform sends
-(W-113, decided, pending: built on branch `hum/emails-formal`, not released):
+(W-113, released 2026-12-26):
 fixed, formal corporate copy, never personalised.
 
 - **Fixed, reviewed templates.** The application emails are

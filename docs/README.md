@@ -148,6 +148,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [DEMO_WALK_2026-12-23.md](verification/DEMO_WALK_2026-12-23.md) | Every page and control of the demo walked in CI as every sample person: 0 faults |
 | [ASSESSMENT_RELEASE_2026-12-24.md](verification/ASSESSMENT_RELEASE_2026-12-24.md) | The 30 question paper, readiness, projects, V-HINT report 4.0 and the demo (W-89 to W-99): release and live check, 2026-12-24 |
 | [SITE_EDITS_RELEASE_2026-12-26.md](verification/SITE_EDITS_RELEASE_2026-12-26.md) | Insights, office-only demo booking, film v2 and the stage table in Intelligence (W-108 to W-112): release and live checks, 2026-12-26 |
+| [HUMALLIGENCE_RELEASE_2026-12-26.md](verification/HUMALLIGENCE_RELEASE_2026-12-26.md) | Humalligence release (PR 222): digests, settings, schedules, alarms and pages checked live, and what was not checked, 2026-12-26 |
 | [HUMALLIGENCE_BUILD_2026-12-26.md](verification/HUMALLIGENCE_BUILD_2026-12-26.md) | Humalligence branch: full suite, harness, lint, types and live checks against the base, and what was not checked, 2026-12-26 |
 | [HUMALLIGENCE_SOL_GRADING_2026-12-26.md](verification/HUMALLIGENCE_SOL_GRADING_2026-12-26.md) | Sol tier live acceptance; old against new grading on the same answers; settings switched on in production, 2026-12-26 |
 | [AI_REVIEWER_BATCH1_2026-12-26.md](verification/AI_REVIEWER_BATCH1_2026-12-26.md) | First labelling batch graded by an AI reviewer (not human labels) against the product grader: 41 of 60 same word, product one word higher on the other 19, 2026-12-26 |
@@ -161,7 +162,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [OPTIMISATION_2026-12-22.md](verification/OPTIMISATION_2026-12-22.md) | Local before and after measurements of the 2026-12-22 performance and reliability change: defects fixed, query growth, read latency, first-load scripts, suites |
 | [DEMO_BOOKINGS_RELEASE_2026-12-21.md](verification/DEMO_BOOKINGS_RELEASE_2026-12-21.md) | The release of demo bookings, the theme choice, loaders and the legal card (W-72 to W-75) |
 | [HUMALLIGENCE_ATTACKS_2026-12-26.md](verification/HUMALLIGENCE_ATTACKS_2026-12-26.md) | Live prompt-injection attack run over every builder: why it stalled, the fix, held and moved per builder, USD 0.24, 2026-12-26 |
-| [AI_SECURITY_L2_2026-12-26.md](verification/AI_SECURITY_L2_2026-12-26.md) | Test evidence for the AI security findings AI-01, 02, 04, 08, 09, 12, 13 and the attack suite (branch, not released) |
+| [AI_SECURITY_L2_2026-12-26.md](verification/AI_SECURITY_L2_2026-12-26.md) | Test evidence for the AI security findings AI-01, 02, 04, 08, 09, 12, 13 and the attack suite (released 2026-12-26) |
 
 ### `history/`: provenance, never instructions
 
