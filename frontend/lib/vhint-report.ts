@@ -2,6 +2,8 @@
 // backend/app/schemas/vhint_report.py fix it. One payload feeds the screen, the server PDF and the demo
 // PDF. Every grade is a word; nothing here holds a score.
 
+import type { AiActivityPayload } from "@/lib/ai-activity";
+
 export type Match = "Highly Matching" | "Matching" | "Partly Matching" | "Not Matching" | "Not assessed";
 export type Confidence = "Strong evidence" | "Moderate evidence" | "Limited evidence";
 
@@ -194,6 +196,8 @@ export type ReportState = {
   message: string;
   /** What has to happen first, one sentence each. */
   waiting_for: string[];
+  /** The writing run's milestones, once one has started: the block AI Matching shows. */
+  activity?: AiActivityPayload | null;
 };
 
 /** The company behind the report, printed in its header. */

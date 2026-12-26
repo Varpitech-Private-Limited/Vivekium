@@ -51,6 +51,8 @@ from app.models.job import Job
 from app.models.vhint import JoinStayAnswers, VHintAnalysis
 from app.prompts import registry
 from app.services import assessment_contract, compensation_guard, cost_telemetry, evaluation_cycles, rating
+from app.services.activity import events as ev
+from app.services.activity.stream import ActivityStream
 from app.services.agent_loop import Defect
 from app.services.miti import interview, paper
 from app.services.projects.skills import project_evidence_for_skills
@@ -454,8 +456,13 @@ def _assumptions(source: _Source) -> list[str]:
 # ── The analysis ─────────────────────────────────────────────────────────────
 
 
-async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any], list[str]]:
-    """The finished content and the prompts it used."""
+async def _build(
+    session: AsyncSession, source: _Source, activity: ActivityStream | None = None
+) -> tuple[dict[str, Any], list[str]]:
+    """The finished content and the prompts it used. `activity` hears each
+    milestone as it is reached; the writing is the same without it."""
+    reached = activity.emit if activity is not None else (lambda kind: None)
+    reached(ev.REQUIREMENTS_IDENTIFIED)
     settings, level, title = source.settings, source.level, source.job.title
     today = datetime.now(timezone.utc).date()
     outcomes = [dict(o) for o in settings.outcomes_json] if source.locked else []
@@ -495,6 +502,7 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
                *sorted(source.projects.ids, key=len, reverse=True)),
     )
 
+    reached(ev.SKILLS_COMPARED)
     tags = await prose.tag(session, brief=context.brief, units=source.units, outcomes=outcomes)
     blocks = [
         grading.requirements(skills, source.units, must_have_failed=must_have_failed),
@@ -518,6 +526,7 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
         predictions.stay(source.join_stay_answers, inputs),
     )
     assessed = [block for block in blocks if block.assessed]
+    reached(ev.GAPS_IDENTIFIED)
     predicted, *texts = await prose.together(
         prose.joining_and_stay(
             session, title=title, readings=readings, names=context.names
@@ -529,6 +538,7 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
         for name, text in (reading | dict(enumerate(reading["probes"]))).items()
         if isinstance(text, str)
     }
+    reached(ev.RECOMMENDATIONS_GENERATED)
     written, said = await prose.settle(
         session, list(zip(assessed, texts)), context=context, said=said
     )
@@ -581,7 +591,9 @@ async def _build(session: AsyncSession, source: _Source) -> tuple[dict[str, Any]
     }, used
 
 
-async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis | None:
+async def generate(
+    session: AsyncSession, link_id: uuid.UUID, activity: ActivityStream | None = None
+) -> VHintAnalysis | None:
     """Write the V-HINT Analysis for one application, or return None when it
     has no graded report yet. One already written for the current settings
     version is returned as it stands. Raises `VHintGenerationFailed` when no
@@ -609,8 +621,10 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
     if report is None:
         return None
     source = await _load(session, link, report, given)
+    if activity is not None:
+        activity.emit(ev.DOCUMENT_PARSED)
     async with cost_telemetry.record_for(session, tenant_id=link.tenant_id, job_id=link.job_id, link_id=link.id):
-        content, prompts = await _build(session, source)
+        content, prompts = await _build(session, source, activity)
     content = text_rules.plain_facts(content)
     text_rules.assert_writable(content)
     row = VHintAnalysis(
@@ -627,6 +641,8 @@ async def generate(session: AsyncSession, link_id: uuid.UUID) -> VHintAnalysis |
         model_id=llm_providers.model_for(prose.TASK_TYPE) if prompts else None,
         prompt_version=";".join(registry.load(name).label for name in prompts) or None,
     )
+    if activity is not None:
+        activity.emit(ev.RESULTS_RECORDED)
     session.add(row)
     await session.flush()
     logger.info("vhint.analysis_written link_id=%s version=%s", link.id, version)

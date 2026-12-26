@@ -138,6 +138,8 @@ export function RowActions({
   const noReport = row.has_report
     ? null
     : row.vhint_report_detail || "There is no V-HINT Analysis for this candidate yet.";
+  // A report on its way opens too: the dialog shows it being written.
+  const cannotOpen = row.vhint_report_status === "Processing" ? null : noReport;
   const resume = row.has_resume
     ? resumeTabUrl({
         profileId: row.profile_id,
@@ -190,7 +192,7 @@ export function RowActions({
           icon={ScrollText}
           label="V-HINT"
           name={`V-HINT Analysis of ${who}`}
-          reason={noReport}
+          reason={cannotOpen}
           onClick={() => handlers.onOpenReport?.(row)}
         />
       ) : null}

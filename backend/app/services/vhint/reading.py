@@ -63,6 +63,19 @@ SESSION_MESSAGE = (
     "first."
 )
 WRITING_MESSAGE = "The V-HINT Analysis is being written."
+
+
+def activity_key(link_id: UUID | str) -> str:
+    """Where `pickready.generate_vhint_analysis` publishes its milestones."""
+    return f"vhint-activity:{link_id}"
+
+
+async def writing_activity(link_id: UUID) -> dict[str, Any] | None:
+    """The milestones of the run writing this report, or None before one starts."""
+    from app.workers import status  # the read path only: no worker import at load
+
+    payload = (await status.read(activity_key(link_id))).payload
+    return payload if payload.get("operation_id") else None
 WAIT_START = "The candidate has not started the assessment."
 WAIT_FINISH = "The candidate has not finished the assessment."
 WAIT_STOPPED = (
@@ -496,4 +509,4 @@ async def state(session: AsyncSession, link: JobCandidateLink) -> dict[str, Any]
         return {"state": STATE_FAILED, "message": ended, "waiting_for": []}
     if await gate.blocked_by(session, link.id) == gate.PROCTORING_PENDING:
         return writing(SESSION_MESSAGE)
-    return writing(WRITING_MESSAGE)
+    return writing(WRITING_MESSAGE) | {"activity": await writing_activity(link.id)}

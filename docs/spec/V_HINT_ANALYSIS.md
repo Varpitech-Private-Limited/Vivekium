@@ -121,6 +121,8 @@ The consent is the one tick that starts the assessment; its wording is in [ASSES
 
 A run that a person orders again reads as `being_written`.
 
+**Progress while it is written (W-114).** A report that is `being_written` opens anyway, from the V-HINT button in the candidates table or the report page, and shows its progress the way AI Matching shows a run: the server's sentence, then the writer's own milestones once `pickready.generate_vhint_analysis` starts (`activity` on `/links/{id}/state`, the same block as the matching status, workflow "Writing the V-HINT Analysis" in `services/activity/`). The screen asks again every four seconds and opens the report when it is ready. Before the writer starts (the answers are being graded, or the session record is added first) it shows the sentence alone. The PDF button stays closed until the report is ready.
+
 ## 12. BGV section and wording guardrails
 
 **BGV timeline.**

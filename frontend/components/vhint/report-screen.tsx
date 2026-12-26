@@ -7,7 +7,9 @@
 import * as React from "react";
 import { FileClock } from "lucide-react";
 
+import { AiActivityIndicator, useAiActivity } from "@/components/ai-activity";
 import { AssessmentVideoSection } from "@/components/assessment-video-section";
+import { VivekiumAiMark } from "@/components/brand";
 import { EmptyState, ErrorState, LoadingText } from "@/components/page-primitives";
 import { ReportAccessPanel, useReportAccess } from "@/components/report-access-panel";
 import { Button } from "@/components/ui/button";
@@ -19,7 +21,13 @@ import { DownloadReport } from "./download";
 import { VHintFeedback } from "./feedback";
 import { VHintReportView } from "./report";
 
-type Failure = { kind: "waiting" | "not written" | "not opened"; message: string; waitingFor: string[] };
+type Failure = {
+  kind: "waiting" | "not written" | "not opened";
+  message: string;
+  waitingFor: string[];
+  /** What the server said, when it was asked. */
+  state?: ReportState;
+};
 
 const loadFailure = (cause: unknown): Failure => ({
   kind: cause instanceof ApiError && cause.status === 404 ? "waiting" : "not opened",
@@ -32,12 +40,79 @@ async function reasonFor(cause: unknown, url: string): Promise<Failure> {
   const failure = loadFailure(cause);
   if (failure.kind !== "waiting") return failure;
   try {
-    const { state, message, waiting_for } = await api<ReportState>(`${url}/state`);
-    return { kind: state === "failed" ? "not written" : "waiting", message, waitingFor: waiting_for };
+    const said = await api<ReportState>(`${url}/state`);
+    return {
+      kind: said.state === "failed" ? "not written" : "waiting",
+      message: said.message,
+      waitingFor: said.waiting_for,
+      state: said,
+    };
   } catch (second) {
     // A 404 again means the application is not this reader's to see: the first sentence stands.
     return second instanceof ApiError && second.status === 404 ? failure : loadFailure(second);
   }
+}
+
+/** How often a report being written is asked about again. */
+export const WRITING_POLL_MS = 4000;
+
+/**
+ * A report on its way, shown as AI Matching shows its run: the server's
+ * sentence, then the writer's own milestones once it has started. Asks again
+ * until the report is no longer being written, then hands back to the screen.
+ */
+function WritingProgress({
+  url,
+  first,
+  onDone,
+}: {
+  url: string;
+  first: ReportState;
+  onDone: () => void;
+}) {
+  const [said, setSaid] = React.useState(first);
+  const activity = useAiActivity(said.activity?.operation_id ?? "");
+  const { report } = activity;
+
+  React.useEffect(() => {
+    report(said.activity);
+  }, [said, report]);
+
+  React.useEffect(() => {
+    if (said.state !== "being_written") {
+      onDone();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      api<ReportState>(`${url}/state`)
+        .then(setSaid)
+        // A missed poll keeps what is on screen and asks again next time.
+        .catch(() => setSaid((last) => ({ ...last })));
+    }, WRITING_POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [said, url, onDone]);
+
+  return (
+    <section
+      aria-label="The V-HINT Analysis is being written"
+      className="space-y-3 rounded-lg border border-border p-6"
+    >
+      <p className="font-semibold">Writing the V-HINT Analysis</p>
+      {said.activity ? (
+        <>
+          <p className="text-sm text-muted-foreground">{said.message}</p>
+          <AiActivityIndicator activity={activity} />
+        </>
+      ) : (
+        <div className="flex items-start gap-2 text-sm">
+          <span className="shrink-0">
+            <VivekiumAiMark size={16} thinking />
+          </span>
+          <span role="status">{said.message}</span>
+        </div>
+      )}
+    </section>
+  );
 }
 
 /** Somebody who may record a decision but not read the report gets the decision alone. */
@@ -79,6 +154,7 @@ export function VHintReportScreen({
     };
   }, [url, attempt]);
 
+  const reload = React.useCallback(() => setAttempt((count) => count + 1), []);
   const again = (label: string) => (
     <Button variant="outline" onClick={() => setAttempt((count) => count + 1)}>
       {label}
@@ -94,6 +170,8 @@ export function VHintReportScreen({
           </div>
           <VHintReportView report={report} inDialog={inDialog} />
         </>
+      ) : failure?.state?.state === "being_written" ? (
+        <WritingProgress url={url} first={failure.state} onDone={reload} />
       ) : failure?.kind === "waiting" ? (
         <EmptyState
           icon={FileClock}

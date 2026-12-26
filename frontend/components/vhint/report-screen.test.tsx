@@ -23,7 +23,7 @@ import { ApiError } from "@/lib/api";
 import { buildReport } from "@/lib/demo-sim/hiring-report";
 import { createSeed } from "@/lib/demo-sim/seed";
 import type { VHintReportResponse } from "@/lib/vhint-report";
-import { VHintReportScreen } from "./report-screen";
+import { VHintReportScreen, WRITING_POLL_MS } from "./report-screen";
 
 const state = createSeed();
 const report: VHintReportResponse = {
@@ -124,6 +124,35 @@ describe("VHintReportScreen", () => {
     api.mockResolvedValue(report);
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByRole("button", { name: DOWNLOAD })).toBeTruthy();
+  });
+
+  it("shows a report being written as it goes, then opens it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const line = {
+      operation_id: "op1", sequence: 2, kind: "document_parsed", task: "assessment_report",
+      text: "Reading the answers this candidate gave during the assessment.", detail: "",
+      source: "event", terminal: false,
+    };
+    const writing = {
+      state: "being_written", message: "The V-HINT Analysis is being written.", waiting_for: [],
+      activity: { operation_id: "op1", task: "assessment_report", label: "Writing the V-HINT Analysis", state: "running", line, log: [line] },
+    };
+    apiGet.mockResolvedValue(access(null));
+    api.mockImplementation((path: string) =>
+      path.endsWith("/state") ? Promise.resolve(writing) : Promise.reject(new ApiError(404, null, writing.message))
+    );
+    open();
+    expect(await screen.findByText("Writing the V-HINT Analysis")).toBeTruthy();
+    expect((await screen.findAllByText(line.text)).length).toBeGreaterThan(0);
+    expect(screen.queryByText("The report is not ready")).toBeNull();
+    api.mockImplementation((path: string) =>
+      path.endsWith("/state")
+        ? Promise.resolve({ state: "ready", message: "The V-HINT Analysis is ready.", waiting_for: [] })
+        : Promise.resolve(report)
+    );
+    await vi.advanceTimersByTimeAsync(WRITING_POLL_MS);
+    expect(await screen.findByRole("button", { name: DOWNLOAD })).toBeTruthy();
+    vi.useRealTimers();
   });
 
   it("says that a report could not be written, in the server's words", async () => {
