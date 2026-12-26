@@ -39,6 +39,7 @@ from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
 from app.services.hiring import pipeline_halt
+from harness.tenant_cleanup import purge_tenants_sql
 
 JD = "## The role\nOwns the payments platform and its two services end to end."
 
@@ -121,7 +122,7 @@ def world() -> Iterator[World]:
             async with session.begin():
                 async with superadmin_scope(session):
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = :id"),
+                        sa.text(purge_tenants_sql("id = :id")),
                         {"id": str(w.tenant)},
                     )
 

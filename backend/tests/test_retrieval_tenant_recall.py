@@ -76,6 +76,7 @@ import uuid
 
 import pytest
 from sqlalchemy import text
+from harness.tenant_cleanup import purge_tenants_sql
 
 #: The query, already whitespace-normalised because `retrieve` normalises its
 #: input and the planted chunks must embed to the identical vector.
@@ -219,7 +220,7 @@ async def _drop_tenants(factory, tenant_ids) -> None:
         async with s.begin():
             async with superadmin_scope(s):
                 await s.execute(
-                    text("DELETE FROM tenants WHERE id = ANY(CAST(:t AS uuid[]))"),
+                    text(purge_tenants_sql("id = ANY(CAST(:t AS uuid[]))")),
                     {"t": [str(tid) for tid in tenant_ids]},
                 )
 

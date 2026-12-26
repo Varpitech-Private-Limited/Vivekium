@@ -36,6 +36,7 @@ from app.main import app
 from app.models.enums import Role
 from app.workers import dispatch as dispatch_mod
 from tests import leadership_fixtures as lf
+from harness.tenant_cleanup import purge_tenants_sql
 
 URL = "/api/v1/leadership"
 
@@ -136,7 +137,7 @@ async def _teardown(w: World) -> None:
         async with engine.begin() as conn:
             await conn.execute(sa.text("SET LOCAL app.bypass_rls = 'on'"))
             await conn.execute(
-                sa.text("DELETE FROM tenants WHERE id = ANY(:ids)"),
+                sa.text(purge_tenants_sql("id = ANY(:ids)")),
                 {"ids": [w.tenant, w.other_tenant]},
             )
     finally:

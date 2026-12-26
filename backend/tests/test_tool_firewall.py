@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.services import tools
 from app.services.tools import errors, executor, permissions, policy, registry
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 class _In(BaseModel):
@@ -442,7 +443,7 @@ async def tenant_with_a_read_approval_rule():
                         {"t": str(tenant_id)},
                     )
                     await session.execute(
-                        sql("DELETE FROM tenants WHERE id = :t"), {"t": str(tenant_id)}
+                        sql(purge_tenants_sql("id = :t")), {"t": str(tenant_id)}
                     )
         await engine.dispose()
 
@@ -519,7 +520,7 @@ async def test_a_tenant_with_no_rule_takes_the_platform_baseline(
             async with session.begin():
                 async with superadmin_scope(session):
                     await session.execute(
-                        sql("DELETE FROM tenants WHERE id = :t"),
+                        sql(purge_tenants_sql("id = :t")),
                         {"t": str(plain_tenant)},
                     )
 

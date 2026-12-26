@@ -31,6 +31,7 @@ from app.services import credits, demo_access
 from app.services.login_context import eligible_login_users
 from tests.demo_gate import closed_gate, open_gate
 from tests.removal_sweep import BACKEND, sweep
+from harness.tenant_cleanup import purge_tenants_sql
 
 SESSION_PATH = "/api/v1/auth/demo/session"
 STATUS_PATH = "/api/v1/auth/demo-status"
@@ -264,7 +265,7 @@ async def _wipe(factory, tenant_ids: list[uuid.UUID], emails: list[str]) -> None
                 )
             for tenant_id in tenant_ids:
                 await session.execute(
-                    text("DELETE FROM tenants WHERE id = :t"), {"t": tenant_id}
+                    text(purge_tenants_sql("id = :t")), {"t": tenant_id}
                 )
 
 

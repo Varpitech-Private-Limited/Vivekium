@@ -34,6 +34,7 @@ from app.core.db import superadmin_scope
 from app.models.conversation import KIND_BGV, PARTY_CANDIDATE, PARTY_EMPLOYER_HR
 from app.services import conversations
 from tests.webhook_delivery import Relay
+from harness.tenant_cleanup import purge_tenants_sql
 
 INBOUND = "/api/v1/verification/inbound-email"
 DOMAIN = "reply.readypick.test"
@@ -177,7 +178,7 @@ def thread(monkeypatch: pytest.MonkeyPatch) -> Iterator[Thread]:
             async with session.begin():
                 async with superadmin_scope(session):
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = :id"),
+                        sa.text(purge_tenants_sql("id = :id")),
                         {"id": str(t.tenant)},
                     )
                     await session.execute(

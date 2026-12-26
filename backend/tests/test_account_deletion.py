@@ -35,6 +35,7 @@ import pytest
 from sqlalchemy import text
 
 from app.services import account_deletion
+from harness.tenant_cleanup import purge_tenants_sql
 
 EM_DASH = chr(8212)
 
@@ -147,7 +148,7 @@ async def _cleanup(factory, fx: _Fixture) -> None:
                 )
                 await s.execute(text("DELETE FROM candidates WHERE id = :c"),
                                 {"c": str(fx.candidate_id)})
-                await s.execute(text("DELETE FROM tenants WHERE id = :t"),
+                await s.execute(text(purge_tenants_sql("id = :t")),
                                 {"t": str(fx.tenant_id)})
                 await s.execute(
                     text("DELETE FROM users WHERE id IN (:u, :s)"),

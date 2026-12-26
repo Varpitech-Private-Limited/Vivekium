@@ -51,6 +51,7 @@ from app.models.support import (
 from app.services import support as support_fsm
 from app.services.capabilities import OPEN_SUPPORT_THREADS
 from app.workers import dispatch as dispatch_module
+from harness.tenant_cleanup import purge_tenants_sql
 
 SUPPORT = "/api/v1/support"
 PROVIDER_SUPPORT = "/api/v1/provider/support"
@@ -157,7 +158,7 @@ def world() -> Iterator[World]:
                         {"id": str(w.staff)},
                     )
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = ANY(:ids)"),
+                        sa.text(purge_tenants_sql("id = ANY(:ids)")),
                         {"ids": [str(w.tenant_a), str(w.tenant_b)]},
                     )
 

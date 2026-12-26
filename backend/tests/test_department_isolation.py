@@ -48,6 +48,7 @@ from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
 from app.services import departments, department_access, vhint_view
+from harness.tenant_cleanup import purge_tenants_sql
 
 V1 = "/api/v1"
 
@@ -197,7 +198,7 @@ async def _teardown(w: World) -> None:
         async with engine.begin() as conn:
             await conn.execute(sa.text("SET LOCAL app.bypass_rls = 'on'"))
             await conn.execute(
-                sa.text("DELETE FROM tenants WHERE id = ANY(:ids)"),
+                sa.text(purge_tenants_sql("id = ANY(:ids)")),
                 {"ids": [w.tenant, w.other_tenant]},
             )
     finally:

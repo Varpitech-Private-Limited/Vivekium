@@ -28,6 +28,7 @@ import pytest
 
 from app.models import bgv as bgv_model
 from app.services import bgv as bgv_service
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 # ── The domain matcher: deterministic, words only, never a gate ──────────────
@@ -405,7 +406,7 @@ async def _cleanup_world(factory, w: _World) -> None:
                 await s.execute(text("DELETE FROM users WHERE id = :u"),
                                 {"u": str(w.user_id)})
                 for tenant_id in (w.tenant_a, w.tenant_b, w.tenant_c):
-                    await s.execute(text("DELETE FROM tenants WHERE id = :t"),
+                    await s.execute(text(purge_tenants_sql("id = :t")),
                                     {"t": str(tenant_id)})
 
 

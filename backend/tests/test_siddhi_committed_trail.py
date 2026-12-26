@@ -25,6 +25,7 @@ from sqlalchemy import select, text
 
 from app.services.siddhi import quality_gate, support, trail
 from app.services.siddhi import report as siddhi_report
+from harness.tenant_cleanup import purge_tenants_sql
 
 pytestmark = pytest.mark.asyncio
 
@@ -151,7 +152,7 @@ async def _cleanup(factory, fx: _Fx) -> None:
                 await s.execute(text("DELETE FROM review_dispositions WHERE tenant_id = :t"),
                                 {"t": str(fx.tenant_id)})
                 for tenant in (fx.tenant_id, fx.other_tenant_id):
-                    await s.execute(text("DELETE FROM tenants WHERE id = :t"), {"t": str(tenant)})
+                    await s.execute(text(purge_tenants_sql("id = :t")), {"t": str(tenant)})
                 await s.execute(text("DELETE FROM candidates WHERE id = ANY(:ids)"),
                                 {"ids": [str(value) for value in fx.candidates.values()]})
                 await s.execute(text("DELETE FROM users WHERE id = :u"), {"u": str(fx.decider_id)})

@@ -56,6 +56,7 @@ from app.core.db import superadmin_scope, tenant_scope
 from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
+from harness.tenant_cleanup import purge_tenants_sql
 
 V1 = "/api/v1"
 V2 = "/api/v2"
@@ -224,7 +225,7 @@ def world() -> Iterator[World]:
                         {"ids": [str(w.a.profile), str(w.b.profile)]},
                     )
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = ANY(:ids)"),
+                        sa.text(purge_tenants_sql("id = ANY(:ids)")),
                         {"ids": [str(w.a.tenant), str(w.b.tenant)]},
                     )
                     await session.execute(

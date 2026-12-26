@@ -27,6 +27,7 @@ from app.core import cache
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
 from app.services import chunk_acl, erasure
+from harness.tenant_cleanup import purge_tenants_sql
 
 VECTOR = "[" + ",".join(["0.01"] * 1024) + "]"
 
@@ -164,7 +165,7 @@ async def _cleanup(session, world: World) -> None:
     # erasure receipt depends on. A test that could tidy them away would be
     # testing a database this product does not run on.
     await session.execute(
-        text("DELETE FROM tenants WHERE id = :t"), {"t": str(world.tenant)}
+        text(purge_tenants_sql("id = :t")), {"t": str(world.tenant)}
     )
     await session.commit()
 

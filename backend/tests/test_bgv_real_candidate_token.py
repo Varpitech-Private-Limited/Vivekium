@@ -48,6 +48,7 @@ from tests.candidate_session import close_candidate_session, create_candidate_se
 from tests.test_bgv_documents import (
     _png,
 )
+from harness.tenant_cleanup import purge_tenants_sql
 
 BGV = "/api/v1/bgv"
 PREVIOUS_HR = "people@northwind-systems.example.com"
@@ -139,7 +140,7 @@ async def staff(factory):
                         sa.text("DELETE FROM users WHERE id = :id"), {"id": str(user.id)}
                     )
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = :id"),
+                        sa.text(purge_tenants_sql("id = :id")),
                         {"id": str(tenant_id)},
                     )
 

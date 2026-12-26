@@ -28,6 +28,7 @@ from app.services import cost_telemetry, evaluation_cycles, llm_router
 from app.services.assessment_conversation import generation, slots, writer
 from harness.doubles import interview_model
 from tests import evaluation_fixtures
+from harness.tenant_cleanup import purge_tenants_sql
 
 SKILLS = {"must_have": ("Reconciliation", "Python"), "nice_to_have": ("Reporting",), "behavioural": ("Ownership", "Clear writing")}
 #: In the resume only; a writer is sent it, screened.
@@ -222,7 +223,7 @@ async def world():
     finally:
         async with w.session() as s:
             for tenant in w.tenants:
-                await s.execute(text("DELETE FROM tenants WHERE id = :t"), {"t": tenant})
+                await s.execute(text(purge_tenants_sql("id = :t")), {"t": tenant})
             await s.commit()
         await engine.dispose()
 

@@ -23,6 +23,7 @@ from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
 from app.services.resume_storage import ResumeAsset
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 def engine_and_factory():
@@ -90,7 +91,7 @@ async def drop_employer(
         async with session.begin():
             async with superadmin_scope(session):
                 await session.execute(
-                    text("DELETE FROM tenants WHERE id = :t"),
+                    text(purge_tenants_sql("id = :t")),
                     {"t": str(employer.tenant_id)},
                 )
                 for candidate_id in employer.extra_candidates:

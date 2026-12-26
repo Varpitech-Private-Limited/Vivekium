@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.core.config import get_settings
 from app.core.db import superadmin_scope, tenant_scope
 from app.services.evidence import ledger
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 def _item(
@@ -382,7 +383,7 @@ async def test_evidence_from_another_tenant_is_never_returned() -> None:
         async with factory() as session:
             async with superadmin_scope(session):
                 await session.execute(
-                    text("DELETE FROM tenants WHERE id IN (:a, :b)"),
+                    text(purge_tenants_sql("id IN (:a, :b)")),
                     {"a": str(a_tenant), "b": str(b_tenant)},
                 )
                 await session.commit()
@@ -472,7 +473,7 @@ async def test_superseding_keeps_the_old_row_and_points_at_the_new_one() -> None
         async with factory() as session:
             async with superadmin_scope(session):
                 await session.execute(
-                    text("DELETE FROM tenants WHERE id = :t"), {"t": str(tenant)}
+                    text(purge_tenants_sql("id = :t")), {"t": str(tenant)}
                 )
                 await session.commit()
         await engine.dispose()
@@ -515,7 +516,7 @@ async def test_a_claim_is_one_row_however_many_times_it_is_recorded() -> None:
         async with factory() as session:
             async with superadmin_scope(session):
                 await session.execute(
-                    text("DELETE FROM tenants WHERE id = :t"), {"t": str(tenant)}
+                    text(purge_tenants_sql("id = :t")), {"t": str(tenant)}
                 )
                 await session.commit()
         await engine.dispose()

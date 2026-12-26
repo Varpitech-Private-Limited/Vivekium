@@ -49,6 +49,7 @@ from tests.dashboard_world import (  # noqa: F401 - fixtures used by name
     no_permission_cache,
     schema_is_current,
 )
+from harness.tenant_cleanup import purge_tenants_sql
 
 #: The tenant weight the migration seeds for every tenant: the assessment
 #: counts for 70 of the blended rank. Read by `yukti.ranking` from the row.
@@ -320,7 +321,7 @@ async def _teardown(state: World) -> None:
         async with eng.begin() as conn:
             await conn.execute(sa.text("SET LOCAL app.bypass_rls = 'on'"))
             await conn.execute(
-                sa.text("DELETE FROM tenants WHERE id = :id"), {"id": state.tenant}
+                sa.text(purge_tenants_sql("id = :id")), {"id": state.tenant}
             )
     finally:
         await eng.dispose()

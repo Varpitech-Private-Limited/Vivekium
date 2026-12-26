@@ -35,6 +35,7 @@ from app.models.user import User
 from app.services import credits, demo_access, firebase_auth, razorpay
 from app.services.password_policy import PASSWORD_RULE_DETAIL
 from tests.demo_gate import closed_gate, open_gate
+from harness.tenant_cleanup import purge_tenants_sql
 
 # A proof is accepted and not read. A short value must not be a validation error.
 DUMMY_PROOF = "x" * 16
@@ -230,7 +231,7 @@ async def _wipe(factory, tenant_ids: list) -> None:
         async with superadmin_scope(session):
             for tenant_id in tenant_ids:
                 await session.execute(
-                    text("DELETE FROM tenants WHERE id = :t"), {"t": tenant_id}
+                    text(purge_tenants_sql("id = :t")), {"t": tenant_id}
                 )
 
 

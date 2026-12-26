@@ -29,6 +29,7 @@ from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
 from app.services import bgv_delivery, bgv_form
+from harness.tenant_cleanup import purge_tenants_sql
 
 TTL = 3
 
@@ -217,7 +218,7 @@ def world() -> Iterator[World]:
                         {"id": str(w.candidate)},
                     )
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = :id"),
+                        sa.text(purge_tenants_sql("id = :id")),
                         {"id": str(w.tenant)},
                     )
 
