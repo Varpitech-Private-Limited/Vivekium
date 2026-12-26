@@ -59,6 +59,8 @@ from app.models.assessment import AssessmentConversation
 from app.models.candidate import JobCandidateLink
 from app.models.job import Job
 from app.services import cost_telemetry, ppi_interview
+from app.services.activity import events as ev
+from app.services.activity.stream import ActivityStream
 from app.services.assessment_pipeline import checkpoints, composition, grading, persistence
 from app.services.assessment_pipeline import evidence as stage_evidence
 from app.services.assessment_pipeline.types import (
@@ -130,13 +132,18 @@ def _note(gap_analysis_json: dict[str, Any]) -> str | None:
 
 
 async def run_assessment(
-    session: AsyncSession, job: Job, link: JobCandidateLink
+    session: AsyncSession,
+    job: Job,
+    link: JobCandidateLink,
+    activity: ActivityStream | None = None,
 ) -> RunResult:
     """Grade one application with Miti and write its V-HINT Analysis. One way.
 
     The caller (the scoring task) holds the advisory lock and has already
     checked that no report exists, so a report found by the insert is a
-    defect and raises. The caller commits.
+    defect and raises. The caller commits. `activity` hears each milestone
+    as it is reached; the grading is the same without it. A resumed run
+    reaches no grading milestone, because it pays for none.
 
     * **No conversation, no contract, no report.** Gate G1 reads the snapshot
       the conversation is bound to, so `ScorecardUnavailable`.
@@ -145,6 +152,7 @@ async def run_assessment(
     """
     from app.services.miti import live as miti_live  # noqa: PLC0415
 
+    reached = activity.emit if activity is not None else (lambda kind: None)
     conversation = (
         await session.execute(
             select(AssessmentConversation).where(
@@ -186,6 +194,7 @@ async def run_assessment(
     async with cost_telemetry.record_for(
         session, tenant_id=job.tenant_id, job_id=job.id, link_id=link.id
     ):
+        reached(ev.DOCUMENT_PARSED)
         inputs = await stage_evidence.load_inputs(
             session,
             job=job,
@@ -206,6 +215,7 @@ async def run_assessment(
             # from it. A paper has none.
             if not is_paper:
                 await stage_evidence.ensure_transcript_indexed(session, link.id)
+            reached(ev.SKILLS_COMPARED)
             miti = await grading.grade(
                 session, inputs, allow_incomplete=final_attempt, provenance=provenance
             )
@@ -241,6 +251,7 @@ async def run_assessment(
                     "miti.not_assessed_final_report link_id=%s attempts=%d skills=%d",
                     link.id, attempt, len(failed_skills),
                 )
+            reached(ev.EVIDENCE_GROUNDED)
             uncertainty = await grading.evidence_uncertainty(session, inputs)
             compose = composition.compose_paper if is_paper else composition.compose
             composed = await compose(
@@ -267,6 +278,7 @@ async def run_assessment(
             attempt = int(saved["attempt"])
             fields, dimensions, working = saved["fields"], saved["dimensions"], saved["working"]
             provenance = ProvenanceRecorder.restore(saved["provenance"])
+        reached(ev.RESULTS_RECORDED)
         report_id = await persistence.write_report(
             session,
             inputs,

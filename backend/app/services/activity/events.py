@@ -49,6 +49,7 @@ TASK_ASSESSMENT_REPORT = "assessment_report"
 TASK_SESSION_RECORD = "assessment_session_record"
 # Reading one uploaded resume (`pickready.parse_resume`).
 TASK_RESUME_INTAKE = "resume_intake"
+TASK_ASSESSMENT_GRADING = "assessment_grading"
 
 TASK_KINDS: frozenset[str] = frozenset(
     {
@@ -57,6 +58,7 @@ TASK_KINDS: frozenset[str] = frozenset(
         # The record of the monitored session.
         TASK_SESSION_RECORD,
         TASK_RESUME_INTAKE,
+        TASK_ASSESSMENT_GRADING,
     }
 )
 

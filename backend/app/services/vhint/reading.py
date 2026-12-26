@@ -66,13 +66,15 @@ WRITING_MESSAGE = "The V-HINT Analysis is being written."
 
 
 def activity_key(link_id: UUID | str) -> str:
-    """Where `pickready.generate_vhint_analysis` publishes its milestones, and
-    `pickready.generate_proctoring_report` the session record's before them."""
+    """Where the grading (`pickready.run_functional_assessment`), the session
+    record (`pickready.generate_proctoring_report`) and the writing
+    (`pickready.generate_vhint_analysis`) publish their milestones."""
     return f"vhint-activity:{link_id}"
 
 
 async def writing_activity(link_id: UUID) -> dict[str, Any] | None:
-    """The milestones of the run writing this report, or None before one starts."""
+    """The milestones of the run grading or writing this report, or None
+    before one starts."""
     from app.workers import status  # the read path only: no worker import at load
 
     payload = (await status.read(activity_key(link_id))).payload
@@ -502,7 +504,7 @@ async def state(session: AsyncSession, link: JobCandidateLink) -> dict[str, Any]
         if conversation is None or conversation.started_at is None:
             return waiting(WAIT_START)
         if conversation.completed_at is not None or conversation.submit_reason is not None:
-            return writing(REVIEWING_MESSAGE)
+            return writing(REVIEWING_MESSAGE) | {"activity": await writing_activity(link.id)}
         if conversation.status == "terminated":
             return waiting(WAIT_STOPPED)
         return waiting(WAIT_FINISH)
