@@ -30,8 +30,8 @@ Total live spend: at most about USD 4.2 of the USD 10 cap (the first attack run'
 ## Not checked
 
 - Grade accuracy: no human labels exist. Every quality claim waits for Saravan's first labelled batch.
-- The Sol and Astra tiers: no key; `CRITERION_RUBRICS` and the cascade's third grade stay off.
-- Live: the embedding comparison (R2), the Luna/Terra/Sol comparison, the drift reference run, the full attack runner over every builder.
+- The Astra tier: no key. Sol was checked later the same day ([HUMALLIGENCE_SOL_GRADING_2026-12-26.md](HUMALLIGENCE_SOL_GRADING_2026-12-26.md)).
+- Live: the Luna/Terra/Sol comparison over a labelled set (`eval_live --compare` needs a grader factory and labels; the old against new grading check in the Sol record is the nearest measurement). The embedding comparison (R2) and the drift reference run are below.
 - Production behaviour of every new setting; nothing was deployed. The AI alarms and the nightly health task are not behind a setting and would be created at the next release.
 
 ## Reranker comparison (R1), live, 2026-12-26
@@ -59,3 +59,19 @@ The two cross-encoders tie within the set's noise and both far beat the lexical 
 | city | no (city is not scrubbed) | 0 of 2 |
 
 Where the prompts were byte-identical, a flip cannot come from the attribute: it is the model answering one prompt two ways (here `experience` moving between "strong" and "some"). That is run-to-run disagreement, measured live for the first time, and the case for `YUKTI_REREAD` (majority of three on borderline verdicts) and for the release gate's self-agreement floor. No evidence of attribute bias at this sample size; two reads per variant cannot show its absence either.
+
+## Embedding comparison (R2), live, 2026-12-26
+
+`python -m app.scripts.compare_embeddings --variant today=voyage-4,voyage-4 --variant large_docs=voyage-4-large,voyage-4 --variant context=voyage-context-4,voyage-context-4,contextualized` on the same golden set (60 queries).
+
+| Variant | recall@5 | nDCG@5 | recall@10 | nDCG@10 |
+|---|---|---|---|---|
+| voyage-4 documents and queries (today) | 0.717 | 0.669 | 0.792 | 0.698 |
+| voyage-4-large documents, voyage-4 queries | 0.725 | 0.667 | 0.792 | 0.691 |
+| voyage-context-4, contextualized | 0.722 | 0.683 | 0.814 | 0.713 |
+
+The spread is within 0.02 nDCG@10, and the set sends each chunk as a one-chunk document, so it does not measure what contextualized embedding is for. The default stays voyage-4: a change is a full re-embed and this result does not justify one. `EMBEDDING_CONTEXTUALIZED` stays off.
+
+## Drift reference run, live, 2026-12-26
+
+`python -m app.scripts.drift_check --record` stored 24 grades from the 5 synthetic drift cases in `backend/app/evaluation/drift/stored_run.json` (code defaults, development keys). An immediate `drift_check --check` agreed on 24 of 24 (agreement 1.0, threshold 0.9). The weekly task `pickready.check_ai_drift` stays off (`AI_DRIFT_CHECK_ENABLED`), because every case is a paid call; the reference now exists for when it is turned on. Spend under USD 0.10.
