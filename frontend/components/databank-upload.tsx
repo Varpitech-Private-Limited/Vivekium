@@ -9,12 +9,16 @@
 // assessment. The tag is provenance, not a different code path.
 //
 // Parsing is dispatched, never run in the request, so this returns as soon as
-// the files are stored and the ratings fill in afterwards.
+// the files are stored and the ratings fill in afterwards. Meanwhile each
+// resume's reading is shown as AI Matching shows its run: the parse's own
+// milestones, polled here until every one has ended.
 
 import * as React from "react";
 import { Loader2, Upload } from "lucide-react";
 
-import { apiFetch } from "@/lib/api";
+import { AiActivityIndicator, useAiActivity } from "@/components/ai-activity";
+import { api, apiFetch } from "@/lib/api";
+import type { AiActivityPayload } from "@/lib/ai-activity";
 import { uploadDirect } from "@/lib/direct-upload";
 import { apiErrorMessage } from "@/lib/validation-errors";
 import { cn } from "@/lib/utils";
@@ -29,6 +33,71 @@ interface UploadResult {
   ok: boolean;
   error?: string | null;
   identified?: boolean;
+  profile_id?: string | null;
+}
+
+interface Reading {
+  profile_id: string;
+  activity?: AiActivityPayload | null;
+}
+
+/** How often the resumes being read are asked about again. */
+export const READING_POLL_MS = 3000;
+// shortcut: stops asking after ten minutes even if a reading never started; a
+// worker that far behind is the queue's problem, not this screen's.
+const MAX_POLLS = 200;
+
+const ENDED = new Set(["done", "error", "cancelled"]);
+
+/** One resume's reading, in the shared activity line. */
+function ResumeReading({ filename, activity }: { filename: string; activity?: AiActivityPayload | null }) {
+  const view = useAiActivity(activity?.operation_id ?? "");
+  const { report } = view;
+  React.useEffect(() => {
+    report(activity);
+  }, [activity, report]);
+  return (
+    <li className="space-y-0.5">
+      <span className="text-xs font-medium">{filename}</span>
+      {activity ? (
+        <AiActivityIndicator activity={view} />
+      ) : (
+        <p className="text-xs text-muted-foreground">Waiting to be read.</p>
+      )}
+    </li>
+  );
+}
+
+/** The resumes just uploaded, each followed until its reading has ended. */
+function ResumeReadings({ jobId, files }: { jobId: string; files: { profileId: string; filename: string }[] }) {
+  const [readings, setReadings] = React.useState<Record<string, AiActivityPayload | null | undefined>>({});
+  const [polls, setPolls] = React.useState(0);
+
+  const ended =
+    files.length > 0 && files.every((f) => ENDED.has(readings[f.profileId]?.state ?? ""));
+
+  React.useEffect(() => {
+    if (ended || polls >= MAX_POLLS) return;
+    const query = files.map((f) => `profile_id=${encodeURIComponent(f.profileId)}`).join("&");
+    const timer = window.setTimeout(() => {
+      api<{ readings: Reading[] }>(`/jobs/${jobId}/candidates/databank/reading?${query}`)
+        .then((data) =>
+          setReadings(Object.fromEntries(data.readings.map((r) => [r.profile_id, r.activity])))
+        )
+        // A missed poll keeps what is on screen and asks again next time.
+        .catch(() => undefined)
+        .finally(() => setPolls((count) => count + 1));
+    }, READING_POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [jobId, files, ended, polls]);
+
+  return (
+    <ul aria-label="Resumes being read" className="mt-2 space-y-2">
+      {files.map((f) => (
+        <ResumeReading key={f.profileId} filename={f.filename} activity={readings[f.profileId]} />
+      ))}
+    </ul>
+  );
 }
 
 interface UploadResponse {
@@ -51,6 +120,7 @@ export function DatabankUpload({
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [busy, setBusy] = React.useState(false);
   const [failures, setFailures] = React.useState<UploadResult[]>([]);
+  const [reading, setReading] = React.useState<{ profileId: string; filename: string }[]>([]);
 
   const upload = async (files: FileList) => {
     if (files.length === 0) return;
@@ -65,6 +135,7 @@ export function DatabankUpload({
 
     setBusy(true);
     setFailures([]);
+    setReading([]);
     try {
       // Each resume goes straight to storage and is checked on arrival (task
       // 3.7). A file the checks refuse is listed with its reason; the others
@@ -114,9 +185,14 @@ export function DatabankUpload({
       // Partial success is expected and fine: one unreadable PDF must not
       // discard the other twenty-four. The server answers in upload order and
       // the browser knows each file's name.
-      const serverFailures = (data.results ?? [])
-        .map((result, index) => ({ ...result, filename: accepted[index] ?? result.filename }))
-        .filter((r) => !r.ok);
+      const named = (data.results ?? []).map((result, index) => ({
+        ...result,
+        filename: accepted[index] ?? result.filename,
+      }));
+      const serverFailures = named.filter((r) => !r.ok);
+      setReading(
+        named.flatMap((r) => (r.ok && r.profile_id ? [{ profileId: r.profile_id, filename: r.filename }] : []))
+      );
       const failed = refused.length + data.failed;
       setFailures([...refused, ...serverFailures]);
       toast({
@@ -181,6 +257,7 @@ export function DatabankUpload({
             ))}
           </ul>
         ) : null}
+        {reading.length > 0 ? <ResumeReadings jobId={jobId} files={reading} /> : null}
       </div>
     </div>
   );

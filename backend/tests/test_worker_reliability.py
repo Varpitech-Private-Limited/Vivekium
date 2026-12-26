@@ -357,7 +357,11 @@ async def test_a_lost_send_never_repeats_a_paid_parse(candidate, monkeypatch) ->
     monkeypatch.setattr(resume_parsing, "extract_structured_fields", extract)
     monkeypatch.setattr(resume_parsing, "embed", embed)
     monkeypatch.setattr(dispatch, "_send", refuse)
-    await asyncio.to_thread(tasks.parse_resume, str(profile))  # must not raise: a raise pays again
+    await asyncio.to_thread(
+        tasks.parse_resume,
+        TaskContext(run_id="run-1", name="", attempt=1, max_attempts=3),
+        str(profile),
+    )  # must not raise: a raise pays again
 
     assert len(paid) == 1
     queued = await _rows(

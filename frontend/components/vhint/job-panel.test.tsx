@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { uploadDirect } from "@/lib/direct-upload";
 import { VHintJobPanel } from "./job-panel";
-import type { VHintSettings } from "./types";
+import type { VHintListRow, VHintSettings } from "./types";
 
 vi.mock("@/lib/api", () => ({ api: vi.fn() }));
 const granted = vi.hoisted(() => ({ caps: new Set<string>() }));
@@ -59,6 +59,23 @@ describe("the candidate list", () => {
     render(<VHintJobPanel jobId="j" />);
     expect(await screen.findByRole("heading", { name: "Candidates" })).toBeTruthy();
     await waitFor(() => expect(asked()).toBe(true));
+  });
+
+  it("shows the AI at work on an Analysis being written, and opens its report page", async () => {
+    const writing = "The assessment is finished. The V-HINT Analysis is being written.";
+    const rows: VHintListRow[] = [
+      { link_id: "l1", candidate_name: "Asha", status: "Processing", detail: writing, phrase: null, grades: null, decision: null },
+      { link_id: "l2", candidate_name: "Ravi", status: "Not available", detail: "Could not be written.", phrase: null, grades: null, decision: null },
+    ];
+    vi.mocked(api).mockImplementation(async (path: string) =>
+      (path.endsWith("/analyses") ? rows : settings) as never
+    );
+    granted.caps = new Set(["view_candidate_reports"]);
+    const { container } = render(<VHintJobPanel jobId="j" />);
+    expect((await screen.findByText(writing)).getAttribute("role")).toBe("status");
+    expect(container.querySelectorAll(".vk-ai-mark")).toHaveLength(1);
+    expect(screen.getByText("Could not be written.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Asha" }).getAttribute("href")).toBe("/org/jobs/j/vhint/l1");
   });
 });
 

@@ -59,6 +59,8 @@ from app.schemas.jobs import (
     DatabankInviteIn,
     DatabankInviteOut,
     DatabankInviteResultOut,
+    DatabankReadingOut,
+    DatabankReadingsOut,
     DatabankUploadOut,
     DatabankUploadResultOut,
     JDGenerateIn,
@@ -99,6 +101,7 @@ from app.services import candidate_identity
 from app.services import candidate_updates
 from app.services import hiring_pipeline
 from app.services import rbac
+from app.services import resume_parsing
 from app.services import skills
 from app.services import status_hygiene
 from app.services import telemetry_events
@@ -2097,6 +2100,45 @@ async def upload_databank_candidates(
         created=len(created),
         failed=len(results) - len(created),
         results=results,
+    )
+
+
+@router.get(
+    "/{job_id}/candidates/databank/reading",
+    response_model=DatabankReadingsOut,
+    response_model_exclude_none=True,
+)
+async def databank_reading(
+    job_id: uuid.UUID,
+    profile_id: list[uuid.UUID] = Query(default=[], max_length=MAX_DATABANK_FILES),
+    user: CurrentUser = Depends(require_capability(caps.UPLOAD_RESUMES)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> DatabankReadingsOut:
+    """What the AI is doing with each resume just uploaded to this job.
+
+    Polled by the upload screen until every reading has ended. Only resumes
+    linked to THIS job are answered, so a profile id from elsewhere reads as
+    nothing rather than as somebody else's resume.
+    """
+    job = await _get_visible_job(session, user, job_id)
+    linked = set(
+        (
+            await session.execute(
+                select(JobCandidateLink.profile_id).where(
+                    JobCandidateLink.job_id == job.id,
+                    JobCandidateLink.profile_id.in_(profile_id),
+                )
+            )
+        ).scalars()
+    ) if profile_id else set()
+    return DatabankReadingsOut(
+        readings=[
+            DatabankReadingOut(
+                profile_id=pid, activity=await resume_parsing.reading_activity(pid)
+            )
+            for pid in dict.fromkeys(profile_id)
+            if pid in linked
+        ]
     )
 
 

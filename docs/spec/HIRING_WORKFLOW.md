@@ -131,6 +131,14 @@ The Hiring Manager (or HR and Recruitment Managers) owns the Skills. Sutra draft
   uploaded resume as `applied`. That row says a person read this job, wanted
   it, and submitted an application with their notice period in it. None of that
   happened. Every count, funnel and "applicants" figure inherited the claim.
+- **Each uploaded resume is shown being read.** Under the upload button, every
+  file the upload accepted lists the milestones `pickready.parse_resume`
+  really reaches (workflow "Reading this resume" in `services/activity/`):
+  opening the file, reading its text, sorting it into the fixed fields, the
+  semantic form, saving to the profile, then done or could not be read. The
+  screen asks `GET /jobs/{id}/candidates/databank/reading` every three seconds
+  until every reading has ended. Indexing and Yukti's reading are separate
+  tasks after the parse and are not shown.
 - **The invitation** (`POST /jobs/{id}/candidates/databank/invite`) sends an
   email asking them to sign in and apply. It moves nobody: being emailed is not
   applying. Every skip is reported, never swallowed; an unidentifiable resume

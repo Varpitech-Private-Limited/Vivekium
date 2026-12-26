@@ -5,6 +5,7 @@
 import * as React from "react";
 import Link from "next/link";
 
+import { VivekiumAiMark } from "@/components/brand";
 import { InlineError, LoadingFields } from "@/components/page-primitives";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -299,11 +300,21 @@ function CandidateList({ jobId, rows }: { jobId: string; rows: VHintListRow[] })
             <Link className="font-semibold underline" href={`/org/jobs/${jobId}/vhint/${row.link_id}`}>
               {row.candidate_name ?? "Candidate"}
             </Link>
-            <RatingLabel label={row.phrase} />
+            {row.phrase ? <RatingLabel label={row.phrase} /> : null}
           </p>
-          <p className="text-sm">
-            {PARAMETERS.map(([key, label]) => `${label}: ${row.grades[key]}`).join(", ")}
-          </p>
+          {row.grades ? (
+            <p className="text-sm">
+              {PARAMETERS.map(([key, label]) => `${label}: ${row.grades?.[key]}`).join(", ")}
+            </p>
+          ) : row.status === "Processing" ? (
+            // The report page shows the writing as it happens.
+            <p className="flex items-start gap-2 text-sm">
+              <VivekiumAiMark size={16} thinking />
+              <span role="status">{row.detail}</span>
+            </p>
+          ) : (
+            <p className="text-sm">{row.detail}</p>
+          )}
           {row.decision ? (
             <p className="text-sm text-muted-foreground">Decision: {row.decision}</p>
           ) : null}

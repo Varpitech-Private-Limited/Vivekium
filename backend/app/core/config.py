@@ -647,8 +647,10 @@ class Settings(BaseSettings):
     # ── Miti's bounded retry of a not-assessed run (PLAN-p5 P5-D4, WP5-D) ────
     #: A scoring run in which some skill could not be assessed (a model
     #: failure on every substantive answer) writes NO report on attempts before
-    #: this one: the hourly
-    #: `pickready.release_held_assessments` sweep re-dispatches it. On this
+    #: this one: `functional_assessment` orders
+    #: `pickready.release_held_assessments` five minutes later, and its nightly
+    #: run is the backstop. A skill nobody was asked about never holds a report
+    #: (`MitiResult.retryable`): it is stated "Not assessed" at once. On this
     #: attempt the report IS written, those skills stated "Not assessed", the
     #: report routed to a person, and `miti.not_assessed_final_report` logged
     #: at ERROR for the CloudWatch alarm. A report is permanent, so a

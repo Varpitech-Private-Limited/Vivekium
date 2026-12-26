@@ -67,8 +67,11 @@ def generate_proctoring_report(ctx: TaskContext, link_id: str):
         OUTCOME_COMPLETED,
         ProctoringSession,
     )
+    from app.services.activity import events as ev
+    from app.services.activity.stream import ActivityStream
     from app.services.proctoring import report as proctoring_report
     from app.services.proctoring.config import get_config
+    from app.services.vhint import reading
 
     async def _task():
         try:
@@ -124,15 +127,33 @@ def generate_proctoring_report(ctx: TaskContext, link_id: str):
                 ps.ended_at = conversation.completed_at
                 ps.updated_at = now
                 await session.flush()
-            await proctoring_report.generate(session, ps)
-            # D9: the V-HINT Analysis needs this report and the graded one, and
-            # is ordered by whichever commits last. `vhint.gate` decides.
-            dispatch_after_commit(
-                session, "pickready.generate_vhint_analysis", args=[str(link_id)],
-                resource_type="job_candidate_link", resource_id=ps.job_candidate_link_id,
-                idempotent=True, tenant_id=ps.tenant_id,
+            # Published where the report screen follows the V-HINT writing, as
+            # its own operation, so the screen shows this step before that one.
+            key = reading.activity_key(ps.job_candidate_link_id)
+            activity = ActivityStream(
+                ev.TASK_SESSION_RECORD,
+                operation_id=f"{key}:session:{ctx.run_id}",
+                publish=lambda payload: ctx.publish(payload, run_id=key),
             )
-            await session.commit()
+            try:
+                await proctoring_report.generate(session, ps, activity)
+                # D9: the V-HINT Analysis needs this report and the graded one, and
+                # is ordered by whichever commits last. `vhint.gate` decides.
+                dispatch_after_commit(
+                    session, "pickready.generate_vhint_analysis", args=[str(link_id)],
+                    resource_type="job_candidate_link", resource_id=ps.job_candidate_link_id,
+                    idempotent=True, tenant_id=ps.tenant_id,
+                )
+                await session.commit()
+            except Exception:
+                # A run that will be retried is not the end of the record.
+                if ctx.is_final_attempt:
+                    activity.fail()
+                raise
+            # A report that already existed was written by another run: saying
+            # anything now would cover the V-HINT writing that run ordered.
+            if activity.lines:
+                activity.complete()
     _run(_task())
 
 

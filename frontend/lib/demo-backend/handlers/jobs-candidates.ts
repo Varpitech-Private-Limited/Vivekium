@@ -468,6 +468,13 @@ route("POST", "/jobs/:id/candidates/databank", async ({ params, form }) => {
   return { received: uploads.length, created, failed: uploads.length - created, results };
 });
 
+/** What the AI is doing with each resume just uploaded. The demo reads a resume
+ * while it is uploaded, so nothing is ever still being read. */
+route("GET", "/jobs/:id/candidates/databank/reading", async ({ params }) => {
+  await onJob(params.id, "upload_resumes", "Your role on this job does not add candidate profiles.");
+  return { readings: [] };
+});
+
 /** Invite sourced people to apply. Applying stays theirs to do. */
 route("POST", "/jobs/:id/candidates/databank/invite", async ({ params, body }) => {
   const { s, job, member } = await onJob(params.id, "send_outreach", "Your role on this job does not contact candidates.");

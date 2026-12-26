@@ -434,7 +434,7 @@ async def _run(task, *args) -> None:
 
 
 async def _grade(world) -> None:
-    await _run(tasks.run_functional_assessment, str(world.link))
+    await _run(tasks.run_functional_assessment, FIRST, str(world.link))
 
 
 async def _monitored(world) -> None:

@@ -130,6 +130,20 @@ class MitiResult:
         return all(grade.status != ANSWER_NOT_ASSESSED for grade in self.skills)
 
     @property
+    def retryable(self) -> bool:
+        """A skill ended `not_assessed` for a reason a later run can change.
+
+        A skill nobody was asked about (`no_question_issued`) stays unasked
+        however often the run repeats, so waiting for a retry only delays the
+        report: it is written now with that skill stated "Not assessed".
+        """
+        return any(
+            grade.status == ANSWER_NOT_ASSESSED
+            and any(item.failure != items.FAILURE_NO_QUESTION for item in grade.items)
+            for grade in self.skills
+        )
+
+    @property
     def not_assessed_skills(self) -> list[str]:
         return [grade.name for grade in self.skills if grade.status == ANSWER_NOT_ASSESSED]
 
@@ -427,7 +441,7 @@ async def evaluate_application(
         passages=passages,
     )
     result = MitiResult(contract=contract, skills=skill_grades)
-    if not result.complete and not allow_incomplete:
+    if result.retryable and not allow_incomplete:
         logger.warning(
             "miti.not_assessed link_id=%s conversation_id=%s skills=%d",
             link.id, conversation_id, len(result.not_assessed_skills),

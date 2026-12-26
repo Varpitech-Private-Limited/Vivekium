@@ -33,7 +33,11 @@ export interface VHintSettings {
 export interface VHintListRow {
   link_id: string;
   candidate_name: string | null;
-  phrase: string;
-  grades: Record<"A" | "B" | "C" | "D", string>;
+  /** "Available", or a finished assessment whose Analysis is not there yet. */
+  status: "Available" | "Processing" | "Not available";
+  /** The server's sentence while there is no Analysis. */
+  detail: string | null;
+  phrase: string | null;
+  grades: Record<"A" | "B" | "C" | "D", string> | null;
   decision: string | null;
 }

@@ -16,6 +16,7 @@ from app.services import llm_router, rating
 from app.services.assessment_contract import ContractSkill
 from app.services.miti import aggregation, paper
 from app.workers import dispatch, tasks
+from app.workers.runtime import TaskContext
 from tests import conversation_world as cw
 from tests import paper_world as pw
 from tests.candidate_session import close_candidate_session, create_candidate_session
@@ -163,7 +164,8 @@ def no_model(monkeypatch):
 
 
 async def _score(link: uuid.UUID) -> None:
-    await asyncio.to_thread(tasks.run_functional_assessment, str(link))
+    ctx = TaskContext(run_id="", name="pickready.run_functional_assessment", attempt=1, max_attempts=2)
+    await asyncio.to_thread(tasks.run_functional_assessment, ctx, str(link))
 
 
 async def test_the_task_grades_a_paper_once_with_no_model_call(candidate, no_model) -> None:

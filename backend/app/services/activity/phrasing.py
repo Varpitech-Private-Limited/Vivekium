@@ -98,6 +98,8 @@ MAX_TEXT_FACT_CHARS = 80
 
 _MATCHING = ev.TASK_JOB_CANDIDATE_MATCHING
 _REPORT = ev.TASK_ASSESSMENT_REPORT
+_RESUME = ev.TASK_RESUME_INTAKE
+_GRADING = ev.TASK_ASSESSMENT_GRADING
 
 PHRASING: dict[tuple[str, str], Phrase] = {
     # ── AI Matching: Yukti reads every candidate on a job against that job's
@@ -154,8 +156,38 @@ PHRASING: dict[tuple[str, str], Phrase] = {
     (_MATCHING, ev.TASK_CANCELLED): Phrase(
         plain="This AI Matching run was stopped before it finished.",
     ),
-    # ── Scoring one candidate's assessment and writing their V-HINT Analysis
-    #    (`pickready.run_functional_assessment`). Every shared event kind below
+    # ── Grading one candidate's answers (`pickready.run_functional_assessment`).
+    #    Cancelled is how a run that could not grade every answer ends: it
+    #    writes no report and the nightly sweep orders it again.
+    (_GRADING, ev.TASK_STARTED): Phrase(
+        plain="Opening this candidate's finished assessment to grade the answers.",
+    ),
+    (_GRADING, ev.DOCUMENT_PARSED): Phrase(
+        plain="Reading the transcript of this candidate's assessment.",
+    ),
+    (_GRADING, ev.SKILLS_COMPARED): Phrase(
+        plain="Grading each answer against the skills this assessment was set on.",
+    ),
+    (_GRADING, ev.EVIDENCE_GROUNDED): Phrase(
+        plain="Writing the remarks for each skill and checking every quoted line against the transcript.",
+    ),
+    (_GRADING, ev.RESULTS_RECORDED): Phrase(
+        plain="Filing the graded answers against this application.",
+    ),
+    (_GRADING, ev.STEP_UNAVAILABLE): Phrase(
+        plain="One step of this grading could not be completed, so nothing from it is presented as finished.",
+    ),
+    (_GRADING, ev.TASK_COMPLETED): Phrase(
+        plain="The answers are graded. The V-HINT Analysis is written next.",
+    ),
+    (_GRADING, ev.TASK_FAILED): Phrase(
+        plain="Vivekium could not finish grading this candidate's answers. Grading is tried again later.",
+    ),
+    (_GRADING, ev.TASK_CANCELLED): Phrase(
+        plain="Grading stopped before every answer was graded, and is tried again later.",
+    ),
+    # ── Writing one candidate's V-HINT Analysis from the graded report
+    #    (`pickready.generate_vhint_analysis`). Every shared event kind below
     #    reads differently from its matching twin, which is the property Case 3
     #    section 8 asks for.
     (_REPORT, ev.TASK_STARTED): Phrase(
@@ -193,6 +225,64 @@ PHRASING: dict[tuple[str, str], Phrase] = {
     (_REPORT, ev.TASK_CANCELLED): Phrase(
         plain="Report writing was stopped before it finished.",
     ),
+    # ── The record of the monitored session (`pickready.generate_proctoring_report`).
+    #    Each line names the step being taken and never what the record says:
+    #    the proctoring wording rules (`services/proctoring/phrasing.py`) allow
+    #    no accusation and no score, and a status has not read the findings.
+    (ev.TASK_SESSION_RECORD, ev.TASK_STARTED): Phrase(
+        plain="Opening the record of this candidate's assessment session.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.DOCUMENT_PARSED): Phrase(
+        plain="Reading what was recorded while the assessment was monitored.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.EVIDENCE_GROUNDED): Phrase(
+        plain="Placing each recorded moment under screen, camera, audio or answers, in the order it happened.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.RESULTS_RECORDED): Phrase(
+        plain="Filing the record of the session against this application.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.STEP_UNAVAILABLE): Phrase(
+        plain="One step of this record could not be completed, so nothing from it is presented as finished.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.TASK_COMPLETED): Phrase(
+        plain="The record of the assessment session is ready. The V-HINT Analysis is written next.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.TASK_FAILED): Phrase(
+        plain="Vivekium could not finish the record of this assessment session. It is retried automatically.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.TASK_CANCELLED): Phrase(
+        plain="Preparing the record of this assessment session was stopped before it finished.",
+    ),
+    # ── Reading one uploaded resume (`pickready.parse_resume`). Indexing and
+    #    Yukti's reading are their own tasks, dispatched after this one ends,
+    #    so the completion line names them as next rather than as done.
+    (_RESUME, ev.TASK_STARTED): Phrase(
+        plain="Opening the resume file that was uploaded.",
+    ),
+    (_RESUME, ev.DOCUMENT_PARSED): Phrase(
+        plain="Reading the text of this resume.",
+    ),
+    (_RESUME, ev.FIELDS_EXTRACTED): Phrase(
+        plain="Sorting this resume into skills, experience, education and employment history.",
+    ),
+    (_RESUME, ev.INPUT_PREPARED): Phrase(
+        plain="Turning this resume into the semantic form that retrieval searches.",
+    ),
+    (_RESUME, ev.RESULTS_RECORDED): Phrase(
+        plain="Saving what was read to this candidate's profile.",
+    ),
+    (_RESUME, ev.STEP_UNAVAILABLE): Phrase(
+        plain="One step of reading this resume could not be completed, so the rest was saved without it.",
+    ),
+    (_RESUME, ev.TASK_COMPLETED): Phrase(
+        plain="This resume has been read and saved. Indexing it and checking it against the job follow next.",
+    ),
+    (_RESUME, ev.TASK_FAILED): Phrase(
+        plain="Vivekium could not read this resume. Please check the file and upload it again.",
+    ),
+    (_RESUME, ev.TASK_CANCELLED): Phrase(
+        plain="Reading this resume was stopped before it finished.",
+    ),
 }
 
 
@@ -205,6 +295,10 @@ PHRASING: dict[tuple[str, str], Phrase] = {
 TASK_DEFAULT: dict[str, str] = {
     _MATCHING: "Working through the candidates linked to this job.",
     _REPORT: "Working through this candidate's assessment.",
+    # The record of the monitored session.
+    ev.TASK_SESSION_RECORD: "Working through the record of this assessment session.",
+    _RESUME: "Working through this resume.",
+    _GRADING: "Working through this candidate's answers.",
 }
 
 #: Priority 4, and the only sentence in this module that says nothing about the

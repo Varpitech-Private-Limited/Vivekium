@@ -18,6 +18,7 @@ at one call site is a rule the next entry breaks, which is the argument
 from __future__ import annotations
 
 import inspect
+import itertools
 import re
 
 import pytest
@@ -83,8 +84,8 @@ def test_two_tasks_render_the_same_event_kind_into_different_lines():
 def test_a_whole_run_of_each_workflow_shares_no_sentence_with_the_other():
     """Two different requests must not produce the same activity messages.
 
-    The prohibition is on the SEQUENCE, not on one line, so this walks both
-    declared workflows end to end and compares the transcripts.
+    The prohibition is on the SEQUENCE, not on one line, so this walks every
+    declared workflow end to end and compares the transcripts pairwise.
     """
     transcripts = {}
     for task, workflow in workflows.WORKFLOWS.items():
@@ -93,11 +94,9 @@ def test_a_whole_run_of_each_workflow_shares_no_sentence_with_the_other():
             run.emit(kind)
         run.complete()
         transcripts[task] = [line.text for line in run.lines]
-    matching, report = (
-        transcripts[ev.TASK_JOB_CANDIDATE_MATCHING],
-        transcripts[ev.TASK_ASSESSMENT_REPORT],
-    )
-    assert not set(matching) & set(report)
+    assert len(transcripts) >= 3  # matching, grading and writing
+    for one, other in itertools.combinations(transcripts, 2):
+        assert not set(transcripts[one]) & set(transcripts[other]), (one, other)
 
 
 # ── No generic rotation, and no timer ───────────────────────────────────────
@@ -682,6 +681,23 @@ def test_every_v_hint_stage_is_emitted_by_the_writer():
     assert "activity.complete()" in source and "activity.fail()" in source
 
 
+def test_every_grading_stage_is_emitted_by_the_scoring_run():
+    """The same promise for the grading the recruiter watches before the writing."""
+    from app.services import functional_assessment
+    from app.workers import tasks
+
+    source = inspect.getsource(functional_assessment) + inspect.getsource(
+        tasks.run_functional_assessment
+    )
+    stages = workflows.WORKFLOWS[ev.TASK_ASSESSMENT_GRADING].stages
+    assert len(stages) >= 4  # positive control: the declaration was found
+    missing = [s for s in stages if f"ev.{_event_constant(s)}" not in source]
+    assert missing == []
+    assert "activity.complete()" in source and "activity.fail()" in source
+    # A not-assessed run is graded again by the sweep, so it never reads failed.
+    assert "RUN_NOT_ASSESSED" in source and "activity.cancel()" in source
+
+
 async def test_the_writing_run_is_read_back_by_application():
     """The report screen finds the run by application, never by run id."""
     import uuid
@@ -702,3 +718,90 @@ async def test_the_writing_run_is_read_back_by_application():
     assert said["operation_id"] == run.operation_id
     assert said["label"] == "Writing the V-HINT Analysis"
     assert said["line"]["kind"] == ev.DOCUMENT_PARSED
+
+
+# ── The record of the monitored session (`pickready.generate_proctoring_report`)
+
+
+def test_every_session_record_stage_is_emitted_by_the_report_task():
+    """A declared milestone nothing emits would sit pending on the report screen."""
+    from app.services.proctoring import report
+    from app.workers import tasks_proctoring
+
+    source = inspect.getsource(report.generate) + inspect.getsource(
+        tasks_proctoring.generate_proctoring_report
+    )
+    stages = workflows.WORKFLOWS[ev.TASK_SESSION_RECORD].stages
+    assert len(stages) >= 4  # positive control: the declaration was found
+    missing = [s for s in stages if f"ev.{_event_constant(s)}" not in source]
+    assert missing == []
+    assert "activity.complete()" in source and "activity.fail()" in source
+    assert "ev.TASK_SESSION_RECORD" in source
+    assert "reading.activity_key(" in source  # the key the report screen reads
+
+
+def test_no_session_record_sentence_claims_a_finding():
+    """The proctoring wording rules hold for its status too: no verdict word."""
+    from app.services.proctoring import phrasing as proctoring_phrasing
+
+    texts = [
+        text for where, text in all_catalogue_text()
+        if where.startswith(f"{ev.TASK_SESSION_RECORD}/")
+    ]
+    assert len(texts) >= 9  # positive control: four stages, four more, the default, the label
+    for text in texts:
+        for word in proctoring_phrasing.FORBIDDEN_WORDS:
+            assert not re.search(rf"(?<![a-z]){re.escape(word)}", text, re.IGNORECASE), (
+                f"{word!r} in {text!r}"
+            )
+
+
+# ── Resume intake (`pickready.parse_resume`) ────────────────────────────────
+
+
+def test_every_resume_intake_stage_is_emitted_by_the_parse():
+    """A declared milestone nothing emits would never reach the upload screen."""
+    from app.services import resume_parsing
+    from app.workers import tasks
+
+    source = inspect.getsource(resume_parsing) + inspect.getsource(tasks.parse_resume)
+    stages = workflows.WORKFLOWS[ev.TASK_RESUME_INTAKE].stages
+    assert len(stages) >= 4  # positive control: the declaration was found
+    missing = [s for s in stages if f"ev.{_event_constant(s)}" not in source]
+    assert missing == []
+    assert "activity.complete()" in source and "activity.fail()" in source
+
+
+def test_resume_intake_shares_no_sentence_with_the_other_workflows():
+    said: dict[str, set[str]] = {}
+    for task, workflow in workflows.WORKFLOWS.items():
+        run = stream.ActivityStream(task, operation_id=f"op-{task}")
+        for kind in workflow.stages:
+            run.emit(kind)
+        run.complete()
+        said[task] = {line.text for line in run.lines}
+    others = set().union(*(v for k, v in said.items() if k != ev.TASK_RESUME_INTAKE))
+    assert not said[ev.TASK_RESUME_INTAKE] & others
+
+
+async def test_the_reading_run_is_read_back_by_profile():
+    """The upload screen finds the run by profile, never by run id."""
+    import uuid
+
+    from app.services import resume_parsing
+    from app.workers import status
+
+    profile = uuid.uuid4()
+    assert await resume_parsing.reading_activity(profile) is None
+    run = stream.ActivityStream(
+        ev.TASK_RESUME_INTAKE, operation_id=f"{resume_parsing.activity_key(profile)}:run"
+    )
+    run.emit(ev.TASK_STARTED)
+    run.emit(ev.FIELDS_EXTRACTED)
+    await status.write(
+        resume_parsing.activity_key(profile), status.STATE_PROGRESS, run.payload()
+    )
+    said = await resume_parsing.reading_activity(profile)
+    assert said is not None
+    assert said["label"] == "Reading this resume"
+    assert said["line"]["kind"] == ev.FIELDS_EXTRACTED

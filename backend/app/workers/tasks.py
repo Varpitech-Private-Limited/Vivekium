@@ -1095,8 +1095,9 @@ def reconcile_job_setup():
     rls_reason="reads the tenant-free candidate row and profile",
     max_attempts=2,
     backoff_seconds=5.0,
+    bind=True,
 )
-def run_functional_assessment(link_id: str):
+def run_functional_assessment(ctx: TaskContext, link_id: str):
     """Score the conversation and write the report.
 
     HELD, NOT FAILED, WHEN THE CREDIT POOL IS EMPTY (spec §11)
@@ -1147,13 +1148,22 @@ def run_functional_assessment(link_id: str):
     writes no report and returns; this task's own retry does not re-run it,
     the nightly `release_held_assessments` sweep does, bounded by
     `miti_not_assessed_attempts`.
+
+    THE GRADING IS FOLLOWED ON THE REPORT SCREEN (W-114). Its milestones are
+    published under the application's V-HINT activity key, which the writer
+    takes over afterwards. A not-assessed run ends cancelled, never failed:
+    the sweep grades it again.
     """
     from app.models.assessment import AssessmentConversation
     from app.models.candidate import JobCandidateLink
     from app.models.job import Job
     from app.services import entitlements, locks
+    from app.services.activity import events as ev
+    from app.services.activity.stream import ActivityStream
     from app.services.assessment_pipeline import persistence
+    from app.services.assessment_pipeline.types import RUN_NOT_ASSESSED
     from app.services.functional_assessment import run_assessment
+    from app.services.vhint import reading
     from app.services.assessment_conversation import clock as interview_clock
     from app.services.assessment_conversation import turns as interview_turns
     from app.services.miti import paper as miti_paper
@@ -1221,25 +1231,45 @@ def run_functional_assessment(link_id: str):
                         link_id, link.tenant_id,
                     )
                     return
-                # REL-D12: no transaction is held across the model chain.
-                async with commit_before_model_calls(session):
-                    result = await run_assessment(session, job, link)
-                if result.report_id is not None:
-                    # Its own task, so a proctoring failure can never take the
-                    # graded report with it. A paper's finish has already ordered
-                    # it; `report.generate` returns the row that exists.
-                    dispatch_after_commit(
-                        session, "pickready.generate_proctoring_report", args=[str(link_id)]
-                    )
-                    # The V-HINT Analysis is written when the graded report AND the
-                    # proctoring report exist (D9). Whichever commits last finds
-                    # both, so each of them orders it; `vhint.gate` decides.
-                    dispatch_after_commit(
-                        session, "pickready.generate_vhint_analysis", args=[str(link_id)],
-                        resource_type="job_candidate_link", resource_id=link.id,
-                        idempotent=True, tenant_id=link.tenant_id,
-                    )
-                await session.commit()
+                # Each run is its own operation, so the indicator restarts
+                # cleanly for a retry and for the writer that follows.
+                key = reading.activity_key(link.id)
+                activity = ActivityStream(
+                    ev.TASK_ASSESSMENT_GRADING,
+                    operation_id=f"{key}:grading:{ctx.run_id}",
+                    publish=lambda payload: ctx.publish(payload, run_id=key),
+                )
+                activity.emit(ev.TASK_STARTED)
+                try:
+                    # REL-D12: no transaction is held across the model chain.
+                    async with commit_before_model_calls(session):
+                        result = await run_assessment(session, job, link, activity)
+                    if result.report_id is not None:
+                        # Its own task, so a proctoring failure can never take the
+                        # graded report with it. A paper's finish has already ordered
+                        # it; `report.generate` returns the row that exists.
+                        dispatch_after_commit(
+                            session, "pickready.generate_proctoring_report", args=[str(link_id)]
+                        )
+                        # The V-HINT Analysis is written when the graded report AND the
+                        # proctoring report exist (D9). Whichever commits last finds
+                        # both, so each of them orders it; `vhint.gate` decides.
+                        dispatch_after_commit(
+                            session, "pickready.generate_vhint_analysis", args=[str(link_id)],
+                            resource_type="job_candidate_link", resource_id=link.id,
+                            idempotent=True, tenant_id=link.tenant_id,
+                        )
+                    await session.commit()
+                except Exception:
+                    # A run that will be retried is not the end of the grading.
+                    if ctx.is_final_attempt:
+                        activity.fail()
+                    raise
+                # Not assessed writes no report and is graded again by the sweep.
+                if result.status == RUN_NOT_ASSESSED:
+                    activity.cancel()
+                else:
+                    activity.complete()
     _run(_task())
 
 
@@ -1918,16 +1948,38 @@ def remind_unsaved_skills():
         "a profile is tenant-free (source_tenant_id, shared through the databank)"
     ),
     max_attempts=3,
+    bind=True,
 )
-def parse_resume(profile_id: str):
+def parse_resume(ctx: TaskContext, profile_id: str):
     from app.services import resume_parsing
+    from app.services.activity import events as ev
+    from app.services.activity.stream import ActivityStream
 
     async def _task():
+        # Keyed by profile, so the upload screen can follow the reading without
+        # knowing which run is doing it. Each run is its own operation.
+        key = resume_parsing.activity_key(profile_id)
+        activity = ActivityStream(
+            ev.TASK_RESUME_INTAKE,
+            operation_id=f"{key}:{ctx.run_id}",
+            publish=lambda payload: ctx.publish(payload, run_id=key),
+        )
+        activity.emit(ev.TASK_STARTED)
         async with _worker_session() as session:
-            # REL-D12: the profile read is not held open across the extraction
-            # call (or the embedding after it); the writes stand on their own.
-            async with commit_before_model_calls(session):
-                await resume_parsing.parse_resume(session, profile_id)
+            try:
+                # REL-D12: the profile read is not held open across the
+                # extraction call (or the embedding after it); the writes
+                # stand on their own.
+                async with commit_before_model_calls(session):
+                    await resume_parsing.parse_resume(session, profile_id, activity)
+            except Exception:
+                # A run that will be retried is not the end of the reading.
+                if ctx.is_final_attempt:
+                    activity.fail()
+                raise
+            # A file that could not be read has already ended the activity.
+            if activity.state not in ev.TERMINAL_STATES:
+                activity.complete()
             logger.info("resume.parsed profile_id=%s", profile_id)
             # AFTER the parse, which commits its own transaction, so both read
             # the stored text. Separate tasks rather than inline, because an

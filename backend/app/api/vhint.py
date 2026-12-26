@@ -22,7 +22,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -34,6 +34,7 @@ from app.api.assessment_reports import (
 )
 from app.api.deps import CurrentUser, get_tenant_db, require_capability
 from app.api.job_setup import _decide, _require, _resource, _staff_job
+from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
 from app.models.vhint import VHintAnalysis, VHintDecision
@@ -45,6 +46,7 @@ from app.services import (
     intelligence_events,
     intelligence_requisitions,
 )
+from app.services import assessment_video_access as video_access
 from app.services import (
     audit,
     bgv_workflow,
@@ -294,7 +296,8 @@ async def list_analyses(
     """The candidate list: the Overall phrase and four grade words, best
     phrase first. One row per application, its newest analysis. The grades are
     keyed A to D in the order of the four parameters, whichever version of the
-    analysis is stored."""
+    analysis is stored. A finished assessment still without one follows, with
+    its status word and sentence and no grades."""
     job = await _staff_job(session, user, job_id)
     await job_assessment_retention.require_readable(session, user, job)
     # The newest analysis per application, chosen in SQL, and only the columns
@@ -329,6 +332,8 @@ async def list_analyses(
         {
             "link_id": str(link_id),
             "candidate_name": name,
+            "status": video_access.REPORT_AVAILABLE,
+            "detail": None,
             "phrase": phrase,
             "grades": _grade_words(parameters),
             "decision": decided.get(link_id),
@@ -341,7 +346,54 @@ async def list_analyses(
         key=lambda r: (
             (*rating.GRADES, spec.NOT_ASSESSED).index(r["phrase"]), r["candidate_name"] or ""
         ),
-    )
+    ) + await _awaiting_analysis(session, job.id, closed)
+
+
+async def _awaiting_analysis(
+    session: AsyncSession, job_id: uuid.UUID, closed: set[uuid.UUID]
+) -> list[dict[str, Any]]:
+    """The finished assessments of this job with no Analysis yet, in the words
+    the candidates table gives them: the same `reading.standing` and
+    `vhint_status`, so the two never disagree about a row."""
+    link = JobCandidateLink.id
+    found = (
+        await session.execute(
+            select(link, Candidate.full_name)
+            .join(Candidate, Candidate.id == JobCandidateLink.candidate_id)
+            .where(
+                JobCandidateLink.job_id == job_id,
+                ~exists().where(VHintAnalysis.job_candidate_link_id == link),
+                # Finished as the candidates table reads it: a graded report, or
+                # the one conversation completed or ended.
+                or_(
+                    exists().where(FunctionalSkillsReport.job_candidate_link_id == link),
+                    exists().where(
+                        AssessmentConversation.job_candidate_link_id == link,
+                        or_(
+                            AssessmentConversation.status == "completed",
+                            AssessmentConversation.submit_reason.is_not(None),
+                        ),
+                    ),
+                ),
+            )
+            .order_by(Candidate.full_name)
+        )
+    ).all()
+    finished = [(link_id, name) for link_id, name in found if link_id not in closed]
+    stands = await reading.standing(session, [link_id for link_id, _ in finished])
+    awaiting = []
+    for link_id, name in finished:
+        facts = stands.of(link_id)
+        word, detail = video_access.vhint_status(
+            opens=facts["report_opens"], finished=True, given_up=facts["report_given_up"]
+        )
+        # An earlier report that opens without an Analysis is not listed here.
+        if word != video_access.REPORT_AVAILABLE:
+            awaiting.append({
+                "link_id": str(link_id), "candidate_name": name, "status": word,
+                "detail": detail, "phrase": None, "grades": None, "decision": None,
+            })
+    return awaiting
 
 
 async def _not_ready(session: AsyncSession, link: JobCandidateLink) -> HTTPException:

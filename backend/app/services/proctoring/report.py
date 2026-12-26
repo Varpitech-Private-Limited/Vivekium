@@ -67,6 +67,8 @@ from app.models.proctoring import (
     ProctoringSession,
 )
 from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
+from app.services.activity import events as ev
+from app.services.activity.stream import ActivityStream
 from app.services.proctoring import catalog, ingestion, phrasing
 from app.services.proctoring.config import get_config
 
@@ -412,13 +414,21 @@ async def _existing(session: AsyncSession, ps_id: uuid.UUID) -> ProctoringReport
     ).scalars().first()
 
 
-async def generate(session: AsyncSession, ps: ProctoringSession) -> ProctoringReport:
-    """Write the report once. Returns the existing row on a second call."""
+async def generate(
+    session: AsyncSession, ps: ProctoringSession, activity: ActivityStream | None = None
+) -> ProctoringReport:
+    """Write the report once. Returns the existing row on a second call.
+
+    `activity` hears each step only when this call writes the report: a second
+    call writes nothing, so it reports nothing."""
     existing = await _existing(session, ps.id)
     if existing is not None:
         return existing
     if ps.outcome == OUTCOME_ACTIVE:
         raise ReportNotReady(f"proctoring session {ps.id} has not ended")
+    reached = activity.emit if activity is not None else (lambda kind: None)
+    reached(ev.TASK_STARTED)
+    reached(ev.DOCUMENT_PARSED)
     rows = (
         await session.execute(
             select(ProctoringEvent)
@@ -431,12 +441,14 @@ async def generate(session: AsyncSession, ps: ProctoringSession) -> ProctoringRe
     link = await session.get(JobCandidateLink, ps.job_candidate_link_id)
     if candidate is None or job is None or link is None:
         raise ValueError(f"proctoring session {ps.id} is missing its candidate, job or link")
+    reached(ev.EVIDENCE_GROUNDED)
     content = compose(
         candidate_name=candidate.full_name or "Candidate",
         assessment_name=f"Tatva Assessment for {job.title}",
         ps=ps,
         events=[EventView.of(row) for row in rows],
     )
+    reached(ev.RESULTS_RECORDED)
     now = datetime.now(timezone.utc)
     # ON CONFLICT DO NOTHING: the report task, the nightly reconciler and a
     # retry can overlap, and the UNIQUE on the session makes the first writer
