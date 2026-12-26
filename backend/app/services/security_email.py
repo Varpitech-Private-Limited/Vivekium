@@ -93,40 +93,40 @@ def _login_url(surface: str) -> str:
 TEMPLATES: dict[str, tuple[str, str, frozenset[str], frozenset[str]]] = {
     "security_code_registration": (
         "Your Vivekium security code",
-        "Hello,\n\n"
+        "Dear Sir or Madam,\n\n"
         "Use this security code to verify your company email address on "
         "Vivekium:\n\n"
         "**{code}**\n\n"
         "The code expires in {ttl_minutes} minutes. No account is created "
         "until it is entered.\n\n"
-        "If you did not start a company registration, you can ignore this "
+        "If you did not start a company registration, you may disregard this "
         "email.\n\n"
-        "Vivekium",
+        "Kind regards,\nVivekium",
         frozenset({"code"}),
         frozenset(),
     ),
     "security_code_password": (
         "Your Vivekium security code",
-        "Hello,\n\n"
+        "Dear Sir or Madam,\n\n"
         "Use this security code to {action_phrase} your Vivekium password:\n\n"
         "**{code}**\n\n"
         "The code expires in {ttl_minutes} minutes.\n\n"
-        "If you did not ask for this, your password has not changed and you "
-        "can ignore this email. Nobody from Vivekium will ever ask you for "
+        "If you did not request this, your password has not changed and you "
+        "may disregard this email. Nobody from Vivekium will ever ask you for "
         "this code.\n\n"
-        "Vivekium",
+        "Kind regards,\nVivekium",
         frozenset({"code", "action"}),
         frozenset(),
     ),
     "account_exists_notice": (
         "Your Vivekium account",
-        "Hello,\n\n"
+        "Dear Sir or Madam,\n\n"
         "Someone asked to register this email address on Vivekium. This "
         "address already has an account, so nothing new was created.\n\n"
         "If it was you, sign in here:\n\n{login_url}\n\n"
         "If you do not remember your password, choose Forgot password on "
         "that page. If it was not you, you do not need to do anything.\n\n"
-        "Vivekium",
+        "Kind regards,\nVivekium",
         frozenset(),
         frozenset({"surface"}),
     ),

@@ -5,6 +5,7 @@
     under 15 words, "I don't know" included           one follow-up
     15 words or more, off topic, not abusive          one redirect
     15 words or more, relevant                        next
+    15 words or more, relevant, a criterion missing   one probe (CONTENT_AWARE_PROBE)
 
 The answer to the extra turn (a follow-up or a redirect) is recorded and the
 interview moves on; a confirmed violation in it is warned first. There is never
@@ -12,7 +13,9 @@ a second extra turn on one question, and the extra turn never counts toward the
 main questions.
 
 Every sentence the interviewer says here is fixed text written by the product,
-never presented as generated, and holds no number.
+never presented as generated, and holds no number. A probe is the missing
+criterion's own probe question, written with the rubric and style checked
+(`probe.py`); it is asked as a follow-up.
 """
 from __future__ import annotations
 
@@ -57,12 +60,17 @@ def word_count(text: str) -> int:
     return len(text.split())
 
 
-def decide(*, extra_turn: bool, violation: str | None, words: int, off_topic: bool) -> str:
-    """The table above. `violation` is a CONFIRMED one or None."""
+def decide(
+    *, extra_turn: bool, violation: str | None, words: int, off_topic: bool, probe: str | None = None,
+) -> str:
+    """The table above. `violation` is a CONFIRMED one or None. `probe` is the
+    missing criterion's question (`probe.missing`), or None."""
     if violation is not None:
         return WARN
     if extra_turn:
         return NEXT
     if words < FOLLOW_UP_WORDS:
         return ASK_FOLLOW_UP
-    return ASK_REDIRECT if off_topic else NEXT
+    if off_topic:
+        return ASK_REDIRECT
+    return ASK_FOLLOW_UP if probe else NEXT

@@ -23,6 +23,8 @@ recorded rather than reached.
 """
 from __future__ import annotations
 
+from app.services.llm_router import LLMUnavailableError
+
 import dataclasses
 import logging
 import uuid
@@ -252,15 +254,17 @@ async def test_an_unanswered_must_have_counts_as_failed_and_caps_the_overall() -
 async def test_a_model_outage_never_produces_a_score(caplog) -> None:
     skill = _skill()
     question = _question(skill)
-    judge = _Judge(RuntimeError("provider down"))
+    judge = _Judge(LLMUnavailableError("provider down"))
 
     with caplog.at_level(logging.WARNING, logger="app.services.miti.items"):
         grade = await _grade(skill, [question], {str(question.id): [_ANSWER]}, judge=judge)
 
     assert grade.status == grades.ANSWER_NOT_ASSESSED
     assert grade.score is None and grade.grade is None
-    assert grade.items[0].failure == "RuntimeError"
-    assert len(judge.calls) == agent_loop.BACKGROUND_ATTEMPTS
+    assert grade.items[0].failure == "LLMUnavailableError"
+    # The router already spent its retries; the loop does not multiply them
+    # (AI-11). The fake used to raise RuntimeError, which no router raises.
+    assert len(judge.calls) == 1
     assert any("miti.item_not_assessed" in record.getMessage() for record in caplog.records)
     # The class name only: an exception message can quote the answer.
     assert all("provider down" not in record.getMessage() for record in caplog.records)
@@ -285,7 +289,7 @@ async def test_an_unusable_judgement_is_asked_again_then_not_assessed(response) 
 async def test_a_skill_with_some_answers_evaluated_is_graded_on_those_and_flagged() -> None:
     skill = _skill()
     first, second = _question(skill), _question(skill)
-    judge = _Judge('{"score": 90}', RuntimeError("down"))
+    judge = _Judge('{"score": 90}', LLMUnavailableError("down"))
 
     grade = await _grade(
         skill, [first, second],

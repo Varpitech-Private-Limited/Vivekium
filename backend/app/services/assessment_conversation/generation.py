@@ -35,7 +35,7 @@ from app.services import agent_loop, cost_telemetry, evaluation_cycles
 from app.services.assessment_conversation import inputs as interview_inputs
 from app.services.assessment_conversation import writer
 from app.services.assessment_conversation.slots import (
-    LIVE, PREPARED, RESERVE_ORDINALS, Slot, plan_for, reserves_for, total_for,
+    LIVE, PREPARED, RESERVE_ORDINALS, Slot, plan_for, reserves_for, retarget, total_for,
 )
 from app.services.projects import gate as project_gate
 
@@ -212,6 +212,17 @@ def _seconds_allowed() -> float:
 async def write_live(
     session: AsyncSession, conversation: AssessmentConversation, position: int
 ) -> CandidateQuestion:
+    """`_write_live` as a candidate's live turn: the daily AI budget never
+    refuses it, its rubric and sample answers included (W-34, review M1)."""
+    from app.services import ai_caps  # noqa: PLC0415 -- import cycle
+
+    with ai_caps.live_turn():
+        return await _write_live(session, conversation, position)
+
+
+async def _write_live(
+    session: AsyncSession, conversation: AssessmentConversation, position: int
+) -> CandidateQuestion:
     """Write this live position from the candidate's earlier answers. One retry;
     then, when earlier answers were sent, one more write from the resume and
     the job alone (recorded), so no answer can make the live write fail; then a
@@ -227,6 +238,10 @@ async def write_live(
     link = await session.get(JobCandidateLink, conversation.job_candidate_link_id)
     job = await session.get(Job, conversation.job_id)
     inputs = await interview_inputs.read_inputs(session, job, conversation)
+    if get_settings().live_angle_from_evidence:
+        must = [str(s.id) for s in sorted(inputs.contract.skills, key=lambda s: (s.priority, s.name))
+                if s.bucket == "must_have"]
+        slot = retarget(_slots(conversation), position, await _evidence(session, conversation, position), must)
     personal = await interview_inputs.read_personal(
         session, job, link, [writer.skill_of(inputs, slot)], answers=await _earlier(session, conversation, position)
     )
@@ -263,6 +278,8 @@ async def write_live(
     ]
     if not result.degraded:
         row = _store(session, job, link, slot, result.value, WRITTEN_LIVE)
+        # The plan records what was asked (a retarget moves the skill and angle).
+        record["slots"] = [slot.as_json() if planned["position"] == position else planned for planned in record["slots"]]
         record.pop("failing_since", None)
         conversation.composition_json = record
         await session.flush()
@@ -280,6 +297,14 @@ async def write_live(
     }]
     record["reserves_used"] = int(record.get("reserves_used", 0)) + 1
     record.pop("failing_since", None)
+    # The plan records what is asked here: the reserve's own skill and kind,
+    # so a later retarget's coverage check never counts the planned skill.
+    spare = next((Slot.from_json(r) for r in record.get("reserves", []) if int(r["position"]) == reserve.ordinal), None)
+    asked = dataclasses.replace(
+        spare or slot, position=position, phase=slot.phase,
+        competency_id=str(reserve.competency_id), slot=reserve.section,
+    )
+    record["slots"] = [asked.as_json() if row["position"] == position else row for row in record["slots"]]
     reserve.ordinal = position
     conversation.composition_json = record
     await session.flush()
@@ -330,7 +355,9 @@ def _store(
         id=uuid.uuid4(), tenant_id=job.tenant_id, job_id=job.id, job_candidate_link_id=link.id,
         competency_id=uuid.UUID(slot.competency_id), ordinal=slot.position, prompt=written["question"],
         rubric_json=written["rubric"], question_type=QUESTION_TYPE, section=slot.slot,
-        payload_json={"slot": slot.slot, "written": kind}, generated_at=datetime.now(timezone.utc),
+        payload_json={"slot": slot.slot, "written": kind, writer.PIN: written.get(writer.PIN),
+                      writer.FORMAT: written.get(writer.FORMAT)},
+        generated_at=datetime.now(timezone.utc),
     )
     session.add(row)
     return row
@@ -361,6 +388,25 @@ async def _locked(session: AsyncSession, conversation_id: uuid.UUID) -> Assessme
             .execution_options(populate_existing=True)
         )
     ).scalar_one()
+
+
+async def _evidence(
+    session: AsyncSession, conversation: AssessmentConversation, position: int
+) -> dict[str, int]:
+    """Words answered so far per competency id, main answer and extra turn
+    together, for the positions before this one. Read only."""
+    rows = (
+        await session.execute(
+            select(CandidateQuestion.competency_id, AssessmentAnswer.answer_json)
+            .join(AssessmentAnswer, AssessmentAnswer.question_id == CandidateQuestion.id)
+            .where(AssessmentAnswer.conversation_id == conversation.id, CandidateQuestion.ordinal < position)
+        )
+    ).all()
+    words: dict[str, int] = {}
+    for competency, answer in rows:
+        said = sum(len(str((answer or {}).get(key) or "").split()) for key in ("main", "extra"))
+        words[str(competency)] = words.get(str(competency), 0) + said
+    return words
 
 
 async def _earlier(

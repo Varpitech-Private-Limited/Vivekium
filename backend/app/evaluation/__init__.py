@@ -17,6 +17,10 @@ reasoning and decision (both need human labels, both empty and both saying so).
 `retrieval_eval.py` scores a run against the retrieval set offline;
 `judges/` holds the jury interface and its reporting contract.
 
+THE GENERATED SETS (Humalligence E1) live at `golden.SYNTHETIC_VERSION`, written by
+`synthetic.py`. They are content to label, never truth; labels arrive only in
+`labels.json` from `app/scripts/label_sheet.py`.
+
 NOTHING IN THIS PACKAGE MAY BE IMPORTED BY `app/services/`, AND NOTHING UNDER
 `judges/` MAY BE REACHABLE FROM `app/api/` OR `app/workers/`. Both directions
 are asserted by AST in `backend/tests/test_judge_isolation.py`. The reason is in

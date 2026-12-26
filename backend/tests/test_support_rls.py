@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
 from app.core.db import superadmin_scope, tenant_scope
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 async def _factory_or_skip():
@@ -94,7 +95,7 @@ async def _cleanup(factory, *tenant_ids) -> None:
         async with session.begin():
             async with superadmin_scope(session):
                 await session.execute(
-                    text("DELETE FROM tenants WHERE id = ANY(:ids)"),
+                    text(purge_tenants_sql("id = ANY(:ids)")),
                     {"ids": [str(t) for t in tenant_ids]},
                 )  # threads and messages cascade
 

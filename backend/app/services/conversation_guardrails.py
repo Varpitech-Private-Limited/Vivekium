@@ -442,6 +442,9 @@ class GuardResult:
     #: What the transcript stores: credentials and labelled secrets redacted,
     #: everything else (abuse and injection included) verbatim for the record.
     transcript_text: str = ""
+    #: Any injection or probing pattern fired, even when abuse took `flag`
+    #: (abuse is reported first, and it masks an injection in the same turn).
+    injection_fired: bool = False
 
     @property
     def flag(self) -> str | None:
@@ -538,13 +541,15 @@ def inspect_answer(answer: str) -> GuardResult:
         return GuardResult(True, text, None, None, text, text)
 
     violation = next(name for name in _REPORT_PRIORITY if name in fired)
+    injected = bool(fired & {"prompt_injection", "rubric_probe"})
 
     # Abuse is the one class that refuses outright. Unlike an injection, there
     # is no defanged version of it worth handing to a scorer, and continuing as
     # though nothing was said is not the right behaviour from an interviewer.
     if "abuse" in fired:
         return GuardResult(
-            False, sanitized, "abuse", _CANDIDATE_MESSAGES["abuse"], model_text, transcript_text
+            False, sanitized, "abuse", _CANDIDATE_MESSAGES["abuse"], model_text, transcript_text,
+            injected,
         )
 
     # Everything else is refused only when a directive fired AND there is
@@ -553,10 +558,10 @@ def inspect_answer(answer: str) -> GuardResult:
     if directive and not is_substantive(residue):
         return GuardResult(
             False, sanitized, violation, _CANDIDATE_MESSAGES[violation], model_text,
-            transcript_text,
+            transcript_text, injected,
         )
 
-    return GuardResult(True, sanitized, violation, None, model_text, transcript_text)
+    return GuardResult(True, sanitized, violation, None, model_text, transcript_text, injected)
 
 
 def violation_spans(text: str) -> list[tuple[int, int]]:

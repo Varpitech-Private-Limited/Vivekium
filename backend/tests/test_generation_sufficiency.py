@@ -297,24 +297,23 @@ def test_a_jd_section_with_no_backing_field_is_never_requested() -> None:
 async def test_an_unbacked_jd_section_gets_the_catalogue_line(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """INSUFFICIENT INPUT -> fixed copy, whatever the model wrote there."""
-
-    invented = "\n\n".join(
-        [
-            "## Description\n\nA real description of the role.",
-            "## Role\n\nA real role paragraph.",
-            "## Responsibilities\n\n- Run the shift.",
-            "## Accountabilities\n\n- Own despatch accuracy.",
-            "## Education\n\nThe brief does not establish any requirement here.",
-            "## Skills\n\n- WMS",
-            "## Experience\n\nThis role suits someone with 3 to 6 years.",
-        ]
-    )
+    """INSUFFICIENT INPUT -> fixed copy. The model writes only the prose
+    slots now (Luna writing harness), so a hedge it might have put under
+    Education has no slot to go in; the catalogue line is what is there."""
 
     async def _reply(*_args, **_kwargs):
-        return invented
+        return json.dumps({
+            "description": (
+                "The Warehouse Supervisor runs a shift on the floor and is "
+                "accountable for what leaves it, from staffing the picking lines "
+                "to signing off despatch at the end of the day."
+            ),
+            "role": "A hands on supervisory role owning one shift end to end, every day.",
+            "responsibilities": ["Plan the shift against despatch.", "Run the WMS."],
+            "accountabilities": ["Despatch accuracy for the shift.", "Stock accuracy."],
+        })
 
-    monkeypatch.setattr(jd_generation.llm_router, "chat_completion", _reply)
+    monkeypatch.setattr(jd_generation.llm_router, "invoke_llm", _reply)
 
     result = await jd_generation.generate_jd_document(
         {
@@ -324,6 +323,7 @@ async def test_an_unbacked_jd_section_gets_the_catalogue_line(
             "experience_max_years": 6,
         }
     )
+    assert result["generated_by_ai"] is True
     document = result["jd_markdown"]
     assert "## Education" in document
     assert "does not establish" not in document
@@ -339,19 +339,18 @@ async def test_a_sufficient_brief_produces_no_banned_phrase(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def _reply(*_args, **_kwargs):
-        return "\n\n".join(
-            [
-                "## Description\n\nMeridian Foods runs three packing lines.",
-                "## Role\n\nYou will own one shift end to end.",
-                "## Responsibilities\n\n- Plan the shift against despatch.",
-                "## Accountabilities\n\n- Despatch accuracy for the shift.",
-                "## Education\n\nA degree in a related field.",
-                "## Skills\n\n- WMS\n- Safety compliance",
-                "## Experience\n\nThis role suits someone with 3 to 6 years.",
-            ]
-        )
+        return json.dumps({
+            "description": (
+                "Meridian Foods runs three packing lines, and the Warehouse "
+                "Supervisor keeps one shift of them moving, from the first "
+                "despatch plan of the morning to the last loaded trailer."
+            ),
+            "role": "You will own one shift end to end, people and stock alike.",
+            "responsibilities": ["Plan the shift against despatch.", "Run the WMS."],
+            "accountabilities": ["Despatch accuracy for the shift.", "Stock accuracy."],
+        })
 
-    monkeypatch.setattr(jd_generation.llm_router, "chat_completion", _reply)
+    monkeypatch.setattr(jd_generation.llm_router, "invoke_llm", _reply)
     result = await jd_generation.generate_jd_document(
         {
             "title": "Warehouse Supervisor",
@@ -361,6 +360,7 @@ async def test_a_sufficient_brief_produces_no_banned_phrase(
             "experience_max_years": 6,
         }
     )
+    assert result["generated_by_ai"] is True
     assert not gs.meta_commentary_defects(result["jd_markdown"])
 
 

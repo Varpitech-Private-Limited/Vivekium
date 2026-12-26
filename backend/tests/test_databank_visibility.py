@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
 from app.core.db import superadmin_scope, tenant_scope
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 async def _engine_or_skip():
@@ -105,5 +106,5 @@ async def test_a_tenant_reads_shared_candidates_only_by_consent_or_link() -> Non
                 async with superadmin_scope(session):
                     await session.execute(text("DELETE FROM profiles WHERE id = ANY(:i)"), {"i": [str(i) for i in profiles.values()]})
                     await session.execute(text("DELETE FROM candidates WHERE id = ANY(:i)"), {"i": [str(i) for i in ids.values()]})
-                    await session.execute(text("DELETE FROM tenants WHERE id = ANY(:i)"), {"i": [str(tenant_a), str(tenant_b)]})
+                    await session.execute(text(purge_tenants_sql("id = ANY(:i)")), {"i": [str(tenant_a), str(tenant_b)]})
         await engine.dispose()

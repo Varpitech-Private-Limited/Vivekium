@@ -12,6 +12,10 @@ orchestrator, and every step is a stage module under
     3 composition.compose         SIDDHI: remarks, citations, gaps, the gate
     4 persistence.write_report    insert-only report + rows, evaluation upsert
 
+With `durable_scoring_pipeline` on, stages 2 and 3 are stored once done
+(`assessment_pipeline.checkpoints`, committed before stage 4), so a run that
+fails in stage 4 resumes there and pays no model again.
+
 A stage imports the stages before it and never a later one, and none imports
 this module. `tests/test_assessment_pipeline_direction.py` walks module-level
 AND function-level imports, so a lazy import cannot hide a back edge.
@@ -55,7 +59,7 @@ from app.models.assessment import AssessmentConversation
 from app.models.candidate import JobCandidateLink
 from app.models.job import Job
 from app.services import cost_telemetry, ppi_interview
-from app.services.assessment_pipeline import composition, grading, persistence
+from app.services.assessment_pipeline import checkpoints, composition, grading, persistence
 from app.services.assessment_pipeline import evidence as stage_evidence
 from app.services.assessment_pipeline.types import (
     MODE_MITI,
@@ -176,15 +180,12 @@ async def run_assessment(
     final_attempt = final_attempt or is_paper
 
     provenance = ProvenanceRecorder()
+    durable = get_settings().durable_scoring_pipeline
     # EVERYTHING THE RUN SPENDS IS BILLED TO THIS APPLICATION, and the scope
     # wraps every stage so a run that dies part way still reports its spend.
     async with cost_telemetry.record_for(
         session, tenant_id=job.tenant_id, job_id=job.id, link_id=link.id
     ):
-        # The transcript is indexed before Miti reads related passages from it.
-        # A paper has none.
-        if not is_paper:
-            await stage_evidence.ensure_transcript_indexed(session, link.id)
         inputs = await stage_evidence.load_inputs(
             session,
             job=job,
@@ -192,66 +193,101 @@ async def run_assessment(
             conversation=conversation,
             questions=questions,
         )
-        miti = await grading.grade(
-            session, inputs, allow_incomplete=final_attempt, provenance=provenance
+        # A DURABLE RUN RESUMES AFTER ITS PAID WORK: grading and composition
+        # stored by an earlier run over the same inputs are read, not re-paid.
+        input_digest = checkpoints.digest(inputs) if durable else ""
+        saved = (
+            await checkpoints.load(session, link.id, checkpoints.STAGE_COMPOSED, input_digest)
+            if durable
+            else None
         )
-        if not miti.complete and not final_attempt:
-            await persistence.upsert_evaluation(
-                session,
-                inputs,
-                miti,
-                status=persistence.EVALUATION_NOT_ASSESSED,
-                attempts=attempt,
-                report_id=None,
-                needs_human_review=True,
+        if saved is None:
+            # The transcript is indexed before Miti reads related passages
+            # from it. A paper has none.
+            if not is_paper:
+                await stage_evidence.ensure_transcript_indexed(session, link.id)
+            miti = await grading.grade(
+                session, inputs, allow_incomplete=final_attempt, provenance=provenance
             )
-            logger.warning(
-                "functional_assessment.not_assessed_retry link_id=%s attempt=%d of=%d skills=%d",
-                link.id, attempt, get_settings().miti_not_assessed_attempts,
-                len(miti.not_assessed_skills),
+            if not miti.complete and not final_attempt:
+                await persistence.upsert_evaluation(
+                    session,
+                    inputs,
+                    miti,
+                    status=persistence.EVALUATION_NOT_ASSESSED,
+                    attempts=attempt,
+                    report_id=None,
+                    needs_human_review=True,
+                )
+                logger.warning(
+                    "functional_assessment.not_assessed_retry link_id=%s attempt=%d of=%d skills=%d",
+                    link.id, attempt, get_settings().miti_not_assessed_attempts,
+                    len(miti.not_assessed_skills),
+                )
+                return RunResult(status=RUN_NOT_ASSESSED, attempts=attempt)
+            if miti.aggregate is None:
+                raise miti_live.ScorecardUnavailable(
+                    f"Miti produced no aggregate for link {link.id}: "
+                    f"{'; '.join(miti.outcome.blocking_reasons) if miti.outcome else 'no outcome'}"
+                )
+            failed_skills = [
+                grade for grade in miti.skills
+                if (miti_paper.needs_a_person(grade) if is_paper else not grade.assessed)
+            ]
+            if failed_skills:
+                # THE ALARM. A CloudWatch metric filter counts this token
+                # (`infra/modules/observability/scoring.tf`, `miti_not_assessed_final`).
+                logger.error(
+                    "miti.not_assessed_final_report link_id=%s attempts=%d skills=%d",
+                    link.id, attempt, len(failed_skills),
+                )
+            uncertainty = await grading.evidence_uncertainty(session, inputs)
+            compose = composition.compose_paper if is_paper else composition.compose
+            composed = await compose(
+                session, inputs, miti, provenance=provenance, uncertainty=uncertainty
             )
-            return RunResult(status=RUN_NOT_ASSESSED, attempts=attempt)
-        if miti.aggregate is None:
-            raise miti_live.ScorecardUnavailable(
-                f"Miti produced no aggregate for link {link.id}: "
-                f"{'; '.join(miti.outcome.blocking_reasons) if miti.outcome else 'no outcome'}"
+            fields, dimensions = composed.fields, list(composed.dimensions)
+            working = persistence.evaluation_working(
+                miti, note=_note(fields["gap_analysis_json"])
             )
-        failed_skills = [
-            grade for grade in miti.skills
-            if (miti_paper.needs_a_person(grade) if is_paper else not grade.assessed)
-        ]
-        if failed_skills:
-            # THE ALARM. A CloudWatch metric filter counts this token
-            # (`infra/modules/observability/scoring.tf`, `miti_not_assessed_final`).
-            logger.error(
-                "miti.not_assessed_final_report link_id=%s attempts=%d skills=%d",
-                link.id, attempt, len(failed_skills),
+            if durable:
+                await checkpoints.save_and_commit(
+                    session, tenant_id=job.tenant_id, link_id=link.id,
+                    stage=checkpoints.STAGE_COMPOSED, input_digest=input_digest,
+                    payload={
+                        "attempt": attempt, "fields": fields, "dimensions": dimensions,
+                        "working": working, "provenance": provenance.as_json(),
+                    },
+                )
+        else:
+            logger.info(
+                "functional_assessment.resumed link_id=%s stage=%s",
+                link.id, checkpoints.STAGE_COMPOSED,
             )
-        uncertainty = await grading.evidence_uncertainty(session, inputs)
-        compose = composition.compose_paper if is_paper else composition.compose
-        composed = await compose(
-            session, inputs, miti, provenance=provenance, uncertainty=uncertainty
-        )
+            attempt = int(saved["attempt"])
+            fields, dimensions, working = saved["fields"], saved["dimensions"], saved["working"]
+            provenance = ProvenanceRecorder.restore(saved["provenance"])
         report_id = await persistence.write_report(
             session,
             inputs,
-            fields=composed.fields,
-            dimensions=composed.dimensions,
+            fields=fields,
+            dimensions=dimensions,
             provenance=provenance,
         )
-        await persistence.upsert_evaluation(
+        await persistence.write_evaluation(
             session,
             inputs,
-            miti,
+            working,
             status=persistence.EVALUATION_COMPLETE,
             attempts=attempt,
             report_id=report_id,
-            needs_human_review=bool(composed.fields["needs_human_review"]),
-            note=_note(composed.fields["gap_analysis_json"]),
+            needs_human_review=bool(fields["needs_human_review"]),
         )
         await persistence.mark_assessment_completed(session, inputs)
+        if durable:
+            await checkpoints.clear(session, link.id)
     logger.info(
         "functional_assessment.report_written link_id=%s report_id=%s mode=%s attempts=%d",
-        link.id, report_id, composed.fields["scoring_mode"], attempt,
+        link.id, report_id, fields["scoring_mode"], attempt,
     )
     return RunResult(status=RUN_WRITTEN, attempts=attempt, report_id=report_id)

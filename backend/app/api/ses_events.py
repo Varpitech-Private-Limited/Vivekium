@@ -345,7 +345,7 @@ async def _alert_candidate_of_bgv_bounce(
             match["candidate_email"],
             "bgv_bounced",
             {
-                "candidate_name": match["full_name"] or "there",
+                "candidate_name": match["full_name"] or "Sir or Madam",
                 "masked_hr_email": bgv_form.masked_email(
                     failed_address or match["hr_email"]
                 ),

@@ -32,6 +32,7 @@ from app.services.assessment_contract import (
     ContractSkill,
     SkillsLocked,
 )
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 # ── The world ────────────────────────────────────────────────────────────────
@@ -154,7 +155,7 @@ async def _drop(factory, w: _World) -> None:
         async with superadmin_scope(session):
             # The tenant cascade is also the proof that a snapshot is deletable
             # by the cascade of its owner and by nothing else.
-            await session.execute(text("DELETE FROM tenants WHERE id = :t"), {"t": w.tenant})
+            await session.execute(text(purge_tenants_sql("id = :t")), {"t": w.tenant})
             await session.commit()
 
 

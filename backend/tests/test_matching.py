@@ -95,3 +95,21 @@ def test_the_sentences_a_recruiter_reads_carry_no_number_and_no_em_dash():
     for sentence in sentences:
         assert not any(ch.isdigit() for ch in sentence), sentence
         assert EM_DASH not in sentence, sentence
+
+
+def test_retrieval_is_fused_by_reciprocal_rank_not_by_union_order():
+    """R3: a person both stages found leads a person only the first found."""
+    import uuid as _uuid
+
+    from app.services.matching import Found, _fused
+
+    a, b, c = (_uuid.uuid4() for _ in range(3))
+    pa, pb, pb2, pc = (_uuid.uuid4() for _ in range(4))
+    semantic = [Found(a, pa), Found(b, pb)]
+    keyword = [Found(c, pc), Found(b, pb2)]
+    fused = _fused(semantic, keyword)
+    # Union order was a, b, c. RRF: b is in both lists, so it leads.
+    assert list(fused) == [b, a, c]
+    assert fused[b] == pb, "the semantic stage's profile, as before"
+    assert _fused([], []) == {}
+    assert list(_fused(semantic, [])) == [a, b]

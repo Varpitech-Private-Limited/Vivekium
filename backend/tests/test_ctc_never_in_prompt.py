@@ -75,19 +75,37 @@ PROMPT_BUILDERS: dict[str, Builder] = {
     "app/services/yukti/judge.py::judge_batch": Builder(
         "Phase 2 WP-A", "saved skills, frozen leadership needs, JD, anonymised resumes", CANARY
     ),
+    "app/scripts/yukti_invariance.py::_router_call": Builder(
+        "Lane L5 (Y3)",
+        "judge.build_messages over a fixed synthetic resume and job; neither carries pay, "
+        "and the resume passes the same compensation_guard.redact as every Yukti resume",
+        REVIEWED,
+        "an engineer's live measurement, run by hand under a USD cap; no route or worker calls it",
+    ),
+    "app/scripts/live_model_smoke.py::_one": Builder(
+        "Humalligence live smoke",
+        "two fixed synthetic sentences asking for a placeholder object; no candidate, "
+        "resume, JD or tenant data of any kind",
+        REVIEWED,
+        "an engineer's live schema and effort check, run by hand under a USD cap; no route or worker calls it",
+    ),
     "app/services/resume_parsing.py::extract_structured_fields": Builder(
         "Phase 2 WP-B",
         "the resume text, through compensation_guard.redact_text",
         CANARY,
     ),
-    "app/services/jd_generation.py::generate_job_description": Builder(
-        "Phase 1",
-        "a staff brief through an allowlist (no compensation key)",
+    "app/services/jd_generation.py::_write_jd_json": Builder(
+        "Phase 1 (Luna writing harness 2026-12-26)",
+        "a staff brief through an allowlist (no compensation key); a corrective "
+        "instruction names slots and numbers the model itself wrote",
         CANARY,
         "the free-text `requirements` key is typed by staff; the only caller is a backfill script",
     ),
-    "app/services/jd_generation.py::generate_jd_document": Builder(
-        "Phase 1", "a staff brief through an allowlist (no compensation key)", CANARY
+    "app/services/jd_generation.py::_write_prose": Builder(
+        "Phase 1 (Luna writing harness 2026-12-26)",
+        "a staff brief through an allowlist (no compensation key); a corrective "
+        "instruction names slots and numbers the model itself wrote",
+        CANARY,
     ),
     # ── Phase 1: Sutra ──────────────────────────────────────────────────────
     "app/services/hiring/sutra.py::draft_skills._execute": Builder(
@@ -127,6 +145,25 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "InterviewInputs.for_writer redacts every free text; "
         "test_the_interview_writer_prompt_carries_no_compensation",
     ),
+    "app/services/assessment_conversation/writer.py::_samples.execute": Builder(
+        "L4 the rubric separation check (RUBRIC_SEPARATION_CHECK)",
+        "what the rubric writer is sent and the rubric; never a question or anything a candidate wrote",
+        CANARY,
+        "InterviewInputs.for_writer redacts every free text; "
+        "test_rubric_separation.test_the_sample_writer_reads_no_candidate_text_and_no_pay",
+    ),
+    "app/services/assessment_conversation/writer.py::_grade_invoke": Builder(
+        "L4 the rubric separation check (RUBRIC_SEPARATION_CHECK)",
+        "the grader's request for a model-written sample answer and the rubric; no candidate text",
+        REVIEWED,
+        "the answers graded are the sample writer's own; Miti's grader builds the request",
+    ),
+    "app/services/assessment_conversation/probe.py::missing": Builder(
+        "L4 the content-aware probe (CONTENT_AWARE_PROBE)",
+        "the question, the rubric's criteria and the screened answer",
+        REVIEWED,
+        "the answer is the text answer_classification.screened stored, pay removed; the criteria read the job only",
+    ),
     "app/services/assessment_paper/coding_review.py::review.execute": Builder(
         "W-89 the assessment paper, kept to drain reviews completed papers owe",
         "the coding question, its reviewer notes and the candidate's program",
@@ -138,9 +175,6 @@ PROMPT_BUILDERS: dict[str, Builder] = {
     ),
     "app/services/assessment_formats/evaluation.py::evaluate.execute": Builder(
         "Phase 3", "one question, its rubric, a resume line and the answer", CANARY
-    ),
-    "app/services/assessment_formats/scoring.py::semantically_equivalent.execute": Builder(
-        "Phase 3", "two short fill-in-the-blank strings", CANARY
     ),
     # ── Phase 5: grading and reporting ──────────────────────────────────────
     "app/services/miti/live.py::_invoke": Builder(
@@ -171,9 +205,6 @@ PROMPT_BUILDERS: dict[str, Builder] = {
         "Phase 5", "the reviewer's own typed remark", REVIEWED
     ),
     # ── Phase 6: communication and BGV ──────────────────────────────────────
-    "app/services/bgv_agent.py::_generate": Builder(
-        "Phase 6", "a seven-field fact block the candidate typed", CANARY
-    ),
     "app/services/bgv.py::parse_reply": Builder(
         "Phase 6",
         "an employer's HR reply, and the prompt asks it to EXTRACT `compensation`",
@@ -773,21 +804,25 @@ async def _evaluate() -> None:
     )
 
 
-async def _fill_blank() -> None:
-    from app.services.assessment_formats import scoring, types
-
-    await scoring.semantically_equivalent(
-        None, template="Messages are kept in a ____.",
-        blank=types.FillBlank(index=0, accepted=["topic"]), value=_answer(),
-    )
-
-
 async def _judge_item() -> None:
     from app.services.miti import items, live
 
-    await items._rubric_score(
+    await items._rubric_judgement(
         None, framing=QUESTION, rubric={"strong": "Ran it in production."}, answer=_answer(),
         invoke=live._item_invoke, related=f"Another answer.\n{_answer()}",
+    )
+
+
+async def _judge_criteria() -> None:
+    """The criterion grader: an AI interview rubric with criteria, main and
+    extra turn answers, both carrying pay."""
+    from app.services.miti import items, live
+
+    await items._rubric_judgement(
+        None, framing=QUESTION, invoke=live._item_invoke, answer=_answer(), extra=_answer(),
+        rubric={"what_good_looks_like": "Ran it.", "criteria": [{"shows": "Names a run.", "probe": "Which run?"}] * 3,
+                "bands": {}},
+        related=f"Another answer.\n{_answer()}", want_reason=True,
     )
 
 
@@ -852,22 +887,10 @@ async def _project() -> None:
         await ai_reasoning.interpret(evidence.build_evidence_pack(record, units, small_limits()), frozenset())
 
 
-async def _verification_email() -> None:
-    from datetime import date
-
-    from app.services import bgv_agent
-
-    await bgv_agent.draft_verification_email(bgv_agent.FactBlock(
-        candidate_name="Karthik Kumar", employer_name=KEPT,
-        designation=PAY(f"Engineer, CTC {AMOUNT} ({SENTINEL})"),
-        started_on=date(2019, 1, 7), ended_on=date(2021, 6, 30), hr_name="Asha R", recruiter_team="Recruitment",
-    ))
-
-
 @every_disguise
 @pytest.mark.parametrize("ask", [
-    _classify, _evaluate, _fill_blank, _judge_item, _coding_review, _remark, _probes,
-    _project, _verification_email,
+    _classify, _evaluate, _judge_item, _judge_criteria, _coding_review, _remark, _probes,
+    _project,
 ])
 async def test_what_a_candidate_wrote_reaches_no_model_with_pay(monkeypatch, ask) -> None:
     router = CapturingRouter(lambda task, messages: "{}")

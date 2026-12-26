@@ -22,7 +22,6 @@ was scored before this module existed; nothing here invents a reasoning.
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
 from datetime import datetime, timezone
@@ -91,17 +90,26 @@ def _word_count(text: str) -> int:
 
 
 def _parse(raw: str, criteria: dict[str, str]) -> dict[str, Any]:
-    parsed = json.loads(raw)
-    if not isinstance(parsed, dict):
-        raise ValueError("response was not a JSON object")
-    score = int(round(float(parsed.get("score"))))
+    parsed = agent_loop.json_object(raw)
     rubric_scores = parsed.get("rubric_scores")
     if not isinstance(rubric_scores, dict):
         raise ValueError("rubric_scores missing")
+    try:
+        return _parsed(parsed, rubric_scores, criteria)
+    except (TypeError, OverflowError) as exc:
+        # A field of the wrong type or an infinite score is a malformed
+        # answer, so the loop retries it (AI-12), never a crash.
+        raise ValueError(f"malformed evaluation field: {type(exc).__name__}") from exc
+
+
+def _parsed(
+    parsed: dict[str, Any], rubric_scores: dict[str, Any], criteria: dict[str, str]
+) -> dict[str, Any]:
+    score = int(round(float(parsed.get("score"))))  # type: ignore[arg-type]
     return {
         "score": score,
         "rubric_scores": {
-            str(name): float(rubric_scores.get(name)) if rubric_scores.get(name) is not None else None
+            str(name): float(rubric_scores[name]) if rubric_scores.get(name) is not None else None
             for name in criteria
         },
         "reasoning": " ".join(str(parsed.get("reasoning") or "").split()),
@@ -179,14 +187,19 @@ async def evaluate(
             "a coding answer is reviewed by assessment_paper.coding_review, never here"
         )
     # Before the prompt and the check of its quotes, so both read the same text.
-    answer_text = compensation_guard.redact_answer(prompt, answer_text)
+    answer_text = fragments.visible(compensation_guard.redact_answer(prompt, answer_text))
     criteria = rubric_for(question_type)
     conf = format_config.get_config()
+    # The item, the resume line and the question are DATA (AI-09): they ride in
+    # the user JSON beside the answer, never in the message that instructs.
+    data = fragments.as_json({
+        "item_name": item_name,
+        "resume_anchor": compensation_guard.redact_text(resume_anchor) or "not recorded",
+        "question": prompt,
+        "answer": answer_text,
+    })
     system = registry.render(
         _PROMPT_FOR_TYPE[question_type],
-        item_name=item_name,
-        resume_anchor=compensation_guard.redact_text(resume_anchor) or "not recorded",
-        question=prompt,
         candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
         criteria=_criteria_block(criteria),
         question_rubric=_question_rubric_block(question_rubric),
@@ -196,12 +209,13 @@ async def evaluate(
     async def execute(reflection: str) -> dict[str, Any]:
         messages = [
             {"role": "system", "content": system},
-            {"role": "user", "content": json.dumps({"answer": answer_text})},
+            {"role": "user", "content": data},
         ]
         if reflection:
             messages.append({"role": "user", "content": reflection})
         raw = await llm_router.invoke_llm(
-            "answer_evaluation", messages, response_format_json=True, session=session
+            "answer_evaluation", messages, response_format_json=True, session=session,
+            schema="evidence_answer_evaluation",
         )
         return _parse(raw, criteria)
 

@@ -53,7 +53,7 @@ from app.models.project import (
 )
 from app.services import object_storage
 from app.services.audit import audit
-from app.services.llm_router import LLMUnavailableError
+from app.services.llm_router import LLMUnavailableError, SpendCapDeferred
 from app.services.projects import (
     ai_reasoning,
     archive_safety,
@@ -426,6 +426,8 @@ async def _interpret(
         telemetry["ai_context_chars"] = len(pack)
         try:
             interpretation = await ai_reasoning.interpret(pack, refs)
+        except SpendCapDeferred:
+            raise  # the runtime defers the job to midnight (review M2)
         except (ai_reasoning.ProjectReasoningError, LLMUnavailableError) as exc:
             telemetry["ai_status"] = f"unavailable:{type(exc).__name__}"
             logger.warning(

@@ -51,7 +51,6 @@ def test_every_spec_task_type_resolves_to_a_model() -> None:
         "jd_generation",
         "answer_evaluation",
         "report_synthesis",
-        "email_composition",
         "extraction",
     ):
         assert providers.model_for(task) in providers.ALLOWED_MODELS, task

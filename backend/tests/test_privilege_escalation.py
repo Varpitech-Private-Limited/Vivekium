@@ -61,6 +61,7 @@ from app.models.enums import Role
 from app.schemas.companies import StaffCreateIn, StaffPermissionsIn, StaffUpdateIn
 from app.services import capabilities as caps
 from app.services import role_hierarchy
+from harness.tenant_cleanup import purge_tenants_sql
 
 STAFF = "/api/v1/companies/me/staff"
 
@@ -314,7 +315,7 @@ def world() -> Iterator[World]:
             async with session.begin():
                 async with superadmin_scope(session):
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = :id"),
+                        sa.text(purge_tenants_sql("id = :id")),
                         {"id": str(w.tenant)},
                     )
 

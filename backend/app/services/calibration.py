@@ -33,15 +33,24 @@ would be two places to look and two things to keep in step.
 """
 from __future__ import annotations
 
+import json
+import logging
 import uuid
-from typing import Sequence
+from datetime import datetime
+from typing import Any, Mapping, Sequence
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.services import audit, team_review
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
+    "OUTCOME_FOR_STATUS",
+    "SIGNAL_OBSERVED_EVENT",
+    "SIGNAL_RECRUITER_DECISION",
     "SOURCE_OUTCOME",
     "SOURCE_TEAM_REVIEW_DIVERGENCE",
     "CALIBRATION_SOURCES",
@@ -49,8 +58,11 @@ __all__ = [
     "ASSESSMENT_TOO_LOW",
     "ASSESSMENT_ACCURATE",
     "CALIBRATION_DIVERGENCE_RAISED",
+    "anonymise_job_outcomes",
     "direction_of_divergence",
+    "prediction_snapshot",
     "raise_divergence",
+    "record_outcome_signal",
 ]
 
 
@@ -237,6 +249,193 @@ async def raise_divergence(
         },
     )
     return uuid.UUID(str(record_id))
+
+
+# ── Outcome signals (Humalligence F1, migration 0172) ───────────────────────
+#
+# A pipeline move is recorded against the prediction that existed when it was
+# made, so "did the grade predict what people did?" can be measured later. The
+# prediction is COPIED from stored records (the newest V-HINT Analysis, the
+# application's Yukti reading, the live evaluation), never recomputed, and
+# copied as WORDS: no score, no percentage, no blended key. Nothing serves this
+# table to a client, and nothing reads it to change a prompt: the AI never
+# rewrites its own prompts from live feedback.
+
+#: A person decided this. It is a signal about the prediction, not the truth.
+SIGNAL_RECRUITER_DECISION = "recruiter_decision"
+#: Something that happened: an interview held, a candidate who joined.
+SIGNAL_OBSERVED_EVENT = "observed_event"
+
+#: The pipeline status a move enters -> (`outcome`, `signal_kind`). The outcome
+#: words are the column's own (0059, widened by 0172 for `shortlisted`).
+OUTCOME_FOR_STATUS: dict[str, tuple[str, str]] = {
+    "shortlisted": ("shortlisted", SIGNAL_RECRUITER_DECISION),
+    "interview_completed": ("interviewed", SIGNAL_OBSERVED_EVENT),
+    "offer_extended": ("offered", SIGNAL_RECRUITER_DECISION),
+    "joined": ("hired", SIGNAL_OBSERVED_EVENT),
+    "rejected": ("rejected", SIGNAL_RECRUITER_DECISION),
+}
+
+
+def _prediction_sql() -> str:
+    from app.services import report_access  # noqa: PLC0415 -- keep this module import-light
+
+    # The join and stay words sit at two paths: report 4.0 and the earlier shape.
+    return f"""
+        SELECT l.yukti_status, l.yukti_pre_score, l.yukti_provenance_json,
+               ({report_access.MAY_READ_SQL}) AS may_read,
+               va.overall_phrase, va.recommendation, va.report_version, va.settings_version,
+               va.model_id, va.prompt_version,
+               COALESCE(va.content_json #>> '{{joining,likelihood}}',
+                        va.content_json #>> '{{join_stay,join,grade}}') AS join_word,
+               COALESCE(va.content_json #>> '{{stay,likelihood}}',
+                        va.content_json #>> '{{join_stay,stay,grade}}') AS stay_word,
+               e.id AS evaluation_id, e.confidence
+        FROM job_candidate_links l
+        {report_access.CONSENT_JOIN.format(link="l")}
+        LEFT JOIN LATERAL (
+            SELECT * FROM vhint_analyses v WHERE v.job_candidate_link_id = l.id
+            ORDER BY v.settings_version DESC, v.created_at DESC LIMIT 1
+        ) va ON TRUE
+        LEFT JOIN evaluations e ON e.link_id = l.id AND e.superseded_at IS NULL
+        WHERE l.id = :lid
+    """
+
+
+def _text(value: Any) -> str | None:
+    return None if value is None else str(value)
+
+
+def prediction_snapshot(row: Mapping[str, Any], *, at: datetime) -> dict[str, Any]:
+    """The words and versions of one application's prediction, as stored.
+
+    Pure over the row `_prediction_sql` reads. Every value is a word, a label
+    or None: the Yukti score is turned into the word the ranked table shows
+    and the number is left behind. Versions are kept as text so nothing
+    numeric is copied.
+    """
+    from app.services.yukti import projection  # noqa: PLC0415
+
+    provenance = row.get("yukti_provenance_json") or {}
+    analysis = None
+    if row.get("overall_phrase") is not None:
+        analysis = {
+            "overall": row["overall_phrase"],
+            "recommendation": row.get("recommendation"),
+            "joining": row.get("join_word"),
+            "stay": row.get("stay_word"),
+            "report_version": _text(row.get("report_version")),
+            "settings_version": _text(row.get("settings_version")),
+            "model_id": row.get("model_id"),
+            "prompt_version": row.get("prompt_version"),
+        }
+    return {
+        "captured_at": at.isoformat(),
+        "analysis": analysis,
+        "resume_check": {
+            "status": row.get("yukti_status"),
+            "grade": projection.pre_grade_word(row.get("yukti_status"), row.get("yukti_pre_score")),
+            "model_id": _text(provenance.get("model_id")),
+            "prompt_version": _text(provenance.get("prompt_version")),
+            "weights_version": _text(provenance.get("weights_version")),
+        },
+        "confidence": row.get("confidence"),
+    }
+
+
+async def record_outcome_signal(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    job_id: uuid.UUID,
+    link_id: uuid.UUID,
+    status: str,
+    at: datetime,
+    actor_user_id: uuid.UUID | None,
+) -> uuid.UUID | None:
+    """Record one pipeline move against the prediction frozen at that moment.
+
+    Called by `intelligence_events.on_transition` inside the move's own
+    transaction, so the record and the move commit together. Returns the row
+    id, or None when nothing was written:
+
+    * the setting `calibration_outcome_records` is off;
+    * the status is not one of `OUTCOME_FOR_STATUS`;
+    * the candidate's consent does not let the company read their assessment
+      result (`report_access.MAY_READ_SQL`): NO record, rather than a
+      de-identified one, because a row never written needs nothing undone;
+    * the same outcome was already recorded for this application: the FIRST
+      decision is the one measured, so a later re-entry never overwrites it.
+    """
+    mapped = OUTCOME_FOR_STATUS.get(status)
+    if mapped is None or not get_settings().calibration_outcome_records:
+        return None
+    outcome, signal_kind = mapped
+    row = (
+        await session.execute(text(_prediction_sql()), {"lid": str(link_id)})
+    ).mappings().first()
+    if row is None:
+        return None
+    if not row["may_read"]:
+        logger.info(
+            "calibration.outcome_not_recorded link_id=%s outcome=%s reason=consent",
+            link_id, outcome,
+        )
+        return None
+    snapshot = prediction_snapshot(dict(row), at=at)
+    analysis = snapshot["analysis"]
+    predicted = analysis["overall"] if analysis else snapshot["resume_check"]["grade"]
+
+    record_id = (
+        await session.execute(
+            text(
+                """
+                INSERT INTO calibration_records (
+                    tenant_id, job_id, evaluation_id, evaluation_ref, job_candidate_link_id,
+                    source, signal_kind, outcome, predicted_grade, predicted_confidence,
+                    prediction_snapshot, recorded_by, observed_at
+                )
+                VALUES (
+                    :tid, :jid, :eid, :eid, :lid, :source, :kind, :outcome, :grade,
+                    :confidence, CAST(:snapshot AS jsonb), :uid, :at
+                )
+                ON CONFLICT (job_candidate_link_id, outcome)
+                    WHERE source = 'outcome' AND job_candidate_link_id IS NOT NULL
+                DO NOTHING
+                RETURNING id
+                """
+            ),
+            {
+                "tid": str(tenant_id), "jid": str(job_id), "lid": str(link_id),
+                "eid": _text(row["evaluation_id"]), "source": SOURCE_OUTCOME,
+                "kind": signal_kind, "outcome": outcome, "grade": predicted,
+                "confidence": row["confidence"], "snapshot": json.dumps(snapshot),
+                "uid": _text(actor_user_id), "at": at,
+            },
+        )
+    ).scalar_one_or_none()
+    return None if record_id is None else uuid.UUID(str(record_id))
+
+
+async def anonymise_job_outcomes(session: AsyncSession, job_id: uuid.UUID) -> int:
+    """De-identify a closed job's outcome rows (the job-closure purge).
+
+    The application and the evaluation it pointed at are forgotten; the words
+    stay, about nobody. Chosen over deleting because it is the reversible one:
+    an anonymous row can still be deleted later, a deleted one cannot return.
+    """
+    result = await session.execute(
+        text(
+            # evaluation_id too: the FK's ON DELETE SET NULL (0062) clears it
+            # only when the purge deletes the evaluation, so it is said here.
+            "UPDATE calibration_records SET job_candidate_link_id = NULL, evaluation_ref = NULL, "
+            "evaluation_id = NULL "
+            "WHERE job_id = :jid AND source = :source AND job_candidate_link_id IS NOT NULL "
+            "RETURNING id"
+        ),
+        {"jid": str(job_id), "source": SOURCE_OUTCOME},
+    )
+    return len(result.fetchall())
 
 
 def sources_are_exhaustive(values: Sequence[str]) -> bool:

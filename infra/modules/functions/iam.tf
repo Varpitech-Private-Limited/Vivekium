@@ -27,10 +27,11 @@ locals {
   # never sees this path, and NoRecursiveParameters stops it asking to.
   relay_parameter_path = "${var.parameter_path}voice-relay/"
   # The key-value namespaces the relay process touches (services/voice_relay.py:
-  # its sessions, chunks and cool-down, the turn's used and failed marks; and
+  # its sessions, chunks and cool-down, the turn's used, failed and uncertain
+  # span marks (VOICE_UNCERTAIN_SPANS); and
   # its events route's rate limit, services/rate_limit.py). Auth sessions,
   # security codes and every other namespace stay out of its reach.
-  relay_key_prefixes = ["voice-relay:*", "voice:used:*", "voice:failed:*", "ratelimit:voice_relay_events:*"]
+  relay_key_prefixes = ["voice-relay:*", "voice:used:*", "voice:failed:*", "voice:uncertain:*", "ratelimit:voice_relay_events:*"]
 }
 
 # All three: write own logs, attach own VPC interface.

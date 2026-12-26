@@ -13,7 +13,12 @@ A quote is grounded when, after both sides are normalised the same way
 (`normalise`), it is at least `MIN_QUOTE_WORDS` words long and appears in the
 resume the model was SHOWN, on word boundaries. The resume text is the
 anonymised, compensation-redacted, guarded text (`inputs.prepare_resume`), so a
-quote can only ground against words the model was actually given.
+quote can only ground against words the model was actually given. With
+`YUKTI_WHOLE_RESUME_PASSAGES` on, the model is shown passages of an over-long
+resume and grounding reads the WHOLE prepared resume they were chosen from
+(`CandidateInput.grounding_text`): every passage line is in it verbatim, a
+quote spanning two passages does not ground, and a skill named only outside
+the passages still stops a negative tag.
 
 THE RULES, IN ORDER (`ground`)
 ------------------------------

@@ -26,6 +26,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.core.db import superadmin_scope, tenant_scope
+from harness.tenant_cleanup import purge_tenants_sql
 
 NOW = datetime.now(timezone.utc)
 
@@ -172,7 +173,7 @@ async def _seed_tenant(tenant: Tenant, *, skills_saved: bool = True) -> None:
 
 
 async def _teardown(tenant: Tenant) -> None:
-    await execute("DELETE FROM tenants WHERE id = :id", {"id": str(tenant.id)})
+    await execute(purge_tenants_sql("id = :id"), {"id": str(tenant.id)})
 
 
 def current_digest(tenant: Tenant) -> str:

@@ -49,6 +49,10 @@ NIGHTLY_EXPRESSION = "cron(0 2 * * ? *)"
 NIGHTLY_TIMEZONE = "Asia/Kolkata"
 #: Hourly from 08:00 to 21:00 India time (W-38). Mirrored by `infra/modules/schedules`.
 WORKING_HOURS_EXPRESSION = "cron(0 8-21 * * ? *)"
+#: 03:00 India time on Sundays: less often than nightly, for work that costs a
+#: model call per case (the drift check, Humalligence O4). Mirrored by
+#: `infra/modules/schedules`.
+WEEKLY_EXPRESSION = "cron(0 3 ? * SUN *)"
 
 #: A one-time schedule fires this long after the moment it was asked for, so
 #: the row it is about is past its bound by the time the sweep reads it.
@@ -223,6 +227,23 @@ SCHEDULE: tuple[ScheduledTask, ...] = (
             "summary. The nightly check behind the one-time schedules a run "
             "and a reply set."
         ),
+    ),
+    ScheduledTask(
+        task="pickready.report_ai_health",
+        why=(
+            "Humalligence O2: the last day's AI health report, read only. Each "
+            "breached threshold logs ai.health, the line the alarm watches; a "
+            "command run by hand never reached that log."
+        ),
+    ),
+    ScheduledTask(
+        task="pickready.check_ai_drift",
+        why=(
+            "Humalligence O4: re-grades the fixed synthetic drift set and logs "
+            "ai.drift when agreement with the stored run falls below the "
+            "threshold. Weekly; does nothing while ai_drift_check_enabled is off."
+        ),
+        expression=WEEKLY_EXPRESSION,
     ),
     ScheduledTask(
         task="pickready.expire_credit_lots",

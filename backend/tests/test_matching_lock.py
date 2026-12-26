@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
 from app.services import locks
+from harness.tenant_cleanup import purge_tenants_sql
 
 APP_ROOT = pathlib.Path(__file__).resolve().parents[1] / "app"
 
@@ -159,7 +160,7 @@ async def test_a_held_lock_makes_the_second_run_an_honest_no_op() -> None:
                 text("SELECT set_config('app.bypass_rls','on',false)")
             )
             await cleanup.execute(
-                text("DELETE FROM tenants WHERE id = :id"), {"id": str(tenant_id)}
+                text(purge_tenants_sql("id = :id")), {"id": str(tenant_id)}
             )
             await cleanup.commit()
         await engine.dispose()

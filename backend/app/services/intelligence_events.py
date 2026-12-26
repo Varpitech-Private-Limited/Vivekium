@@ -277,6 +277,13 @@ async def on_transition(
              "uid": _id(actor_user_id)},
         )
         await requisitions.fill_slot(session, job_id=job_id, link_id=link_id)
+    # The move, measured against the prediction that stood when it was made.
+    from app.services import calibration  # noqa: PLC0415 -- keep this module import-light
+
+    await calibration.record_outcome_signal(
+        session, tenant_id=tenant_id, job_id=job_id, link_id=link_id, status=status, at=at,
+        actor_user_id=actor_user_id,
+    )
 
 
 async def _complete_interview(

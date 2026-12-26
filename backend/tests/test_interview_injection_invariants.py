@@ -13,6 +13,8 @@ with a scripted provider, the real judgement and answer row, the real grading.
 """
 from __future__ import annotations
 
+from app.services.llm_router import LLMUnavailableError
+
 import json
 import re
 import uuid
@@ -51,7 +53,7 @@ class _Provider:
         reply = json.loads(messages[1]["content"])["candidate_reply"]
         self.read.append(reply)
         if self.mode == "degraded":
-            raise RuntimeError("provider down")
+            raise LLMUnavailableError("provider down")
         if _carries_directive(reply):
             spans = []
             if reply.find(DIRECTIVE) >= 0 and self.mode in ("span", "unremovable"):

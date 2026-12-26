@@ -49,11 +49,12 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import compensation_guard
 from app.services.embeddings import EmbeddingError, embed, provenance_for
 from app.services.rag import chunking, contextual, sources
 
@@ -137,10 +138,21 @@ async def index_document(
     question-and-answer pair rather than a slice of prose and the caller already
     holds the pairs.
     """
+    # AI-13: pay is removed ONCE, here, before anything is chunked, embedded,
+    # prefixed or stored, so no chunk a retrieval returns can carry it and no
+    # vector was computed from it. The hash and the version are of the
+    # redacted text, so a re-index of the same document changes nothing.
+    document = compensation_guard.redact_text(document)
     version = chunking.source_version(document)
-    pieces = chunks if chunks is not None else chunking.chunk_text(
-        document, source_type=source_type
-    )
+    if chunks is not None:
+        redacted = [
+            replace(piece, content=compensation_guard.redact_text(piece.content))
+            for piece in chunks
+        ]
+        # A chunk that was nothing but pay is not indexed at all.
+        pieces = [piece for piece in redacted if piece.content.strip()]
+    else:
+        pieces = chunking.chunk_text(document, source_type=source_type)
 
     existing = {
         row.ordinal: row.content_sha256
@@ -244,7 +256,9 @@ async def index_document(
         )
 
     # A document that got shorter leaves chunks behind. They are no longer in the
-    # text and must stop being retrievable as though they were.
+    # text and must stop being retrievable as though they were. By the ordinals
+    # kept rather than by a count: a caller's chunk that was nothing but pay is
+    # dropped above, so the ordinals kept need not run from zero without a gap.
     deleted = (
         await session.execute(
             text(
@@ -252,13 +266,13 @@ async def index_document(
                 DELETE FROM context_chunks
                  WHERE source_type = :source_type
                    AND source_id = :source_id
-                   AND ordinal >= :count
+                   AND ordinal <> ALL(CAST(:kept AS integer[]))
                 """
             ),
             {
                 "source_type": source_type,
                 "source_id": str(source_id),
-                "count": len(pieces),
+                "kept": [piece.ordinal for piece in pieces],
             },
         )
     ).rowcount or 0

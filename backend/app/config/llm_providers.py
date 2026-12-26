@@ -32,69 +32,71 @@ timeout, an explicit output ceiling, a bounded retry
 budget, and a circuit breaker. Those are in this file and in `llm_router`
 unchanged in intent.
 
-THE VENDOR CHANGED ON 2026-08-31, AND THE DISCIPLINE DID NOT
--------------------------------------------------------------
-This file described Anthropic until 2026-08-31. It now describes OpenAI. That
-is a deliberate reversal of a documented rule, made by the product owner, and
-it is recorded here rather than left to be discovered from a diff.
+THE MODEL REGISTRY (I-43, built 2026-12-26)
+--------------------------------------------
+Every model id, tier, credential name, ability and dated price lives in ONE
+data file, `model_registry.json` beside this module, and every table below
+that names a model is derived from it. A task names a TIER, never a model id:
 
-What was reversed is the VENDOR. What was NOT reversed is the single-vendor
-discipline that made the previous phase worth doing: one vendor, two model ids,
-a closed mapping, a grep that fails on a third id. Groq, Gemini, OpenRouter and
-a 1371-line capacity registry were deleted to reach that state, and none of it
-comes back. There is no fallback chain, no `if provider ==` branch, and no
-second transport.
+    luna   extraction, classification, routing       gpt-6-luna
+    terra  judgment, dialogue, evidence-grounded text gpt-6.1-terra
+    sol    rubric writing, third-grade adjudication   gpt-6.2-sol
+    astra  offline only (prompt optimisation, draft   gpt-6.3-astra
+           adjudication); no live product task
+    every embedding                                  voyage-4
 
-THE THREE ENDPOINTS, AND NOTHING ELSE
---------------------------------------
-    reasoning / writing / judgment  -> gpt-6.1-terra
-    extraction / classification     -> gpt-6-luna
-    every embedding                 -> voyage-4
-
-The two-tier split is the point of the mapping and it survived the vendor
-change intact: every task that ran on the reasoning tier still runs on the
-reasoning tier, and every task that ran on the extraction tier still runs on
-the extraction tier. No task moved. An extraction task MUST NOT EVALUATE, and
-moving one up a tier would be a boundary violation rather than an upgrade --
-see `MODEL_FOR_TASK` below.
-
-No third model, no second embedding model. Adding one is a later decision and
-not one to take on implementation judgment, so `MODEL_FOR_TASK` is a closed
-mapping onto exactly two ids and `tests/test_llm_task_routing.py` asserts the
-closure and greps the executable source for any other model string.
-
-THE TWO MODEL IDS HAVE NEVER BEEN SENT TO A LIVE ENDPOINT
-----------------------------------------------------------
-There is no OpenAI key in this phase, so neither `gpt-6.1-terra` nor
-`gpt-6-luna` has been resolved against the models endpoint. They are the
-owner's strings, used verbatim. They are named constants here precisely so a
-wrong id is a one-line fix rather than a search, and the first live response on
-each path is checked against a hand-authored fixture by
-`app/services/reliability/vendor_contract.py`, which raises rather than parsing
-a differently shaped body into an empty string. `VERIFICATION_PENDING.md`
-carries the row and the command.
+One vendor, no fallback chain, no `if provider ==` branch, no second
+transport. `tests/test_llm_task_routing.py` reads the registry, asserts the
+closure, and greps the executable source for any other model string. An
+extraction task MUST NOT EVALUATE, so moving one up a tier is a boundary
+violation rather than an upgrade.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
-from typing import Literal
+from pathlib import Path
+from typing import Any, Literal
 
-# ── The roster ───────────────────────────────────────────────────────────────
+# ── The roster: one data file ────────────────────────────────────────────────
 #
-# Pinned ids, not aliases. The old file kept `gemini-flash-latest` as a rolling
-# alias precisely because a free-tier model had been withdrawn underneath a
-# pinned id; on a paid account that pressure does not exist, and a pinned id is
-# what makes a scoring call reproducible across a deploy. A model that changes
-# underneath a grade is the same defect as a temperature above zero: the
-# candidate's grade depends on WHEN they were scored.
+# Every model id, tier, credential name, ability and price is read from
+# `model_registry.json` beside this module (I-43, built 2026-12-26). Nothing
+# below types a model id: the tables are derived from the file, so changing a
+# model, a tier, a price or a task's effort is an edit to that one file.
+#
+# Pinned ids, not aliases. A model that changes underneath a grade is the same
+# defect as a temperature above zero: the candidate's grade depends on WHEN
+# they were scored.
 
-#: Reasoning, writing and judgment. Every task that requires genuine
-#: evaluation, dialogue generation, or evidence-grounded writing.
-MODEL_TERRA = "gpt-6.1-terra"
+_REGISTRY_PATH = Path(__file__).with_name("model_registry.json")
+_REGISTRY: dict[str, Any] = json.loads(_REGISTRY_PATH.read_text(encoding="utf-8"))
 
-#: Extraction, classification and routing. High-volume, low-ambiguity,
-#: mechanical sub-tasks.
-MODEL_LUNA = "gpt-6-luna"
+#: The four tiers, cheapest first. A task names one of these, never a model id.
+TIERS: tuple[str, ...] = ("luna", "terra", "sol", "astra")
+TIER_LUNA, TIER_TERRA, TIER_SOL, TIER_ASTRA = TIERS
+
+#: Every accepted `reasoning_effort` value on Chat Completions, in order.
+REASONING_EFFORTS: tuple[str, ...] = ("none", "minimal", "low", "medium", "high", "xhigh")
+
+#: {model id: its registry row}.
+MODEL_REGISTRY: dict[str, dict[str, Any]] = dict(_REGISTRY["models"])
+
+#: {tier: model id}. Exactly one model per tier, checked below.
+MODEL_FOR_TIER: dict[str, str] = {row["tier"]: model for model, row in MODEL_REGISTRY.items()}
+
+#: Tiers that may serve offline work only (evaluation and prompt optimisation).
+#: No live product task maps to one (`tests/test_llm_task_routing.py`).
+OFFLINE_TIERS: frozenset[str] = frozenset(_REGISTRY["offline_tiers"])
+
+#: {task type: its policy row}: tier, reasoning effort, completion ceiling,
+#: and whether a person is waiting on the call.
+TASK_POLICY: dict[str, dict[str, Any]] = dict(_REGISTRY["tasks"])
+
+MODEL_LUNA = MODEL_FOR_TIER[TIER_LUNA]
+MODEL_TERRA = MODEL_FOR_TIER[TIER_TERRA]
+MODEL_SOL = MODEL_FOR_TIER[TIER_SOL]
+MODEL_ASTRA = MODEL_FOR_TIER[TIER_ASTRA]
 
 #: The sole embedding model for every RAG surface in the platform.
 #:
@@ -114,46 +116,28 @@ EMBEDDING_MODEL = "voyage-4"
 #: changes (`scripts/reembed.py`, `rag/contextual.embedding_input`), and every
 #: row built by the previous builder becomes stale by QUERY rather than by
 #: memory: `rag/repair.stale_chunks` selects on it.
-#:
-#: It lived in `scripts/reembed.py` alone until 2026-09-24, so the indexer that
-#: writes every new chunk could not stamp it and the repair sweep had nothing
-#: to compare against. One constant, beside the model it versions.
 EMBEDDING_CONTRACT_VERSION = "v1-1024-doc"
 
-#: Every model id this platform may call. The acceptance criterion is unchanged
-#: by the vendor swap: "grep the codebase for any other model string and confirm
-#: zero results". `tests/test_llm_task_routing.py` is that grep, executed.
-ALLOWED_MODELS: frozenset[str] = frozenset({MODEL_TERRA, MODEL_LUNA})
+#: Every chat model id this platform may call: exactly the registry's rows.
+#: `tests/test_llm_task_routing.py` greps the source for any other model string.
+ALLOWED_MODELS: frozenset[str] = frozenset(MODEL_REGISTRY)
 
-#: Kept as a single-element tuple rather than deleted. Two callers read it --
-#: the admin health endpoint's key roster and `matching`'s reasoning trace --
-#: and both are answering "which vendor served this", which is still a real
-#: question with a now-boring answer. A one-element tuple keeps those call
-#: sites honest instead of having them hardcode the string.
+#: Kept as a single-element tuple: the admin health endpoint's key roster and
+#: `matching`'s reasoning trace answer "which vendor served this" from it.
 PROVIDERS: tuple[str, ...] = ("openai",)
 PROVIDER = "openai"
 
-#: WHICH CREDENTIAL EACH MODEL IS CALLED WITH.
-#:
-#: Two keys for one vendor is unusual and it is what the owner has, so it is
-#: DATA here rather than a branch in the router. The value is the `Settings`
-#: attribute, which is populated from the environment variable of the same name
-#: uppercased: `OPENAI_GPT_TERRA` and `OPENAI_GPT_LUNA`.
-#:
-#: `llm_router.key_for_model` is the only reader. An absent key for the model
-#: being called raises the same loud `LLMUnavailableError` an absent single key
-#: used to raise, naming the variable that is missing -- never a silent switch
-#: to the other key, which would send a judging call to the extraction tier and
-#: change what a grade was produced by without changing anything visible.
+#: WHICH CREDENTIAL EACH MODEL IS CALLED WITH: one key per model, named in the
+#: registry. `llm_router.key_for_model` is the only reader. An absent key for
+#: the model being called raises naming the variable, never a silent switch to
+#: another key, which would change what a grade was produced by.
 SETTINGS_ATTR_FOR_MODEL: dict[str, str] = {
-    MODEL_TERRA: "openai_gpt_terra",
-    MODEL_LUNA: "openai_gpt_luna",
+    model: row["settings_attr"] for model, row in MODEL_REGISTRY.items()
 }
 
-#: The environment variable behind each of those settings, for error messages
-#: and for `configured_key_count`. Derived rather than written twice.
+#: The environment variable behind each of those settings.
 ENV_VAR_FOR_MODEL: dict[str, str] = {
-    model: attribute.upper() for model, attribute in SETTINGS_ATTR_FOR_MODEL.items()
+    model: row["env_var"] for model, row in MODEL_REGISTRY.items()
 }
 
 OPENAI_CHAT_COMPLETIONS_URL = "https://api.openai.com/v1/chat/completions"
@@ -166,6 +150,26 @@ VOYAGE_EMBEDDINGS_URL = "https://api.voyageai.com/v1/embeddings"
 #: the router relies on, and two copies of a published constraint drift.
 JSON_OBJECT_RESPONSE_FORMAT: dict[str, str] = {"type": "json_object"}
 JSON_MODE_REQUIRED_TOKEN = "json"
+
+
+def _check_registry() -> None:
+    """Refuse a registry that contradicts itself, at import, not at first call."""
+    if sorted(MODEL_FOR_TIER) != sorted(TIERS) or len(MODEL_FOR_TIER) != len(MODEL_REGISTRY):
+        raise RuntimeError("model_registry.json: every tier needs exactly one model")
+    for model, row in MODEL_REGISTRY.items():
+        if row["settings_attr"].upper() != row["env_var"]:
+            raise RuntimeError(f"model_registry.json: {model} settings_attr and env_var disagree")
+        if not set(row["reasoning_efforts"]) <= set(REASONING_EFFORTS):
+            raise RuntimeError(f"model_registry.json: {model} lists an unknown effort")
+    for task, policy in TASK_POLICY.items():
+        served_by = MODEL_FOR_TIER.get(policy["tier"])
+        if served_by is None:
+            raise RuntimeError(f"model_registry.json: {task} names an unknown tier")
+        if policy["reasoning_effort"] not in MODEL_REGISTRY[served_by]["reasoning_efforts"]:
+            raise RuntimeError(f"model_registry.json: {served_by} rejects {task}'s effort")
+
+
+_check_registry()
 
 
 # ── Task types ───────────────────────────────────────────────────────────────
@@ -189,14 +193,12 @@ TaskType = Literal[
     # (`gap_analysis`): short texts, so not on report_synthesis's ceilings.
     "remark_writing",
     "gap_probe_writing",
-    "email_composition",
     # ── Project Evidence Intelligence ──
     "project_evidence",
     # ── Retrieval intelligence (RPN-AI-UP-001 W6.2) ──
     "context_prefix",
     # ── Assessment question formats (assessment-spec-doc.md) ──
     "answer_evaluation",
-    "fill_blank_equivalence",
     # One main question of the interview and its hidden rubric, at preparation
     # (pickready.generate_candidate_questions) and live, one ahead
     # (pickready.write_interview_question).
@@ -207,143 +209,97 @@ TaskType = Literal[
     # ── Web research (BD Portal AI Reach, Company Profile research) ──
     "bd_reach_evaluate",
     "company_profile_research",
+    # ── Sol: the rubric an answer is graded against, split from question
+    #    writing, and a third grade when two Terra grades disagree, sit on a
+    #    band edge, or a must-have is about to fail ──
+    "rubric_writing",
+    "answer_adjudication",
+    # ── Offline only (Astra): evaluation and prompt work, never a product path ──
+    "prompt_optimisation",
+    "draft_adjudication",
     # ── Legacy role hints (ESD §8.4), retained verbatim so every pre-existing
     #    caller keeps its established behaviour ──
     "extraction",
 ]
 
 
-#: WHICH MODEL EACH TASK RUNS ON (spec-doc5 §B.3).
-#:
-#: The split is one question: does this task JUDGE or WRITE (Terra), or does it
-#: EXTRACT, CLASSIFY or ROUTE (Luna)? An extraction task is Luna and MUST NOT
-#: EVALUATE: Runbook §57.1 makes extraction a narrow mechanical step precisely
-#: so that a model's opinion cannot leak into the pipeline before the
-#: components allowed to hold one. Putting Terra there would not be an upgrade,
-#: it would be a boundary violation. `dimension_evaluation` and
-#: `yukti_matching` are Terra because they grade.
-#:
-#: SIX TASK TYPES WERE DELETED in the Vivekium release (Phase 2 WP-F): the
-#: `rerank` hint (its last caller, the retired matcher, now runs as
-#: `yukti_matching`) and five job-setup and scoring types no call site had
-#: used. A task type with no caller is a routing row nothing exercises.
-#: `tests/test_llm_task_routing.DELETED_TASK_TYPES` names all six and keeps
-#: them out of every table, and `test_yukti_legacy_removed` refuses a call
-#: site that passes one.
+#: WHICH MODEL EACH TASK RUNS ON, derived from the registry: task -> tier ->
+#: model. The split is one question: does this task JUDGE or WRITE (Terra), or
+#: does it EXTRACT, CLASSIFY or ROUTE (Luna)? An extraction task is Luna and
+#: MUST NOT EVALUATE: Runbook §57.1 makes extraction a narrow mechanical step
+#: so a model's opinion cannot leak into the pipeline before the components
+#: allowed to hold one. Code picks the tier, never a model's own confidence:
+#: Sol adjudicates when CODE sees two Terra grades disagree, a band edge or a
+#: must-have about to fail, and Astra serves offline work only.
 #:
 #: What is NOT here: the aggregator. spec-doc5 §B.3 assigns it "No model.
 #: Deterministic code only", so it has no task type at all, and
 #: `tests/test_miti_pipeline.py` asserts the aggregation module imports no
-#: router. A task type would be a door into a room that must not have one.
+#: router. `tests/test_llm_task_routing.DELETED_TASK_TYPES` keeps the task
+#: types the Vivekium release deleted out of every table.
+TIER_FOR_TASK: dict[str, str] = {task: policy["tier"] for task, policy in TASK_POLICY.items()}
 MODEL_FOR_TASK: dict[str, str] = {
-    # ── Terra: evaluation, dialogue, evidence-grounded writing ─────────────
-    # Vaada. "Human-quality dialogue is a stated product bar" (§B.3).
-    "conversation_turn": MODEL_TERRA,
-    "jd_generation": MODEL_TERRA,
-    # Sutra (Vivekium release). The skills draft JUDGES what a role needs from
-    # its JD, and the hidden assessment context WRITES the evidence
-    # line every candidate is assessed against. Both sides of the Terra half.
-    "skills_drafting": MODEL_TERRA,
-    # Leadership Intelligence (2026-09-29, spec 17): the draft a leader reviews
-    # and saves as the input that shapes every job in their scope. It WRITES
-    # the text a hiring team later reads as criteria, so the Terra half.
-    "leadership_draft": MODEL_TERRA,
-    "assessment_context": MODEL_TERRA,
-    # Miti: five isolated rubric-anchored evaluators.
-    "dimension_evaluation": MODEL_TERRA,
-    # Miti: contradiction reasoning and benign-explanation generation.
-    "triangulation": MODEL_TERRA,
-    # Yukti (Vivekium release, Phase 2): reads a batch of resumes against a
-    # job's saved skills and named needs and returns a verdict and a verbatim
-    # quote per item. That is JUDGING, so it is Terra. It used to ride the
-    # Luna `rerank` hint (deleted), which was for a call that "orders a list it
-    # does not grade"; this call grades the evidence the order is built from,
-    # which is the boundary violation that table exists to prevent.
-    "yukti_matching": MODEL_TERRA,
-    # Siddhi: writing quality and evidence-citation enforcement.
-    "report_synthesis": MODEL_TERRA,
-    # Siddhi too: a remark states what a grade rests on, and a probe is
-    # written from the evidence behind a gap. Writing, so Terra.
-    "remark_writing": MODEL_TERRA,
-    "gap_probe_writing": MODEL_TERRA,
-    # Project Evidence Intelligence: assesses how strongly deterministic
-    # evidence supports a candidate's claims. It JUDGES, so it is Terra; the
-    # deterministic extraction feeding it has no task type at all, exactly like
-    # the Miti aggregator.
-    "project_evidence": MODEL_TERRA,
-    # ASSUMPTION: §B.3's table does not list email composition. Assigned Terra
-    # rather than Luna because a lifecycle email is prose a candidate reads
-    # over the client's name, which is the "writing" side of §B.2's split, and
-    # because every send is human-editable before it goes out -- a draft a
-    # person will not want to rewrite is worth the better model. Surfaced here
-    # rather than left as a silent judgment call.
-    "email_composition": MODEL_TERRA,
-    # `answer_evaluation` JUDGES an evidence answer against its rubric and must
-    # state its reasoning, which is the reasoning tier's job by definition.
-    "answer_evaluation": MODEL_TERRA,
-    # Writes the questions every candidate is judged by, and the rubric each
-    # answer is graded against: the writing tier.
-    "interview_question_writing": MODEL_TERRA,
-    # Judges the quality of a candidate's program against its reviewer
-    # notes. It JUDGES, so it is on the reasoning tier with the other judges.
-    "coding_quality_review": MODEL_TERRA,
-    # Web research, both halves, and BOTH WERE ON LUNA UNDER `extraction` UNTIL
-    # 2026-09-08. That was the single reason AI Reach returned two or three
-    # companies and a researched company profile read thin, and it is the same
-    # boundary violation this table warns about one screen up, in the other
-    # direction: a JUDGING and a WRITING task were running on the tier reserved
-    # for narrow mechanical work.
-    #
-    # `bd_reach_evaluate` decides which retrieved pages are real hiring pages at
-    # real companies, resolves the employer's own site from a thin snippet, and
-    # refuses anything it cannot support. That is judgment under an explicit
-    # accuracy-over-volume instruction, and an under-powered judge told to drop
-    # what it cannot verify drops nearly everything.
-    #
-    # `company_profile_research` writes the three sections a candidate reads
-    # before applying, every statement grounded in retrieved text. Evidence-
-    # grounded writing, which is Terra's half of the split by definition, and
-    # the same argument `email_composition` records below its own entry.
-    "bd_reach_evaluate": MODEL_TERRA,
-    "company_profile_research": MODEL_TERRA,
-    # ── Luna: extraction, classification, routing ───────────────────────────
-    # A fill-in-the-blank near miss ("Postgres" against "PostgreSQL") is a
-    # yes-or-no equivalence classification over two short strings, on the
-    # candidate's own request path. Narrow, mechanical, must be fast.
-    "fill_blank_equivalence": MODEL_LUNA,
-    # Resume parsing and field extraction.
-    "extraction": MODEL_LUNA,
-    # Contextual retrieval's situating prefix. It says WHERE a passage sits
-    # in its document and nothing about how good the passage is: it
-    # summarises and situates, it does not judge. Terra here would be a
-    # boundary violation dressed as an upgrade, the same argument that keeps
-    # every extraction task on Luna. Pinned by tests/test_contextual_prefix.py.
-    "context_prefix": MODEL_LUNA,
-    # BGV employer-reply field extraction (add-features spec 2026-09-05).
-    # Narrow and mechanical, exactly like `extraction`: it copies what the
-    # reply states into seven keys and must not evaluate the candidate.
-    "bgv_reply_extraction": MODEL_LUNA,
+    task: MODEL_FOR_TIER[tier] for task, tier in TIER_FOR_TASK.items()
 }
 
+#: Tasks a person waits on. A live candidate turn is never refused by the
+#: per-company daily spend cap (`services/ai_spend`).
+INTERACTIVE_TASKS: frozenset[str] = frozenset(
+    task for task, policy in TASK_POLICY.items() if policy["interactive"]
+)
+
+
 #: An unlisted task is a programming error, not a default. Kept as an explicit
-#: raise for the reason the old `provider_order` did: `conversation_turn` was
-#: missing from the routing table for two days, every conversational call raised
-#: ValueError, every caller correctly degraded to the scripted question, and the
-#: product looked exactly as unadaptive as before the adaptive work shipped. A
-#: silent default would have hidden that for longer, not less long.
-def model_for(task_type: str) -> str:
-    """The model id `task_type` runs on. Raises for an unknown type."""
+#: raise: `conversation_turn` was once missing from the routing table for two
+#: days, every conversational call raised ValueError, every caller correctly
+#: degraded to the scripted question, and the product looked exactly as
+#: unadaptive as before the adaptive work shipped.
+def tier_for(task_type: str) -> str:
+    """The tier `task_type` runs on. Raises for an unknown type."""
     try:
-        return MODEL_FOR_TASK[task_type]
+        return TIER_FOR_TASK[task_type]
     except KeyError as exc:
         raise ValueError(
             f"Unknown LLM task_type {task_type!r}; expected one of "
-            f"{sorted(MODEL_FOR_TASK)}"
+            f"{sorted(TIER_FOR_TASK)}"
         ) from exc
 
 
+def model_for(task_type: str) -> str:
+    """The model id `task_type` runs on, resolved through its tier."""
+    return MODEL_FOR_TIER[tier_for(task_type)]
+
+
+def tier_of_model(model: str) -> str:
+    return str(MODEL_REGISTRY[model]["tier"])
+
+
 def is_known_task(task_type: str) -> bool:
-    return task_type in MODEL_FOR_TASK
+    return task_type in TIER_FOR_TASK
+
+
+def is_interactive(task_type: str) -> bool:
+    return task_type in INTERACTIVE_TASKS
+
+
+def reasoning_effort_for(task_type: str) -> str:
+    return str(TASK_POLICY[task_type]["reasoning_effort"])
+
+
+def accepted_efforts(model: str) -> tuple[str, ...]:
+    return tuple(MODEL_REGISTRY[model]["reasoning_efforts"])
+
+
+def effort_for(task_type: str, model: str) -> str:
+    """The effort to send: the task's, or, when an evaluation override puts the
+    task on a model that rejects it, the lowest accepted effort above it.
+    Never a value the model rejects."""
+    wanted = reasoning_effort_for(task_type)
+    accepted = accepted_efforts(model)
+    if wanted in accepted:
+        return wanted
+    above = [e for e in accepted if REASONING_EFFORTS.index(e) > REASONING_EFFORTS.index(wanted)]
+    return above[0] if above else accepted[-1]
 
 
 def provider_order(task_type: str) -> list[str]:
@@ -391,7 +347,6 @@ TASK_TIMEOUTS: dict[str, float] = {
     #    flash-model era put it, so the candidate-facing latency contract is
     #    unmoved by the vendor change.
     "conversation_turn": 12.0,
-    "email_composition": 15.0,
     # ── GENERATIVE interactive: a request handler is blocked and the output is
     #    a DOCUMENT. This is the one number the model consolidation genuinely
     #    moved, and it is worth stating why rather than letting a reader assume
@@ -463,11 +418,13 @@ TASK_TIMEOUTS: dict[str, float] = {
     # Background, inside the submission task. One review with reasoning and
     # verbatim citations, the same size of job as `answer_evaluation`.
     "coding_quality_review": 60.0,
-    # IMMEDIATE interactive. A candidate has just submitted a fill-blank
-    # answer and is waiting for the next question; the equivalence check runs
-    # only when the exact match failed. Same cap as `conversation_turn`, for
-    # the same reason.
-    "fill_blank_equivalence": 12.0,
+    # Background, on Sol: one rubric, or one adjudicating grade with reasoning.
+    "rubric_writing": 60.0,
+    "answer_adjudication": 60.0,
+    # Offline only (Astra): an evaluation or prompt-optimisation run, nobody
+    # waiting, a high reasoning effort.
+    "prompt_optimisation": 120.0,
+    "draft_adjudication": 120.0,
 }
 
 #: Total wall-clock budget for one logical call, across every retry.
@@ -482,7 +439,6 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     # is 26s and must stay above this number, or the loop's own deadline would
     # be tighter than one router call and the second attempt could never run.
     "conversation_turn": 24.0,
-    "email_composition": 30.0,
     # The generative-interactive exception. See TASK_TIMEOUTS above.
     "jd_generation": 50.0,
     "assessment_context": 50.0,
@@ -508,10 +464,13 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     "company_profile_research": 80.0,
     "project_evidence": 140.0,
     "answer_evaluation": 140.0,
-    "fill_blank_equivalence": 24.0,
     # One full attempt and a short second one; the writer's own loop asks again.
     "interview_question_writing": 90.0,
     "coding_quality_review": 140.0,
+    "rubric_writing": 140.0,
+    "answer_adjudication": 140.0,
+    "prompt_optimisation": 300.0,
+    "draft_adjudication": 300.0,
 }
 
 DEFAULT_TIMEOUT = 45.0
@@ -535,56 +494,10 @@ def total_budget_for(task_type: str) -> float:
 # asking for seven sections needs a ceiling large enough to finish rather than
 # no ceiling at all. It is cost control and latency control, not a transport
 # requirement.
+#: Per task, from the registry. The completion ceiling also carries the
+#: model's own reasoning tokens, which bill and count as output.
 TASK_MAX_TOKENS: dict[str, int] = {
-    "conversation_turn": 2048,
-    "jd_generation": 4096,
-    # Fifteen short names, each with its source.
-    "skills_drafting": 3072,
-    # Up to three fields of two to five sentences, or a company-wide field and
-    # one short entry per department.
-    "leadership_draft": 3072,
-    # A role summary and up to fifteen one-sentence evidence lines.
-    "assessment_context": 2048,
-    "email_composition": 1024,
-    # Seven stages over a whole matrix.
-    "dimension_evaluation": 4096,
-    "triangulation": 4096,
-    # One candidate (AI-03): a verdict and a quote per skill (up to ten),
-    # per named need (up to twelve), plus experience and role fit. The
-    # completion ceiling also carries the reasoning tier's own reasoning
-    # tokens, so it is sized above report_synthesis rather than beside it.
-    "yukti_matching": 12288,
-    # Seven report sections in one response, and since W-87 one part of the
-    # detailed V-HINT Analysis (Parameter A: a 675-word summary and six
-    # 200-word sub-parameter texts) with the reasoning tier's own tokens.
-    "report_synthesis": 16384,
-    # Forty to sixty words, or up to three one-sentence probes, plus the
-    # reasoning tier's own tokens.
-    "remark_writing": 2048,
-    "gap_probe_writing": 2048,
-    "extraction": 8192,
-    # 50 to 100 tokens of prose, and `rag/contextual` enforces the ceiling in
-    # characters as well. Two mechanisms for one bound, deliberately: the
-    # vendor ceiling stops the bill, ours stops an over-long prefix reaching
-    # the index.
-    "context_prefix": 256,
-    # Seven short fields from one email reply.
-    "bgv_reply_extraction": 1024,
-    # Up to MAX_EVALUATE_HITS judged cards, each with a company, two URLs and a
-    # contact block. The old ceiling was `extraction`'s 8192 and it was reached:
-    # a truncated JSON array parses as nothing, which is one of the ways the
-    # page came back empty.
-    "bd_reach_evaluate": 16384,
-    # Three sections at the top of their word range, plus the sources list.
-    "company_profile_research": 8192,
-    "project_evidence": 4096,
-    "answer_evaluation": 4096,
-    # One question, four short grades, plus the reasoning tier's own tokens.
-    "interview_question_writing": 4096,
-    # Four criterion scores, reasoning and a handful of quoted fragments.
-    "coding_quality_review": 4096,
-    # A boolean and one sentence of reason.
-    "fill_blank_equivalence": 256,
+    task: int(policy["max_completion_tokens"]) for task, policy in TASK_POLICY.items()
 }
 
 DEFAULT_MAX_TOKENS = 4096
@@ -613,9 +526,9 @@ NEVER_COMPRESSED_TASKS: frozenset[str] = frozenset(
     {
         "dimension_evaluation",
         "answer_evaluation",
+        "answer_adjudication",
         "coding_quality_review",
         "yukti_matching",
-        "fill_blank_equivalence",
     }
 )
 
@@ -638,7 +551,6 @@ TASK_RETRY_BUDGET: dict[str, int] = {
     "leadership_draft": 3,
     # Interactive: a person pressed Save and is waiting.
     "assessment_context": 2,
-    "email_composition": 3,
     "dimension_evaluation": 3,
     "triangulation": 3,
     # Two, for the Lambda budget argued at TASK_TOTAL_BUDGET above.
@@ -650,7 +562,6 @@ TASK_RETRY_BUDGET: dict[str, int] = {
     "bgv_reply_extraction": 3,
     "project_evidence": 3,
     "answer_evaluation": 3,
-    "fill_blank_equivalence": 2,
     "interview_question_writing": 2,
     "coding_quality_review": 3,
     # TWO, NOT THREE, and both are interactive. Measured on the live pilot
@@ -1033,49 +944,35 @@ def is_truncation_finish_reason(finish_reason: str | None) -> bool:
 
 # ── Cost attribution ─────────────────────────────────────────────────────────
 #
-# USD per MILLION tokens, as DATA here rather than inline in the router, for the
-# same reason timeouts are: a commercial number changes on someone else's
-# schedule and must be editable without touching the retry loop.
+# USD per MILLION tokens, read from the registry's dated `prices` (priced
+# 2026-12-26 from the vendor's published sheet; the source URL is on each row).
+# The router reports `estimated_cost_usd`, never `cost`: long-context surcharges
+# and the vendor's own rounding still move the invoice, so this is a list-price
+# estimate and every record says so.
 #
-# THESE TWO ROWS ARE UNVERIFIED FOR THESE TWO MODEL IDS, and saying so is the
-# point of this paragraph. No published price sheet has been read for
-# `gpt-6.1-terra` or `gpt-6-luna`; the rates below carry forward the previous
-# roster's reasoning-tier and extraction-tier figures unchanged, so what they
-# encode honestly is the RATIO between the tiers and not the absolute cost of
-# either. `VERIFICATION_PENDING.md` carries the row.
-#
-# That is survivable because of how the number is used and how it is labelled.
-# The router reports `estimated_cost_usd`, never `cost`: prompt caching, batch
-# discounts and the vendor's own rounding all move the invoice, and the number
-# here could never see any of them even with the right rates. What it IS good
-# for is the comparison an operator actually needs -- which task_type is
-# consuming the budget -- and that ordering is stable under a uniform error in
-# either row.
-#
-# Keyed by MODEL, not by provider, because with one vendor the model is the only
-# axis on which price varies.
-#
-# `cached_prompt` IS A THIRD, OPTIONAL KEY, AND NEITHER ROW CARRIES ONE.
-# --------------------------------------------------------------------
-# Chat Completions applies prompt caching automatically to a long identical
-# prefix and reports the hit as `usage.prompt_tokens_details.cached_tokens`,
-# which the router now reads. A cached input token is normally billed at a
-# fraction of an uncached one, so pricing it separately is the arithmetic that
-# would turn that count into a saving.
-#
-# The rate is deliberately ABSENT rather than guessed, and the two rows above
-# say why: no published price sheet has been read for either model id, so the
-# uncached rates are already carried forward from the previous roster and a
-# cache DISCOUNT invented on top of them would be a second unverified number
-# multiplying the first. `estimate_cost_usd` therefore prices a cached token at
-# the full uncached rate, which is the SAFE direction: the estimate can only
-# over-state the bill, never under-state it. The cached COUNT is recorded in
-# full either way, so the day a rate is confirmed the saving becomes a one-line
-# addition here and every historical row can be repriced from what it stored.
+# A cached input token is a SUBSET of the prompt total and is priced at the
+# `cached_prompt` rate. A Batch API call is priced at the batch rates.
+
 TOKEN_PRICES_USD_PER_MILLION: dict[str, dict[str, float]] = {
-    MODEL_TERRA: {"prompt": 3.00, "completion": 15.00},
-    MODEL_LUNA: {"prompt": 1.00, "completion": 5.00},
+    model: {
+        "prompt": float(row["prices"]["input"]),
+        "cached_prompt": float(row["prices"]["cached_input"]),
+        "completion": float(row["prices"]["output"]),
+    }
+    for model, row in MODEL_REGISTRY.items()
 }
+
+BATCH_TOKEN_PRICES_USD_PER_MILLION: dict[str, dict[str, float]] = {
+    model: {
+        "prompt": float(row["prices"]["batch_input"]),
+        "cached_prompt": float(row["prices"]["batch_cached_input"]),
+        "completion": float(row["prices"]["batch_output"]),
+    }
+    for model, row in MODEL_REGISTRY.items()
+}
+
+#: The date the prices were read, for a cost record's pricing snapshot.
+PRICED_ON: dict[str, str] = {model: str(row["priced_on"]) for model, row in MODEL_REGISTRY.items()}
 
 
 def estimate_cost_usd(
@@ -1084,6 +981,7 @@ def estimate_cost_usd(
     completion_tokens: int,
     *,
     cached_prompt_tokens: int = 0,
+    batch: bool = False,
 ) -> float:
     """Estimated list-price cost of one call, in USD.
 
@@ -1092,14 +990,10 @@ def estimate_cost_usd(
     as a free call.
 
     `cached_prompt_tokens` is a SUBSET of `prompt_tokens`, not an addition to
-    it: the vendor reports the cache hit inside the prompt total. It is priced
-    at the `cached_prompt` rate when the table carries one and at the ordinary
-    prompt rate when it does not, so with today's table this argument changes
-    no number at all and the function is byte-identical to its previous
-    behaviour for every existing caller. `cached_input_price_known` is how a
-    reader tells "no saving applied" from "no saving available".
+    it: the vendor reports the cache hit inside the prompt total.
     """
-    prices = TOKEN_PRICES_USD_PER_MILLION.get(model)
+    table = BATCH_TOKEN_PRICES_USD_PER_MILLION if batch else TOKEN_PRICES_USD_PER_MILLION
+    prices = table.get(model)
     if not prices:
         return 0.0
     prompt_rate = prices.get("prompt", 0.0)
@@ -1118,14 +1012,7 @@ def is_priced(model: str) -> bool:
 
 
 def cached_input_price_known(model: str) -> bool:
-    """True when a SEPARATE cached-input rate is on file for this model.
-
-    False for every model today, and that is a statement about the price table
-    rather than about the vendor. A reader of a cost record needs it to tell
-    the two readings apart: a large cached count beside an unchanged estimate
-    means the saving is real and not yet priced, which is very different from
-    the cache never having been hit.
-    """
+    """True when a SEPARATE cached-input rate is on file for this model."""
     return "cached_prompt" in TOKEN_PRICES_USD_PER_MILLION.get(model, {})
 
 
@@ -1139,10 +1026,8 @@ def cached_input_price_known(model: str) -> bool:
 # This is the same ceiling in the other unit, and the same discipline: checked
 # before the call, against the worst case the request can produce rather than
 # the cost of a typical one. `estimate_cost_usd` is what prices it, so these
-# numbers inherit that function's honest caveat -- the per-token rates carry
-# forward the previous roster's tiers and have not been read off a price sheet
-# for these two ids, so what the table encodes reliably is the RATIO between
-# tasks rather than an absolute.
+# numbers inherit that function's caveat: a list-price estimate, not an
+# invoice.
 #
 # THE NUMBERS ARE DELIBERATELY GENEROUS, for the reason `reliability/budget.py`
 # already gives: a ceiling set near the median converts an unusually long
@@ -1161,8 +1046,6 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     # Interactive, short output. A candidate is waiting; a call here that could
     # cost a fifth of a dollar has a prompt that has gone wrong.
     "conversation_turn": 0.20,
-    "email_composition": 0.15,
-    "fill_blank_equivalence": 0.05,
     # Interactive, document output.
     "jd_generation": 0.25,
     # Judged over a pack of retrieved web pages, and carrying the largest output
@@ -1195,6 +1078,13 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     # A source pack in and 3072 tokens out on the reasoning tier: the
     # company_profile_research row, which reads the same pack.
     "leadership_draft": 0.40,
+    # Sol, 4096 output tokens: a full context is about 0.07 USD.
+    "rubric_writing": 0.25,
+    "answer_adjudication": 0.25,
+    # Offline Astra work: a full context and 4096 output tokens at Astra's
+    # rate is about 0.28 USD; twice it stays under the platform backstop.
+    "prompt_optimisation": 0.60,
+    "draft_adjudication": 0.60,
 }
 
 #: An unlisted task gets this rather than a raise, and that is the opposite of
@@ -1215,7 +1105,7 @@ def cost_ceiling_for(task_type: str) -> float:
 # ── Credentials ──────────────────────────────────────────────────────────────
 
 def configured_key_count() -> dict[str, int]:
-    """{provider: how many of the two model credentials are present}.
+    """{provider: how many of the model credentials are present}.
 
     Retained for the admin health endpoint and `scripts/validate_stack.py`,
     which report the roster without ever leaking key material. It counts rather

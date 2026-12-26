@@ -39,6 +39,7 @@ from app.main import app
 from app.models.conversation import KIND_BGV, PARTY_CANDIDATE
 from app.models.enums import Role
 from app.services import conversations as conversation_service
+from harness.tenant_cleanup import purge_tenants_sql
 
 CONV = "/api/v1/conversations"
 
@@ -190,7 +191,7 @@ def world() -> Iterator[World]:
                         {"ids": [str(w.candidate_a), str(w.candidate_b)]},
                     )
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = ANY(:ids)"),
+                        sa.text(purge_tenants_sql("id = ANY(:ids)")),
                         {"ids": [str(w.tenant_a), str(w.tenant_b)]},
                     )
 

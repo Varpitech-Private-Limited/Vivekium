@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import text
 from tests.job_access_doubles import reach_every_job
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 def _http_request(path: str = "/api/v2/assessments/reports", method: str = "GET"):
@@ -121,7 +122,7 @@ async def _cleanup(factory, fx: _Fx) -> None:
     async with factory() as s:
         async with s.begin():
             async with superadmin_scope(s):
-                await s.execute(text("DELETE FROM tenants WHERE id = :t"),
+                await s.execute(text(purge_tenants_sql("id = :t")),
                                 {"t": str(fx.tenant_id)})
                 await s.execute(text("DELETE FROM candidates WHERE id = :c"),
                                 {"c": str(fx.cand_id)})

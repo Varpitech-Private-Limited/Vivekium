@@ -26,6 +26,7 @@ from app.models.enums import Role
 from app.services import auth_sessions
 from app.services import capabilities as caps
 from app.services.role_hierarchy import LEAF_ROLES, ROLE_LABELS, can_manage
+from harness.tenant_cleanup import purge_tenants_sql
 
 STAFF = "/api/v1/companies/me/staff"
 COMPANY_ROLES = caps.CLIENT_ROLES
@@ -191,7 +192,7 @@ def world() -> Iterator[World]:
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(previous)
-        _run(_sql("DELETE FROM tenants WHERE id IN (:a, :b)", a=w.tenant, b=w.other_tenant))
+        _run(_sql(purge_tenants_sql("id IN (:a, :b)"), a=w.tenant, b=w.other_tenant))
 
 
 def _person(user_id: uuid.UUID) -> dict:

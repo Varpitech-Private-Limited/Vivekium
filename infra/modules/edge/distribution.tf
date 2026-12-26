@@ -115,8 +115,8 @@ resource "aws_cloudfront_function" "viewer_robots" {
 }
 
 resource "aws_cloudfront_distribution" "this" {
-  # checkov:skip=CKV_AWS_68: no WAF (idle cost rule; owner design CLOUD_WORKLOADS)
-  # checkov:skip=CKV2_AWS_47: no WAF (idle cost rule; owner design CLOUD_WORKLOADS)
+  # checkov:skip=CKV_AWS_68: WAF is var.enable_waf, off by default (register W-34, waf.tf)
+  # checkov:skip=CKV2_AWS_47: no Java in the stack, so no Log4j rule group
   # checkov:skip=CKV_AWS_86: standard logs need a log bucket and bill per request; CloudTrail and function logs cover the questions asked
   # checkov:skip=CKV_AWS_310: each path has one origin; a function URL has no second copy to fail over to
   # checkov:skip=CKV_AWS_305: the web function renders the root path; there is no index object
@@ -128,6 +128,7 @@ resource "aws_cloudfront_distribution" "this" {
   price_class         = "PriceClass_200"
   aliases             = var.attach_domain_names ? local.hosts : []
   wait_for_deployment = false
+  web_acl_id          = one(aws_wafv2_web_acl.edge[*].arn)
 
   dynamic "origin" {
     for_each = local.function_origins

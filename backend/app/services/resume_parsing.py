@@ -45,7 +45,7 @@ from app.services import compensation_guard, llm_router
 from app.services.embeddings import EmbeddingError, embed, provenance_for
 from app.services.projects import invisible_text, reading
 from app.services.resume_storage import ResumeStorageError, fetch_resume_bytes, profile_has_resume
-from app.prompts import registry
+from app.prompts import fragments, registry
 
 logger = logging.getLogger(__name__)
 
@@ -200,7 +200,10 @@ async def extract_structured_fields(
             {"role": "system", "content": _EXTRACTION_SYSTEM},
             {
                 "role": "user",
-                "content": compensation_guard.redact_text(resume_text)[:24000],
+                # The resume is the candidate's file: DATA in one JSON value.
+                "content": fragments.as_json(
+                    {"resume": compensation_guard.redact_text(resume_text)[:24000]}
+                ),
             },
         ],
         response_format_json=True,

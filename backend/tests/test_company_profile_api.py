@@ -30,6 +30,7 @@ from app.services import company_research, web_research
 from app.workers import dispatch as dispatch_mod
 from tests import fake_s3
 from tests.direct_upload_fixtures import FakeUploads
+from harness.tenant_cleanup import purge_tenants_sql
 
 URL = "/api/v1/companies"
 PNG = b"\x89PNG\r\n\x1a\n" + b"p" * 200
@@ -110,7 +111,7 @@ def world() -> Iterator[World]:
     try:
         yield state
     finally:
-        rows("DELETE FROM tenants WHERE id = ANY(:ids)", ids=[state.tenant, state.other_tenant])
+        rows(purge_tenants_sql("id = ANY(:ids)"), ids=[state.tenant, state.other_tenant])
 
 
 @pytest.fixture(autouse=True)

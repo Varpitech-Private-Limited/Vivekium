@@ -60,9 +60,10 @@ EMAIL_EXCERPT_CHARS = 2000
 
 SUBJECT = "New message from {company}"
 
-BODY_OPENING = "Hello {name},\n\n{company} sent you a message:\n\n"
-BODY_PORTAL = "\n\nRead the conversation and reply in your candidate portal:\n{url}"
-BODY_REPLY_BY_EMAIL = "\n\nYou can also reply to this email and your answer will reach them."
+BODY_OPENING = "Dear {name},\n\n{company} has sent you a message:\n\n"
+BODY_PORTAL = "\n\nYou can read the conversation and reply in your candidate portal:\n{url}"
+BODY_REPLY_BY_EMAIL = "\n\nYou may also reply to this email and your answer will reach them."
+BODY_SIGNOFF = "\n\nKind regards,\n{company} Hiring Team"
 
 
 @dataclass(frozen=True)
@@ -99,13 +100,13 @@ def compose_email(
     """(subject, body). Pure, so the copy can be swept by a test."""
     subject = SUBJECT.format(company=company_name)
     body = (
-        BODY_OPENING.format(name=candidate_name or "there", company=company_name)
+        BODY_OPENING.format(name=candidate_name or "Sir or Madam", company=company_name)
         + _excerpt(message_body)
         + BODY_PORTAL.format(url=portal_url)
     )
     if reply_by_email:
         body += BODY_REPLY_BY_EMAIL
-    return subject, body
+    return subject, body + BODY_SIGNOFF.format(company=company_name)
 
 
 async def _claim_notification(

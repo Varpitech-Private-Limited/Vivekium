@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import HTTPException, Request, Response
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -45,6 +45,7 @@ from app.models.user import User
 from app.schemas.auth import FirebaseSessionIn
 from app.services import candidate_identity, firebase_auth
 from app.services.firebase_auth import FirebaseIdentity
+from harness.tenant_cleanup import purge_tenants_sql
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
@@ -342,7 +343,9 @@ async def _drop_job(factory, tenant_id, job_id) -> None:
                     delete(JobCandidateLink).where(JobCandidateLink.job_id == job_id)
                 )
                 await session.execute(delete(Job).where(Job.id == job_id))
-                await session.execute(delete(Tenant).where(Tenant.id == tenant_id))
+                await session.execute(
+                    text(purge_tenants_sql("id = :t")), {"t": tenant_id}
+                )
 
 
 async def _link_owner(factory, link_id) -> uuid.UUID:

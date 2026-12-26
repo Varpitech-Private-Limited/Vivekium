@@ -51,6 +51,7 @@ from app.models.enums import Role
 from app.services import capabilities as caps
 from app.services import job_access
 from app.services.capabilities import Invariant
+from harness.tenant_cleanup import purge_tenants_sql
 
 BASE = "/api/v1/dashboard"
 
@@ -263,7 +264,7 @@ async def _teardown(state: World) -> None:
             await conn.execute(sa.text("SET LOCAL app.bypass_rls = 'on'"))
             # Tenants CASCADE to everything below them.
             await conn.execute(
-                sa.text("DELETE FROM tenants WHERE id = ANY(:ids)"),
+                sa.text(purge_tenants_sql("id = ANY(:ids)")),
                 {"ids": [state.tenant_a, state.tenant_b]},
             )
     finally:

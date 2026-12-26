@@ -19,6 +19,7 @@ from app.core.db import superadmin_scope
 from app.models.background_job import BackgroundJob
 from app.services import ai_caps
 from app.workers import jobs, schedule
+from harness.tenant_cleanup import purge_tenants_sql
 
 KIND = "pickready.run_matching"
 
@@ -72,7 +73,7 @@ async def world(monkeypatch):
                 await s.execute(
                     text("DELETE FROM background_jobs WHERE tenant_id = :t"), {"t": str(tenant)}
                 )
-                await s.execute(text("DELETE FROM tenants WHERE id = :t"), {"t": str(tenant)})
+                await s.execute(text(purge_tenants_sql("id = :t")), {"t": str(tenant)})
     await engine.dispose()
 
 
@@ -184,3 +185,105 @@ async def test_candidate_uploads_never_share_one_company_limit(world) -> None:
                         text("DELETE FROM background_jobs WHERE id = ANY(:ids)"),
                         {"ids": [str(i) for i in ids]},
                     )
+
+
+# ── The daily dollar budget (Humalligence S5) ────────────────────────────────
+
+
+async def _spend(factory, tenant, usd: float, *, at=None, agent_type="model_call") -> None:
+    async with factory() as s:
+        async with s.begin():
+            async with superadmin_scope(s):
+                await s.execute(
+                    text(
+                        "INSERT INTO agent_execution_traces (request_id, tenant_id, "
+                        " agent_type, task_type, status, cost_usd, created_at) "
+                        "VALUES (:r, :t, :a, 'extraction', 'success', :usd, :at)"
+                    ),
+                    {"r": uuid.uuid4().hex[:16], "t": str(tenant) if tenant else None,
+                     "a": agent_type, "usd": usd, "at": at or datetime.now(timezone.utc)},
+                )
+
+
+@pytest.fixture()
+def budget_on(monkeypatch):
+    monkeypatch.setattr(get_settings(), "ai_call_traces", True)
+    monkeypatch.setattr(get_settings(), "ai_daily_budget_usd_per_company", 5.0)
+    ai_caps.clear_spend_cache()
+    yield
+    ai_caps.clear_spend_cache()
+
+
+async def test_todays_spend_is_this_companys_model_calls_since_midnight_india_time(
+    world, budget_on
+) -> None:
+    factory, tenant = world
+    other = uuid.uuid4()
+    now = datetime.now(timezone.utc)
+    await _spend(factory, tenant, 1.25)
+    await _spend(factory, tenant, 0.75)
+    await _spend(factory, tenant, 9.0, at=ai_caps.day_window(now)[0] - timedelta(minutes=1))
+    await _spend(factory, tenant, 9.0, agent_type="miti")
+    await _spend(factory, None, 9.0)
+    async with factory() as s:
+        async with superadmin_scope(s):
+            spent = await ai_caps.spend_today_usd(tenant, session=s)
+            ai_caps.clear_spend_cache()
+            none = await ai_caps.spend_today_usd(other, session=s)
+    assert spent == pytest.approx(2.0)
+    assert none == 0.0
+
+
+async def test_over_the_dollar_budget_a_capped_job_waits_for_midnight(world, budget_on) -> None:
+    """Under the item cap (2) but over the 5 USD budget: deferred the same way."""
+    factory, tenant = world
+    now = datetime.now(timezone.utc)
+    await _spend(factory, tenant, 5.0)
+    run_id = await _job(factory, tenant, started_at=now)
+    assert await _admit(factory, run_id) == jobs.DEFERRED_DAILY_CAP
+    row = await _row(factory, run_id)
+    assert row.state == "queued" and row.next_retry_at == ai_caps.day_window(now)[1]
+
+
+async def test_under_the_dollar_budget_the_item_cap_still_decides(world, budget_on) -> None:
+    factory, tenant = world
+    now = datetime.now(timezone.utc)
+    await _spend(factory, tenant, 1.0)
+    run_id = await _job(factory, tenant, started_at=now)
+    assert await _admit(factory, run_id) == ai_caps.ADMITTED
+
+
+async def test_a_running_job_the_router_stopped_is_deferred_not_failed(world, budget_on) -> None:
+    factory, tenant = world
+    run_id = await _job(factory, tenant, started_at=datetime.now(timezone.utc))
+    async with factory() as s:
+        async with superadmin_scope(s):
+            assert await ai_caps.defer_for_spend(s, str(run_id)) == jobs.DEFERRED_DAILY_CAP
+    row = await _row(factory, run_id)
+    assert row.state == "queued" and row.failure_class == jobs.DEFERRED_DAILY_CAP
+    assert jobs.decide(row, row.next_retry_at).action == "redrive"
+
+
+async def test_a_jobs_calls_are_attributed_from_its_own_row(world) -> None:
+    """Review M1, E3: a bypass task has no tenant_scope, so the company and
+    the application come from the background_jobs row."""
+    factory, tenant = world
+    link = uuid.uuid4()
+    on_link, plain = uuid.uuid4(), uuid.uuid4()
+    async with factory() as s:
+        async with s.begin():
+            async with superadmin_scope(s):
+                for run_id, kind, rtype, rid in (
+                    (on_link, "pickready.run_functional_assessment", "job_candidate_link", str(link)),
+                    (plain, KIND, "job", str(uuid.uuid4())),
+                ):
+                    s.add(BackgroundJob(
+                        id=run_id, tenant_id=tenant, kind=kind, route="lambda",
+                        payload={"args": [], "kwargs": {}}, state="running",
+                        resource_type=rtype, resource_id=rid, attempts=1, dispatch_attempts=1,
+                    ))
+    async with factory() as s:
+        async with superadmin_scope(s):
+            assert await ai_caps.job_attribution(s, str(on_link)) == (tenant, link)
+            assert await ai_caps.job_attribution(s, str(plain)) == (tenant, None)
+            assert await ai_caps.job_attribution(s, str(uuid.uuid4())) == (None, None)

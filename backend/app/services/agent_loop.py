@@ -75,6 +75,49 @@ from app.services.observability import otel
 
 logger = logging.getLogger(__name__)
 
+
+def _llm_unavailable() -> type[Exception]:
+    # Imported late: the router imports this module's budget constants.
+    from app.services.llm_router import LLMUnavailableError  # noqa: PLC0415
+
+    return LLMUnavailableError
+
+
+def json_object(raw: object) -> dict[str, Any]:
+    """The model's reply as one JSON object. Anything else raises ValueError,
+    which `run_loop` reads as a failed attempt (AI-12): a reply that is not
+    text, not JSON, or JSON of another shape is a malformed answer, never a
+    TypeError or AttributeError further down the caller's parse."""
+    if not isinstance(raw, str):
+        raise ValueError("the reply was not text")
+    parsed = json.loads(raw)
+    if not isinstance(parsed, dict):
+        raise ValueError("the reply was not a JSON object")
+    return parsed
+
+
+def _is_spend_deferral(exc: BaseException) -> bool:
+    from app.services.llm_router import SpendCapDeferred  # noqa: PLC0415 -- import cycle
+
+    return isinstance(exc, SpendCapDeferred)
+
+
+def _attempt_failures() -> tuple[type[BaseException], ...]:
+    """What one attempt may fail with and still be a degradation (AI-12): the
+    router's outage; an I/O failure (OSError, which a timeout and a refused
+    connection are); a parse that refused the answer (ValueError, which
+    JSONDecodeError and pydantic's ValidationError are); and a tool that could
+    not EXECUTE (spec 25: an execution failure degrades). A tool's policy
+    refusal is not here, and nor is any other exception: those raise."""
+    from app.services.tools import errors as tool_errors  # noqa: PLC0415
+
+    return (
+        _llm_unavailable(), OSError, ValueError,
+        tool_errors.ToolTimeout, tool_errors.ToolExecutionError,
+        tool_errors.RetryableToolError, tool_errors.ToolOutputError,
+    )
+
+
 __all__ = [
     "Critique",
     "Defect",
@@ -341,12 +384,22 @@ async def _run_loop_inner(
             candidate = await asyncio.wait_for(
                 execute(reflection), remaining() if remaining is not None else None
             )
-        except Exception as exc:  # noqa: BLE001
-            # Deliberately broad, and identical in effect to a failed critique.
-            # A provider outage, a timeout, a malformed JSON body and a response
-            # that was not JSON at all all mean the same thing here: this
-            # attempt produced nothing usable. Logged at info because a
+        except _attempt_failures() as exc:
+            # The company's daily AI budget is not a failed attempt: the
+            # worker runtime defers the job to midnight (review M2).
+            if _is_spend_deferral(exc):
+                raise
+            # Identical in effect to a failed critique. A provider outage, a
+            # timeout, a malformed JSON body, a response that was not JSON at
+            # all and a parse that refused it (ValueError, which JSONDecodeError
+            # and pydantic's ValidationError are) all mean the same thing here:
+            # this attempt produced nothing usable. Logged at info because a
             # degradation is expected operation, not an incident.
+            #
+            # NOT `Exception` (AI-12): a TypeError, AttributeError or KeyError is
+            # a bug in the caller's code, and retrying it to a template would
+            # hide the bug behind a recorded "degradation". A parser that meets
+            # a malformed model answer raises ValueError.
             #
             # The duration counts even though the attempt failed, and especially
             # then: a TIMEOUT is the slowest and most informative thing that can
@@ -361,9 +414,7 @@ async def _run_loop_inner(
                 name, attempt, error,
             )
             reflection = ""  # nothing to reflect on; just try again
-            from app.services.llm_router import LLMUnavailableError
-
-            if isinstance(exc, LLMUnavailableError):
+            if isinstance(exc, _llm_unavailable()):
                 # The router already spent its own retry budget on this call.
                 # Trying again here multiplies the two budgets (AI-11), so the
                 # loop ends at its fallback and the caller records the outage.

@@ -47,6 +47,17 @@ class AgentExecutionTrace(Base, UUIDPKMixin, CreatedAtMixin):
     stages: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     defects: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     failure_category: Mapped[str | None] = mapped_column(String(40))
+    # Per model call (agent_type 'model_call', migration 0171). Labels and counts only.
+    model_id: Mapped[str | None] = mapped_column(String(64))
+    model_tier: Mapped[str | None] = mapped_column(String(16))
+    prompt_version: Mapped[str | None] = mapped_column(String(80))
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    cached_input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    reasoning_effort: Mapped[str | None] = mapped_column(String(16))
+    retries: Mapped[int | None] = mapped_column(Integer)
+    outcome_class: Mapped[str | None] = mapped_column(String(32))
+    schema_mode: Mapped[str | None] = mapped_column(String(16))
 
 
 # The `agent_learnings` table is UNMAPPED since the Vivekium release:

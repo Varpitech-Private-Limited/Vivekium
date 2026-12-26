@@ -99,9 +99,10 @@ MAX_EXECUTIONS = 3
 BACKOFF_BASE = 120
 BACKOFF_MAX = 3600
 SWEEP_BATCH = 25
-#: The sweep runs once a night (REL-D01), so one pass of `SWEEP_BATCH` rows is
-#: not enough after an outage: it keeps taking batches until nothing is due or
-#: this many seconds have passed (well inside the 900 s data-duties function).
+#: The sweep runs hourly from 08:00 to 21:00 India time and not overnight
+#: (W-38), so one pass of `SWEEP_BATCH` rows is not enough after an outage: it
+#: keeps taking batches until nothing is due or this many seconds have passed
+#: (well inside the 900 s data-duties function).
 SWEEP_BUDGET_SECONDS = 420
 RETENTION = timedelta(days=30)
 #: Fewest finished runs before a duration is called "typical".

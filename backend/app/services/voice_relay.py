@@ -131,6 +131,54 @@ def used_key(conversation_id: str, turn_seq: int) -> str:
     return f"voice:used:{conversation_id}:{turn_seq}"
 
 
+def uncertain_key(conversation_id: str, turn_seq: int) -> str:
+    """The final segments of this turn the recogniser was unsure of
+    (`VOICE_UNCERTAIN_SPANS`), for the grader to read leniently."""
+    return f"voice:uncertain:{conversation_id}:{turn_seq}"
+
+
+#: A final segment whose recogniser confidence is below this is uncertain.
+UNCERTAIN_BELOW = 0.6
+#: The most uncertain segments kept for one turn.
+MAX_UNCERTAIN = 20
+
+
+def _uncertain(message: dict[str, Any]) -> bool:
+    """Whether a final carries a recogniser confidence below `UNCERTAIN_BELOW`.
+    shortcut: reads a top-level numeric `confidence` only; the provider's
+    field is not verified live, so a final without one is never uncertain."""
+    confidence = message.get("confidence")
+    return isinstance(confidence, (int, float)) and not isinstance(confidence, bool) and confidence < UNCERTAIN_BELOW
+
+
+async def take_uncertain(conversation_id: uuid.UUID, turn_seq: int) -> list[str]:
+    """This turn's uncertain segments, taken once. [] when there are none or
+    the store cannot answer (logged)."""
+    try:
+        raw = await kv.get_and_delete(uncertain_key(str(conversation_id), turn_seq))
+    except kv.KvUnavailable:
+        logger.warning("voice_relay.uncertain_unknown reason=store_unavailable")
+        return []
+    try:
+        found = json.loads(raw) if raw else []
+    except ValueError:
+        return []
+    return [str(text) for text in found if isinstance(text, str)] if isinstance(found, list) else []
+
+
+async def _keep_uncertain(relay: RelaySession, segments: list[str]) -> None:
+    """Add this session's uncertain segments to its turn's record. The text
+    lives in the store as long as the turn's voice records, never in a log."""
+    if not segments or not get_settings().voice_uncertain_spans:
+        return
+    key = uncertain_key(relay.conversation_id, relay.turn_seq)
+    try:
+        held = json.loads(await kv.get(key) or "[]")
+        await kv.set(key, json.dumps([*held, *segments][-MAX_UNCERTAIN:], ensure_ascii=False), USED_TTL_SECONDS)
+    except (kv.KvUnavailable, ValueError) as exc:
+        logger.warning("voice_relay.uncertain_not_kept reason=%s", type(exc).__name__)
+
+
 def failed_key(conversation_id: str, turn_seq: int) -> str:
     """Set when the relay itself saw this turn's session fail (`_fail`)."""
     return f"voice:failed:{conversation_id}:{turn_seq}"
@@ -341,8 +389,12 @@ def _close_failure(code: int | None) -> _Failure | None:
     return _Failure("connection_lost", True)
 
 
-async def _listen(ws: ClientConnection, out: asyncio.Queue[dict[str, Any]]) -> _Failure | None:
-    """Map provider events to lines until the provider ends. None is a normal end."""
+async def _listen(
+    ws: ClientConnection, out: asyncio.Queue[dict[str, Any]], uncertain: list[str] | None = None,
+) -> _Failure | None:
+    """Map provider events to lines until the provider ends. None is a normal end.
+    A final the recogniser was unsure of is also kept in `uncertain`; the
+    line sent to the browser carries the text only, never the confidence."""
     try:
         async for raw in ws:
             if not isinstance(raw, str):
@@ -357,6 +409,8 @@ async def _listen(ws: ClientConnection, out: asyncio.Queue[dict[str, Any]]) -> _
                 if text.strip():
                     kind = "partial" if event == "transcript.partial" else "final"
                     out.put_nowait({"type": kind, "text": text})
+                    if kind == "final" and uncertain is not None and _uncertain(message):
+                        uncertain.append(" ".join(text.split()))
             elif event == "error":
                 code = str(message.get("code") or "unknown")
                 if code == "invalid_subscription_key":
@@ -411,7 +465,9 @@ async def _connect() -> ClientConnection:
     )
 
 
-async def _drive(relay: RelaySession, out: asyncio.Queue[dict[str, Any]]) -> None:
+async def _drive(
+    relay: RelaySession, out: asyncio.Queue[dict[str, Any]], uncertain: list[str] | None = None,
+) -> None:
     """Run one relay session, ending `out` with exactly one `end` or `error`."""
     try:
         ws = await _connect()
@@ -424,7 +480,7 @@ async def _drive(relay: RelaySession, out: asyncio.Queue[dict[str, Any]]) -> Non
         await _fail(out, relay, _Failure("connect_failed", True))
         return
     async with ws:
-        listen = asyncio.create_task(_listen(ws, out))
+        listen = asyncio.create_task(_listen(ws, out, uncertain))
         pump = asyncio.create_task(_pump(ws, relay))
         try:
             await asyncio.wait({listen, pump}, return_when=asyncio.FIRST_COMPLETED)
@@ -486,7 +542,8 @@ async def stream_events(relay: RelaySession) -> AsyncIterator[bytes]:
     5 s, then one `end` or `error`. The session is closed however it ends,
     including when the browser goes away."""
     out: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-    driver = asyncio.create_task(_drive(relay, out))
+    uncertain: list[str] = []
+    driver = asyncio.create_task(_drive(relay, out, uncertain))
     try:
         while True:
             try:
@@ -510,4 +567,5 @@ async def stream_events(relay: RelaySession) -> AsyncIterator[bytes]:
         driver.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await driver
+        await _keep_uncertain(relay, uncertain)
         await close_session(relay.session_id)

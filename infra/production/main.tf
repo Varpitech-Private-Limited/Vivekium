@@ -120,6 +120,14 @@ module "functions" {
     TRANSCRIBE_STREAMING_ENABLED = "true"
     TRANSCRIBE_REGION            = var.region
     TRANSCRIBE_LANGUAGE_CODE     = "en-IN"
+
+    # Humalligence settings switched on after their live checks (2026-12-26,
+    # docs/verification/HUMALLIGENCE_BUILD_2026-12-26.md). Every other
+    # Humalligence setting keeps its code default (off).
+    AI_CALL_TRACES     = "true"
+    CRITERION_RUBRICS  = "true"
+    GRADING_CASCADE    = "true"
+    RETRIEVAL_RERANKER = "voyage"
   })
   mail_resource_arns     = [module.mail.identity_arn, module.mail.configuration_set_arn]
   mail_from_addresses    = ["contact@${var.domain}", "noreply@${var.domain}"]
@@ -133,6 +141,8 @@ module "functions" {
   db_secret_arn          = module.database.master_user_secret_arn
   db_endpoint            = module.database.endpoint
   db_name                = module.database.database_name
+
+  otel_exporter_otlp_endpoint = var.otel_exporter_otlp_endpoint
 }
 
 # Razorpay and inbound-mail webhooks: check, queue, answer; no database (task 3.10).
@@ -173,6 +183,7 @@ module "edge" {
   firebase_auth_host              = var.firebase_auth_host
   permissions_boundary_arn        = local.workload_boundary_arn
   alert_email                     = var.alert_email
+  enable_waf                      = var.enable_waf
 }
 
 module "mail" {

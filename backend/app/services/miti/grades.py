@@ -44,6 +44,7 @@ __all__ = [
     "RETRIEVAL_NOT_REQUESTED",
     "RETRIEVAL_STATUSES",
     "RETRIEVAL_USED",
+    "REVIEW_GRADE_SPREAD",
     "ItemEvaluation",
     "SkillGrade",
     "must_have_failed",
@@ -92,6 +93,11 @@ RETRIEVAL_STATUSES: tuple[str, ...] = (
 )
 
 
+#: `ItemEvaluation.doubt`: the grades of a Must-have answer were two bands or
+#: more apart (the grading cascade). A person reads the report.
+REVIEW_GRADE_SPREAD = "grade_spread"
+
+
 @dataclass(frozen=True)
 class ItemEvaluation:
     """One question's judgement.
@@ -112,6 +118,14 @@ class ItemEvaluation:
     #: read an attempt to direct the AI in. Any value routes the report to a
     #: person (`aggregation`); it is never a conduct penalty. In-process only.
     review: str | None = None
+    #: Why the grading itself is in doubt (`REVIEW_GRADE_SPREAD`, or an
+    #: abstention reason). Routes the report to a person; never moves a grade.
+    #: In-process only.
+    doubt: str | None = None
+    #: The registry prompt a model-backed grade was written with when it is
+    #: not the method's own (`items.MODEL_PROMPT_FOR_METHOD`), for provenance.
+    #: In-process only.
+    prompt: str | None = None
 
     def __post_init__(self) -> None:
         if self.status not in ANSWER_STATUSES:

@@ -7,7 +7,8 @@
 # No rule runs more often than nightly: a 5 or 15 minute sweep keeps the
 # database awake for ever. One exception, owner decision W-38 (2026-12-16):
 # the outbox check runs hourly from 08:00 to 21:00 India time, so the database
-# still pauses at night.
+# still pauses at night. The drift check (Humalligence O4) runs weekly, less
+# often than nightly, because each case is a model call.
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
@@ -37,11 +38,16 @@ locals {
     "pickready.sweep_consent_lifecycle",
     "pickready.sweep_bgv_reminders",
     "pickready.sweep_bgv_runs",
+    "pickready.report_ai_health",
+    "pickready.check_ai_drift",
     "pickready.expire_credit_lots",
   ])
 
   # Mirrors the entries of SCHEDULE whose expression is WORKING_HOURS_EXPRESSION.
   working_hours = toset(["pickready.sweep_background_jobs"])
+
+  # Mirrors the entries of SCHEDULE whose expression is WEEKLY_EXPRESSION.
+  weekly = toset(["pickready.check_ai_drift"])
 
   schedules_arn = "arn:${data.aws_partition.current.partition}:scheduler:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:schedule/${aws_scheduler_schedule_group.this.name}/*"
 }
@@ -91,7 +97,7 @@ resource "aws_scheduler_schedule" "nightly" {
   # pickready.sweep_background_jobs is sweep-background-jobs, as ScheduledTask.rule derives it.
   name                         = replace(trimprefix(each.key, "pickready."), "_", "-")
   group_name                   = aws_scheduler_schedule_group.this.name
-  schedule_expression          = contains(local.working_hours, each.key) ? "cron(0 8-21 * * ? *)" : "cron(0 2 * * ? *)"
+  schedule_expression          = contains(local.working_hours, each.key) ? "cron(0 8-21 * * ? *)" : contains(local.weekly, each.key) ? "cron(0 3 ? * SUN *)" : "cron(0 2 * * ? *)"
   schedule_expression_timezone = "Asia/Kolkata"
   state                        = var.enabled ? "ENABLED" : "DISABLED"
 

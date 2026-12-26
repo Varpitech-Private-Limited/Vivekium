@@ -167,10 +167,13 @@ log lines and not enough to reconstruct anything.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import hashlib
 import logging
 import random
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -192,6 +195,9 @@ from app.config.llm_providers import (
     FAILURE_TRANSPORT,
     FAILURE_UNCLASSIFIED,
     JSON_OBJECT_RESPONSE_FORMAT,
+    MODEL_FOR_TIER,
+    effort_for,
+    tier_of_model,
     OPENAI_CHAT_COMPLETIONS_URL,
     PROVIDER,
     SETTINGS_ATTR_FOR_MODEL,
@@ -213,8 +219,10 @@ from app.config.llm_providers import (
     timeout_for,
     total_budget_for,
 )
+from app.config import output_schemas
 from app.services import context_budget, cost_telemetry
 from app.services.observability import otel
+from app.services.observability import trace as call_trace
 from app.services.agent_loop import reflection_text
 from app.services.reliability import vendor_contract
 
@@ -311,6 +319,20 @@ class ResponseTruncated(LLMUnavailableError):
         #: The budget the LAST attempt was cut at, so a log line names the
         #: number the task's row needs to exceed.
         self.max_completion_tokens = max_completion_tokens
+
+
+class SpendCapDeferred(LLMUnavailableError):
+    """The company's daily AI budget is spent (`services/ai_caps`).
+
+    A SUBCLASS, so a request handler degrades exactly as on an outage. The
+    worker runtime catches it from a tracked job and defers the job to
+    midnight India time instead of failing it. Never raised for a candidate's
+    live turn or for scoring a finished assessment.
+    """
+
+    def __init__(self, message: str, *, tenant_id: Any = None) -> None:
+        super().__init__(message)
+        self.tenant_id = tenant_id
 
 
 # ── Credential ───────────────────────────────────────────────────────────────
@@ -757,6 +779,14 @@ def classify_failure(exc: Exception) -> str:
     return kind
 
 
+def _known_unbilled(exc: BaseException) -> bool:
+    """True when a failed attempt cannot have been billed: an HTTP error
+    status from the vendor, or a connect failure before anything was sent."""
+    if isinstance(exc, Exception) and status_of(exc) is not None:
+        return True
+    return isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+
+
 def retry_after_seconds(exc: Exception) -> float | None:
     """The vendor's own `retry-after`, when it sent one.
 
@@ -889,18 +919,61 @@ def split_system(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, An
 #: the product gave up.
 _SEED = 20260829
 
+
+@dataclass(frozen=True)
+class RequestShape:
+    """What a call asks of the vendor besides its messages: the answer format
+    and the trace's label for it. Built once per logical call by
+    `request_shape`, shared with `services/llm_batch`."""
+
+    #: None for a text call; `json_object` or a `json_schema` format otherwise.
+    response_format: dict[str, Any] | None
+    #: `output_schemas.MODE_*`, recorded on the call's trace.
+    schema_mode: str
+    #: The `reasoning_effort` sent, or None when the setting is off (M3).
+    reasoning_effort: str | None = None
+
+
+def request_shape(
+    task_type: str, model: str, *, json_mode: bool, schema: str | None = None
+) -> RequestShape:
+    """The answer format for one call, from the settings and the schema table.
+
+    With `LLM_STRICT_JSON_SCHEMA` on, a JSON call sends its schema and never
+    `json_object`; a JSON task with no schema raises (a programming error).
+    """
+    from app.core.config import get_settings  # noqa: PLC0415 -- import cycle
+
+    settings = get_settings()
+    effort = effort_for(task_type, model) if settings.llm_reasoning_effort else None
+    if not json_mode:
+        return RequestShape(None, output_schemas.MODE_TEXT, effort)
+    if not settings.llm_strict_json_schema:
+        return RequestShape(
+            dict(JSON_OBJECT_RESPONSE_FORMAT), output_schemas.MODE_JSON_OBJECT, effort
+        )
+    response_format, mode = output_schemas.json_schema_format(
+        output_schemas.schema_name_for(task_type, schema)
+    )
+    return RequestShape(response_format, mode, effort)
+
+
 def build_payload(
     *,
     model: str,
     messages: list[dict[str, Any]],
     json_mode: bool,
     max_tokens: int,
+    response_format: dict[str, Any] | None = None,
+    reasoning_effort: str | None = None,
 ) -> dict[str, Any]:
     """The request body, built once so the shape is reviewable in one place.
 
     The system prompt goes back on the FRONT of the message array, which is
     where Chat Completions takes it. There is no prefill and no trailing
-    assistant turn: JSON mode is `response_format`, natively.
+    assistant turn: JSON mode is `response_format`, natively. A JSON call with
+    no `response_format` given sends `json_object`; `request_shape` decides
+    when a strict schema goes instead.
     """
     system, turns = split_system(messages)
     payload: dict[str, Any] = {
@@ -950,7 +1023,13 @@ def build_payload(
         # the system suffix is what the API demands before it will accept the
         # format at all, because the token "json" must appear in the messages.
         system = f"{system}\n\n{_JSON_SYSTEM_SUFFIX}".strip()
-        payload["response_format"] = dict(JSON_OBJECT_RESPONSE_FORMAT)
+        payload["response_format"] = (
+            dict(response_format) if response_format else dict(JSON_OBJECT_RESPONSE_FORMAT)
+        )
+    if reasoning_effort is not None:
+        # Reasoning tokens bill as output and count against
+        # `max_completion_tokens`, which is why the registry sizes them together.
+        payload["reasoning_effort"] = reasoning_effort
     if system:
         payload["messages"] = [{"role": "system", "content": system}] + turns
     return payload
@@ -1045,12 +1124,15 @@ async def _call_openai(
     messages: list[dict[str, Any]],
     json_mode: bool,
     max_tokens: int,
+    shape: RequestShape | None = None,
 ) -> _Result:
     payload = build_payload(
         model=model,
         messages=messages,
         json_mode=json_mode,
         max_tokens=max_tokens,
+        response_format=shape.response_format if shape else None,
+        reasoning_effort=shape.reasoning_effort if shape else None,
     )
     resp = await client.post(
         OPENAI_CHAT_COMPLETIONS_URL,
@@ -1091,6 +1173,33 @@ async def _call_openai(
 
 
 # ── The LangGraph state machine ──────────────────────────────────────────────
+
+
+@dataclass
+class _CallRecord:
+    """What one logical call spent, summed over its attempts, for its trace.
+    Counts and labels only."""
+
+    attempts: int = 0
+    input_tokens: int = 0
+    #: None until some attempt reports a cache figure (unreported is not zero).
+    cached_input_tokens: int | None = None
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    #: The failure class that ended the call, when one did.
+    failure: str | None = None
+
+
+#: The outcome classes a model-call trace records.
+OUTCOME_OK = call_trace.OUTCOME_OK
+OUTCOME_REFUSAL = "refusal"
+OUTCOME_TRUNCATED = "truncated"
+OUTCOME_SCHEMA_VIOLATION = "schema_violation"
+OUTCOME_UNAVAILABLE = "unavailable"
+OUTCOME_COST_REFUSED = "cost_refused"
+OUTCOME_BUDGET_DEFERRED = "budget_deferred"
+OUTCOME_ERROR = "error"
+OUTCOME_CANCELLED = "cancelled"
 
 
 @dataclass
@@ -1143,6 +1252,12 @@ class _RouteContext:
     #: How many truncation retries this call has made, bounded by
     #: `MAX_TRUNCATION_RETRIES`. Each one doubles `max_tokens` above.
     truncations: int = 0
+    #: The answer format and effort (M2, M3), passed to the call layer.
+    shape: RequestShape = field(
+        default_factory=lambda: RequestShape(None, output_schemas.MODE_TEXT)
+    )
+    #: Tokens and spend for the call's trace (O1).
+    record: _CallRecord = field(default_factory=_CallRecord)
     #: True when the LAST attempt came back truncated, read by
     #: `_invoke_llm_inner` to raise `ResponseTruncated` rather than the generic
     #: exhaustion error. Cleared by any later attempt that fails differently, so
@@ -1234,6 +1349,7 @@ def should_continue(state: RouterState) -> str:
             f"{ctx.spent_usd:.4f} USD already estimated"
         )
         ctx.errors.append(f"cost ceiling reached: {detail}")
+        ctx.record.failure = OUTCOME_COST_REFUSED
         _record_cost_refusal(
             task_type=ctx.task_type,
             model=ctx.model,
@@ -1277,6 +1393,11 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
         await asyncio.sleep(delay)
 
     outgoing = _outgoing_messages(ctx)
+    # Reserve this attempt's worst case before the request leaves: a call
+    # cancelled in flight may still be billed, so it is charged that, and a
+    # response replaces it with what was measured (review follow-up 2).
+    reserve = _worst_case_cost_usd(ctx.model, outgoing, ctx.max_tokens)
+    ctx.record.cost_usd = ctx.spent_usd + reserve
     started = time.monotonic()
     try:
         raw = await _call_openai(
@@ -1286,6 +1407,7 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
             outgoing,
             ctx.json_mode,
             ctx.max_tokens,
+            shape=ctx.shape,
         )
     except Exception as exc:  # noqa: BLE001 -- classified immediately below
         elapsed = time.monotonic() - started
@@ -1297,6 +1419,15 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
         # honour a Retry-After, whether the outcome is unknown, and whether the
         # next attempt should send something different.
         kind = classify_failure(exc)
+        ctx.record.failure = kind
+        # Released only when the request is known not billed: the vendor
+        # answered with an error status, or the connection failed before the
+        # request was sent. A read timeout, a broken stream, or a 200 whose
+        # body could not be read may have been billed, so the worst case is
+        # charged (and counts against the cost ceiling of any retry).
+        if not _known_unbilled(exc):
+            ctx.spent_usd += reserve
+        ctx.record.cost_usd = ctx.spent_usd
         recovery = recovery_for(kind)
         retryable = recovery.retry
         status = status_of(exc)
@@ -1362,6 +1493,8 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
                     messages=outgoing,
                     json_mode=ctx.json_mode,
                     max_tokens=ctx.max_tokens,
+                    response_format=ctx.shape.response_format,
+                    reasoning_effort=ctx.shape.reasoning_effort,
                 ),
             ):
                 ctx.errors.append(f"known request hazard: {hazard}")
@@ -1433,6 +1566,12 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
         had_usage=result.had_usage,
     )
     _record_success(ctx.key)
+    ctx.record.input_tokens += result.prompt_tokens
+    ctx.record.output_tokens += result.completion_tokens
+    if result.cached_prompt_tokens is not None:
+        ctx.record.cached_input_tokens = (
+            ctx.record.cached_input_tokens or 0
+        ) + result.cached_prompt_tokens
     # What this attempt actually cost, so the ceiling refuses the NEXT one on
     # measured spend rather than on an estimate of an estimate. A response that
     # reported no usage falls back to the worst case, which is the safe
@@ -1448,6 +1587,7 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
         if result.had_usage
         else _worst_case_cost_usd(ctx.model, outgoing, ctx.max_tokens)
     )
+    ctx.record.cost_usd = ctx.spent_usd
     logger.info(
         "llm_router.ok task=%s model=%s key=%s attempt=%d latency_ms=%.0f "
         "in=%d out=%d cached_in=%s priced=%s",
@@ -1464,6 +1604,7 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
         # already cleared above; what is wrong is the request's content, and
         # that is a person's problem rather than a schedule's.
         ctx.refusal_reason = result.refusal_reason
+        ctx.record.failure = FAILURE_REFUSAL
         ctx.errors.append(f"{FAILURE_REFUSAL} ({result.refusal_reason})")
         logger.warning(
             "llm_router.refused task=%s model=%s reason=%s",
@@ -1483,6 +1624,7 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
         # from a prompt that carries a real candidate's answers.
         cut_at = ctx.max_tokens
         ctx.truncated = True
+        ctx.record.failure = FAILURE_TRUNCATED
         ctx.errors.append(
             f"{FAILURE_TRUNCATED} (finish_reason=length, "
             f"max_completion_tokens={cut_at})"
@@ -1529,6 +1671,7 @@ async def _attempt(state: RouterState) -> dict[str, Any]:
             # and the prompt carries the sentence.
             ctx.feedback = str(exc)
             ctx.truncated = False
+            ctx.record.failure = FAILURE_SCHEMA_VIOLATION
             ctx.errors.append(f"{FAILURE_SCHEMA_VIOLATION} ({type(exc).__name__})")
             logger.info(
                 "llm_router.schema_violation task=%s model=%s attempt=%d error=%s",
@@ -1580,6 +1723,46 @@ def _graph() -> Any:
 _RECURSION_LIMIT = 32
 
 
+# ── Evaluation-only tier override ────────────────────────────────────────────
+
+#: Set only inside `evaluation_run()`. The comparison runner needs Luna, Terra
+#: and Sol on the same cases; product code picks a tier through the registry
+#: and nothing else, so `tier_override` is refused outside this context and
+#: `tests/test_llm_task_routing.py` sweeps `app/` for any other user of it.
+_evaluation_run: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "llm_router_evaluation_run", default=False
+)
+
+
+@contextlib.contextmanager
+def evaluation_run() -> Iterator[None]:
+    """Allow `invoke_llm(..., tier_override=...)` inside this block. Evaluation
+    code under `app/evaluation/` only."""
+    token = _evaluation_run.set(True)
+    try:
+        yield
+    finally:
+        _evaluation_run.reset(token)
+
+
+def _resolve_model(task_type: str, tier_override: str | None) -> str:
+    """The model a call runs on: the task's tier, or an evaluation override."""
+    if tier_override is None:
+        return model_for(task_type)
+    if not _evaluation_run.get():
+        raise ValueError(
+            "tier_override is accepted only inside llm_router.evaluation_run(); "
+            "product code picks its tier through the model registry"
+        )
+    model_for(task_type)  # an unknown task type still raises
+    try:
+        return MODEL_FOR_TIER[tier_override]
+    except KeyError as exc:
+        raise ValueError(
+            f"Unknown tier {tier_override!r}; expected one of {sorted(MODEL_FOR_TIER)}"
+        ) from exc
+
+
 # ── Public API ───────────────────────────────────────────────────────────────
 
 
@@ -1591,6 +1774,10 @@ async def invoke_llm(
     timeout: float | None = None,
     total_budget: float | None = None,
     validate: Callable[[str], None] | None = None,
+    *,
+    tier_override: str | None = None,
+    schema: str | None = None,
+    prompt_version: str | None = None,
 ) -> str:
     """Run a completion for `task_type` through the router.
 
@@ -1619,6 +1806,16 @@ async def invoke_llm(
     answered and declined, or `ResponseTruncated` when every answer it gave was
     cut off at the completion budget. The last two are subclasses, so an
     existing `except LLMUnavailableError` still degrades.
+
+    `tier_override` runs the task on another tier's model, and is refused
+    unless the call is inside `evaluation_run()` (the comparison runner).
+
+    `schema` names the answer shape in `config/output_schemas.py` for a task
+    with several JSON shapes; a task with one uses its default.
+
+    Every call that reaches a model is traced once when it finishes, success
+    or failure (O1): one `ai.call` log line, and with `AI_CALL_TRACES` on one
+    `agent_execution_traces` row. `prompt_version` labels that trace.
     """
     if validate is not None and not response_format_json:
         raise ValueError(
@@ -1640,16 +1837,94 @@ async def invoke_llm(
     # REL-D12: a worker run that opted in never holds a transaction across this call.
     from app.core.db import end_transaction_for_model_call  # noqa: PLC0415
 
+    if schema is not None and not response_format_json:
+        raise ValueError("schema is only accepted with response_format_json=True")
+    model = _resolve_model(task_type, tier_override)
+    shape = request_shape(task_type, model, json_mode=response_format_json, schema=schema)
     await end_transaction_for_model_call()
-    with otel.genai_span(
-        otel.OPERATION_CHAT,
-        request_model=model_for(task_type),
-        task_type=task_type,
-    ):
-        return await _invoke_llm_inner(
-            task_type, messages, response_format_json, timeout, total_budget,
-            validate,
+    record = _CallRecord()
+    started = time.monotonic()
+    try:
+        from app.services import ai_caps  # noqa: PLC0415 -- import cycle
+
+        # S5: the company's daily budget, against this call's worst case.
+        await ai_caps.check_spend(
+            task_type, _worst_case_cost_usd(model, messages, max_tokens_for(task_type))
         )
+        with otel.genai_span(
+            otel.OPERATION_CHAT,
+            request_model=model,
+            task_type=task_type,
+        ):
+            text = await _invoke_llm_inner(
+                task_type, messages, response_format_json, timeout, total_budget,
+                validate, model=model, shape=shape, record=record,
+            )
+    except BaseException as exc:
+        # BaseException: a caller's `wait_for` cancelling a billed call is
+        # still one call to trace and to count (review M3). The cancelled path
+        # only starts the write; it never awaits.
+        call = _trace_record(
+            task_type, model, shape, record, started, prompt_version, _outcome_of(exc, record)
+        )
+        if isinstance(exc, asyncio.CancelledError):
+            call_trace.submit_model_call(call)
+        else:
+            await call_trace.await_model_call(call)
+        raise
+    await call_trace.await_model_call(
+        _trace_record(task_type, model, shape, record, started, prompt_version, OUTCOME_OK)
+    )
+    return text
+
+
+def _outcome_of(exc: BaseException, record: _CallRecord) -> str:
+    if isinstance(exc, asyncio.CancelledError):
+        return OUTCOME_CANCELLED
+    if isinstance(exc, SpendCapDeferred):
+        return OUTCOME_BUDGET_DEFERRED
+    if isinstance(exc, ModelRefusal):
+        return OUTCOME_REFUSAL
+    if isinstance(exc, ResponseTruncated):
+        return OUTCOME_TRUNCATED
+    if isinstance(exc, LLMUnavailableError):
+        if record.failure in (FAILURE_SCHEMA_VIOLATION, OUTCOME_COST_REFUSED):
+            return record.failure
+        return OUTCOME_UNAVAILABLE
+    return OUTCOME_ERROR
+
+
+def _trace_record(
+    task_type: str,
+    model: str,
+    shape: RequestShape,
+    record: _CallRecord,
+    started: float,
+    prompt_version: str | None,
+    outcome: str,
+) -> call_trace.ModelCall:
+    """One logical call's trace, after it ended, with its spend counted."""
+    from app.core.db import current_tenant_id  # noqa: PLC0415 -- import cycle
+    from app.services import ai_caps  # noqa: PLC0415 -- import cycle
+
+    ai_caps.note_spend(current_tenant_id(), record.cost_usd)
+    return call_trace.ModelCall(
+        task_type=task_type,
+        model_id=model,
+        model_tier=tier_of_model(model),
+        outcome_class=outcome,
+        duration_ms=int((time.monotonic() - started) * 1000),
+        tenant_id=current_tenant_id(),
+        link_id=call_trace.current_link_id(),
+        prompt_version=prompt_version,
+        input_tokens=record.input_tokens,
+        cached_input_tokens=record.cached_input_tokens,
+        output_tokens=record.output_tokens,
+        reasoning_effort=shape.reasoning_effort,
+        attempts=max(record.attempts, 1),
+        cost_usd=record.cost_usd,
+        schema_mode=shape.schema_mode,
+    )
 
 
 async def _invoke_llm_inner(
@@ -1659,13 +1934,20 @@ async def _invoke_llm_inner(
     timeout: float | None,
     total_budget: float | None,
     validate: Callable[[str], None] | None = None,
+    *,
+    model: str | None = None,
+    shape: RequestShape | None = None,
+    record: _CallRecord | None = None,
 ) -> str:
     """The retry loop itself.
 
     Split out so `invoke_llm` is only the span wrapper, and so a tracing
     failure can never be mistaken for a router bug.
     """
-    model = model_for(task_type)  # raises ValueError on an unknown task type
+    if model is None:
+        model = model_for(task_type)  # raises ValueError on an unknown task type
+    if record is None:
+        record = _CallRecord()
 
     if provider_is_written_off():
         raise LLMUnavailableError(
@@ -1705,6 +1987,7 @@ async def _invoke_llm_inner(
     ceiling = cost_ceiling_for(task_type)
     worst_case = _worst_case_cost_usd(model, messages, max_tokens)
     if worst_case > ceiling:
+        record.failure = OUTCOME_COST_REFUSED
         _record_cost_refusal(
             task_type=task_type,
             model=model,
@@ -1734,12 +2017,17 @@ async def _invoke_llm_inner(
             validate=validate,
             cost_ceiling_usd=ceiling,
         )
+        ctx.record = record
+        if shape is not None:
+            ctx.shape = shape
         final: RouterState = await _graph().ainvoke(
             {"task_type": task_type, "attempts": 0, "result": None,
              "error": None, "ctx": ctx},
             config={"recursion_limit": _RECURSION_LIMIT},
         )
 
+    record.attempts = int(final.get("attempts") or 0)
+    record.cost_usd = ctx.spent_usd
     result = final.get("result")
     if result is not None:
         return result

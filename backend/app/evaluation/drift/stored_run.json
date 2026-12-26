@@ -1,0 +1,30 @@
+{
+ "grades": {
+  "syn-ans-001": "Not Matching",
+  "syn-ans-002": "Not Matching",
+  "syn-ans-003": "Not Matching",
+  "syn-ans-004": "Not Matching",
+  "syn-ans-005": "Not Matching",
+  "syn-ans-006": "Not Matching",
+  "syn-ans-007": "Not Matching",
+  "syn-ans-008": "Not Matching",
+  "syn-ans-009": "Not Matching",
+  "syn-ans-010": "Not Matching",
+  "syn-ans-011": "Not Matching",
+  "syn-ans-012": "Not Matching",
+  "syn-ans-013": "Not Matching",
+  "syn-ans-014": "Not Matching",
+  "syn-ans-015": "Not Matching",
+  "syn-ans-016": "Not Matching",
+  "syn-ans-017": "Not Matching",
+  "syn-ans-018": "Not Matching",
+  "syn-ans-019": "Not Matching",
+  "syn-ans-020": "Not Matching",
+  "syn-ans-021": "Not Matching",
+  "syn-ans-022": "Not Matching",
+  "syn-ans-023": "Not Matching",
+  "syn-ans-024": "Not Matching"
+ },
+ "note": "first reference run, 2026-12-26, code defaults, dev keys, synthetic cases",
+ "recorded_on": "2026-12-26"
+}

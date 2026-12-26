@@ -104,7 +104,7 @@ def _stub_calls(monkeypatch, results):
     """
     calls: list[dict] = []
 
-    async def _fake(client, key, model, messages, json_mode, max_tokens):
+    async def _fake(client, key, model, messages, json_mode, max_tokens, shape=None):
         calls.append(
             {
                 "model": model,

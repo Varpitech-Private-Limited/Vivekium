@@ -50,7 +50,7 @@ from app.models import (
     Candidate,
     Tenant,
 )
-from app.workers.dispatch import dispatch, dispatch_after_commit
+from app.workers.dispatch import PRIORITY_BULK, dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
 from app.workers.schedule import schedule_once_after_commit
 from app.workers.runtime import (
@@ -624,7 +624,7 @@ async def _autosend_lifecycle_email(
     settings = get_settings()
     frontend = settings.frontend_url.rstrip("/")
     context = {
-        "candidate_name": candidate.full_name or "there",
+        "candidate_name": candidate.full_name or "Sir or Madam",
         "job_title": job.title,
         "company_name": tenant.name if tenant else "",
         "link_id": link.id,
@@ -1725,8 +1725,10 @@ def release_held_assessments(tenant_id: str | None = None):
                     if ordered > get_settings().miti_not_assessed_attempts + 1:
                         capped += 1
                         continue
+                    # A re-run: bulk, so a run just ordered keeps the scoring queue.
                     dispatch(
-                        "pickready.run_functional_assessment", args=[str(link_id)]
+                        "pickready.run_functional_assessment", args=[str(link_id)],
+                        priority=PRIORITY_BULK,
                     )
                     released += 1
                 if len(rows) < HELD_RELEASE_BATCH:
@@ -1749,7 +1751,7 @@ def release_held_assessments(tenant_id: str | None = None):
                 dispatch_after_commit(
                     session, gate.TASK, args=[str(link_id)],
                     resource_type="job_candidate_link", resource_id=link_id, idempotent=True,
-                    tenant_id=companies[link_id],
+                    tenant_id=companies[link_id], priority=PRIORITY_BULK,
                 )
             await session.commit()
             logger.info(
@@ -1858,7 +1860,16 @@ def remind_unsaved_skills():
                 if not stamped.rowcount:
                     await session.commit()
                     continue
-                link = f"{get_settings().frontend_url}/org/jobs/{job.id}"
+                from app.models.email_log import EMAIL_TYPE_QUESTION_BANK_REMINDER
+                from app.services import lifecycle_email
+
+                reminder = lifecycle_email.draft(
+                    EMAIL_TYPE_QUESTION_BANK_REMINDER,
+                    {
+                        "job_title": job.title,
+                        "job_link": f"{get_settings().frontend_url}/org/jobs/{job.id}",
+                    },
+                )
                 for email in recipients:
                     dispatch_after_commit(
                         session,
@@ -1867,15 +1878,7 @@ def remind_unsaved_skills():
                             str(job.tenant_id),
                             email,
                             "outreach_direct",
-                            {
-                                "subject": f"Skills waiting to be saved, {job.title}",
-                                "body": (
-                                    f"The skills for {job.title} were drafted and have "
-                                    "not been saved. No candidate can be invited to the "
-                                    "assessment until they are. Review them, change "
-                                    f"anything that is wrong, and save them: {link}"
-                                ),
-                            },
+                            {"subject": reminder["subject"], "body": reminder["body"]},
                         ],
                     )
                 await session.commit()
@@ -2329,7 +2332,7 @@ def sweep_bgv_reminders():
                         row["candidate_email"],
                         "bgv_no_response",
                         {
-                            "candidate_name": row["full_name"] or "there",
+                            "candidate_name": row["full_name"] or "Sir or Madam",
                             "masked_hr_email": bgv_form.masked_email(
                                 row["hr_email"]
                             ),
@@ -3693,3 +3696,38 @@ def reconcile_mailboxes():
         return {"dispatched": len(ids)}
 
     return _run(_task())
+
+
+@task(
+    name="pickready.check_ai_drift",
+    queue=Queue.DATA_DUTIES,
+    rls="bypass",
+    rls_reason="opens no database session: fixed synthetic cases read from the package, nothing stored",
+    summary="Re-grade the fixed synthetic drift set and compare with the stored run (Humalligence O4)",
+)
+def check_ai_drift() -> dict:
+    """Weekly, and OFF until `ai_drift_check_enabled`: every case is a live
+    model call. A breach or an unmeasurable run logs `ai.drift` (the alarm's
+    prefix) inside `drift_check.check`."""
+    settings = get_settings()
+    if not settings.ai_drift_check_enabled:
+        logger.info("drift.check skipped reason=ai_drift_check_enabled_off")
+        return {"status": "skipped", "reason": "ai_drift_check_enabled is off"}
+    from app.scripts import drift_check
+
+    return _run(drift_check.check(settings.ai_drift_agreement_threshold))
+
+
+@task(
+    name="pickready.report_ai_health",
+    queue=Queue.DATA_DUTIES,
+    rls="bypass",
+    rls_reason="a nightly aggregate over every tenant's model-call traces and answer words: read only, counts only",
+    summary="Log the day's AI health report and its ai.health breach lines (Humalligence O2)",
+)
+def report_ai_health() -> dict:
+    """Nightly. Reads the database only (no model key), so it is on: the
+    `ai.health` alarm matches the lines this writes to the worker's log."""
+    from app.scripts import ai_health_report
+
+    return _run(ai_health_report.nightly(_worker_session))

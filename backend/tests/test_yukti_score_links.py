@@ -280,3 +280,35 @@ async def test_an_unchanged_reading_is_not_read_again_and_a_changed_resume_is(mo
         assert len(router.calls) == 2 and link_id in summary.outcomes and not summary.unchanged
     finally:
         await fx.drop(w)
+
+
+class SomeRouter(Router):
+    """Reads every Must-have as "some": an uncertain reading (Y2)."""
+
+    async def __call__(self, task_type, messages, *args, **kwargs):
+        body = json.loads(await super().__call__(task_type, messages, *args, **kwargs))
+        for entry in body["results"]:
+            for skill in entry["skills"]:
+                skill["verdict"] = "some"
+        return json.dumps(body)
+
+
+async def test_an_uncertain_reading_is_read_twice_more_only_when_the_setting_is_on(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    for on, calls in ((False, 1), (True, 3)):
+        router = SomeRouter()
+        monkeypatch.setattr(llm_router, "chat_completion", router)
+        monkeypatch.setattr(scoring, "get_settings", lambda on=on: SimpleNamespace(yukti_reread=on))
+        w, link_id = await _seed()
+        try:
+            summary, _ = await _score(w, link_id)
+        finally:
+            await fx.drop(w)
+        assert len(router.calls) == calls
+        assert all(len(call["candidates"]) == 1 for call in router.calls), "one resume per prompt"
+        provenance = summary.outcomes[link_id].provenance
+        if on:
+            assert provenance["reread"]["outcome"] == "majority"
+        else:
+            assert "reread" not in provenance

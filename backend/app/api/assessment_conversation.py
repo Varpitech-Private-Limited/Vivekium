@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +26,7 @@ from app.api.deps import (
     get_optional_candidate,
     get_public_db,
 )
+from app.core.db import tenant_attribution
 from app.models.assessment import AssessmentConversation
 from app.models.candidate import JobCandidateLink
 from app.models.dual_mode import AssessmentConsent
@@ -417,9 +418,10 @@ async def start_interview(
 async def respond(
     conversation_id: uuid.UUID,
     body: InterviewAnswerIn,
+    request: Request,
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
-) -> dict[str, Any] | JSONResponse:
+) -> dict[str, Any] | JSONResponse | StreamingResponse:
     """Answer the prompt on screen, and only that one. A stale `turn_seq` is
     a 409 with nothing written; an answer after the deadline and its grace is
     a 409 and is not recorded.
@@ -440,7 +442,10 @@ async def respond(
         return taken
     try:
         await session.commit()
-        judged, degradations = await turns.judge_answer(taken)
+        # A candidate route has no tenant_scope: the classifier's spend and
+        # trace are the conversation's company's (review M1).
+        with tenant_attribution(iv.job.tenant_id):
+            judged, degradations = await turns.judge_answer(taken)
         # Phase two: a new transaction that reads the conversation afresh
         # under its lock. What it opens (closing a finished interview, say)
         # commits with a refusal too, and so does what the classifier cost.
@@ -460,9 +465,14 @@ async def respond(
             )
             if isinstance(refused, JSONResponse):
                 return refused
-            return await turns.view(iv)
+            view = await turns.view(iv)
     finally:
         await turns.release_turn(taken)
+    if turns.wants_stream(request.headers.get("accept")):
+        # The committed view, its newest checked question first in chunks.
+        shown = InterviewOut.model_validate(view).model_dump(mode="json")
+        return StreamingResponse(turns.stream_view(shown), media_type=turns.STREAM_MEDIA_TYPE)
+    return view
 
 
 @router.put(

@@ -14,17 +14,23 @@
  * than followed.
  */
 
+/** Parsing base only: a path that resolves anywhere else is not ours. */
+const BASE = "https://app.invalid";
+
 /** A `next` we are willing to navigate to, or null. */
 export function safeNextPath(raw: string | null | undefined): string | null {
   if (!raw) return null;
   // A single leading slash is a path on this site. Two is a protocol-relative
-  // URL, which the browser resolves against ANOTHER host, and a backslash is
-  // the same trick some parsers normalise into one.
-  if (!raw.startsWith("/")) return null;
-  // Browsers drop tabs and newlines from a URL, so "/\t/host" would become "//host".
-  if (/[\u0000-\u001f]/.test(raw)) return null;
-  if (raw.startsWith("//") || raw.startsWith("/\\")) return null;
-  return raw;
+  // URL. Backslashes and control characters are refused outright: parsers turn
+  // the first into "/" and silently drop tabs and newlines.
+  if (!raw.startsWith("/") || raw.startsWith("//")) return null;
+  if (/[\u0000-\u001f\u007f\\]/.test(raw)) return null;
+  const url = new URL(raw, BASE);
+  if (url.origin !== BASE) return null;
+  // Dot segments can collapse into "//host"; encoded slashes, backslashes and
+  // controls in a path have no honest use.
+  if (url.pathname.startsWith("//") || /%([01][0-9a-f]|2f|5c|7f)/i.test(url.pathname)) return null;
+  return url.pathname + url.search + url.hash;
 }
 
 /** The `next` currently in the address bar, validated. Null on the server. */

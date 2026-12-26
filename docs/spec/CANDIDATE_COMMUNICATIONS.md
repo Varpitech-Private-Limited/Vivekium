@@ -241,27 +241,37 @@ working in production until that is done and observed.**
 - `/companies/me/email-templates` lost its last screen with the templates builder; whether it is still declared in `tests/test_route_callers.py` is not re-checked here. (The `/outreach` routes were deleted on 2026-12-21, section 10.)
 - No live send of the rewritten copy is recorded in `docs/verification/`.
 
-## 10. Email copy (owner, 2026-12-21)
+## 10. Email copy (owner, 2026-12-21 and 2026-12-26)
 
 Candidates could tell the emails were generated: a shortlist praised the
 candidate's "agentic AI" experience and a rejection said that experience was
 "not as expected". So no model writes or personalises any candidate email.
+On 2026-12-26 the owner extended this to every email the platform sends
+(W-113, decided, pending: built on branch `hum/emails-formal`, not released):
+fixed, formal corporate copy, never personalised.
 
 - **Fixed, reviewed templates.** The application emails are
   `services/lifecycle_email.TEMPLATES`; the rest (interview invitation, BGV
   notices to the candidate, consent and deletion letters, invitations, billing
   and support notices) are `services/email_render.DEFAULT_TEMPLATES`; security
-  codes are `services/security_email.TEMPLATES`. Only the name, the role, the
+  codes are `services/security_email.TEMPLATES`; the recruiter's message
+  notice is `candidate_message_notifications.compose_email`; the BGV request to
+  a previous employer is `bgv_agent.deterministic_body`. Only the name, the role, the
   company, links and dates are filled in. A template has no slot that could
   carry a skill, a remark or a grade.
 - **The rules.** No praise, no skill names, no evaluation content, no grades,
   no numbers about the candidate, no em dash, no exclamation marks. A decision
   email (shortlist, rejection, hold, offer, closed role) is the decision, what
   happens next and the candidate portal link, within 120 words; others within
-  150. A rejection thanks the candidate, says the company is not proceeding,
-  wishes them well, and gives no reason. Subjects are specific and under 70
-  characters. The sign-off is the recruiter's name and the company when the
-  recruiter is known, else "<Company> Hiring Team".
+  150. A rejection thanks the candidate, says "After careful consideration, we
+  will not be moving forward with your application.", wishes them well, and
+  gives no reason. Subjects are specific and under 70 characters.
+- **Formal form (W-113).** Every email opens "Dear <name>," ("Dear Sir or
+  Madam," when there is no name; "Dear Hiring Team," for a company notice with
+  no named person) and closes "Kind regards," followed by the recruiter's name
+  and the company when the recruiter is known, else "<Company> Hiring Team",
+  or Vivekium for Vivekium's own notices. No casual word ("Hi", "Hello",
+  "Hey", "Cheers", "Great news", "awesome", "excited") and no exclamation mark.
 - **Assessment wording (W-106).** No candidate email describes how the
   assessment is sat: it never mentions a camera, a video, a recording, a
   paper, a number of questions or a time per question. The invitation links
@@ -278,14 +288,18 @@ candidate's "agentic AI" experience and a rejection said that experience was
 - **Enforced** by `tests/test_candidate_email_copy.py` (renders every template
   with sample data: banned evaluation phrases, job skill names, digits outside
   links and dates, word budgets, subject length, company name, portal link,
-  sign-off, the walk section 14 banned words) and
+  sign-off, the walk section 14 banned words, and for every template the
+  "Dear" opening, the "Kind regards," close and the casual-word ban) and
   `tests/test_banned_words_lint.py`.
 - **Removed:** the model path in `lifecycle_email` and its thirteen prompts,
   the strengths prose fed to it, and `/api/v1/outreach` with
   `services/outreach_content` (no screen called it; its "next round" email was
   a model praising evidenced skills). Sweep:
-  `tests/test_generated_candidate_email_removed.py`. The BGV Agent still drafts
-  the request to a previous employer's HR, which a recruiter reviews.
+  `tests/test_generated_candidate_email_removed.py`. On 2026-12-26 (W-113) the
+  model-written BGV request to a previous employer's HR and the
+  `email_composition` task type went too: the request is the fixed template,
+  which a recruiter may still edit before sending. The same test asserts that
+  no email-writing module calls a model.
 
 ## Company mail through each person's own mailbox (I-58, W-70; not yet verified live)
 

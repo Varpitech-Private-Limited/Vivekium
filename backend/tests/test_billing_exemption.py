@@ -22,6 +22,7 @@ from app.core.config import get_settings
 from app.models.billing import EVENT_COMPLETED, ROLE_STEM
 from app.scripts import grant_internal_billing_exemption as cli
 from app.services import credits, entitlements
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 @pytest.fixture(autouse=True)
@@ -196,7 +197,7 @@ async def _drop(factory, tenant_id: uuid.UUID) -> None:
             for sql in (
                 "DELETE FROM company_registrations WHERE tenant_id = :t",
                 "DELETE FROM users WHERE tenant_id = :t",
-                "DELETE FROM tenants WHERE id = :t",
+                purge_tenants_sql("id = :t"),
             ):
                 await session.execute(text(sql), {"t": str(tenant_id)})
 

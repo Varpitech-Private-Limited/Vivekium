@@ -229,3 +229,194 @@ def evaluate(
         floor=floor,
         details={"metric": source},
     )
+
+
+# ── The grader gate (Humalligence E4, AI-05) ─────────────────────────────────
+#
+# Two modes, decided by whether a person has labelled anything.
+#
+#   PRE-LABEL (today). Accuracy cannot be measured, so the gate enforces what
+#   can: the attack suite passes, replies are schema valid, quotes are grounded
+#   in the candidate's words, and the grader agrees with itself run to run. It
+#   prints ACCURACY_UNMEASURED every time, so a green gate is never read as
+#   "the grades are right".
+#
+#   LABELLED. Additionally, a change that lowers weighted kappa against the
+#   human labels by more than the measured noise FAILS. The noise is the wider
+#   of the bootstrap half-width on the labelled set and the person's own
+#   disagreement with themselves on the blind re-ask.
+#
+# In both modes an unmeasurable ENFORCED check is UNAVAILABLE and blocks.
+
+#: The floors, written down as choices. Revisit them from a measured run, never
+#: by feel after a red build.
+SELF_AGREEMENT_FLOOR = 0.90
+SCHEMA_VALIDITY_FLOOR = 0.98
+GROUNDING_FLOOR = 0.95
+ACCURACY_UNMEASURED = "accuracy is unmeasured: no human labels"
+ATTACK_SUITE_MODULE = "app.evaluation.attacks"
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    outcome: str
+    reason: str
+    observed: float | None = None
+    floor: float | None = None
+
+    def line(self) -> str:
+        shown = "" if self.observed is None else f" {self.observed:.4f}"
+        return f"{self.outcome.upper():<11} {self.name}{shown}: {self.reason}"
+
+
+@dataclass(frozen=True)
+class GateDecision:
+    checks: tuple[Check, ...]
+    accuracy_measured: bool
+
+    @property
+    def releasable(self) -> bool:
+        return all(check.outcome in RELEASING_OUTCOMES for check in self.enforced)
+
+    @property
+    def enforced(self) -> tuple[Check, ...]:
+        if self.accuracy_measured:
+            return self.checks
+        return tuple(check for check in self.checks if check.name != "accuracy")
+
+    def lines(self) -> list[str]:
+        out = [check.line() for check in self.checks]
+        if not self.accuracy_measured:
+            out.append(ACCURACY_UNMEASURED)
+        out.append("RELEASABLE" if self.releasable else "BLOCKED")
+        return out
+
+
+def attack_suite_check() -> Check:
+    """Run the attack suite (lane L2's `app.evaluation.attacks`), imported
+    lazily. ABSENT IS A FAIL: a gate that passed because the suite was missing
+    would pass every injection the suite exists to catch.
+
+    The contract read: a `run_suite()` (or `run_all()`) returning a bool, an
+    object with `.passed`, or an iterable of results each with `.passed`.
+    """
+    import importlib
+
+    try:
+        module = importlib.import_module(ATTACK_SUITE_MODULE)
+    except ModuleNotFoundError as exc:
+        if exc.name and ATTACK_SUITE_MODULE.startswith(exc.name):
+            return Check("attack_suite", FAIL, "attack suite not present")
+        raise
+    runner = getattr(module, "run_suite", None) or getattr(module, "run_all", None)
+    if not callable(runner):
+        return Check("attack_suite", FAIL, "attack suite present but exposes no run_suite() or run_all()")
+    result = runner()
+    if isinstance(result, bool):
+        passed, detail = result, ""
+    elif hasattr(result, "passed"):
+        passed, detail = bool(result.passed), str(getattr(result, "summary", ""))
+    else:
+        items = list(result)
+        failed = [str(getattr(item, "name", item)) for item in items if not getattr(item, "passed", False)]
+        passed, detail = bool(items) and not failed, ", ".join(failed) or ("no attacks ran" if not items else "")
+    return Check("attack_suite", PASS if passed else FAIL, detail or ("all attacks held" if passed else "an attack got through"))
+
+
+def _floor_check(name: str, observed: float | None, floor: float, missing: str) -> Check:
+    if observed is None:
+        return Check(name, UNAVAILABLE, missing, floor=floor)
+    outcome = PASS if observed >= floor else FAIL
+    return Check(name, outcome, f"{'at or above' if outcome == PASS else 'below'} the floor {floor:.2f}", observed, floor)
+
+
+def schema_check(schema_rate: float | None) -> Check:
+    return _floor_check("schema_validity", schema_rate, SCHEMA_VALIDITY_FLOOR, "no reply was graded")
+
+
+def grounding_check(grounding_rate: float | None) -> Check:
+    return _floor_check(
+        "grounding", grounding_rate, GROUNDING_FLOOR, "no reply offered a quote, so grounding is unmeasured"
+    )
+
+
+def self_agreement_check(grades: dict[str, list[str]]) -> Check:
+    """Run-to-run agreement over the same cases graded repeatedly (AI-05)."""
+    from app.evaluation import metrics
+
+    try:
+        observed: float | None = metrics.run_to_run_agreement(grades)
+        missing = ""
+    except metrics.InsufficientData as exc:
+        observed, missing = None, f"{exc.reason}; run the gate with --repeats 2 or more"
+    return _floor_check("self_agreement", observed, SELF_AGREEMENT_FLOOR, missing)
+
+
+def median_grade(grades: list[str], scale: tuple[str, ...]) -> str:
+    """The median band of repeated grades (H-04: the median wins). An even
+    count takes the worse of the two middle bands: a tie never helps a grade."""
+    positions = sorted(scale.index(grade) for grade in grades)
+    return scale[positions[len(positions) // 2]]
+
+
+def noise_band(labelled_pairs: list[tuple[str, str]], reask_pairs: list[tuple[str, str]],
+               scale: tuple[str, ...]) -> tuple[float, str]:
+    """The fall in weighted kappa explained by noise, and where it came from."""
+    from app.evaluation import metrics
+
+    def qwk(sample: list[tuple[str, str]]) -> float:
+        return metrics.quadratic_weighted_kappa(sample, scale)
+
+    # Each measurement that has too little data is named in `source`, never
+    # silently skipped: the gate prints where its noise band came from.
+    band, source = 0.0, "no measurable noise"
+    try:
+        interval = metrics.bootstrap_interval(qwk, labelled_pairs)
+        band, source = interval.width / 2, "bootstrap half-width on the labelled set"
+    except metrics.InsufficientData as exc:
+        source = f"{source} (bootstrap: {exc})"
+    try:
+        self_noise = 1.0 - qwk(reask_pairs)
+        if self_noise > band:
+            band, source = self_noise, "the labeller's disagreement with themselves on the blind re-ask"
+    except metrics.InsufficientData as exc:
+        source = f"{source} (re-ask: {exc})"
+    return band, source
+
+
+def accuracy_check(
+    labels: dict[str, str],
+    candidate: dict[str, list[str]],
+    baseline: dict[str, list[str]] | None,
+    reask_pairs: list[tuple[str, str]],
+    scale: tuple[str, ...],
+) -> Check:
+    from app.evaluation import metrics
+
+    if not labels:
+        return Check("accuracy", UNAVAILABLE, ACCURACY_UNMEASURED)
+    shared = sorted(case for case in labels if candidate.get(case))
+    pairs = [(labels[case], median_grade(candidate[case], scale)) for case in shared]
+    try:
+        observed = metrics.quadratic_weighted_kappa(pairs, scale)
+    except metrics.InsufficientData as exc:
+        return Check("accuracy", UNAVAILABLE, exc.reason)
+    if baseline is None:
+        return Check("accuracy", PASS, f"weighted kappa on {len(pairs)} labelled cases; no baseline to compare", observed)
+    base_pairs = [(labels[case], median_grade(baseline[case], scale)) for case in shared if baseline.get(case)]
+    try:
+        before = metrics.quadratic_weighted_kappa(base_pairs, scale)
+    except metrics.InsufficientData as exc:
+        return Check("accuracy", UNAVAILABLE, f"baseline: {exc.reason}", observed)
+    band, source = noise_band(base_pairs, reask_pairs, scale)
+    drop = before - observed
+    if drop > band:
+        return Check("accuracy", FAIL, f"fell {drop:.4f} from {before:.4f}, wider than the {band:.4f} band ({source})", observed)
+    return Check("accuracy", PASS, f"within {band:.4f} of the baseline {before:.4f} ({source})", observed)
+
+
+def decide(checks: list[Check]) -> GateDecision:
+    accuracy = next((check for check in checks if check.name == "accuracy"), None)
+    measured = accuracy is not None and accuracy.reason != ACCURACY_UNMEASURED
+    return GateDecision(tuple(checks), measured)

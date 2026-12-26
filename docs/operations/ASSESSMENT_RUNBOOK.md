@@ -52,6 +52,14 @@ aws sqs send-message --queue-url https://sqs.ap-south-1.amazonaws.com/6461455792
 
 - **What waits meanwhile:** interviews whose time is over stay open on the server until a sweep or the candidate's own next request closes them; grading starts only after the close.
 
+## assessment-ungraded
+
+`vivekium-assessment-ungraded`: the hourly outbox sweep in `vivekium-worker-long` logged `assessment.ungraded_stale count=<n>`: n assessments completed between 30 minutes and 7 days ago have no report. Companies with no credits are not counted. Nothing is checked from 21:00 to 08:00 India time (W-38).
+
+- Find them: `assessment_conversations` with `completed_at` in that window and no `functional_skills_reports` row for the same `job_candidate_link_id`.
+- Read the `taskrun.failed` and `functional_assessment.` lines for those link ids (held for review, already running, held pending credits).
+- The nightly `release_held_assessments` sweep orders grading again. A proctoring-ended assessment has no `completed_at` and is not counted.
+
 ## ai-check-failed
 
 `vivekium-ai-check-failed`: a part of the AI check logged `taskrun.failed task=pickready.ai_release_check`. The check (`.github/workflows/ai-check.yml`, [HARNESS.md](../spec/HARNESS.md) section 9) invokes `vivekium-worker-long` at alias `live` once per part (three papers, the coding reviews, a project summary, a V-HINT narrative). Every input is invented and nothing is stored. `release.yml` calls it after `live` moved, only when the code that writes these, a prompt or the model routing changed. It undoes nothing: the release stands.

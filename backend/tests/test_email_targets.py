@@ -28,6 +28,7 @@ import uuid
 import pytest
 from sqlalchemy import event
 from tests.job_access_doubles import reach_every_job
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 async def _factory_or_skip():
@@ -181,7 +182,7 @@ async def _cleanup(factory, fx: _Fx) -> None:
                     {"t": [str(fx.tenant_id), str(fx.other_tenant_id)]},
                 )
                 await s.execute(
-                    text("DELETE FROM tenants WHERE id = ANY(:t)"),
+                    text(purge_tenants_sql("id = ANY(:t)")),
                     {"t": [str(fx.tenant_id), str(fx.other_tenant_id)]},
                 )
 

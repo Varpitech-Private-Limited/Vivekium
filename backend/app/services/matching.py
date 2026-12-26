@@ -58,6 +58,7 @@ from typing import TYPE_CHECKING, Sequence
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config.llm_providers import EMBEDDING_CONTRACT_VERSION, EMBEDDING_MODEL
 from app.core.db import commit_before_model_calls
 from app.models import Job, JobCandidateLink, LinkSource, Profile
 from app.models.candidate import SOURCE_TYPE_DATABANK
@@ -68,8 +69,9 @@ from app.services import (
     hiring_pipeline,
     locks,
 )
-from app.services.embeddings import EmbeddingError, embed, provenance_for
+from app.services.embeddings import EmbeddingError, embed, provenance_filter_on, provenance_for
 from app.services.hiring import ontology
+from app.services.rag.retrieval import fuse
 from app.services.yukti import config as yukti_config
 from app.services.yukti import inputs as yukti_inputs
 from app.services.yukti import scoring as yukti_scoring
@@ -202,7 +204,41 @@ async def _semantic_stage(
     The profile is a RANK signal only. It is read as the candidate's resume
     only for a databank candidate with no usable main resume; a linked
     candidate is always read from their link's own profile.
+
+    ONLY VECTORS FROM THE JD'S OWN SPACE (AI-04). A profile vector stamped
+    with another model or contract version, or with none (written before the
+    stamp existed, or by the development fallback), is excluded: a cosine
+    distance across two vector spaces is a number with no meaning. How many
+    were excluded is logged as a degradation (`matching.semantic_stale_excluded`);
+    `scripts/reembed.py` is the repair. A linked candidate is read whatever
+    their vector says.
+    Behind `EMBEDDING_PROVENANCE_FILTER` (off until every vector is stamped,
+    the same switch as `rag/retrieval`): off reads every vector, as before.
     """
+    eligible = """
+                  AND (
+                    c.consent_databank = true
+                    OR EXISTS (
+                        SELECT 1 FROM job_candidate_links l
+                        WHERE l.job_id = :job_id AND l.candidate_id = c.id
+                    )
+                  )"""
+    filtered = provenance_filter_on()
+    stale = 0 if not filtered else (
+        await session.execute(
+            text(
+                "SELECT count(*) FROM profiles p JOIN candidates c ON c.id = p.candidate_id "
+                "WHERE p.embedding IS NOT NULL AND (p.embedding_model IS DISTINCT FROM :model "
+                "OR p.embedding_contract_version IS DISTINCT FROM :contract)" + eligible
+            ),
+            {"job_id": str(job_id), "model": EMBEDDING_MODEL, "contract": EMBEDDING_CONTRACT_VERSION},
+        )
+    ).scalar_one()
+    if stale:
+        logger.warning(
+            "matching.semantic_stale_excluded job_id=%s profiles=%d model=%s contract=%s",
+            job_id, stale, EMBEDDING_MODEL, EMBEDDING_CONTRACT_VERSION,
+        )
     rows = await session.execute(
         text(
             """
@@ -213,21 +249,26 @@ async def _semantic_stage(
                        p.embedding <=> CAST(:jd_vec AS vector) AS dist
                 FROM profiles p
                 JOIN candidates c ON c.id = p.candidate_id
-                WHERE p.embedding IS NOT NULL
-                  AND (
-                    c.consent_databank = true
-                    OR EXISTS (
-                        SELECT 1 FROM job_candidate_links l
-                        WHERE l.job_id = :job_id AND l.candidate_id = c.id
-                    )
-                  )
+                WHERE p.embedding IS NOT NULL"""
+            + (
+                """
+                  AND p.embedding_model = :model
+                  AND p.embedding_contract_version = :contract"""
+                if filtered
+                else ""
+            )
+            + eligible
+            + """
                 ORDER BY p.candidate_id, dist
             ) ranked
             ORDER BY dist, candidate_id
             LIMIT :top_n
             """
         ),
-        {"jd_vec": jd_vec, "job_id": str(job_id), "top_n": top_n},
+        {
+            "jd_vec": jd_vec, "job_id": str(job_id), "top_n": top_n,
+            "model": EMBEDDING_MODEL, "contract": EMBEDDING_CONTRACT_VERSION,
+        },
     )
     return [Found(r.candidate_id, r.profile_id) for r in rows]
 
@@ -267,6 +308,26 @@ async def _keyword_stage(
         {"q": tsquery, "job_id": str(job_id), "top_n": top_n},
     )
     return [Found(r.candidate_id, r.profile_id) for r in rows]
+
+
+def _fused(semantic: Sequence[Found], keyword: Sequence[Found]) -> dict[uuid.UUID, uuid.UUID]:
+    """candidate -> the profile that ranked them, in Reciprocal Rank Fusion order.
+
+    The one fusion (`rag.retrieval.fuse`, k=60): a person found high by both
+    stages leads a person found high by one. Ties keep first appearance,
+    semantic before keyword. The profile is the semantic stage's when it found
+    the person, as before.
+    """
+    profile_of: dict[uuid.UUID, uuid.UUID] = {}
+    for hit in (*semantic, *keyword):
+        profile_of.setdefault(hit.candidate_id, hit.profile_id)
+    scores = fuse({
+        "semantic": [hit.candidate_id for hit in semantic],
+        "keyword": [hit.candidate_id for hit in keyword],
+    })
+    arrival = {cid: i for i, cid in enumerate(profile_of)}
+    order = sorted(profile_of, key=lambda cid: (-scores[cid][0], arrival[cid]))
+    return {cid: profile_of[cid] for cid in order}
 
 
 async def _linked_stage(session: AsyncSession, job_id: uuid.UUID) -> list[Linked]:
@@ -523,12 +584,10 @@ async def _run_matching(
         "keyword_retrieval", f"{len(keyword)} candidate(s) matched on named skills."
     )
 
-    # ── Fusion: one entry per PERSON, union order preserved, then every live
+    # ── Fusion: one entry per PERSON in RRF order, then every live
     #    application retrieval never surfaced. ──
     reporter.start("fusion")
-    retrieved: dict[uuid.UUID, uuid.UUID] = {}
-    for hit in (*semantic, *keyword):
-        retrieved.setdefault(hit.candidate_id, hit.profile_id)
+    retrieved = _fused(semantic, keyword)
     pool: list[uuid.UUID] = list(
         dict.fromkeys([*retrieved, *(row.candidate_id for row in linked)])
     )

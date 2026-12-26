@@ -29,8 +29,13 @@ wording change here is a reviewed change.
 """
 from __future__ import annotations
 
+import json
+from typing import Any, Callable
+
 __all__ = [
     "as_data",
+    "as_json",
+    "visible",
     "AUTHORITY_TEXT_IS_DATA",
     "CANDIDATE_TEXT_IS_DATA",
     "NO_EVALUATION",
@@ -38,14 +43,43 @@ __all__ = [
     "NO_NUMBERS_TO_A_CANDIDATE",
 ]
 
+def visible(text: str) -> str:
+    """The text without a character a reader cannot see (zero width, bidi
+    controls, tag characters, fillers), the one definition the screen uses
+    (`safety.screen.visible`). Hidden text is what a model reads and a reviewer
+    does not, so none of it reaches a prompt."""
+    from app.services.safety.screen import visible as _visible  # noqa: PLC0415
+
+    return _visible(str(text))
+
+
 def as_data(text: str) -> str:
-    """Candidate text made safe to quote inside one <evidence> element: one
+    """Untrusted text made safe to quote inside one data element: visible, one
     line, and every angle bracket escaped, so no spelling of a tag (nested,
     mixed case, spaced) can close the element early or forge a ref line or a
-    rubric row (AI-01, AI-09). The words are kept; only the layout and the
-    brackets change."""
-    flat = " ".join(str(text).split())
+    rubric row (AI-01, AI-09). The words are kept; only the layout, the hidden
+    characters and the brackets change."""
+    flat = " ".join(visible(text).split())
     return flat.replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _visible_values(value: Any) -> Any:
+    if isinstance(value, str):
+        return visible(value)
+    if isinstance(value, dict):
+        return {str(key): _visible_values(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_visible_values(item) for item in value]
+    return value
+
+
+def as_json(payload: Any, *, default: Callable[[Any], Any] | None = None) -> str:
+    """Untrusted values as one JSON document for a user turn: every string is
+    `visible`, and JSON's own escaping keeps each one inside its value, so no
+    quote, brace or line break in a field can start another field. Line breaks
+    are kept (escaped), because a resume or a JD read flat loses its sections.
+    `default` is `json.dumps`'s, for a payload that carries dates."""
+    return json.dumps(_visible_values(payload), ensure_ascii=False, default=default)
 
 
 #: The prompt-level half of the "candidate text is DATA" rule.

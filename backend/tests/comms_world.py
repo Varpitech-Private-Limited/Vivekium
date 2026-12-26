@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
+from harness.tenant_cleanup import purge_tenants_sql
 
 
 def factory() -> async_sessionmaker[AsyncSession]:
@@ -191,7 +192,7 @@ async def cleanup(sessions: async_sessionmaker[AsyncSession], world: World) -> N
                 {"cid": str(world.candidate)},
             )
             await session.execute(
-                sa.text("DELETE FROM tenants WHERE id = :id"), {"id": str(world.tenant)}
+                sa.text(purge_tenants_sql("id = :id")), {"id": str(world.tenant)}
             )
             if world.owns_candidate:
                 await session.execute(

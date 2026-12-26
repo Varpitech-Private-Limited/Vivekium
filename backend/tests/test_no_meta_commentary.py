@@ -130,6 +130,12 @@ def test_the_inventory_is_not_empty_and_every_prompt_exists() -> None:
     #
     # NINE since 2026-12-25 (W-106): the paper's three writers were deleted with
     # the paper, and the interview's one question writer joined.
+    #
+    # TEN since 2026-12-26: the BGV verification email joined with the Luna
+    # writing harness.
+    #
+    # NINE later on 2026-12-26: the owner ruled that no model writes an email
+    # body, and the BGV verification prompt was deleted with its model path.
     assert len(gs.GATED_PROMPTS) >= 9, gs.GATED_PROMPTS
     available = set(registry.names())
     for name in gs.GATED_PROMPTS:

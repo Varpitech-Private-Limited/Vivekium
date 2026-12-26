@@ -47,7 +47,7 @@ import json
 import logging
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Sequence
 
 from app.core.config import get_settings
@@ -62,6 +62,34 @@ BACKEND_RECORD = "record"
 
 class DispatchError(RuntimeError):
     """The task could not be handed off. Raised, never swallowed."""
+
+
+#: The work a person, or a run just ordered, is waiting for: the task's own queue.
+PRIORITY_INTERACTIVE = "interactive"
+#: Re-runs a sweep orders in numbers. With `durable_scoring_pipeline` on they
+#: wait in the bulk queue, so they never take the capacity of the first kind.
+PRIORITY_BULK = "bulk"
+PRIORITIES = frozenset({PRIORITY_INTERACTIVE, PRIORITY_BULK})
+
+
+def routed(spec: TaskSpec, priority: str) -> TaskSpec:
+    """`spec` with the queue its message goes to under `priority`.
+
+    The five queues are reused, not extended: bulk work goes to `bulk`, whose
+    consumer (`worker-long`) runs every task. The task's declared queue is
+    unchanged, so nothing else reads a different answer.
+    """
+    if priority not in PRIORITIES:
+        raise DispatchError(f"unknown dispatch priority: {priority!r}")
+    if priority == PRIORITY_INTERACTIVE or not get_settings().durable_scoring_pipeline:
+        return spec
+    return replace(spec, queue=Queue.BULK)
+
+
+def _for_job(spec: TaskSpec, payload: dict[str, Any]) -> TaskSpec:
+    """The queue a ledger row's job was routed to (`payload["queue"]`)."""
+    queue = payload.get("queue")
+    return spec if not queue else replace(spec, queue=Queue(queue))
 
 
 @dataclass(frozen=True)
@@ -173,13 +201,15 @@ def dispatch(
     name: str,
     args: Sequence[Any] | None = None,
     kwargs: dict[str, Any] | None = None,
+    *,
+    priority: str = PRIORITY_INTERACTIVE,
 ) -> TaskHandle:
     """Hand `name` off to run, and return its handle.
 
     The signature mirrors `celery_app.send_task(name, args=[...])` so the call
     sites read the same and a reviewer can see that only the transport changed.
     """
-    spec = resolve(name)
+    spec = routed(resolve(name), priority)
     return _send(spec, str(uuid.uuid4()), tuple(args or ()), dict(kwargs or {}))
 
 
@@ -227,6 +257,7 @@ def dispatch_after_commit(
     owner_user_id: uuid.UUID | None = None,
     idempotent: bool = False,
     tenant_id: uuid.UUID | None = None,
+    priority: str = PRIORITY_INTERACTIVE,
 ) -> TaskHandle:
     """Hand `name` off to run once `session`'s transaction COMMITS.
 
@@ -256,19 +287,24 @@ def dispatch_after_commit(
     company the job belongs to when a bypass session orders it; a company's own
     session writes its own, and a row without one is visible to no company.
 
+    `priority` is `PRIORITY_BULK` for a sweep's re-runs (see `routed`); the
+    ledger row remembers the queue, so a re-drive sends to the same one.
+
     Never call this and then raise: the raise rolls the transaction back and
     the dispatch goes with it. Return a state the client can act on instead.
     """
     spec, run_id, args, kwargs = _prepare(name, args, kwargs)
-    session.add(
-        _ledger_row(
-            spec, run_id, args, kwargs,
-            resource_type=resource_type, resource_id=resource_id,
-            required_capability=required_capability,
-            owner_user_id=owner_user_id, idempotent=idempotent,
-            tenant_id=tenant_id,
-        )
+    declared, spec = spec.queue, routed(spec, priority)
+    row = _ledger_row(
+        spec, run_id, args, kwargs,
+        resource_type=resource_type, resource_id=resource_id,
+        required_capability=required_capability,
+        owner_user_id=owner_user_id, idempotent=idempotent,
+        tenant_id=tenant_id,
     )
+    if spec.queue != declared:
+        row.payload = {**row.payload, "queue": spec.queue.value}
+    session.add(row)
     _send_when_committed(session, spec, run_id, args, kwargs)
     return TaskHandle(id=run_id, name=spec.name, queue=spec.queue)
 
@@ -351,8 +387,8 @@ async def redrive(job: Any, attempt: int):
 
     from app.workers import jobs
 
-    spec = resolve(job.kind)
     payload = job.payload or {}
+    spec = _for_job(resolve(job.kind), payload)
     body = payload_for(
         str(job.id), spec, payload.get("args") or [], payload.get("kwargs") or {}
     )
@@ -383,8 +419,8 @@ async def redrive(job: Any, attempt: int):
 
 def requeue_after_commit(session: Any, job: Any) -> None:
     """Send an existing, just-requeued job once `session` commits."""
-    spec = resolve(job.kind)
     payload = job.payload or {}
+    spec = _for_job(resolve(job.kind), payload)
     _send_when_committed(
         session, spec, str(job.id), tuple(payload.get("args") or ()),
         dict(payload.get("kwargs") or {}),

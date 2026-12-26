@@ -464,12 +464,12 @@ async def test_a_retry_after_longer_than_the_remaining_budget_stops_the_loop(
 # ── The interactive caps ─────────────────────────────────────────────────────
 
 
-def test_the_interactive_cap_is_fifteen_and_thirty_seconds() -> None:
-    # `email_composition` is the short-output interactive call a recruiter
-    # waits on; the `rerank` hint that carried this cap before was deleted
-    # with its last caller (Vivekium release, Phase 2 WP-F).
-    assert llm_providers.timeout_for("email_composition") == 15.0
-    assert llm_providers.total_budget_for("email_composition") == 30.0
+def test_the_short_interactive_call_sits_inside_fifteen_and_thirty_seconds() -> None:
+    # `conversation_turn` is the one short-output interactive call left: the
+    # BGV email that carried the 15s/30s cap became fixed copy on 2026-12-26
+    # (owner: no model writes an email body).
+    assert llm_providers.timeout_for("conversation_turn") == 12.0
+    assert llm_providers.total_budget_for("conversation_turn") == 24.0
 
 
 def test_jd_generation_gets_the_wider_interactive_tier() -> None:
@@ -833,6 +833,11 @@ async def test_a_four_hundred_names_the_hazard_when_there_is_one(
     directly, because what is under test is the WIRING: the router rebuilding
     its own payload on a 400 and appending the sentence to the error.
     """
+    # The hazard is `json_object`'s required token, so this is the json_object
+    # path: strict schemas off (they are on by default since 2026-12-26).
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "llm_strict_json_schema", False)
     monkeypatch.setattr(llm_router, "_JSON_SYSTEM_SUFFIX", "Reply with one object.")
     _stub(monkeypatch, [http_error("openai/error_400_invalid_request.json")])
     with pytest.raises(LLMUnavailableError) as excinfo:
@@ -860,6 +865,7 @@ async def test_a_four_hundred_with_no_hazard_still_fails_loudly(
             "report_synthesis",
             [{"role": "user", "content": "write the report"}],
             response_format_json=True,
+            schema="vhint_overall",
         )
     assert "known request hazard" not in str(excinfo.value)
     assert "client_error (400)" in str(excinfo.value)

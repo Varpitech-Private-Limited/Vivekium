@@ -29,6 +29,7 @@ from sqlalchemy import text
 
 from app.services import assessment_video_access as video_access
 from app.services.video import lifecycle
+from harness.tenant_cleanup import purge_tenants_sql
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
@@ -340,7 +341,7 @@ async def _cleanup(factory, fx: _Fx) -> None:
         async with s.begin():
             async with superadmin_scope(s):
                 await s.execute(
-                    text("DELETE FROM tenants WHERE id IN (:a, :b)"),
+                    text(purge_tenants_sql("id IN (:a, :b)")),
                     {"a": str(fx.tenant_id), "b": str(fx.other_tenant_id)},
                 )
                 await s.execute(text("DELETE FROM candidates WHERE id = :c"),

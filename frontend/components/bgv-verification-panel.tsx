@@ -10,10 +10,8 @@
 // gate becomes infuriating: a button that looks available and is not.
 //
 // WHY THE DRAFT IS EDITABLE AND THE SEND USES WHAT IS ON SCREEN
-// The BGV Agent writes the first version; the recruitment team owns the one
-// that goes out. `generated_by_ai` is shown, because template output presented
-// as generation is a lie about how the text was produced, and a recruiter
-// editing a fallback template deserves to know that is what they have.
+// The server fills the standard verification template (no model writes it,
+// owner 2026-12-26); the recruitment team owns the version that goes out.
 //
 // WHY VERIFIED AND NOT VERIFIED ARE BOTH DELIBERATE ACTIONS
 // Nothing infers a result from the reply. A person reads the employer's answer
@@ -355,9 +353,7 @@ export function BgvVerificationPanel({
               {draft && draft.verification_id === item.id ? (
                 <div className="space-y-3 rounded-md border p-3">
                   <p className="text-xs font-medium">
-                    {draft.generated_by_ai
-                      ? "Drafted by the BGV agent from this candidate's submitted details. Edit anything before sending."
-                      : "Written from the standard template, because the drafting model was unavailable. Edit anything before sending."}
+                    Written from the standard verification template with this candidate&apos;s submitted details. Edit anything before sending.
                   </p>
                   <FormField label="Subject" htmlFor={`subject-${item.id}`} required>
                     <Input
@@ -415,7 +411,7 @@ export function BgvVerificationPanel({
                       }
                     >
                       <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span className="ml-1">Rewrite</span>
+                      <span className="ml-1">Restore the standard text</span>
                     </Button>
                     <Button
                       size="sm"

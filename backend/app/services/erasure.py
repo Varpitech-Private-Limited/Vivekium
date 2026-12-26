@@ -387,6 +387,17 @@ async def job_closure_erasure(
         text("DELETE FROM join_stay_answers WHERE job_id = :job_id"),
         {"job_id": str(job_id)},
     )
+    # Outcome calibration rows copy the report's words: de-identified here, not
+    # deleted (`calibration.anonymise_job_outcomes`). A candidate's own erasure
+    # deletes theirs by cascade from the application.
+    from app.services import calibration  # noqa: PLC0415 -- calibration reaches audit
+
+    await calibration.anonymise_job_outcomes(session, job_id)
+    # A scoring stage left by a run that never finished holds report content.
+    await session.execute(
+        text(f"DELETE FROM scoring_checkpoints WHERE job_candidate_link_id IN ({links_sql})"),
+        {"job_id": str(job_id)},
+    )
 
     receipt = JobClosureReceipt(
         job_id=job_id,

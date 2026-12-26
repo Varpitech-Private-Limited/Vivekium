@@ -7,18 +7,33 @@ this product, and "pretending otherwise would put a hard dependency on a model
 that does not exist behind an interface that silently returns the input order".
 This module is the drop-in that design was built for.
 
-WHY VOYAGE, AND WHY `rerank-2.5`
----------------------------------
+WHY VOYAGE, AND WHICH MODEL
+---------------------------
 Voyage rather than Cohere because this platform already treats Voyage as a
 vendor for `voyage-4`. A second reranking vendor would be a second credential,
 a second breaker and a second outage mode for ONE behaviour, which is the
 argument the single-vendor consolidation already made for the chat models.
 
-`rerank-2.5` and not `rerank-3`, which is Preview. A preview model under a
-grade-adjacent pipeline is the `voyage-context-4` mistake repeated: an id
-enshrined as a hard rule in `claude.md`, cited in nine modules and pinned by
-tests, which never existed and never failed loudly because the embedding client
-returned pseudo-random unit vectors when the key was absent.
+The model is deployment data, `RETRIEVAL_RERANK_MODEL`, one of `RERANK_MODELS`
+(validated like the backend, never a fallback). Vendor status checked
+2026-12-26: `rerank-3` is Active (since 2026-09-29) and `rerank-2.5` is Legacy
+(deprecated 2027-06-01, retired 2027-09-01). The default is `rerank-3` since
+the live comparison of 2026-12-26 (docs/verification/HUMALLIGENCE_BUILD_2026-12-26.md):
+on the 60-query retrieval golden set the two tie (rerank-3 nDCG@10 0.722 and
+recall@5 0.750, rerank-2.5 0.728 and 0.708), both far above lexical (0.475),
+so the Active model wins on lifecycle. `rerank-2.5` stays selectable until it
+retires. The one Voyage key
+(`VOYAGE_RERANK_2_5`, named for the model it first unlocked) serves both.
+
+AN INSTRUCTION RIDES ON THE QUERY
+---------------------------------
+The rerank request has `query`, `documents`, `model`, `top_k`,
+`return_documents` and `truncation`, and no instruction field. A caller that
+knows what good evidence looks like (a skill's evidence line) passes it as
+`instruction`, and the cross-encoder receives `instructed_query`: the
+instruction, a blank line, then the query. The lexical pass never sees it:
+term coverage of an instruction's words would reward chunks for echoing the
+instruction rather than for answering the query.
 
 THE DEGRADATION IS RECORDED, NEVER SILENT
 ------------------------------------------
@@ -77,9 +92,13 @@ from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-#: The reranking model. STABLE, deliberately. See the module docstring for why
-#: `rerank-3` is refused: it is Preview, and this pipeline is grade-adjacent.
-RERANK_MODEL = "rerank-2.5"
+#: The DEFAULT reranking model, until the recorded comparison moves it (see
+#: the module docstring). `RERANK_MODELS` is the closed set a deployment picks
+#: from through `RETRIEVAL_RERANK_MODEL`.
+RERANK_MODEL = "rerank-3"
+RERANK_MODEL_LEGACY = "rerank-2.5"
+RERANK_MODELS: frozenset[str] = frozenset({RERANK_MODEL, RERANK_MODEL_LEGACY})
+MODEL_SETTING_ATTR = "retrieval_rerank_model"
 
 #: The two backends, and the closed set `configured_backend` validates against.
 RERANKER_VOYAGE = "voyage"
@@ -199,6 +218,23 @@ def configured_backend() -> str:
     return raw
 
 
+def configured_model() -> str:
+    """Which rerank model THIS deployment calls. Raises on anything else,
+    absent or misspelled alike, for `configured_backend`'s reason."""
+    raw = str(getattr(get_settings(), MODEL_SETTING_ATTR, "") or "").strip().lower()
+    if raw not in RERANK_MODELS:
+        raise ValueError(
+            f"{MODEL_SETTING_ATTR.upper()} must be one of {sorted(RERANK_MODELS)}, not {raw!r}."
+        )
+    return raw
+
+
+def instructed_query(query: str, instruction: str | None) -> str:
+    """The query the cross-encoder receives: the instruction first, if any."""
+    text = " ".join(str(instruction or "").split())
+    return f"{text}\n\n{query}" if text else query
+
+
 def _credential() -> str:
     return str(getattr(get_settings(), CREDENTIAL_ATTR, "") or "").strip()
 
@@ -221,7 +257,7 @@ def _client(api_key: str) -> voyageai.AsyncClient:
 
 
 async def _voyage_order(
-    query: str, documents: Sequence[str], *, top_k: int
+    query: str, documents: Sequence[str], *, top_k: int, model: str | None = None
 ) -> list[int]:
     """Ask the cross-encoder to order `documents`, returning INDEXES into them.
 
@@ -248,7 +284,7 @@ async def _voyage_order(
         result = await client.rerank(
             query=query,
             documents=list(documents),
-            model=RERANK_MODEL,
+            model=model or configured_model(),
             top_k=top_k,
             # The vendor truncates an over-long document rather than refusing
             # the batch. A refused batch would degrade the whole retrieval
@@ -314,12 +350,14 @@ async def rerank_chunks(
     *,
     top_k: int,
     lexical_scorer: LexicalScorer,
+    instruction: str | None = None,
 ) -> RerankOutcome:
     """Reorder `chunks` for `query`, and say which reranker did it.
 
     The ONE entry point. Callers do not choose a backend: the deployment does,
     and a caller that could choose would be a second answer to a question this
-    platform answers with configuration.
+    platform answers with configuration. `instruction` (for example a skill's
+    evidence line) reaches the cross-encoder only, prefixed to the query.
     """
     backend = configured_backend()
     candidates = list(chunks)
@@ -338,7 +376,9 @@ async def rerank_chunks(
 
     try:
         order = await _voyage_order(
-            query, [chunk.content for chunk in candidates], top_k=top_k
+            instructed_query(query, instruction),
+            [chunk.content for chunk in candidates],
+            top_k=top_k,
         )
     except RerankUnavailable as exc:
         logger.warning(

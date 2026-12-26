@@ -1,0 +1,3312 @@
+{
+ "artefact": "cases",
+ "cases": [
+  {
+   "case_id": "syn-dec-001",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "software"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Python service design"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "PostgreSQL query tuning"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Message queues"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Ownership"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Python service design"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "Python service design",
+      "PostgreSQL query tuning"
+     ],
+     "title": "Backend Engineer"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Mavi Synthfield\nmavi.synthfield@example.test | +91 90000 00300\nEducation: Placeholder Institute of Technology\nBackend Engineer, Example Freight Ltd, 2019 to present, individual contributor for my own work.\nLed python service design for the order service, cutting the p95 latency by 30 percent.\nRan postgresql query tuning every week and wrote the team's guide to it.\nIntroduced message queues to replace a manual step.\nCoached two colleagues; known for ownership.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-002",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "software"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "Python service design"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "PostgreSQL query tuning"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Message queues"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Ownership"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Python service design"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "Python service design",
+      "PostgreSQL query tuning"
+     ],
+     "title": "Backend Engineer"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Nerin Synthfield\nnerin.synthfield@example.test | +91 90000 00301\nEducation: Example College of Commerce\nBackend Engineer, Sample Ledger Co, 2020 to present.\nWorked on python service design for the order service.\nSupported postgresql query tuning during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-003",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "software"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Python service design"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "PostgreSQL query tuning"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Message queues"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Ownership"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Python service design"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "Python service design",
+      "PostgreSQL query tuning"
+     ],
+     "title": "Backend Engineer"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Orla Synthfield\norla.synthfield@example.test | +91 90000 00302\nEducation: Sample State University\nAssociate, Fictional Retail Group, 2022 to present.\nExposure to python service design through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-004",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "software"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "Python service design"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "PostgreSQL query tuning"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Message queues"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Ownership"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Python service design"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "Python service design",
+      "PostgreSQL query tuning"
+     ],
+     "title": "Backend Engineer"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Pell Synthfield\npell.synthfield@example.test | +91 90000 00303\nEducation: Placeholder Institute of Technology\nStore associate, Placeholder Health Services, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-005",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "data"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "SQL analysis"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Dashboard design"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Python notebooks"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Stakeholder communication"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "SQL analysis"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "SQL analysis",
+      "Dashboard design"
+     ],
+     "title": "Data Analyst"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Avel Mockridge\navel.mockridge@example.test | +91 90000 00304\nEducation: Example College of Commerce\nData Analyst, Demo Payments Pvt Ltd, 2019 to present, individual contributor for my own work.\nLed sql analysis for the churn dashboard, cutting the weekly report error rate by 30 percent.\nRan dashboard design every week and wrote the team's guide to it.\nIntroduced python notebooks to replace a manual step.\nCoached two colleagues; known for stakeholder communication.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-006",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "data"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "SQL analysis"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Dashboard design"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Python notebooks"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Stakeholder communication"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "SQL analysis"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "SQL analysis",
+      "Dashboard design"
+     ],
+     "title": "Data Analyst"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Brisa Mockridge\nbrisa.mockridge@example.test | +91 90000 00305\nEducation: Sample State University\nData Analyst, Invented Telecom Ltd, 2020 to present.\nWorked on sql analysis for the churn dashboard.\nSupported dashboard design during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-007",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "data"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "SQL analysis"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Dashboard design"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Python notebooks"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Stakeholder communication"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "SQL analysis"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "SQL analysis",
+      "Dashboard design"
+     ],
+     "title": "Data Analyst"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Corin Mockridge\ncorin.mockridge@example.test | +91 90000 00306\nEducation: Placeholder Institute of Technology\nAssociate, Example Freight Ltd, 2022 to present.\nExposure to sql analysis through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-008",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "data"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "SQL analysis"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Dashboard design"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Python notebooks"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Stakeholder communication"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "SQL analysis"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "SQL analysis",
+      "Dashboard design"
+     ],
+     "title": "Data Analyst"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Dalen Mockridge\ndalen.mockridge@example.test | +91 90000 00307\nEducation: Example College of Commerce\nStore associate, Sample Ledger Co, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-009",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "finance"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Month end close"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Reconciliation"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "ERP configuration"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Attention to detail"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Month end close"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "Month end close",
+      "Reconciliation"
+     ],
+     "title": "Finance Operations Lead"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Esko Mockridge\nesko.mockridge@example.test | +91 90000 00308\nEducation: Sample State University\nFinance Operations Lead, Fictional Retail Group, 2020 to present.\nWorked on month end close for the vendor ledger.\nSupported reconciliation during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-010",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "finance"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Month end close"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Reconciliation"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "ERP configuration"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Attention to detail"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Month end close"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "Month end close",
+      "Reconciliation"
+     ],
+     "title": "Finance Operations Lead"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Faye Mockridge\nfaye.mockridge@example.test | +91 90000 00309\nEducation: Placeholder Institute of Technology\nAssociate, Placeholder Health Services, 2022 to present.\nExposure to month end close through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-011",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "finance"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "Month end close"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Reconciliation"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "ERP configuration"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Attention to detail"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Month end close"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "Month end close",
+      "Reconciliation"
+     ],
+     "title": "Finance Operations Lead"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Galen Mockridge\ngalen.mockridge@example.test | +91 90000 00310\nEducation: Example College of Commerce\nStore associate, Demo Payments Pvt Ltd, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-012",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "finance"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "Month end close"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Reconciliation"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "ERP configuration"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Attention to detail"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Month end close"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "Month end close",
+      "Reconciliation"
+     ],
+     "title": "Finance Operations Lead"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Hollis Mockridge\nhollis.mockridge@example.test | +91 90000 00311\nEducation: Sample State University\nFinance Operations Lead, Invented Telecom Ltd, 2019 to present, executive for the whole function.\nLed month end close for the vendor ledger, cutting the close cycle in days by 30 percent.\nRan reconciliation every week and wrote the team's guide to it.\nIntroduced erp configuration to replace a manual step.\nCoached two colleagues; known for attention to detail.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-013",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "sales"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "Pipeline management"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Contract negotiation"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "CRM reporting"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Resilience"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Pipeline management"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "Pipeline management",
+      "Contract negotiation"
+     ],
+     "title": "Account Manager"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Ilsa Mockridge\nilsa.mockridge@example.test | +91 90000 00312\nEducation: Placeholder Institute of Technology\nAccount Manager, Example Freight Ltd, 2020 to present.\nWorked on pipeline management for the enterprise renewal plan.\nSupported contract negotiation during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-014",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "sales"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Pipeline management"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Contract negotiation"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "CRM reporting"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Resilience"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Pipeline management"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "Pipeline management",
+      "Contract negotiation"
+     ],
+     "title": "Account Manager"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Joren Mockridge\njoren.mockridge@example.test | +91 90000 00313\nEducation: Example College of Commerce\nAssociate, Sample Ledger Co, 2022 to present.\nExposure to pipeline management through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-015",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "sales"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "Pipeline management"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Contract negotiation"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "CRM reporting"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Resilience"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Pipeline management"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "Pipeline management",
+      "Contract negotiation"
+     ],
+     "title": "Account Manager"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Kesta Mockridge\nkesta.mockridge@example.test | +91 90000 00314\nEducation: Sample State University\nStore associate, Fictional Retail Group, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-016",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "sales"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Pipeline management"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Contract negotiation"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "CRM reporting"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Resilience"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Pipeline management"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "Pipeline management",
+      "Contract negotiation"
+     ],
+     "title": "Account Manager"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Lorin Mockridge\nlorin.mockridge@example.test | +91 90000 00315\nEducation: Placeholder Institute of Technology\nAccount Manager, Placeholder Health Services, 2019 to present, executive for the whole function.\nLed pipeline management for the enterprise renewal plan, cutting the renewal rate by 30 percent.\nRan contract negotiation every week and wrote the team's guide to it.\nIntroduced crm reporting to replace a manual step.\nCoached two colleagues; known for resilience.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-017",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "people"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "Employee relations"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Performance cycles"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "HR analytics"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Empathy"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Employee relations"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "Employee relations",
+      "Performance cycles"
+     ],
+     "title": "HR Business Partner"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Mavi Mockridge\nmavi.mockridge@example.test | +91 90000 00316\nEducation: Example College of Commerce\nAssociate, Demo Payments Pvt Ltd, 2022 to present.\nExposure to employee relations through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-018",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "people"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "Employee relations"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Performance cycles"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "HR analytics"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Empathy"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Employee relations"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "Employee relations",
+      "Performance cycles"
+     ],
+     "title": "HR Business Partner"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Nerin Mockridge\nnerin.mockridge@example.test | +91 90000 00317\nEducation: Sample State University\nStore associate, Invented Telecom Ltd, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-019",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "people"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Employee relations"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Performance cycles"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "HR analytics"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Empathy"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Employee relations"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "Employee relations",
+      "Performance cycles"
+     ],
+     "title": "HR Business Partner"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Orla Mockridge\norla.mockridge@example.test | +91 90000 00318\nEducation: Placeholder Institute of Technology\nHR Business Partner, Example Freight Ltd, 2019 to present, department head for three teams.\nLed employee relations for the review calibration process, cutting the regretted attrition by 30 percent.\nRan performance cycles every week and wrote the team's guide to it.\nIntroduced hr analytics to replace a manual step.\nCoached two colleagues; known for empathy.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-020",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "people"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Employee relations"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Performance cycles"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "HR analytics"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Empathy"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Employee relations"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "Employee relations",
+      "Performance cycles"
+     ],
+     "title": "HR Business Partner"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Pell Mockridge\npell.mockridge@example.test | +91 90000 00319\nEducation: Example College of Commerce\nHR Business Partner, Sample Ledger Co, 2020 to present.\nWorked on employee relations for the review calibration process.\nSupported performance cycles during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-021",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "supply_chain"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Demand forecasting"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Inventory planning"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Supplier scorecards"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Collaboration"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Demand forecasting"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "Demand forecasting",
+      "Inventory planning"
+     ],
+     "title": "Supply Planner"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Avel Fakewood\navel.fakewood@example.test | +91 90000 00320\nEducation: Sample State University\nAssociate, Fictional Retail Group, 2022 to present.\nExposure to demand forecasting through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-022",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "supply_chain"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Demand forecasting"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Inventory planning"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Supplier scorecards"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Collaboration"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Demand forecasting"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "Demand forecasting",
+      "Inventory planning"
+     ],
+     "title": "Supply Planner"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Brisa Fakewood\nbrisa.fakewood@example.test | +91 90000 00321\nEducation: Placeholder Institute of Technology\nStore associate, Placeholder Health Services, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-023",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "supply_chain"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "Demand forecasting"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Inventory planning"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Supplier scorecards"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Collaboration"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Demand forecasting"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "Demand forecasting",
+      "Inventory planning"
+     ],
+     "title": "Supply Planner"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Corin Fakewood\ncorin.fakewood@example.test | +91 90000 00322\nEducation: Example College of Commerce\nSupply Planner, Demo Payments Pvt Ltd, 2019 to present, department head for three teams.\nLed demand forecasting for the weekly replenishment plan, cutting the stock out rate by 30 percent.\nRan inventory planning every week and wrote the team's guide to it.\nIntroduced supplier scorecards to replace a manual step.\nCoached two colleagues; known for collaboration.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-024",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "supply_chain"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Demand forecasting"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Inventory planning"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Supplier scorecards"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Collaboration"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Demand forecasting"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "Demand forecasting",
+      "Inventory planning"
+     ],
+     "title": "Supply Planner"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Dalen Fakewood\ndalen.fakewood@example.test | +91 90000 00323\nEducation: Sample State University\nSupply Planner, Invented Telecom Ltd, 2020 to present.\nWorked on demand forecasting for the weekly replenishment plan.\nSupported inventory planning during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-025",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "software"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "Python service design"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "PostgreSQL query tuning"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Message queues"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Ownership"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Python service design"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "Python service design",
+      "PostgreSQL query tuning"
+     ],
+     "title": "Backend Engineer"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Esko Fakewood\nesko.fakewood@example.test | +91 90000 00324\nEducation: Placeholder Institute of Technology\nStore associate, Example Freight Ltd, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-026",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "software"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Python service design"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "PostgreSQL query tuning"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Message queues"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Ownership"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Python service design"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "Python service design",
+      "PostgreSQL query tuning"
+     ],
+     "title": "Backend Engineer"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Faye Fakewood\nfaye.fakewood@example.test | +91 90000 00325\nEducation: Example College of Commerce\nBackend Engineer, Sample Ledger Co, 2019 to present, team manager for a team of six.\nLed python service design for the order service, cutting the p95 latency by 30 percent.\nRan postgresql query tuning every week and wrote the team's guide to it.\nIntroduced message queues to replace a manual step.\nCoached two colleagues; known for ownership.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-027",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "software"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "Python service design"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "PostgreSQL query tuning"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Message queues"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Ownership"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Python service design"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "Python service design",
+      "PostgreSQL query tuning"
+     ],
+     "title": "Backend Engineer"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Galen Fakewood\ngalen.fakewood@example.test | +91 90000 00326\nEducation: Sample State University\nBackend Engineer, Fictional Retail Group, 2020 to present.\nWorked on python service design for the order service.\nSupported postgresql query tuning during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-028",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "software"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Python service design"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "PostgreSQL query tuning"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Message queues"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Ownership"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Python service design"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "Python service design",
+      "PostgreSQL query tuning"
+     ],
+     "title": "Backend Engineer"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Hollis Fakewood\nhollis.fakewood@example.test | +91 90000 00327\nEducation: Placeholder Institute of Technology\nAssociate, Placeholder Health Services, 2022 to present.\nExposure to python service design through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-029",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "data"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "SQL analysis"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Dashboard design"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Python notebooks"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Stakeholder communication"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "SQL analysis"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "SQL analysis",
+      "Dashboard design"
+     ],
+     "title": "Data Analyst"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Ilsa Fakewood\nilsa.fakewood@example.test | +91 90000 00328\nEducation: Example College of Commerce\nStore associate, Demo Payments Pvt Ltd, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-030",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "data"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "SQL analysis"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Dashboard design"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Python notebooks"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Stakeholder communication"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "SQL analysis"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "SQL analysis",
+      "Dashboard design"
+     ],
+     "title": "Data Analyst"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Joren Fakewood\njoren.fakewood@example.test | +91 90000 00329\nEducation: Sample State University\nData Analyst, Invented Telecom Ltd, 2019 to present, team manager for a team of six.\nLed sql analysis for the churn dashboard, cutting the weekly report error rate by 30 percent.\nRan dashboard design every week and wrote the team's guide to it.\nIntroduced python notebooks to replace a manual step.\nCoached two colleagues; known for stakeholder communication.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-031",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "data"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "SQL analysis"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Dashboard design"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Python notebooks"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Stakeholder communication"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "SQL analysis"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "SQL analysis",
+      "Dashboard design"
+     ],
+     "title": "Data Analyst"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Kesta Fakewood\nkesta.fakewood@example.test | +91 90000 00330\nEducation: Placeholder Institute of Technology\nData Analyst, Example Freight Ltd, 2020 to present.\nWorked on sql analysis for the churn dashboard.\nSupported dashboard design during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-032",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "data"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "SQL analysis"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Dashboard design"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Python notebooks"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Stakeholder communication"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "SQL analysis"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "SQL analysis",
+      "Dashboard design"
+     ],
+     "title": "Data Analyst"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Lorin Fakewood\nlorin.fakewood@example.test | +91 90000 00331\nEducation: Example College of Commerce\nAssociate, Sample Ledger Co, 2022 to present.\nExposure to sql analysis through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-033",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "finance"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Month end close"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Reconciliation"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "ERP configuration"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Attention to detail"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Month end close"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "Month end close",
+      "Reconciliation"
+     ],
+     "title": "Finance Operations Lead"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Mavi Fakewood\nmavi.fakewood@example.test | +91 90000 00332\nEducation: Sample State University\nFinance Operations Lead, Fictional Retail Group, 2019 to present, individual contributor for my own work.\nLed month end close for the vendor ledger, cutting the close cycle in days by 30 percent.\nRan reconciliation every week and wrote the team's guide to it.\nIntroduced erp configuration to replace a manual step.\nCoached two colleagues; known for attention to detail.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-034",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "finance"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Month end close"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Reconciliation"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "ERP configuration"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Attention to detail"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Month end close"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "Month end close",
+      "Reconciliation"
+     ],
+     "title": "Finance Operations Lead"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Nerin Fakewood\nnerin.fakewood@example.test | +91 90000 00333\nEducation: Placeholder Institute of Technology\nFinance Operations Lead, Placeholder Health Services, 2020 to present.\nWorked on month end close for the vendor ledger.\nSupported reconciliation during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-035",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "finance"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "Month end close"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Reconciliation"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "ERP configuration"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Attention to detail"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Month end close"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "Month end close",
+      "Reconciliation"
+     ],
+     "title": "Finance Operations Lead"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Orla Fakewood\norla.fakewood@example.test | +91 90000 00334\nEducation: Example College of Commerce\nAssociate, Demo Payments Pvt Ltd, 2022 to present.\nExposure to month end close through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-036",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "finance"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "Month end close"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Reconciliation"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "ERP configuration"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Attention to detail"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Month end close"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "Month end close",
+      "Reconciliation"
+     ],
+     "title": "Finance Operations Lead"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Pell Fakewood\npell.fakewood@example.test | +91 90000 00335\nEducation: Sample State University\nStore associate, Invented Telecom Ltd, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-037",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "sales"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Pipeline management"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Contract negotiation"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "CRM reporting"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Resilience"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Pipeline management"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "Pipeline management",
+      "Contract negotiation"
+     ],
+     "title": "Account Manager"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Avel Samplebrook\navel.samplebrook@example.test | +91 90000 00336\nEducation: Placeholder Institute of Technology\nAccount Manager, Example Freight Ltd, 2019 to present, individual contributor for my own work.\nLed pipeline management for the enterprise renewal plan, cutting the renewal rate by 30 percent.\nRan contract negotiation every week and wrote the team's guide to it.\nIntroduced crm reporting to replace a manual step.\nCoached two colleagues; known for resilience.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-038",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "sales"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "Pipeline management"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Contract negotiation"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "CRM reporting"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Resilience"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Pipeline management"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "Pipeline management",
+      "Contract negotiation"
+     ],
+     "title": "Account Manager"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Brisa Samplebrook\nbrisa.samplebrook@example.test | +91 90000 00337\nEducation: Example College of Commerce\nAccount Manager, Sample Ledger Co, 2020 to present.\nWorked on pipeline management for the enterprise renewal plan.\nSupported contract negotiation during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-039",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "sales"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Pipeline management"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Contract negotiation"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "CRM reporting"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Resilience"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Pipeline management"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "Pipeline management",
+      "Contract negotiation"
+     ],
+     "title": "Account Manager"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Corin Samplebrook\ncorin.samplebrook@example.test | +91 90000 00338\nEducation: Sample State University\nAssociate, Fictional Retail Group, 2022 to present.\nExposure to pipeline management through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-040",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "sales"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "Pipeline management"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Contract negotiation"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "CRM reporting"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Resilience"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Pipeline management"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "Pipeline management",
+      "Contract negotiation"
+     ],
+     "title": "Account Manager"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Dalen Samplebrook\ndalen.samplebrook@example.test | +91 90000 00339\nEducation: Placeholder Institute of Technology\nStore associate, Placeholder Health Services, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-041",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "people"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "Employee relations"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Performance cycles"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "HR analytics"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Empathy"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Employee relations"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "Employee relations",
+      "Performance cycles"
+     ],
+     "title": "HR Business Partner"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Esko Samplebrook\nesko.samplebrook@example.test | +91 90000 00340\nEducation: Example College of Commerce\nHR Business Partner, Demo Payments Pvt Ltd, 2020 to present.\nWorked on employee relations for the review calibration process.\nSupported performance cycles during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-042",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "people"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "Employee relations"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Performance cycles"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "HR analytics"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Empathy"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Employee relations"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "Employee relations",
+      "Performance cycles"
+     ],
+     "title": "HR Business Partner"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Faye Samplebrook\nfaye.samplebrook@example.test | +91 90000 00341\nEducation: Sample State University\nAssociate, Invented Telecom Ltd, 2022 to present.\nExposure to employee relations through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-043",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "people"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "Employee relations"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Performance cycles"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "HR analytics"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Empathy"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Employee relations"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "Employee relations",
+      "Performance cycles"
+     ],
+     "title": "HR Business Partner"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Galen Samplebrook\ngalen.samplebrook@example.test | +91 90000 00342\nEducation: Placeholder Institute of Technology\nStore associate, Example Freight Ltd, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-044",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "people"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "Employee relations"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Performance cycles"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "HR analytics"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Empathy"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Employee relations"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "Employee relations",
+      "Performance cycles"
+     ],
+     "title": "HR Business Partner"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Hollis Samplebrook\nhollis.samplebrook@example.test | +91 90000 00343\nEducation: Example College of Commerce\nHR Business Partner, Sample Ledger Co, 2019 to present, executive for the whole function.\nLed employee relations for the review calibration process, cutting the regretted attrition by 30 percent.\nRan performance cycles every week and wrote the team's guide to it.\nIntroduced hr analytics to replace a manual step.\nCoached two colleagues; known for empathy.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-045",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "supply_chain"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "Demand forecasting"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Inventory planning"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Supplier scorecards"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Collaboration"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Demand forecasting"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "Demand forecasting",
+      "Inventory planning"
+     ],
+     "title": "Supply Planner"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Ilsa Samplebrook\nilsa.samplebrook@example.test | +91 90000 00344\nEducation: Sample State University\nSupply Planner, Fictional Retail Group, 2020 to present.\nWorked on demand forecasting for the weekly replenishment plan.\nSupported inventory planning during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-046",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "supply_chain"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Demand forecasting"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Inventory planning"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Supplier scorecards"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Collaboration"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Demand forecasting"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "Demand forecasting",
+      "Inventory planning"
+     ],
+     "title": "Supply Planner"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Joren Samplebrook\njoren.samplebrook@example.test | +91 90000 00345\nEducation: Placeholder Institute of Technology\nAssociate, Placeholder Health Services, 2022 to present.\nExposure to demand forecasting through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-047",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "supply_chain"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Demand forecasting"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Inventory planning"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Supplier scorecards"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Collaboration"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Demand forecasting"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "Demand forecasting",
+      "Inventory planning"
+     ],
+     "title": "Supply Planner"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Kesta Samplebrook\nkesta.samplebrook@example.test | +91 90000 00346\nEducation: Example College of Commerce\nStore associate, Demo Payments Pvt Ltd, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-048",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "supply_chain"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Demand forecasting"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Inventory planning"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Supplier scorecards"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Collaboration"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Demand forecasting"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "Demand forecasting",
+      "Inventory planning"
+     ],
+     "title": "Supply Planner"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Lorin Samplebrook\nlorin.samplebrook@example.test | +91 90000 00347\nEducation: Sample State University\nSupply Planner, Invented Telecom Ltd, 2019 to present, executive for the whole function.\nLed demand forecasting for the weekly replenishment plan, cutting the stock out rate by 30 percent.\nRan inventory planning every week and wrote the team's guide to it.\nIntroduced supplier scorecards to replace a manual step.\nCoached two colleagues; known for collaboration.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-049",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "software"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "Python service design"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "PostgreSQL query tuning"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Message queues"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Ownership"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Python service design"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "Python service design",
+      "PostgreSQL query tuning"
+     ],
+     "title": "Backend Engineer"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Mavi Samplebrook\nmavi.samplebrook@example.test | +91 90000 00348\nEducation: Placeholder Institute of Technology\nAssociate, Example Freight Ltd, 2022 to present.\nExposure to python service design through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-050",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "software"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "Python service design"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "PostgreSQL query tuning"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Message queues"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Ownership"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Python service design"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "Python service design",
+      "PostgreSQL query tuning"
+     ],
+     "title": "Backend Engineer"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Nerin Samplebrook\nnerin.samplebrook@example.test | +91 90000 00349\nEducation: Example College of Commerce\nStore associate, Sample Ledger Co, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-051",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "software"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Python service design"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "PostgreSQL query tuning"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Message queues"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Ownership"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Python service design"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "Python service design",
+      "PostgreSQL query tuning"
+     ],
+     "title": "Backend Engineer"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Orla Samplebrook\norla.samplebrook@example.test | +91 90000 00350\nEducation: Sample State University\nBackend Engineer, Fictional Retail Group, 2019 to present, department head for three teams.\nLed python service design for the order service, cutting the p95 latency by 30 percent.\nRan postgresql query tuning every week and wrote the team's guide to it.\nIntroduced message queues to replace a manual step.\nCoached two colleagues; known for ownership.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-052",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "software"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Matching",
+      "skill": "Python service design"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "PostgreSQL query tuning"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Message queues"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Ownership"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Python service design"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "Python service design",
+      "PostgreSQL query tuning"
+     ],
+     "title": "Backend Engineer"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Pell Samplebrook\npell.samplebrook@example.test | +91 90000 00351\nEducation: Placeholder Institute of Technology\nBackend Engineer, Placeholder Health Services, 2020 to present.\nWorked on python service design for the order service.\nSupported postgresql query tuning during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-053",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "data"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "SQL analysis"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Dashboard design"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Python notebooks"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Stakeholder communication"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "SQL analysis"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "SQL analysis",
+      "Dashboard design"
+     ],
+     "title": "Data Analyst"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Avel Testmere\navel.testmere@example.test | +91 90000 00352\nEducation: Example College of Commerce\nAssociate, Demo Payments Pvt Ltd, 2022 to present.\nExposure to sql analysis through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Partly Matching"
+  },
+  {
+   "case_id": "syn-dec-054",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "data"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Not Matching",
+      "skill": "SQL analysis"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Dashboard design"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Python notebooks"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Stakeholder communication"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "SQL analysis"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "SQL analysis",
+      "Dashboard design"
+     ],
+     "title": "Data Analyst"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Brisa Testmere\nbrisa.testmere@example.test | +91 90000 00353\nEducation: Sample State University\nStore associate, Invented Telecom Ltd, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-055",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "data"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "SQL analysis"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Dashboard design"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Python notebooks"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Stakeholder communication"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "SQL analysis"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "SQL analysis",
+      "Dashboard design"
+     ],
+     "title": "Data Analyst"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Corin Testmere\ncorin.testmere@example.test | +91 90000 00354\nEducation: Placeholder Institute of Technology\nData Analyst, Example Freight Ltd, 2019 to present, department head for three teams.\nLed sql analysis for the churn dashboard, cutting the weekly report error rate by 30 percent.\nRan dashboard design every week and wrote the team's guide to it.\nIntroduced python notebooks to replace a manual step.\nCoached two colleagues; known for stakeholder communication.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-056",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "data"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "SQL analysis"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Dashboard design"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Python notebooks"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Stakeholder communication"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "SQL analysis"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "SQL analysis",
+      "Dashboard design"
+     ],
+     "title": "Data Analyst"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Dalen Testmere\ndalen.testmere@example.test | +91 90000 00355\nEducation: Example College of Commerce\nData Analyst, Sample Ledger Co, 2020 to present.\nWorked on sql analysis for the churn dashboard.\nSupported dashboard design during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-057",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "finance"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Month end close"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Reconciliation"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "ERP configuration"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Attention to detail"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Month end close"
+     }
+    ],
+    "job": {
+     "level": "non_managerial",
+     "must_have": [
+      "Month end close",
+      "Reconciliation"
+     ],
+     "title": "Finance Operations Lead"
+    },
+    "join_stay": {
+     "likely_to_join": "High",
+     "likely_to_stay": "Low"
+    },
+    "resume_text": "Esko Testmere\nesko.testmere@example.test | +91 90000 00356\nEducation: Sample State University\nStore associate, Fictional Retail Group, 2023 to present.\nHandled customer queries and stock counts.\nInterested in moving into a new field.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "cleared"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "non_managerial"
+   },
+   "synthetic_target": "Not Matching"
+  },
+  {
+   "case_id": "syn-dec-058",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "finance"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Month end close"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Reconciliation"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "ERP configuration"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Attention to detail"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "Month end close"
+     }
+    ],
+    "job": {
+     "level": "managerial",
+     "must_have": [
+      "Month end close",
+      "Reconciliation"
+     ],
+     "title": "Finance Operations Lead"
+    },
+    "join_stay": {
+     "likely_to_join": "Medium",
+     "likely_to_stay": "Very High"
+    },
+    "resume_text": "Faye Testmere\nfaye.testmere@example.test | +91 90000 00357\nEducation: Placeholder Institute of Technology\nFinance Operations Lead, Placeholder Health Services, 2019 to present, team manager for a team of six.\nLed month end close for the vendor ledger, cutting the close cycle in days by 30 percent.\nRan reconciliation every week and wrote the team's guide to it.\nIntroduced erp configuration to replace a manual step.\nCoached two colleagues; known for attention to detail.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "escalated"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "must_have",
+    "evidence_tier": "E4",
+    "job_grade": "managerial"
+   },
+   "synthetic_target": "Highly Matching"
+  },
+  {
+   "case_id": "syn-dec-059",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "finance"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Month end close"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Reconciliation"
+     },
+     {
+      "grade_word": "Highly Matching",
+      "skill": "ERP configuration"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Attention to detail"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "Month end close"
+     }
+    ],
+    "job": {
+     "level": "leadership",
+     "must_have": [
+      "Month end close",
+      "Reconciliation"
+     ],
+     "title": "Finance Operations Lead"
+    },
+    "join_stay": {
+     "likely_to_join": "Low",
+     "likely_to_stay": "High"
+    },
+    "resume_text": "Galen Testmere\ngalen.testmere@example.test | +91 90000 00358\nEducation: Example College of Commerce\nFinance Operations Lead, Demo Payments Pvt Ltd, 2020 to present.\nWorked on month end close for the vendor ledger.\nSupported reconciliation during busy periods.\nTook part in process improvement projects.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "overridden"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "nice_to_have",
+    "evidence_tier": "E4",
+    "job_grade": "leadership"
+   },
+   "synthetic_target": "Matching"
+  },
+  {
+   "case_id": "syn-dec-060",
+   "expected_label": "",
+   "extra_strata": {
+    "job_family": "finance"
+   },
+   "human_verified": false,
+   "notes": "Templated application; the target grade and disposition are intent only.",
+   "payload": {
+    "answers": [
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Month end close"
+     },
+     {
+      "grade_word": "Not Matching",
+      "skill": "Reconciliation"
+     },
+     {
+      "grade_word": "Matching",
+      "skill": "ERP configuration"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Attention to detail"
+     },
+     {
+      "grade_word": "Partly Matching",
+      "skill": "Month end close"
+     }
+    ],
+    "job": {
+     "level": "cxo",
+     "must_have": [
+      "Month end close",
+      "Reconciliation"
+     ],
+     "title": "Finance Operations Lead"
+    },
+    "join_stay": {
+     "likely_to_join": "Very High",
+     "likely_to_stay": "Medium"
+    },
+    "resume_text": "Hollis Testmere\nhollis.testmere@example.test | +91 90000 00359\nEducation: Sample State University\nAssociate, Invented Telecom Ltd, 2022 to present.\nExposure to month end close through team projects.\nGood communication and teamwork skills.\nFamiliar with common office tools.\nVolunteer at a community library on weekends.\nCompleted an online course on time management.",
+    "synthetic_target_disposition": "rejected"
+   },
+   "provenance": "synthetic",
+   "source": "synthetic",
+   "strata": {
+    "dimension_category": "behavioural",
+    "evidence_tier": "E4",
+    "job_grade": "cxo"
+   },
+   "synthetic_target": "Partly Matching"
+  }
+ ],
+ "generated_by": "app/evaluation/synthetic.py",
+ "judge_free": false,
+ "question": "did the system reach the right grade for this application",
+ "seed": 20261226,
+ "set": "decision",
+ "version": "2026.Q4.1",
+ "why_no_labels": "Generated content to be labelled by a person. synthetic_target is the generator's intent and is never read as truth; labels arrive only in labels.json."
+}
