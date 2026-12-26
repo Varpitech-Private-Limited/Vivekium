@@ -34,6 +34,7 @@ from app.services import functional_assessment as fa
 from app.services.assessment_formats import evaluation as format_evaluation
 from app.services.miti import grades
 from app.services.siddhi import synthesis as siddhi_synthesis
+from app.workers import schedule
 from tests.test_assessment_contract import _drop, _factory, _seed
 from tests.test_miti_live_rows import _INSUFFICIENT, _Script, _issue, _second_read
 from tests.test_miti_report_rows import _application, _run
@@ -97,6 +98,7 @@ async def test_an_outage_retries_without_a_report_then_writes_not_assessed(
 
         # 1. Every attempt before the last: no report, the attempt recorded.
         for attempt in range(1, attempts_allowed):
+            schedule.clear_recorded()
             evaluators = _Script(_INSUFFICIENT)
             result, miti = await _run(
                 factory, w, monkeypatch,
@@ -106,7 +108,9 @@ async def test_an_outage_retries_without_a_report_then_writes_not_assessed(
             assert (result.status, result.attempts, result.report_id) == (
                 "not_assessed", attempt, None,
             )
-            assert not miti.complete
+            assert not miti.complete and miti.retryable
+            # The next attempt is minutes away, not the nightly sweep.
+            assert [r.task for r in schedule.recorded()] == [fa.RETRY_TASK]
             assert evaluators.calls == [], "no evaluator is paid for an incomplete run"
             assert await _counts(factory, w.links[0]) == (0, 0)
             live = await _second_read(
@@ -212,3 +216,25 @@ def test_the_alarm_counts_the_token_the_orchestrator_logs() -> None:
     assert re.search(r'miti_not_assessed_final = \{\s*token\s*=\s*"' + re.escape(ALARM_TOKEN) + '"', terraform)
     assert 'resource "aws_cloudwatch_log_metric_filter" "scoring"' in terraform
     assert 'resource "aws_cloudwatch_metric_alarm" "scoring"' in terraform
+
+
+def _grade(status: str, *failures: str | None):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        status=status, items=[SimpleNamespace(failure=f) for f in failures]
+    )
+
+
+def test_a_skill_nobody_was_asked_about_does_not_hold_the_report() -> None:
+    """Asking again cannot change "never asked", so the report is written now."""
+    from app.services.miti import items
+    from app.services.miti.live import MitiResult
+
+    unasked = _grade(grades.ANSWER_NOT_ASSESSED, items.FAILURE_NO_QUESTION)
+    outage = _grade(grades.ANSWER_NOT_ASSESSED, items.FAILURE_EVALUATION_DEGRADED)
+    graded = _grade(grades.ANSWER_GRADED, None)
+    only_unasked = MitiResult(contract=None, skills=(graded, unasked, unasked))
+    assert not only_unasked.complete and not only_unasked.retryable
+    assert MitiResult(contract=None, skills=(unasked, outage)).retryable
+    assert not MitiResult(contract=None, skills=(graded,)).retryable

@@ -28,3 +28,7 @@ Every required and optional check passed on head `35a3727c`, including "Previous
 - No candidate sat a live assessment after the release, so the criterion rubrics and the grading cascade have not yet graded a real answer in production. The live model check and the pre-release Sol checks ([HUMALLIGENCE_SOL_GRADING_2026-12-26.md](HUMALLIGENCE_SOL_GRADING_2026-12-26.md)) are the evidence so far.
 - No production email was sent to check the formal templates; the template tests are the evidence.
 - `AI_DRIFT_CHECK_ENABLED` is not set, so the weekly drift check runs and does nothing, as designed.
+
+## Same day: two settings switched off
+
+The release AI check after PR 225 (run 51926461743) failed `every_position_written` for two of three sample jobs, and a live AI interview had finished without asking four of its job's skills. The cause was the criteria rubric writer: `agent_loop.degraded name=interview_rubric` after three refused drafts, and a position with no rubric is not written. `CRITERION_RUBRICS` and `GRADING_CASCADE` were removed from `infra/production/main.tf` in PR 226, which also stops a skill nobody was asked about from holding a report.
