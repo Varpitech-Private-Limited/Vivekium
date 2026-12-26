@@ -433,6 +433,39 @@ route("GET", `${V}/links/:id`, ({ params }) => {
   return responseFor(state, member, analysed(state, member, params.id));
 });
 
+/**
+ * The writer's milestones for `assessment_report`, in the order
+ * `backend/app/services/activity/workflows.py` declares them, with the plain
+ * sentences of `phrasing.py` (the demo has no facts for the detailed ones).
+ */
+export const WRITING_MILESTONES: [kind: string, text: string][] = [
+  ["TASK_STARTED", "Opening this candidate's graded assessment to write the V-HINT Analysis."],
+  ["DOCUMENT_PARSED", "Reading the answers this candidate gave during the assessment."],
+  ["REQUIREMENTS_IDENTIFIED", "Listing what the saved criteria for this job ask a candidate to show."],
+  ["SKILLS_COMPARED", "Matching each answer to the part of the role it bears on."],
+  ["GAPS_IDENTIFIED", "Writing what the answers showed, and did not show, for each part of the role."],
+  ["RECOMMENDATIONS_GENERATED", "Reading the sections as one report so that none repeats another."],
+  ["RESULTS_RECORDED", "Filing the V-HINT Analysis against this application."],
+];
+export const MILESTONE_MS = 6000;
+// shortcut: held in memory, so a reload starts the writing again; move it to the store if a visit must resume.
+const writingSince = new Map<string, number>();
+
+/**
+ * The block the real worker publishes, reached one milestone per MILESTONE_MS
+ * since this report was first asked about. The seeded report being written
+ * never opens, so it holds at the last milestone and never says it is done.
+ */
+function writingActivity(applicationId: string): NonNullable<ReportState["activity"]> {
+  const since = writingSince.get(applicationId) ?? writingSince.set(applicationId, Date.now()).get(applicationId)!;
+  const reached = Math.min(Math.floor((Date.now() - since) / MILESTONE_MS), WRITING_MILESTONES.length - 1);
+  const operation_id = `vhint-activity:${applicationId}:demo`;
+  const log = WRITING_MILESTONES.slice(0, reached + 1).map(([kind, text], index) => ({
+    operation_id, task: "assessment_report", kind, sequence: index + 1, text, detail: "", source: "event", terminal: false,
+  }));
+  return { operation_id, task: "assessment_report", label: "Writing the V-HINT Analysis", state: "running", line: log.at(-1)!, log, dropped_after_terminal: 0 };
+}
+
 route("GET", `${V}/links/:id/state`, ({ params }): ReportState => {
   const state = getState();
   const member = staff(state);
@@ -441,8 +474,11 @@ route("GET", `${V}/links/:id/state`, ({ params }): ReportState => {
   if (assessment.report) return { state: "ready", message: "The V-HINT Analysis is ready.", waiting_for: [] };
   if (assessment.unwritten === "failed") return { state: "failed", message: WRITING_FAILED, waiting_for: [] };
   if (assessment.status === "complete") {
-    const first = assessment.unwritten === "session" ? " The record of the assessment session is added first." : "";
-    return { state: "being_written", message: `The V-HINT Analysis is being written.${first}`, waiting_for: [] };
+    // As on the server: no writing run has started while the session's record is still to come.
+    if (assessment.unwritten === "session") {
+      return { state: "being_written", message: "The V-HINT Analysis is being written. The record of the assessment session is added first.", waiting_for: [] };
+    }
+    return { state: "being_written", message: "The V-HINT Analysis is being written.", waiting_for: [], activity: writingActivity(params.id) };
   }
   return {
     state: "waiting",
