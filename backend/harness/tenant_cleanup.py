@@ -1,8 +1,11 @@
 """The one way a test or a harness world teardown removes a tenant row.
 
-Billing and credit rows are ON DELETE RESTRICT onto their tenant and ledger
-parents (migration 0173, SEC-D11): a plain `DELETE FROM tenants` is refused
-while a payment, ledger entry, purchase, lot or draw still names the tenant.
+Billing and credit rows are to become ON DELETE RESTRICT onto their tenant
+and ledger parents (SEC-D11, register H-06): then a plain `DELETE FROM tenants`
+is refused while a payment, ledger entry, purchase, lot or draw still names
+the tenant. The key change ships one release after this helper, so the
+previous release's own teardown already uses it when the CI job "Previous
+release on the new schema" runs it against the new keys.
 The product never deletes a tenant (it archives, register W-43); only test
 teardown does, and it removes those rows explicitly, here, rather than by
 loosening the key.
@@ -13,7 +16,7 @@ the RESTRICT checks run at the end of the statement, when no child is left.
 """
 from __future__ import annotations
 
-#: Every table whose key onto `tenants` is RESTRICT, children first.
+#: Every billing table keyed onto `tenants` (RESTRICT under H-06), children first.
 BILLING_TABLES = (
     "credit_lot_draws",
     "credit_lots",

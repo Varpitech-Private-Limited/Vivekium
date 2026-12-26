@@ -83,4 +83,4 @@ Removing the old path, once `CRITERION_RUBRICS` is on in production: delete the 
 
 ## 6. Roll back the whole build
 
-The branch adds migrations `0171_model_call_traces` (nullable columns and an index), `0172_outcome_records` (outcome columns, `scoring_checkpoints`) and `0173_billing_fk_restrict` (billing keys ON DELETE RESTRICT; its downgrade restores CASCADE). Turning every setting off restores today's behaviour without a downgrade. `0172`'s downgrade refuses while new rows exist; do not downgrade production.
+The branch adds migrations `0171_model_call_traces` (nullable columns and an index), and `0172_outcome_records` (outcome columns, `scoring_checkpoints`). The billing keys' ON DELETE RESTRICT (SEC-D11, H-06) is the next release's migration: this release ships the test purge helper it needs first. Turning every setting off restores today's behaviour without a downgrade. `0172`'s downgrade refuses while new rows exist; do not downgrade production.

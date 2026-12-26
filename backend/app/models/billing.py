@@ -110,7 +110,7 @@ class BillingTransaction(Base, UUIDPKMixin, CreatedAtMixin):
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
     )
     razorpay_payment_id: Mapped[str | None] = mapped_column(String(100))
     razorpay_subscription_id: Mapped[str | None] = mapped_column(String(100))
@@ -142,7 +142,7 @@ class CreditLedgerEntry(Base, UUIDPKMixin, CreatedAtMixin):
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
     )
     event_type: Mapped[str] = mapped_column(String(40), nullable=False)
     subunits_delta: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -288,7 +288,7 @@ class CreditPurchase(Base, UUIDPKMixin, CreatedAtMixin):
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
@@ -388,13 +388,13 @@ class CreditLot(Base, UUIDPKMixin, CreatedAtMixin):
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
     )
     #: The grant entry this lot was created from. UNIQUE, so a redelivered
     #: grant cannot mint a second lot even if the ledger's own idempotency
     #: guard were somehow bypassed.
     ledger_entry_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("credit_ledger.id", ondelete="RESTRICT")
+        UUID(as_uuid=True), ForeignKey("credit_ledger.id", ondelete="CASCADE")
     )
     issued_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
@@ -432,16 +432,16 @@ class CreditLotDraw(Base, UUIDPKMixin, CreatedAtMixin):
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
     )
     lot_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("credit_lots.id", ondelete="RESTRICT"),
+        ForeignKey("credit_lots.id", ondelete="CASCADE"),
         nullable=False,
     )
     ledger_entry_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("credit_ledger.id", ondelete="RESTRICT"),
+        ForeignKey("credit_ledger.id", ondelete="CASCADE"),
         nullable=False,
     )
     subunits: Mapped[int] = mapped_column(Integer, nullable=False)
