@@ -77,6 +77,15 @@ async def _seeded_job(session) -> tuple[uuid.UUID, Job]:
         "`alembic upgrade head` against the test database first."
     )
     job_id = row[0]
+    # The row is whichever job came first; clear its band so setting either
+    # bound alone cannot trip ck_jobs_experience_band (min > new max).
+    await session.execute(
+        text(
+            "UPDATE jobs SET experience_min_years = NULL, "
+            "experience_max_years = NULL WHERE id = :id"
+        ),
+        {"id": str(job_id)},
+    )
     vector = "[" + ",".join("0.1" for _ in range(1024)) + "]"
     await session.execute(
         text("UPDATE jobs SET embedding = CAST(:v AS vector) WHERE id = :id"),
