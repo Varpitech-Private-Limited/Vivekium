@@ -39,6 +39,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 BASE = "/api/v2/assessments"
 
@@ -258,7 +259,7 @@ async def cleanup(factory: async_sessionmaker[AsyncSession], world: World) -> No
                     {"t": str(world.tenant)},
                 )
                 await s.execute(
-                    text("DELETE FROM tenants WHERE id = :t"), {"t": str(world.tenant)}
+                    text(purge_tenants_sql("id = :t")), {"t": str(world.tenant)}
                 )
                 await s.execute(
                     text("DELETE FROM profiles WHERE id = :p"), {"p": str(world.profile)}

@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
 from app.core.db import superadmin_scope, tenant_scope
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 
 @dataclass(frozen=True)
@@ -209,7 +210,7 @@ async def _cleanup(factory, a: TenantGraph, b: TenantGraph) -> None:
             async with superadmin_scope(session):
                 # Tenant deletion cascades every seeded tenant-owned row.
                 await session.execute(
-                    text("DELETE FROM tenants WHERE id = ANY(:ids)"),
+                    text(purge_tenants_sql("id = ANY(:ids)")),
                     {"ids": [str(a.tenant), str(b.tenant)]},
                 )
                 # candidates/source profiles intentionally have no tenant FK

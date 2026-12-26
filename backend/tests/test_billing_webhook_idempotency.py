@@ -67,6 +67,7 @@ WEBHOOK = "/api/v1/billing/webhook/razorpay"
 WEBHOOK_SECRET = "readypick-test-webhook-secret-not-a-real-one"
 
 from app.models.billing import SUBUNITS_PER_CREDIT  # noqa: E402
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 #: The purchase seeded below: the C-11 Starter plan (48 reports, Rs. 24,000
 #: plus GST), as migration 0140 seeds it.
@@ -186,7 +187,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
             async with session.begin():
                 async with superadmin_scope(session):
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = :id"),
+                        sa.text(purge_tenants_sql("id = :id")),
                         {"id": str(w.tenant)},
                     )
                     # `webhook_events` has no tenant and is not cascaded.

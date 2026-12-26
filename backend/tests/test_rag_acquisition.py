@@ -35,6 +35,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 _QUERY = "orchestrated the payments ledger reconciliation service in rust"
 _FILLER = [
@@ -105,7 +106,7 @@ async def _drop_tenant(factory, tenant_id: uuid.UUID) -> None:
         async with s.begin():
             async with superadmin_scope(s):
                 await s.execute(
-                    text("DELETE FROM tenants WHERE id = :t"), {"t": str(tenant_id)}
+                    text(purge_tenants_sql("id = :t")), {"t": str(tenant_id)}
                 )
 
 

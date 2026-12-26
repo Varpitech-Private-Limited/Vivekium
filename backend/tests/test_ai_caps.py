@@ -19,6 +19,7 @@ from app.core.db import superadmin_scope
 from app.models.background_job import BackgroundJob
 from app.services import ai_caps
 from app.workers import jobs, schedule
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 KIND = "pickready.run_matching"
 
@@ -72,7 +73,7 @@ async def world(monkeypatch):
                 await s.execute(
                     text("DELETE FROM background_jobs WHERE tenant_id = :t"), {"t": str(tenant)}
                 )
-                await s.execute(text("DELETE FROM tenants WHERE id = :t"), {"t": str(tenant)})
+                await s.execute(text(purge_tenants_sql("id = :t")), {"t": str(tenant)})
     await engine.dispose()
 
 

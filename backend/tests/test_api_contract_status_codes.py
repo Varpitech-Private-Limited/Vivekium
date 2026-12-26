@@ -68,6 +68,7 @@ from app.core.security import AUDIENCE_CANDIDATE, AUDIENCE_ORG, AUDIENCE_OWNER
 from app.main import app
 from app.models.enums import Role
 from app.services import capabilities as caps
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 MAILBOXES = "/api/v1/mailboxes"
 CONNECT = f"{MAILBOXES}/connect"
@@ -362,7 +363,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
             async with session.begin():
                 async with superadmin_scope(session):
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = ANY(:ids)"),
+                        sa.text(purge_tenants_sql("id = ANY(:ids)")),
                         {"ids": [str(w.tenant_a), str(w.tenant_b)]},
                     )
 

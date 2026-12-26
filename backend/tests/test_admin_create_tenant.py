@@ -35,6 +35,7 @@ from app.core.db import superadmin_scope
 from app.models.enums import Role
 from app.schemas.admin import TenantCreateIn
 from app.workers import dispatch as dispatch_module
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 pytestmark = pytest.mark.asyncio
 
@@ -90,7 +91,7 @@ async def _cleanup(factory, tenant_ids: list[uuid.UUID], actor: CurrentUser) -> 
             async with superadmin_scope(session):
                 for tenant_id in tenant_ids:
                     await session.execute(
-                        text("DELETE FROM tenants WHERE id = :id"), {"id": tenant_id}
+                        text(purge_tenants_sql("id = :id")), {"id": tenant_id}
                     )
                 await session.execute(
                     text("DELETE FROM users WHERE id = :id"), {"id": actor.user_id}

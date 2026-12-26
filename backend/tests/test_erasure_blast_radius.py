@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
 from app.services import erasure
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 
 async def _factory_or_skip():
@@ -180,7 +181,7 @@ async def _cleanup(session, w: World) -> None:
     # database this product does not run on.
     for tenant in (w.tenant, w.other_tenant):
         await session.execute(
-            text("DELETE FROM tenants WHERE id = :t"), {"t": str(tenant)}
+            text(purge_tenants_sql("id = :t")), {"t": str(tenant)}
         )
     await session.commit()
 

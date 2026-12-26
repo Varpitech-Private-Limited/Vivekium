@@ -21,6 +21,7 @@ from app.models.job import Job
 from app.services import intelligence_engine as engine
 from app.services import intelligence_requisitions as requisitions
 from tests.dashboard_world import sessions
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 #: Noon in Asia/Kolkata on the day every formula test is "today".
 NOW = datetime(2026, 12, 21, 6, 30, tzinfo=timezone.utc)
@@ -59,7 +60,7 @@ def drop_companies() -> None:
         company = _MADE.pop()
         for statement in (
             "DELETE FROM approval_requests WHERE tenant_id = :t", "DELETE FROM job_assignments WHERE tenant_id = :t",
-            "DELETE FROM jobs WHERE tenant_id = :t", "DELETE FROM tenants WHERE id = :t",
+            "DELETE FROM jobs WHERE tenant_id = :t", purge_tenants_sql("id = :t"),
         ):
             company.sql(statement)
 

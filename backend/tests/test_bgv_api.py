@@ -46,6 +46,7 @@ from app.core.security import AUDIENCE_CANDIDATE, AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
 from app.services import bgv_workflow, hiring_pipeline
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 BGV = "/api/v1/bgv"
 
@@ -195,7 +196,7 @@ def world() -> Iterator[World]:
                         {"id": str(w.candidate_user)},
                     )
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = ANY(:ids)"),
+                        sa.text(purge_tenants_sql("id = ANY(:ids)")),
                         {"ids": [str(w.tenant), str(w.other_tenant)]},
                     )
 

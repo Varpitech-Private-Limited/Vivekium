@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import text
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 RESUME = """
 EXPERIENCE
@@ -206,7 +207,7 @@ async def cleanup(factory, world: World) -> None:
                     {"s": [str(world.profile_id), str(world.link_id),
                            str(world.job_id)]},
                 )
-                await s.execute(text("DELETE FROM tenants WHERE id = :t"),
+                await s.execute(text(purge_tenants_sql("id = :t")),
                                 {"t": str(world.tenant_id)})
                 await s.execute(text("DELETE FROM candidates WHERE id = :c"),
                                 {"c": str(world.candidate_id)})

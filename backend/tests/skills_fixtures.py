@@ -29,6 +29,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.core.db import superadmin_scope
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 #: A JD long enough for the skills draft sufficiency gate, with required skills.
 JD_MARKDOWN = "## Description\n" + " ".join(
@@ -150,7 +151,7 @@ async def drop(w: World) -> None:
     async with sessions()() as session:
         async with session.begin():
             async with superadmin_scope(session):
-                await session.execute(text("DELETE FROM tenants WHERE id = :t"), {"t": w.tenant})
+                await session.execute(text(purge_tenants_sql("id = :t")), {"t": w.tenant})
 
 
 async def run_as(w: World, work: Callable[[Any, Any], Any], *, commit: bool = True) -> Any:

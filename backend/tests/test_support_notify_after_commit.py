@@ -31,6 +31,7 @@ from app.core.security import AUDIENCE_ORG, AUDIENCE_OWNER
 from app.models.enums import Role
 from app.schemas.support import MessageIn, ThreadOpenIn
 from app.workers import dispatch as dispatch_module
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 pytestmark = pytest.mark.asyncio
 
@@ -119,7 +120,7 @@ async def _teardown(factory, world: _World) -> None:
                     text("DELETE FROM users WHERE id = :id"), {"id": world.staff}
                 )
                 await session.execute(
-                    text("DELETE FROM tenants WHERE id = :id"), {"id": world.tenant}
+                    text(purge_tenants_sql("id = :id")), {"id": world.tenant}
                 )
 
 

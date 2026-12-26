@@ -31,6 +31,7 @@ from fastapi import HTTPException
 
 from app.models.enums import Role
 from app.services import job_assessment_retention as retention
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 NOW = datetime(2026, 9, 22, 12, 0, tzinfo=timezone.utc)
 
@@ -433,7 +434,7 @@ async def _cleanup(session, w: _World) -> None:
             text("DELETE FROM jobs WHERE id = :j"), {"j": str(job)}
         )
     await session.execute(
-        text("DELETE FROM tenants WHERE id = :t"), {"t": str(w.tenant)}
+        text(purge_tenants_sql("id = :t")), {"t": str(w.tenant)}
     )
 
 

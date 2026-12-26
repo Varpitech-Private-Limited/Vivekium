@@ -23,6 +23,7 @@ from app.models.tenant import Tenant
 from app.models.user import User
 from app.services import erasure, resume_storage, tenant_deletion
 from tests.removal_sweep import BACKEND, REPO, sweep
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 
 @pytest.fixture
@@ -127,7 +128,7 @@ async def test_a_deleted_company_leaves_the_candidates_own_files(factory, monkey
                 for cand in (sourced, twin, person, elsewhere):
                     await _run("DELETE FROM candidates WHERE id = :c", c=cand)
                 await _run("DELETE FROM users WHERE id = :u", u=person_user)
-                await _run("DELETE FROM tenants WHERE id = :t", t=a)
+                await _run(purge_tenants_sql("id = :t"), t=a)
 
 
 async def test_archive_hides_locks_keeps_and_schedules(factory, monkeypatch) -> None:
@@ -243,7 +244,7 @@ async def test_archive_hides_locks_keeps_and_schedules(factory, monkeypatch) -> 
                 for sql in (
                     "DELETE FROM profiles WHERE id = :p",
                     "DELETE FROM candidates WHERE id = :c",
-                    "DELETE FROM tenants WHERE id IN (:a, :b)",
+                    purge_tenants_sql("id IN (:a, :b)"),
                 ):
                     await session.execute(text(sql), {"p": str(prof), "c": str(cand),
                                                       "a": str(a), "b": str(b)})

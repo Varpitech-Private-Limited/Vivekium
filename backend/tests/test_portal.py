@@ -21,6 +21,7 @@ from sqlalchemy import select, text
 from app.services.resume_storage import ResumeAsset
 from tests.application_fixtures import COMPLETE_PROFILE, VALIDATION_PAYLOAD as _VALIDATION
 from tests.direct_upload_fixtures import FakeUploads
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 
 def _asset(url: str) -> ResumeAsset:
@@ -102,7 +103,7 @@ async def _cleanup(factory, fx: _Fixture) -> None:
     async with factory() as s:
         async with s.begin():
             async with superadmin_scope(s):
-                await s.execute(text("DELETE FROM tenants WHERE id = :t"),
+                await s.execute(text(purge_tenants_sql("id = :t")),
                                 {"t": str(fx.tenant_id)})
                 if fx.cand_id:
                     await s.execute(text("DELETE FROM candidates WHERE id = :c"),

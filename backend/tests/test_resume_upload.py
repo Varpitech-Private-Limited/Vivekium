@@ -19,6 +19,7 @@ from app.services import object_storage, resume_storage
 from tests.application_fixtures import VALIDATION_PAYLOAD as _VALIDATION, complete_profile
 from tests.direct_upload_fixtures import FakeUploads
 from tests.project_fixtures import pdf_bytes
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 PDF = pdf_bytes()
 
@@ -217,7 +218,7 @@ async def test_apply_creates_a_fresh_profile_each_time(monkeypatch) -> None:
             async with s.begin():
                 async with superadmin_scope(s):
                     from sqlalchemy import text
-                    await s.execute(text("DELETE FROM tenants WHERE id = :t"),
+                    await s.execute(text(purge_tenants_sql("id = :t")),
                                     {"t": str(tenant_id)})
                     await s.execute(text("DELETE FROM candidates WHERE id = :c"),
                                     {"c": str(cand_id)})

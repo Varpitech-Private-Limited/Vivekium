@@ -43,6 +43,7 @@ from app.config import llm_providers
 from app.main import app
 from app.models.enums import Role
 from app.services import cost_telemetry
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 V1 = "/api/v1"
 ROUTE = f"{V1}/admin/cost/assessments"
@@ -326,7 +327,7 @@ def test_two_flushes_accumulate_onto_one_application_and_the_owner_reads_them() 
             async with session.begin():
                 async with superadmin_scope(session):
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = :tenant"),
+                        sa.text(purge_tenants_sql("id = :tenant")),
                         {"tenant": str(world.tenant)},
                     )
                     await session.execute(

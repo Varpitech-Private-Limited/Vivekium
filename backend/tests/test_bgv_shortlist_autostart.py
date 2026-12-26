@@ -39,6 +39,7 @@ from app.core.config import get_settings
 from app.core.db import superadmin_scope, tenant_scope
 from app.services import bgv_autostart, hiring_pipeline
 from app.workers import dispatch as dispatch_module
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 
 def _run(coro):
@@ -231,7 +232,7 @@ def world() -> Iterator[World]:
                         },
                     )
                     await session.execute(
-                        sa.text("DELETE FROM tenants WHERE id = :id"),
+                        sa.text(purge_tenants_sql("id = :id")),
                         {"id": str(w.tenant)},
                     )
 

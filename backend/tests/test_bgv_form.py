@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 
 from app.services import bgv_form
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 
 # ── The pure half ────────────────────────────────────────────────────────────
@@ -162,7 +163,7 @@ async def _cleanup(session, w: _World) -> None:
         text("DELETE FROM candidates WHERE id = :c"), {"c": str(w.candidate)}
     )
     await session.execute(
-        text("DELETE FROM tenants WHERE id = :t"), {"t": str(w.tenant)}
+        text(purge_tenants_sql("id = :t")), {"t": str(w.tenant)}
     )
 
 

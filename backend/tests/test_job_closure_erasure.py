@@ -16,6 +16,7 @@ import uuid
 
 import pytest
 from sqlalchemy import text
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 VECTOR = "[" + ",".join(["0.01"] * 1024) + "]"
 
@@ -341,7 +342,7 @@ def test_closure_erasure_deletes_the_subject_and_only_the_subject() -> None:
                                 {"j": str(job)},
                             )
                         await session.execute(
-                            text("DELETE FROM tenants WHERE id = :t"),
+                            text(purge_tenants_sql("id = :t")),
                             {"t": str(w.tenant)},
                         )
 

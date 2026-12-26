@@ -30,6 +30,7 @@ import pytest
 from sqlalchemy import text
 
 from app.services.employer_pages import slugify
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 
 # ── The slug rule (pure) ─────────────────────────────────────────────────────
@@ -197,7 +198,7 @@ async def _delete_tenants(factory, tenant_ids) -> None:
             async with superadmin_scope(s):
                 for tid in tenant_ids:
                     await s.execute(
-                        text("DELETE FROM tenants WHERE id = :t"),
+                        text(purge_tenants_sql("id = :t")),
                         {"t": str(tid)},
                     )
 

@@ -18,6 +18,7 @@ from app.core.config import get_settings
 from app.core.db import superadmin_scope, tenant_scope
 from app.models.background_job import BackgroundJob
 from app.workers import dispatch, jobs, status
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 KIND = "pickready.process_candidate_project"
 
@@ -345,7 +346,7 @@ async def test_a_tenant_reads_only_its_own_jobs_and_platform_jobs_stay_hidden(fa
                 async with superadmin_scope(session):
                     await session.execute(text("DELETE FROM background_jobs WHERE resource_type = 'ledger-test'"))
                     await session.execute(
-                        text("DELETE FROM tenants WHERE id = ANY(:ids)"), {"ids": [str(t) for t in tenants]}
+                        text(purge_tenants_sql("id = ANY(:ids)")), {"ids": [str(t) for t in tenants]}
                     )
 
 

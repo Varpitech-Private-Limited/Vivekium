@@ -21,6 +21,7 @@ import pytest
 from sqlalchemy import text
 
 from app.services import credits
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 DEMO_IDS = (
     "10000000-0000-4000-8000-000000000001",  # Sarkar Corp
@@ -70,7 +71,7 @@ async def _drop_paying(factory, fx: _Paying) -> None:
             async with superadmin_scope(s):
                 await s.execute(text("DELETE FROM credit_ledger WHERE tenant_id = :t"),
                                 {"t": str(fx.id)})
-                await s.execute(text("DELETE FROM tenants WHERE id = :t"),
+                await s.execute(text(purge_tenants_sql("id = :t")),
                                 {"t": str(fx.id)})
 
 

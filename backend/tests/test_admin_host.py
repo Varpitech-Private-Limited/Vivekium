@@ -35,6 +35,7 @@ from app.models.enums import Role
 from app.services import firebase_auth, login_context, rate_limit
 from app.services.firebase_auth import FirebaseIdentity
 from tests.removal_sweep import REPO
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 APP, SITE, ADMIN = "https://app.vivekium.com", "https://vivekium.com", "https://admin.vivekium.com"
 ADMIN_HOST = "admin.vivekium.com"
@@ -159,7 +160,7 @@ def people(state_table):
     async def drop():
         async with sessions() as s, s.begin(), superadmin_scope(s):
             await s.execute(sa.text("DELETE FROM users WHERE email = :e"), {"e": email})
-            await s.execute(sa.text("DELETE FROM tenants WHERE id = :i"), {"i": str(tenant)})
+            await s.execute(sa.text(purge_tenants_sql("id = :i")), {"i": str(tenant)})
 
     _run(seed())
     yield SimpleNamespace(email=email, ids=ids, tenant=tenant)

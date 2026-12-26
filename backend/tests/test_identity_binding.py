@@ -38,6 +38,7 @@ from app.schemas.companies import StaffOut
 from app.services import auth_sessions, firebase_auth, rate_limit
 from app.services.firebase_auth import FirebaseIdentity
 from app.workers import dispatch
+from tests.support.tenant_cleanup import purge_tenants_sql
 
 AUTH = "/api/v1/auth"
 
@@ -143,7 +144,7 @@ def world(monkeypatch, state_table):
             for tid in tenants:
                 await s.execute(sa.text("DELETE FROM staff_invites WHERE tenant_id = :t"), {"t": str(tid)})
                 await s.execute(sa.text("DELETE FROM users WHERE tenant_id = :t"), {"t": str(tid)})
-                await s.execute(sa.text("DELETE FROM tenants WHERE id = :t"), {"t": str(tid)})
+                await s.execute(sa.text(purge_tenants_sql("id = :t")), {"t": str(tid)})
 
     _run(drop())
 
