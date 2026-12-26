@@ -43,12 +43,12 @@ Every row is an environment setting in `backend/app/core/config.py` and `.env.ex
 |---|---|---|---|
 | `LLM_STRICT_JSON_SCHEMA` | see `.env.example` | JSON calls send a strict `json_schema` | Live smoke passed 2026-12-26 |
 | `LLM_REASONING_EFFORT` | see `.env.example` | each task sends its registry effort | Live smoke passed for Luna and Terra; Sol and Astra unverified |
-| `AI_CALL_TRACES` | false | one trace row per model call, no content | Watch write latency; the budget needs it |
+| `AI_CALL_TRACES` | false | one trace row per model call, no content | Watch write latency; the budget needs it. production: on since 2026-12-26 (`infra/production/main.tf`, [record](../verification/HUMALLIGENCE_SOL_GRADING_2026-12-26.md)) |
 | `AI_DAILY_BUDGET_USD_PER_COMPANY` | 20.0 | over it, background AI work waits for India midnight; a live interview turn and finished-assessment scoring continue with an alert | Needs `AI_CALL_TRACES` |
-| `OPENAI_GPT_SOL` | empty | enables the Sol tier (rubric writing, third grade) | Set the key in SSM; run the live smoke |
+| `OPENAI_GPT_SOL` | empty | enables the Sol tier (rubric writing, third grade) | In SSM since 2026-12-26 (`/vivekium/production/OPENAI_GPT_SOL`); live smoke 36 of 36 |
 | `EMBEDDING_PROVENANCE_FILTER` | false | semantic reads skip vectors of another model | Only after `scripts/reembed.py` stamps every vector |
 | `RETRIEVAL_RERANK_MODEL` | rerank-3 | which cross-encoder `RETRIEVAL_RERANKER=voyage` calls | Measured live 2026-12-26: tie with rerank-2.5 (Legacy) |
-| `RETRIEVAL_RERANKER` | lexical | `voyage` turns the cross-encoder on (nDCG@10 0.72 against lexical 0.47 on the synthetic golden set) | Confirm `VOYAGE_RERANK_2_5` is in Parameter Store first |
+| `RETRIEVAL_RERANKER` | lexical | `voyage` turns the cross-encoder on (nDCG@10 0.72 against lexical 0.47 on the synthetic golden set) | production: on since 2026-12-26 (`infra/production/main.tf`, [record](../verification/HUMALLIGENCE_SOL_GRADING_2026-12-26.md)); the production rerank key answered rerank-3 |
 | `YUKTI_WHOLE_RESUME_PASSAGES` | false | long resumes read as per-skill passages from the whole text | Invariance and eval run |
 | `YUKTI_REREAD` | false | borderline verdicts read twice more, majority wins | Costs up to 3x on those resumes |
 | `YUKTI_NEUTRALISE_GENDERED_TERMS` | false | gendered words scrubbed before the judge | Invariance run |
@@ -63,7 +63,7 @@ Infrastructure: the WAF is built and off (`enable_waf=false`) because register r
 
 ## 5. Grading and interview settings
 
-All default off. `CRITERION_RUBRICS` is the master switch: with it off, the rubric writer and the grader behave exactly as before the build (rubric prompt v3, scoring v5), and every setting that needs criteria (cascade, anchors, separation check, abstention, content-aware probe, uncertain spans in the grader) does nothing. A rubric change applies to new jobs only: each job pins its rubric format (`payload_json.rubric_format`), and a job with any question written in the old format keeps it.
+All default off in code. `CRITERION_RUBRICS` and `GRADING_CASCADE` are on in production since 2026-12-26 (`infra/production/main.tf`); the rest stay off. `CRITERION_RUBRICS` is the master switch: with it off, the rubric writer and the grader behave exactly as before the build (rubric prompt v3, scoring v5), and every setting that needs criteria (cascade, anchors, separation check, abstention, content-aware probe, uncertain spans in the grader) does nothing. A rubric change applies to new jobs only: each job pins its rubric format (`payload_json.rubric_format`), and a job with any question written in the old format keeps it.
 
 | Setting | What on means | Order to turn on |
 |---|---|---|
