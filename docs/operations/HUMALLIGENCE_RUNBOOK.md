@@ -63,7 +63,7 @@ Infrastructure: the WAF is built and off (`enable_waf=false`) because register r
 
 ## 5. Grading and interview settings
 
-All default off in code. `CRITERION_RUBRICS` and `GRADING_CASCADE` are on in production since 2026-12-26 (`infra/production/main.tf`); the rest stay off. `CRITERION_RUBRICS` is the master switch: with it off, the rubric writer and the grader behave exactly as before the build (rubric prompt v3, scoring v5), and every setting that needs criteria (cascade, anchors, separation check, abstention, content-aware probe, uncertain spans in the grader) does nothing. A rubric change applies to new jobs only: each job pins its rubric format (`payload_json.rubric_format`), and a job with any question written in the old format keeps it.
+All default off in code, and off in production. `CRITERION_RUBRICS` and `GRADING_CASCADE` were on in production for part of 2026-12-26 and were switched off the same day: live, the criteria rubric writer failed its own checks three times on some interview positions (`agent_loop.degraded name=interview_rubric`), those positions were not written, an AI interview finished without asking four of a job's skills, and the release AI check failed `every_position_written` on two of three samples. Before turning it on again, a degraded criteria rubric must fall back to a reserve rather than leave a position empty, and the release AI check must pass three times in a row. `CRITERION_RUBRICS` is the master switch: with it off, the rubric writer and the grader behave exactly as before the build (rubric prompt v3, scoring v5), and every setting that needs criteria (cascade, anchors, separation check, abstention, content-aware probe, uncertain spans in the grader) does nothing. A rubric change applies to new jobs only: each job pins its rubric format (`payload_json.rubric_format`), and a job with any question written in the old format keeps it.
 
 | Setting | What on means | Order to turn on |
 |---|---|---|
@@ -79,7 +79,7 @@ All default off in code. `CRITERION_RUBRICS` and `GRADING_CASCADE` are on in pro
 | `ASSIST_SIGNALS` | time to first word, its variance, paste events and similarity to a reference answer are recorded internally; they never change a grade and are shown to nobody | any time |
 | `INTERVIEW_STREAM_QUESTION` | the already-checked question streams as NDJSON; the client does not request the stream yet, so nothing changes on screen | with a client change |
 
-Removing the old path, once `CRITERION_RUBRICS` is on in production: delete the setting, `assessment_answer_scoring.txt`, `interview_write_rubric.txt` and the off branches in `miti/items._judge_once` and `assessment_conversation/writer._rubric`.
+Removing the old path, once `CRITERION_RUBRICS` is on in production and holds: delete the setting, `assessment_answer_scoring.txt`, `interview_write_rubric.txt` and the off branches in `miti/items._judge_once` and `assessment_conversation/writer._rubric`.
 
 ## 6. Roll back the whole build
 

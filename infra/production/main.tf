@@ -123,10 +123,10 @@ module "functions" {
 
     # Humalligence settings switched on after their live checks (2026-12-26,
     # docs/verification/HUMALLIGENCE_BUILD_2026-12-26.md). Every other
-    # Humalligence setting keeps its code default (off).
+    # Humalligence setting keeps its code default (off). CRITERION_RUBRICS and
+    # GRADING_CASCADE went off again the same day: the criteria rubric writer
+    # gave up on interview positions live (docs/operations/HUMALLIGENCE_RUNBOOK.md).
     AI_CALL_TRACES     = "true"
-    CRITERION_RUBRICS  = "true"
-    GRADING_CASCADE    = "true"
     RETRIEVAL_RERANKER = "voyage"
   })
   mail_resource_arns     = [module.mail.identity_arn, module.mail.configuration_set_arn]
