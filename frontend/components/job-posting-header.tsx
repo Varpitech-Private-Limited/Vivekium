@@ -5,6 +5,7 @@
 
 import * as React from "react";
 
+import { CompanyMark } from "@/components/company-mark";
 import { payRangeLabel, workplaceLabel } from "@/lib/types";
 
 export interface PostingFacts {
@@ -14,16 +15,6 @@ export interface PostingFacts {
   work_mode?: string | null;
   work_location?: string | null;
   experience_band?: string | null;
-}
-
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join("")
-    .toUpperCase();
 }
 
 /** The facts the row shows, in order, each only when the job states it. */
@@ -48,7 +39,7 @@ export function JobPostingHeader({
   title: string;
   companyName?: string | null;
   department?: string | null;
-  /** The company's logo, when its profile has one; else its initials show. */
+  /** The logo path relative to the API base, when the profile has one; else initials show. */
   logoUrl?: string | null;
   facts: PostingFacts;
   /** 1 on the public page; the preview sits inside a page with its own h1. */
@@ -60,21 +51,7 @@ export function JobPostingHeader({
   return (
     <header className="space-y-5">
       <div className="flex items-start gap-4">
-        {logoUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={logoUrl}
-            alt={companyName ? `${companyName} logo` : "Company logo"}
-            className="h-14 w-14 shrink-0 rounded-xl border border-border bg-white object-contain"
-          />
-        ) : (
-          <div
-            className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-brand-600 text-base font-bold text-white"
-            aria-hidden="true"
-          >
-            {initials(companyName || "Vivekium")}
-          </div>
-        )}
+        <CompanyMark name={companyName} logoUrl={logoUrl} />
         <div className="min-w-0">
           <Heading className="text-2xl font-semibold sm:text-3xl">{title}</Heading>
           {meta ? <p className="mt-2 text-sm">{meta}</p> : null}
