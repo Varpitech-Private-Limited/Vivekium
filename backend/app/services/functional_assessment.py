@@ -49,6 +49,7 @@ from __future__ import annotations
 import logging
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -71,8 +72,14 @@ from app.services.miti import paper as miti_paper
 from app.services.miti.items import UNANSWERED_SCORE
 from app.services.rating import GRADES, grade_for_percent
 from app.services.siddhi import remarks as siddhi_remarks
+from app.workers.schedule import schedule_once_after_commit
 
 logger = logging.getLogger(__name__)
+
+#: Re-dispatches a run whose skill could not be assessed for a passing reason
+#: (`miti.live.MitiResult.retryable`); the nightly run of it is the backstop.
+RETRY_TASK = "pickready.release_held_assessments"
+RETRY_AFTER = timedelta(minutes=5)
 
 __all__ = [
     "GRADES",
@@ -209,7 +216,7 @@ async def run_assessment(
             miti = await grading.grade(
                 session, inputs, allow_incomplete=final_attempt, provenance=provenance
             )
-            if not miti.complete and not final_attempt:
+            if miti.retryable and not final_attempt:
                 await persistence.upsert_evaluation(
                     session,
                     inputs,
@@ -223,6 +230,11 @@ async def run_assessment(
                     "functional_assessment.not_assessed_retry link_id=%s attempt=%d of=%d skills=%d",
                     link.id, attempt, get_settings().miti_not_assessed_attempts,
                     len(miti.not_assessed_skills),
+                )
+                # The next attempt runs minutes from now, not at the nightly
+                # sweep: a recruiter is waiting for this report.
+                schedule_once_after_commit(
+                    session, RETRY_TASK, datetime.now(timezone.utc) + RETRY_AFTER
                 )
                 return RunResult(status=RUN_NOT_ASSESSED, attempts=attempt)
             if miti.aggregate is None:
