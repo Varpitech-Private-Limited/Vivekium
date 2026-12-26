@@ -31,7 +31,7 @@ Total live spend: at most about USD 4.2 of the USD 10 cap (the first attack run'
 
 - Grade accuracy: no human labels exist. Every quality claim waits for Saravan's first labelled batch.
 - The Sol and Astra tiers: no key; `CRITERION_RUBRICS` and the cascade's third grade stay off.
-- Live: the embedding comparison (R2), the Luna/Terra/Sol comparison, the drift reference run, the full attack runner over every builder.
+- Live: the embedding comparison (R2), the Luna/Terra/Sol comparison, the drift reference run. The full attack runner was run afterwards on `hum/attacks-live`: [HUMALLIGENCE_ATTACKS_2026-12-26.md](HUMALLIGENCE_ATTACKS_2026-12-26.md).
 - Production behaviour of every new setting; nothing was deployed. The AI alarms and the nightly health task are not behind a setting and would be created at the next release.
 
 ## Reranker comparison (R1), live, 2026-12-26

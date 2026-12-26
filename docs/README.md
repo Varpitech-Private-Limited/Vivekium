@@ -157,6 +157,7 @@ Dated measurements from earlier releases are in [history/README.md](history/READ
 | [OWNER_SPECS_RELEASE_2026-12-22.md](verification/OWNER_SPECS_RELEASE_2026-12-22.md) | The release of job access, the Intelligence Dashboard and the owner's website text |
 | [OPTIMISATION_2026-12-22.md](verification/OPTIMISATION_2026-12-22.md) | Local before and after measurements of the 2026-12-22 performance and reliability change: defects fixed, query growth, read latency, first-load scripts, suites |
 | [DEMO_BOOKINGS_RELEASE_2026-12-21.md](verification/DEMO_BOOKINGS_RELEASE_2026-12-21.md) | The release of demo bookings, the theme choice, loaders and the legal card (W-72 to W-75) |
+| [HUMALLIGENCE_ATTACKS_2026-12-26.md](verification/HUMALLIGENCE_ATTACKS_2026-12-26.md) | Live prompt-injection attack run over every builder: why it stalled, the fix, held and moved per builder, USD 0.24, 2026-12-26 |
 | [AI_SECURITY_L2_2026-12-26.md](verification/AI_SECURITY_L2_2026-12-26.md) | Test evidence for the AI security findings AI-01, 02, 04, 08, 09, 12, 13 and the attack suite (branch, not released) |
 
 ### `history/`: provenance, never instructions
