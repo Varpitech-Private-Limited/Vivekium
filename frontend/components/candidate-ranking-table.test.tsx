@@ -366,8 +366,15 @@ describe("a row's actions", () => {
       vhint_report_status: "Processing",
       vhint_report_detail: "The assessment is finished. The V-HINT Analysis is being written.",
     });
-    await show([writing], { ...handlers, canDownloadReport: true });
-    fireEvent.click(screen.getByRole("button", { name: "V-HINT Analysis of Writing" }));
+    await show([writing, ready], { ...handlers, canDownloadReport: true });
+    const vhint = screen.getByRole("button", {
+      name: "V-HINT Analysis of Writing is being written. Click to see its progress",
+    });
+    // Vivekium AI at work shows on the row without a click; a ready row keeps its plain icon.
+    expect(vhint.querySelector('[data-thinking="true"]')).toBeTruthy();
+    const done = screen.getByRole("button", { name: "V-HINT Analysis of Ready" });
+    expect(done.querySelector('[data-thinking="true"]')).toBeNull();
+    fireEvent.click(vhint);
     expect(handlers.onOpenReport).toHaveBeenCalledWith(writing);
     const pdf = screen.getByRole("button", { name: /^PDF.*being written/ });
     expect(pdf.getAttribute("aria-disabled")).toBe("true");

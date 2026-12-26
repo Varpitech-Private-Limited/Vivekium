@@ -23,6 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { VivekiumAiMark } from "@/components/brand";
 import { downloadFile } from "@/lib/download";
 import type { EvidenceTag, RankedCandidate } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -76,6 +77,7 @@ function RowAction({
   name,
   reason,
   busy = false,
+  thinking = false,
   onClick,
 }: {
   icon: LucideIcon;
@@ -86,6 +88,8 @@ function RowAction({
   /** Why this cannot be opened yet; null when it can. */
   reason?: string | null;
   busy?: boolean;
+  /** Vivekium AI is working on what this opens: the animated mark replaces the icon. */
+  thinking?: boolean;
   onClick: () => void;
 }) {
   const { toast } = useToast();
@@ -107,6 +111,8 @@ function RowAction({
       >
         {busy ? (
           <Loader2 className="animate-spin" aria-hidden="true" />
+        ) : thinking ? (
+          <VivekiumAiMark size={16} thinking />
         ) : (
           <Icon aria-hidden="true" />
         )}
@@ -139,7 +145,8 @@ export function RowActions({
     ? null
     : row.vhint_report_detail || "There is no V-HINT Analysis for this candidate yet.";
   // A report on its way opens too: the dialog shows it being written.
-  const cannotOpen = row.vhint_report_status === "Processing" ? null : noReport;
+  const writing = row.vhint_report_status === "Processing";
+  const cannotOpen = writing ? null : noReport;
   const resume = row.has_resume
     ? resumeTabUrl({
         profileId: row.profile_id,
@@ -191,8 +198,13 @@ export function RowActions({
         <RowAction
           icon={ScrollText}
           label="V-HINT"
-          name={`V-HINT Analysis of ${who}`}
+          name={
+            writing
+              ? `V-HINT Analysis of ${who} is being written. Click to see its progress`
+              : `V-HINT Analysis of ${who}`
+          }
           reason={cannotOpen}
+          thinking={writing}
           onClick={() => handlers.onOpenReport?.(row)}
         />
       ) : null}
@@ -326,7 +338,16 @@ export function CandidateDetails({ row, handlers }: { row: RankedCandidate; hand
         <Fact label="Background Check">{row.bgv_status_label ?? "Not Started"}</Fact>
         {handlers.onOpenReport ? (
           <Fact label="V-HINT Analysis">
-            {row.has_report ? "Ready to read." : row.vhint_report_detail || "Not available yet."}
+            {row.vhint_report_status === "Processing" ? (
+              <span className="inline-flex items-center gap-2">
+                <VivekiumAiMark size={16} thinking />
+                {row.vhint_report_detail || "The V-HINT Analysis is being written."}
+              </span>
+            ) : row.has_report ? (
+              "Ready to read."
+            ) : (
+              row.vhint_report_detail || "Not available yet."
+            )}
           </Fact>
         ) : null}
         {handlers.onOpenVideo && hasStoredVideo(row) ? (
