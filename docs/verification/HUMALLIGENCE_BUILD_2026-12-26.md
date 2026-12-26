@@ -76,3 +76,15 @@ The spread is within 0.02 nDCG@10, and the set sends each chunk as a one-chunk d
 ## Drift reference run, live, 2026-12-26
 
 `python -m app.scripts.drift_check --record` stored 24 grades from the 5 synthetic drift cases in `backend/app/evaluation/drift/stored_run.json` (code defaults, development keys). An immediate `drift_check --check` agreed on 24 of 24 (agreement 1.0, threshold 0.9). The weekly task `pickready.check_ai_drift` stays off (`AI_DRIFT_CHECK_ENABLED`), because every case is a paid call; the reference now exists for when it is turned on. Spend under USD 0.10.
+
+## Before release, 2026-12-26 (second session)
+
+After merging `hum/emails-formal` (every platform email fixed formal copy, W-113), `hum/attacks-live` (attack runner fix and full live run) and `hum/sec-d11` (billing foreign keys restrict, H-06):
+
+| Check | Result |
+|---|---|
+| Backend tests of every changed or affected file, `TEST_SLOT=6 ./scripts/test.sh unit --keep -- <136 files>` | all passed; the run exits 1 only on the skip-inventory check, which lists declared skips in files outside the subset |
+| Full backend suite on `hum/sec-d11` (before the email merge), slot 4 | 11,497 passed, 2 failed: the known `test_interview_inputs` timing case and `test_shortlist_and_rejection_say_only_the_decision`, which the email branch updates and which passes on the merged branch |
+| `./scripts/harness.sh run --tier smoke` | 3 of 3 pass |
+| `ruff check backend/app backend/tests` | clean |
+| `npx tsc --noEmit`, `npx vitest run` (frontend) | clean; 1,562 passed |
