@@ -17,10 +17,12 @@ argument the single-vendor consolidation already made for the chat models.
 The model is deployment data, `RETRIEVAL_RERANK_MODEL`, one of `RERANK_MODELS`
 (validated like the backend, never a fallback). Vendor status checked
 2026-12-26: `rerank-3` is Active (since 2026-09-29) and `rerank-2.5` is Legacy
-(deprecated 2027-06-01, retired 2027-09-01). The default stays `rerank-2.5`
-until `scripts/compare_rerankers.py` has been run live on the retrieval golden
-set and recorded; then the default moves to whichever the record favours, and
-`rerank-2.5` must move before its retirement either way. The one Voyage key
+(deprecated 2027-06-01, retired 2027-09-01). The default is `rerank-3` since
+the live comparison of 2026-12-26 (docs/verification/HUMALLIGENCE_BUILD_2026-12-26.md):
+on the 60-query retrieval golden set the two tie (rerank-3 nDCG@10 0.722 and
+recall@5 0.750, rerank-2.5 0.728 and 0.708), both far above lexical (0.475),
+so the Active model wins on lifecycle. `rerank-2.5` stays selectable until it
+retires. The one Voyage key
 (`VOYAGE_RERANK_2_5`, named for the model it first unlocked) serves both.
 
 AN INSTRUCTION RIDES ON THE QUERY
@@ -93,9 +95,9 @@ logger = logging.getLogger(__name__)
 #: The DEFAULT reranking model, until the recorded comparison moves it (see
 #: the module docstring). `RERANK_MODELS` is the closed set a deployment picks
 #: from through `RETRIEVAL_RERANK_MODEL`.
-RERANK_MODEL = "rerank-2.5"
-RERANK_MODEL_NEXT = "rerank-3"
-RERANK_MODELS: frozenset[str] = frozenset({RERANK_MODEL, RERANK_MODEL_NEXT})
+RERANK_MODEL = "rerank-3"
+RERANK_MODEL_LEGACY = "rerank-2.5"
+RERANK_MODELS: frozenset[str] = frozenset({RERANK_MODEL, RERANK_MODEL_LEGACY})
 MODEL_SETTING_ATTR = "retrieval_rerank_model"
 
 #: The two backends, and the closed set `configured_backend` validates against.

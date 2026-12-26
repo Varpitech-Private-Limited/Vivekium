@@ -954,10 +954,10 @@ class Settings(BaseSettings):
     #: decision runs the behaviour it runs today, and turning the cross-encoder
     #: on is an explicit act.
     retrieval_reranker: str = "lexical"
-    #: Which Voyage rerank model the cross-encoder calls: `rerank-2.5` (the
-    #: default until the recorded comparison, Legacy at the vendor) or
-    #: `rerank-3` (Active). Validated by `rag.reranker.configured_model`.
-    retrieval_rerank_model: str = "rerank-2.5"
+    #: Which Voyage rerank model the cross-encoder calls: `rerank-3` (Active;
+    #: the default since the live comparison of 2026-12-26) or `rerank-2.5`
+    #: (Legacy, retires 2027-09-01). Validated by `rag.reranker.configured_model`.
+    retrieval_rerank_model: str = "rerank-3"
     #: Whether a situating prefix is generated at index time.
     retrieval_contextual_prefix: bool = True
     #: The reranker's credential, named after the model it unlocks (rerank-2.5),

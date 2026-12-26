@@ -34,7 +34,7 @@ from app.services.rag import reranker, retrieval
 Rerank = Callable[[str, str, list[str], int], Awaitable[list[int]]]
 
 LEXICAL = "lexical"
-SYSTEMS: tuple[str, ...] = (LEXICAL, reranker.RERANK_MODEL, reranker.RERANK_MODEL_NEXT)
+SYSTEMS: tuple[str, ...] = (LEXICAL, reranker.RERANK_MODEL_LEGACY, reranker.RERANK_MODEL)
 KS: tuple[int, ...] = (5, 10)
 #: The metric that names the best system.
 DECIDING = "ndcg@10"

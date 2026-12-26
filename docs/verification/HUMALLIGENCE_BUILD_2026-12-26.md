@@ -33,3 +33,15 @@ Total live spend: at most about USD 4.1 of the USD 10 cap (the first attack run'
 - The Sol and Astra tiers: no key; `CRITERION_RUBRICS` and the cascade's third grade stay off.
 - Live: the reranker and embedding comparisons, the Yukti invariance run, the Luna/Terra/Sol comparison, the drift reference run, the full attack runner over every builder.
 - Production behaviour of every new setting; nothing was deployed. The AI alarms and the nightly health task are not behind a setting and would be created at the next release.
+
+## Reranker comparison (R1), live, 2026-12-26
+
+`python -m app.scripts.compare_rerankers` on the retrieval golden set `2026.Q3.2` (60 synthetic queries, hand-authored corpus), run twice with the same result to three decimals.
+
+| System | recall@5 | nDCG@5 | recall@10 | nDCG@10 |
+|---|---|---|---|---|
+| lexical | 0.461 | 0.419 | 0.578 | 0.475 |
+| rerank-2.5 | 0.708 | 0.676 | 0.842 | 0.728 |
+| rerank-3 | 0.750 | 0.692 | 0.828 | 0.722 |
+
+The two cross-encoders tie within the set's noise and both far beat the lexical pass. The default model moved to `rerank-3` (Active; rerank-2.5 retires 2027-09-01). Production runs `RETRIEVAL_RERANKER=lexical`, the code default, so no cross-encoder has served real traffic; switching it on needs the `VOYAGE_RERANK_2_5` key confirmed in Parameter Store, which was not checked. Synthetic queries, not real recruiter queries.

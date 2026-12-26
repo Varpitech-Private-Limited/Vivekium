@@ -47,7 +47,8 @@ Every row is an environment setting in `backend/app/core/config.py` and `.env.ex
 | `AI_DAILY_BUDGET_USD_PER_COMPANY` | 20.0 | over it, background AI work waits for India midnight; a live interview turn and finished-assessment scoring continue with an alert | Needs `AI_CALL_TRACES` |
 | `OPENAI_GPT_SOL` | empty | enables the Sol tier (rubric writing, third grade) | Set the key in SSM; run the live smoke |
 | `EMBEDDING_PROVENANCE_FILTER` | false | semantic reads skip vectors of another model | Only after `scripts/reembed.py` stamps every vector |
-| `RETRIEVAL_RERANK_MODEL` | rerank-2.5 | rerank-3 | Run `compare_rerankers`; rerank-2.5 deprecates 2027-06-01 |
+| `RETRIEVAL_RERANK_MODEL` | rerank-3 | which cross-encoder `RETRIEVAL_RERANKER=voyage` calls | Measured live 2026-12-26: tie with rerank-2.5 (Legacy) |
+| `RETRIEVAL_RERANKER` | lexical | `voyage` turns the cross-encoder on (nDCG@10 0.72 against lexical 0.47 on the synthetic golden set) | Confirm `VOYAGE_RERANK_2_5` is in Parameter Store first |
 | `YUKTI_WHOLE_RESUME_PASSAGES` | false | long resumes read as per-skill passages from the whole text | Invariance and eval run |
 | `YUKTI_REREAD` | false | borderline verdicts read twice more, majority wins | Costs up to 3x on those resumes |
 | `YUKTI_NEUTRALISE_GENDERED_TERMS` | false | gendered words scrubbed before the judge | Invariance run |

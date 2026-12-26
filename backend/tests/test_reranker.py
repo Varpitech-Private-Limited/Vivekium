@@ -193,7 +193,7 @@ async def test_reranking_changes_the_order_the_lexical_pass_produced(
 async def test_the_model_is_the_stable_one_and_top_k_reaches_the_vendor(
     monkeypatch, candidates
 ) -> None:
-    """The default stays `rerank-2.5` until the recorded comparison moves it,
+    """The default is `rerank-3` since the recorded comparison of 2026-12-26,
     so the id is pinned here as well as in the module."""
     _settings(monkeypatch)
     client = _FakeClient(order=[1, 0])
@@ -203,8 +203,8 @@ async def test_the_model_is_the_stable_one_and_top_k_reaches_the_vendor(
         _QUERY, candidates, top_k=1, lexical_scorer=retrieval.lexical_affinity
     )
 
-    assert reranker.RERANK_MODEL == "rerank-2.5"
-    assert client.calls[0]["model"] == "rerank-2.5"
+    assert reranker.RERANK_MODEL == "rerank-3"
+    assert client.calls[0]["model"] == "rerank-3"
     assert client.calls[0]["top_k"] == 1
     assert client.calls[0]["truncation"] is True
     # The VERBATIM chunk text is what gets scored. Nothing derived, nothing
