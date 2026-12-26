@@ -427,7 +427,9 @@ async def get_analysis(
     )
 
 
-@router.get("/links/{link_id}/state", response_model=ReportStateOut)
+@router.get(
+    "/links/{link_id}/state", response_model=ReportStateOut, response_model_exclude_none=True
+)
 async def get_report_state(
     link_id: uuid.UUID,
     user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),

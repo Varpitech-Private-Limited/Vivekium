@@ -11,6 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from app.schemas.matching import ActivityOut
+
 Match = Literal["Highly Matching", "Matching", "Partly Matching", "Not Matching", "Not assessed"]
 Confidence = Literal["Strong evidence", "Moderate evidence", "Limited evidence"]
 Likelihood = Literal["Very High", "High", "Medium", "Low", "Not assessed"]
@@ -281,3 +283,6 @@ class ReportStateOut(_Strict):
     message: str
     #: What has to happen first, one plain sentence each. Empty unless waiting.
     waiting_for: list[str]
+    #: The writing run's milestones, the same block AI Matching shows. Only
+    #: while being written and once a run has started.
+    activity: ActivityOut | None = None

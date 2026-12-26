@@ -657,3 +657,48 @@ def test_a_queued_run_is_attributable_before_the_worker_picks_it_up():
     assert payload["activity"]["operation_id"] == "run-abc"
     assert payload["activity"]["state"] == ev.STATE_IDLE
     assert payload["activity"]["line"] is None
+
+
+# ── V-HINT writing (`pickready.generate_vhint_analysis`) ────────────────────
+
+
+def _event_constant(kind: str) -> str:
+    [name] = [n for n in dir(ev) if n.isupper() and getattr(ev, n) == kind]
+    return name
+
+
+def test_every_v_hint_stage_is_emitted_by_the_writer():
+    """A declared milestone nothing emits would sit pending on the report screen."""
+    from app.services.vhint import generation
+    from app.workers import tasks
+
+    source = inspect.getsource(generation) + inspect.getsource(
+        tasks.generate_vhint_analysis
+    )
+    stages = workflows.WORKFLOWS[ev.TASK_ASSESSMENT_REPORT].stages
+    assert len(stages) >= 5  # positive control: the declaration was found
+    missing = [s for s in stages if f"ev.{_event_constant(s)}" not in source]
+    assert missing == []
+    assert "activity.complete()" in source and "activity.fail()" in source
+
+
+async def test_the_writing_run_is_read_back_by_application():
+    """The report screen finds the run by application, never by run id."""
+    import uuid
+
+    from app.services.vhint import reading
+    from app.workers import status
+
+    link = uuid.uuid4()
+    assert await reading.writing_activity(link) is None
+    run = stream.ActivityStream(
+        ev.TASK_ASSESSMENT_REPORT, operation_id=f"{reading.activity_key(link)}:run"
+    )
+    run.emit(ev.TASK_STARTED)
+    run.emit(ev.DOCUMENT_PARSED)
+    await status.write(reading.activity_key(link), status.STATE_PROGRESS, run.payload())
+    said = await reading.writing_activity(link)
+    assert said is not None
+    assert said["operation_id"] == run.operation_id
+    assert said["label"] == "Writing the V-HINT Analysis"
+    assert said["line"]["kind"] == ev.DOCUMENT_PARSED

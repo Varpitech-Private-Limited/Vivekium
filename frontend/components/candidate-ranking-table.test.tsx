@@ -358,6 +358,21 @@ describe("a row's actions", () => {
     expect(api.apiFetch).not.toHaveBeenCalled();
   });
 
+  it("opens a V-HINT Analysis that is being written, so its progress shows, but keeps its PDF closed", async () => {
+    const handlers = everything();
+    const writing = row({
+      full_name: "Writing",
+      link_id: "l-writing",
+      vhint_report_status: "Processing",
+      vhint_report_detail: "The assessment is finished. The V-HINT Analysis is being written.",
+    });
+    await show([writing], { ...handlers, canDownloadReport: true });
+    fireEvent.click(screen.getByRole("button", { name: "V-HINT Analysis of Writing" }));
+    expect(handlers.onOpenReport).toHaveBeenCalledWith(writing);
+    const pdf = screen.getByRole("button", { name: /^PDF.*being written/ });
+    expect(pdf.getAttribute("aria-disabled")).toBe("true");
+  });
+
   it("has a Video button only where a video from an earlier assessment is stored", async () => {
     const handlers = everything();
     // An AI interview records no video: its row reports none, or no status at all.

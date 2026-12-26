@@ -1269,7 +1269,9 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
     another run is writing exactly this analysis."""
     from app.models.candidate import JobCandidateLink
     from app.services import evaluation_cycles, locks
-    from app.services.vhint import gate, generation
+    from app.services.activity import events as ev
+    from app.services.activity.stream import ActivityStream
+    from app.services.vhint import gate, generation, reading
 
     async def _task():
         tenant_id = await _resolve_tenant_id("link", link_id)
@@ -1302,10 +1304,27 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
                 if not acquired:
                     logger.info("vhint.already_running link_id=%s", link_id)
                     return
-                # REL-D12: no transaction is held across the model call.
-                async with commit_before_model_calls(session):
-                    await generation.generate(session, link.id)
-                await session.commit()
+                # Keyed by application, so the report screen can follow the
+                # writing without knowing which run is doing it. Each run is its
+                # own operation: a retry starts its milestones from the first.
+                key = reading.activity_key(link.id)
+                activity = ActivityStream(
+                    ev.TASK_ASSESSMENT_REPORT,
+                    operation_id=f"{key}:{ctx.run_id}",
+                    publish=lambda payload: ctx.publish(payload, run_id=key),
+                )
+                activity.emit(ev.TASK_STARTED)
+                try:
+                    # REL-D12: no transaction is held across the model call.
+                    async with commit_before_model_calls(session):
+                        await generation.generate(session, link.id, activity)
+                    await session.commit()
+                except Exception:
+                    # A run that will be retried is not the end of the writing.
+                    if ctx.is_final_attempt:
+                        activity.fail()
+                    raise
+                activity.complete()
     _run(_task())
 
 

@@ -159,8 +159,7 @@ PHRASING: dict[tuple[str, str], Phrase] = {
     #    reads differently from its matching twin, which is the property Case 3
     #    section 8 asks for.
     (_REPORT, ev.TASK_STARTED): Phrase(
-        plain="Opening this candidate's completed assessment so it can be scored.",
-        detailed="Opening the completed assessment for {role_title} so it can be scored.",
+        plain="Opening this candidate's graded assessment to write the V-HINT Analysis.",
     ),
     (_REPORT, ev.DOCUMENT_PARSED): Phrase(
         plain="Reading the answers this candidate gave during the assessment.",
@@ -171,14 +170,13 @@ PHRASING: dict[tuple[str, str], Phrase] = {
         detailed="Listing what each of the {criterion_count} for this job asks a candidate to show.",
     ),
     (_REPORT, ev.SKILLS_COMPARED): Phrase(
-        plain="Comparing each answer with the criterion it was asked against.",
+        plain="Matching each answer to the part of the role it bears on.",
     ),
     (_REPORT, ev.GAPS_IDENTIFIED): Phrase(
-        plain="Marking the criteria the answers did not clearly evidence.",
-        detailed="Marking the {gap_count} the answers did not clearly evidence.",
+        plain="Writing what the answers showed, and did not show, for each part of the role.",
     ),
     (_REPORT, ev.RECOMMENDATIONS_GENERATED): Phrase(
-        plain="Turning those gaps into the action plan that goes into the report.",
+        plain="Reading the sections as one report so that none repeats another.",
     ),
     (_REPORT, ev.RESULTS_RECORDED): Phrase(
         plain="Filing the V-HINT Analysis against this application.",

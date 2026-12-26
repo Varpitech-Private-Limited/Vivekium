@@ -114,7 +114,7 @@ class TaskContext:
     def is_final_attempt(self) -> bool:
         return self.attempt >= self.max_attempts
 
-    def publish(self, payload: dict[str, Any]) -> None:
+    def publish(self, payload: dict[str, Any], *, run_id: str | None = None) -> None:
         """Record in-flight progress for the polling endpoint.
 
         Never raises into the work. A progress display that can fail the task
@@ -129,8 +129,11 @@ class TaskContext:
         Inside a running loop the write is scheduled on THAT loop (the status
         client is loop-bound), and a strong reference is held until it is done,
         because the loop keeps only a weak one.
+
+        `run_id` names another record, for work the browser follows by what it
+        is about rather than by run: V-HINT writing is keyed by application.
         """
-        write = status.write(self.run_id, status.STATE_PROGRESS, payload)
+        write = status.write(run_id or self.run_id, status.STATE_PROGRESS, payload)
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
