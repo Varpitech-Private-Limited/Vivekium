@@ -41,7 +41,7 @@ vi.mock("@/lib/api", async () => {
   return { ...actual, ...http };
 });
 
-import { ApiError } from "@/lib/api";
+import { API_BASE, ApiError } from "@/lib/api";
 import PublicApplyPage from "./page";
 
 afterEach(() => {
@@ -182,10 +182,11 @@ describe("the public JD's header and facts", () => {
     expect(screen.queryByRole("img", { name: "Straft Studio logo" })).toBeNull();
     cleanup();
 
-    http.apiGet.mockResolvedValueOnce({ ...JOB, company_logo_url: "https://cdn.example.com/l.png" });
+    http.apiGet.mockResolvedValueOnce({ ...JOB, company_logo_url: "/companies/logos/t?v=abab" });
     render(<PublicApplyPage />);
     const logo = await screen.findByRole("img", { name: "Straft Studio logo" });
-    expect(logo.getAttribute("src")).toBe("https://cdn.example.com/l.png");
+    // The server sends a path relative to the API base, not to the page.
+    expect(logo.getAttribute("src")).toBe(`${API_BASE}/companies/logos/t?v=abab`);
     expect(screen.queryByText("SS")).toBeNull();
   });
 });
