@@ -193,6 +193,34 @@ PHRASING: dict[tuple[str, str], Phrase] = {
     (_REPORT, ev.TASK_CANCELLED): Phrase(
         plain="Report writing was stopped before it finished.",
     ),
+    # ── The record of the monitored session (`pickready.generate_proctoring_report`).
+    #    Each line names the step being taken and never what the record says:
+    #    the proctoring wording rules (`services/proctoring/phrasing.py`) allow
+    #    no accusation and no score, and a status has not read the findings.
+    (ev.TASK_SESSION_RECORD, ev.TASK_STARTED): Phrase(
+        plain="Opening the record of this candidate's assessment session.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.DOCUMENT_PARSED): Phrase(
+        plain="Reading what was recorded while the assessment was monitored.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.EVIDENCE_GROUNDED): Phrase(
+        plain="Placing each recorded moment under screen, camera, audio or answers, in the order it happened.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.RESULTS_RECORDED): Phrase(
+        plain="Filing the record of the session against this application.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.STEP_UNAVAILABLE): Phrase(
+        plain="One step of this record could not be completed, so nothing from it is presented as finished.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.TASK_COMPLETED): Phrase(
+        plain="The record of the assessment session is ready. The V-HINT Analysis is written next.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.TASK_FAILED): Phrase(
+        plain="Vivekium could not finish the record of this assessment session. It is retried automatically.",
+    ),
+    (ev.TASK_SESSION_RECORD, ev.TASK_CANCELLED): Phrase(
+        plain="Preparing the record of this assessment session was stopped before it finished.",
+    ),
 }
 
 
@@ -205,6 +233,8 @@ PHRASING: dict[tuple[str, str], Phrase] = {
 TASK_DEFAULT: dict[str, str] = {
     _MATCHING: "Working through the candidates linked to this job.",
     _REPORT: "Working through this candidate's assessment.",
+    # The record of the monitored session.
+    ev.TASK_SESSION_RECORD: "Working through the record of this assessment session.",
 }
 
 #: Priority 4, and the only sentence in this module that says nothing about the

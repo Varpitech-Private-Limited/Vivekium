@@ -702,3 +702,39 @@ async def test_the_writing_run_is_read_back_by_application():
     assert said["operation_id"] == run.operation_id
     assert said["label"] == "Writing the V-HINT Analysis"
     assert said["line"]["kind"] == ev.DOCUMENT_PARSED
+
+
+# ── The record of the monitored session (`pickready.generate_proctoring_report`)
+
+
+def test_every_session_record_stage_is_emitted_by_the_report_task():
+    """A declared milestone nothing emits would sit pending on the report screen."""
+    from app.services.proctoring import report
+    from app.workers import tasks_proctoring
+
+    source = inspect.getsource(report.generate) + inspect.getsource(
+        tasks_proctoring.generate_proctoring_report
+    )
+    stages = workflows.WORKFLOWS[ev.TASK_SESSION_RECORD].stages
+    assert len(stages) >= 4  # positive control: the declaration was found
+    missing = [s for s in stages if f"ev.{_event_constant(s)}" not in source]
+    assert missing == []
+    assert "activity.complete()" in source and "activity.fail()" in source
+    assert "ev.TASK_SESSION_RECORD" in source
+    assert "reading.activity_key(" in source  # the key the report screen reads
+
+
+def test_no_session_record_sentence_claims_a_finding():
+    """The proctoring wording rules hold for its status too: no verdict word."""
+    from app.services.proctoring import phrasing as proctoring_phrasing
+
+    texts = [
+        text for where, text in all_catalogue_text()
+        if where.startswith(f"{ev.TASK_SESSION_RECORD}/")
+    ]
+    assert len(texts) >= 9  # positive control: four stages, four more, the default, the label
+    for text in texts:
+        for word in proctoring_phrasing.FORBIDDEN_WORDS:
+            assert not re.search(rf"(?<![a-z]){re.escape(word)}", text, re.IGNORECASE), (
+                f"{word!r} in {text!r}"
+            )

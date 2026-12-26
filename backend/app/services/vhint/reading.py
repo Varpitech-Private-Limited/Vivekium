@@ -66,7 +66,8 @@ WRITING_MESSAGE = "The V-HINT Analysis is being written."
 
 
 def activity_key(link_id: UUID | str) -> str:
-    """Where `pickready.generate_vhint_analysis` publishes its milestones."""
+    """Where `pickready.generate_vhint_analysis` publishes its milestones, and
+    `pickready.generate_proctoring_report` the session record's before them."""
     return f"vhint-activity:{link_id}"
 
 
@@ -508,5 +509,5 @@ async def state(session: AsyncSession, link: JobCandidateLink) -> dict[str, Any]
     if ended := stands.given_up.get(link.id):
         return {"state": STATE_FAILED, "message": ended, "waiting_for": []}
     if await gate.blocked_by(session, link.id) == gate.PROCTORING_PENDING:
-        return writing(SESSION_MESSAGE)
+        return writing(SESSION_MESSAGE) | {"activity": await writing_activity(link.id)}
     return writing(WRITING_MESSAGE) | {"activity": await writing_activity(link.id)}

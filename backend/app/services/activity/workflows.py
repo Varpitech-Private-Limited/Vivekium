@@ -77,6 +77,18 @@ WORKFLOWS: dict[str, Workflow] = {
             ev.RESULTS_RECORDED,
         ),
     ),
+    # The record of the monitored session (`proctoring.report.generate`). The
+    # milestones are the steps that write it, never anything it found.
+    ev.TASK_SESSION_RECORD: Workflow(
+        task=ev.TASK_SESSION_RECORD,
+        label="Preparing the record of the assessment session",
+        stages=(
+            ev.TASK_STARTED,
+            ev.DOCUMENT_PARSED,
+            ev.EVIDENCE_GROUNDED,
+            ev.RESULTS_RECORDED,
+        ),
+    ),
 }
 
 #: Every workflow must be able to say all three of these, whatever else it
