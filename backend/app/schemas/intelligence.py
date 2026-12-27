@@ -87,11 +87,15 @@ class SegmentOut(BaseModel):
     numerator: float | None
     denominator: float | None
     sample_size: int
+    #: What this row opens: the word (`?word=`) and the job (`?job_id=`).
+    word: str | None = None
+    job_id: uuid.UUID | None = None
 
 
 class RecordOut(BaseModel):
-    job_id: uuid.UUID
-    job_title: str
+    #: None for a company-wide row, such as credits.
+    job_id: uuid.UUID | None
+    job_title: str | None
     label: str
     detail: str
     at: datetime | date | None

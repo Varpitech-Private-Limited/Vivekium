@@ -102,14 +102,16 @@ async def overview(
 async def metric(
     metric_id: str,
     segment_by: str | None = Query(default=None, max_length=40),
+    word: str | None = Query(default=None, max_length=300),
     chosen: intelligence_engine.Filters = Depends(filters),
     user: CurrentUser = Depends(view),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
-    """One measure: what it means, how it is made and the records behind it."""
+    """One measure: what it means, how it is made and the records behind it.
+    `word` keeps the records of one word of a words measure (a bound value)."""
     if metric_id not in METRICS:
         raise HTTPException(status_code=404, detail="Unknown measure")
-    return await intelligence_engine.detail(session, user, metric_id, chosen, segment_by=segment_by)
+    return await intelligence_engine.detail(session, user, metric_id, chosen, segment_by=segment_by, word=word)
 
 
 @router.get("/filters")

@@ -20,14 +20,19 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.billing import SUBUNITS_PER_CREDIT
+from app.services import candidate_profile_form, hiring_pipeline, recruiter_columns
 from app.services import capabilities as caps
 from app.services import intelligence_config, intelligence_requisitions, job_access, report_access
 from app.services import intelligence_dictionary as dictionary
 from app.services.hiring_pipeline import PIPELINE_ORDER, STAGE_LABELS
 from app.services.intelligence_config import ACTION_TYPES, CHANNELS, Configuration
 from app.services.intelligence_dictionary import METRICS, SECTIONS, Input, Metric
-from app.services.rating import GRADES, PARAMETER_GRADES
+from app.services.rating import GRADE_FLOORS, GRADE_NOT, GRADES, PARAMETER_GRADES
+from app.services.vhint import gate
+from app.services.vhint.grades import NOT_ENOUGH
 from app.services.vhint.spec import NOT_ASSESSED, PARAMETERS
+from app.services.yukti.ranking import pre_score_sql
 
 RECORDS_LIMIT = 100
 SEGMENTS_LIMIT = 50
@@ -115,11 +120,47 @@ async def context(
         params["until"] = filters.until
     rules = {i.values["prediction"]: i.values["positive_words"] for i in config.on("prediction_rule", today)}
     params |= {
-        "join_words": rules.get("joining", []), "stay_words": rules.get("stay", []),
+        "stay_words": rules.get("stay", []),
         "windows": config.windows(today),
         "requirement_fields": list(intelligence_requisitions.REQUIREMENT_FIELDS),
     }
-    return Context(session, user, filters, config, now, " AND ".join(where), params)
+    ctx = Context(session, user, filters, config, now, " AND ".join(where), params)
+    await _prepare(ctx)
+    return ctx
+
+
+async def _prepare(ctx: Context) -> None:
+    """The two facts of a candidate the database cannot say by itself, each read
+    by its one implementation: whether the report failed (`gate.given_up`) and
+    the Compensation word (`recruiter_columns.compensation_word`). Two
+    statements whatever the number of candidates."""
+    rows = (
+        await _run(
+            ctx,
+            f"{_with(ctx, set())} SELECT l.id, c.profile_form_json, l.validation_json, vs.pay_max_inr, "
+            "vs.pay_limit_inr, (f.job_candidate_link_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM vhint_analyses va "
+            "WHERE va.job_candidate_link_id = l.id)) AS unreported "
+            "FROM job_candidate_links l JOIN sj ON sj.job_id = l.job_id JOIN candidates c ON c.id = l.candidate_id "
+            "LEFT JOIN job_vhint_settings vs ON vs.job_id = l.job_id "
+            "LEFT JOIN functional_skills_reports f ON f.job_candidate_link_id = l.id WHERE l.archived_at IS NULL",
+        )
+    ).mappings().all()
+    unreported = [row["id"] for row in rows if row["unreported"]]
+    failed = list(await gate.given_up(ctx.session, unreported)) if unreported else []
+    words = {
+        row["id"]: recruiter_columns.compensation_word(
+            candidate_profile_form.profile_facts(row["validation_json"], row["profile_form_json"], None)[
+                "expected_pay"
+            ],
+            row["pay_max_inr"], row["pay_limit_inr"],
+        )
+        for row in rows
+    }
+    known = {link: word for link, word in words.items() if word is not None}
+    ctx.params |= {
+        "failed_links": [str(link) for link in failed],
+        "comp_links": [str(link) for link in known], "comp_words": list(known.values()),
+    }
 
 
 # ── Time ─────────────────────────────────────────────────────────────────────
@@ -161,8 +202,9 @@ def duration_sql(unit: str, start: str, end: str, business: bool) -> str:
 # ── Relations ────────────────────────────────────────────────────────────────
 
 
-#: A parameter grade recorded before version 4.0, in the words used since.
-_GRADE_TODAY = dict(zip(PARAMETER_GRADES, GRADES))
+#: A V-HINT grade stored before the Final Build words, in today's word
+#: (build document 2026-12-27, section 15: Very High, High, Medium, Low).
+_GRADE_TODAY = dict(zip(GRADES, PARAMETER_GRADES)) | {NOT_ASSESSED: NOT_ENOUGH}
 
 
 def _case(column: str, labels: dict[str, str], otherwise: str) -> str:
@@ -177,6 +219,55 @@ CHANNEL_KEY_SQL = (
 _ROLE_SQL = _case("a.owner_role", intelligence_requisitions.ROLE_LABELS, "a.owner_role")
 _ACTION_SQL = _case("a.action_type", ACTION_TYPES | {"approval": "Approval"}, "a.action_type")
 _STAGE_RANK = _case("{0}", {s: str(i) for i, s in enumerate(PIPELINE_ORDER)}, "'0'") + "::int"
+
+
+def _today_word(column: str) -> str:
+    return _case(column, _GRADE_TODAY, column)
+
+
+def _ai_match_sql(link: str) -> str:
+    """The AI Match word, from the same key and floors the Candidates list reads."""
+    key = f"ROUND(CAST({pre_score_sql(link)} AS numeric), 6)"
+    whens = " ".join(f"WHEN {key} >= {int(floor)} THEN '{grade}'" for grade, floor in GRADE_FLOORS)
+    return f"(CASE WHEN {key} IS NULL THEN NULL {whens} ELSE '{GRADE_NOT}' END)"
+
+
+def _place(column: str, words: tuple[str, ...]) -> str:
+    return _case(column, {w: str(i) for i, w in enumerate(words)}, "NULL") + "::int"
+
+
+_UNDECIDED = (
+    hiring_pipeline.SOURCED, hiring_pipeline.APPLIED, hiring_pipeline.ASSESSMENT_INVITED,
+    hiring_pipeline.ASSESSMENT_IN_PROGRESS, hiring_pipeline.ASSESSMENT_COMPLETED,
+)
+_DECIDED = (hiring_pipeline.SHORTLISTED, hiring_pipeline.HOLD, hiring_pipeline.REJECTED)
+#: The Version 14 report's Performance outcomes part, as a JSON path.
+_PERFORMANCE = '$.parts[*] ? (@.key == "performance_outcomes")'
+_PERF_SQL = _today_word(f"(jsonb_path_query_first(v.content_json, '{_PERFORMANCE}.after_joining.grade') #>> '{{}}')")
+
+
+def _likely_sql(part: str, old: str) -> str:
+    """A Likely to join or stay grade in today's words, None when not graded."""
+    stored = (f"COALESCE(v.content_json #>> '{{{old},likelihood}}', v.content_json #>> '{{{old},grade}}', "
+              f"v.content_json #>> '{{join_stay,{part},grade}}')")
+    return f"NULLIF(NULLIF({_today_word(stored)}, '{NOT_ENOUGH}'), '{NOT_ASSESSED}')"
+
+#: Where the agreed results came from (`vhint.spec.OUTCOME_SOURCES`).
+_RESULT_SOURCES = {"ai": "Recommended by our agents", "kpi": "Uploaded or pasted by the company",
+                   "edited": "Written by the company"}
+#: What a saved job edit changed, in words; anything else reads from its name.
+_EDIT_LABELS = {
+    "title": "Job title", "jd_markdown": "Job description", "jd_json": "Job description",
+    "job_description": "Job description", "job_jd_document_edited": "Job description",
+    "department": "Department", "department_id": "Department", "level": "Job level", "job_grade": "Job level",
+    "location": "Location", "work_location": "Location", "experience_min_years": "Experience",
+    "experience_max_years": "Experience", "hiring_team": "Hiring team", "requisition": "Requisition",
+    "outcomes": "Agreed results", "pay_min_inr": "Pay", "pay_max_inr": "Pay", "pay_limit_inr": "Pay",
+    "job_compensation_set": "Pay", "job_skills_saved": "Skills", "join_stay": "Join and Stay inputs",
+}
+#: The audit actions that save a part of a job; the first two name their fields.
+_EDIT_ACTIONS = ("job_patched", "job_settings_saved", "job_skills_saved", "job_compensation_set",
+                 "job_jd_document_edited")
 
 
 def _sj(ctx: Context) -> str:
@@ -310,17 +401,103 @@ _RELATIONS: dict[str, tuple[tuple[str, ...], str]] = {
     "recruiters": (("reqs",), """
         SELECT reqs.*, ja.user_id FROM reqs
         LEFT JOIN job_assignments ja ON ja.job_id = reqs.job_id AND ja.active AND ja.assignment_role = 'recruiter'"""),
-    "analyses": (("apps",), f"""
-        SELECT DISTINCT ON (apps.link_id) apps.*, va.overall_phrase AS phrase, va.content_json -> 'parameters' AS parameters,
-               NULLIF(COALESCE(va.content_json #>> '{{joining,likelihood}}',
-                               va.content_json #>> '{{join_stay,join,grade}}'), '{NOT_ASSESSED}') AS join_word,
-               NULLIF(COALESCE(va.content_json #>> '{{stay,likelihood}}',
-                               va.content_json #>> '{{join_stay,stay,grade}}'), '{NOT_ASSESSED}') AS stay_word
-        FROM vhint_analyses va JOIN apps ON apps.link_id = va.job_candidate_link_id
-        JOIN job_candidate_links l ON l.id = va.job_candidate_link_id
+    "people": ((), f"""
+        SELECT sj.*, l.id AS link_id, l.created_at, {_on('l.created_at', 'created_on')}, l.status,
+               {_ai_match_sql('l')} AS ai_match, ac.ai_match_at_send,
+               ac.invitation_sent_at AS invited_at, {_on('ac.invitation_sent_at', 'invited_on')},
+               ac.started_at, ac.completed_at, {_on('ac.completed_at', 'completed_on')},
+               (ac.completed_at IS NOT NULL OR fsr.job_candidate_link_id IS NOT NULL) AS completed,
+               ready.first_at AS report_at, {_on('ready.first_at', 'report_on')},
+               va.phrase, va.vhint, va.parameters, va.join_word, va.stay_word, va.perf, va.content,
+               w.created_at AS waiting_since,
+               CASE WHEN ready.first_at IS NOT NULL THEN 'Report ready'
+                    WHEN l.id = ANY(CAST(:failed_links AS uuid[])) THEN 'Report failed'
+                    WHEN w.created_at IS NOT NULL THEN 'Waiting for credits'
+                    WHEN ac.completed_at IS NOT NULL OR fsr.job_candidate_link_id IS NOT NULL THEN 'Report being written'
+                    WHEN ac.started_at IS NOT NULL THEN 'In progress' ELSE 'Not started' END AS assessment_state,
+               COALESCE({_place('va.vhint', PARAMETER_GRADES)} <> {_place(_ai_match_sql('l'), GRADES)}, false)
+                 AS grades_differ,
+               dec.at AS decision_at, {_on('dec.at', 'decision_on')},
+               (va.phrase IS NOT NULL AND l.status IN ({", ".join(f"'{s}'" for s in _UNDECIDED)})) AS waiting,
+               {_case("ns.reason", hiring_pipeline.NOT_SHORTLISTED_REASONS, "ns.reason")} AS reason,
+               ns.remarks AS reason_text, cw.word AS compensation,
+               CASE WHEN o.joined_on IS NOT NULL OR l.status = '{hiring_pipeline.JOINED}' THEN 'Joined'
+                    WHEN o.declined_on IS NOT NULL OR ns.reason = 'candidate_withdrew' THEN 'Withdrew'
+                    WHEN o.sent_at IS NOT NULL
+                      OR l.status IN ({", ".join(f"'{s}'" for s in hiring_pipeline.OFFER_STAGES)}) THEN 'Offer'
+               END AS outcome
+        FROM job_candidate_links l JOIN sj ON sj.job_id = l.job_id
         {report_access.CONSENT_JOIN.format(link="l")}
-        WHERE {report_access.MAY_READ_SQL}
-        ORDER BY apps.link_id, va.settings_version DESC, va.created_at DESC"""),
+        LEFT JOIN LATERAL (SELECT c.invitation_sent_at, c.ai_match_at_send, c.started_at, c.completed_at
+                           FROM assessment_conversations c WHERE c.job_candidate_link_id = l.id
+                           ORDER BY c.created_at DESC, c.id DESC LIMIT 1) ac ON TRUE
+        LEFT JOIN functional_skills_reports fsr ON fsr.job_candidate_link_id = l.id
+        LEFT JOIN LATERAL (SELECT min(v.created_at) AS first_at FROM vhint_analyses v
+                           WHERE v.job_candidate_link_id = l.id) ready ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT v.overall_phrase AS phrase, {_today_word('v.overall_phrase')} AS vhint,
+                   COALESCE(v.content_json -> 'parameters', v.content_json -> 'parts') AS parameters,
+                   v.content_json AS content,
+                   {_PERF_SQL} AS perf, {_likely_sql('join', 'joining')} AS join_word,
+                   {_likely_sql('stay', 'stay')} AS stay_word
+            FROM vhint_analyses v WHERE v.job_candidate_link_id = l.id
+            ORDER BY v.settings_version DESC, v.created_at DESC LIMIT 1) va ON {report_access.MAY_READ_SQL}
+        LEFT JOIN report_credit_waits w ON w.job_candidate_link_id = l.id AND w.released_at IS NULL
+        LEFT JOIN LATERAL (SELECT min(p.at) AS at FROM pipeline_status p
+                           WHERE p.job_candidate_link_id = l.id AND p.at >= ready.first_at
+                             AND p.status IN ({", ".join(f"'{s}'" for s in _DECIDED)})) dec ON TRUE
+        LEFT JOIN LATERAL (SELECT p.reason, p.remarks FROM pipeline_status p
+                           WHERE p.job_candidate_link_id = l.id AND p.status = '{hiring_pipeline.REJECTED}'
+                             AND p.reason IS NOT NULL ORDER BY p.at DESC LIMIT 1) ns ON TRUE
+        LEFT JOIN application_offers o ON o.job_candidate_link_id = l.id
+        LEFT JOIN unnest(CAST(:comp_links AS uuid[]), CAST(:comp_words AS text[])) AS cw(link_id, word)
+               ON cw.link_id = l.id
+        WHERE l.archived_at IS NULL"""),
+    "analyses": (("apps", "people"), """
+        SELECT apps.*, p.phrase, p.vhint, p.parameters, p.join_word, p.stay_word
+        FROM apps JOIN people p ON p.link_id = apps.link_id WHERE p.phrase IS NOT NULL"""),
+    "reached": (("people",), f"""
+        SELECT p.*, i.item ->> 'name' AS measure, i.item ->> 'reached' AS reached
+        FROM people p CROSS JOIN LATERAL jsonb_path_query(p.content, '{_PERFORMANCE}.items[*]') AS i(item)
+        WHERE i.item ->> 'reached' IS NOT NULL"""),
+    "measures": ((), f"""
+        SELECT sj.*, NULL::uuid AS link_id, sj.job_id::text || ':' || m.n AS measure_key, m.item ->> 'text' AS measure,
+               {_case("m.item ->> 'source'", _RESULT_SOURCES, "'Written by the company'")} AS source
+        FROM sj JOIN job_vhint_settings v ON v.job_id = sj.job_id
+        CROSS JOIN LATERAL jsonb_array_elements(CASE jsonb_typeof(v.outcomes_json) WHEN 'array'
+                                                THEN v.outcomes_json ELSE '[]'::jsonb END) WITH ORDINALITY AS m(item, n)"""),
+    "job_changes": ((), f"""
+        SELECT sj.*, NULL::uuid AS link_id, a.id::text || ':' || f.field AS change_key, a.at,
+               {_on('a.at', 'changed_on')}, {_case("f.field", _EDIT_LABELS, "initcap(replace(f.field, '_', ' '))")} AS field,
+               COALESCE(u.full_name, u.email, 'Not recorded') AS who
+        FROM audit_log a JOIN sj ON a.target_type = 'job' AND a.target_id = sj.job_id::text
+        CROSS JOIN LATERAL jsonb_array_elements_text(
+            CASE WHEN a.action IN ('job_patched', 'job_settings_saved')
+                 THEN COALESCE(a.metadata_json -> 'fields', '[]'::jsonb) ELSE jsonb_build_array(a.action) END) AS f(field)
+        LEFT JOIN users u ON u.id = a.actor_user_id
+        WHERE a.tenant_id = :tid AND a.action IN ({", ".join(f"'{x}'" for x in _EDIT_ACTIONS)})
+          AND (sj.ratified_at IS NULL OR a.at < sj.ratified_at)"""),
+    "jobs": ((), f"""
+        SELECT sj.*, NULL::uuid AS link_id, {_on('j.posting_end_date', 'ends_on')},
+               {_on('sj.ratified_at', 'published_on')},
+               CASE WHEN j.posting_end_date <= :now THEN 'Past 30 days'
+                    WHEN j.closed_at IS NOT NULL THEN 'Closed' ELSE 'Active' END AS validity
+        FROM sj JOIN jobs j ON j.id = sj.job_id WHERE sj.ratified_at IS NOT NULL"""),
+    "charges": ((), f"""
+        SELECT sj.*, e.job_candidate_link_id AS link_id, -e.subunits_delta / {SUBUNITS_PER_CREDIT}.0 AS credits,
+               e.created_at, {_on('e.created_at', 'charged_on')}
+        FROM credit_ledger e JOIN job_candidate_links l ON l.id = e.job_candidate_link_id
+        JOIN sj ON sj.job_id = l.job_id
+        WHERE e.tenant_id = :tid AND e.event_type IN ('report_ready', 'report_refund')"""),
+    "lots": ((), f"""
+        SELECT NULL::uuid AS job_id, NULL::text AS job_title, NULL::text AS department, NULL::text AS business_unit,
+               NULL::text AS level, NULL::text AS location, NULL::text AS role_family, NULL::uuid AS link_id,
+               lot.id AS lot_id, lot.remaining_subunits / {SUBUNITS_PER_CREDIT}.0 AS credits,
+               {_on('lot.issued_at', 'issued_on')}, {_on('lot.expires_at', 'ends_on')}, CAST(:today AS date) AS today,
+               COALESCE({_local('lot.expires_at')}::date = min({_local('lot.expires_at')}::date) OVER (), false) AS nearest
+        FROM credit_lots lot
+        WHERE lot.tenant_id = :tid AND lot.expired_at IS NULL AND lot.remaining_subunits > 0
+          AND (lot.expires_at IS NULL OR lot.expires_at > :now)"""),
     "parameters": (("analyses",), f"""
         SELECT analyses.*, p.label || ': ' || {_case("g.grade", _GRADE_TODAY, "g.grade")} AS word
         FROM analyses CROSS JOIN (VALUES {", ".join(f"({i}, '{k}', '{label}')" for i, (k, label) in enumerate(PARAMETERS))}) AS p(position, key, label)
@@ -367,11 +544,16 @@ _EXTRA_SEGMENTS: dict[str, dict[str, tuple[str, str]]] = {
         "action": ("Action", "x.action_label"),
     },
     "joiners": {"window": ("Window", "'Within ' || x.window_days || ' days'")},
+    "charges": {"month": ("Month", "to_char(x.charged_on, 'YYYY-MM')")},
+    "lots": {"ends": ("Ending on", "COALESCE(to_char(x.ends_on, 'DD Mon YYYY'), 'No end date')")},
 }
+#: Company-wide rows: no job to group by.
+_WITHOUT_JOB = ("lots",)
 
 
 def segments_of(metric: Metric) -> dict[str, tuple[str, str]]:
-    return _EXTRA_SEGMENTS.get(metric.relation, {}) | _JOB_SEGMENTS
+    extra = _EXTRA_SEGMENTS.get(metric.relation, {})
+    return extra if metric.relation in _WITHOUT_JOB else extra | _JOB_SEGMENTS
 
 
 def _with(ctx: Context, relations: set[str]) -> str:
@@ -395,7 +577,8 @@ def _with(ctx: Context, relations: set[str]) -> str:
 
 def _value_sql(ctx: Context, metric: Metric) -> str:
     if metric.start:
-        return duration_sql(metric.unit, metric.start, metric.end, ctx.config.conventions.business)
+        business = ctx.config.conventions.business and not metric.calendar
+        return duration_sql(metric.unit, metric.start, metric.end, business)
     return metric.num
 
 
@@ -436,7 +619,7 @@ def _words_sql(ctx: Context, metric: Metric) -> str:
     return (
         f"(SELECT jsonb_build_object('rel', (SELECT count(*) FROM {metric.relation}), "
         "'words', COALESCE(jsonb_object_agg(w.word, w.n), '{}'::jsonb), "
-        f"'links', (SELECT count(DISTINCT x.link_id) FROM {metric.relation} x WHERE {_base(ctx, metric)})) "
+        f"'links', (SELECT count(DISTINCT {metric.key}) FROM {metric.relation} x WHERE {_base(ctx, metric)})) "
         f"FROM (SELECT {metric.num} AS word, count(*) AS n FROM {metric.relation} x "
         f"WHERE {_base(ctx, metric)} GROUP BY 1) w)"
     )
@@ -576,17 +759,14 @@ def judge(ctx: Context, metric: Metric, row: dict[str, Any]) -> Result:
 
 
 def _judge_words(metric: Metric, row: dict[str, Any]) -> Result:
-    words: dict[str, int] = row["words"]
-    if not words:
+    """How many rows were counted; each word's share is in the detail."""
+    if not row["words"]:
         return Result(dictionary.WAITING, reason=metric.empty_reason)
-    links = int(row["links"])
-    if metric.id == "vhint_parameter_result":
-        return Result(dictionary.AVAILABLE, sample_size=links, value=f"{links} analysed", text=f"{links} analysed")
-    top = max(words, key=lambda word: (words[word], -(*GRADES, NOT_ASSESSED).index(word)))
-    return Result(
-        dictionary.AVAILABLE, value=top, sample_size=links, numerator=words[top], denominator=links,
-        text=f"{top} ({words[top]} of {links})",
-    )
+    counted = int(row["links"])
+    noun = metric.total
+    if counted == 1 and noun.endswith("s"):
+        noun = noun[:-1]
+    return Result(dictionary.AVAILABLE, value=counted, sample_size=counted, text=f"{counted} {noun}")
 
 
 def card(ctx: Context, metric: Metric, result: Result) -> dict[str, Any]:
@@ -665,7 +845,8 @@ async def _segments(ctx: Context, metric: Metric, by: str) -> list[dict[str, Any
     rows = (
         await _run(
             ctx,
-            f"{_with(ctx, {metric.relation})} SELECT {expression} AS label, {aggregates} AS part "
+            f"{_with(ctx, {metric.relation})} SELECT {expression} AS label, {aggregates} AS part, "
+            f"{'x.job_id' if by == 'job' else 'NULL::uuid'} AS job_id "
             f"FROM {metric.relation} x WHERE {_base(ctx, metric, windowed=by != 'window')} "
             f"GROUP BY {group} ORDER BY count(*) DESC, 1 LIMIT {SEGMENTS_LIMIT}",
         )
@@ -676,10 +857,31 @@ async def _segments(ctx: Context, metric: Metric, by: str) -> list[dict[str, Any
             continue
         result = judge(ctx, metric, row["part"])
         shown = card(ctx, metric, result)
-        out.append({"label": row["label"]} | {
+        out.append({"label": row["label"], "job_id": row["job_id"]} | {
             k: shown[k] for k in ("value", "display", "numerator", "denominator", "sample_size")
         })
     return out
+
+
+async def _word_segments(ctx: Context, metric: Metric, by: str, total: int) -> list[dict[str, Any]]:
+    """Each word's count, or each job's count of each word. Every row names the
+    word and job it opens."""
+    job = by == "job"
+    label = f"x.job_title || ': ' || ({metric.num})" if job else f"({metric.num})"
+    rows = (
+        await _run(
+            ctx,
+            f"{_with(ctx, {metric.relation})} SELECT {label} AS label, ({metric.num}) AS word, "
+            f"{'x.job_id' if job else 'NULL::uuid'} AS job_id, count(DISTINCT {metric.key}) AS n "
+            f"FROM {metric.relation} x WHERE {_base(ctx, metric)} GROUP BY 1, 2, 3 ORDER BY n DESC, 1 "
+            f"LIMIT {SEGMENTS_LIMIT}",
+        )
+    ).mappings().all()
+    return [
+        {"label": row["label"], "word": row["word"], "job_id": row["job_id"], "value": row["n"],
+         "display": str(row["n"]), "numerator": row["n"], "denominator": total, "sample_size": total}
+        for row in rows
+    ]
 
 
 async def _delivery(ctx: Context, metric: Metric) -> list[dict[str, Any]]:
@@ -707,11 +909,11 @@ async def _delivery(ctx: Context, metric: Metric) -> list[dict[str, Any]]:
     ]
 
 
-async def _records(ctx: Context, metric: Metric) -> tuple[list[dict[str, Any]], int]:
-    """The rows behind the figure, newest first."""
+async def _records(ctx: Context, metric: Metric, word: str | None = None) -> tuple[list[dict[str, Any]], int]:
+    """The rows behind the figure, newest first; with `word`, only that word's."""
     access = await job_access.load(ctx.session, ctx.user)
     # A name beside a grade is a reading of the report, not of the profile.
-    graded = metric.relation in ("analyses", "parameters", "predictions")
+    graded = metric.relation in ("analyses", "parameters", "predictions", "people", "reached")
     named, named_params = access.scope(
         caps.VIEW_CANDIDATE_REPORTS if graded else caps.VIEW_REVIEW_SCREEN
     ).sql("named", "named")
@@ -723,11 +925,16 @@ async def _records(ctx: Context, metric: Metric) -> tuple[list[dict[str, Any]], 
         where += f" AND {metric.num}"
     elif metric.shape == "ratio":
         where += f" AND {metric.den} > 0"
+    if word is not None and metric.shape == "words":
+        where += f" AND ({metric.num}) = :word"
+        ctx.params["word"] = word
     value = _value_sql(ctx, metric) if metric.shape in ("ratio", "duration", "sum") else ""
     relation = metric.relation
     label = {
         "slots": "'Position ' || x.number", "reqs": "x.job_title", "recruiters": "x.recruiter_name",
         "actions": "x.action_label || ': ' || x.owner_name || ' (' || x.role_label || ')'",
+        "jobs": "x.job_title", "job_changes": "x.job_title", "measures": "x.job_title",
+        "lots": "'Credits ending ' || COALESCE(to_char(x.ends_on, 'DD Mon YYYY'), 'never')",
     }.get(
         relation,
         f"CASE WHEN EXISTS (SELECT 1 FROM jobs named WHERE named.id = x.job_id AND {named}) "
@@ -736,12 +943,16 @@ async def _records(ctx: Context, metric: Metric) -> tuple[list[dict[str, Any]], 
     state = {
         "slots": "initcap(x.status) || COALESCE(', ' || x.reason, '')",
         "stages": _case("x.stage", STAGE_LABELS, "x.stage"),
-        "analyses": "x.phrase", "parameters": "x.word",
+        "analyses": "x.vhint", "parameters": "x.word",
         "actions": "CASE WHEN x.ended_at IS NULL THEN 'Pending' ELSE initcap(x.outcome) END",
     }.get(relation, "NULL::text")
+    if metric.shape == "words":
+        state = metric.detail or metric.num
     due = "x.due_at" if relation == "actions" else "NULL::timestamptz"
     ended = "x.ended_at" if relation == "actions" else "NULL::timestamptz"
-    at = metric.period or ("x.started_at" if relation == "actions" else "x.approved_on")
+    at = metric.period or {
+        "actions": "x.started_at", "people": "x.created_on", "jobs": "x.published_on", "lots": "x.issued_on",
+    }.get(relation, "x.approved_on")
     ratio = metric.shape == "ratio"
     rows = (
         await _run(
@@ -830,7 +1041,7 @@ def _conventions_rules(ctx: Context, metric: Metric) -> list[str]:
 
 async def detail(
     session: AsyncSession, user: Any, metric_id: str, filters: Filters, *, segment_by: str | None = None,
-    now: datetime | None = None,
+    now: datetime | None = None, word: str | None = None,
 ) -> dict[str, Any]:
     """One metric with its definition, evidence, breakdown and records."""
     from app.services import intelligence_cost  # noqa: PLC0415 -- it reads this module
@@ -852,20 +1063,16 @@ async def detail(
         rows = await aggregate(ctx, [metric])
         result = judge(ctx, metric, rows[metric.id])
         if metric.shape == "words":
-            count = sum(rows[metric.id]["words"].values())
-            segments = [
-                {"label": word, "value": n, "display": str(n), "numerator": n, "denominator": result.sample_size,
-                 "sample_size": result.sample_size}
-                for word, n in sorted(rows[metric.id]["words"].items(), key=lambda pair: (-pair[1], pair[0]))
-            ] if count else []
-            by = "word"
+            options = {"word": "Word", "job": "Requisition"}
+            by = by if by in options else "word"
+            segments = await _word_segments(ctx, metric, by, result.sample_size) if rows[metric.id]["words"] else []
         elif metric.id == "recruiter_delivery" and by == "stakeholder":
             segments = await _delivery(ctx, metric)
         else:
             options = {key: label for key, (label, _) in segments_of(metric).items()}
             by = by if by in options else metric.segment
             segments = await _segments(ctx, metric, by)
-        records, total = await _records(ctx, metric)
+        records, total = await _records(ctx, metric, word)
     else:
         result = _fixed(metric)
     return card(ctx, metric, result) | {

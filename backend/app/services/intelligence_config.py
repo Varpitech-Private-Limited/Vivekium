@@ -252,14 +252,14 @@ KINDS: dict[str, Kind] = {
         ),
         Kind(
             "prediction_rule", "Prediction words",
-            "Which V-HINT words mean the candidate was expected to join or to stay.",
+            "Which Likely to stay grades mean the candidate was expected to stay. Likely to join is shown beside "
+            "what happened, so it needs no words.",
             (
-                Field("prediction", "Prediction", "select",
-                      options=(("joining", "Likely to join"), ("stay", "Likely to stay"))),
+                Field("prediction", "Prediction", "select", options=(("stay", "Likely to stay"),)),
                 Field("positive_words", "Words that mean yes", "multi_select",
                       options=_same(PARAMETER_GRADES)),
             ),
-            ("joining_prediction_accuracy", "stay_prediction_accuracy"), scope=("prediction",),
+            ("stay_prediction_accuracy",), scope=("prediction",),
             missing_reason="Say which words count as a positive prediction.",
         ),
         Kind(
