@@ -181,6 +181,22 @@ async def test_lock_then_generate(world, monkeypatch) -> None:
         suggested = (await api.http.get(_settings_url(w))).json()["outcomes"]
         assert [o["source"] for o in suggested] == ["ai"] * spec.OUTCOME_COUNT
 
+        # Section 3: the agents leave every target to the company, so the five
+        # cannot be confirmed, and the lock waits for the confirmation.
+        assert all("target" not in o for o in suggested)
+        unconfirmed = await api.http.put(_settings_url(w), json={"results_confirmed": True})
+        assert unconfirmed.status_code == 422 and "target" in unconfirmed.json()["detail"]
+        refused = await api.http.post(_settings_url(w, "/lock"))
+        assert refused.json()["detail"] == "Confirm the 5 agreed results before locking."
+        confirmed = await api.http.put(
+            _settings_url(w), json={"outcomes": OUTCOMES, "results_confirmed": True}
+        )
+        assert confirmed.json()["results_confirmed"] is True, confirmed.text
+        refused = await api.http.post(_settings_url(w, "/lock"))
+        assert refused.json()["detail"] == "Agree the meaning of the grades before locking."
+        agreed = await api.http.put(_settings_url(w), json={"grades_agreed": True})
+        assert agreed.json()["grades_agreed"] is True, agreed.text
+
         # Join and Stay (V-55): the lock waits for the pay range and the inputs.
         refused = await api.http.post(_settings_url(w, "/lock"))
         assert refused.status_code == 409
@@ -298,11 +314,14 @@ def _recorded() -> list[tuple]:
     return [(entry.name, entry.args) for entry in dispatch.recorded()]
 
 
-async def test_suggested_outcomes_are_five_plain_lines(monkeypatch) -> None:
+async def test_suggested_outcomes_are_five_checkable_results_without_targets(monkeypatch) -> None:
     monkeypatch.setattr(llm_router, "invoke_llm", Model())
     job = type("J", (), {"title": "Data Engineer", "jd_markdown": "Run pipelines."})()
-    texts = await generation.suggest_outcomes(None, job=job, job_grade="Junior")
-    assert texts == [o["text"] for o in OUTCOMES]
+    suggested = await generation.suggest_outcomes(None, job=job, job_grade="Junior")
+    assert [r["text"] for r in suggested.results] == [o["text"] for o in OUTCOMES]
+    # The company sets every target: the agents never write one.
+    assert all("target" not in r for r in suggested.results)
+    assert suggested.capabilities == ["Teamwork"]
 
 
 # ── Join and Stay: the candidate's step (spec section 18.4) ──────────────────

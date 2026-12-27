@@ -16,7 +16,7 @@ One report for one candidate and one job, written once and never edited. Every g
 | Who grades | Code, from Miti's internal points. A model never sees or chooses a grade (S-01) |
 | No photograph | The report carries no picture of the candidate |
 | Job levels | Entry Level, Junior, Managerial, Leadership, CXO (V-04) |
-| Outcomes | Exactly five expected outcomes for a job, confirmed by the hiring manager (V-06) |
+| Outcomes | Exactly five agreed results for a job, each with a checkable result and a target the company sets, confirmed by the company before publishing (section 6) |
 | Lock | Confirmed settings are locked. A change needs a reason and writes a new version (V-08) |
 | One job only | Nothing carries over to another job (V-09) |
 | Never locked by monitoring | A proctoring concern is shown and never holds the report or its PDF (W-95) |
@@ -64,9 +64,15 @@ The hiring manager's decision (section 10) and the access panel (section 11) sit
 
 ## 6. Expected outcomes and the job's settings
 
-Before any interview the hiring manager confirms the job level and five outcomes, and answers the joining and stay questions (section 18). The settings then lock.
+Before any interview the hiring manager confirms the job level and the five agreed results, agrees the meaning of the grades, and answers the joining and stay questions (section 18). The settings then lock. Build document 2026-12-27, sections 2, 3 and 7; code in `services/vhint/job_settings.py`.
 
-- The model suggests five outcomes from the job description and level. The hiring manager edits or replaces them, or attaches the job's KPIs or KRAs (PDF or DOCX, up to 10 MB), which are condensed to five with pay removed. The attachment is deleted at the lock.
+- **Levels.** Five levels, each shown with its definition while the job is created and in the settings (`LEVEL_DEFINITIONS`); no examples and no years. A level is suggested from the duties and the reporting line, by fixed rules first (`suggest_level`, also `POST /api/v2/vhint/level-suggestion` on the create screen) and, when they cannot decide, by a model after the job is saved (`pickready.suggest_job_level`, prompt `vhint_job_level`). The client may choose another. Both are stored (`job_vhint_settings.suggested_level`) and the locked contract snapshot records `chosen_level` and `suggested_level` in `context_json`. A lower level than suggested makes the report say "Assessed at <level> level" (`assessed_level_note`).
+- **The five agreed results** are the job's outcomes (`outcomes_json`). Each has a measure, its definition, how it is checked, a result type that can be checked (Number, Amount, Time, Quality level, Date), a target and its importance (High, Medium, Low). At most five. The company sets every target: the agents never write one.
+- **Where they come from.** The company uploads (PDF or DOCX, up to 10 MB) or pastes its KRAs, KPIs, OKRs or a blank appraisal sheet, or asks the agents to recommend them ("Recommend agreed results", prompt `vhint_outcomes` version 4: checkable results, never duties). An appraisal sheet is read through a fail-closed allowlist (`clean_sheet_text`): a table keeps only the columns headed by a measure label, and free text only lines that name a measure and no person, so employee names, ratings and comments are never stored or sent. Behaviours the sheet names are offered for the capabilities. With more than five, the agents pick the five most important; the company edits, adds or removes.
+- **Confirmation.** The company confirms exactly five complete results (`results_confirmed_at`); any edit before the lock asks for the confirmation again. Publish is refused until then (`agreed_results_refusal`, a step of the job's publish checklist). The uploaded file and any pasted text are deleted at publish and at the lock (pasted text also after the suggestion reads it, and at closure, archive and the closure purge). Candidates never see the agreed results.
+- **The grade meanings** (section 7 of the build document: Very High, High, Medium, Low, Not enough information, each with its meaning) are shown in the settings; the hiring team agrees them (`grades_agreed_at`) before the lock.
+- **Leaders' inputs.** The CEO or MD and the department head's statements are shown side by side, only to people who may read leadership input company-wide. Such a person may record that they disagree; both statements are kept, nothing is merged, and the lock waits until what the leaders agreed is recorded. Everybody else sees only whether it is settled.
+- **Importance of AI skills** is the hiring manager's input (Essential, Useful, Not needed), outside the locked set.
 - The outcomes also shape the interview questions. No target is shown to a candidate.
 - When nobody holds the Hiring Manager role, a company administrator may lock, and the record says for whom (W-92, [HIRING_WORKFLOW.md](HIRING_WORKFLOW.md)).
 - **A job whose settings were never locked still gets its report**, from the locked skills. It is stored under settings version 0 and says what it was not told. A later lock writes version 1 beside it.

@@ -16,13 +16,20 @@ from typing import Any
 
 from app.services.vhint import join_stay, spec
 
+#: Five complete agreed results, as the company confirms them (with targets).
 OUTCOMES = [
-    {"text": "Keep the nightly pipelines on time"},
-    {"text": "Cut the repeat incidents"},
-    {"text": "Hand over the on-call rota"},
-    {"text": "Keep month-end close on schedule"},
-    {"text": "Coach the junior engineers"},
+    {"text": measure, "definition": f"How well this job delivers: {measure.lower()}.",
+     "how_checked": "Read from the team's monthly report.", "result_type": kind,
+     "target": target, "importance": "High"}
+    for measure, kind, target in (
+        ("Nightly pipelines finished on time", "Time", "Every night by six"),
+        ("Repeat incidents cut", "Number", "Fewer each quarter"),
+        ("On-call rota handed over", "Date", "By the end of the first quarter"),
+        ("Month-end close kept on schedule", "Time", "On the third working day"),
+        ("Junior engineers coached to work alone", "Quality level", "Each one works alone"),
+    )
 ]
+_SUGGESTED = ("text", "definition", "how_checked", "result_type", "importance")
 
 _HOW = ("Careful", "Early", "Direct", "Patient", "Thorough", "Practical", "Open", "Steady")
 _WHAT = ("review", "handover", "estimate", "message", "decision", "check", "plan", "record")
@@ -100,7 +107,15 @@ class Model:
                 key: {"level": "Offered", "example": "Named in the description."}
                 for key in join_stay.DRIVER_KEYS
             }}
-        return "outcomes", {"outcomes": [o["text"] for o in OUTCOMES]}
+        if "level of one job" in system:
+            return "level", {"level": "Managerial"}
+        return "outcomes", {
+            "results": [
+                {("measure" if key == "text" else key): o[key] for key in _SUGGESTED}
+                for o in OUTCOMES
+            ],
+            "capabilities": ["Teamwork"],
+        }
 
     def _tags(self, payload: dict) -> dict:
         def area(parameter: dict, question: dict) -> str:

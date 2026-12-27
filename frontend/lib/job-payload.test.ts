@@ -134,4 +134,10 @@ describe("buildJdGeneratePayload", () => {
     expect(generate.experience_min_years).toBe(create.experience_min_years);
     expect(generate.experience_max_years).toBe(create.experience_max_years);
   });
+  it("sends the public duties and never a private brief", () => {
+    const payload = buildJdGeneratePayload(completeForm, "  Close the books each month.  ");
+    expect(payload.duties).toBe("Close the books each month.");
+    expect(payload).not.toHaveProperty("key_requirements");
+    expect(buildJdGeneratePayload(completeForm, " ").duties).toBeNull();
+  });
 });

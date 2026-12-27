@@ -118,16 +118,16 @@ export function buildJobCreatePayload(form: JobFormValues) {
  * The Create-JD brief sent to `POST /jobs/generate-jd`. Lives beside
  * `buildJobCreatePayload` because the two carry the same experience band, and
  * when only one was built here the other drifted into a coercion that lost
- * zero. `brief` is the free-text Brief box; the API takes it as the
- * `key_requirements` alias it folds into `skills`.
+ * zero. Every field is PUBLIC: it may appear in the job description (build
+ * document item 11). `duties` is the Main duties box; there is no private brief.
  */
-export function buildJdGeneratePayload(form: JobFormValues, brief: string) {
+export function buildJdGeneratePayload(form: JobFormValues, duties: string) {
   return {
     title: form.title,
     department: form.department || null,
     grade: form.grade || null,
     skills: skillsToArray(form.skills),
-    key_requirements: brief,
+    duties: duties.trim() || null,
     reporting_to: form.reporting_to || null,
     experience_min_years: optionalNumber(form.experience_min_years),
     experience_max_years: optionalNumber(form.experience_max_years),
