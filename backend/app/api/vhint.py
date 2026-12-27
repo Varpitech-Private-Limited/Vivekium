@@ -58,7 +58,6 @@ from app.services import (
     rating,
     report_access,
 )
-from app.services.audit import audit
 from app.services.vhint import job_settings, legacy, reading, spec
 from app.services.vhint.text_rules import EM_DASH, word_count
 from app.workers.dispatch import dispatch_after_commit
@@ -191,12 +190,6 @@ async def put_settings(
     await session.flush()
     await intelligence_requisitions.record_changes(
         session, job.id, actor_user_id=user.user_id, reason=body.reason
-    )
-    # The Intelligence dashboard counts job changes before publishing, with the
-    # person and date (build document 2026-12-27, section 15).
-    await audit(
-        session, tenant_id=user.tenant_id, actor_user_id=user.user_id, action="job_settings_saved",
-        target_type="job", target_id=job.id, metadata={"fields": sorted(sent)},
     )
     if versioned:
         await _reanalyse(session, job.id)

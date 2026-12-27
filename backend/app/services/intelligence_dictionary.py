@@ -733,7 +733,9 @@ DECISION = Input("Shortlist, Hold or Not shortlisted, with the person and date",
 REASON = Input("Not shortlisted reason", CAPTURE)
 PAY = Input("Expected pay, the job's budget and its limit", JOB_CREATION)
 RESULTS = Input("Agreed results", JOB_CREATION)
-EDITS = Input("Job edits before publishing, with the person and date", CAPTURE)
+EDITS = Input("Job changes before publishing, with the person and date", CAPTURE)
+HOLD = Input("Hold and Close, with the person and date", CAPTURE)
+NEW_JOB = Input("Activation as a new job after 30 days", CAPTURE)
 PUBLISHED = Input("Publishing date", CAPTURE)
 CREDIT_USE = Input("Credits used when a report is ready", CAPTURE)
 LOTS = Input("Credits bought and the date they end", CAPTURE)
@@ -903,17 +905,19 @@ _RULES: tuple[Metric, ...] = (
         "job_changes_before_publishing", "governance", "Job changes before publishing", "words",
         "How often each job was changed before it was published, what was changed and by whom.",
         "Shows how settled a job is when it is published.", "Count of saved changes before publishing, by what changed",
-        (EDITS, PUBLISHED), ("Each save counts once for each part it changed.", R_LIST),
+        (EDITS, PUBLISHED), ("Each change counts once for each fact it changed.", R_LIST),
         shape="words", relation="job_changes", period="x.changed_on", num="x.field", total="changes",
         detail="x.field || ', by ' || x.who",
         key="x.change_key", segment="job", empty_reason="No job was changed before publishing.",
     ),
     Metric(
         "jobs_by_validity", "governance", "Jobs under the 30-day rule", "words",
-        "Published jobs that are active, closed or past their 30 days.",
+        "Published jobs that are active, on hold, closed or past their 30 days.",
         "Shows which jobs can still take new assessments.", "Count of published jobs by where they stand",
-        (PUBLISHED,), ("A job is valid for 30 days from publishing. Closing does not stop the count.", R_NEW_JOB, R_LIST),
-        shape="words", relation="jobs", num="x.validity", total="jobs", key="x.job_id", segment="job",
+        (PUBLISHED, HOLD),
+        ("A job is valid for 30 days from publishing. Hold and Close do not stop the count.", R_NEW_JOB, R_LIST),
+        shape="words", relation="jobs", where="x.validity IS NOT NULL", num="x.validity", total="jobs",
+        key="x.job_id", segment="job",
         empty_reason="No job has been published yet.",
     ),
     Metric(
@@ -922,6 +926,39 @@ _RULES: tuple[Metric, ...] = (
         "The job's 30th day minus today", (PUBLISHED,), ("Counts calendar days, as the job page does.", R_LIST),
         shape="duration", relation="jobs", where="x.validity = 'Active'", start="x.today", end="x.ends_on",
         key="x.job_id", segment="job", calendar=True, empty=NOT_APPLICABLE, empty_reason="No job is active.",
+    ),
+    Metric(
+        "job_days_on_hold", "governance", "Days spent on hold", "days",
+        "Days published jobs spent on hold, within their 30 days.", "Shows how long hiring was paused.",
+        "Sum of the days from each hold to its removal, or to today, never past the 30th day",
+        (HOLD,), ("Each job's days are in its record.", R_LIST),
+        shape="sum", relation="jobs", where="x.days_on_hold > 0", num="x.days_on_hold", key="x.job_id",
+        segment="job", empty_reason="No job has been on hold.",
+    ),
+    Metric(
+        "jobs_activated_as_new", "governance", "Jobs activated again as new", "count",
+        "Jobs created from an earlier job after its 30 days ended.",
+        "Shows how often hiring had to start a new 30 days.", "Count of jobs activated from an earlier job",
+        (NEW_JOB,), (R_NEW_JOB, R_LIST),
+        shape="count", relation="jobs", num="x.previous_job_id IS NOT NULL", key="x.job_id", segment="job",
+        empty=NOT_APPLICABLE, empty_reason="No job has been activated again as new.",
+    ),
+    Metric(
+        "new_job_days_added", "governance", "Days added by a new job", "days",
+        "For a job activated as new, days from publishing the earlier job to publishing the new one.",
+        "Shows the time a new 30 days added to the hiring.", "New job's publishing date minus the earlier job's",
+        (NEW_JOB, PUBLISHED), ("Counts calendar days.", R_LIST),
+        shape="duration", relation="jobs", where="x.previous_job_id IS NOT NULL", start="x.earlier_published_on",
+        end="x.published_on", key="x.job_id", segment="job", calendar=True, empty=NOT_APPLICABLE,
+        empty_reason="No job activated as new has been published.",
+    ),
+    Metric(
+        "new_job_candidates_carried", "governance", "Candidates carried to a new job", "count",
+        "Candidates of an earlier job carried to the job activated from it.",
+        "Shows how many candidates a new 30 days affected.", "Sum of candidates carried from the earlier job",
+        (NEW_JOB,), ("Their earlier reports stay readable and are never charged again.", R_LIST),
+        shape="sum", relation="jobs", where="x.previous_job_id IS NOT NULL", num="x.carried", key="x.job_id",
+        segment="job", empty=NOT_APPLICABLE, empty_reason="No job has been activated again as new.",
     ),
     # Credits: cost.
     Metric(

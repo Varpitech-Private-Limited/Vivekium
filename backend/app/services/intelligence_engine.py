@@ -255,19 +255,8 @@ def _likely_sql(part: str, old: str) -> str:
 #: Where the agreed results came from (`vhint.spec.OUTCOME_SOURCES`).
 _RESULT_SOURCES = {"ai": "Recommended by our agents", "kpi": "Uploaded or pasted by the company",
                    "edited": "Written by the company"}
-#: What a saved job edit changed, in words; anything else reads from its name.
-_EDIT_LABELS = {
-    "title": "Job title", "jd_markdown": "Job description", "jd_json": "Job description",
-    "job_description": "Job description", "job_jd_document_edited": "Job description",
-    "department": "Department", "department_id": "Department", "level": "Job level", "job_grade": "Job level",
-    "location": "Location", "work_location": "Location", "experience_min_years": "Experience",
-    "experience_max_years": "Experience", "hiring_team": "Hiring team", "requisition": "Requisition",
-    "outcomes": "Agreed results", "pay_min_inr": "Pay", "pay_max_inr": "Pay", "pay_limit_inr": "Pay",
-    "job_compensation_set": "Pay", "job_skills_saved": "Skills", "join_stay": "Join and Stay inputs",
-}
-#: The audit actions that save a part of a job; the first two name their fields.
-_EDIT_ACTIONS = ("job_patched", "job_settings_saved", "job_skills_saved", "job_compensation_set",
-                 "job_jd_document_edited")
+#: What a change before publishing changed, in the requisition's words.
+_FACT_LABELS = {name: label for name, (label, _) in intelligence_requisitions.FACTS.items()}
 
 
 def _sj(ctx: Context) -> str:
@@ -467,22 +456,28 @@ _RELATIONS: dict[str, tuple[tuple[str, ...], str]] = {
         CROSS JOIN LATERAL jsonb_array_elements(CASE jsonb_typeof(v.outcomes_json) WHEN 'array'
                                                 THEN v.outcomes_json ELSE '[]'::jsonb END) WITH ORDINALITY AS m(item, n)"""),
     "job_changes": ((), f"""
-        SELECT sj.*, NULL::uuid AS link_id, a.id::text || ':' || f.field AS change_key, a.at,
-               {_on('a.at', 'changed_on')}, {_case("f.field", _EDIT_LABELS, "initcap(replace(f.field, '_', ' '))")} AS field,
+        SELECT sj.*, NULL::uuid AS link_id, e.id AS change_key, e.occurred_at AS at,
+               {_on('e.occurred_at', 'changed_on')},
+               {_case("e.field", _FACT_LABELS, "initcap(replace(e.field, '_', ' '))")} AS field,
                COALESCE(u.full_name, u.email, 'Not recorded') AS who
-        FROM audit_log a JOIN sj ON a.target_type = 'job' AND a.target_id = sj.job_id::text
-        CROSS JOIN LATERAL jsonb_array_elements_text(
-            CASE WHEN a.action IN ('job_patched', 'job_settings_saved')
-                 THEN COALESCE(a.metadata_json -> 'fields', '[]'::jsonb) ELSE jsonb_build_array(a.action) END) AS f(field)
-        LEFT JOIN users u ON u.id = a.actor_user_id
-        WHERE a.tenant_id = :tid AND a.action IN ({", ".join(f"'{x}'" for x in _EDIT_ACTIONS)})
-          AND (sj.ratified_at IS NULL OR a.at < sj.ratified_at)"""),
+        FROM job_lifecycle_events e JOIN sj ON sj.job_id = e.job_id
+        LEFT JOIN users u ON u.id = e.actor_user_id
+        WHERE e.tenant_id = :tid AND e.kind = 'changed_before_publish'"""),
     "jobs": ((), f"""
         SELECT sj.*, NULL::uuid AS link_id, {_on('j.posting_end_date', 'ends_on')},
-               {_on('sj.ratified_at', 'published_on')},
-               CASE WHEN j.posting_end_date <= :now THEN 'Past 30 days'
-                    WHEN j.closed_at IS NOT NULL THEN 'Closed' ELSE 'Active' END AS validity
-        FROM sj JOIN jobs j ON j.id = sj.job_id WHERE sj.ratified_at IS NOT NULL"""),
+               {_on('sj.ratified_at', 'published_on')}, j.previous_job_id, p.title AS earlier_title,
+               {_on('p.ratified_at', 'earlier_published_on')},
+               CASE WHEN sj.ratified_at IS NULL THEN NULL
+                    WHEN j.posting_end_date <= :now THEN 'Past 30 days'
+                    WHEN j.closed_at IS NOT NULL THEN 'Closed'
+                    WHEN j.held_at IS NOT NULL THEN 'On hold' ELSE 'Active' END AS validity,
+               (SELECT COALESCE(sum(GREATEST(
+                           {_local("LEAST(COALESCE((SELECT min(r.occurred_at) FROM job_lifecycle_events r WHERE r.job_id = h.job_id AND r.kind = 'hold_removed' AND r.occurred_at >= h.occurred_at), :now), j.posting_end_date)")}::date
+                           - {_local('h.occurred_at')}::date, 0)), 0)
+                  FROM job_lifecycle_events h WHERE h.job_id = j.id AND h.kind = 'held') AS days_on_hold,
+               (SELECT count(*) FROM job_candidate_links c
+                 WHERE c.job_id = j.id AND c.carried_from_link_id IS NOT NULL) AS carried
+        FROM sj JOIN jobs j ON j.id = sj.job_id LEFT JOIN jobs p ON p.id = j.previous_job_id"""),
     "charges": ((), f"""
         SELECT sj.*, e.job_candidate_link_id AS link_id, -e.subunits_delta / {SUBUNITS_PER_CREDIT}.0 AS credits,
                e.created_at, {_on('e.created_at', 'charged_on')}
@@ -933,7 +928,8 @@ async def _records(ctx: Context, metric: Metric, word: str | None = None) -> tup
     label = {
         "slots": "'Position ' || x.number", "reqs": "x.job_title", "recruiters": "x.recruiter_name",
         "actions": "x.action_label || ': ' || x.owner_name || ' (' || x.role_label || ')'",
-        "jobs": "x.job_title", "job_changes": "x.job_title", "measures": "x.job_title",
+        "jobs": "x.job_title || COALESCE(', activated from ' || x.earlier_title, '')",
+        "job_changes": "x.job_title", "measures": "x.job_title",
         "lots": "'Credits ending ' || COALESCE(to_char(x.ends_on, 'DD Mon YYYY'), 'never')",
     }.get(
         relation,

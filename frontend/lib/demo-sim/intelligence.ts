@@ -575,7 +575,8 @@ const SPECS: Record<string, Spec> = {
       "email_to_completion", "ai_match_vhint_differ", "agreed_results_source", "agreed_result_reached",
       "performance_after_joining", "compensation_fit", "join_grade_outcome", "report_to_decision",
       "waiting_for_decision", "not_shortlisted_reasons", "job_changes_before_publishing", "jobs_by_validity",
-      "job_days_left", "credits_used", "credit_balance", "credit_days_left", "reports_waiting_for_credits",
+      "job_days_left", "job_days_on_hold", "jobs_activated_as_new", "new_job_days_added",
+      "new_job_candidates_carried", "credits_used", "credit_balance", "credit_days_left", "reports_waiting_for_credits",
     ].map((id): [string, Spec] => [id, { rows: () => [], word: () => "", start: () => null, end: () => null }]),
   ),
 };

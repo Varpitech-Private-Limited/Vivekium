@@ -26,8 +26,9 @@ pytestmark = pytest.mark.skipif(not run(schema_is_current()), reason=SKIP_REASON
 
 #: Every row of section 15 and the measures that show it.
 SECTION_15 = {
-    "Job changes": ("job_changes_before_publishing",),
-    "30-day rule": ("jobs_by_validity", "job_days_left"),
+    "Job changes": ("job_changes_before_publishing", "jobs_activated_as_new", "new_job_days_added",
+                    "new_job_candidates_carried"),
+    "30-day rule": ("jobs_by_validity", "job_days_left", "job_days_on_hold", "jobs_activated_as_new"),
     "AI Match": ("ai_match_grades", "ai_match_sent"),
     "Assessments": ("assessments_sent", "assessments_completed", "assessment_status", "email_to_completion"),
     "V-HINT": ("vhint_overall_result", "ai_match_vhint_differ"),
@@ -123,11 +124,11 @@ class World(Company):
             i=at("2026-11-01"), e=at(ends), u=credits * SUBUNITS_PER_CREDIT,
         )
 
-    def edit(self, job: uuid.UUID, action: str, day: str, fields: list[str] | None = None) -> None:
+    def event(self, job: uuid.UUID, kind: str, day: str, field: str | None = None) -> None:
+        """A `job_lifecycle_events` row, as `job_lifecycle.record` writes it."""
         self.sql(
-            "INSERT INTO audit_log (id, tenant_id, actor_user_id, action, target_type, target_id, metadata_json, at) "
-            "VALUES (gen_random_uuid(), :t, :u, :a, 'job', :j, CAST(:m AS jsonb), :at)",
-            u=self.owner.user_id, a=action, j=str(job), m=json.dumps({"fields": fields or []}), at=at(day),
+            "INSERT INTO job_lifecycle_events (tenant_id, job_id, kind, field, actor_user_id, occurred_at) "
+            "VALUES (:t, :j, :k, :f, :u, :at)", j=job, k=kind, f=field, u=self.owner.user_id, at=at(day),
         )
 
     def words(self, metric_id: str, **filters: Any) -> dict[str, int]:
@@ -287,12 +288,13 @@ def test_credits_by_job_level_and_month(co: World) -> None:
 
 def test_job_changes_before_publishing_and_the_30_days(co: World) -> None:
     job = co.job("Engineer", approved="2026-12-10")
-    co.edit(job, "job_patched", "2026-12-01", ["title", "department"])
-    co.edit(job, "job_settings_saved", "2026-12-02", ["outcomes"])
-    co.edit(job, "job_patched", "2026-12-11", ["title"])  # after publishing: not counted
+    co.event(job, "changed_before_publish", "2026-12-01", "title")
+    co.event(job, "changed_before_publish", "2026-12-01", "department")
+    co.event(job, "changed_before_publish", "2026-12-02", "location")
+    co.event(job, "published", "2026-12-10")
     card = co.cards()["job_changes_before_publishing"]
     assert card["display"] == "3 changes"
-    assert co.words("job_changes_before_publishing") == {"Job title": 1, "Department": 1, "Agreed results": 1}
+    assert co.words("job_changes_before_publishing") == {"Job title": 1, "Department": 1, "Job location": 1}
     title = co.records("job_changes_before_publishing", "Job title")
     assert [r["detail"] for r in title] == [f"Job title, by {co.owner.name}"]
     co.sql("UPDATE jobs SET posting_start_date = :p WHERE id = :j", p=at("2026-12-10"), j=job)
@@ -301,11 +303,39 @@ def test_job_changes_before_publishing_and_the_30_days(co: World) -> None:
     closed = co.job("Closed job", approved="2026-12-01")
     co.sql("UPDATE jobs SET posting_start_date = :p, closed_at = :c WHERE id = :j",
            p=at("2026-12-01"), c=at("2026-12-15"), j=closed)
-    assert co.words("jobs_by_validity") == {"Active": 1, "Past 30 days": 1, "Closed": 1}
+    held = co.job("Held job", approved="2026-12-05")
+    co.sql("UPDATE jobs SET posting_start_date = :p, held_at = :h WHERE id = :j",
+           p=at("2026-12-05"), h=at("2026-12-18"), j=held)
+    co.event(held, "held", "2026-12-06")
+    co.event(held, "hold_removed", "2026-12-09")
+    co.event(held, "held", "2026-12-18")
+    assert co.words("jobs_by_validity") == {"Active": 1, "Past 30 days": 1, "Closed": 1, "On hold": 1}
     left = co.detail("job_days_left")
     # Published 10 December: the 30 days end on 9 January, 19 days after 21 December.
     assert (left["sample_size"], left["value"]) == (1, 19)
     assert [r["label"] for r in co.records("jobs_by_validity", "Past 30 days")] == ["Old job"]
+    # 6 to 9 December, then 18 December to today, 21 December.
+    assert co.cards()["job_days_on_hold"]["value"] == 6
+
+
+def test_a_job_activated_as_new_counts_once_and_links_the_earlier_one(co: World) -> None:
+    earlier = co.job("Engineer", approved="2026-10-01")
+    old_link = co.person_on(earlier, "Asha", pre=92)
+    co.analysed(earlier, old_link, "High", "2026-10-10", _report("High"))
+    renewed = co.job("Engineer", approved="2026-11-15")
+    co.sql("UPDATE jobs SET previous_job_id = :p WHERE id = :j", p=earlier, j=renewed)
+    carried = co.person_on(renewed, "Asha again", pre=92)
+    co.sql("UPDATE job_candidate_links SET carried_from_link_id = :o WHERE id = :l", o=old_link, l=carried)
+    co.event(renewed, "activated_as_new", "2026-11-14")
+    cards = co.cards()
+    assert cards["jobs_activated_as_new"]["value"] == 1
+    assert cards["new_job_candidates_carried"]["value"] == 1
+    # 1 October to 15 November.
+    assert cards["new_job_days_added"]["value"] == 45
+    assert [r["label"] for r in co.records("jobs_activated_as_new")] == ["Engineer, activated from Engineer"]
+    # The earlier report is counted once, on the job it was written for.
+    assert cards["vhint_overall_result"]["value"] == 1
+    assert co.words("vhint_overall_result", job_id=renewed) == {}
 
 
 def test_every_new_measure_is_honest_when_empty(co: World) -> None:
