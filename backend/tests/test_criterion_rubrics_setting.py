@@ -15,7 +15,7 @@ from app.core.config import get_settings
 from app.prompts import registry
 from app.services import llm_router, rating
 from app.services.assessment_contract import ContractSkill
-from app.services.assessment_conversation import inputs, slots, writer
+from app.services.assessment_conversation import inputs, writer
 from app.services.miti import interview, items
 from harness.doubles import interview_model
 from tests import miti_fixtures as mf
@@ -49,8 +49,13 @@ async def _write(monkeypatch):
     job = _job()
     personal = inputs.personal_context(parsed={}, resume_text="I ran the close.", passages=(), project_evidence="",
                                        degraded=(), answers=[])
-    result = await writer.write(None, slots.plan_for(job.contract.skills, "Junior")[0], job, personal,
-                                avoid=[], related=[], attempts=1)
+    from app.services.assessment_conversation import coverage
+
+    ledger = coverage.new_ledger(job.contract.skills, [])
+    written = await writer.write_set(None, job, personal, ledger, avoid=[], attempts=1,
+                                     write_for=[coverage.conversation_items(ledger)[0]["id"]])
+    result = await writer.rubric_for(None, job, writer.rubric_slot(job, written.questions[0], 1), attempts=1,
+                                     deadline=30.0)
     return result, router
 
 
@@ -121,35 +126,8 @@ async def test_on_a_criteria_rubric_is_marked_with_its_schema_and_recorded(monke
     assert items.GRADING_KEY in record.ai_evaluation_json
 
 
-async def test_off_the_probe_and_the_separation_check_are_inert(monkeypatch) -> None:
-    from app.services import answer_classification, conversation_guardrails
-    from app.services.assessment_conversation import followup, turns
-
-    monkeypatch.setattr(get_settings(), "content_aware_probe", True)
+async def test_off_the_separation_check_is_inert(monkeypatch) -> None:
     monkeypatch.setattr(get_settings(), "rubric_separation_check", True)
-
-    async def substantive(**kwargs):
-        return answer_classification.Classification(
-            label="substantive", confidence="high", reason="x", needs_rechallenge=False, scorable=True)
-
-    monkeypatch.setattr(answer_classification, "classify", substantive)
-    calls = []
-
-    async def router(task, messages, **kwargs):
-        calls.append(task)
-        return json.dumps(interview_model.write(json.loads(messages[1]["content"])))
-
-    monkeypatch.setattr(llm_router, "invoke_llm", router)
-    from datetime import datetime, timezone
-
-    taken = turns.Taken(
-        conversation_id=uuid.uuid4(), turn_seq=1, question_id=uuid.uuid4(), prompt="Why retries?", extra_kind=None,
-        input_kind="typed", text=ANSWER, words=followup.word_count(ANSWER),
-        guard=conversation_guardrails.inspect_answer(ANSWER), now=datetime.now(timezone.utc), position=1,
-        rubric=CRITERIA_RUBRIC,
-    )
-    judged, _ = await turns.judge_answer(taken)
-    assert judged.probe is None and calls == []
     result, router_used = await _write(monkeypatch)
     assert not result.degraded and all("weak" not in json.dumps(r[3]) for r in router_used.sent)
 

@@ -75,8 +75,9 @@ logger = logging.getLogger(__name__)
 SAMPLE_RATE = 16000
 MEDIA_ENCODING = "pcm"
 #: How long the per-interview counters and the turn record outlive the last
-#: issue. An interview runs 60 minutes plus paused time.
-_COUNTER_TTL_SECONDS = 2 * 3600
+#: issue. An interview runs 90 minutes, plus extra time an employer allowed
+#: (at most three hours) and paused time.
+_COUNTER_TTL_SECONDS = 6 * 3600
 _MINUTE = 60
 #: The account and tenant windows: ten one-minute buckets, each kept for the
 #: window.

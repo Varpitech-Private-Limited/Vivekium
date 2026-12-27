@@ -177,6 +177,9 @@ _check_registry()
 TaskType = Literal[
     # ── The candidate-facing conversation ──
     "conversation_turn",
+    # One answer read for every sub-parameter it touched (Final Build Document
+    # 13C): the smaller model, as every live turn.
+    "interview_coverage",
     # ── Job setup ──
     "jd_generation",
     "skills_drafting",
@@ -203,7 +206,6 @@ TaskType = Literal[
     # (pickready.generate_candidate_questions) and live, one ahead
     # (pickready.write_interview_question).
     "interview_question_writing",
-    "coding_quality_review",
     # ── Background verification (add-features spec 2026-09-05) ──
     "bgv_reply_extraction",
     # ── Web research (BD Portal AI Reach, Company Profile research) ──
@@ -347,6 +349,7 @@ TASK_TIMEOUTS: dict[str, float] = {
     #    flash-model era put it, so the candidate-facing latency contract is
     #    unmoved by the vendor change.
     "conversation_turn": 12.0,
+    "interview_coverage": 12.0,
     # ── GENERATIVE interactive: a request handler is blocked and the output is
     #    a DOCUMENT. This is the one number the model consolidation genuinely
     #    moved, and it is worth stating why rather than letting a reader assume
@@ -415,9 +418,6 @@ TASK_TIMEOUTS: dict[str, float] = {
     # Background: one question and its rubric. A live one is written while the
     # candidate's clock is paused, so it is bounded like `answer_evaluation`.
     "interview_question_writing": 60.0,
-    # Background, inside the submission task. One review with reasoning and
-    # verbatim citations, the same size of job as `answer_evaluation`.
-    "coding_quality_review": 60.0,
     # Background, on Sol: one rubric, or one adjudicating grade with reasoning.
     "rubric_writing": 60.0,
     "answer_adjudication": 60.0,
@@ -439,6 +439,7 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     # is 26s and must stay above this number, or the loop's own deadline would
     # be tighter than one router call and the second attempt could never run.
     "conversation_turn": 24.0,
+    "interview_coverage": 24.0,
     # The generative-interactive exception. See TASK_TIMEOUTS above.
     "jd_generation": 50.0,
     "assessment_context": 50.0,
@@ -466,7 +467,6 @@ TASK_TOTAL_BUDGET: dict[str, float] = {
     "answer_evaluation": 140.0,
     # One full attempt and a short second one; the writer's own loop asks again.
     "interview_question_writing": 90.0,
-    "coding_quality_review": 140.0,
     "rubric_writing": 140.0,
     "answer_adjudication": 140.0,
     "prompt_optimisation": 300.0,
@@ -527,7 +527,6 @@ NEVER_COMPRESSED_TASKS: frozenset[str] = frozenset(
         "dimension_evaluation",
         "answer_evaluation",
         "answer_adjudication",
-        "coding_quality_review",
         "yukti_matching",
     }
 )
@@ -546,6 +545,7 @@ NEVER_COMPRESSED_TASKS: frozenset[str] = frozenset(
 # just makes the caller wait longer to hear it.
 TASK_RETRY_BUDGET: dict[str, int] = {
     "conversation_turn": 2,
+    "interview_coverage": 2,
     "jd_generation": 3,
     "skills_drafting": 3,
     "leadership_draft": 3,
@@ -563,7 +563,6 @@ TASK_RETRY_BUDGET: dict[str, int] = {
     "project_evidence": 3,
     "answer_evaluation": 3,
     "interview_question_writing": 2,
-    "coding_quality_review": 3,
     # TWO, NOT THREE, and both are interactive. Measured on the live pilot
     # 2026-09-08: the judge timed out at 25 seconds, the router spent a second
     # full attempt on it, and the retry alone consumed more than the remaining
@@ -1046,6 +1045,7 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     # Interactive, short output. A candidate is waiting; a call here that could
     # cost a fifth of a dollar has a prompt that has gone wrong.
     "conversation_turn": 0.20,
+    "interview_coverage": 0.20,
     # Interactive, document output.
     "jd_generation": 0.25,
     # Judged over a pack of retrieved web pages, and carrying the largest output
@@ -1073,8 +1073,6 @@ TASK_COST_CEILING_USD: dict[str, float] = {
     "answer_evaluation": 0.25,
     # 4096 output tokens on the reasoning tier: the `answer_evaluation` row.
     "interview_question_writing": 0.25,
-    # The same row as `answer_evaluation`, the same size of judging call.
-    "coding_quality_review": 0.25,
     # A source pack in and 3072 tokens out on the reasoning tier: the
     # company_profile_research row, which reads the same pack.
     "leadership_draft": 0.40,

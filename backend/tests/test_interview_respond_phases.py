@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
 from sqlalchemy import text
 
 from app.core import kv
@@ -20,6 +21,12 @@ from app.services.assessment_conversation import turns
 from tests import conversation_world as cw
 from tests import interview_world as iw
 from tests.test_interview_engine import _answers, candidate, world  # noqa: F401  (fixtures)
+
+
+@pytest.fixture(autouse=True)
+def _coverage_agent(monkeypatch):
+    """The conversation agent, scripted (`interview_world.script_agent`)."""
+    return iw.script_agent(monkeypatch)
 
 
 async def test_five_answers_for_one_turn_are_judged_once_and_written_once(
@@ -54,7 +61,7 @@ async def test_five_answers_for_one_turn_are_judged_once_and_written_once(
         iw.ok(tab.start())
         seq = tab.view["turn_seq"]
         with ThreadPoolExecutor(max_workers=5) as pool:
-            answers = list(pool.map(lambda _: tab.respond(iw.LONG, turn_seq=seq), range(5)))
+            answers = list(pool.map(lambda _: tab.respond(iw.FULL, turn_seq=seq), range(5)))
     assert sorted(a.status_code for a in answers) == [200, 409, 409, 409, 409], [a.text for a in answers]
     assert len(judged) == 1 and row_free == [True]
     assert len(await _answers(world)) == 1
@@ -79,7 +86,7 @@ async def test_with_no_store_for_the_claim_the_answer_is_refused_unjudged(
         tab = iw.Tab(http, world)
         iw.ok(tab.start())
         monkeypatch.setattr(turns.kv, "set_if_absent", _down)
-        refused = tab.respond(iw.LONG)
+        refused = tab.respond(iw.FULL)
     assert refused.status_code == 503
     assert refused.json()["detail"] == turns.CLAIM_UNAVAILABLE_DETAIL
     assert judged == [] and await _answers(world) == []
@@ -105,5 +112,5 @@ async def test_the_classifier_is_attributed_to_the_conversations_company(
     with iw.client(candidate) as http:
         tab = iw.Tab(http, world)
         iw.ok(tab.start())
-        iw.ok(tab.respond(iw.LONG, turn_seq=tab.view["turn_seq"]))
+        iw.ok(tab.respond(iw.FULL, turn_seq=tab.view["turn_seq"]))
     assert seen and set(seen) == {world.tenant}
