@@ -4,7 +4,7 @@ One customer, one job, two applicants (one assessed, one rival who only
 applies), from an empty funded tenant to the recruiter reading the executive
 profile, over the real routes, in CONTRACT v10's order (JD, skills drafted
 from it, Save Skills, the Final Job Posting
-preview, publish, and the first application freezing the JD and skills), with exactly one service faked at its
+preview, and publish freezing the JD and skills), with exactly one service faked at its
 boundary: the model (at the router), plus the in-memory object store standing in
 for S3 as infrastructure. The sequence lives in `harness.golden_journey` so
 this module and the harness scenario drive the same journey.
@@ -269,14 +269,14 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
             "SELECT id FROM assessment_conversations WHERE job_candidate_link_id = :l",
             l=str(state.link),
         ), "applying created an assessment"
-        # CONTRACT v10: the FIRST genuine application froze the job, in its own
-        # transaction; the rival's added nothing.
+        # Build document section 9: publication froze the job; the two
+        # applications added nothing.
         snapshots = await _rows(
             "SELECT id, source, locked_by_link_id FROM job_skill_snapshots WHERE job_id = :j",
             j=job,
         )
         assert [(row.source, row.locked_by_link_id) for row in snapshots] == [
-            ("application", state.link)
+            ("publish", None)
         ], snapshots
         state.responses["frozen_snapshot"] = snapshots[0].id
         frozen_context = await _rows(
@@ -361,7 +361,7 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
         )
         row = rows[0]
         assert row.started_at is not None
-        # The start BINDS the snapshot the application took; it writes none.
+        # The start BINDS the snapshot publication took; it writes none.
         assert row.skill_snapshot_id == state.responses["frozen_snapshot"]
         assert len(await _rows(
             "SELECT id FROM job_skill_snapshots WHERE job_id = :j", j=job
