@@ -324,7 +324,6 @@ export function seedIntelligence(now: Date = new Date()): IntelligenceStore {
       ([action_type, label, hours]) => item(NORTHWIND, "action_sla", `${label}, Hours allowed: ${hours}`, { action_type, hours }, start, null, action_type),
     ),
     item(NORTHWIND, "outcome_window", "90, 180", { days: "90, 180" }, start, null),
-    item(NORTHWIND, "prediction_rule", "Likely to join, Very High, High", { prediction: "joining", positive_words: ["Very High", "High"] }, start, null, "joining"),
     item(NORTHWIND, "prediction_rule", "Likely to stay, Very High, High", { prediction: "stay", positive_words: ["Very High", "High"] }, start, null, "stay"),
     item(NORTHWIND, "metric_target", "Offer acceptance rate, Target: 85, Hiring plan for the year", { metric_id: "offer_acceptance_rate", value: 85, source: "Hiring plan for the year" }, start, null, "offer_acceptance_rate"),
     item(NORTHWIND, "metric_target", "Time to shortlist, Target: 4, Recruitment team agreement", { metric_id: "time_to_shortlist", value: 4, source: "Recruitment team agreement" }, start, null, "time_to_shortlist"),

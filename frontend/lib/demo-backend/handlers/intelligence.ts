@@ -43,7 +43,7 @@ function viewer() {
 const body = (value: unknown) => (value && typeof value === "object" ? (value as Record<string, unknown>) : {});
 
 route("GET", "/intelligence/overview", answer(({ query }) => overview(context(getState(), viewer(), readFilters(query)))));
-route("GET", "/intelligence/metrics/:id", answer(({ params, query }) => detail(context(getState(), viewer(), readFilters(query)), params.id, query.get("segment_by"))));
+route("GET", "/intelligence/metrics/:id", answer(({ params, query }) => detail(context(getState(), viewer(), readFilters(query)), params.id, query.get("segment_by"), query.get("word"))));
 route("GET", "/intelligence/filters", answer(() => filterChoices(context(getState(), viewer()))));
 
 route("GET", "/intelligence/configuration", answer(() => configuration(context(getState(), viewer()))));

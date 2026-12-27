@@ -187,8 +187,6 @@ interface AppRow {
   stayWord: string | null;
 }
 
-const OVERALL_BY_GRADE: Record<string, string> = { "Very High": "Highly Matching", High: "Matching", Medium: "Partly Matching", Low: "Not Matching" };
-const GRADE_ORDER = ["Highly Matching", "Matching", "Partly Matching", "Not Matching"];
 
 function owners(ctx: Pick<Ctx, "state">, info: JobInfo): { role: string; label: string; name: string }[] {
   const seats = ctx.state.access.assignments
@@ -250,7 +248,7 @@ function liveApp(ctx: Ctx, info: JobInfo, application: Application): AppRow {
     exited: outcome?.exited_on ?? null,
     observed: outcome?.observed_on ?? null,
     rejected: application.stage === "Closed" && application.outcome !== "Selected" ? when((entry) => entry.stage === "Closed") : null,
-    phrase: report ? OVERALL_BY_GRADE[report.overall] ?? null : null,
+    phrase: report ? report.overall : null,
     params: report ? Object.entries(report.parameters).flatMap(([label, { grade }]) => (grade ? [[label, grade] as [string, string]] : [])) : [],
     joinWord: null,
     stayWord: null,
@@ -446,7 +444,6 @@ const predictions = (ctx: Ctx) =>
       const first = joiners(ctx).find((row) => row.link_id === app.link_id && row.first);
       return {
         ...app,
-        joinOutcome: app.joinWord === null ? null : app.joined ? true : app.declined ? false : null,
         stayOutcome: app.stayWord !== null && first?.matured && first.verified ? !first.leftEarly : null,
       };
     }),
@@ -532,10 +529,6 @@ const SPECS: Record<string, Spec> = {
   stage_conversion_rate: { rows: asRows(stages), period: (row) => d(row.created), num: (row) => Boolean(row.progressed), state: (row) => STAGE_LABELS[row.stage as string] ?? null },
   vhint_overall_result: { rows: asRows(analyses), period: (row) => d(A(row).created), word: (row) => A(row).phrase!, state: (row) => A(row).phrase },
   vhint_parameter_result: { rows: asRows(parameters), period: (row) => d(A(row).created), word: (row) => String(row.word), state: (row) => String(row.word) },
-  joining_prediction_accuracy: {
-    rows: asRows(predictions), period: (row) => d(A(row).created), where: (row) => row.joinOutcome !== null,
-    num: (row, ctx) => positiveWords(ctx, "joining").includes(A(row).joinWord!) === row.joinOutcome,
-  },
   stay_prediction_accuracy: {
     rows: asRows(predictions), period: (row) => A(row).joined, where: (row) => row.stayOutcome !== null && row.stayOutcome !== undefined,
     num: (row, ctx) => positiveWords(ctx, "stay").includes(A(row).stayWord!) === row.stayOutcome,
@@ -567,6 +560,18 @@ const SPECS: Record<string, Spec> = {
   scope_change_rate: { ...REQS, where: (row) => R(row).baseline_fields > 0, num: (row) => R(row).changed_fields, den: (row) => R(row).baseline_fields },
   priority_change_count: { ...REQS, num: (row) => R(row).priority_changes },
   exception_rate: { ...REQS, num: (row) => R(row).exceptions > 0 },
+  // shortcut: the section 15 rows read facts the demo company does not hold
+  // (AI Match words, decisions with reasons, credits, job edits), so they show
+  // as waiting for first activity; simulate them when the demo seeds those facts.
+  ...Object.fromEntries(
+    [
+      "ai_match_grades", "ai_match_sent", "assessments_sent", "assessments_completed", "assessment_status",
+      "email_to_completion", "ai_match_vhint_differ", "agreed_results_source", "agreed_result_reached",
+      "performance_after_joining", "compensation_fit", "join_grade_outcome", "report_to_decision",
+      "waiting_for_decision", "not_shortlisted_reasons", "job_changes_before_publishing", "jobs_by_validity",
+      "job_days_left", "credits_used", "credit_balance", "credit_days_left", "reports_waiting_for_credits",
+    ].map((id): [string, Spec] => [id, { rows: () => [], word: () => "", start: () => null, end: () => null }]),
+  ),
 };
 
 /* From rows to a figure ------------------------------------------------------ */
@@ -651,9 +656,8 @@ function judge(ctx: Ctx, metric: DictMetric, spec: Spec, all: Row[]): Result {
     for (const row of rows) words.set(spec.word!(row), (words.get(spec.word!(row)) ?? 0) + 1);
     if (!words.size) return result("waiting", { reason: metric.empty_reason });
     const links = new Set(rows.map((row) => row.link_id)).size;
-    if (metric.id === "vhint_parameter_result") return result("available", { value: `${links} analysed`, text: `${links} analysed`, sample_size: links });
-    const top = [...words].sort((a, b) => b[1] - a[1] || GRADE_ORDER.indexOf(a[0]) - GRADE_ORDER.indexOf(b[0]))[0];
-    return result("available", { value: top[0], numerator: top[1], denominator: links, sample_size: links, text: `${top[0]} (${top[1]} of ${links})` });
+    const noun = links === 1 && metric.total?.endsWith("s") ? metric.total.slice(0, -1) : metric.total;
+    return result("available", { value: links, sample_size: links, text: `${links} ${noun}` });
   }
   const unstated = missingKinds(ctx, metric);
   const needed = unstated.map((kind) => kind.label);
@@ -1069,13 +1073,14 @@ function costRecords(ctx: Ctx, metric: DictMetric, book: Ledger) {
   return { records: list, total: list.length };
 }
 
-function records(ctx: Ctx, metric: DictMetric, spec: Spec) {
+function records(ctx: Ctx, metric: DictMetric, spec: Spec, word: string | null = null) {
   const graded = ["analyses", "parameters", "predictions"].includes(RELATION_OF[metric.id]);
   const mayName = holds(ctx.me, graded ? "view_candidate_reports" : "view_review_screen");
   let rows = counted(ctx, spec, spec.rows(ctx));
   if (metric.shape === "duration") rows = rows.filter((row) => spec.start!(row) !== null && spec.end!(row, ctx) !== null);
   else if (metric.shape === "count" && spec.num) rows = rows.filter((row) => spec.num!(row, ctx));
   else if (metric.shape === "ratio" && spec.den) rows = rows.filter((row) => spec.den!(row) > 0);
+  if (word !== null) rows = rows.filter((row) => spec.word!(row) === word);
   const at = (row: Row) => spec.period?.(row) ?? (T(row).started !== undefined && RELATION_OF[metric.id] === "actions" ? d(T(row).started) : row.info.approvedAt === null ? null : dayOf(row.info.approvedAt));
   const sorted = rows.map((row) => ({ row, at: at(row) })).sort((a, b) => (b.at ?? "").localeCompare(a.at ?? "") || a.row.info.id.localeCompare(b.row.info.id));
   const out = sorted.slice(0, 100).map(({ row, at: when }) => {
@@ -1124,7 +1129,7 @@ function conventionsRules(ctx: Ctx, metric: DictMetric): string[] {
   return rules;
 }
 
-export function detail(ctx: Ctx, id: string, segmentBy: string | null): MetricDetail {
+export function detail(ctx: Ctx, id: string, segmentBy: string | null, word: string | null = null): MetricDetail {
   const metric = METRICS.find((item) => item.id === id);
   if (!metric) throw refuse(404, "Unknown measure");
   let segments: MetricDetail["segments"] = [];
@@ -1144,9 +1149,20 @@ export function detail(ctx: Ctx, id: string, segmentBy: string | null): MetricDe
     if (metric.shape === "words") {
       const rows = counted(ctx, spec, spec.rows(ctx));
       const words = new Map<string, number>();
-      for (const row of rows) words.set(spec.word!(row), (words.get(spec.word!(row)) ?? 0) + 1);
-      segments = [...words].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([word, n]) => ({ label: word, value: n, display: String(n), numerator: n, denominator: found.sample_size, sample_size: found.sample_size }));
-      by = "word";
+      const byJob = by === "job";
+      const groups = new Map<string, { word: string; job_id: string | null; n: number }>();
+      for (const row of rows) {
+        const said = spec.word!(row);
+        const label = byJob ? `${row.info.title}: ${said}` : said;
+        const group = groups.get(label) ?? { word: said, job_id: byJob ? row.info.id : null, n: 0 };
+        group.n += 1;
+        groups.set(label, group);
+      }
+      segments = [...groups]
+        .sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0]))
+        .map(([label, group]) => ({ label, word: group.word, job_id: group.job_id, value: group.n, display: String(group.n), numerator: group.n, denominator: found.sample_size, sample_size: found.sample_size }));
+      options = { word: "Word", job: "Requisition" };
+      by = byJob ? "job" : "word";
     } else if (metric.id === "recruiter_delivery" && by === "stakeholder") {
       segments = delivery(ctx, spec);
     } else {
@@ -1154,7 +1170,7 @@ export function detail(ctx: Ctx, id: string, segmentBy: string | null): MetricDe
       if (!(by in options)) by = metric.segment;
       segments = relationSegments(ctx, metric, spec, by);
     }
-    list = records(ctx, metric, spec);
+    list = records(ctx, metric, spec, metric.shape === "words" ? word : null);
   } else {
     found = compute(ctx, metric);
   }

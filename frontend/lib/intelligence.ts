@@ -50,6 +50,17 @@ export interface MetricSegment {
   numerator: number | null;
   denominator: number | null;
   sample_size: number | null;
+  /** What the row opens: one word of a words measure, and one job. */
+  word?: string | null;
+  job_id?: string | null;
+}
+
+/** The query that opens the records behind one breakdown row. */
+export function narrowQuery(query: string, segment: Pick<MetricSegment, "word" | "job_id">): string {
+  const params = new URLSearchParams(query);
+  if (segment.word) params.set("word", segment.word);
+  if (segment.job_id) params.set("job_id", segment.job_id);
+  return params.toString();
 }
 
 export interface MetricRecord {
