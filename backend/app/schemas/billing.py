@@ -137,6 +137,9 @@ class CreditSummaryOut(BaseModel):
     warning_2_threshold_credits: int = 10
     #: Finished assessments whose V-HINT report waits for credits.
     reports_waiting_for_credits: int = 0
+    #: Credits held by reports being prepared, and what can still be spent.
+    reserved_credits: Decimal = Decimal("0")
+    available_credits: Decimal = Decimal("0")
     #: Candidates added this month. Uploads are free, under fair use: the
     #: usage is shown and has no limit (final build document, section 11).
     uploads_this_month: int = 0

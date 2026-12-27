@@ -11,6 +11,9 @@ document 2026-12-27, sections 1 item 2, 11 and 15).
 3. `report_credit_waits`: a finished assessment whose report waits for
    credits, with the date it started waiting and the date it was released.
    Tenant table: RLS policy and grant.
+   `report_credit_reservations`: the credits a report being prepared holds,
+   reserved atomically at the grading gate, settled when the report is
+   written, released when it fails. Tenant table: RLS policy and grant.
 4. `credit_purchases.trial_reminder_7_sent_at` and `trial_reminder_1_sent_at`:
    each Trial reminder is sent once.
 5. `jobs.credit_cost_per_report` holds 1, 2 or 4 (the level's credits, fixed
@@ -35,6 +38,7 @@ branch_labels = None
 depends_on = None
 
 TABLE = "report_credit_waits"
+RESERVATIONS = "report_credit_reservations"
 
 _EVENTS_BEFORE = (
     "grant",
@@ -160,6 +164,36 @@ def upgrade() -> None:
     op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {TABLE} TO pickready_app")
 
     op.execute(
+        f"""
+        CREATE TABLE {RESERVATIONS} (
+            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+            job_candidate_link_id uuid NOT NULL
+                REFERENCES job_candidate_links(id) ON DELETE CASCADE,
+            job_id uuid NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+            credits integer NOT NULL CHECK (credits > 0),
+            created_at timestamptz NOT NULL DEFAULT now(),
+            settled_at timestamptz,
+            released_at timestamptz,
+            CONSTRAINT uq_report_credit_reservations_link UNIQUE (job_candidate_link_id),
+            CONSTRAINT ck_report_credit_reservations_one_end
+                CHECK (settled_at IS NULL OR released_at IS NULL)
+        )
+        """
+    )
+    op.execute(
+        f"CREATE INDEX ix_report_credit_reservations_tenant ON {RESERVATIONS} (tenant_id) "
+        "WHERE settled_at IS NULL AND released_at IS NULL"
+    )
+    op.execute(f"ALTER TABLE {RESERVATIONS} ENABLE ROW LEVEL SECURITY")
+    op.execute(f"ALTER TABLE {RESERVATIONS} FORCE ROW LEVEL SECURITY")
+    op.execute(
+        f"CREATE POLICY {RESERVATIONS}_tenant_isolation ON {RESERVATIONS} "
+        f"USING ({scope}) WITH CHECK ({scope})"
+    )
+    op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {RESERVATIONS} TO pickready_app")
+
+    op.execute(
         "ALTER TABLE credit_purchases "
         "ADD COLUMN trial_reminder_7_sent_at timestamptz, "
         "ADD COLUMN trial_reminder_1_sent_at timestamptz"
@@ -195,6 +229,10 @@ def downgrade() -> None:
                 RAISE EXCEPTION 'jobs are priced at 2 or 4 credits per report by level; '
                     'the earlier constraint cannot hold them';
             END IF;
+            IF EXISTS (SELECT 1 FROM report_credit_reservations
+                        WHERE settled_at IS NULL AND released_at IS NULL) THEN
+                RAISE EXCEPTION 'report_credit_reservations holds credits for reports being prepared';
+            END IF;
             IF EXISTS (SELECT 1 FROM report_credit_waits) THEN
                 RAISE EXCEPTION 'report_credit_waits holds reports waiting for credits; '
                     'release them before a downgrade';
@@ -206,6 +244,7 @@ def downgrade() -> None:
         "ALTER TABLE credit_purchases "
         "DROP COLUMN trial_reminder_7_sent_at, DROP COLUMN trial_reminder_1_sent_at"
     )
+    op.execute(f"DROP TABLE {RESERVATIONS}")
     op.execute(f"DROP TABLE {TABLE}")
     op.execute("ALTER TABLE jobs DROP CONSTRAINT ck_jobs_credit_cost_per_report")
     op.execute(

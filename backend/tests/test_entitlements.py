@@ -149,5 +149,5 @@ def test_only_the_job_gate_asks_and_no_candidate_path_does() -> None:
         "app/services/assessment_invitations.py",
     ):
         path = BACKEND / relative
-        for question in ("restriction_reason", "has_positive_balance", "waits_for_credits"):
+        for question in ("restriction_reason", "has_positive_balance", "reserve_report"):
             assert _calls(path, question) == 0, (relative, question)

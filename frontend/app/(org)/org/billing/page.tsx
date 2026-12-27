@@ -425,9 +425,12 @@ export default function BillingPage() {
             <dl className="grid gap-6 sm:grid-cols-3">
               <DetailItem label="Credits available">
                 <span className="text-2xl font-semibold tabular-nums">
-                  {data.credits.balance_credits}
+                  {data.credits.available_credits}
                 </span>{" "}
                 credits
+                {Number(data.credits.reserved_credits) > 0
+                  ? `. ${data.credits.reserved_credits} more are held by reports being prepared.`
+                  : null}
               </DetailItem>
               <DetailItem label="Reports waiting for credits">
                 {data.credits.reports_waiting_for_credits ?? 0}

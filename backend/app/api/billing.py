@@ -239,6 +239,7 @@ async def _uploads_this_month(session: AsyncSession, tenant_id: uuid.UUID) -> in
 
 async def _summary_out(session: AsyncSession, tenant_id: uuid.UUID) -> CreditSummaryOut:
     summary = await credits.summarize(session, tenant_id)
+    reserved = await credits.reserved_subunits(session, tenant_id)
     return CreditSummaryOut(
         balance_subunits=summary.balance_subunits,
         balance_credits=summary.balance_credits,
@@ -282,6 +283,8 @@ async def _summary_out(session: AsyncSession, tenant_id: uuid.UUID) -> CreditSum
         warning_1_threshold_credits=credits.WARNING_1_CREDITS,
         warning_2_threshold_credits=credits.WARNING_2_CREDITS,
         reports_waiting_for_credits=await credits.waiting_reports(session, tenant_id),
+        reserved_credits=credits.credits_from_subunits(reserved),
+        available_credits=credits.credits_from_subunits(summary.balance_subunits - reserved),
         uploads_this_month=await _uploads_this_month(session, tenant_id),
         alert_message=(
             _EXHAUSTED_MESSAGE
@@ -313,13 +316,16 @@ async def credit_chip(
     expiry date, and reports waiting for credits (final build document,
     section 11). Polled by the page, so it follows each report that is ready."""
     summary = await credits.summarize(session, user.tenant_id)
+    reserved = await credits.reserved_subunits(session, user.tenant_id)
     expiries = _expiries(summary)
     days_left = None
     if expiries:
         seconds = (expiries[0].expires_at - datetime.now(timezone.utc)).total_seconds()
         days_left = max(0, int(seconds // 86400))
     return CreditChipOut(
-        balance_credits=summary.balance_credits,
+        # What can still be spent: the balance less what reports being
+        # prepared already hold.
+        balance_credits=credits.credits_from_subunits(summary.balance_subunits - reserved),
         days_left=days_left,
         expiries=expiries,
         reports_waiting_for_credits=await credits.waiting_reports(session, user.tenant_id),
@@ -340,11 +346,12 @@ async def credit_hint(
     except ValueError:
         raise HTTPException(status_code=422, detail="Unknown job level.") from None
     summary = await credits.summarize(session, user.tenant_id)
-    whole = max(0, summary.balance_subunits // SUBUNITS_PER_CREDIT)
+    available = summary.balance_subunits - await credits.reserved_subunits(session, user.tenant_id)
+    whole = max(0, available // SUBUNITS_PER_CREDIT)
     return CreditHintOut(
         level=level,
         credits_per_report=per_report,
-        balance_credits=summary.balance_credits,
+        balance_credits=credits.credits_from_subunits(available),
         reports_allowed=whole // per_report,
         unlimited=summary.unlimited,
         levels=[

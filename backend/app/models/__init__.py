@@ -36,6 +36,7 @@ from app.models.billing import (
     CreditLotDraw,
     CreditPurchase,
     OldProfileReview,
+    ReportCreditReservation,
     ReportCreditWait,
     WebhookEvent,
 )
@@ -194,6 +195,7 @@ __all__ = [
     "EVENT_OLD_PROFILE_REVIEW",
     "LEDGER_EVENT_TYPES",
     "OldProfileReview",
+    "ReportCreditReservation",
     "ReportCreditWait",
     "SUBUNITS_PER_CREDIT",
     "WebhookEvent",

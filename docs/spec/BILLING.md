@@ -36,7 +36,8 @@ Every balance is shown in credits. One report was one credit, so balances conver
 ## Reports waiting for credits
 
 - A candidate is never stopped for want of credits: sending and starting an assessment ask no credit question (`entitlements` keeps only `create_job` and `billable_ai_work`).
-- When a candidate finishes and the balance cannot pay one report at the job's level, grading holds before any model work (`credits.waits_for_credits` in `pickready.run_functional_assessment`); a report already graded is written and charged. The wait is recorded in `report_credit_waits` with its date, once per application, and released when the report is charged.
+- When a candidate finishes, the report's credits are reserved before any model work (`credits.reserve_report` in `pickready.run_functional_assessment`), atomically per company: an advisory lock on the tenant (`locks.CREDIT_GATE`) held to the commit, so two candidates finishing at once with credits for one cannot both proceed. The reservation (`report_credit_reservations`) is settled by the charge in the transaction that writes the report, and released when grading or the writer fails on its last attempt, so a failed report uses nothing; one neither settled nor released within seven days no longer holds credits. The available balance, shown in the corner, the job hint and the billing page, is the ledger less the active reservations.
+- A report that cannot be reserved waits: recorded in `report_credit_waits` with its date, once per application, and released when it is reserved.
 - The company sees "Assessment completed. Buy a plan to receive the report." on that candidate (`vhint/reading.STATE_WAITING_FOR_CREDITS`, and the report status of the tables through `reading.standing`).
 - Every grant dispatches `pickready.release_held_assessments` after its commit, so the report is prepared automatically once credits are added; the hourly sweep repairs a lost invoke.
 

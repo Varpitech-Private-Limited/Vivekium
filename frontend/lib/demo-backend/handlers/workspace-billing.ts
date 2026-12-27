@@ -88,6 +88,8 @@ function creditSummary(workspace: Workspace) {
     warning_1_threshold_credits: 20,
     warning_2_threshold_credits: 10,
     reports_waiting_for_credits: 0,
+    reserved_credits: "0",
+    available_credits: String(left),
     uploads_this_month: 0,
     alert_message: exhausted ? EXHAUSTED : alert(level, left),
     unlimited: false,

@@ -100,14 +100,14 @@ async def test_a_short_balance_holds_the_report_and_the_ready_report_uses_its_le
         await credits.fix_job_credit_cost(s, await s.get(Job, w.job))
     await _in_scope(factory, publish)
 
-    async def waits(s):
+    async def reserves(s):
         job = await s.get(Job, w.job)
-        return await credits.waits_for_credits(s, tenant_id=w.tenant, link_id=w.link, job=job)
+        return await credits.reserve_report(s, tenant_id=w.tenant, link_id=w.link, job=job)
 
     # Three credits cannot pay a four-credit report: it waits, recorded once.
     await _grant(factory, w, 3, f"lvl-grant-a-{w.tenant}")
-    assert await _in_scope(factory, waits) is True
-    assert await _in_scope(factory, waits) is True
+    assert await _in_scope(factory, reserves) is False
+    assert await _in_scope(factory, reserves) is False
     rows = await cw.committed(
         factory,
         "SELECT job_level, credits_needed, released_at FROM report_credit_waits "
@@ -123,7 +123,10 @@ async def test_a_short_balance_holds_the_report_and_the_ready_report_uses_its_le
     if dispatch.backend() == dispatch.BACKEND_RECORD:
         names = [item.name for item in dispatch.recorded()[recorded_before:]]
         assert "pickready.release_held_assessments" in names
-    assert await _in_scope(factory, waits) is False
+    assert await _in_scope(factory, reserves) is True
+    # The reservation holds the credits: available is the balance less it.
+    assert await _in_scope(factory, lambda s: credits.reserved_subunits(s, w.tenant)) == 4 * SUBUNITS_PER_CREDIT
+    assert await _in_scope(factory, lambda s: credits.available_subunits(s, w.tenant)) == SUBUNITS_PER_CREDIT
 
     async def charge(s):
         job = await s.get(Job, w.job)
@@ -150,6 +153,112 @@ async def test_a_short_balance_holds_the_report_and_the_ready_report_uses_its_le
     assert released[0][0] is not None
     balance = await _in_scope(factory, lambda s: credits.balance_subunits(s, w.tenant))
     assert balance == 1 * SUBUNITS_PER_CREDIT
+    # The charge settled the reservation in the report's transaction.
+    settled = await cw.committed(
+        factory,
+        "SELECT settled_at, released_at FROM report_credit_reservations WHERE job_candidate_link_id = :l",
+        l=str(w.link),
+    )
+    assert settled[0][0] is not None and settled[0][1] is None
+    assert await _in_scope(factory, lambda s: credits.reserved_subunits(s, w.tenant)) == 0
+
+
+async def _second_application(factory, w) -> uuid.UUID:
+    """A second application in the same company: the same candidate on a
+    second job (an application is unique per job and candidate)."""
+    from app.models.candidate import JobCandidateLink
+    from app.models.enums import JobStatus, LinkSource
+
+    job_id, link_id = uuid.uuid4(), uuid.uuid4()
+
+    async def work(s):
+        first = await s.get(JobCandidateLink, w.link)
+        s.add(Job(
+            id=job_id, tenant_id=w.tenant, title="Payments Manager", jd_json={},
+            jd_markdown="Lead the payments team.", status=JobStatus.ratified,
+            ratified_at=datetime.now(timezone.utc), credit_cost_per_report=Decimal(2),
+        ))
+        await s.flush()
+        s.add(JobCandidateLink(
+            id=link_id, tenant_id=w.tenant, job_id=job_id, candidate_id=first.candidate_id,
+            profile_id=first.profile_id, source=LinkSource.fresh, status="assessment_in_progress",
+        ))
+    await _in_scope(factory, work)
+    return job_id
+
+
+async def test_two_reports_finishing_at_once_with_credits_for_one_reserve_one(world) -> None:
+    """Two credits, two Managerial reports (two credits each) reaching the
+    grading gate at once: exactly one reserves and proceeds, the other waits
+    for credits. A failure releases the reservation and no credit is used."""
+    import asyncio
+
+    from app.models.candidate import JobCandidateLink
+
+    factory, w = world
+    await cw.committed(
+        factory, "UPDATE jobs SET credit_cost_per_report = 2 WHERE id = :j RETURNING id", j=str(w.job)
+    )
+    second_job = await _second_application(factory, w)
+    second_link = (
+        await cw.committed(factory, "SELECT id FROM job_candidate_links WHERE job_id = :j", j=str(second_job))
+    )[0][0]
+    await _grant(factory, w, 2, f"race-grant-{w.tenant}")
+    start = asyncio.Event()
+
+    async def gate(link_id, job_id) -> bool:
+        async with factory() as s:
+            async with s.begin():
+                async with cw.superadmin_scope(s):
+                    await start.wait()
+                    job = await s.get(Job, job_id)
+                    granted = await credits.reserve_report(
+                        s, tenant_id=w.tenant, link_id=link_id, job=job
+                    )
+                    await asyncio.sleep(0.2)  # hold the lock while the other asks
+                    return granted
+
+    racers = asyncio.gather(gate(w.link, w.job), gate(second_link, second_job))
+    start.set()
+    outcomes = await racers
+    assert sorted(outcomes) == [False, True]
+    winner, loser = (w.link, second_link) if outcomes[0] else (second_link, w.link)
+    held = await cw.committed(
+        factory,
+        "SELECT job_candidate_link_id, credits FROM report_credit_reservations "
+        "WHERE tenant_id = :t AND settled_at IS NULL AND released_at IS NULL",
+        t=str(w.tenant),
+    )
+    assert [(r[0], r[1]) for r in held] == [(winner, 2)]
+    waiting = await cw.committed(
+        factory,
+        "SELECT job_candidate_link_id FROM report_credit_waits "
+        "WHERE tenant_id = :t AND released_at IS NULL",
+        t=str(w.tenant),
+    )
+    assert [r[0] for r in waiting] == [loser]
+    assert await _in_scope(factory, lambda s: credits.available_subunits(s, w.tenant)) == 0
+
+    # The winner's report fails for good: its credits are free again, unused.
+    assert await _in_scope(factory, lambda s: credits.release_reservation(s, winner)) is True
+    assert await _in_scope(factory, lambda s: credits.release_reservation(s, winner)) is False
+    assert await _in_scope(factory, lambda s: credits.available_subunits(s, w.tenant)) == 2 * SUBUNITS_PER_CREDIT
+    charged = await cw.committed(
+        factory,
+        "SELECT count(*) FROM credit_ledger WHERE tenant_id = :t AND subunits_delta < 0",
+        t=str(w.tenant),
+    )
+    assert charged[0][0] == 0
+
+    # The waiting report now reserves, and its ready report settles it.
+    async def retry(s):
+        link = await s.get(JobCandidateLink, loser)
+        job = await s.get(Job, link.job_id)
+        assert await credits.reserve_report(s, tenant_id=w.tenant, link_id=loser, job=job)
+        return await credits.charge_report(s, tenant_id=w.tenant, link_id=loser, job=job)
+    assert await _in_scope(factory, retry) is True
+    assert await _in_scope(factory, lambda s: credits.available_subunits(s, w.tenant)) == 0
+    assert await _in_scope(factory, lambda s: credits.reserved_subunits(s, w.tenant)) == 0
 
 
 def _migration():
@@ -233,7 +342,27 @@ async def test_the_trial_is_once_per_company_across_accounts(world) -> None:
     )
     try:
         tenant = (await _in_scope(factory, lambda s: s.get(Tenant, w.tenant)))
-        assert await credit_packs.trial_used_elsewhere(tenant) is False
+
+        async def elsewhere(s):
+            # Asked from the company's own tenant scope, as checkout asks it.
+            from app.core.db import tenant_scope
+
+            from sqlalchemy import text
+
+            flag = text("SELECT current_setting('app.bypass_rls', true)")
+            async with tenant_scope(s, w.tenant):
+                before = (await s.execute(flag)).scalar()
+                found = await credit_packs.trial_used_elsewhere(s, tenant)
+                # The flag is back to what it was for the rest of the transaction.
+                assert (await s.execute(flag)).scalar() == (before or "")
+                return found
+
+        async def ask():
+            async with factory() as s:
+                async with s.begin():
+                    return await elsewhere(s)
+
+        assert await ask() is False
         await cw.committed(
             factory,
             "INSERT INTO credit_purchases (id, tenant_id, pack_slug, credits_purchased, "
@@ -244,22 +373,18 @@ async def test_the_trial_is_once_per_company_across_accounts(world) -> None:
         )
         # Same GST number under another account: the Trial is taken.
         tenant.gstin = "29abcde1234f1z5 "
-        assert await credit_packs.trial_used_elsewhere(tenant) is True
+        assert await ask() is True
         # Same name, different GST: taken too.
         tenant.gstin = None
         await cw.committed(
             factory, "UPDATE tenants SET name = :n WHERE id = :t RETURNING id", n=name, t=str(twin)
         )
-        assert await credit_packs.trial_used_elsewhere(tenant) is True
+        assert await ask() is True
     finally:
         await cw.committed(
             factory, "DELETE FROM tenants WHERE id = :t RETURNING id", t=str(twin)
         )
-        # The check reads through the application's own engine; its pool is
-        # bound to this test's event loop and must not leak into the next.
-        from app.core.db import get_engine
 
-        await get_engine().dispose()
 
 
 async def test_each_trial_reminder_is_sent_once(world) -> None:

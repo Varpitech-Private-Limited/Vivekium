@@ -336,6 +336,33 @@ class CreditPurchase(Base, UUIDPKMixin, CreatedAtMixin):
     trial_reminder_1_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class ReportCreditReservation(Base, UUIDPKMixin, CreatedAtMixin):
+    """The credits one report being prepared holds (migration 0173). Reserved
+    at the grading gate under a per-company lock, settled by the charge when
+    the report is written, released when it fails. Active while neither end
+    is set; the available balance is the ledger less the active ones."""
+
+    __tablename__ = "report_credit_reservations"
+    __table_args__ = (
+        UniqueConstraint("job_candidate_link_id", name="uq_report_credit_reservations_link"),
+    )
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    job_candidate_link_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("job_candidate_links.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False
+    )
+    credits: Mapped[int] = mapped_column(Integer, nullable=False)
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ReportCreditWait(Base, UUIDPKMixin, CreatedAtMixin):
     """A finished assessment whose V-HINT report waits for credits (migration
     0173). One row per application: `created_at` is when it started waiting,

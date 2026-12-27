@@ -6,7 +6,7 @@ still signs in, reads its jobs, candidates and reports, manages its team and
 buys more credits. Credits are used only when a V-HINT report is ready, so
 nothing that involves a candidate is refused for want of them: sending an
 assessment and starting one are never gated, and a finished assessment's
-report waits for credits (`credits.waits_for_credits`) instead.
+report waits for credits (`credits.reserve_report`) instead.
 
 ONE QUESTION, ONE ANSWER
 ------------------------

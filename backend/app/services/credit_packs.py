@@ -138,35 +138,42 @@ _TRIAL_ELSEWHERE_SQL = text(
 )
 
 
-async def trial_used_elsewhere(tenant: Tenant) -> bool:
+async def trial_used_elsewhere(session: AsyncSession, tenant: Tenant) -> bool:
     """Has the same company bought the Trial under another account? Matched
     by name, email domain or GST number (final build document, section 11).
 
-    Asked in its own short read with the cross-tenant flag, because no tenant
-    session can see another company's purchases. Reads three facts and
-    returns one yes or no: nothing about the other account leaves here.
+    No tenant scope can see another company's purchases, so this one read
+    lifts the RLS bypass flag for itself, transaction-local, and puts the
+    previous value back in `finally`: nothing else in the transaction runs
+    with it. It returns one yes or no; nothing about the other account
+    leaves here.
     """
-    from app.core.db import get_session_factory, superadmin_scope
-
-    async with get_session_factory()() as other:
-        async with other.begin(), superadmin_scope(other):
-            row = (
-                await other.execute(
-                    _TRIAL_ELSEWHERE_SQL,
-                    {
-                        "me": str(tenant.id),
-                        "name": tenant.name or "",
-                        "domain": tenant.domain or "",
-                        "gstin": (tenant.gstin or "").strip().upper(),
-                        "paid": PURCHASE_PAID,
-                    },
-                )
-            ).first()
+    previous = (
+        await session.execute(text("SELECT current_setting('app.bypass_rls', true)"))
+    ).scalar()
+    await session.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
+    try:
+        row = (
+            await session.execute(
+                _TRIAL_ELSEWHERE_SQL,
+                {
+                    "me": str(tenant.id),
+                    "name": tenant.name or "",
+                    "domain": tenant.domain or "",
+                    "gstin": (tenant.gstin or "").strip().upper(),
+                    "paid": PURCHASE_PAID,
+                },
+            )
+        ).first()
+    finally:
+        await session.execute(
+            text("SELECT set_config('app.bypass_rls', :v, true)"), {"v": previous or ""}
+        )
     return row is not None
 
 
 async def _trial_taken(session: AsyncSession, tenant: Tenant, plan: BillingPlan) -> bool:
-    return await _bought(session, tenant.id, plan.id) or await trial_used_elsewhere(tenant)
+    return await _bought(session, tenant.id, plan.id) or await trial_used_elsewhere(session, tenant)
 
 
 async def quote(session: AsyncSession, tenant: Tenant) -> list[PlanQuote]:

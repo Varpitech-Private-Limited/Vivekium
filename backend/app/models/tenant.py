@@ -100,7 +100,7 @@ class Tenant(Base, UUIDPKMixin, CreatedAtMixin):
     # Billing still RECORDS everything for these tenants -- a demo of a billing
     # page with no usage on it proves nothing -- but it never refuses anything:
     # every billing gate (`credits.has_positive_balance`,
-    # `credits.waits_for_credits`) answers yes for it. Kept as a column rather than a UUID list in Python so the
+    # `credits.reserve_report`) answers yes for it. Kept as a column rather than a UUID list in Python so the
     # exemption is visible in the table and a future demo tenant is an UPDATE
     # rather than a release (migration 0037).
     is_demo: Mapped[bool] = mapped_column(

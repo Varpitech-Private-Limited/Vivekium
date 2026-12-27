@@ -1224,10 +1224,11 @@ def run_functional_assessment(ctx: TaskContext, link_id: str):
                                 link_id, owed,
                             )
                             return
-                # The candidate has finished; only the report waits for
-                # credits, and a top-up orders it again (final build
+                # The candidate has finished; the report's credits are
+                # reserved atomically before any model work, or the report
+                # waits for credits and a top-up orders it again (final build
                 # document, section 11). The wait is recorded with its date.
-                if await credits_service.waits_for_credits(
+                if not await credits_service.reserve_report(
                     session, tenant_id=link.tenant_id, link_id=link.id, job=job
                 ):
                     await session.commit()
@@ -1269,6 +1270,7 @@ def run_functional_assessment(ctx: TaskContext, link_id: str):
                     # A run that will be retried is not the end of the grading.
                     if ctx.is_final_attempt:
                         activity.fail()
+                        await _release_report_credits(session, link.id)
                     raise
                 # Not assessed writes no report and is graded again by the sweep.
                 if result.status == RUN_NOT_ASSESSED:
@@ -1276,6 +1278,24 @@ def run_functional_assessment(ctx: TaskContext, link_id: str):
                 else:
                     activity.complete()
     _run(_task())
+
+
+async def _release_report_credits(session, link_id) -> None:
+    """A report that failed for good uses no credits: free what it reserved.
+    The failed transaction is rolled back first; the release commits on its
+    own. A release that cannot be written is logged and the original error is
+    what the caller re-raises (an abandoned reservation frees itself after
+    `credits.RESERVATION_ABANDONED_AFTER`)."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.services import credits as credits_service
+
+    try:
+        await session.rollback()
+        await credits_service.release_reservation(session, link_id)
+        await session.commit()
+    except SQLAlchemyError:
+        logger.exception("credits.reservation_release_failed link_id=%s", link_id)
 
 
 @task(
@@ -1358,6 +1378,7 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
                     # A run that will be retried is not the end of the writing.
                     if ctx.is_final_attempt:
                         activity.fail()
+                        await _release_report_credits(session, link.id)
                     raise
                 activity.complete()
     _run(_task())

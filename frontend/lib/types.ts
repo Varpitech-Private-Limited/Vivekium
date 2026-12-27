@@ -1067,6 +1067,9 @@ export interface CreditSummary {
   warning_2_threshold_credits?: number;
   /** Finished assessments whose V-HINT report waits for credits. */
   reports_waiting_for_credits?: number;
+  /** Credits held by reports being prepared, and what can still be spent. */
+  reserved_credits: string;
+  available_credits: string;
   /** Candidates added this month: free uploads, fair use, no limit. */
   uploads_this_month?: number;
   alert_message: string | null;

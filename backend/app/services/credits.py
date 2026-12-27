@@ -70,8 +70,11 @@ __all__ = [
     "is_billing_exempt",
     "job_level",
     "report_cost_subunits",
+    "available_subunits",
+    "release_reservation",
+    "reserve_report",
+    "reserved_subunits",
     "summarize",
-    "waits_for_credits",
 ]
 
 
@@ -454,6 +457,14 @@ async def charge_report(
             ),
             {"l": str(link_id)},
         )
+        # The reservation becomes the charge, in the report's own transaction.
+        await session.execute(
+            text(
+                "UPDATE report_credit_reservations SET settled_at = now() "
+                "WHERE job_candidate_link_id = :l AND settled_at IS NULL"
+            ),
+            {"l": str(link_id)},
+        )
     return charged
 
 
@@ -496,29 +507,99 @@ async def debit(
     return True
 
 
-async def waits_for_credits(
+#: A reservation whose report neither became ready nor failed within this long
+#: is abandoned: it no longer holds credits (the V-HINT sweep's own window).
+RESERVATION_ABANDONED_AFTER = timedelta(days=7)
+
+#: Reservations that still hold credits: neither settled by a ready report nor
+#: released by a failure, and younger than the abandonment bound.
+_ACTIVE_RESERVATION = (
+    "settled_at IS NULL AND released_at IS NULL AND created_at > now() - make_interval(days => :abandon)"
+)
+
+
+async def reserved_subunits(session: AsyncSession, tenant_id: uuid.UUID) -> int:
+    """Sub-units held by reports being prepared and not yet ready."""
+    return int(
+        (
+            await session.execute(
+                text(
+                    "SELECT COALESCE(SUM(credits), 0) FROM report_credit_reservations "
+                    f"WHERE tenant_id = :t AND {_ACTIVE_RESERVATION}"
+                ),
+                {"t": str(tenant_id), "abandon": RESERVATION_ABANDONED_AFTER.days},
+            )
+        ).scalar_one()
+    ) * SUBUNITS_PER_CREDIT
+
+
+async def available_subunits(session: AsyncSession, tenant_id: uuid.UUID) -> int:
+    """The balance a company can still spend: the ledger less what reports
+    being prepared already hold. What the corner and the job hint show."""
+    return await balance_subunits(session, tenant_id) - await reserved_subunits(session, tenant_id)
+
+
+async def reserve_report(
     session: AsyncSession,
     *,
     tenant_id: uuid.UUID,
     link_id: uuid.UUID,
     job: Any,
 ) -> bool:
-    """True when this finished assessment's report must wait for credits.
+    """Reserve one report's credits before its grading starts. True when the
+    work may proceed; False when the report must wait for credits.
 
-    The candidate is never stopped; the report is prepared once the balance
-    holds one report at the job's level, and a top-up orders it
-    (`grant` dispatches the release sweep). A wait is recorded with its date,
-    once per application, for the "reports waiting for credits" figure.
+    Atomic per company: an advisory lock on the tenant, held to the caller's
+    commit, so two candidates finishing at once with credits for one cannot
+    both pass; the second reads the first one's reservation. The reservation
+    is settled by `charge_report` in the transaction that writes the report,
+    and released by `release_reservation` when the report fails, so a failed
+    or abandoned report uses nothing. The candidate is never stopped; a
+    report that cannot be reserved waits (dated, once per application) and a
+    grant orders it again (final build document, section 11).
     """
+    from app.services import locks
+
     if await is_billing_exempt(session, tenant_id):
-        return False
+        return True
     net, _refunds = await _paid_for_link(session, link_id)
     if net < 0:
-        return False
+        return True
+    await locks.advisory_xact_lock(session, locks.CREDIT_GATE, tenant_id)
+    held = (
+        await session.execute(
+            text(
+                "SELECT 1 FROM report_credit_reservations "
+                f"WHERE job_candidate_link_id = :l AND {_ACTIVE_RESERVATION}"
+            ),
+            {"l": str(link_id), "abandon": RESERVATION_ABANDONED_AFTER.days},
+        )
+    ).first()
+    if held is not None:
+        return True
     await credit_lots.expire_due(session, tenant_id)
     cost = report_cost_subunits(job)
-    if await balance_subunits(session, tenant_id) >= cost:
-        return False
+    level = await job_level(session, job.id)
+    if await available_subunits(session, tenant_id) >= cost:
+        # A reservation released or abandoned earlier is renewed in place.
+        await session.execute(
+            text(
+                "INSERT INTO report_credit_reservations "
+                "(id, tenant_id, job_candidate_link_id, job_id, credits) "
+                "VALUES (gen_random_uuid(), :t, :l, :j, :c) "
+                "ON CONFLICT (job_candidate_link_id) DO UPDATE SET credits = :c, "
+                "created_at = now(), released_at = NULL, settled_at = NULL"
+            ),
+            {"t": str(tenant_id), "l": str(link_id), "j": str(job.id), "c": cost // SUBUNITS_PER_CREDIT},
+        )
+        await session.execute(
+            text(
+                "UPDATE report_credit_waits SET released_at = now() "
+                "WHERE job_candidate_link_id = :l AND released_at IS NULL"
+            ),
+            {"l": str(link_id)},
+        )
+        return True
     await session.execute(
         text(
             "INSERT INTO report_credit_waits "
@@ -529,12 +610,29 @@ async def waits_for_credits(
         ),
         {
             "t": str(tenant_id), "l": str(link_id), "j": str(job.id),
-            "lvl": await job_level(session, job.id),
-            "c": cost // SUBUNITS_PER_CREDIT,
+            "lvl": level, "c": cost // SUBUNITS_PER_CREDIT,
         },
     )
     log.info("credits.report_waiting tenant=%s link=%s", tenant_id, link_id)
-    return True
+    return False
+
+
+async def release_reservation(session: AsyncSession, link_id: uuid.UUID) -> bool:
+    """Free the credits a report held when the report failed. True when a
+    reservation was released; a settled one is never touched."""
+    released = (
+        await session.execute(
+            text(
+                "UPDATE report_credit_reservations SET released_at = now() "
+                "WHERE job_candidate_link_id = :l AND settled_at IS NULL "
+                "AND released_at IS NULL RETURNING id"
+            ),
+            {"l": str(link_id)},
+        )
+    ).first()
+    if released is not None:
+        log.info("credits.reservation_released link=%s", link_id)
+    return released is not None
 
 
 async def waiting_reports(session: AsyncSession, tenant_id: uuid.UUID) -> int:
@@ -581,7 +679,7 @@ async def is_billing_exempt(session: AsyncSession, tenant_id: uuid.UUID) -> bool
 # ── Zero-balance gating ──────────────────────────────────────────────────────
 # Creating a job is refused at a zero balance. Nothing that involves a
 # candidate is: a candidate is never stopped for want of credits, and only the
-# report waits (`waits_for_credits`).
+# report waits (`reserve_report`).
 
 # ── Two-tier warning alerts (Master Directive Part 5 §4) ─────────────────────
 #: Warning 1, LOW BALANCE: fires when the balance falls to or below this many
