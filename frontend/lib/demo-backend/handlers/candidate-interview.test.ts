@@ -17,7 +17,7 @@ import { signIn } from "../session";
 import "./candidate";
 import "./candidate-profile";
 import "./vhint";
-import { GRACE_MS, interviewOf, SAID } from "./candidate-interview";
+import { coverageOf, GRACE_MS, interviewOf, SAID } from "./candidate-interview";
 import { readRuntime, TERMS } from "./candidate-assessment";
 
 const GRADE_WORDS = ["Very High", "High", "Medium", "Low"];
@@ -179,7 +179,10 @@ describe("before the clock", () => {
     expect((await call("POST", `${LINKS}/start`)).body).toMatchObject({ detail: SAID.noCheck });
     await call("POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true });
     const out = (await call("POST", `${LINKS}/start`)).body;
-    expect(out).toMatchObject({ status: "active", question_number: 1, progress_label: "Must-have needs: 1 of 15 covered", turn_kind: "main", voice_input_available: false });
+    // No fixed number of questions: the progress is the needs covered, none before the first answer.
+    expect(out).toMatchObject({ status: "active", question_number: 1, turn_kind: "main", voice_input_available: false });
+    expect(out.progress_label).toMatch(/^Must-have needs: 0 of [1-9]\d* covered/);
+    expect(out.messages[0].text).not.toMatch(/fifteen|twenty-five|\d+ questions/);
     expect(out.clock).toMatchObject({ remaining_seconds: 3600, paused: false });
     expect(out.messages.map((message) => message.kind)).toEqual(["notice", "question"]);
     expect((await call<{ state: string }>("GET", `${LINKS}/readiness`)).body.state).toBe("in_progress");
@@ -356,5 +359,21 @@ describe("the end", () => {
     ] as const) {
       expect(match(method, apiPath(`http://demo.localhost${path}`) as string), path).toBeNull();
     }
+  });
+});
+
+describe("coverage progress", () => {
+  it("counts each need once its question has an answer, with no fixed number of questions", () => {
+    const question = (position: number, skill: string | null) => ({ position, slot: "project", skill, parameter: 0, text: "", prepared: true, rubric: [] });
+    const run = {
+      interview: { level: "Managerial", total: 15, questions: [question(1, "SQL"), question(2, "SQL"), question(3, "Python"), question(4, "Excel"), question(5, null)] },
+      answers: { 1: { main: "Yes." } },
+    } as unknown as Parameters<typeof coverageOf>[0];
+    expect(coverageOf(run, ["SQL", "Python"], false)).toEqual([
+      { label: "Must-have needs", covered: 1, total: 2 },
+      { label: "Other needs", covered: 0, total: 1 },
+    ]);
+    expect(coverageOf(run, ["SQL", "Python"], true).map(({ covered, total }) => covered === total)).toEqual([true, true]);
+    expect(SAID.ready).not.toMatch(/\d|fifteen|twenty-five/);
   });
 });

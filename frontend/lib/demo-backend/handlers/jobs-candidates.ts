@@ -344,6 +344,39 @@ route("POST", "/pipeline/applications/:link/change-status", ({ params, body }) =
   return changeStatus(params.link, String(given.status ?? ""), given.remarks ?? null);
 });
 
+// Extra time for a candidate who needs it (`api/assessment_extra_time.py`): only
+// the minutes are kept, never a reason, and the report says "Extra time given".
+const EXTRA_TIME_MAX = 180;
+
+function extraTimeOut(app: Application) {
+  const minutes = app.assessment.extraMinutes ?? 0;
+  return { extra_minutes: minutes, extra_time_given: minutes > 0, label: minutes ? "Extra time given" : null, editable: app.assessment.status === "invited" };
+}
+
+async function invitedApplication(link: string): Promise<Application> {
+  const app = getState().applications.find((item) => item.id === link);
+  if (!app) throw refuse(404, "Assessment not found");
+  await onJob(app.jobId, "send_outreach", "Your role on this job does not change a candidate's time.");
+  if (app.assessment.status === "not invited") throw refuse(404, "Assessment not found");
+  return app;
+}
+
+route("GET", "/pipeline/applications/:link/assessment/extra-time", async ({ params }) => extraTimeOut(await invitedApplication(params.link)));
+
+route("PUT", "/pipeline/applications/:link/assessment/extra-time", async ({ params, body }) => {
+  const app = await invitedApplication(params.link);
+  const minutes = Number(fields<{ extra_minutes: number }>(body).extra_minutes);
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes > EXTRA_TIME_MAX) throw refuse(422, `Allow 0 to ${EXTRA_TIME_MAX} extra minutes.`);
+  if (app.assessment.status !== "invited") throw refuse(409, "The conversation has started, so its time can no longer change.");
+  let out = extraTimeOut(app);
+  await change((draft) => {
+    const target = draft.applications.find((item) => item.id === app.id)!;
+    target.assessment.extraMinutes = minutes || undefined;
+    out = extraTimeOut(target);
+  });
+  return out;
+});
+
 /** Send Assessment Invitations: everyone chosen who is at Application received. */
 route("POST", "/pipeline/jobs/:id/select-candidates", async ({ params, body }) => {
   const { s, member } = await onJob(params.id, "send_outreach", "Your role on this job does not invite candidates to the assessment.");
