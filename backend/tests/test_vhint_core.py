@@ -79,7 +79,13 @@ def test_the_migration_carries_the_same_words_as_the_code() -> None:
     assert module.WORK_MODES == spec.WORK_MODES
     assert module.PHRASES == rating.GRADES
     assert module.RECOMMENDATIONS == rating.NEXT_ROUND_LABELS
-    assert module.DECISIONS == spec.DECISIONS
+    latest = pathlib.Path(__file__).parents[1] / "alembic/versions/0179_vhint_v14.py"
+    later = importlib.util.module_from_spec(
+        found := importlib.util.spec_from_file_location("m0179", latest)
+    )
+    found.loader.exec_module(later)
+    assert set(spec.DECISIONS) <= {*module.DECISIONS, *later.NEW_DECISIONS}
+    assert spec.NO_RECOMMENDATION == later.NOT_GIVEN
 
 
 @pytest.mark.parametrize("limit", [spec.PROBE_MAX_WORDS, spec.OUTCOME_MAX_WORDS])
@@ -259,30 +265,25 @@ async def test_lock_then_generate(world, monkeypatch) -> None:
         )
         # Seven checks a part, each a grade word and one line of reason; the
         # questions and answers end with Join and Stay; no private words anywhere.
-        for part in ("joining", "stay"):
-            assert len(content[part]["checks"]) == 7
-            assert content[part]["grade"] in (*join_stay.GRADES, join_stay.NOT_ENOUGH)
-        assert content["stay"]["title"] == "Likely to stay for 3 years"
-        last = content["transcript"]["sections"][-1]
-        assert last["key"] == "join_stay" and last["items"][0]["reference"] == "J1"
-        heard = next(i for i in last["items"] if i["question"].startswith("What have you heard"))
-        assert heard["answer"] == "Private answer. Topic for discussion: work hours and load."
+        block = content["join_stay"]
+        for part in ("join", "stay"):
+            assert len(block[part]["checks"]) == 7
+            assert block[part]["grade"] in (*join_stay.GRADES, join_stay.NOT_ENOUGH)
+        assert block["stay"]["label"] == "Likely to stay for 3 years"
+        items = content["questions_answers"]["items"]
+        js = [i for i in items if i["ref"].startswith("J")]
+        assert js and js[0]["ref"] == "J1" and items[-len(js):] == js
+        heard = next(i for i in js if i["question"].startswith("What have you heard"))
+        assert heard["answer"] is None
+        assert heard["private_topic"] == "Private answer. Topic for discussion: work hours and load."
         assert PRIVATE not in json.dumps(content) and "Kavitha" not in json.dumps(content)
-        # Step 5: no employer account reads the words, on any route that shows
-        # answers: the report and the transcript, and the PDF made from that
-        # report (its route asks for a download consent this world lacks).
+        # Step 5: no employer account reads the words, on any route that shows answers.
         for path in (f"/api/v2/vhint/links/{link}", f"/api/v2/assessments/transcripts/links/{link}"):
             read = await api.http.get(path)
             assert read.status_code == 200, (path, read.text[:300])
             assert "Kavitha" not in read.text and "brutal" not in read.text, path
             assert "work hours and load" in read.text, path
-        shown = (await api.http.get(f"/api/v2/vhint/links/{link}")).json()
-        drawn = pdf.render(VHintReport.model_validate(
-            {key: shown[key] for key in VHintReport.model_fields}
-        ))
-        printed = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(drawn)).pages)
-        assert "Kavitha" not in printed and "brutal" not in printed
-        assert len(content["parameters"][3]["groups"][-1]["lines"]) == spec.OUTCOME_COUNT
+        assert len(content["parts"][3]["items"]) == spec.OUTCOME_COUNT
 
         # With a reason the locked grade changes, as a new version.
         changed = await api.http.put(

@@ -41,6 +41,7 @@ from app.models.bgv_verification import (
     VERIFICATION_VERIFIED,
 )
 from app.models.email_log import EMAIL_TYPE_BGV_NOTICE, EMAIL_TYPE_BGV_VERIFICATION
+from app.models.employment import BACKGROUND_FRESHER
 from app.services import locks
 
 logger = logging.getLogger(__name__)
@@ -638,7 +639,9 @@ async def section(
     run = await run_for_link(session, link_id)
     if run is None:
         return {
-            "state": STATE_NO_EMPLOYER if background != "experienced" else STATE_NOT_STARTED,
+            # Only a candidate who declared no work history has no previous
+            # employer; one who never answered may list several (item 7).
+            "state": STATE_NO_EMPLOYER if background == BACKGROUND_FRESHER else STATE_NOT_STARTED,
             "day0": None,
             "window_ends": None,
             "summary_at": None,

@@ -57,11 +57,11 @@ PERMITTED_IMPORTERS: dict[str, str] = {
     "services/assessment_conversation/turns.py": (
         "the gate, typing timings and violation events written, nothing read"
     ),
-    # V-HINT 4.0 (D9): the Analysis carries the finished Proctoring Report as
-    # its own section. `vhint/grading.py`, which computes every grade, takes no
-    # proctoring argument and does not import this module.
-    "services/vhint/sections.py": "freezes the finished Proctoring Report section",
-    "services/vhint/reading.py": "words the finished Proctoring Report for the V-HINT report",
+    # V-HINT 5.0: Conversation notes state the session's facts. `vhint/grades.py`
+    # and `vhint/analysis.py`, which decide every grade, take no proctoring
+    # argument and do not import this module.
+    "services/vhint/sections.py": "reads the session's facts for Conversation notes",
+    "services/vhint/reading.py": "words the finished Proctoring Report of an earlier report",
     "workers/tasks.py": "the proctoring event purge",
     # The report and the reconciler, carved out of workers/tasks.py on
     # 2026-09-24 (PLAN-p3 WP0).
@@ -153,7 +153,8 @@ def test_the_scorer_specifically_does_not_import_proctoring() -> None:
 @pytest.mark.parametrize(
     "module",
     ["services/miti", "services/siddhi", "services/hiring", "services/matching.py",
-     "services/rating.py", "services/yukti", "services/dashboard.py"],
+     "services/rating.py", "services/yukti", "services/dashboard.py",
+     "services/vhint/grades.py", "services/vhint/analysis.py"],
 )
 def test_no_grading_surface_reaches_proctoring(module: str) -> None:
     target = APP / module

@@ -134,6 +134,7 @@ INSERT_ONLY_REVOKES: tuple[tuple[str, str], ...] = (
     ("requisition_baselines", "UPDATE"),
     ("requisition_changes", "UPDATE"),
     ("intelligence_exceptions", "UPDATE"),
+    ("job_lifecycle_events", "UPDATE, DELETE"),
 )
 
 #: Exactly what `0014_job_grade_and_grants` and every migration since maintain.

@@ -41,7 +41,7 @@ PROCTORING = {
 }
 BACKGROUND = {"status": "Not started", "employers": []}
 HEADER = {
-    **REPORT_HEADER,
+    **REPORT_HEADER, "subtitle": "V-HINT Analysis",  # the 4.0 shape kept a subtitle
     "report_date": "4 October 2026", "candidate_reference": "NRP-QAE-P3M8", "job_reference": "NRP-QAE",
 }
 FACTS = {

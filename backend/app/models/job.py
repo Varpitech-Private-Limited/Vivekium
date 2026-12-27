@@ -199,6 +199,13 @@ class Job(Base, UUIDPKMixin, CreatedAtMixin):
     #: The client's own words on why, shown to their team and to nobody else.
     #: Never interpreted, never scored, never sent to a model.
     closed_reason: Mapped[str | None] = mapped_column(Text)
+    #: When the job was put on hold, NULL when it is not (migration 0175). Like
+    #: a closure, a hold never stops the 30 days (`services/job_posting`).
+    held_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: The earlier job this one was activated from after its 30 days ended.
+    previous_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL")
+    )
 
     # ── Thirty day soft deletion (migration 0112, owner ruling 2026-09-22) ────
     # SUPERSEDES the 2026-09-18 vivekium C5 ruling that closure hard deleted

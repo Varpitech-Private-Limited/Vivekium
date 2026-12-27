@@ -24,7 +24,6 @@ __all__ = [
     "FORMAT",
     "LABEL_ABUSIVE",
     "LABEL_INJECTION",
-    "MAX_CONDUCT_STEPS",
     "QUESTION_TYPE",
     "Conduct",
     "answer_text",
@@ -40,8 +39,6 @@ QUESTION_TYPE = "interview"
 LABEL_ABUSIVE = "abusive"
 LABEL_INJECTION = "injection"
 VIOLATION_LABELS: tuple[str, ...] = (LABEL_ABUSIVE, LABEL_INJECTION)
-#: The most the overall is lowered, whatever the count.
-MAX_CONDUCT_STEPS = 2
 #: `answer_json[NEEDS_REVIEW]`: the classifier, not the pattern screen, read an
 #: injection attempt in this answer. Never a confirmed violation, so no penalty
 #: and no warning; either way a person reads the report.
@@ -60,10 +57,9 @@ NOT_ASSESSED_REASON = "This answer could not be graded, so it carries no result.
 NOT_ASSESSED = "Not assessed"
 _NOT_MATCHING = "Not Matching"
 
-_STEP_WORDS = {1: "one step", 2: "two steps"}
 _CAUSE = {
     LABEL_ABUSIVE: "abusive language was used",
-    LABEL_INJECTION: "there was an attempt to manipulate the AI",
+    LABEL_INJECTION: "there was an attempt to direct the AI",
 }
 
 
@@ -103,24 +99,18 @@ def answer_text(record: Any) -> tuple[str, str]:
 
 
 class Conduct:
-    """How many confirmed violations, and what they do to the overall."""
+    """How many confirmed violations of one interview. A fact for the report's
+    Conversation notes; it never changes a grade (sections 5 and 7)."""
 
     def __init__(self, counts: Mapping[str, int] | None = None) -> None:
         self.counts = Counter({label: int(n) for label, n in (counts or {}).items() if n})
 
-    @property
-    def steps(self) -> int:
-        return min(sum(self.counts.values()), MAX_CONDUCT_STEPS)
-
     def note(self) -> str | None:
-        """The reason in words, or None when nothing was lowered."""
-        if not self.steps:
+        """The fact in words, or None when nothing was recorded."""
+        if not self.counts:
             return None
         causes = " and ".join(_CAUSE[label] for label in VIOLATION_LABELS if self.counts[label])
-        return (
-            f"The overall result was lowered {_STEP_WORDS[self.steps]} because {causes} "
-            "during the interview."
-        )
+        return f"During the interview {causes}. This does not change any grade."
 
 
 async def conduct(session: Any, conversation_id: uuid.UUID) -> Conduct:
