@@ -302,3 +302,21 @@ describe("a job's 30 days, extra time and the level suggestion", () => {
     expect((await call("POST", "/api/v2/vhint/level-suggestion", { title: "Programme lead", duties: "", reporting_to: "" })).body).toEqual({ suggested_level: null, definition: null });
   });
 });
+
+describe("no new invitation on a held, closed or expired job", () => {
+  it.each([
+    [{ heldAt: new Date().toISOString() }, "This job is on hold, so nobody can be sent the assessment until the hold is removed."],
+    [{ closedAt: new Date().toISOString() }, "This job is closed, so nobody new can be invited to its assessment. Its assessment records are no longer available to the team, and a report written now could not be read."],
+    [{ publishedAt: new Date(Date.now() - 40 * 86_400_000).toISOString(), renewedAt: null }, "30 days are over for this job, so no new assessment can be sent. Activate it as a new job to send more."],
+  ])("refuses with the server's sentence", async (change, sentence) => {
+    as("p-owner");
+    const applied = getState().applications.find((item) => item.jobId === "job-backend" && item.stage === "Applied")!;
+    update((draft) => {
+      Object.assign(draft.hiring.setups["job-backend"], change);
+    });
+    const sent = await call("POST", "/pipeline/jobs/job-backend/select-candidates", { link_ids: [applied.id] });
+    expect(sent).toMatchObject({ status: 409, body: { detail: sentence } });
+    const moved = await call("POST", `/pipeline/applications/${applied.id}/change-status`, { status: "assessment_invited", remarks: null });
+    expect(moved).toMatchObject({ status: 409, body: { detail: sentence } });
+  });
+});

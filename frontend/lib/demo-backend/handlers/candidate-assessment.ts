@@ -10,6 +10,7 @@ import { MAX_WARNINGS, warningsUsed, type MonitoringEvent } from "../proctoring"
 import { refuse, route } from "../router";
 import { sessionUser, signedIn } from "../session";
 import { change, myApplication, now } from "./candidate-common";
+import { startRefusal } from "./jobs-shared";
 import type { InterviewRun } from "./candidate-interview";
 
 // ── What the demo keeps beside an application's assessment ─────────────────
@@ -74,11 +75,10 @@ const jobClosed = (state: DemoState, application: Application) => {
   return Boolean(closedAt || archivedAt);
 };
 
-/** A closed job starts no assessment. One that was started can be finished. */
+/** A closed, held or expired job starts no assessment. One that was started can be finished. */
 function startable(state: DemoState, application: Application) {
-  if (application.assessment.status === "invited" && jobClosed(state, application)) {
-    throw refuse(409, "This job has closed, so this assessment can no longer be started.");
-  }
+  const refused = application.assessment.status === "invited" ? startRefusal(setupOf(state, application.jobId)) : null;
+  if (refused) throw refuse(409, refused);
 }
 
 function invited(state: DemoState, application: Application) {
@@ -270,7 +270,7 @@ route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
   const assessment = `/portal/assessments/${application.id}`;
   if (status === "in progress") return out("in_progress", "You have started this assessment. Carry on from the question you are on.", assessment);
   if (jobClosed(state, application)) return out("window_closed", "This job posting has closed, so the assessment is no longer open. Nothing you have already sent is lost.");
-  return out("ready", "Your assessment is ready. It is an AI interview of up to an hour.", assessment);
+  return out("ready", "Your assessment is ready. It is an AI interview of up to ninety minutes.", assessment);
 });
 
 // ── Proctoring: the rules and the session; what is recorded is decided in
@@ -294,7 +294,7 @@ export const RULES = [
   "Copying, cutting, pasting, dragging text and keyboard shortcuts are blocked, and every attempt is noted in the report.",
   "Abuse, and attempts to make the AI do anything other than interview you, are recorded and lower your result.",
   "The interview has 25 questions for Entry Level and Junior roles and 15 for Managerial roles and above, asked one at a time. A short answer may get one follow-up question. An answer you send is final.",
-  "One clock of 60 minutes covers the whole interview, measured by our server. It stops while the next question is being prepared, and it keeps running if you lose your internet connection. When the time runs out, the interview ends with the answers you have sent.",
+  "One clock of 90 minutes covers the whole interview, measured by our server. There is no fixed number of questions: it ends when what the job needs has been covered. The clock stops while the next question is being prepared, and it keeps running if you lose your internet connection. When the time runs out, the interview ends with the answers you have sent.",
 ];
 
 /** The interview never pauses for a device: a lost microphone only hides the mic. */
