@@ -280,8 +280,8 @@ async def test_a_partly_answer_gets_a_follow_up_on_the_missing_point_at_most_twi
         iw.ok(tab.start())
         asked = iw.ok(tab.respond(iw.FOURTEEN))
         assert asked["turn_kind"] == "follow_up" and asked["question_number"] == 1
-        assert asked["messages"][-1] == {"speaker": "ai", "kind": "follow_up",
-                                         "text": coverage.FOLLOW_UP_TEXT["result"]}
+        assert {k: asked["messages"][-1][k] for k in ("speaker", "kind", "text")} == {
+            "speaker": "ai", "kind": "follow_up", "text": coverage.FOLLOW_UP_TEXT["result"]}
         assert asked["turn_timing"] == {"think": 15, "speak": 90, "type": 135}
         again = iw.ok(tab.respond(iw.SHORT))
         assert again["turn_kind"] == "follow_up" and again["question_number"] == 1

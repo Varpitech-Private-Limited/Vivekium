@@ -368,7 +368,7 @@ async def _write_live(
         conversation.composition_json = record
         await session.flush()
         return row
-    reasons = (written.missing or written.reasons or ["the rubric could not be written"])[:3]
+    reasons = (written.reasons or written.missing or ["the rubric could not be written"])[:3]
     spare = next((r for r in unplaced(conversation) if set(r.get("covers") or []) & set(items)), None)
     if spare is None:
         conversation.composition_json = record
