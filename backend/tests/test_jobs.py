@@ -763,7 +763,7 @@ def _stub_publish_deps(monkeypatch) -> dict:
         return None
 
     async def _no_event(session, job, kind, **_kwargs):
-        calls["tasks"].append(("lifecycle", kind))
+        return None
 
     # The lock at publication and its event have their own suites
     # (`test_job_lock_at_publish.py`, `test_job_validity.py`).
