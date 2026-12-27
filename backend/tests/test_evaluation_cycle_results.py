@@ -266,7 +266,7 @@ async def test_a_person_no_cycle_holds_is_read_on_the_job_and_the_report_says_so
     await _write(world)
     unlocked, locked = await _analyses(factory, world)
     assert (unlocked.settings_version, locked.settings_version) == (0, 1)
-    assert "were not locked" in json.dumps(unlocked.content_json["parameters"][0]["assumptions"])
-    said = json.dumps(locked.content_json["parameters"][0]["assumptions"])
-    assert "not kept when this candidate was matched" in said and "were not locked" not in said
+    # Unlocked, no agreed results were confirmed; locked, the job's five are read.
+    assert unlocked.content_json["parts"][3]["items"] == []
+    assert len(locked.content_json["parts"][3]["items"]) == 5
     assert await _owed(factory, world) == [] and await _again(factory, world) == [world.link]

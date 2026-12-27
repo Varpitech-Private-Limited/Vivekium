@@ -76,7 +76,13 @@ def test_the_migration_carries_the_same_words_as_the_code() -> None:
     assert module.WORK_MODES == spec.WORK_MODES
     assert module.PHRASES == rating.GRADES
     assert module.RECOMMENDATIONS == rating.NEXT_ROUND_LABELS
-    assert module.DECISIONS == spec.DECISIONS
+    latest = pathlib.Path(__file__).parents[1] / "alembic/versions/0179_vhint_v14.py"
+    later = importlib.util.module_from_spec(
+        found := importlib.util.spec_from_file_location("m0179", latest)
+    )
+    found.loader.exec_module(later)
+    assert set(spec.DECISIONS) <= {*module.DECISIONS, *later.NEW_DECISIONS}
+    assert spec.NO_RECOMMENDATION == later.NOT_GIVEN
 
 
 @pytest.mark.parametrize("limit", [spec.PROBE_MAX_WORDS, spec.OUTCOME_MAX_WORDS])
@@ -240,10 +246,10 @@ async def test_lock_then_generate(world, monkeypatch) -> None:
         )
         # The pay ask is open and the notice needs its buy-out; two of three
         # drivers are met in full.
-        assert (content["joining"]["likelihood"], content["stay"]["likelihood"]) == (
+        assert (content["join_stay"]["join"]["grade"], content["join_stay"]["stay"]["grade"]) == (
             "Medium", "Medium"
         )
-        assert len(content["parameters"][3]["groups"][-1]["lines"]) == spec.OUTCOME_COUNT
+        assert len(content["parts"][3]["items"]) == spec.OUTCOME_COUNT
 
         # With a reason the locked grade changes, as a new version.
         changed = await api.http.put(

@@ -92,11 +92,11 @@ def test_every_page_repeats_the_header_and_its_number() -> None:
     for number, text in enumerate(pages, start=1):
         for words in (
             "Kavya Raghunathan", "Position: Senior Backend Engineer",
-            "Vivekium / Varpitech Private Limited", "V-HINT Analysis Report",
+            "Vivekium / Varpitech Private Limited", "V-HINT Analysis",
             f"Page {number} of {len(pages)}",
         ):
             assert _flat(words) in text, (number, words)
-    assert reader.metadata.title == "V-HINT Analysis Report: Kavya Raghunathan"
+    assert reader.metadata.title == "V-HINT Analysis: Kavya Raghunathan"
     assert reader.metadata.author == "Vivekium"
 
 

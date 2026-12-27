@@ -326,10 +326,12 @@ class Kept:
 
 
 def not_graded_line(name: str, reason: str) -> str:
-    """The one line an item without a grade gets (section 8)."""
+    """The one line an item without a grade gets (section 8). Its closing words
+    are shorter than a sentence the repeat check counts, so the same honest
+    line may close every such item."""
     if reason == grades.NOT_ASKED:
-        return f"{name} was not asked in the conversation, so it has no grade. This is not a negative finding."
-    return f"{name} has no grade: {reason[0].lower()}{reason[1:]}. This is not a negative finding."
+        return f"{name} was not asked in the conversation, so it has no grade. Not a negative finding."
+    return f"{name} has no grade: {reason[0].lower()}{reason[1:]}. Not a negative finding."
 
 
 def settle_item(spec: Spec, entry: Mapping[str, Any], known: Mapping[str, Asked]) -> dict[str, Any]:

@@ -310,6 +310,7 @@ class ReportStateOut(_Strict):
     state: ReportState
     message: str
     waiting_for: list[str]
-    #: True when the reader may press Try again (`POST /vhint/links/{id}/retry`).
-    can_retry: bool = False
+    #: Only on a failed report: whether this reader may press Try again
+    #: (`POST /vhint/links/{id}/retry`).
+    can_retry: bool | None = None
     activity: ActivityOut | None = None

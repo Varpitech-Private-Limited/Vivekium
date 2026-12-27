@@ -275,3 +275,31 @@ def test_agent_d_reads_the_neutralised_answers_and_never_a_held_one():
         {"grade": "High", "proof": "Shown", "source": "Q3", "remark": REMARK}, known,
     )
     assert (item["grade"], item["reason"]) == (grades.NOT_ENOUGH, grades.HELD)
+
+
+def test_no_candidate_route_serves_the_v_hint_report():
+    """Item 17: candidates must not download the V-HINT report. Every route
+    that serves it is staff-only (`require_capability`, whose token check
+    refuses a candidate audience), and no candidate router reads it."""
+    import inspect
+
+    from app.api import deps
+    from app.api import vhint as vhint_routes
+
+    api = pathlib.Path(__file__).resolve().parents[1] / "app/api"
+    candidate_routers = [p for p in api.glob("*.py")
+                         if "get_current_candidate" in p.read_text(encoding="utf-8") and p.name != "deps.py"]
+    assert candidate_routers, "the scan found no candidate router"
+    reads = re.compile(r"vhint\s+import\s+[^\n]*\b(?:pdf|reading|generation)\b|vhint\.(?:pdf|reading)\b|/vhint/links")
+    for path in candidate_routers:
+        assert not reads.search(path.read_text(encoding="utf-8")), path.name
+    assert "AUDIENCE_CANDIDATE" not in inspect.getsource(deps.get_current_user)
+    pdf_route = next(r for r in vhint_routes.router.routes if getattr(r, "path", "") == "/links/{link_id}/pdf")
+    assert "require_capability" in inspect.getsource(pdf_route.endpoint)
+
+
+def test_many_items_never_asked_do_not_read_as_repeated_paragraphs():
+    lines = {f"parts[0].items[{n}].remark": analysis.not_graded_line(name, reason)
+             for n, (name, reason) in enumerate([("Depth", grades.NOT_ASKED), ("Influence", grades.NOT_ASKED),
+                                                 ("Sector", grades.NO_FOLLOW_UP), ("Stage", grades.NO_FOLLOW_UP)])}
+    assert text_rules.said_twice(lines) == []
