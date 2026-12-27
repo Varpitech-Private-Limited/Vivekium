@@ -18,11 +18,12 @@ One report for one candidate and one job, written once and never edited. Every g
 | What never changes a grade | Grammar, accent, typing speed, answer length; Join and Stay, clarity, background verification and conversation notes never change Overall; conduct during the interview is a fact only |
 | Banned words | Never in a grade, heading or remark: score, index, prediction, percentage match, proctoring, integrity, select, reject, hire, do not hire, proceed, do not proceed. No camera, face, photo, emotion, voice or body language reading, personality label or culture fit. No agent or model name, instruction or cost |
 | Job levels | Entry Level, Junior, Managerial, Leadership, CXO (V-04). "Assessed at <level> level" when the client kept a level below the one suggested |
+| Lock | Confirmed settings are locked. A change needs a reason and writes a new version (V-08) |
 | One job only | Nothing carries over to another job (V-09) |
 
 ## 3. Order
 
-Summary page (Overall and four grades, remark, three strengths, two or three points under Confirm before you decide, the meaning of the grades); Job requirements, with Resume and answers inside it; Functional alignment; Business match; Performance outcomes, with Performance after joining last; Join and Stay; Expects and offers; First 90 days; Background verification; Conversation notes; Clarity of answers; Questions and answers, last. Each part carries 3 to 5 questions for the interview team; there is no combined list.
+Summary page (Overall and four grades, remark, three strengths, two or three points under Confirm before you decide, the meaning of the grades); Job requirements, with Resume and answers inside it; Functional alignment; Business match; Performance outcomes, with Performance after joining last; Join and Stay; Expects and offers; First 90 days; Background verification; Conversation notes; Clarity of answers; Questions and answers, last (the interview's questions as Q1, Q2, then the Join and Stay questions as J1, J2, a private answer shown only as its topic, section 18). Each part carries 3 to 5 questions for the interview team; there is no combined list.
 
 The hiring team's decision (section 10) sits beside the report on screen and is not in the PDF.
 
@@ -180,37 +181,30 @@ A stored 4.0 analysis, a 3.0 analysis (through `vhint/legacy.py`) and an assessm
 ## 17. Open
 
 - The ESI pay threshold (V-26) is not set.
-- The Join and Stay block's fourteen checks and the private answers' topics in Questions and answers are the join-stay lane's (section 18).
 
 ## 18. Join and Stay
 
-**Status:** the inputs, the candidate's questions and the rules are released since 2026-12-14 ([record](../history/verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). How the report shows them changed with report 4.0 (2026-12-24). The rules and the one-credit price are approved (W-48, W-49); O-J4 and O-J5 stay open ([../decisions/OPEN.md](../decisions/OPEN.md)). No signed-in use on production is recorded yet. **Source:** the owner's specification section 19 and Join and Stay document of 11 December 2026, and W-94.
+**Status:** the manager inputs are released since 2026-12-14 ([record](../history/verification/JOIN_AND_STAY_RELEASE_2026-12-14.md)). The questions, the fourteen checks, private answers and the report block below are built in code on 2026-12-28 from the build document of 27 December 2026 (section 6, section 1 item 4) and are not yet released. A lawyer must approve the start screen and private answers before real candidates use them (build document section 14). The one-credit price is approved (W-49); O-J4 and O-J5 stay open ([../decisions/OPEN.md](../decisions/OPEN.md)). The design before 2026-12-28 is recorded in [../history/2026-12-28-join-and-stay-predictions.md](../history/2026-12-28-join-and-stay-predictions.md).
 
 ### 18.1 Purpose
 
-Join and Stay gives the V-HINT Analysis two sections, Joining Prediction and Stay Prediction. They show how likely the candidate is to join, and how likely to stay for the number of years the employer sets. It is a feature for every employer, not a custom build for one (V-53). It informs the decision and never makes it.
+Join and Stay gives the V-HINT Analysis two parts, Likely to join and Likely to stay (for the years the employer sets). Each has a grade, a remark and seven checks. It is a feature for every employer, not a custom build for one (V-53). It informs the decision and never makes it.
 
-- They are not parameters and never change any grade.
-- No extra credit: it is inside the same one credit (V-39; confirmed 2026-12-16, W-49).
+- They are not parameters and never change any grade, Overall included.
+- No extra credit: it is inside the same credit (W-49).
 - It sits under the existing consent, is made for one job only, and is removed at job closure.
-- It goes live with launch, in version one.
 
-### 18.2 Wording (V-54, as changed by W-94)
+### 18.2 Wording
 
 | Item | Wording |
 |---|---|
-| Title on the landing page and in the job settings | Join and Stay |
-| Titles in the report and the PDF | Joining Prediction; Stay Prediction |
-| First line | Likely to join |
-| Second line | Likely to stay for [horizon], for example "Likely to stay for 3 years" ("1 year" when the horizon is one) |
-| Likelihood | Very High, High, Medium, Low, or Not assessed. Beside it the report shows the phrase at the same position on its own scale (Highly Matching to Not Matching) |
+| Section title | Join and Stay |
+| Part titles in the report and the PDF | Likely to join; Likely to stay for [years], for example "Likely to stay for 3 years" ("1 year" when the years are one; "Likely to stay" before the job is locked) |
+| Grade | Very High, High, Medium, Low, or Not enough information. A word, never a number |
 | Limits, under both | Based on what the candidate told us. Not a promise. It does not change any grade in this analysis. |
-| Stay driver labels in the report | Fits, Partly fits, Falls short |
+| Survey line, in each part | Join: "In a Gartner survey in early 2025, about a third of candidates said they had withdrawn after accepting an offer. This does not affect the grade." Stay: "In India, nearly two in three employees expect to look for a new job within a year (Ipsos, 2026). This does not affect the grade." The sample prints the shares as percentages; they are in words so that no percentage reaches a client (rule 1) |
 | Role offer labels (manager inputs) | Offered, Partly, Not offered |
-| Text under each | A statement of at most 40 words and a reason of 75 to 260 words, plain words, facts as told |
-| Words the written text never uses | prediction, match, score |
-
-A line with no candidate answer reads "Not assessed", the existing V-HINT word (build decision 3).
+| Words the written text never uses | prediction, predict, match, matching, score, and the words of section 8 of the build document |
 
 ### 18.3 Manager inputs at the role lock (V-55)
 
@@ -237,84 +231,67 @@ Rules:
 - After lock, none of these answers can change for that role. A change means a new locked version with a logged reason, the same as for the rest of the role.
 - The candidate never sees the horizon, the needed-by date or the role offer.
 
-### 18.4 Candidate questions (V-56)
+### 18.4 Candidate questions
 
-Asked inside the candidate's flow, one question at a time, in plain words. The candidate may skip any question; a skipped question is stored as skipped, never guessed. The candidate is never told the horizon or the needed-by date.
+Thirteen short questions (`join_stay.QUESTIONS`), one at a time: a choice, or up to two or three in order, and one optional explanation of at most 40 words and 400 characters. Any question can be skipped; a skip is stored as a skip, never guessed. Facts the application already holds are not asked again: notice period, expected pay, and way of working and location are read from the application facts (section 9). The years in "stay for 3 years" are the only employer input the candidate sees.
 
-Intro line shown to the candidate: "A few questions about joining and staying. Answer in your own words. You can skip any question."
+Intro line: "About twelve short questions about joining and staying. Choose an answer, and add one short explanation if you like. You can skip any question."
 
-| Heading | Key | Question (exact text) | Answer |
-|---|---|---|---|
-| About joining | `notice` | What is your notice period? Can it be shortened or bought out? | Days (0 to 365), and Yes or No |
-| | `other_offers` | Are you in other interviews, or holding other offers? When will you decide? | None, In progress or Holding; a decision date or none |
-| | `reason_looking_now` | Why are you looking now? | Own words, 120 words at most |
-| | `counter_offer` | If your employer offers you more to stay, what would you do? | Would stay, Would consider or Would leave |
-| | `interest_in_role` | What attracts you to this role? | Own words |
-| | `earliest_join_date` | When could you realistically join? | Date |
-| About staying | `keep_words` | What would keep you in a job for many years? | Own words |
-| | `top_drivers` | Of growth, scope, pay path, manager style, learning, and location or flexibility, which three matter most to you? | One to three of the six drivers, no repeats |
-| | `past_jobs` | Why did you leave each of your last few jobs? | Up to five jobs: employer, from and to (month), reason (60 words at most), and how it ended: My choice, Layoff or closure, Contract ended, or Career break |
-| | `want_next_3_years` | Where do you want to be in three years? | Own words |
-| | `leave_in_first_year` | What would make you leave within the first year? | Own words |
+| Key | Question | Choices | What the employer sees | Feeds |
+|---|---|---|---|---|
+| `urgency` | Do you need to move soon, are you waiting for the right role, or only exploring? | Need to move soon; waiting for the right role; only exploring | The answer | Real interest |
+| `top_three` | Choose your top three, in order: pay, role, career growth, next grade, culture, location, flexibility. | Up to three, in order | The top three, beside what the job offers | Fit with the job and company; Pay and offer |
+| `leave_reason` | Why do you want to leave? Choose up to two. | Pay, increment, company policies, HR policies, projects, work culture, manager, growth, other | The main reason in neutral words. Any complaint is private | Past pattern; Leaving early |
+| `same_problem` | Could the same problem exist here? | It could; not sure; do not think so | A point to discuss | Leaving early |
+| `counter_fix` | If your present company fixed this, would you stay? | Yes; might; no | Whether a counter-offer needs attention | Other choices and counter-offer |
+| `other_offers` | Are you speaking with other companies now? | No; early talks; final rounds; hold an offer | The answer | Other choices and counter-offer |
+| `two_offers` | If you had two offers today, how would you choose? | What would decide it | Private. Only what will decide it | Other choices and counter-offer |
+| `heard` | What have you heard about this company? Is there anything you want cleared up? Please do not give names. | A topic, or nothing in particular | Private. Only the topic | Fit with the job and company |
+| `must_be_true` | What must be true for you to stay for [years]? Choose up to two. | Path to grow, pay increases, role as described, supportive manager, stable team, location or flexibility | Both sides, with any difference | Leaving early |
+| `growth` | Where do you want to be in two or three years? | Larger scope, next grade, leading a team, deeper specialist, not sure | The answer, beside the growth the role offers | Career growth |
+| `manager` | Which way of working with a manager helps you most? | Close guidance, check-ins, freedom with clear goals, no preference | The answer, beside the role's manager style | Manager and leadership style |
+| `daily_work` | Do you know the daily work of this role, including its hard parts, and does it suit you? | Know it and it suits; mostly, with questions; do not know it well; some does not suit | The answer | Fit with the daily work; True picture of the job |
+| `hiring` | How has this hiring process been for you so far? | Clear and quick; fine; slow or unclear | The answer | Hiring experience |
 
-How the agent behaves:
-- Ask a follow-up only to make an answer clear, for example the decision date for another offer. Never ask which company made the offer.
-- Record the candidate's own words. Map the top three to the six drivers and keep the original words beside the mapping.
-- Record each past job as employer, from, to and reason for leaving as the candidate states it. Tag every item "From the candidate".
-- Do not push, persuade or hint at what the role offers. This is listening only.
+**Private answers.** A question whose words stay private (`two_offers`, `heard`) shows only its topic: "Private answer. Topic for discussion: leadership." The explanation of `top_three`, `leave_reason` and `counter_fix` is never shown either; only the choice, in neutral words. Before such a question the candidate reads "This answer is private. The employer will see only the topic, never your words." (or "The employer will see only your choice, never your explanation."). The exact words are never in the report, the questions and answers, the PDF, a shared page, the transcript route, or any employer account, administrators included, and never reach the model that writes the remarks. Names, emails and phone numbers, and any sentence on a protected topic, are removed from every explanation before it is stored. Nobody is asked who gave any feedback.
+
+**For the coverage engine.** `join_stay.questions(years)` is the ordered list with each question's check keys; it is scheduled first. Answers are stored with `join_stay.clean_answer` in `join_stay_answers`, as the candidate route does. A Join and Stay turn in `assessment_messages` carries the question key `join_stay.message_key(key)` ("join_stay:heard"); such a message is never shown verbatim to an employer or used as evidence. `join_stay.grade(answers, inputs, facts)` is the pure grading function.
 
 ### 18.5 In the report
 
-The two sections sit after Performance Outcomes and before Proctoring, on screen and in the PDF. Each has the likelihood, the statement, the reason, the signals it was read from, what is still unknown, 3 to 5 probing questions and the limits line. When a reading could not be made, the report says why: the hiring team recorded no inputs, or the candidate left the questions out.
+The two parts sit after Performance Outcomes and before Proctoring, on screen and in the PDF. Each has its title, its grade, a remark of at least 75 words, the seven checks (each a grade and one line of reason), the survey line, three to five questions for the interview team, and the limits line. A part without a grade says so in plain words and asks the questions that would close the gap.
 
-The stay signals include:
-
-| Item | What it shows |
-|---|---|
-| Top three drivers | The candidate's choices, each marked Fits, Partly fits or Falls short against what the role offers, with the candidate's own words kept beside them |
-| Tenure pattern | From the candidate's account. Each job is tagged "From the candidate" and reads "Confirmed by employer" once a BGV reply confirms that employer (build decision 7) |
-| Reasons for leaving | As the candidate stated them, labelled "As the candidate stated them. Not verified." |
-
-The owner's sample, for the rules in section 18.6:
-
-> **Likely to join: High.** Priya's notice period is longer than the date you need, but she is open to a buy-out. She has no other offer in progress and calls this role her first choice. Her pay ask is within your range. Her current employer may counter-offer, and she has not ruled it out. Confirm her decision in the final round.
->
-> **Likely to stay for 3 years: Medium.** Priya wants growth into a team lead role and a strong manager. This role offers the team lead path in about two years, and the manager style she describes is offered. The pay path is only partly offered. She says she left her last two jobs after about two years, both times for growth. A clear growth plan in the first year will matter for her.
+The questions and answers end with a Join and Stay section, numbered J1, J2 in ask order, with the exact words of answers that are not private and only the topic of a private one. The note above the questions and answers adds "The exact words of private answers are not shown."
 
 ### 18.6 Grading
 
-**Owner's rules** (approved 2026-12-16, W-48):
-- Very High: the main facts line up and nothing important is open.
-- High: the main facts line up, with one open point.
-- Medium: the facts are mixed.
-- Low: the main facts conflict.
-- For join, the facts are notice against the needed-by date, other offers and their timing, counter-offer stance, pay fit and interest in the role. For stay, the facts are the top three drivers against what the role offers, and the tenure pattern against the years chosen.
-- Tenure alone never decides a grade. Other offers and a pay gap are shown as facts, never as verdicts.
+The fourteen checks, decided in code (`join_stay.grade`):
 
-**Rules in code** (approved with the owner's rules, W-48). Each fact reads "lines up", "open" or "conflict"; a fact that is not counted is left out.
+| Likely to join | Read from | Likely to stay | Read from |
+|---|---|---|---|
+| Fit with the job and company | The top three against what the role offers | Past pattern and reasons for leaving | The reason for leaving against what the role offers |
+| Real interest | Move soon, waiting, exploring | Fit with the daily work | The daily work answer |
+| Pay and offer | The expected pay fact against the range | Career growth | Wanted against the growth the role offers |
+| Other choices and counter-offer | Other talks, what would decide, the counter-offer answer | Manager and leadership style | Wanted against the role's manager style |
+| Notice and earliest joining date | The notice fact against the joining window and the buy-out | True picture of the job | Whether the daily work and its hard parts are known |
+| Family and location | The way of working and location fact; family only if the candidate offers it | Ties and what they would give up | The way of working and location fact |
+| Hiring experience | The hiring answer | What would make them leave early | What must be true against what the role offers, and whether the same problem could exist here |
 
-Join, with the analysis day as the date of reference:
-- Notice. The earliest join date is the candidate's own date if given, otherwise today plus the notice days. It lines up when the notice days are within the longest acceptable notice and the earliest date is on or before the needed-by date. Otherwise it lines up when a buy-out is allowed and the candidate says the notice is negotiable; it is open when only the candidate says it is negotiable; else it is a conflict. Skipped: open.
-- Other offers. None lines up. In progress or Holding is open (a fact, never a verdict). Skipped: open.
-- Counter-offer. Would leave lines up. Would consider is open. Would stay is a conflict. Skipped: open.
-- Pay fit, from the expected pay fact (section 9). Within range or Below range lines up. Above range, Not answered or Could not compare is open (a fact, never a verdict). Job requirement not set: not counted.
-- Interest in the role. Answered lines up. Skipped: open.
-- Join reads "Not assessed" when the candidate skipped every join question (notice, other offers, counter-offer, interest in the role and earliest join date).
+Against what the role offers: all offered gives Very High, nothing not offered gives High, one not offered gives Medium, two or more give Low. A check with no answer, or with nothing to compare, is Not enough information, which is not a negative finding.
 
-Stay:
-- Each chosen driver. Offered: Fits, lines up. Partly: Partly fits, open. Not offered: Falls short, conflict.
-- Tenure. Only jobs that ended by the candidate's choice, with valid from and to months. A median of at least the horizon in months lines up; less is open. No such job: not counted. Tenure is never a conflict. A layoff or closure, a contract end or a career break is never counted.
-- Stay reads "Not assessed" when no driver was chosen (tenure alone never decides).
+Each part's grade follows section 7 of the build document: the grades in order, the middle one (the lower middle of an even number); more than half without a grade gives Not enough information. Then:
+- Likely to join is not Very High when pay, other offers or notice is unknown, or the person is only exploring.
+- Likely to stay is not Very High when past pattern, growth or manager fit is unknown. It goes down one when the reason for leaving also exists here (the role does not offer it, or the candidate says the same problem could exist here).
+- Negative feedback alone never lowers a grade. A private answer that affects a check is named in general words ("Raised a topic to clear up").
+- Age, marriage, children and pregnancy are never read. Knowing someone in the company is never asked and never raises a grade.
+- The survey line never affects a grade.
 
-Grade from the counts: no conflict and nothing open gives Very High; no conflict and one open gives High; two or more conflicts give Low; anything else gives Medium.
+The model writes only the remark and the questions, from the check lines, the rules that held a grade down and the explanations the candidate shared; pay is never in what it is given (A-09).
 
-Check against the sample. Join: the notice is long but a buy-out is allowed and negotiable (lines up), no other offer, first choice, pay within range, counter-offer "Would consider" (open): High. Stay over 3 years: growth Offered (Fits), manager style Offered (Fits), pay path Partly (open), tenure about two years, under three (open): Medium. Both match the sample.
+### 18.7 Guardrails
 
-### 18.7 Guardrails (V-57)
-
-- Never ask or use marital status, family plans, age, health, religion or anything like them. If the candidate offers such a detail, do not record it and do not use it.
-- Layoffs, closures, contract ends and career breaks are never held against the candidate.
-- Tenure alone never decides a grade. Short stays are read with the stated reason.
+- Never ask or use marital status, family plans, age, health, religion or anything like them. If the candidate offers such a detail, it is removed before storing and never used.
+- Private answers show only their topic, to every employer account (section 18.4).
 - Facts, not verdicts: other offers, a pay gap and a counter-offer are shown as facts.
 - People decide. The section informs the employer's decision and never recommends rejecting a candidate.
 - Always "Likely to", always with the limits line.
@@ -324,7 +301,7 @@ Check against the sample. Join: the notice is long but a buy-out is allowed and 
 
 - Manager inputs: `job_vhint_settings.join_stay_json`, part of the locked settings (migration `0143_join_and_stay`). A change after lock needs a new version.
 - Candidate answers: a new table `join_stay_answers`, one row per application, tenant-scoped under row-level security.
-- In the report: `joining` and `stay`, written once (analysis rows are insert-only).
+- In the report: `joining` and `stay`, the `Likely` block, written once (analysis rows are insert-only). A block stored before 2026-12-28 (statement, rationale, signals) is read in the new shape with no checks (`likely.from_stored`).
 - The pay expectation is the existing field, not a new one.
 - Removal: job closure removes the job's `join_stay_answers`; the analyses go with their reports (section 11).
 - Routes: the job settings route under `/api/v2/vhint` carries `join_stay`; `POST /api/v2/vhint/jobs/{job_id}/settings/suggest-join-stay` suggests the six role offer levels for an unlocked job. The candidate answers through `/api/v2/assessments/conversations/links/{link_id}/join-stay` (read, save one answer, finish).
@@ -335,13 +312,13 @@ Each row is a build decision, Tech Lead, recorded so there is one answer. None i
 
 | # | Build decision, Tech Lead |
 |---|---|
-| 1 | **Where the candidate answers.** A step in the candidate assessment page after the consent screen and before the system check and the timed interview. The analysis is generated right after the assessment report, so the answers must exist first. The step is untimed, not monitored, not graded by Miti, and each question can be skipped. It is not a hard gate. |
-| 2 | **Grades are decided in code** from the facts (S-01: a model never chooses a grade). The model writes only the statement, the reason and the probing questions. They are checked on write (section 14, and a ban on prediction, predict, match, matching, score and the protected topics) and sent back on a defect, never truncated or padded. |
-| 3 | **No answer, no guess.** A line with no candidate answer reads "Not assessed". Stay reads "Not assessed" when no driver was chosen. |
+| 1 | **Where the candidate answers.** The candidate step after the consent screen, and the coverage engine, which schedules the same questions first. Each question can be skipped. |
+| 2 | **Grades are decided in code** from the facts (S-01: a model never chooses a grade). The model writes only the remark and the questions. They are checked on write (section 14, and a ban on prediction, predict, match, matching, score and the protected topics) and sent back on a defect, never truncated or padded. |
+| 3 | **No answer, no guess.** A check with no answer reads "Not enough information". |
 | 4 | **Jobs locked before this release** have no Join and Stay inputs, so both sections read Not assessed and say why. The hiring manager may add the inputs as a versioned change with a reason (V-55), which re-analyses candidates not yet decided. |
 | 5 | **The buy-out limit is money.** It is stored in rupees, never sent to a model (A-09), and shown only to people who may see the pay range. |
-| 6 | **Protected topics.** A free-text answer is stored with any sentence naming a protected topic removed on write (marital status, marriage, spouse, family plans, pregnancy, children, age, health, illness, disability, religion, caste). The model prompt also forbids using them. |
-| 7 | **The tenure tag is resolved when the report is read**, from the BGV section, because analysis rows are insert-only. A past job whose employer name matches, ignoring case and spaces at the ends, a BGV employer with status "Employer confirmed" reads "Confirmed by employer"; otherwise "From the candidate". |
+| 6 | **Protected topics and names.** An explanation is stored with any sentence naming a protected topic removed (marital status, marriage, spouse, family plans, pregnancy, children, age, health, illness, disability, religion, caste) and with names, emails and phone numbers replaced by "[name removed]". Text over 400 characters is refused before any pattern runs. The model prompt also forbids using protected topics. |
+| 7 | **Reports written before 2026-12-28** that recorded past jobs keep their "Confirmed by employer" tag resolved on read (`join_stay.resolve_tenure_sources`). The current questions do not ask for past jobs: the resume holds them. |
 | 8 | **No new capability.** Settings use `edit_job_philosophy`; reading the report uses `view_review_screen`; the candidate routes are the candidate's own application, with the same checks as the consent route. |
 
 ### 18.10 Not in this version (V-58)
@@ -364,9 +341,9 @@ O-J1 to O-J3 were answered on 2026-12-16 (W-48, W-49, W-51). The two still open 
 ### 18.12 Acceptance checks
 
 1. The settings cannot lock until the required inputs are answered.
-2. The candidate is never shown the horizon or the needed-by date.
-3. Both readings show a word and never a number, with the limits line on screen and in the PDF.
-4. Neither reading changes any other grade.
-5. Tenure items read "From the candidate" until a reply changes the tag.
+2. The candidate is never shown the needed-by date or the role offer; only the years.
+3. Both parts show a word and never a number, seven checks each, a remark of at least 75 words, with the limits line on screen and in the PDF.
+4. Neither part changes any other grade.
+5. The exact words of private answers cannot be found in the report, the PDF, the transcript route or any employer account (`tests/test_join_stay_private_answers.py`, `tests/test_vhint_core.py::test_lock_then_generate`).
 6. No question touches marital status, family plans, age, health or religion.
 7. The answers are removed when everything for the job is removed.

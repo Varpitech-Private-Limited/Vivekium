@@ -78,9 +78,8 @@ class Model:
             return "summary", self._summary()
         if "joining" in payload or "stay" in payload:
             return "join_stay", {
-                key: {"statement": self._sentence(),
-                      "rationale": self._prose(spec.REMARKS_MIN_WORDS + 5),
-                      "probes": self._probes()}
+                key: {"remark": self._prose(spec.REMARKS_MIN_WORDS + 5),
+                      "questions": self._probes()}
                 for key in ("joining", "stay") if key in payload
             }
         if "six things" in system:

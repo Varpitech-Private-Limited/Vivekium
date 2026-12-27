@@ -201,9 +201,9 @@ _SOURCE_FILES = [
 def test_no_retired_report_word_is_written_by_the_report_code():
     """Items 4 to 6: the old match words, Do not proceed and the camera
     lines are gone from what the 5.0 report writes."""
-    retired = re.compile(r'"(?:Do not proceed|Joining Prediction|Stay Prediction|Camera permission|Face presence)"')
+    retired = re.compile(r'"(?:Do not proceed|Camera permission|Face presence)"')
     for path in _SOURCE_FILES:
-        if path.name in {"legacy.py", "earlier.py", "pdf.py", "pdf_text.py", "join_stay.py", "predictions.py"}:
+        if path.name in {"legacy.py", "earlier.py", "pdf.py", "pdf_text.py", "join_stay.py", "likely.py"}:
             continue
         assert not retired.search(path.read_text(encoding="utf-8")), path.name
 

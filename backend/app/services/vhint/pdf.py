@@ -42,7 +42,7 @@ from app.schemas.vhint_report import (
     Code,
     Group,
     Parameter,
-    Prediction,
+    Likely,
     TranscriptItem,
     VHintReport,
 )
@@ -702,31 +702,33 @@ def _probes(title: str, probes: Sequence[str]) -> _Card:
 # ── Joining, staying, integrity, background ──────────────────────────────────
 
 
-def _prediction(title: str, purpose: str, block: Prediction) -> list[Any]:
-    filled = _LIKELIHOODS.index(block.likelihood) + 1 if block.likelihood in _LIKELIHOODS else 0
-    lead, *more = _pieces(block.statement, letters=900) or [""]
+def _likely(purpose: str, block: Likely) -> list[Any]:
+    """"Likely to join" or "Likely to stay" (for the employer's years): the
+    grade, the remark, the seven checks, the survey line and the questions for
+    the interview team."""
+    filled = _LIKELIHOODS.index(block.grade) + 1 if block.grade in _LIKELIHOODS else 0
     said = _columns(
-        [[_p("LIKELIHOOD", "label"), Spacer(1, 2 * mm), _p(block.likelihood, "big"),
+        [[_p("GRADE", "label"), Spacer(1, 2 * mm), _p(block.grade, "big"),
           Spacer(1, 2.5 * mm), _Steps(filled), Spacer(1, 2 * mm)],
-         [_p(lead, "h3"), Spacer(1, 1.5 * mm), _p(block.limits, "muted")]],
+         [_p("Remarks.", "h3"), Spacer(1, 1.5 * mm), _p(block.limits, "muted")]],
         [WIDTH * 0.3, WIDTH * 0.7], edges=True,
     )
-    rest: list[Any] = [
-        Spacer(1, 3 * mm), *(_p(piece) for piece in more), *_paras(block.rationale)
-    ]
-    if block.signals:
+    rest: list[Any] = [Spacer(1, 3 * mm), *_paras(block.remark)]
+    if block.checks:
         rest += [
             CondPageBreak(30 * mm),
-            _grid(["Signal", "What was recorded"],
-                  [[_p(signal.label, "td_bold"), _cell(signal.reading)] for signal in block.signals],
-                  [55 * mm, WIDTH - 55 * mm]),
+            _grid(["Check", "Grade", "Reason"],
+                  [[_p(check.label, "td_bold"), _cell(check.grade), _cell(check.reason)]
+                   for check in block.checks],
+                  [55 * mm, 35 * mm, WIDTH - 90 * mm]),
             Spacer(1, 3 * mm),
         ]
-    if block.unknowns:
-        rest += [_panel(_bullets("Not known", block.unknowns)), Spacer(1, 3 * mm)]
-    if block.probes:
-        rest += [_probes(f"Recommended questions: {title}", block.probes)]
-    return _section([_heading("Additional decision insight", title, purpose), Spacer(1, 3 * mm), said], rest)
+    rest += [_p(block.survey, "muted"), Spacer(1, 3 * mm)]
+    if block.questions:
+        rest += [_probes(f"Recommended questions: {block.title}", block.questions)]
+    return _section(
+        [_heading("Join and Stay", block.title, purpose), Spacer(1, 3 * mm), said], rest
+    )
 
 
 def _proctoring(report: VHintReport) -> list[Any]:
@@ -841,7 +843,7 @@ def _options(item: TranscriptItem, text: str, style: str) -> list[Any]:
 def _item(item: TranscriptItem, *, situation: bool) -> list[Any]:
     out: list[Any] = [
         _columns(
-            [[_p(f"Question {item.number} · {item.kind}", "label")],
+            [[_p(f"{item.reference or f'Question {item.number}'} · {item.kind}", "label")],
              [_Chip(item.grade_word or item.result, align="right")]
              if item.grade_word or item.result else [Spacer(1, 1)]],
             [INNER - 45 * mm, 45 * mm],
@@ -1002,10 +1004,10 @@ def render(report: VHintReport) -> bytes:
         _hero(report), Spacer(1, 4 * mm), *_brief(report), *_overall(report),
         *(piece for number, block in enumerate(report.parameters, start=1)
           for piece in _parameter(number, block)),
-        *_prediction("Joining Prediction", "How likely the candidate is to accept and join. It is "
-                     "separate from the four parameters.", report.joining),
-        *_prediction("Stay Prediction", "How likely the candidate is to stay and contribute. It is "
-                     "separate from the joining prediction.", report.stay),
+        *_likely("Based on what the candidate told us. It is separate from the four parts.",
+                 report.joining),
+        *_likely("Based on what the candidate told us, for the years the employer chose.",
+                 report.stay),
         *_proctoring(report), *_background(report), *_transcript(report),
     ]
     held = io.BytesIO()

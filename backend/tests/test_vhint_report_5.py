@@ -23,7 +23,7 @@ from app.services.vhint import (
     gate,
     generation,
     grades,
-    predictions,
+    likely,
     prose,
     reading,
     sections,
@@ -51,34 +51,41 @@ INPUTS = {
     },
 }
 ANSWERS = {
-    "notice": {"notice_days": 30, "negotiable": "Yes"},
-    "other_offers": {"status": "None", "decision_date": None},
-    "counter_offer": {"stance": "Would leave"},
-    "interest_in_role": {"text": "The ledger work."},
-    "earliest_join_date": {"date": "2031-07-01"},
-    "top_drivers": {"drivers": ["growth", "pay_path"]},
+    "urgency": {"choices": ["I need to move soon"], "explanation": None},
+    "top_three": {"choices": ["Role", "Career growth", "Pay"], "explanation": None},
+    "other_offers": {"choices": ["No"], "explanation": None},
+    "counter_fix": {"choices": ["No, I would still leave"], "explanation": None},
+    "hiring": {"choices": ["Clear and quick"], "explanation": None},
+    "leave_reason": {"choices": ["Growth"], "explanation": None},
+    "growth": {"choices": ["The next grade"], "explanation": None},
+    "manager": {"choices": ["Freedom with clear goals"], "explanation": None},
+    "daily_work": {"choices": ["I know it and it suits me"], "explanation": None},
+    "must_be_true": {"choices": ["A clear path to grow"], "explanation": None},
+}
+STATED = {
+    "expected_pay": {"value": "Stated", "vs_requirement": "Above range"},
+    "notice": {"value": "30 days", "vs_requirement": "Within the joining window"},
+    "work_mode_location": {"value": "Office", "vs_requirement": "Matches"},
 }
 
 
-def test_pay_is_a_signal_and_is_never_in_the_request() -> None:
-    reading = predictions.joining(ANSWERS, INPUTS, pay_fit="Above range", today=date(2031, 6, 1))
-    # One open fact (the pay ask) and no conflict: High, second on both scales.
-    assert (reading.likelihood, reading.grade) == ("High", "Matching")
-    assert any("above range" in s["reading"] for s in reading.signals)
-    assert "range" not in json.dumps(reading.payload) and "pay" not in json.dumps(reading.payload)
-    stay = predictions.stay(ANSWERS, INPUTS)
-    assert (stay.likelihood, stay.grade) == ("Very High", "Highly Matching")
-    assert "pay" not in json.dumps(stay.payload).lower()
+def test_pay_is_a_check_and_is_never_in_the_request() -> None:
+    joining, stay = likely.readings(ANSWERS, INPUTS, STATED)
+    pay = next(c for c in joining.part.checks if c.key == "pay_offer")
+    assert (pay.grade, pay.reason) == ("Medium", "Expected pay is above the range.")
+    for written in (joining, stay):
+        sent = json.dumps(written.payload).lower()
+        assert "range" not in sent and "pay" not in sent
+    assert (joining.grade, stay.grade) == ("Very High", "Very High")
 
 
-def test_a_reading_without_answers_is_not_assessed_and_says_why() -> None:
-    for result, why in (
-        (predictions.joining({}, INPUTS, pay_fit=None, today=date.today()), predictions.NO_ANSWERS),
-        (predictions.stay(ANSWERS, None), predictions.NO_INPUTS),
-    ):
-        block = predictions.block(result, None)
-        assert (block["grade"], block["likelihood"]) == ("Not assessed", "Not assessed")
-        assert why in block["statement"] and block["unknowns"]
+def test_a_reading_without_answers_has_not_enough_information() -> None:
+    for unread in likely.readings({}, INPUTS, None):
+        block = likely.block(unread, None)
+        assert block["grade"] == "Not enough information"
+        assert len(block["checks"]) == 7
+        assert all(c["grade"] == "Not enough information" for c in block["checks"])
+        assert 3 <= len(block["questions"]) <= 5
 
 
 @pytest.mark.parametrize("review", [
@@ -450,6 +457,9 @@ async def test_locked_settings_add_the_agreed_results_and_performance_after_join
     assert [g["label"] for g in outcomes["groups"]] == ["Impact", "Delivery", "Scale", "Consistency"]
     after = outcomes["after_joining"]
     assert grades.GRADES.index(after["grade"]) >= grades.GRADES.index(outcomes["grade"])
+    # The pay ask was never answered: Likely to join cannot be Very High.
+    assert body["join_stay"]["join"]["grade"] == "High"
+    assert len(body["join_stay"]["join"]["checks"]) == len(body["join_stay"]["stay"]["checks"]) == 7
     assert body["job"]["pay"] == "Rs. 1,000,000 to Rs. 1,400,000 a year"
     assert "1,000,000" not in json.dumps(model.requests)
 

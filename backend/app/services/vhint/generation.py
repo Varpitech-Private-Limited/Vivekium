@@ -10,7 +10,7 @@ WHAT DECIDES WHAT
   each part, side by side, and one for the summary page.
 * The header, the meaning of the grades, Conversation notes facts, Expects and
   offers, and Questions and answers: code (`vhint.sections`), from the records.
-* Joining and staying: decided in code (`vhint.predictions`), worded by a model
+* Joining and staying: decided in code (`vhint.join_stay`, `vhint.likely`), worded by a model
   that is never told anything about pay (A-09).
 * Background verification: read live when the report is opened (`reading`).
 
@@ -66,7 +66,7 @@ from app.services.vhint import (
     facts,
     grades,
     join_stay,
-    predictions,
+    likely,
     prose,
     sections,
     spec,
@@ -313,6 +313,9 @@ async def _exchanges(session: AsyncSession, link_id: uuid.UUID) -> list[Exchange
     seen: set[str] = set()
     pending: Any = None
     for message in await _messages(session, conversation.id):
+        if join_stay.is_join_stay_message(message.question_key):
+            # Join and Stay turns are not evidence; a private answer is never quoted.
+            continue
         if message.speaker == "agent":
             pending = message
             continue
@@ -508,23 +511,24 @@ async def _summary(
     return kept
 
 
-def _join_stay(readings: Sequence[predictions.Reading], written: Mapping[str, Any]) -> dict[str, Any]:
-    """The Join and Stay block in the 5.0 shape, from the two readings."""
-    def likely(reading: predictions.Reading) -> dict[str, Any]:
-        block = predictions.block(reading, written.get(reading.key))
-        word = block["likelihood"]
+def _join_stay(readings: Sequence[likely.Reading], written: Mapping[str, Any]) -> dict[str, Any]:
+    """The Join and Stay block: grades and the fourteen checks decided in code
+    (`join_stay.grade`), the remarks and questions worded by a model that is
+    never told pay or a private answer (`likely`)."""
+    blocks = [likely.block(r, written.get(r.key)) for r in readings]
+
+    def one(block: Mapping[str, Any]) -> dict[str, Any]:
         return {
-            "label": reading.line,
-            "grade": word if word in grades.GRADES else grades.NOT_ENOUGH,
-            "remark": block["rationale"],
-            "checks": [],
-            "survey": None,
+            "label": block["title"], "grade": block["grade"], "remark": block["remark"],
+            "checks": [{"label": c["label"], "grade": c["grade"], "reason": c["reason"]}
+                       for c in block["checks"]],
+            "survey": block["survey"],
         }
 
-    join, stay = (likely(r) for r in readings)
-    questions = [q for r in readings for q in predictions.block(r, written.get(r.key))["probes"]]
-    return {"note": join_stay.FOOTNOTE, "join": join, "stay": stay,
-            "questions": list(dict.fromkeys(questions))[: spec.PROBE_MAX]}
+    join, stay = blocks
+    questions = list(dict.fromkeys([*join["questions"], *stay["questions"]]))
+    return {"note": join_stay.FOOTNOTE, "join": one(join), "stay": one(stay),
+            "questions": questions[: spec.PROBE_MAX]}
 
 
 async def _build(
@@ -552,11 +556,8 @@ async def _build(
         work_location=settings.work_location if settings else None,
     )
     inputs = settings.join_stay_json if source.locked else None
-    readings = (
-        predictions.joining(source.join_stay_answers, inputs,
-                            pay_fit=compared["expected_pay"]["vs_requirement"], today=today),
-        predictions.stay(source.join_stay_answers, inputs),
-    )
+    years = (inputs or {}).get("stay_horizon_years")
+    readings = likely.readings(source.join_stay_answers, inputs, compared)
     base = base_payload(source, outcomes)
     names = (title, *(s.name for s in skills), *(o["text"] for o in outcomes))
     reached(ev.SKILLS_COMPARED)
@@ -566,7 +567,9 @@ async def _build(
     )
     # Written side by side, so none knew what the others say: a part that
     # repeats an earlier one is written once more with that text to stay off.
-    said: dict[str, str] = {}
+    said: dict[str, str] = {
+        f"join_stay.{key}.remark": str(entry.get("remark") or "") for key, entry in written_js.items()
+    }
     for index, kept in enumerate(kepts):
         clashes = text_rules.said_twice(kept.texts(), said)
         if clashes:
@@ -631,7 +634,11 @@ async def _build(
             "remark": summary["conversation_remark"].strip(), "identity": sections.IDENTITY,
         },
         "clarity": {"grade": summary["clarity"]["grade"], "remark": summary["clarity"]["remark"].strip()},
-        "questions_answers": {"note": sections.QA_NOTE, "items": sections.answers(source.asked)},
+        # The Join and Stay answers last, J-numbered; a private one shows only its topic.
+        "questions_answers": {"note": sections.QA_NOTE, "items": [
+            *sections.answers(source.asked),
+            *sections.join_stay_answers(join_stay.employer_items(source.join_stay_answers, years)),
+        ]},
     }
     used = [prose.ANALYSIS_PROMPT] + ([prose.JOIN_STAY_PROMPT] if written_js else [])
     return content, used

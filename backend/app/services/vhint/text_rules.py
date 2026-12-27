@@ -282,7 +282,7 @@ LINE_MAX_WORDS = 40
 #: reading, a personality label or culture fit. And never an agent's or a
 #: model's name, the instructions or a cost (section 8, "Display").
 _SECTION_8 = re.compile(
-    r"\b(?:scor(?:e|es|ed|ing)|index|predictions?|predict(?:s|ed)?|percentage\s+match"
+    r"\b(?:scor(?:e|es|ed|ing)|index|predicti(?:on|ons)|predict(?:s|ed)?|percentage\s+match"
     r"|proctor(?:ing|ed)?|integrity|select(?:s|ed|ion)?|reject(?:s|ed|ion)?"
     r"|hir(?:e|es|ed)|do\s+not\s+hire|proceed(?:s|ed)?|do\s+not\s+proceed"
     r"|cameras?|webcams?|facial|face\s+(?:detection|absent|presence|visible)|photos?|photographs?"

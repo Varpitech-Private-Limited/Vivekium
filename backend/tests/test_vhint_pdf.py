@@ -77,7 +77,7 @@ def test_the_sections_follow_the_order_of_the_report() -> None:
     text = "".join(_pages(_render(payload(4))))
     order = [
         "Job-basedRequirements", "FunctionalAlignment", "BusinessMatch", "PerformanceOutcomes",
-        "JoiningPrediction", "StayPrediction", "ProctoringandSessionIntegrity", "BackgroundVerification",
+        "Likelytojoin", "Likelytostayfor3years", "ProctoringandSessionIntegrity", "BackgroundVerification",
         "Situationsandjudgement", "Knowledge,codeandyourwork",
     ]
     # The opening pages name the parameters first, so the section is the last place.

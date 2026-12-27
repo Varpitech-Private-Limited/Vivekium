@@ -187,6 +187,21 @@ QA_NOTE = (
 )
 
 
+JOIN_STAY_KIND = "Join and Stay"
+
+
+def join_stay_answers(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The Join and Stay questions (`join_stay.employer_items`) as J1, J2 and
+    so on. A private answer is its topic only, never its words."""
+    return [
+        {"ref": f"J{item['number']}", "kind": JOIN_STAY_KIND, "mode": "Typed",
+         "question": str(item["question"]),
+         "answer": None if item["private"] else str(item["answer"]),
+         "private_topic": str(item["answer"]) if item["private"] else None}
+        for item in items
+    ]
+
+
 def answers(asked: Sequence[Any]) -> list[dict[str, Any]]:
     """The stored questions in ask order, each with its follow-up as its own
     numbered line, as the report refers to them."""

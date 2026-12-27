@@ -39,7 +39,7 @@ from app.services import (
 from app.services.proctoring import phrasing
 from app.services.proctoring import report as proctoring_report
 from app.services.projects.skills import project_names
-from app.services.vhint import earlier, evidence, facts, gate, join_stay, legacy, sections, spec
+from app.services.vhint import earlier, evidence, facts, gate, join_stay, legacy, likely, sections, spec
 
 NOT_MONITORED = "No proctoring report was recorded for this assessment."
 
@@ -192,6 +192,8 @@ async def load(
                 analysis.content_json, analysis.project_ids_json,
                 await project_names(session, link.id),
             )
+            # A block written before section 6 is read in today's shape.
+            old |= {key: likely.from_stored(key, old[key]) for key in (likely.JOINING, likely.STAY)}
             written_at, source_id = analysis.created_at, analysis.id
         else:
             source = (

@@ -10,8 +10,11 @@ vi.mock("@/lib/api", () => ({ apiPut, apiPost }));
 
 const URL = "/api/v2/assessments/conversations/links/link-1/join-stay";
 
-function question(key: string, kind: JoinStayQuestion["kind"], options?: string[]) {
-  return { key, kind, options, section: "About joining", text: `Question ${key}?` };
+function question(key: string, options: string[], over: Partial<JoinStayQuestion> = {}): JoinStayQuestion {
+  return {
+    key, options, part: "join", text: `Question ${key}?`, pick: 1, ordered: false, private: false,
+    notice: null, employer_sees: "The answer", checks: ["real_interest"], ...over,
+  };
 }
 
 function show(questions: JoinStayQuestion[], answers: JoinStay["answers"] = {}) {
@@ -29,6 +32,8 @@ function show(questions: JoinStayQuestion[], answers: JoinStay["answers"] = {}) 
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const URGENCY = ["I need to move soon", "I am waiting for the right role", "I am only exploring"];
+const TOP = ["Pay", "Role", "Career growth", "Next grade", "Culture", "Location", "Flexibility"];
 
 beforeEach(() => {
   apiPut.mockReset().mockResolvedValue({});
@@ -37,72 +42,57 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Join and Stay step", () => {
-  it("asks one question at a time, saves each, skips with null, then finishes", async () => {
-    const onDone = show([question("notice", "notice"), question("keep_words", "text")]);
-    expect(screen.queryByText("Question keep_words?")).toBeNull();
+  it("asks one question at a time, saves a choice and an explanation, skips with null, then finishes", async () => {
+    const onDone = show([question("urgency", URGENCY), question("heard", ["Leadership"])]);
+    expect(screen.queryByText("Question heard?")).toBeNull();
 
-    type("Notice period in days", "60");
-    fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
+    fireEvent.click(screen.getByRole("radio", { name: "I am waiting for the right role" }));
+    type(/One short explanation/, "  My job is stable.  ");
     click("Save and continue");
-    await screen.findByText("Question keep_words?");
+    await screen.findByText("Question heard?");
     expect(apiPut).toHaveBeenLastCalledWith(URL, {
-      key: "notice",
-      answer: { notice_days: 60, negotiable: "Yes" },
+      key: "urgency",
+      answer: { choices: ["I am waiting for the right role"], explanation: "My job is stable." },
     });
 
     click("Skip this question");
     await screen.findByText("That was the last question.");
-    expect(apiPut).toHaveBeenLastCalledWith(URL, { key: "keep_words", answer: null });
+    expect(apiPut).toHaveBeenLastCalledWith(URL, { key: "heard", answer: null });
 
     click("Finish and continue");
     await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(apiPost).toHaveBeenCalledWith(`${URL}/finish`);
   });
 
-  it("resumes past answered questions and caps drivers at three", async () => {
-    show([question("notice", "notice"), question("top_drivers", "drivers")], {
-      notice: { skipped: true },
+  it("resumes past answered questions and keeps the top three in the order chosen", async () => {
+    show([question("urgency", URGENCY), question("top_three", TOP, { pick: 3, ordered: true })], {
+      urgency: { skipped: true },
     });
-    for (const name of ["Growth", "Scope", "Pay path"]) {
-      fireEvent.click(screen.getByRole("checkbox", { name }));
+    for (const name of ["Career growth", "Role", "Pay"]) {
+      fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(`^${name}`) }));
     }
-    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Learning" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Culture" }).disabled).toBe(true);
     click("Save and continue");
     await screen.findByText("That was the last question.");
     expect(apiPut).toHaveBeenCalledWith(URL, {
-      key: "top_drivers",
-      answer: { drivers: ["growth", "scope", "pay_path"] },
+      key: "top_three",
+      answer: { choices: ["Career growth", "Role", "Pay"], explanation: null },
     });
   });
 
-  it("sends a past job row in the server's shape", async () => {
-    show([question("past_jobs", "past_jobs")]);
-    type("Employer", "Acme");
-    type("From (month)", "2022-01");
-    type("To (month)", "2024-02");
-    type(/Why did you leave/, "Wanted growth");
-    type("How it ended", "My choice");
-    click("Save and continue");
-    await screen.findByText("That was the last question.");
-    expect(apiPut.mock.calls[0][1].answer).toEqual({
-      jobs: [
-        {
-          employer: "Acme",
-          from: "2022-01",
-          to: "2024-02",
-          reason: "Wanted growth",
-          ended_by: "My choice",
-        },
-      ],
-    });
+  it("tells the candidate before a private question that only the topic is shown", () => {
+    const notice = "This answer is private. The employer will see only the topic, never your words.";
+    show([question("heard", ["Leadership", "Policies"], { private: true, notice })]);
+    expect(screen.getByText(notice)).toBeTruthy();
+    expect(screen.getByLabelText(/One short explanation/).getAttribute("maxLength")).toBe("400");
   });
 
   it("shows the server's refusal and never traps the candidate", async () => {
-    apiPut.mockRejectedValue(new Error("Keep it to 120 words."));
-    const onDone = show([question("keep_words", "text")]);
+    apiPut.mockRejectedValue(new Error("Keep the explanation to 40 words or fewer."));
+    const onDone = show([question("urgency", URGENCY)]);
     click("Skip this question");
-    await screen.findByText("Keep it to 120 words.");
-    expect(screen.getByText("Question keep_words?")).toBeTruthy();
+    await screen.findByText("Keep the explanation to 40 words or fewer.");
+    expect(screen.getByText("Question urgency?")).toBeTruthy();
     click("Continue to the assessment");
     expect(onDone).toHaveBeenCalled();
   });

@@ -28,6 +28,7 @@ from app.services.intelligence_config import ACTION_TYPES, CHANNELS, Configurati
 from app.services.intelligence_dictionary import METRICS, SECTIONS, Input, Metric
 from app.services.rating import GRADES, PARAMETER_GRADES
 from app.services.vhint.spec import NOT_ASSESSED, PARAMETERS
+from app.services.vhint.join_stay import NOT_ENOUGH
 
 RECORDS_LIMIT = 100
 SEGMENTS_LIMIT = 50
@@ -312,10 +313,14 @@ _RELATIONS: dict[str, tuple[tuple[str, ...], str]] = {
         LEFT JOIN job_assignments ja ON ja.job_id = reqs.job_id AND ja.active AND ja.assignment_role = 'recruiter'"""),
     "analyses": (("apps",), f"""
         SELECT DISTINCT ON (apps.link_id) apps.*, va.overall_phrase AS phrase, va.content_json -> 'parameters' AS parameters,
-               NULLIF(COALESCE(va.content_json #>> '{{joining,likelihood}}',
-                               va.content_json #>> '{{join_stay,join,grade}}'), '{NOT_ASSESSED}') AS join_word,
-               NULLIF(COALESCE(va.content_json #>> '{{stay,likelihood}}',
-                               va.content_json #>> '{{join_stay,stay,grade}}'), '{NOT_ASSESSED}') AS stay_word
+               NULLIF(NULLIF(COALESCE(va.content_json #>> '{{joining,likelihood}}',
+                               va.content_json #>> '{{joining,grade}}',
+                               va.content_json #>> '{{join_stay,join,grade}}'), '{NOT_ASSESSED}'),
+                        '{NOT_ENOUGH}') AS join_word,
+               NULLIF(NULLIF(COALESCE(va.content_json #>> '{{stay,likelihood}}',
+                               va.content_json #>> '{{stay,grade}}',
+                               va.content_json #>> '{{join_stay,stay,grade}}'), '{NOT_ASSESSED}'),
+                        '{NOT_ENOUGH}') AS stay_word
         FROM vhint_analyses va JOIN apps ON apps.link_id = va.job_candidate_link_id
         JOIN job_candidate_links l ON l.id = va.job_candidate_link_id
         {report_access.CONSENT_JOIN.format(link="l")}

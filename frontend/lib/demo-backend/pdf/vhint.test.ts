@@ -72,7 +72,7 @@ describe("the V-HINT PDF on the demo host", () => {
     const lines = strings(text);
     const headings = [
       "V-HINT Analysis Report", "The job", "Overall Analysis", "What was covered", "Must-have", "Nice-to-have", "Capabilities", "Functional depth", "Sector context", "Business impact",
-      "Joining Prediction", "Stay Prediction", "Proctoring and Session Integrity", "Background Verification", "Questions and Answers", "Conceptual questions", "Case study questions",
+      "Likely to join", "Likely to stay", "Proctoring and Session Integrity", "Background Verification", "Questions and Answers", "Conceptual questions", "Case study questions",
     ];
     const positions = headings.map((heading) => lines.indexOf(heading));
     expect(positions.every((position) => position >= 0)).toBe(true);
