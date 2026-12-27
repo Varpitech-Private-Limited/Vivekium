@@ -611,7 +611,15 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
     is given: names, evidence, the resume, projects, history and answers."""
     from datetime import date
 
-    from app.services.vhint import evidence, generation, grading, predictions, prose, spec
+    from app.services.vhint import (
+        evidence,
+        generation,
+        grading,
+        job_settings,
+        predictions,
+        prose,
+        spec,
+    )
 
     said = PAY(f"CTC {AMOUNT} {SENTINEL}")
     router = CapturingRouter(lambda task, messages: "{}")
@@ -676,6 +684,9 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
         lambda: prose.joining_and_stay(None, title=brief.title, readings=readings, names=()),
         lambda: generation.suggest_outcomes(None, job=job, job_grade="Junior", kpi_text=said),
         lambda: generation.suggest_role_offer(None, job=job, job_grade="Junior"),
+        lambda: job_settings.ask_model_for_level(
+            None, title=f"Data Engineer {said}", duties=JD_WITH_PAY, reporting_to=said
+        ),
     ):
         before = len(router.sent)
         with pytest.raises(generation.VHintGenerationFailed):

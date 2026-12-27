@@ -22,6 +22,7 @@ SKILLS = [
 @pytest.fixture
 async def world():
     w = await fx.seed(skills=SKILLS, saved=True, lifecycle_state="FINALIZED")
+    await http.confirm_agreed_results(w)
     yield w
     await http.drop(w)
 

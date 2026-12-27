@@ -6,6 +6,7 @@ database; committed state is read from a second connection.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 
 import pytest
@@ -80,7 +81,8 @@ async def test_a_new_job_lists_everything_it_lacks_and_the_run_is_refused() -> N
     ]
     assert _missing(body) == [
         "company_facts", "company_about", "hiring_manager", "company_leadership",
-        "outcomes", "joining_and_stay", "published", "skills_saved", "settings_locked",
+        "outcomes", "grades_agreed", "joining_and_stay", "published", "skills_saved",
+        "settings_locked",
     ]
     for key in _missing(body):
         assert _items(body)[key]["href"].startswith("/org/"), key
@@ -493,6 +495,13 @@ async def test_a_job_is_created_published_and_applied_to_with_inputs_missing(mon
                 "assessment_context_json = '{\"role_summary\": \"Owns the ledger.\"}' WHERE id = :j",
                 j=w.job,
             )
+            # Publish waits for the five agreed results the company confirmed.
+            await jx.sql(
+                w,
+                "UPDATE job_vhint_settings SET outcomes_json = CAST(:o AS jsonb), "
+                "results_confirmed_at = now() WHERE job_id = :j",
+                o=json.dumps(ex.OUTCOMES), j=w.job,
+            )
             before = await _check(api)
             published = await api.http.post(f"{jx.JOBS}/{w.job}/publish")
         with TestClient(app, cookies=person.cookies()) as portal_client:
@@ -517,7 +526,7 @@ async def test_a_job_is_created_published_and_applied_to_with_inputs_missing(mon
     assert applied.status_code == 201, applied.text
     still = [
         "company_facts", "company_about", "hiring_manager", "company_leadership",
-        "outcomes", "joining_and_stay", "settings_locked",
+        "grades_agreed", "joining_and_stay", "settings_locked",
     ]
     assert _missing(after) == still
     assert "Early Applicant" in listed.text

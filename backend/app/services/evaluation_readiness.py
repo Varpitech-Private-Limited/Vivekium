@@ -10,7 +10,9 @@ screen collects today:
 * a Hiring Manager on the job who may set how candidates are judged;
 * leadership input that was SUBMITTED: a saved version. A generated draft is
   held in the browser and never written, so it cannot count;
-* the job level and five outcomes, and the joining and stay answers;
+* the job level and the five agreed results the company confirmed, the grade
+  meanings the hiring team agreed, a disagreement between leaders settled
+  (asked only once somebody recorded one), and the joining and stay answers;
 * a published job with a job description;
 * saved skills, and their approval where the company's policy asks for one;
 * the locked V-HINT settings, without which no report is written.
@@ -278,10 +280,25 @@ def _settings_items(
     }
     level = settings is not None and settings.job_grade is not None
     outcomes = len(settings.outcomes_json or []) if settings is not None else 0
+    confirmed = settings is not None and settings.results_confirmed_at is not None
     lacking = [
         *([] if level else ["the job level"]),
-        *([] if outcomes == spec.OUTCOME_COUNT else ["all five performance outcomes"]),
+        *([] if outcomes == spec.OUTCOME_COUNT else ["all five agreed results"]),
+        *([] if confirmed or outcomes != spec.OUTCOME_COUNT
+          else ["the company's confirmation of the five agreed results"]),
     ]
+    agreed = settings is not None and settings.grades_agreed_at is not None
+    unsettled = job_settings.leaders_unsettled(settings)
+    leaders = (
+        [
+            ReadinessItem(
+                key="leaders_settled", label="Leaders' statements settled", complete=False,
+                detail="The leaders' statements disagree. Ask them to settle it.", **shared,
+            )
+        ]
+        if unsettled
+        else []
+    )
     stay = join_stay.missing_for_lock(
         settings.join_stay_json if settings is not None else None,
         settings.pay_min_inr if settings is not None else None,
@@ -290,9 +307,15 @@ def _settings_items(
     return (
         [
             ReadinessItem(
-                key="outcomes", label="Job level and performance outcomes", complete=not lacking,
+                key="outcomes", label="Job level and five agreed results", complete=not lacking,
                 detail=f"Still missing: {_listed(lacking)}." if lacking else None, **shared,
             ),
+            ReadinessItem(
+                key="grades_agreed", label="Meaning of the grades agreed", complete=agreed,
+                detail=None if agreed else "Agree the meaning of the grades before the lock.",
+                **shared,
+            ),
+            *leaders,
             ReadinessItem(
                 key="joining_and_stay", label="Joining and stay inputs", complete=not stay,
                 detail=f"Still missing: {_listed(stay)}." if stay else None, **shared,

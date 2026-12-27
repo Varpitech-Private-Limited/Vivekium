@@ -62,6 +62,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from app import prompts
@@ -600,10 +601,41 @@ def _document_user_message(brief: dict[str, Any]) -> str:
             "grade",
             "reporting_to",
             "department",
+            "duties",
         )
         if brief.get(key) not in (None, "", [])
     }
     return fragments.as_json(payload, default=str)
+
+
+# ── Private inputs never reach public text (build document item 11) ─────────
+
+#: A private sentence shorter than this is too common to call a copy.
+_PRIVATE_MIN_WORDS = 4
+_SENTENCE_END = re.compile(r"(?<=[.!?;])\s+|\n+")
+_NOT_WORD = re.compile(r"[^\w\s]")
+
+
+class PrivateInputInPublicText(ValueError):
+    """The public job description would repeat a private input. The message is
+    the sentence the hiring team is shown."""
+
+
+def _normal(text: str) -> str:
+    return " ".join(_NOT_WORD.sub(" ", text.casefold()).split())
+
+
+def private_sentences(public_text: str, private_texts: Iterable[str]) -> list[str]:
+    """Every sentence of a private input (a leader's statement, a private brief,
+    a compensation limit, an agreed result) that `public_text` repeats."""
+    public = f" {_normal(public_text)} "
+    found: list[str] = []
+    for private in private_texts:
+        for sentence in _SENTENCE_END.split(str(private or "")):
+            words = _normal(sentence)
+            if len(words.split()) >= _PRIVATE_MIN_WORDS and f" {words} " in public:
+                found.append(sentence.strip())
+    return found
 
 
 def _section_states(brief: dict[str, Any]) -> dict[str, generation_sufficiency.Sufficiency]:
@@ -725,7 +757,10 @@ def _coerce_prose(data: dict[str, Any]) -> dict[str, Any]:
     return prose
 
 
-def check_prose(prose: dict[str, Any], brief: dict[str, Any], wanted: tuple[str, ...]) -> agent_loop.Critique:
+def check_prose(
+    prose: dict[str, Any], brief: dict[str, Any], wanted: tuple[str, ...],
+    private_texts: Sequence[str] = (),
+) -> agent_loop.Critique:
     """Style and fact checks on every requested slot. Deterministic.
 
     Each defect names its slot and the fix, because it is fed back verbatim as
@@ -763,6 +798,11 @@ def check_prose(prose: dict[str, Any], brief: dict[str, Any], wanted: tuple[str,
                 defects.append(agent_loop.Defect(
                     "grounding", location,
                     f"{location}: leave out the reporting line; the system adds it.",
+                ))
+            if private_sentences(text, private_texts):
+                defects.append(agent_loop.Defect(
+                    "private", location,
+                    f"{location}: write only from the brief; this repeats private input.",
                 ))
     title = str(brief.get("title") or "").strip()
     if "description" in wanted and title and title.casefold() not in prose["description"].casefold():
@@ -831,11 +871,19 @@ async def _write_prose(messages: list[dict[str, Any]], instruction: str) -> dict
     return _coerce_prose(agent_loop.json_object(raw))
 
 
-async def generate_jd_document(brief: dict[str, Any]) -> dict[str, Any]:
+async def generate_jd_document(
+    brief: dict[str, Any], private_texts: Sequence[str] = ()
+) -> dict[str, Any]:
     """Generate the unified JD document from a recruiter brief.
 
     `brief` keys: title, skills (list or string), experience_min_years,
-    experience_max_years, grade, reporting_to, department.
+    experience_max_years, grade, reporting_to, department, duties. Only these
+    public fields reach the prompt (`_document_user_message`).
+
+    `private_texts` never reach the prompt: they are what the public document
+    must not repeat (leaders' inputs, compensation limits, agreed results). A
+    model draft that repeats one is sent back once; a document that still
+    repeats one, whatever wrote it, raises `PrivateInputInPublicText`.
 
     Returns `{"jd_markdown": str, "jd": {...}, "generated_by_ai": bool}` where
     `jd` is the per-section dict parsed straight back out of the document, so
@@ -869,7 +917,7 @@ async def generate_jd_document(brief: dict[str, Any]) -> dict[str, Any]:
         result = await agent_loop.run_loop(
             name="jd_document",
             execute=lambda instruction: _write_prose(messages, instruction),
-            evaluate=lambda candidate: check_prose(candidate, brief, wanted),
+            evaluate=lambda candidate: check_prose(candidate, brief, wanted, private_texts),
             fallback=prose,
             max_attempts=2,  # one corrective retry, never more
         )
@@ -884,6 +932,11 @@ async def generate_jd_document(brief: dict[str, Any]) -> dict[str, Any]:
     # The gate's other half: an unbacked section gets its catalogue line on
     # every path, the model's and the template's alike.
     document = _apply_empty_states(document, states)
+    if private_sentences(document, private_texts):
+        raise PrivateInputInPublicText(
+            "The public job description would repeat private input from the leaders, "
+            "the pay limits or the agreed results. Remove it from the skills or the duties."
+        )
 
     sections = parse_jd_markdown(document)
     # The recruiter's own inputs are authoritative over anything parsed.

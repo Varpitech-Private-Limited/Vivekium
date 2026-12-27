@@ -58,6 +58,7 @@ async def _lock(w: fx.World, grade: str = "Junior", outcomes: list | None = None
             change=job_settings.SettingsInput(
                 job_grade=grade, outcomes=outcomes or OUTCOMES, **PAY,
                 join_stay=JOIN_STAY | {"role_offer": ROLE_OFFER},
+                results_confirmed=True, grades_agreed=True,
             ),
         )
         await job_settings.lock(session, job=job, user_id=None)

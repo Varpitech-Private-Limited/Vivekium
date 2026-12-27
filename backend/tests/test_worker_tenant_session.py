@@ -69,6 +69,8 @@ CONVERTED = {
     "pickready.generate_vhint_analysis",
     "pickready.suggest_vhint_outcomes",
     "pickready.suggest_vhint_join_stay",
+    # Proven by `test_job_setup_agreed_results_db.py`, which runs it for real.
+    "pickready.suggest_job_level",
     # Proven below by `test_release_check.py`: SELECT 1 under the RLS role.
     "pickready.release_check",
     # Q-25: proven at the end of this file, two tenants each.

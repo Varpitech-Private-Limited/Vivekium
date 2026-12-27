@@ -84,7 +84,20 @@ class SettingsIn(BaseModel):
     work_location: str | None = None
     #: Join and Stay manager inputs (V-55): a partial patch, merged.
     join_stay: dict[str, Any] | None = None
+    ai_skills_importance: str | None = None
+    #: Pasted KRAs, KPIs, OKRs or a blank appraisal sheet ("" clears it).
+    pasted_results: str | None = None
+    results_confirmed: bool | None = None
+    grades_agreed: bool | None = None
+    leaders_disagree: bool | None = None
+    leaders_settled: str | None = None
     reason: str | None = None
+
+
+class LevelSuggestionIn(BaseModel):
+    title: str = ""
+    duties: str = ""
+    reporting_to: str = ""
 
 
 class KpiFileIn(BaseModel):
@@ -110,6 +123,9 @@ async def _settings_out(session: AsyncSession, user: CurrentUser, job: Job) -> d
         view["pay_min_inr"] = view["pay_max_inr"] = None
         # The buy-out limit is money, shown only to people who may see pay.
         view["join_stay"] = view["join_stay"] | {"notice_buyout_limit_inr": None}
+        view["leaders_disagreement"] = None
+    # The leaders' statements side by side, for the people who set the evaluation.
+    view["leaders"] = await job_settings.leader_statements(session, job) if can_edit else []
     return view | {"job_title": job.title, "can_edit": can_edit}
 
 
@@ -160,6 +176,23 @@ async def _stands_in(session: AsyncSession, user: CurrentUser, job: Job) -> bool
     ).allowed
 
 
+@router.post("/level-suggestion")
+async def level_suggestion(
+    body: LevelSuggestionIn,
+    user: CurrentUser = Depends(require_capability(caps.CREATE_JOB)),
+) -> dict[str, str | None]:
+    """The level the duties and the reporting line suggest while a job is
+    created, by fixed rules. None when the rules do not decide: once the job is
+    saved a model is asked, and the job's settings show its suggestion."""
+    level = job_settings.suggest_level(
+        title=body.title[:255], duties=body.duties[:6000], reporting_to=body.reporting_to[:255]
+    )
+    return {
+        "suggested_level": level,
+        "definition": job_settings.LEVEL_DEFINITIONS.get(level or ""),
+    }
+
+
 @router.get("/jobs/{job_id}/settings")
 async def get_settings(
     job_id: uuid.UUID,
@@ -181,6 +214,9 @@ async def put_settings(
     try:
         if sent.get("outcomes", []) is None:
             sent.pop("outcomes")
+        for name in ("results_confirmed", "grades_agreed", "leaders_disagree", "leaders_settled"):
+            if sent.get(name, False) is None:
+                sent.pop(name)
         _, versioned = await job_settings.save(
             session, job=job, user_id=user.user_id,
             change=job_settings.SettingsInput(**sent),
