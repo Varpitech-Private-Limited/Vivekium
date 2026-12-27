@@ -1,8 +1,8 @@
 // The AI interview, answered the way the server answers it
 // (docs/architecture/AI_INTERVIEW_DESIGN.md section 5): readiness, start, one
 // answer a turn with at most one follow-up or redirect, a warning for abuse or
-// an attempt to manipulate the AI, one 60 minute clock that stops while the
-// next question is prepared, and an interview that ends itself at the hour.
+// an attempt to manipulate the AI, one 90 minute clock that stops while the
+// next question is prepared, and an interview that ends itself when the 90 minutes are over.
 //
 // Voice: the demo offers no microphone (`voice_input_available` is false), so
 // its page hides the mic, and the stream route refuses. The product's own run
@@ -68,7 +68,7 @@ export const SAID = {
   preparing: "Your interview is being prepared. This takes a moment.",
   unmatched:
     "The company has one more step to complete before your questions can be written. There is nothing you need to do. Your invitation stays open and the clock has not started.",
-  ready: (total: number) => `Your interview is ready. It has ${total === 25 ? "twenty-five" : "fifteen"} questions and one clock of an hour.`,
+  ready: (total: number) => `Your interview is ready. It has ${total === 25 ? "twenty-five" : "fifteen"} questions and one clock of 90 minutes.`,
   inProgress: "Your interview has started. Carry on from the question you are on.",
   finished: "Your interview is complete. Your answers are with the hiring team.",
   noCheck: "Finish the system check before you start the interview.",

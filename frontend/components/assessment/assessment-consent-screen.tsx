@@ -1,20 +1,13 @@
 "use client";
 
-// The terms and consent screen before the interview (owner spec section 9).
+// The start screen before the conversation (Final Build Document section 5,
+// "Start screen", owner 2026-12-28).
 //
-// A small scrollable box holds the full terms, then one checkbox on the
-// server's sentence. The checkbox unlocks only once the box has been read to
-// its end, and at once when the terms fit without scrolling. The box takes
-// keyboard focus, so arrow keys, Page Down and End scroll it; the reason the
-// checkbox is locked is read with it (aria-describedby), and the unlock is
-// announced (aria-live). There is no way to withdraw consent here: the terms
-// say how, through Vivekium support.
-//
-// THE WORDS ARE THE SERVER'S. The terms, the statements and the checkbox
-// sentence come from the consent route; this screen only turns the two
-// document names in the terms into controls that open each document over the
-// page. The monitoring rules are the next screen (the proctoring shell), then
-// the system check.
+// THE WORDS ARE THE SERVER'S. The text and the checkbox sentence come from the
+// consent route, word for word; a blank line in the text starts a new block.
+// The second block carries the audio consent: a spoken answer is changed into
+// text and the voice deleted. Ticking the box records the agreement with its
+// version and time. There is no way to withdraw consent here.
 
 import * as React from "react";
 import Link from "next/link";
@@ -24,21 +17,18 @@ import { WithLegalLinks } from "@/components/legal/legal-document-link";
 import { Button } from "@/components/ui/button";
 import type { AssessmentConsentTerms } from "@/lib/types";
 
-export const CONSENT_TITLE = "Before your interview";
+export const CONSENT_TITLE = "Before you begin";
 export const CONSENT_ACTION = "Continue";
 export const CONSENT_DECLINE = "Not now";
-export const TERMS_REGION_LABEL = "Interview terms";
-export const CONSENT_LOCKED = "Read the terms to the end to unlock the checkbox.";
-export const CONSENT_UNLOCKED = "You have reached the end of the terms. The checkbox is now available.";
-/** What happens after this screen, so the candidate is not surprised by a
- *  second one. */
-export const CONSENT_NEXT = "Next you will read the rules of the interview, then check your browser and microphone.";
+/** The documents the agreement sits under, named so each opens over the page. */
+export const CONSENT_DOCUMENTS = "The Terms of Service and Privacy Policy apply.";
 
-/** Within this many pixels of the bottom counts as the end. */
-const END_SLACK_PX = 4;
-
-function atEnd(box: HTMLElement): boolean {
-  return box.scrollTop + box.clientHeight >= box.scrollHeight - END_SLACK_PX;
+/** The text in blocks (split on a blank line), each block in lines. */
+export function blocks(text: string): string[][] {
+  return text
+    .split(/\n\s*\n/)
+    .map((block) => block.split("\n").map((line) => line.trim()).filter(Boolean))
+    .filter((block) => block.length > 0);
 }
 
 export function AssessmentConsentScreen({
@@ -53,17 +43,6 @@ export function AssessmentConsentScreen({
   onAccept: () => void;
 }) {
   const [agreed, setAgreed] = React.useState(false);
-  const [read, setRead] = React.useState(false);
-  const box = React.useRef<HTMLDivElement>(null);
-
-  const measure = React.useCallback(() => {
-    if (box.current && atEnd(box.current)) setRead(true);
-  }, []);
-
-  // Terms that fit without scrolling are read as they stand.
-  React.useEffect(() => {
-    measure();
-  }, [measure, terms.text]);
 
   return (
     <LegalCard
@@ -85,41 +64,30 @@ export function AssessmentConsentScreen({
         </>
       }
     >
-      <div
-        ref={box}
-        role="region"
-        aria-label={TERMS_REGION_LABEL}
-        tabIndex={0}
-        onScroll={measure}
-        data-testid="consent-terms"
-        className="max-h-64 overflow-y-auto rounded-xl border border-border p-4 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-600"
-      >
-        <p className="whitespace-pre-line">
-          <WithLegalLinks text={terms.text} />
-        </p>
-        {terms.statements.length > 0 ? (
-          <ul className="mt-3 list-disc pl-5">
-            {terms.statements.map((statement) => (
-              <li key={statement}>{statement}</li>
+      <div data-testid="consent-terms" className="space-y-4 text-sm">
+        {blocks(terms.text).map((lines) => (
+          <div key={lines[0]} className="space-y-2 rounded-xl border border-border p-4">
+            {lines.map((line) => (
+              <p key={line}>{line}</p>
             ))}
-          </ul>
-        ) : null}
+          </div>
+        ))}
       </div>
-      <label className={read ? "flex cursor-pointer gap-3" : "flex gap-3"}>
-        <input
-          type="checkbox"
-          className="mt-1 h-4 w-4 shrink-0"
-          checked={agreed}
-          disabled={busy || !read}
-          aria-describedby={read ? undefined : "consent-locked"}
-          onChange={(event) => setAgreed(event.target.checked)}
-        />
-        <span>{terms.checkbox_label}</span>
-      </label>
-      <p id="consent-locked" className={read ? "sr-only" : "text-sm"} aria-live="polite">
-        {read ? CONSENT_UNLOCKED : CONSENT_LOCKED}
+      {terms.checkbox_label ? (
+        <label className="flex cursor-pointer gap-3">
+          <input
+            type="checkbox"
+            className="mt-1 h-4 w-4 shrink-0"
+            checked={agreed}
+            disabled={busy}
+            onChange={(event) => setAgreed(event.target.checked)}
+          />
+          <span>{terms.checkbox_label}</span>
+        </label>
+      ) : null}
+      <p className="text-sm">
+        <WithLegalLinks text={CONSENT_DOCUMENTS} />
       </p>
-      <p>{CONSENT_NEXT}</p>
       {error ? (
         <p role="alert" className="font-medium">
           {error}

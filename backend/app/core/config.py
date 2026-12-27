@@ -774,31 +774,32 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-28.1"
+    assessment_consent_version: str = "2026-12-28.2"
     assessment_privacy_policy_version: str = "2026-12-28"
     assessment_terms_version: str = "2026-12-28"
-    #: The full assessment terms of the AI interview (W-106), one statement on
-    #: each line, shown in the scrolling box above the one tick
-    #: (`assessment_consent.CHECKBOX_LABEL`). The Terms and the Privacy Policy
-    #: it names are `frontend/lib/legal/documents.ts`; a change to that text
-    #: moves the versions above, and a change here moves
-    #: `assessment_consent_version`. Draft terms, flagged for legal review.
+    #: The start screen (Final Build Document section 5, "Start screen"), word
+    #: for word: paragraphs split by a blank line, shown above the one tick
+    #: (`assessment_consent.CHECKBOX_LABEL`). Its second paragraph carries the
+    #: audio consent the Terms (section 6) describe. A change here moves
+    #: `assessment_consent_version`. A lawyer approves it before real
+    #: candidates use it (section 14).
     assessment_consent_text: str = (
-        "Vivekium AI will interview you in text. You may type or use the microphone.\n"
-        "Your speech is sent to Vivekium's speech recognition providers (Sarvam AI in India, and "
-        "Amazon Web Services as a backup) to be turned into text as you speak. Vivekium does not "
-        "store your voice. No video is taken.\n"
-        "We collect your answers, Join and Stay details, timings and browser activity such as "
-        "leaving fullscreen, switching tabs and attempts to copy or paste.\n"
-        "AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for "
-        "this job. It can contain errors and supports a human decision.\n"
-        "The hiring team for this job may view and download your report and transcript.\n"
-        "Abuse or attempts to manipulate the AI are recorded and lower your result.\n"
-        "Do not copy, paste, leave fullscreen or open other tabs.\n"
-        "Once given, consent cannot be withdrawn from this screen or your account. To withdraw "
-        "it, contact Vivekium support at contact@vivekium.com, the address in the Privacy "
-        "Policy. Withdrawal does not undo processing already done.\n"
-        "Data is kept and deleted as the Privacy Policy describes."
+        "Please take your time and answer with real examples: what happened, what you did, why, "
+        "and the result.\n"
+        "Clear and complete answers usually mean fewer questions and a shorter conversation. If "
+        "something is unclear, we will ask again, so that you get a fair chance to show your "
+        "experience.\n"
+        "Please keep 90 minutes free. Many conversations can end earlier.\n"
+        "\n"
+        "Your answers will be used only for this job and only by this employer.\n"
+        "You may speak or type. If you speak, your voice is changed into text and then deleted "
+        "automatically.\n"
+        "Your text answers become part of your V-HINT Analysis. They cannot be changed after you "
+        "give them.\n"
+        "For some Join and Stay questions, the employer will see only the topic, not your exact "
+        "words.\n"
+        "Please answer in your own words, on one device, and stay on this screen. We note if you "
+        "leave the screen, paste text, or if another voice is heard."
     )
 
     # ── Project Evidence Intelligence limits ────────────────────────────────

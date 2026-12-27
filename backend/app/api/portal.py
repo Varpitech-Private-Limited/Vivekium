@@ -903,7 +903,9 @@ async def decide_my_consent(
     act. Either way the server-side record is the one it always was.
     Self-service: the session scope is the authorization.
     """
-    if item_key not in consent_catalog.ITEMS_BY_KEY:
+    # Only registration items are decided here; the audio consent is given on
+    # an assessment's start screen and stands for that assessment.
+    if item_key not in consent_catalog.STAGE_A_KEYS:
         raise HTTPException(status_code=404, detail="Consent not found")
     candidate = await candidate_identity.require_candidate(session, user.user_id)
     if body.decision == consent_catalog.DECISION_ACCEPTED:

@@ -30,9 +30,15 @@ def test_the_catalogue_is_the_registration_items_and_the_hr_contact_consent():
         "profile_retention",
         "media_and_records_access",
         "hr_contact_dpdp",
+        "assessment_audio",
     ]
     assert not cc.ITEMS_BY_KEY["hr_contact_dpdp"].required
-    assert set(cc.STAGE_A_KEYS) == {item.key for item in cc.CONSENT_ITEMS}
+    # The audio consent is asked on the assessment's start screen (owner,
+    # 2026-12-28), never at registration.
+    assert set(cc.STAGE_A_KEYS) == {
+        item.key for item in cc.CONSENT_ITEMS if item.key != cc.ASSESSMENT_AUDIO_KEY
+    }
+    assert cc.ITEMS_BY_KEY[cc.ASSESSMENT_AUDIO_KEY].stage == cc.STAGE_ASSESSMENT
     assert {
         "job_scoped_assessment_data", "bgv_portability", "accuracy_declaration",
         "statutory_identifier_verification",
@@ -95,6 +101,12 @@ PINNED_DIGESTS: dict[tuple[str, int], str] = {
     ),
     ("media_and_records_access", 1): (
         "ec9f9e435382a724544d5cc0edaae4c122c1acf9da9f97d153c5eb0254286bb7"
+    ),
+    ("media_and_records_access", 2): (
+        "263e4479e44f3cbce3c02e2a33c8bb5eab63c946e5bfd9511a2f8f9949f89253"
+    ),
+    ("assessment_audio", 1): (
+        "818d3493c295b25294653269b358c3f60c00b92922fefb05888d686ea9fd068a"
     ),
     ("job_scoped_assessment_data", 1): (
         "df878d29b35de5956da6aad0f1ba100f6059f8e13641093885b92fa92ae88802"

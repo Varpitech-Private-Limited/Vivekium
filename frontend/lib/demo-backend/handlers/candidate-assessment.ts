@@ -90,28 +90,29 @@ function invited(state: DemoState, application: Application) {
 
 // ── The one agreement (spec 3.2) ────────────────────────────────────────────
 
-/** The assessment terms in full, shown in a box the candidate scrolls to the end (owner spec section 9). */
+/** The start screen (Final Build Document section 5), word for word, as the server serves it. */
+const START_SCREEN = [
+    "Please take your time and answer with real examples: what happened, what you did, why, and the result.",
+    "Clear and complete answers usually mean fewer questions and a shorter conversation. If something is unclear, we will ask again, so that you get a fair chance to show your experience.",
+    "Please keep 90 minutes free. Many conversations can end earlier.",
+    "",
+    "Your answers will be used only for this job and only by this employer.",
+    "You may speak or type. If you speak, your voice is changed into text and then deleted automatically.",
+    "Your text answers become part of your V-HINT Analysis. They cannot be changed after you give them.",
+    "For some Join and Stay questions, the employer will see only the topic, not your exact words.",
+    "Please answer in your own words, on one device, and stay on this screen. We note if you leave the screen, paste text, or if another voice is heard.",
+];
 export const TERMS = {
-  text: "Before you begin, read these terms for the Vivekium AI interview.",
-  statements: [
-    "Vivekium AI will interview you in text. You may type or use the microphone.",
-    "Your speech is sent to Vivekium's speech recognition providers (Sarvam AI in India, and Amazon Web Services as a backup) to be turned into text as you speak. Vivekium does not store your voice. No video is taken.",
-    "We collect your answers, Join and Stay details, timings and browser activity such as leaving fullscreen, switching tabs and attempts to copy or paste.",
-    "AI analyses your answers to prepare a V-HINT Analysis used to assess and rank you for this job. It can contain errors and supports a human decision.",
-    "The hiring team for this job may view and download your report and transcript.",
-    "Abuse or attempts to manipulate the AI are recorded and lower your result.",
-    "Do not copy, paste, leave fullscreen or open other tabs.",
-    "Once given, consent cannot be withdrawn from this screen or your account. To withdraw it, contact Vivekium support at contact@vivekium.com. Withdrawal does not undo processing already done.",
-    "Data is kept and deleted as the Privacy Policy describes.",
-  ],
-  checkbox_label: "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers.",
-  consent_version: "2026-12-28.1",
+  text: START_SCREEN.join("\n"),
+  statements: START_SCREEN.filter(Boolean),
+  checkbox_label: "I agree, and the answers will be my own.",
+  consent_version: "2026-12-28.2",
   privacy_policy_version: "2026-12-28",
   terms_version: "2026-12-28",
 };
 
 /** An assessment begun in an earlier format starts again as an AI interview
- *  (`restart.reset_if_older`): a new consent, a fresh hour, new questions. A
+ *  (`restart.reset_if_older`): a new consent, a fresh 90 minutes, new questions. A
  *  finished one is never touched, and running this twice changes nothing. */
 export function restartIfOlder(application: Application): void {
   const runtime = readRuntime(application);
@@ -270,7 +271,7 @@ route("GET", "/api/v2/assessments/invitations/:token", ({ params }) => {
   const assessment = `/portal/assessments/${application.id}`;
   if (status === "in progress") return out("in_progress", "You have started this assessment. Carry on from the question you are on.", assessment);
   if (jobClosed(state, application)) return out("window_closed", "This job posting has closed, so the assessment is no longer open. Nothing you have already sent is lost.");
-  return out("ready", "Your assessment is ready. It is an AI interview of up to an hour.", assessment);
+  return out("ready", "Your assessment is ready. It is an AI interview of up to 90 minutes.", assessment);
 });
 
 // ── Conversation notes: what is noted and the session; what is recorded is

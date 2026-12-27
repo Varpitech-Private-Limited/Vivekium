@@ -4,7 +4,7 @@
 // this file lays both out with the profile, the employer checks and the job's
 // settings. An AI interview that a visitor sits in the demo has no dossier:
 // its report (4.1) is read from the interview, its answers, one grade word
-// and reason a question and the conduct penalty. Words only.
+// and reason a question. Words only.
 import { DOSSIERS, EARLIER, gradeOf } from "@/lib/demo-backend/content/reports";
 import { PAPERS } from "@/lib/demo-backend/content/question-sets";
 import type { Axis, CasePart, Dossier, Letter, Paper, Written } from "@/lib/demo-backend/content/types";
@@ -32,7 +32,7 @@ import {
   type TranscriptItem,
   type VHintReport,
 } from "@/lib/vhint-report";
-import { conductNote, readInterview, SAYS, type InterviewReading } from "./interview";
+import { readInterview, SAYS, type InterviewReading } from "./interview";
 import { findCandidate } from "./actions";
 import { earlierReport } from "./earlier-report";
 import { referenceCode } from "./format";
@@ -608,7 +608,6 @@ function fromInterview(application: Application, run: InterviewRun, facts: Facts
   const parameters = PARTS.map((_, index) => interviewParameter(index, wordOf(reading.parameters[index]), name, reading.items, interviewGroups(index, reading.items, setup.skills, beside)));
   const order = bestFirst(parameters);
   const [top, bottom] = [order[0], order[order.length - 1]];
-  const note = conductNote(reading);
   const lines = parameters.flatMap((part) => part.groups.flatMap((group) => group.lines));
   const needed = parameters[0].groups.find((group) => group.key === "must_have")?.lines ?? [];
   const focus = unique([...namesOf(lines, (word) => word === "Not Matching"), ...namesOf(needed, (word) => word === "Not assessed"), ...namesOf(lines, (word) => word === "Partly Matching")]);
@@ -617,8 +616,7 @@ function fromInterview(application: Application, run: InterviewRun, facts: Facts
       grade: PHRASE[reading.overall],
       recommendation: NEXT_STEP[reading.overall].words,
       narrative: [
-        [`${name} sat the AI interview for the ${facts.job.title} role. ${IN_ALL[reading.before]}`, top.grade === bottom.grade ? "The four parts of the analysis point the same way." : `${top.label} is the strongest part of the picture and ${bottom.label} the one to look at most closely.`].join(" "),
-        ...(note ? [note] : []),
+        [`${name} sat the AI interview for the ${facts.job.title} role. ${IN_ALL[reading.overall]}`, top.grade === bottom.grade ? "The four parts of the analysis point the same way." : `${top.label} is the strongest part of the picture and ${bottom.label} the one to look at most closely.`].join(" "),
         NEXT_STEP[reading.overall].why,
       ].join("\n\n"),
       confidence: overallConfidence(parameters),
@@ -633,7 +631,7 @@ function fromInterview(application: Application, run: InterviewRun, facts: Facts
     proctoring: monitored(application, run.startedAt),
     transcript: {
       note: "Every main question in the order it was asked, with its follow-up or redirect when there was one, the answers as given, one grade word and a short reason. A question with no answer reads Not assessed.",
-      conduct_note: note,
+      conduct_note: null,
       sections: [
         {
           key: "interview",
