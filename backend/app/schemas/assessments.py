@@ -132,7 +132,7 @@ class JobSetupOut(BaseModel):
     published: bool
     ready_for_candidates: bool
     #: The server's own sentence naming every step still missing before
-    #: publication, then the requisition approval), or None when nothing blocks it.
+    #: publication (setup steps, then the requisition approval), or None.
     publish_blocked_reason: str | None = None
     #: The JD, the title, the experience band, the grade and the skills are
     #: read-only: publication locked them (build document section 9).
