@@ -207,11 +207,13 @@ async def test_a_batch_that_runs_out_of_time_keeps_what_it_stored(world, monkeyp
     assert queued == ["pickready.parse_resume"] * 3
 
 
-def test_a_sourced_link_has_one_way_out_and_it_is_applying() -> None:
+def test_a_sourced_link_applies_or_is_sent_the_assessment_and_nothing_else() -> None:
+    """Build document 2026-12-27, section 10: Send assessments reaches databank
+    candidates too. A decision still never does."""
     assert hiring_pipeline.allowed_transitions(hiring_pipeline.SOURCED) >= {
         hiring_pipeline.APPLIED
     }
-    assert not hiring_pipeline.can_transition(
+    assert hiring_pipeline.can_transition(
         hiring_pipeline.SOURCED, hiring_pipeline.ASSESSMENT_INVITED
     )
     assert not hiring_pipeline.can_transition(

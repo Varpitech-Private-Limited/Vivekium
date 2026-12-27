@@ -72,111 +72,79 @@ class EvidenceTagOut(BaseModel):
 
 
 class RankedCandidateOut(BaseModel):
-    """One row of the job page's candidate table. Words only."""
+    """One row of the Candidates list (build document 2026-12-27, section 10).
+    Words only."""
 
     model_config = ConfigDict(extra="forbid")
 
     link_id: uuid.UUID
     candidate_id: uuid.UUID
     full_name: str
-    #: COMPANY-JOB-CANDIDATE, rendered under the name. A LABEL, never a
-    #: permission: nothing authorises on this value.
     reference_code: str = ""
     email: str | None = None
-    #: The older databank|fresh retrieval marker. `source_type` answers the
-    #: procurement question the table shows.
     source: str | None = None
     archived_at: datetime | None = None
 
-    # ── The resume ───────────────────────────────────────────────────────────
-    #: The only handle the viewer and the download endpoint accept: resumes
-    #: live in private storage and no storage URI crosses this boundary.
     profile_id: uuid.UUID | None = None
     has_resume: bool = False
     resume_filename: str | None = None
     resume_mime_type: str | None = None
-
-    # ── Reports ──────────────────────────────────────────────────────────────
+    #: Whether the V-HINT Analysis (or an earlier report) can be opened.
     has_report: bool = False
-    report_ready_at: datetime | None = None
-    vhint_report_status: str = "Not available"
-    #: Why there is no report to open yet, in one sentence. Null once there is.
-    vhint_report_detail: str | None = None
-    proctoring_report_status: str = "Not available"
-    #: The recording, in the words `GET /videos/links/{link_id}` answers with,
-    #: so every row's Video button says what opening it will find.
-    video_status: str = "No recording"
-    video_status_detail: str = ""
 
-    # ── Type of procurement ──────────────────────────────────────────────────
-    #: applied | sourced | databank. Display only: all three are parsed,
-    #: matched and assessed identically.
     source_type: str = "applied"
     source_type_label: str = "Applied"
-    #: "Databank, not an applicant" / "Sourced, not an applicant" while the
-    #: candidate has not applied; null once they have (or always, for an
-    #: applicant). Somebody AI Matching found is not somebody who asked for
-    #: this job, and the row says so.
     applicant_label: str | None = None
-
-    # ── Old and New Profiles, New Candidates ─────────────────────────────────
     profile_age: str = "new"
     profile_age_label: str = "New Profile"
     review_charged: bool = False
-    is_new_candidate: bool = False
 
-    # ── Hiring pipeline ──────────────────────────────────────────────────────
-    application_source: str | None = None
+    #: V-HINT: the Overall Analysis grade (Very High, High, Medium, Low, Not
+    #: enough information), only once the analysis is finished.
+    vhint_grade: str | None = None
+    #: Join: the Likely to join grade, beside a finished analysis.
+    join_grade: str | None = None
+    #: Matching, Marginally matching, Not matching, Not stated; None when the
+    #: job has no budget to compare with.
+    compensation_label: str | None = None
+    #: Where an unfinished candidate stands (`job_candidates.progress`).
+    progress_state: Literal[
+        "not_invited", "invited", "not_started", "in_progress", "stopped", "writing",
+        "waiting_credits", "failed", "completed", "finished",
+    ]
+    #: The exact words shown for it; None once the analysis is finished.
+    progress: str | None = None
+    can_send_assessment: bool = False
+    can_correct_address: bool = False
+    can_compare: bool = False
+
     status: str
-    stage_label: str
-    status_updated_at: datetime | None = None
-    allowed_transitions: list[str] = []
-    allowed_transition_options: list[TransitionOptionOut] = []
+    #: Shortlisted, On hold, Not shortlisted, Interview, Offer, Joined.
+    decision_label: str | None = None
+    #: What the Action control offers now; empty while unfinished.
+    decision_options: list[TransitionOptionOut] = []
 
-    # ── The recruiter columns (derived words, never stored) ──────────────────
-    #: The application answers as an explicit Q&A, never rated.
+    #: Item 9: from the form first, then the resume. None only when unstated.
+    expected_pay: str | None = None
+    notice_period: str | None = None
+    education: str | None = None
+
     validation_answers: list[ValidationAnswerOut] = []
-    #: "Within range" / "Above range" / "Below range", null when not stated.
-    ctc_match_label: str | None = None
-    notice_period_label: str | None = None
-    education_match_label: str | None = None
-    #: The BGV status CODE (read by filters) and its display word. No code and
-    #: "Not shown" for a reader without `view_bgv` on this job.
-    bgv_status: str | None
-    bgv_status_label: str
 
-    # ── AI Match (Yukti), words only ─────────────────────────────────────────
-    #: What the resume check holds for this row. `legacy` is a grade carried
-    #: over from the retired matcher until AI Matching runs again.
-    #: `withheld`: this reader may not see grades on this job.
     ai_match_status: Literal["pending", "scored", "not_assessed", "legacy", "withheld"]
-    #: One of the four grade words, blended with the Tatva Assessment once
-    #: there is one, or null when there is no grade at all.
     ai_match_label: str | None = None
-    #: "Not checked yet" / "Not assessed" when there is no grade, else null.
     ai_match_status_word: str | None = None
     evidence_tags: list[EvidenceTagOut] = []
-    #: Where the grade came from, in sentences.
     provenance: list[str] = []
-    #: The skills or the resume changed after the check, or the grade predates
-    #: evidence tags: running AI Matching again would refresh it.
     ai_match_stale: bool = False
 
 
 class RankedCandidatesOut(BaseModel):
-    """A page of the candidate table plus everything the pager needs."""
+    """A page of the Candidates list plus everything the pager needs."""
 
     model_config = ConfigDict(extra="forbid")
 
     job_id: uuid.UUID
-    #: The job's grade enum value. Shown nowhere as a column: the grade is a
-    #: property of the job, not of a candidate.
-    grade: str
-    #: The one line above the table, written by the server:
-    #: "Resume check only. Real skills are tested in the assessment." until
-    #: somebody on the job has been assessed, then a sentence that says how the
-    #: assessment moves the order, in words.
-    ranking_header: str
     results: list[RankedCandidateOut]
     total: int
     page: int
@@ -184,9 +152,34 @@ class RankedCandidatesOut(BaseModel):
     total_pages: int
     has_next: bool
     has_previous: bool
-    #: 1-indexed inclusive bounds for "Showing X-Y of Z" (0 when empty).
     range_start: int
     range_end: int
-    #: How many candidates on this JOB arrived after the last assessment
-    #: round, counted over the whole job and never narrowed by the filters.
-    new_candidate_count: int = 0
+    #: Candidates sent the assessment with no finished report yet.
+    under_process: int = 0
+
+
+class CompareRowOut(BaseModel):
+    """One candidate in Compare candidates: name, grade, main reason. No total,
+    no rank, nothing private."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    link_id: uuid.UUID
+    full_name: str
+    vhint_grade: str
+    reason: str
+
+
+class CompareOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    results: list[CompareRowOut]
+
+
+class InvitableOut(BaseModel):
+    """Every candidate on the job not yet sent the assessment, best AI Match
+    first: what Select all ticks."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    link_ids: list[uuid.UUID]

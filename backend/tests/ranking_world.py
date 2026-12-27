@@ -208,12 +208,24 @@ def add_link(
     report: bool | None = None,
     created_days_ago: float = 5,
     read_other_profile: bool = False,
+    email: str | None = None,
+    parsed_fields: dict[str, Any] | None = None,
+    invited_days_ago: float | None = None,
+    started: bool = False,
+    completed: bool = False,
+    analysis: tuple[str, str] | None = None,
+    matched: bool = False,
 ) -> uuid.UUID:
     """One candidate, their profile and their link, as a run left them.
 
     A `not_assessed` link carries a failure reason (migration 0122's
     `ck_jcl_yukti_failure_reason` requires exactly that pairing), so one is
     defaulted to `model_unavailable` when the caller names none.
+
+    The Candidates list's own facts: `email` (two links with one address are
+    one person), `parsed_fields` on the resume, an invitation `invited_days_ago`
+    with `started` / `completed`, a V-HINT Analysis `analysis` = (Overall
+    phrase, Likely to join word), and `matched` (taken in by a matching run).
     """
     if yukti_status == "not_assessed" and failure_reason is None:
         failure_reason = "model_unavailable"
@@ -234,7 +246,7 @@ def add_link(
                         {
                             "id": str(candidate),
                             "tid": str(tenant.id),
-                            "email": f"{candidate.hex[:12]}@rk.invalid",
+                            "email": email or f"{candidate.hex[:12]}@rk.invalid",
                             "name": name,
                             "form": json.dumps(profile_form) if profile_form is not None else None,
                             "at": at,
@@ -244,11 +256,14 @@ def add_link(
                         await session.execute(
                             sa.text(
                                 "INSERT INTO profiles (id, candidate_id, resume_text, "
-                                " resume_url, resume_original_filename, resume_mime_type) "
+                                " resume_url, resume_original_filename, resume_mime_type, "
+                                " parsed_fields_json) "
                                 "VALUES (:id, :cid, 'Five years of Python services.', "
-                                " 's3://private/resumes/x', 'resume.pdf', 'application/pdf')"
+                                " 's3://private/resumes/x', 'resume.pdf', 'application/pdf', "
+                                " CAST(:parsed AS jsonb))"
                             ),
-                            {"id": str(pid), "cid": str(candidate)},
+                            {"id": str(pid), "cid": str(candidate),
+                             "parsed": json.dumps(parsed_fields) if parsed_fields else None},
                         )
                     await session.execute(
                         sa.text(
@@ -304,8 +319,82 @@ def add_link(
                             },
                         )
 
+                    if matched:
+                        await session.execute(
+                            sa.text(
+                                "INSERT INTO job_evaluation_cycles (id, tenant_id, job_id, "
+                                " version, content_json, digest) VALUES (gen_random_uuid(), "
+                                " :tid, :job, 1, '{}'::jsonb, 'test') "
+                                "ON CONFLICT (job_id, version) DO NOTHING"
+                            ),
+                            {"tid": str(tenant.id), "job": str(tenant.job)},
+                        )
+                        await session.execute(
+                            sa.text(
+                                "UPDATE job_candidate_links SET evaluation_cycle_id = "
+                                " (SELECT id FROM job_evaluation_cycles WHERE job_id = :job "
+                                "  AND version = 1) WHERE id = :id"
+                            ),
+                            {"job": str(tenant.job), "id": str(link)},
+                        )
+                    if invited_days_ago is not None:
+                        invited = NOW - timedelta(days=invited_days_ago)
+                        await session.execute(
+                            sa.text(
+                                "INSERT INTO assessment_conversations (id, tenant_id, job_id, "
+                                " job_candidate_link_id, grade, status, mode, "
+                                " next_question_index, invitation_sent_at, started_at, "
+                                " completed_at, created_at) VALUES (:id, :tid, :job, :link, "
+                                " 'non_managerial', :status, 'conversational', 0, :inv, "
+                                " :started, :done, :inv)"
+                            ),
+                            {
+                                "id": str(uuid.uuid4()), "tid": str(tenant.id),
+                                "job": str(tenant.job), "link": str(link),
+                                "status": "completed" if completed else "active",
+                                "inv": invited,
+                                "started": invited if started or completed else None,
+                                "done": invited if completed else None,
+                            },
+                        )
+                    if analysis is not None:
+                        overall_word, join_word = analysis
+                        await session.execute(
+                            sa.text(
+                                "INSERT INTO vhint_analyses (id, tenant_id, job_id, "
+                                " job_candidate_link_id, report_version, settings_version, "
+                                " overall_phrase, recommendation, content_json) VALUES "
+                                " (:id, :tid, :job, :link, '4.0', 1, :phrase, 'Proceed', "
+                                " CAST(:content AS jsonb))"
+                            ),
+                            {
+                                "id": str(uuid.uuid4()), "tid": str(tenant.id),
+                                "job": str(tenant.job), "link": str(link),
+                                "phrase": overall_word,
+                                "content": json.dumps({
+                                    "overall": {
+                                        "grade": overall_word,
+                                        "narrative": f"{name} has shown the work this job needs. "
+                                        "More detail follows in the full report.",
+                                    },
+                                    "joining": {"likelihood": join_word},
+                                }),
+                            },
+                        )
+
     run(_insert())
     return link
+
+
+def set_pay(tenant: Tenant, *, pay_max: int | None, pay_limit: int | None) -> None:
+    """The job's budget top and the limit above it (`job_vhint_settings`)."""
+    run(execute(
+        "INSERT INTO job_vhint_settings (id, tenant_id, job_id, version, pay_min_inr, "
+        " pay_max_inr, pay_limit_inr) VALUES (gen_random_uuid(), :tid, :job, 1, 0, :max, "
+        " :limit) ON CONFLICT (job_id) DO UPDATE SET pay_max_inr = EXCLUDED.pay_max_inr, "
+        " pay_limit_inr = EXCLUDED.pay_limit_inr",
+        {"tid": str(tenant.id), "job": str(tenant.job), "max": pay_max, "limit": pay_limit},
+    ))
 
 
 def tenant_world() -> Iterator[Tenant]:

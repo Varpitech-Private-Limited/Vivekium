@@ -1,53 +1,50 @@
-"""Ranked candidate list for the job detail page.
+"""The Candidates list: one list per job, seven columns, in words.
 
-The candidate table lives INLINE on the job page, so this service owns the one
-thing that page cannot do for itself: deciding the order, and saying in words
-what each row's AI Match is.
+Build document 2026-12-27, section 10. Name, AI Match, V-HINT, Join,
+Compensation, Resume, Action. This service decides the ORDER and says in words
+what each row's AI Match, V-HINT grade, Likely to join and Compensation are,
+and exactly where an unfinished candidate stands.
 
-WHY THE SORT IS SERVER-SIDE
----------------------------
-The table is paginated at 25 rows. If the browser sorted each page, a candidate
-could appear on two pages (or on none) as soon as scores changed between
-requests, because page 2 would be cut from a differently-ordered list than page
-1. Ordering therefore happens once, in SQL, with a total order, including an
-explicit tiebreak, so page boundaries are stable.
+THE ORDER, IN SQL, ONE TOTAL ORDER
+----------------------------------
+1. Candidates with a finished V-HINT Analysis, by its Overall Analysis grade
+   (Very High first);
+2. then those under process (sent the assessment, no finished report yet);
+3. then those not invited, by AI Match (best first);
+then name, then id, so a page boundary never moves between requests. The
+browser never sorts: re-sorting one page would let a candidate appear on two
+pages, or on none.
 
-ONE KEY, DERIVED AT READ TIME (Vivekium release, Phase 2)
----------------------------------------------------------
-The order is `yukti.ranking.order_by_sql()`: Yukti's pre-assessment score,
-blended with the Tatva Assessment's overall once a report exists (the tenant's
-ratio, 70/30 by default), capped AFTER the blend when a Must-have failed, then
-arrival, then id. It SUPERSEDES both earlier orders: the grade-driven resume
-keys read out of `match_breakdown_json` (which a renamed category silently
-turned into NULL for every row) and the 2026-09-04 "assessed first, stage
-before score" rule (owner decision D2: one blended key, so an assessed
-candidate can sit below a strong resume when the assessment went badly).
+AI MATCH IS THE RESUME CHECK ALONE (item 8). It is Yukti's pre score, never
+blended with the assessment and never moved by the notice period, pay or
+documents (`yukti.ranking.pre_score_sql`), so the same resume shows the same AI
+Match in the databank and after applying. The V-HINT Analysis stands beside it.
 
-The key is never stored and never serialized. `ranked_candidates` selects it
-as `rank_score` only so `yukti.projection` can turn it into one of the four
-grade words; nothing numeric reaches the payload (D3, no exception).
+ONE ROW PER PERSON PER JOB (item 18). A databank upload and an application of
+the same person (same email address, case-insensitive) are merged at read
+time: the row kept is the one with a V-HINT Analysis, then the one invited,
+then the one that applied, then the newest. Migration 0181 archived the
+duplicate sourced links that existed.
 
-Every linked candidate is LISTED, whatever Yukti holds for them: a pending or
-not-assessed row has no key and sorts last, it is never filtered out
-(claude.md: every linked candidate is scored, and every linked candidate is
-listed).
+The pre score and every grade are read only to become words and an order;
+nothing numeric reaches the payload (D3, no exception).
 """
 from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import assessment_video_access as video_access
 from app.services import report_access
 from app.services.vhint import reading as vhint_reading
 from app.services.yukti import projection, ranking
 
-#: Spec section 2.4: 25 rows per page.
-PAGE_SIZE = 25
+#: Build document section 10: ten candidates per page, one line each.
+PAGE_SIZE = 10
 
 #: Maximum page size a caller may request. Bounded so a hand-crafted
 #: `?page_size=100000` cannot turn one request into a full-table scan.
@@ -76,53 +73,6 @@ _PROFILE_AGE_SQL = (
     "      AND l.created_at < j.posting_start_date "
     f"     THEN '{PROFILE_AGE_OLD}' ELSE '{PROFILE_AGE_NEW}' END"
 )
-
-
-# ── New Candidates (workflow section 32) ─────────────────────────────────────
-#
-# "New candidates who apply for the role after the initial ranking are
-# displayed under a dedicated New Candidates section. This prevents newly
-# arriving candidates from being invisible to the hiring team."
-#
-# The invisibility is real and it is a consequence of ranking. A recruiter
-# works down a ranked page, selects a batch and moves on; somebody who applies
-# the next morning lands wherever their score puts them, which for most people
-# is page two of a list nobody opens again. Nothing is broken and nobody sees
-# them.
-#
-# WHAT MAKES A CANDIDATE NEW: they arrived after the most recent time this job
-# invited ANYONE to an assessment. That instant is when the team last acted on
-# the ranking, so it is the honest boundary between "was considered in a round"
-# and "has never been in front of anybody".
-#
-# DERIVED, NEVER STORED, for the same reason `profile_age` is: a stored flag
-# needs back-filling on every selection round and is wrong for every row
-# written between the round and the backfill.
-#
-# BEFORE THE FIRST ROUND, NOBODY IS NEW. The comparison is against a MAX over
-# an empty set, which is NULL, and `l.created_at > NULL` is NULL -- falsy,
-# which is exactly right. A job whose first batch has not gone out has one
-# pool, not a pool plus a supplement, and marking all of it New would make the
-# section noise on the day the recruiter most needs the main list.
-#
-# The job is BOUND (`:job_id`, which every statement here binds), not taken from
-# `l`: a correlated subquery would compute the same instant once per application.
-_NEW_CANDIDATE_SQL = """
-    l.created_at > (
-        SELECT MAX(conv.invitation_sent_at)
-          FROM assessment_conversations conv
-          JOIN job_candidate_links prior ON prior.id = conv.job_candidate_link_id
-         WHERE prior.job_id = :job_id
-           AND conv.invitation_sent_at IS NOT NULL
-    )
-"""
-
-#: `?arrival=` values. `new` is the dedicated section; `considered` is the rest
-#: of the table, offered so the main list can exclude the supplement rather
-#: than showing every candidate twice.
-ARRIVAL_NEW = "new"
-ARRIVAL_CONSIDERED = "considered"
-ARRIVALS: tuple[str, ...] = (ARRIVAL_NEW, ARRIVAL_CONSIDERED)
 
 
 def profile_age(link_created_at, posting_start) -> str:
@@ -178,8 +128,7 @@ def normalize_page(page: int | None, page_size: int | None) -> tuple[int, int]:
     return resolved_page, resolved_size
 
 
-#: The order, and the row, for a reader who may not see grades or verification.
-HEADER_ARRIVAL = "In the order they applied. Grades are not shown to you on this job."
+#: The order, and the row, for a reader who may not see grades.
 NOT_SHOWN = "Not shown"
 _ARRIVAL_ORDER = "l.created_at ASC, l.id ASC"
 _GRADES_WITHHELD: dict[str, Any] = {
@@ -189,8 +138,172 @@ _GRADES_WITHHELD: dict[str, Any] = {
     "evidence_tags": [],
     "provenance": [],
     "ai_match_stale": False,
+    "vhint_grade": None,
+    "join_grade": None,
 }
-_BGV_WITHHELD: dict[str, Any] = {"bgv_status": None, "bgv_status_label": NOT_SHOWN}
+
+# ── Where an unfinished candidate stands (section 10) ───────────────────────
+
+STATE_NOT_INVITED = "not_invited"
+STATE_INVITED = "invited"
+STATE_NOT_STARTED = "not_started"
+STATE_IN_PROGRESS = "in_progress"
+STATE_STOPPED = "stopped"
+STATE_WRITING = "writing"
+STATE_WAITING_CREDITS = "waiting_credits"
+STATE_FAILED = "failed"
+STATE_COMPLETED = "completed"
+STATE_FINISHED = "finished"
+
+PROGRESS_NOT_INVITED = "Not invited"
+PROGRESS_INVITED = "Invitation sent {day}"
+PROGRESS_NOT_STARTED = "Assessment not started"
+PROGRESS_IN_PROGRESS = "In progress"
+PROGRESS_STOPPED = "Assessment stopped"
+PROGRESS_WRITING = "Report being written"
+PROGRESS_WAITING_CREDITS = "Buy a plan to receive the report"
+PROGRESS_FAILED = "Report failed"
+PROGRESS_COMPLETED = "Assessment completed"
+
+#: Under process: sent the assessment, no finished V-HINT Analysis yet.
+UNDER_PROCESS_STATES: frozenset[str] = frozenset(
+    {
+        STATE_INVITED, STATE_NOT_STARTED, STATE_IN_PROGRESS, STATE_STOPPED,
+        STATE_WRITING, STATE_WAITING_CREDITS, STATE_FAILED, STATE_COMPLETED,
+    }
+)
+
+
+def _day(value: datetime) -> str:
+    return f"{value.day} {value:%b %Y}"
+
+
+def progress(
+    *,
+    invited_at: datetime | None,
+    started_at: datetime | None,
+    finished: bool,
+    stopped: bool,
+    window_over: bool,
+    graded: bool,
+    report_opens: bool,
+    analysed: bool,
+    given_up: bool,
+    no_credits: bool,
+) -> tuple[str, str | None]:
+    """(state, the exact words) for one row; the words are None once the
+    V-HINT Analysis is finished and the row is no longer greyed.
+
+    Pure, so every branch is tested without a database. `graded` is a graded
+    assessment (`functional_skills_reports`); `report_opens` a report that can
+    be opened; `analysed` a V-HINT Analysis with an Overall grade."""
+    if analysed:
+        return STATE_FINISHED, None
+    if report_opens:
+        # A report from before the V-HINT Analysis: it opens, with no grade.
+        return STATE_COMPLETED, PROGRESS_COMPLETED
+    if invited_at is None:
+        return STATE_NOT_INVITED, PROGRESS_NOT_INVITED
+    if finished or graded:
+        if given_up:
+            return STATE_FAILED, PROGRESS_FAILED
+        if no_credits:
+            return STATE_WAITING_CREDITS, PROGRESS_WAITING_CREDITS
+        return STATE_WRITING, PROGRESS_WRITING
+    if started_at is not None:
+        return (STATE_STOPPED, PROGRESS_STOPPED) if stopped else (STATE_IN_PROGRESS, PROGRESS_IN_PROGRESS)
+    if window_over:
+        return STATE_NOT_STARTED, PROGRESS_NOT_STARTED
+    return STATE_INVITED, PROGRESS_INVITED.format(day=_day(invited_at))
+
+
+# ── The V-HINT grade words (section 7) ──────────────────────────────────────
+
+#: Overall Analysis grades, best first.
+VHINT_GRADES: tuple[str, ...] = ("Very High", "High", "Medium", "Low", "Not enough information")
+
+#: A grade stored before the V-HINT words changed, in today's word.
+_EARLIER_GRADE_WORDS: dict[str, str] = {
+    "Highly Matching": "Very High",
+    "Matching": "High",
+    "Partly Matching": "Medium",
+    "Not Matching": "Low",
+    "Not assessed": "Not enough information",
+}
+
+
+def vhint_word(stored: str | None) -> str | None:
+    """The Overall Analysis or Likely to join grade in today's words."""
+    if stored is None:
+        return None
+    word = _EARLIER_GRADE_WORDS.get(stored, stored)
+    return word if word in VHINT_GRADES else None
+
+
+def _grade_rank_sql(column: str) -> str:
+    """The grade's place, best first, as SQL over a stored word. Built from the
+    two module tables above, never from caller input."""
+    whens = [f"WHEN '{word}' THEN {index}" for index, word in enumerate(VHINT_GRADES)]
+    whens += [
+        f"WHEN '{old}' THEN {VHINT_GRADES.index(new)}" for old, new in _EARLIER_GRADE_WORDS.items()
+    ]
+    return f"(CASE {column} {' '.join(whens)} ELSE {len(VHINT_GRADES)} END)"
+
+
+#: The latest V-HINT Analysis of the row, only when its results may be read
+#: (`report_access.MAY_READ_SQL`): a withheld grade is absent from the row, the
+#: order and the counts alike.
+_VHINT_JOIN = f"""
+    LEFT JOIN LATERAL (
+        SELECT va.overall_phrase, va.content_json -> 'joining' ->> 'likelihood' AS join_word
+          FROM vhint_analyses va
+         WHERE va.job_candidate_link_id = l.id
+         ORDER BY va.settings_version DESC
+         LIMIT 1
+    ) vh ON {report_access.MAY_READ_SQL}
+"""
+
+#: The application's assessment conversation: the invitation and its progress.
+_SESSION_JOIN = """
+    LEFT JOIN LATERAL (
+        SELECT ac.status, ac.submit_reason, ac.invitation_sent_at, ac.started_at,
+               ac.completed_at
+          FROM assessment_conversations ac
+         WHERE ac.job_candidate_link_id = l.id
+         ORDER BY ac.created_at DESC, ac.id DESC
+         LIMIT 1
+    ) sess ON TRUE
+"""
+
+#: One link per person on the job (item 18), as a WHERE fragment over `l`.
+_ONE_PER_PERSON = """
+    l.id IN (
+        SELECT DISTINCT ON (COALESCE(lower(trim(pc.email)), pl.candidate_id::text)) pl.id
+          FROM job_candidate_links pl
+          JOIN candidates pc ON pc.id = pl.candidate_id
+         WHERE pl.job_id = :job_id {archived}
+         ORDER BY COALESCE(lower(trim(pc.email)), pl.candidate_id::text),
+                  EXISTS (SELECT 1 FROM vhint_analyses pv
+                           WHERE pv.job_candidate_link_id = pl.id) DESC,
+                  EXISTS (SELECT 1 FROM assessment_conversations pa
+                           WHERE pa.job_candidate_link_id = pl.id
+                             AND pa.invitation_sent_at IS NOT NULL) DESC,
+                  (pl.status = 'sourced') ASC,
+                  pl.created_at DESC, pl.id
+    )
+"""
+
+_GROUP_SQL = (
+    "(CASE WHEN vh.overall_phrase IS NOT NULL THEN 0 "
+    "WHEN sess.invitation_sent_at IS NOT NULL THEN 1 ELSE 2 END)"
+)
+
+
+def _order_sql() -> str:
+    return (
+        f"{_GROUP_SQL}, {_grade_rank_sql('vh.overall_phrase')}, "
+        f"{ranking.pre_score_sql('l')} DESC NULLS LAST, lower(c.full_name), l.id"
+    )
 
 
 @dataclass
@@ -199,17 +312,10 @@ class RankedPage:
     total: int
     page: int
     page_size: int
-    #: How many candidates on this job arrived after the last assessment round
-    #: (workflow section 32). Counted over the WHOLE job, not this page: the
-    #: point of the section is that these people are not on the page a
-    #: recruiter is looking at.
-    new_candidate_count: int = 0
-    #: Whether anybody in the table (under the same archive filter) has an
-    #: assessment overall, which decides the header sentence. Over the table
-    #: rather than this page, so the sentence does not change between pages.
-    has_assessed: bool = False
-    #: The one line above the table, from `yukti.ranking.header_sentence`.
-    ranking_header: str = ranking.HEADER_RESUME_ONLY
+    #: Candidates on this job sent the assessment, with no finished report yet
+    #: (section 10: "Show the number under process above the list"). Over the
+    #: whole job, never narrowed by a filter or the page.
+    under_process: int = 0
 
     @property
     def total_pages(self) -> int:
@@ -227,8 +333,7 @@ class RankedPage:
 
     @property
     def range_start(self) -> int:
-        """1-indexed index of the first row on this page (0 when empty), the
-        "Showing X-Y of Z" header."""
+        """1-indexed index of the first row on this page (0 when empty)."""
         return 0 if not self.rows else (self.page - 1) * self.page_size + 1
 
     @property
@@ -244,58 +349,31 @@ async def ranked_candidates(
     page_size: int | None = PAGE_SIZE,
     include_archived: bool = False,
     profile_age_filter: str | None = None,
-    arrival_filter: str | None = None,
     source_type_filter: str | None = None,
     status_filter: str | None = None,
     grade_filter: str | None = None,
     name_filter: str | None = None,
     grades_visible: bool = True,
-    bgv_visible: bool = True,
 ) -> RankedPage:
-    """One page of the job's candidate table, in `yukti.ranking` order.
+    """One page of the job's Candidates list, in section 10's order.
 
-    Archived applications are excluded by default (an archived row is not part
-    of the ranking the recruiter is working through) but can be included for
-    the audit view.
-
-    `profile_age_filter` narrows to Old or New Profiles, and `arrival_filter`
-    to the New Candidates section (workflow section 32) or to everything else.
-    `source_type_filter` (a procurement type), `status_filter` (a pipeline
-    stage; `offer_extended` includes the legacy `offered`) and `grade_filter`
-    (an AI Match grade word) narrow the table the same way. Each is validated
-    against a module constant and its value is BOUND or chosen from a
-    constant, so nothing caller-supplied ever reaches the SQL text.
-
-    WHAT THIS READER MAY SEE. Without `grades_visible` no grade, tag or
-    provenance sentence is returned AND the table is in the order people
-    applied: an order by grade is the grade. Without `bgv_visible` the
-    verification word is withheld. Both say "Not shown", never a real state.
-
-    The job's skills and contract digest are read ONCE for the page
-    (`projection.job_skills_view`), never per row: a tag's text is the skill's
-    CURRENT name, and a row is out of date when the digest moved after it was
-    read.
+    Every filter is validated against a module constant and its value is BOUND
+    or chosen from a constant, so nothing caller-supplied reaches the SQL text.
+    Without `grades_visible` no AI Match, V-HINT or Join grade is returned AND
+    the list is in the order people applied: an order by grade is the grade.
     """
+    from app.models.candidate import SOURCE_TYPES
+    from app.services import credits, hiring_pipeline, rating
+
     resolved_page, resolved_size = normalize_page(page, page_size)
     offset = (resolved_page - 1) * resolved_size
-    archived_filter = "" if include_archived else "AND l.archived_at IS NULL"
-    age_filter = ""
-    if profile_age_filter in PROFILE_AGES:
-        age_filter = f"AND {_PROFILE_AGE_SQL} = '{profile_age_filter}'"
-    arrival = ""
-    if arrival_filter == ARRIVAL_NEW:
-        arrival = f"AND ({_NEW_CANDIDATE_SQL})"
-    elif arrival_filter == ARRIVAL_CONSIDERED:
-        # `NOT (x)` would drop the rows where the comparison is NULL, which is
-        # every row on a job that has never invited anybody -- i.e. the whole
-        # table. COALESCE says what is meant: not-new includes not-yet-decided.
-        arrival = f"AND NOT COALESCE({_NEW_CANDIDATE_SQL}, FALSE)"
-
-    from app.models.candidate import SOURCE_TYPES
-    from app.services import hiring_pipeline, rating
-
+    archived = "" if include_archived else "AND l.archived_at IS NULL"
     params: dict[str, Any] = {"job_id": str(job_id)}
-    narrow = ""
+    narrow = "AND " + _ONE_PER_PERSON.format(
+        archived="" if include_archived else "AND pl.archived_at IS NULL"
+    )
+    if profile_age_filter in PROFILE_AGES:
+        narrow += f" AND {_PROFILE_AGE_SQL} = '{profile_age_filter}'"
     name = (name_filter or "").strip()
     if name:
         # Bound, with the LIKE wildcards escaped: the text is the caller's.
@@ -311,61 +389,39 @@ async def ranked_candidates(
             raw for raw in hiring_pipeline.ALL_STATUSES
             if hiring_pipeline.normalize(raw) == status_filter
         ]
+    filtered = narrow
     if grade_filter in rating.GRADES:
-        narrow += f" AND {ranking.grade_filter_sql(grade_filter)}"
-    age_filter += narrow
+        filtered += f" AND {ranking.grade_filter_sql(grade_filter)}"
 
+    tables = f"""
+        FROM job_candidate_links l
+        JOIN candidates c ON c.id = l.candidate_id
+        JOIN jobs j ON j.id = l.job_id
+        LEFT JOIN profiles p ON p.id = l.profile_id
+        LEFT JOIN job_vhint_settings vs ON vs.job_id = l.job_id
+        {report_access.CONSENT_JOIN.format(link="l")}
+        {_VHINT_JOIN}
+        {_SESSION_JOIN}
+    """
     counts = (
         await session.execute(
             text(
                 f"""
                 SELECT
+                    COUNT(*) FILTER (WHERE TRUE {filtered}) AS matching,
                     COUNT(*) FILTER (
-                        WHERE TRUE {archived_filter} {age_filter} {arrival}
-                    ) AS matching,
-                    -- The New Candidates count deliberately ignores `arrival`
-                    -- and the age filter: it answers "how many people are
-                    -- waiting outside the list you are looking at", which a
-                    -- count narrowed by the same filter could never do.
-                    COUNT(*) FILTER (
-                        WHERE COALESCE({_NEW_CANDIDATE_SQL}, FALSE) {archived_filter}
-                    ) AS newly_arrived,
-                    -- Anybody in the table with an assessment overall: the
-                    -- header then describes the blended order, not a resume
-                    -- check. Not narrowed by the page filters either, so the
-                    -- sentence above the table does not change with them.
-                    COUNT(*) FILTER (
-                        WHERE rep.overall_score IS NOT NULL {archived_filter}
-                    ) > 0 AS has_assessed
-                FROM job_candidate_links l
-                JOIN jobs j ON j.id = l.job_id
-                -- For the grade filter's key, which reads the tenant's ratio.
-                JOIN tenants t ON t.id = j.tenant_id
-                {report_access.CONSENT_JOIN.format(link="l")}
-                LEFT JOIN functional_skills_reports rep
-                       ON rep.job_candidate_link_id = l.id AND {report_access.MAY_READ_SQL}
-                WHERE l.job_id = :job_id
+                        WHERE vh.overall_phrase IS NULL AND sess.invitation_sent_at IS NOT NULL
+                              {narrow}
+                    ) AS under_process
+                {tables}
+                WHERE l.job_id = :job_id {archived}
                 """
             ),
             params,
         )
     ).one()
-    total, new_candidate_count = int(counts[0]), int(counts[1])
-    has_assessed = bool(counts[2])
-    # The ratio belongs to the JOB's tenant, read once for the header even
-    # when the table is empty.
-    weight_pct = (
-        await session.execute(
-            text(
-                "SELECT t.yukti_assessment_weight_pct FROM jobs j "
-                "JOIN tenants t ON t.id = j.tenant_id WHERE j.id = :job_id"
-            ),
-            {"job_id": str(job_id)},
-        )
-    ).scalar_one()
+    total, under_process = int(counts[0]), int(counts[1])
 
-    # Every fragment of the SQL text below is a module constant or a filter
-    # chosen from one; no caller input reaches it. Values are bound.
     rows = (
         await session.execute(
             text(
@@ -376,114 +432,56 @@ async def ranked_candidates(
                     l.profile_id            AS profile_id,
                     l.source                AS source,
                     l.status                AS status,
-                    l.status_updated_at     AS status_updated_at,
-                    l.application_source    AS application_source,
                     l.source_type           AS source_type,
                     l.archived_at           AS archived_at,
                     l.validation_json       AS validation,
-                    -- Yukti: what the resume check holds for this row. The
-                    -- pre score is read only through the rank key below.
+                    l.evaluation_cycle_id   AS evaluation_cycle_id,
                     l.yukti_status          AS yukti_status,
                     l.yukti_failure_reason  AS yukti_failure_reason,
                     l.evidence_tags_json    AS evidence_tags_json,
                     l.yukti_provenance_json AS yukti_provenance_json,
                     l.yukti_profile_id      AS yukti_profile_id,
-                    -- The derived sort key, read ONLY to become a grade word
-                    -- (`projection.ai_match_fields`); never serialized.
-                    {ranking.rank_score_sql()} AS rank_score,
-                    rep.overall_score       AS overall_score,
-                    COALESCE(rep.must_have_failed, FALSE) AS must_have_failed,
-                    -- The comparison inputs for the derived columns
-                    -- (services/recruiter_columns): the job's declared CTC
-                    -- range and its JD education sentence.
-                    j.compensation_json     AS compensation,
-                    j.jd_json->>'education' AS jd_education,
-                    -- BGV Status: the three inputs bgv_workflow.derive_status
-                    -- counts. candidate_employments is tenant-free by design
-                    -- (0095); bgv_verifications is filtered to THIS job's
-                    -- tenant, the same scope bgv_workflow.candidate_status
-                    -- reads.
-                    c.employment_background AS employment_background,
+                    -- The resume check's key, read ONLY to become the AI
+                    -- Match word (`projection.ai_match_fields`).
+                    {ranking.pre_score_sql('l')} AS pre_score,
+                    vh.overall_phrase       AS overall_phrase,
+                    vh.join_word            AS join_word,
+                    sess.invitation_sent_at AS invited_at,
+                    sess.started_at         AS started_at,
+                    (sess.completed_at IS NOT NULL OR sess.submit_reason IS NOT NULL)
+                                            AS assessment_finished,
+                    (sess.status = 'terminated') AS assessment_stopped,
+                    EXISTS (
+                        SELECT 1 FROM functional_skills_reports fsr
+                         WHERE fsr.job_candidate_link_id = l.id
+                    )                       AS graded,
+                    (j.closed_at IS NOT NULL OR j.posting_end_date < now()) AS window_over,
                     (
-                        SELECT COUNT(*) FROM candidate_employments ce
-                         WHERE ce.candidate_id = c.id
-                    )                       AS bgv_employer_count,
-                    (
-                        SELECT COALESCE(array_agg(bv.status), '{{}}')
-                          FROM bgv_verifications bv
-                         WHERE bv.candidate_id = c.id
-                           AND bv.tenant_id = j.tenant_id
-                    )                       AS bgv_statuses,
-                    -- The tenant, for the reference code. Selected rather than
-                    -- taken from the session so the code is derived from the
-                    -- row's own owner and cannot be built from a caller's
-                    -- assumption about which tenant it is looking at.
+                        SELECT e.status FROM email_log e
+                         WHERE e.job_candidate_link_id = l.id
+                           AND e.email_type = 'assessment_invitation'
+                         ORDER BY e.created_at DESC, e.id DESC LIMIT 1
+                    )                       AS invitation_email_status,
+                    vs.pay_max_inr          AS pay_max_inr,
+                    vs.pay_limit_inr        AS pay_limit_inr,
                     j.tenant_id             AS tenant_id,
                     c.full_name             AS full_name,
                     c.email                 AS email,
+                    c.user_id               AS candidate_user_id,
                     c.profile_form_json     AS profile_form,
                     p.resume_url            AS resume_url,
                     p.resume_original_filename AS resume_filename,
                     p.resume_mime_type      AS resume_mime_type,
-                    rep.synthesized_at      AS report_ready_at,
-                    -- Whether the assessment ended, for the V-HINT Analysis
-                    -- word. METADATA ONLY: rows, never S3, never media work.
-                    (rep.id IS NOT NULL OR sess.status = 'completed'
-                     OR sess.submit_reason IS NOT NULL) AS assessment_finished,
-                    vid.status              AS video_recording_status,
-                    vid.media_deleted_at    AS video_media_deleted_at,
+                    p.parsed_fields_json    AS parsed_fields,
                     {report_access.CONSENT_COLUMNS},
-                    EXISTS (
-                        SELECT 1 FROM proctoring_reports pr
-                        JOIN proctoring_sessions psess
-                          ON psess.id = pr.proctoring_session_id
-                         WHERE psess.job_candidate_link_id = l.id
-                    )                       AS has_proctoring_report,
-                    EXISTS (
-                        SELECT 1 FROM proctoring_sessions psess2
-                         WHERE psess2.job_candidate_link_id = l.id
-                    )                       AS has_proctoring_session,
                     {_PROFILE_AGE_SQL}      AS profile_age,
-                    COALESCE({_NEW_CANDIDATE_SQL}, FALSE) AS is_new_candidate,
-                    -- EXISTS, not a LEFT JOIN: old_profile_reviews is UNIQUE on
-                    -- (link, reviewer), so joining it would duplicate a row for
-                    -- every colleague who had also opened that profile and the
-                    -- paginated table would silently show the same candidate
-                    -- twice.
                     EXISTS (
                         SELECT 1 FROM old_profile_reviews rev
                          WHERE rev.job_candidate_link_id = l.id
                     )                       AS review_charged
-                FROM job_candidate_links l
-                JOIN candidates c ON c.id = l.candidate_id
-                JOIN jobs j ON j.id = l.job_id
-                -- The ratio is the JOB's tenant's, the same row the header
-                -- reads, so a link can never be blended by another ratio.
-                JOIN tenants t ON t.id = j.tenant_id
-                LEFT JOIN profiles p ON p.id = l.profile_id
-                {report_access.CONSENT_JOIN.format(link="l")}
-                LEFT JOIN functional_skills_reports rep
-                       ON rep.job_candidate_link_id = l.id AND {report_access.MAY_READ_SQL}
-                LEFT JOIN LATERAL (
-                    -- `sess`, not `conv`: `_NEW_CANDIDATE_SQL` already uses
-                    -- `conv` for its own scalar subquery over this table, and
-                    -- two aliases one shadowing the other is a review trap.
-                    SELECT ac.status, ac.submit_reason
-                    FROM assessment_conversations ac
-                    WHERE ac.job_candidate_link_id = l.id
-                    ORDER BY ac.created_at DESC, ac.id DESC
-                    LIMIT 1
-                ) sess ON TRUE
-                LEFT JOIN LATERAL (
-                    SELECT vr.status, vr.media_deleted_at
-                    FROM video_recordings vr
-                    WHERE vr.job_candidate_link_id = l.id
-                      AND {video_access.RECORDING_BEFORE_INTERVIEW_SQL}
-                    ORDER BY vr.created_at DESC, vr.id DESC
-                    LIMIT 1
-                ) vid ON TRUE
-                WHERE l.job_id = :job_id {archived_filter} {age_filter} {arrival}
-                ORDER BY {ranking.order_by_sql() if grades_visible else _ARRIVAL_ORDER}
+                {tables}
+                WHERE l.job_id = :job_id {archived} {filtered}
+                ORDER BY {_order_sql() if grades_visible else _ARRIVAL_ORDER}
                 LIMIT :limit OFFSET :offset
                 """
             ),
@@ -492,165 +490,222 @@ async def ranked_candidates(
     ).mappings().all()
 
     view = await projection.job_skills_view(session, job_id)
-    standing = await vhint_reading.standing(session, [row["link_id"] for row in rows])
+    link_ids = [row["link_id"] for row in rows]
+    standing = await vhint_reading.standing(session, link_ids)
+    tenant_id = rows[0]["tenant_id"] if rows else None
+    # A finished assessment waits for its report while there are no credits.
+    no_credits = tenant_id is not None and not (
+        await credits.is_billing_exempt(session, tenant_id)
+        or await credits.has_positive_balance(session, tenant_id)
+    )
     return RankedPage(
         rows=[
-            _row_payload(
-                {**row, **standing.of(row["link_id"])}, view, job_id, weight_pct=weight_pct
-            )
+            _row_payload({**row, **standing.of(row["link_id"])}, view, job_id, no_credits=no_credits)
             | ({} if grades_visible else _GRADES_WITHHELD)
-            | ({} if bgv_visible else _BGV_WITHHELD)
             for row in rows
         ],
         total=total,
         page=resolved_page,
         page_size=resolved_size,
-        new_candidate_count=new_candidate_count,
-        has_assessed=has_assessed and grades_visible,
-        ranking_header=ranking.header_sentence(
-            has_assessed=has_assessed, weight_pct=weight_pct
-        )
-        if grades_visible
-        else HEADER_ARRIVAL,
+        under_process=under_process,
     )
 
 
 def _row_payload(
-    row: Any,
-    view: projection.JobSkillsView,
-    job_id: Any = None,
-    *,
-    weight_pct: int | float,
+    row: Any, view: projection.JobSkillsView, job_id: Any = None, *, no_credits: bool = False
 ) -> dict[str, Any]:
-    """One table row: every field `schemas.ranking.RankedCandidateOut`
-    declares, and nothing else (the schema forbids extras, so a key added
-    here without a declaration fails the request instead of vanishing).
-
-    Words only. `rank_score`, `overall_score` and the ratio are read by
-    `projection.ai_match_fields` to become a grade word and provenance
-    sentences, and are never copied onto the payload.
-    """
+    """One list row: every field `schemas.ranking.RankedCandidateOut` declares,
+    and nothing else (the schema forbids extras). Words only."""
     from app.models.candidate import SOURCE_TYPE_APPLIED, source_type_label
     from app.services import (
-        bgv_workflow,
+        candidate_profile_form,
         hiring_pipeline,
         recruiter_columns,
         reference_code,
     )
 
     status = hiring_pipeline.normalize(row["status"])
-    # The BGV word, derived once per row from the same three counts the offer
-    # gate reads (bgv_workflow.candidate_status), fetched in the page query
-    # rather than per candidate. `.get()` rather than indexing, the file's own
-    # precedent: a caller holding a pre-existing row shape (test fixtures,
-    # notably) reads the honest empty state rather than crashing.
-    bgv_status = bgv_workflow.derive_status(
-        background=row.get("employment_background"),
-        employer_count=int(row.get("bgv_employer_count") or 0),
-        statuses=list(row.get("bgv_statuses") or []),
-    )
     source_type = row["source_type"] or SOURCE_TYPE_APPLIED
     shared = report_access.row_sharing(row)
     has_report = bool(row.get("report_opens")) and not shared.read
-    if shared.read:
-        vhint_status, vhint_detail = video_access.REPORT_NOT_AVAILABLE, shared.read[1]
-    else:
-        vhint_status, vhint_detail = video_access.vhint_status(
-            opens=has_report, finished=bool(row.get("assessment_finished")),
-            given_up=row.get("report_given_up"),
-        )
-    video_status, video_detail = video_access.video_words(
-        row.get("video_recording_status"),
-        media_deleted=row.get("video_media_deleted_at") is not None,
-        withheld=shared.watch[1] if shared.watch else None,
+    overall = vhint_word(row.get("overall_phrase")) if has_report else None
+    state, words = progress(
+        invited_at=row.get("invited_at"),
+        started_at=row.get("started_at"),
+        finished=bool(row.get("assessment_finished")),
+        stopped=bool(row.get("assessment_stopped")),
+        window_over=bool(row.get("window_over")),
+        graded=bool(row.get("graded")),
+        report_opens=bool(row.get("report_opens")),
+        analysed=overall is not None,
+        given_up=row.get("report_given_up") is not None,
+        no_credits=no_credits,
     )
-    validation = row.get("validation") if isinstance(row.get("validation"), dict) else None
+    if shared.read and state == STATE_COMPLETED:
+        # The report exists and may not be read: say why, never a grade.
+        words = shared.read[1]
+    validation = row.get("validation") if isinstance(row.get("validation"), dict) else {}
+    facts = candidate_profile_form.profile_facts(
+        validation, row.get("profile_form"), row.get("parsed_fields")
+    )
+    finished = state == STATE_FINISHED
+    bounced = row.get("invitation_email_status") in ("bounced", "failed")
     return {
         "link_id": row["link_id"],
-        # Where the candidate came from, and where they are in the pipeline.
-        "application_source": row["application_source"],
-        # Type of Procurement. Presentation only: this column never changes how
-        # a candidate is parsed, embedded, matched or assessed.
-        "source_type": source_type,
-        "source_type_label": source_type_label(source_type),
-        # "Databank, not an applicant": somebody AI Matching found, or a
-        # recruiter uploaded, has not asked for this job (owner ruling).
-        "applicant_label": projection.applicant_label(status, source_type),
-        "status": status,
-        "stage_label": hiring_pipeline.STAGE_LABELS.get(status, status),
-        "status_updated_at": row["status_updated_at"],
-        # The MANUAL set: `shortlisted` is a real stage but is no longer offered
-        # as something a recruiter picks (see hiring_pipeline).
-        "allowed_transitions": sorted(hiring_pipeline.manual_transitions(status)),
-        "allowed_transition_options": hiring_pipeline.transition_options(status),
         "candidate_id": row["candidate_id"],
-        # COMPANY-JOB-CANDIDATE, rendered under the name in every surface that
-        # shows this row. Derived, never stored, and one-way: see
-        # services/reference_code.
         "reference_code": reference_code.reference_code(
             row["tenant_id"], job_id, row["candidate_id"]
         ),
-        # The only handle the resume viewer and the download endpoint accept:
-        # resumes live in PRIVATE object storage and every read goes through
-        # /candidates/profiles/{id}/resume-file.
         "profile_id": row["profile_id"],
         "full_name": row["full_name"] or row["email"] or "Unnamed candidate",
         "email": row["email"],
         "source": row["source"],
         "archived_at": row["archived_at"],
-        # A STORAGE URI MUST NOT CROSS AN API BOUNDARY. `profiles.resume_url`
-        # is an `s3://bucket/key` reference a browser cannot fetch, so the row
-        # carries the one thing it answers, a boolean, and never the URI.
+        "source_type": source_type,
+        "source_type_label": source_type_label(source_type),
+        "applicant_label": projection.applicant_label(status, source_type),
+        "profile_age": row["profile_age"],
+        "profile_age_label": PROFILE_AGE_LABELS.get(row["profile_age"], ""),
+        "review_charged": bool(row["review_charged"]),
+        # A STORAGE URI MUST NOT CROSS AN API BOUNDARY: a boolean, never the URI.
         "has_resume": bool(row["resume_url"]),
         "resume_filename": row["resume_filename"],
         "resume_mime_type": row["resume_mime_type"],
-        # The V-HINT Analysis button is only actionable once a report exists
-        # and may be read.
         "has_report": has_report,
-        "report_ready_at": row["report_ready_at"] if has_report else None,
-        # Report availability words, derived server-side from row presence
-        # alone. `.get()` rather than indexing: the absent-key state IS the
-        # honest empty state.
-        "vhint_report_status": vhint_status,
-        "vhint_report_detail": vhint_detail,
-        "video_status": video_status,
-        "video_status_detail": video_detail,
-        "proctoring_report_status": video_access.REPORT_NOT_AVAILABLE
-        if shared.read
-        else video_access.proctoring_status_word(
-            has_proctoring_report=bool(row.get("has_proctoring_report")),
-            has_proctoring_session=bool(row.get("has_proctoring_session")),
+        # The seven columns.
+        "vhint_grade": overall,
+        "join_grade": vhint_word(row.get("join_word")) if overall is not None else None,
+        "compensation_label": recruiter_columns.compensation_word(
+            facts["expected_pay"], row.get("pay_max_inr"), row.get("pay_limit_inr")
         ),
-        # Old Profile / New Profile. Presentation and billing only.
-        "profile_age": row["profile_age"],
-        "profile_age_label": PROFILE_AGE_LABELS.get(row["profile_age"], ""),
-        # New Candidate (workflow section 32): arrived after the last
-        # assessment round on this job. Presentation only.
-        "is_new_candidate": bool(row["is_new_candidate"]),
-        "review_charged": bool(row["review_charged"]),
-        # The application answers and the profile questionnaire as an explicit
-        # Q&A, paired SERVER-side against the field lists. Never rated.
+        "progress_state": state,
+        "progress": words,
+        # Send assessments: never invited, at a stage that can be, and taken in
+        # by a matching run (the assessment is written from its inputs).
+        "can_send_assessment": row.get("invited_at") is None
+        and status in (hiring_pipeline.APPLIED, hiring_pipeline.SOURCED)
+        and row.get("evaluation_cycle_id") is not None,
+        # The one assessment email did not reach them and the address can be
+        # corrected (`assessment_invitations.resend_to_corrected_address`).
+        "can_correct_address": bounced
+        and row.get("started_at") is None
+        and row.get("candidate_user_id") is None,
+        "can_compare": finished,
+        "status": status,
+        "decision_label": hiring_pipeline.DECISION_LABELS.get(status),
+        "decision_options": hiring_pipeline.decision_options(status) if finished else [],
+        # Item 9: from the form first, then the resume.
+        "expected_pay": facts["expected_pay"],
+        "notice_period": facts["notice_period"],
+        "education": facts["education"],
         "validation_answers": validation_answers(row["validation"], row["profile_form"]),
-        # The recruiter columns: derived words, never stored, all from
-        # services/recruiter_columns. None means "Not stated". Declared on the
-        # response schema since the Vivekium release: before it these were
-        # computed here and dropped by pydantic, so they never reached a
-        # browser (PLAN-p2 NF-1).
-        "ctc_match_label": recruiter_columns.ctc_match(
-            validation.get("expected_ctc") if validation else None,
-            row.get("compensation"),
-        ),
-        "notice_period_label": recruiter_columns.notice_period_bucket(
-            validation.get("notice_period") if validation else None,
-        ),
-        "education_match_label": recruiter_columns.education_match(
-            row.get("profile_form"), row.get("jd_education")
-        ),
-        "bgv_status": bgv_status,
-        "bgv_status_label": recruiter_columns.bgv_status_word(bgv_status),
-        # AI Match: a grade word, evidence tags and provenance sentences.
-        **projection.ai_match_fields(row, view, weight_pct=weight_pct),
+        **projection.ai_match_fields(row, view),
     }
+
+
+#: Select all ticks at most this many in one go.
+MAX_INVITABLE = 1000
+
+
+async def invitable_link_ids(session: AsyncSession, job_id: uuid.UUID) -> list[uuid.UUID]:
+    """Every candidate on the job the assessment email can go to, best AI Match
+    first (section 10's Select all): one per person, not archived, never sent
+    it, at Applied or Sourced, and taken in by a matching run."""
+    rows = await session.execute(
+        text(
+            f"""
+            SELECT l.id
+              FROM job_candidate_links l
+              JOIN candidates c ON c.id = l.candidate_id
+              {_SESSION_JOIN}
+             WHERE l.job_id = :job_id AND l.archived_at IS NULL
+               AND {_ONE_PER_PERSON.format(archived="AND pl.archived_at IS NULL")}
+               AND sess.invitation_sent_at IS NULL
+               AND l.status::text IN ('applied', 'sourced')
+               AND l.evaluation_cycle_id IS NOT NULL
+             ORDER BY {ranking.pre_score_sql('l')} DESC NULLS LAST, lower(c.full_name), l.id
+             LIMIT {MAX_INVITABLE}
+            """
+        ),
+        {"job_id": str(job_id)},
+    )
+    return [row[0] for row in rows]
+
+
+#: Compare candidates takes 2 to 10 finished V-HINT Analyses (section 10).
+COMPARE_MIN = 2
+COMPARE_MAX = 10
+COMPARE_COUNT_DETAIL = "Choose 2 to 10 candidates with a finished V-HINT Analysis."
+COMPARE_UNFINISHED_DETAIL = "Only candidates with a finished V-HINT Analysis can be compared."
+#: The main reason: the Overall remark's first sentence, at most this many words.
+REASON_MAX_WORDS = 40
+
+
+def main_reason(narrative: str | None) -> str:
+    """The Overall remark's first sentence, cut at a word to two lines."""
+    text_ = " ".join((narrative or "").split())
+    if not text_:
+        return ""
+    end = next((i + 1 for i, ch in enumerate(text_) if ch in ".!?" and (i + 1 == len(text_) or text_[i + 1] == " ")), len(text_))
+    words = text_[:end].split()
+    if len(words) > REASON_MAX_WORDS:
+        return " ".join(words[:REASON_MAX_WORDS]).rstrip(",;:") + "..."
+    return " ".join(words)
+
+
+class CompareRefused(ValueError):
+    """The comparison asked for cannot be made; the message is the sentence."""
+
+
+async def compare(
+    session: AsyncSession, job_id: uuid.UUID, link_ids: list[uuid.UUID]
+) -> list[dict[str, Any]]:
+    """Compare candidates: name, Overall Analysis grade and the main reason,
+    Very High to Low and then by name. No total, no rank, no "best candidate",
+    and nothing private: the Overall remark never quotes a private answer.
+    Uses no credits."""
+    wanted = list(dict.fromkeys(link_ids))
+    if not COMPARE_MIN <= len(wanted) <= COMPARE_MAX:
+        raise CompareRefused(COMPARE_COUNT_DETAIL)
+    rows = (
+        await session.execute(
+            text(
+                f"""
+                SELECT l.id AS link_id, c.full_name, c.email, vh.overall_phrase,
+                       vh.narrative
+                  FROM job_candidate_links l
+                  JOIN candidates c ON c.id = l.candidate_id
+                  {report_access.CONSENT_JOIN.format(link="l")}
+                  LEFT JOIN LATERAL (
+                      SELECT va.overall_phrase, va.content_json -> 'overall' ->> 'narrative' AS narrative
+                        FROM vhint_analyses va
+                       WHERE va.job_candidate_link_id = l.id
+                       ORDER BY va.settings_version DESC
+                       LIMIT 1
+                  ) vh ON {report_access.MAY_READ_SQL}
+                 WHERE l.job_id = :job_id AND l.id = ANY(CAST(:ids AS uuid[]))
+                """
+            ),
+            {"job_id": str(job_id), "ids": [str(link_id) for link_id in wanted]},
+        )
+    ).mappings().all()
+    closed = await report_access.closed_links(session, job_id)
+    out = []
+    for row in rows:
+        grade = vhint_word(row["overall_phrase"])
+        if grade is None or row["link_id"] in closed:
+            raise CompareRefused(COMPARE_UNFINISHED_DETAIL)
+        out.append(
+            {
+                "link_id": row["link_id"],
+                "full_name": row["full_name"] or row["email"] or "Unnamed candidate",
+                "vhint_grade": grade,
+                "reason": main_reason(row["narrative"]),
+            }
+        )
+    if len(out) != len(wanted):
+        raise CompareRefused(COMPARE_UNFINISHED_DETAIL)
+    return sorted(out, key=lambda r: (VHINT_GRADES.index(r["vhint_grade"]), r["full_name"].lower()))
 
 
 def validation_answers(

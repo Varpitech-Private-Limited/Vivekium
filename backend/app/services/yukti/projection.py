@@ -63,16 +63,6 @@ LINE_RESUME_CHANGED = "The resume changed after this check. Run AI Matching to r
 LINE_LAST_ATTEMPT_FAILED = (
     "The latest AI check could not be completed, so this is the previous result."
 )
-LINE_CAPPED = (
-    "Held at Partly Matching or below: a Must-have skill was not "
-    "demonstrated in the assessment."
-)
-LINE_ASSESSMENT_ALONE = (
-    "Tatva Assessment: decides this grade on its own, because the resume "
-    "check has no result."
-)
-LINE_ANSWERS_NOT_APPLIED = "Application answers: not given, this candidate has not applied."
-LINE_ANSWERS_NONE = "Application answers: none that could be compared."
 #: A `not_assessed` row whose stored reason this module does not know. Stated
 #: plainly rather than guessed at: every writer goes through
 #: `scoring.failed_outcome`, which refuses an unknown reason, so reaching this
@@ -271,39 +261,6 @@ def _resume_check_line(provenance: Mapping[str, Any]) -> str:
     return f"Resume check: {_join(parts)}, read from the resume."
 
 
-_CTC_PHRASES: Mapping[str, str] = {
-    "Within range": "expected pay within range",
-    "Below range": "expected pay below range",
-    "Above range": "expected pay above range",
-}
-
-
-def _notice_phrase(word: str) -> str:
-    if word == "Immediate":
-        return "available immediately"
-    if word == "Serving notice":
-        return "serving notice"
-    return f"notice period {word[:1].lower()}{word[1:]}"
-
-
-def _answers_line(provenance: Mapping[str, Any], *, applied: bool) -> str:
-    parts = provenance.get("validation_parts")
-    parts = parts if isinstance(parts, Mapping) else {}
-    phrases: list[str] = []
-    ctc = parts.get(config.VALIDATION_CTC)
-    if isinstance(ctc, str) and ctc:
-        phrases.append(_CTC_PHRASES.get(ctc, f"expected pay {ctc.lower()}"))
-    notice = parts.get(config.VALIDATION_NOTICE)
-    if isinstance(notice, str) and notice:
-        phrases.append(_notice_phrase(notice))
-    documents = parts.get(config.VALIDATION_DOCUMENTS)
-    if isinstance(documents, str) and documents:
-        phrases.append(f"{documents[:1].lower()}{documents[1:]}")
-    if phrases:
-        return f"Application answers: {_join(phrases)}."
-    return LINE_ANSWERS_NONE if applied else LINE_ANSWERS_NOT_APPLIED
-
-
 def is_stale(
     status: str | None,
     provenance: Any,
@@ -334,36 +291,21 @@ def provenance_words(
     status: str | None,
     failure_reason: str | None,
     provenance: Any,
-    assessed: bool,
-    must_have_failed: bool,
-    weight_pct: int | float,
-    applied: bool,
     stale_lines: Sequence[str] = (),
     projects: str | None = None,
 ) -> list[str]:
     """Where this row's grade came from, as plain sentences. No number, no
-    part name, no weight: the ratio is a word and the parts are "skills",
-    "experience" and "the role"."""
-    record = provenance if isinstance(provenance, Mapping) else {}
-    has_pre = status in ranking.RANKED_STATUSES
-    lines: list[str] = []
-    if assessed:
-        if has_pre:
-            word = ranking.weight_word(weight_pct)
-            if word == "not at all":
-                lines.append("Tatva Assessment: does not move this grade.")
-            else:
-                lines.append(f"Tatva Assessment: {word} decides this grade.")
-        else:
-            lines.append(LINE_ASSESSMENT_ALONE)
-    if must_have_failed:
-        lines.append(LINE_CAPPED)
+    part name, no weight: the parts are "skills", "experience" and "the role".
 
+    The resume check only (build document 2026-12-27, item 8): the assessment,
+    the notice period, the pay and the documents never move the AI Match and
+    are never described as part of it."""
+    record = provenance if isinstance(provenance, Mapping) else {}
+    lines: list[str] = []
     if status == config.STATUS_SCORED:
         lines.append(_resume_check_line(record))
         if projects:
             lines.append(projects)
-        lines.append(_answers_line(record, applied=applied))
         if record.get("last_attempt_failed"):
             lines.append(LINE_LAST_ATTEMPT_FAILED)
     elif status == config.STATUS_NOT_ASSESSED:
@@ -377,17 +319,15 @@ def provenance_words(
 # ── The row's AI Match block ─────────────────────────────────────────────────
 
 
-def ai_match_fields(
-    row: Mapping[str, Any], view: JobSkillsView, *, weight_pct: int | float
-) -> dict[str, Any]:
+def ai_match_fields(row: Mapping[str, Any], view: JobSkillsView) -> dict[str, Any]:
     """The ranked row's AI Match fields, from the page query's columns.
 
-    `row["rank_score"]` is the SQL key (`ranking.rank_score_sql`), read here
-    ONLY to become a word and never copied onto the payload.
+    `row["pre_score"]` is the resume check's key (`ranking.pre_score_sql`), read
+    here ONLY to become a word and never copied onto the payload.
     """
     status = row.get("yukti_status") or config.STATUS_PENDING
     provenance = row.get("yukti_provenance_json")
-    label = ranking.grade_word(row.get("rank_score"))
+    label = ranking.grade_word(row.get("pre_score"))
     stale, stale_lines = is_stale(
         status,
         provenance,
@@ -396,7 +336,6 @@ def ai_match_fields(
         current_digest=view.digest,
         cycle_digests=view.cycle_digests,
     )
-    pipeline_status = row.get("status")
     return {
         "ai_match_status": status,
         "ai_match_label": label,
@@ -410,10 +349,6 @@ def ai_match_fields(
             status=status,
             failure_reason=row.get("yukti_failure_reason"),
             provenance=provenance,
-            assessed=row.get("overall_score") is not None,
-            must_have_failed=bool(row.get("must_have_failed")),
-            weight_pct=weight_pct,
-            applied=applicant_label(pipeline_status, row.get("source_type")) is None,
             stale_lines=stale_lines,
             projects=project_line(row.get("evidence_tags_json"), view.names),
         ),
@@ -453,13 +388,6 @@ def ai_score_summary(link: Any, view: JobSkillsView) -> dict[str, Any]:
             status=status,
             failure_reason=getattr(link, "yukti_failure_reason", None),
             provenance=provenance,
-            assessed=False,
-            must_have_failed=False,
-            weight_pct=0,
-            applied=applicant_label(
-                getattr(link, "status", None), getattr(link, "source_type", None)
-            )
-            is None,
             stale_lines=stale_lines,
             projects=project_line(getattr(link, "evidence_tags_json", None), view.names),
         ),

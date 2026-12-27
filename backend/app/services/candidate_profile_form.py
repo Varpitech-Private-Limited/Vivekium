@@ -412,6 +412,60 @@ def profile_form_answers(answers: dict[str, Any] | None) -> list[dict[str, Any]]
     return out
 
 
+#: Education rows, highest first, for the one line a candidate's profile shows.
+_EDUCATION_HIGHEST_FIRST: tuple[str, ...] = (
+    "post_graduation", "graduation", "diploma", "class_xii", "class_x", "others",
+)
+
+
+def _stated(value: Any) -> str | None:
+    text = str(value).strip() if value is not None else ""
+    return text or None
+
+
+def _education_line(cells: Any) -> str | None:
+    if not isinstance(cells, dict):
+        return None
+    parts = [_stated(cells.get(key)) for key in ("course", "institute", "year_of_passing")]
+    return ", ".join(part for part in parts if part) or None
+
+
+def profile_facts(application: Any, answers: Any, parsed_fields: Any) -> dict[str, str | None]:
+    """Expected pay, notice period and education, as the company reads them.
+
+    Build document 2026-12-27, item 9: read from the form first (the
+    application's answers, then the profile form), then from the resume. None
+    only when none of them states it, so a fact the candidate gave never reads
+    "Not stated". Pay is never read from a resume: the parse redacts it.
+    """
+    application = application if isinstance(application, dict) else {}
+    answers = answers if isinstance(answers, dict) else {}
+    parsed = parsed_fields if isinstance(parsed_fields, dict) else {}
+
+    def form(key: str) -> str | None:
+        return _stated(application.get(key)) or _stated(answers.get(key))
+
+    education = answers.get("education") if isinstance(answers.get("education"), dict) else {}
+    from_form = next(
+        (line for row in _EDUCATION_HIGHEST_FIRST if (line := _education_line(education.get(row)))),
+        None,
+    )
+    entries = [entry for entry in parsed.get("education") or [] if isinstance(entry, dict)]
+    from_resume = next(
+        (
+            ", ".join(part for part in (_stated(e.get("degree")), _stated(e.get("institution"))) if part)
+            for e in entries
+            if _stated(e.get("degree"))
+        ),
+        None,
+    )
+    return {
+        "expected_pay": form("expected_ctc"),
+        "notice_period": form("notice_period") or _stated(parsed.get("notice_period")),
+        "education": from_form or from_resume,
+    }
+
+
 # Import-time integrity checks — these are a product contract.
 assert len(ALL_FIELDS) == sum(len(section.fields) for section in FORM_SECTIONS), (
     "duplicate field key across profile-form sections"

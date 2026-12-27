@@ -180,6 +180,17 @@ class World:
             t=self.tenant, j=self.job, l=self.link, c=json.dumps(content),
         )
 
+    def finished(self, link: uuid.UUID) -> None:
+        """A finished V-HINT Analysis on `link`, so a decision may be taken on it
+        (build document 2026-12-27, section 10)."""
+        sql(
+            "INSERT INTO vhint_analyses (id, tenant_id, job_id, job_candidate_link_id, "
+            " report_version, settings_version, overall_phrase, recommendation, content_json) "
+            "SELECT gen_random_uuid(), l.tenant_id, l.job_id, l.id, '4.0', 1, 'High', 'Proceed', "
+            " CAST(:c AS jsonb) FROM job_candidate_links l WHERE l.id = :l",
+            l=link, c=json.dumps({"overall": {"grade": "High", "narrative": "Overall."}}),
+        )
+
     def employer_thread(self) -> uuid.UUID:
         """The email thread with one of the candidate's previous employers."""
         employment, verification, thread = (uuid.uuid4() for _ in range(3))

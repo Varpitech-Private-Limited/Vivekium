@@ -446,6 +446,9 @@ class PipelineStatusEntry(Base, UUIDPKMixin):
         Enum(PipelineStatus, native_enum=False, length=30), nullable=False
     )
     remarks: Mapped[str | None] = mapped_column(Text)
+    #: Why a candidate was Not shortlisted (migration 0181), one of
+    #: `hiring_pipeline.NOT_SHORTLISTED_REASONS`. Company-only.
+    reason: Mapped[str | None] = mapped_column(String(40))
     set_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )

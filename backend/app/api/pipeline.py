@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,7 +46,11 @@ class SelectCandidatesOut(BaseModel):
 class ChangeStatusIn(BaseModel):
     status: str
     #: Internal note. Recorded on the history row; never shown to the candidate.
+    #: For Not shortlisted with the reason Other, the reason's text.
     remarks: str | None = None
+    #: Not shortlisted (`rejected`) needs one of
+    #: `hiring_pipeline.NOT_SHORTLISTED_REASONS`. Company-only.
+    reason: str | None = None
     #: Set false to record the decision without mailing the candidate — useful
     #: when the conversation already happened by phone.
     send_email: bool = True
@@ -170,6 +174,40 @@ async def select_candidates_for_assessment(
     )
 
 
+class CorrectedAddressIn(BaseModel):
+    email: EmailStr
+
+
+@router.post(
+    "/applications/{link_id}/assessment-email",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def resend_assessment_email(
+    link_id: uuid.UUID,
+    body: CorrectedAddressIn,
+    user: CurrentUser = Depends(require_capability(caps.SEND_OUTREACH)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> dict[str, bool]:
+    """Correct a wrong address and send the one assessment email to it.
+
+    Only when the first did not reach the candidate (build document
+    2026-12-27, section 10). `assessment_invitations.resend_to_corrected_address`
+    holds the rules."""
+    await _link_or_404(session, user, link_id)
+    await job_access.require_route(session, user, caps.SEND_OUTREACH, {"link_id": link_id})
+    try:
+        await assessment_invitations.resend_to_corrected_address(
+            session,
+            tenant_id=uuid.UUID(str(user.tenant_id)),
+            link_id=link_id,
+            email=str(body.email),
+            actor_user_id=user.user_id,
+        )
+    except assessment_invitations.InvitationRefused as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return {"queued": True}
+
+
 # ── Status transitions (spec §3.3 / §7.3) ────────────────────────────────────
 
 @router.post("/applications/{link_id}/change-status", response_model=ApplicationStatusOut)
@@ -196,6 +234,17 @@ async def change_status(
     held = await dashboard_service.integrity_hold(session, link_id)
     if held is not None:
         raise HTTPException(status_code=403, detail=held)
+    # Build document 2026-12-27, section 10: an unfinished candidate cannot be
+    # acted on, and Not shortlisted needs one reason.
+    refused = await pipeline.decision_refusal(session, link_id, body.status)
+    if refused is not None:
+        raise HTTPException(status_code=409, detail=refused)
+    remarks, reason = body.remarks, None
+    if pipeline.normalize(body.status) == pipeline.REJECTED:
+        try:
+            reason, remarks = pipeline.not_shortlisted_reason(body.reason, body.remarks)
+        except pipeline.InvalidTransition as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if pipeline.normalize(body.status) == pipeline.ASSESSMENT_INVITED:
         # "Move to: Assessment invitation sent" IS an invitation, so it goes
         # through the one invitation path. Applied directly it wrote the stage
@@ -231,7 +280,8 @@ async def change_status(
                 tenant_id=uuid.UUID(str(user.tenant_id)),
                 target=body.status,
                 actor_user_id=user.user_id,
-                remarks=body.remarks,
+                remarks=remarks,
+                reason=reason,
             )
         except pipeline.InvalidTransition as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc

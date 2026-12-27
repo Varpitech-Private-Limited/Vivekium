@@ -289,19 +289,18 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
     ),
     # Vivekium release, Phase 2. The two doors to the ranked table: without a
     # caller of `score_links` no link is ever read and every row stays "Not
-    # checked yet"; without a caller of `order_by_sql` the page is ordered by
-    # something other than the one key the dashboard and the ranked table
-    # share, which is the drift the derived rank exists to prevent.
+    # checked yet"; without a caller of `pre_score_sql` the Candidates list's
+    # AI Match and its order are read from something other than the resume
+    # check alone (build document 2026-12-27, item 8).
     ("app/services/yukti/scoring.py", "score_links"): (
         "app/services/matching.py, from run_matching and score_profile "
         "(pickready.run_matching and pickready.yukti_score_profile)."
     ),
-    ("app/services/yukti/ranking.py", "order_by_sql"): (
-        "app/services/job_candidates.py, the ranked table's ORDER BY."
+    ("app/services/yukti/ranking.py", "pre_score_sql"): (
+        "app/services/job_candidates.py, the Candidates list's AI Match and order."
     ),
     ("app/services/yukti/ranking.py", "rank_score_sql"): (
-        "app/services/job_candidates.py and app/services/dashboard.py: the "
-        "ranked table and the Candidate Dashboard read one key."
+        "app/services/dashboard.py: the Candidate Dashboard's key."
     ),
     ("app/services/rag/sources.py", "pending"): (
         "app/workers/tasks.py, from pickready.reconcile_context_index. This is "

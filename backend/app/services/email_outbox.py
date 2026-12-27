@@ -19,8 +19,8 @@ ONCE, WHEN IT MUST BE ONCE
 `dedupe_key` is UNIQUE in the database (migration 0121) and the insert is
 `ON CONFLICT DO NOTHING`, so a redelivered task, a double dispatch and a sweep
 that raced a live request all collapse to one row. The key names the STAGE of
-an automatic email (`assessment_reminder:<link>:72`), which is what lets the
-second reminder be sent at all. Human-sent emails carry no key: sending the
+an automatic email (`application_confirmation:<link>`), so a redelivered
+task sends once. Human-sent emails carry no key: sending the
 same person two messages on purpose is allowed.
 
 WHERE A REPLY GOES
@@ -83,12 +83,6 @@ SEND_TASK = "pickready.send_lifecycle_email"
 
 def confirmation_key(link_id: uuid.UUID | str) -> str:
     return f"application_confirmation:{link_id}"
-
-
-def reminder_key(link_id: uuid.UUID | str, stage_hours: int) -> str:
-    """One key per reminder STAGE, so the 24 hour and the 72 hour reminder are
-    two emails and a redelivered 24 hour one is not a third."""
-    return f"assessment_reminder:{link_id}:{int(stage_hours)}"
 
 
 def message_notification_key(message_id: uuid.UUID | str) -> str:
@@ -293,6 +287,12 @@ async def queue_transition_email(
             "company_name": tenant.name if tenant else "",
             "sender_name": sender.full_name if sender else None,
             "link_id": link.id,
+            # The job's closing date: the invitation's last date.
+            "last_date": (
+                f"{job.posting_end_date.day} {job.posting_end_date:%B %Y}"
+                if job.posting_end_date is not None
+                else None
+            ),
             **transition_context(email_type, link_id=link.id, email=recipient),
             **(extra_context or {}),
         },
