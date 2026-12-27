@@ -26,7 +26,7 @@ const PARTS = [
   ["B", "Functional Alignment"],
   ["C", "Business Match"],
   ["D", "Performance Outcomes"],
-  ["join_stay", "Joining and Stay Predictions"],
+  ["join_stay", "Likely to join and Likely to stay"],
 ] as const;
 
 export function VHintFeedback({ linkId }: { linkId: string }) {

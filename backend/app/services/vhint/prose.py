@@ -41,7 +41,7 @@ from app.services.vhint.evidence import (
     Unit,
 )
 from app.services.vhint.grading import Line, Overall, Parameter, Tags
-from app.services.vhint.predictions import Reading
+from app.services.vhint.likely import Reading
 
 logger = logging.getLogger(__name__)
 
@@ -569,7 +569,8 @@ async def overall(
 async def joining_and_stay(
     session: AsyncSession, *, title: str, readings: Sequence[Reading], names: Collection[str]
 ) -> dict[str, dict[str, Any]]:
-    """The two readings that could be made. {} when neither could."""
+    """The remark and the questions of each part that has a grade: Likely to
+    join and Likely to stay. {} when neither has one."""
     assessed = [reading for reading in readings if reading.assessed]
     if not assessed:
         return {}
@@ -580,20 +581,17 @@ async def joining_and_stay(
         texts: dict[str, str] = {}
         for reading in assessed:
             entry = _dict(value.get(reading.key))
-            for name, low, high in (
-                ("statement", 1, spec.STATEMENT_MAX_WORDS),
-                ("rationale", spec.REMARKS_MIN_WORDS, spec.REMARKS_MAX_WORDS),
-            ):
-                where = f"{reading.key}.{name}"
-                found += text_rules.check_prose(
-                    entry.get(name), location=where, minimum=low, limit=high, names=names
-                )
-                found += text_rules.check_section_words(entry.get(name), location=where)
-                texts[where] = str(entry.get(name) or "")
-            where = f"{reading.key}.probes"
-            found += text_rules.check_probes(entry.get("probes"), location=where, names=names)
-            for index, probe in enumerate(_list(entry.get("probes"))):
-                found += text_rules.check_section_words(probe, location=f"{where}[{index}]")
+            where = f"{reading.key}.remark"
+            found += text_rules.check_prose(
+                entry.get("remark"), location=where,
+                minimum=spec.REMARKS_MIN_WORDS, limit=spec.REMARKS_MAX_WORDS, names=names,
+            )
+            found += text_rules.check_section_words(entry.get("remark"), location=where)
+            texts[where] = str(entry.get("remark") or "")
+            where = f"{reading.key}.questions"
+            found += text_rules.check_probes(entry.get("questions"), location=where, names=names)
+            for index, question in enumerate(_list(entry.get("questions"))):
+                found += text_rules.check_section_words(question, location=f"{where}[{index}]")
         return found + text_rules.repeated(texts)
 
     return await run(

@@ -1,10 +1,9 @@
 """What one interview's writing costs, counted at the router. No database.
 
 A rubric is a function of the job alone and is stored per job, so a second
-candidate on the same job pays for no rubric; the question writer's request is
-ordered for the vendor's prompt cache; and `do_not_repeat` carries only the
-questions that could be confused with this one, while the repeat check in code
-still reads every question.
+candidate on the same job pays for no rubric; one candidate's questions are
+written in one call for the whole checklist, not one call a question; and the
+question writer's request is ordered for the vendor's prompt cache.
 """
 from __future__ import annotations
 
@@ -18,7 +17,7 @@ import pytest
 from app.core import cache
 from app.services import llm_router
 from app.services.assessment_contract import ContractSkill
-from app.services.assessment_conversation import inputs, slots, writer
+from app.services.assessment_conversation import coverage, inputs, writer
 from harness.doubles import interview_model
 
 SKILLS = (
@@ -64,11 +63,11 @@ class Router:
 
     @property
     def asked(self) -> list[dict]:
-        return [r for r in self.requests if "candidate" in r]
+        return [r for r in self.requests if "checklist" in r]
 
     @property
     def graded(self) -> list[dict]:
-        return [r for r in self.requests if "candidate" not in r]
+        return [r for r in self.requests if "slot" in r]
 
 
 @pytest.fixture
@@ -95,37 +94,38 @@ def _router(monkeypatch, bend=None) -> Router:
     return router
 
 
-def _wanted(job: inputs.InterviewInputs) -> list[slots.Slot]:
-    return [*slots.plan_for(job, job.level), *slots.reserves_for(job, job.level)]
-
-
 async def _interview(job: inputs.InterviewInputs, person: inputs.PersonalContext) -> list[dict]:
-    """Every position and both reserves, as preparation and live writing ask."""
-    asked: list[tuple[str, str, str]] = []
+    """The whole prepared set with every rubric, as preparation writes it."""
+    ledger = coverage.new_ledger(SKILLS, job.outcomes)
+    result = await writer.write_set(None, job, person, ledger, avoid=[], attempts=1)
+    assert not result.degraded, result.missing
     written = []
-    for slot in _wanted(job):
-        result = await writer.write(
-            None, slot, job, person, avoid=[text for text, _, _ in asked],
-            related=writer.nearby(slot, asked, []), attempts=1,
-        )
-        assert not result.degraded, result.reasons
-        asked.append((result.value["question"], slot.competency_id, slot.slot))
-        written.append(result.value)
+    for n, question in enumerate(result.questions):
+        graded = await writer.rubric_for(None, job, writer.rubric_slot(job, question, n + 1), attempts=1,
+                                         deadline=30.0)
+        assert not graded.degraded, graded.reasons
+        written.append({"question": question.question, **graded.value})
     return written
 
 
-async def test_a_second_candidate_on_the_same_job_makes_no_rubric_call(monkeypatch, store) -> None:
+def _slots(job: inputs.InterviewInputs, written: list[dict]) -> set[tuple[str, str]]:
+    return {(w["rubric_pin"], "") for w in written}
+
+
+async def test_one_candidate_s_questions_are_one_call_and_a_second_candidate_makes_no_rubric_call(
+    monkeypatch, store,
+) -> None:
     job = _job()
-    wanted = _wanted(job)
     first = _router(monkeypatch)
     one = await _interview(job, _person("Asha"))
-    kinds = {(s.slot, s.competency_id, s.angle) for s in wanted}
-    assert len(first.asked) == len(wanted) == 27
-    assert len(first.graded) == len(kinds) == len(store), "one rubric per slot kind, skill and angle"
+    assert len(first.asked) == 1, "the whole checklist in one call"
+    # One a sub-parameter, and a code reading question: the job names Python.
+    assert len(one) == len(coverage.conversation_items(coverage.new_ledger(SKILLS, job.outcomes))) + 1
+    assert len(first.graded) == len(_slots(job, one)) == len(store), "one rubric per rubric slot and skill"
 
     second = _router(monkeypatch)
     two = await _interview(job, _person("Ravi"))
-    assert len(second.asked) == 27 and second.graded == [], "every rubric is reused"
+    assert len(second.asked) == 1 and second.graded == [], "every rubric is reused"
     assert [w["rubric"] for w in two] == [w["rubric"] for w in one]
 
 
@@ -139,13 +139,17 @@ async def test_a_changed_job_input_writes_new_rubrics(change, monkeypatch, store
     _router(monkeypatch)
     await _interview(_job(), _person("Asha"))
     again = _router(monkeypatch)
-    await _interview(_job(**change), _person("Ravi"))
-    assert len(again.graded) == len({(s.slot, s.competency_id, s.angle) for s in _wanted(_job(**change))})
+    written = await _interview(_job(**change), _person("Ravi"))
+    assert len(again.graded) == len(_slots(_job(**change), written)) > 0
+
+
+def _slot(job: inputs.InterviewInputs) -> writer.Slot:
+    return writer.rubric_slot(job, writer.Written("Q?", (f"skill:{SKILLS[0].id}",), "past_experience"), 1)
 
 
 async def test_another_tenant_or_job_never_reads_the_rubric(monkeypatch, store) -> None:
     job = _job()
-    slot = _wanted(job)[0]
+    slot = _slot(job)
     system = "rubric prompt"
     keys = {
         writer.rubric_key(slot, job, system),
@@ -160,13 +164,13 @@ async def test_another_tenant_or_job_never_reads_the_rubric(monkeypatch, store) 
 
 async def test_a_stored_rubric_that_fails_the_check_is_written_again(monkeypatch, store) -> None:
     job = _job()
-    slot = _wanted(job)[0]
+    slot = _slot(job)
     _router(monkeypatch)
-    await writer.write(None, slot, job, _person("Asha"), avoid=[], related=[], attempts=1)
+    await writer.rubric_for(None, job, slot, attempts=1, deadline=30.0)
     [key] = store
     store[key] = {**store[key], "what_good_looks_like": "Scores 9 out of 10."}
     again = _router(monkeypatch)
-    result = await writer.write(None, slot, job, _person("Ravi"), avoid=[], related=[], attempts=1)
+    result = await writer.rubric_for(None, job, slot, attempts=1, deadline=30.0)
     assert len(again.graded) == 1 and "9" not in json.dumps(result.value["rubric"])
 
 
@@ -174,52 +178,33 @@ def test_the_question_request_runs_from_the_job_to_the_earlier_answers() -> None
     job = _job()
     person = inputs.personal_context(
         parsed={}, resume_text="Ran the close.", passages=(), project_evidence="", degraded=(),
-        answers=[("How did you close the month?", "Daily, by account.")],
+        answers=[("An earlier question?", "An earlier answer.")],
     )
-    asked = writer.request(slots.plan_for(job, "Junior")[3], job, person, avoid=["Earlier question?"])
-    assert list(asked) == ["job", "candidate", "slot", "do_not_repeat", "earlier_answers"]
+    ledger = coverage.new_ledger(SKILLS, job.outcomes)
+    asked = writer.set_request(job, person, ledger, write_for=None, avoid=["Earlier question?"])
+    assert list(asked) == ["job", "job_settings", "depth_for_level", "candidate", "resume_study", "checklist",
+                           "do_not_repeat", "earlier_answers"]
 
 
-async def test_do_not_repeat_holds_only_related_questions_and_the_check_reads_them_all(monkeypatch, store) -> None:
+async def test_a_retry_asks_only_for_what_is_left_and_the_repeat_check_reads_every_kept_question(
+    monkeypatch, store,
+) -> None:
+    """The first reply covers half the checklist; the second request names
+    only the rest and carries the kept questions in do_not_repeat."""
     job = _job()
-    plan = slots.plan_for(job, "Junior")
-    target = plan[-1]
-    other = next(s for s in plan if s.slot != target.slot and s.competency_id != target.competency_id)
-    same_kind = next(s for s in plan if s.slot == target.slot and s is not target)
-    unrelated = "When you reconciled the Zqunrelated ledger at the bank, what did you decide and why did it work?"
-    related = "When you handled the Zqrelated escalation for the team, what did you decide and why did it work?"
-    asked = [(unrelated, other.competency_id, other.slot), (related, same_kind.competency_id, same_kind.slot)]
-    shown = writer.nearby(target, asked, ["Asked on another application?"])
-    assert shown == ["Asked on another application?", related]
-
-    # The model repeats the unrelated question, which it was never shown: the
-    # check in code still refuses it.
-    calls = []
+    ledger = coverage.new_ledger(SKILLS, job.outcomes)
+    calls = {"n": 0}
 
     def bend(request, answer):
-        if "candidate" in request:
-            calls.append(request["do_not_repeat"])
-            if len(calls) == 1:
-                return {"question": unrelated}
-        return answer
+        if "checklist" not in request:
+            return answer
+        calls["n"] += 1
+        return {"questions": answer["questions"][: len(answer["questions"]) // 2]} if calls["n"] == 1 else answer
 
-    _router(monkeypatch, bend)
-    result = await writer.write(
-        None, target, job, _person("Asha"), avoid=[text for text, _, _ in asked], related=shown, attempts=2,
-    )
-    assert not result.degraded and result.value["question"] != unrelated
-    assert len(calls) == 2 and all(unrelated not in sent for sent in calls)
-
-
-def test_a_25_question_interview_sends_far_fewer_avoided_questions() -> None:
-    """The bytes `do_not_repeat` costs across one Junior interview, measured."""
-    job = _job()
-    wanted = _wanted(job)
-    asked: list[tuple[str, str, str]] = []
-    every, nearby = 0, 0
-    for slot in wanted:
-        every += len(asked)
-        nearby += len(writer.nearby(slot, asked, []))
-        asked.append((f"Question {slot.position}?", slot.competency_id, slot.slot))
-    assert every == 27 * 26 // 2
-    assert nearby < every / 2, (nearby, every)
+    router = _router(monkeypatch, bend)
+    result = await writer.write_set(None, job, _person("Asha"), ledger, avoid=[], attempts=3)
+    assert not result.degraded
+    first, second = router.asked[:2]
+    assert len(second["checklist"]) < len(first["checklist"])
+    kept = {q.question for q in result.questions[: len(first["checklist"]) // 2]}
+    assert kept <= set(second["do_not_repeat"])

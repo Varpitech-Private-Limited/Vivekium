@@ -174,8 +174,8 @@ async def test_publish_names_every_missing_step_in_order(world) -> None:
         response = await api.http.post(f"{http.JOBS}/{w.job}/publish")
     assert response.status_code == 409, response.text
     assert response.json()["detail"] == (
-        "Before this job can be published, write and save the job description "
-        "and save the skills."
+        "Before this job can be published, write and save the job description, "
+        "save the skills and confirm the five agreed results."
     )
     assert (await _job(w.job))["ratified_at"] is None
 
@@ -189,6 +189,7 @@ async def test_no_leader_is_needed_to_publish(world) -> None:
         t=w.tenant,
     )
     assert leaders == []
+    await http.confirm_agreed_results(w)
     async with http.api(w) as api:
         setup = (await api.http.get(http.SETUP.format(job=w.job))).json()
         response = await api.http.post(f"{http.JOBS}/{w.job}/publish")
@@ -202,6 +203,7 @@ async def test_skills_edited_after_saving_block_publication_again(world) -> None
     """Save Skills moved the job to FINALIZED, and an edit since cleared the
     saved stamp. The lifecycle alone would let it through; the TABLE does not."""
     w = await world(skills=SAVED_SKILLS, saved=False, lifecycle_state="FINALIZED")
+    await http.confirm_agreed_results(w)
     async with http.api(w) as api:
         response = await api.http.post(f"{http.JOBS}/{w.job}/publish")
     assert response.status_code == 409, response.text
@@ -210,6 +212,7 @@ async def test_skills_edited_after_saving_block_publication_again(world) -> None
 
 async def test_publish_goes_live_and_dispatches_after_the_commit(world) -> None:
     w = await world(skills=SAVED_SKILLS, saved=True, lifecycle_state="FINALIZED")
+    await http.confirm_agreed_results(w)
     async with http.api(w) as api:
         response = await api.http.post(f"{http.JOBS}/{w.job}/publish")
         again = await api.http.post(f"{http.JOBS}/{w.job}/publish")
@@ -235,6 +238,7 @@ async def test_publish_goes_live_and_dispatches_after_the_commit(world) -> None:
 
 async def test_a_publish_that_rolls_back_dispatches_nothing(world, monkeypatch) -> None:
     w = await world(skills=SAVED_SKILLS, saved=True, lifecycle_state="FINALIZED")
+    await http.confirm_agreed_results(w)
 
     def _boom(job):
         raise RuntimeError("fails after the dispatches were requested")
@@ -261,6 +265,7 @@ async def test_the_recruiter_who_created_a_job_can_publish_it(world) -> None:
         assert created.status_code == 201, created.text
         job_id = created.json()["id"]
         await _make_publishable(w, job_id)
+        await http.confirm_agreed_results(w, job_id)
 
         api.acting_as("other_recruiter", Role.recruiter)
         other = await api.http.post(f"{http.JOBS}/{job_id}/publish")
@@ -275,6 +280,7 @@ async def test_the_recruiter_who_created_a_job_can_publish_it(world) -> None:
 async def test_hr_publishes_a_job_somebody_else_created(world) -> None:
     """The owner's matrix of 2026-12-21; RBAC 9.6 had kept it to the Recruiter."""
     w = await world(skills=SAVED_SKILLS, saved=True, lifecycle_state="FINALIZED")
+    await http.confirm_agreed_results(w)
     async with http.api(w) as api:
         api.acting_as("hr_manager", Role.hr_manager)
         response = await api.http.post(f"{http.JOBS}/{w.job}/publish")

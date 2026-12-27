@@ -351,7 +351,7 @@ def report_defects(content: Mapping[str, Any]) -> list[str]:
         if not spec.PROBE_MIN <= len(block["probes"]) <= spec.PROBE_MAX:
             problems.append(f"parameters.{block['key']}.probes: three to five questions")
     for key in ("joining", "stay"):
-        texts[f"{key}.rationale"] = content[key]["rationale"]
+        texts[f"{key}.remark"] = content[key]["remark"]
     problems += [f"{d.location}: {d.type}" for d in repeated(texts)]
     problems += [
         f"{path}: fewer than {spec.REMARKS_MIN_WORDS} words"

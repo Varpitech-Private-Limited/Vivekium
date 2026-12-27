@@ -18,7 +18,6 @@
 //     unavailable the server returns a template with `generated_by_ai: false`,
 //     and this page says so in a persistent notice rather than toasting
 //     "Draft ready" over text no model wrote.
-//   * "Level" became an experience band, a minimum and a maximum in years.
 //   * "Reporting to" is a dropdown of roles from the server, with an Others
 //     option that reveals a free-text field.
 //   * "Reportees" and "Company context" were removed outright.
@@ -29,6 +28,11 @@
 //     public JD; the hiring team (Recruiter, Hiring Manager, HR Head,
 //     Functional Head) is recorded here and stays internal. Helper lines that
 //     restated a label are gone.
+//   * Build document 2026-12-27: each of the five levels shows its definition
+//     beside it, with no examples and no years, and a level can be suggested
+//     from the duties and the reporting line; the client may choose another.
+//     The private brief box is gone (item 11: it was copied into the public
+//     description). "Main duties" is public and says so.
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -37,7 +41,7 @@ import { AlertTriangle, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 
 import { VivekiumAiMark } from "@/components/brand";
-import { apiGet, apiPost } from "@/lib/api";
+import { api, apiGet, apiPost } from "@/lib/api";
 import { errorStatus } from "@/lib/job-access";
 import {
   buildJdGeneratePayload,
@@ -47,6 +51,7 @@ import {
 import { apiErrorMessage } from "@/lib/validation-errors";
 import {
   JOB_LEVELS,
+  LEVEL_DEFINITIONS,
   WORK_MODES,
   type JobLevel,
   type WorkMode,
@@ -163,8 +168,11 @@ export default function CreateJobPage() {
     hiring_team: teamSeats(),
   });
 
-  // Free-form brief that seeds the draft. Not sent on create.
-  const [brief, setBrief] = React.useState("");
+  // The main duties: public, they shape the draft and the level suggestion.
+  const [duties, setDuties] = React.useState("");
+  // The level the duties and reporting line suggest. Only a suggestion.
+  const [suggested, setSuggested] = React.useState<{ level: JobLevel | null } | null>(null);
+  const [suggesting, setSuggesting] = React.useState(false);
 
   // The classification the engine locked to the raw AI draft (directive
   // Part 3 §3 Step 3). Read-only display + an opaque draft id passed back on
@@ -308,7 +316,7 @@ export default function CreateJobPage() {
     try {
       const res = await apiPost<unknown>(
         "/jobs/generate-jd",
-        buildJdGeneratePayload(form, brief),
+        buildJdGeneratePayload(form, duties),
       );
       const jd = pick<GeneratedJd>(res, "jd");
       const markdown =
@@ -354,6 +362,28 @@ export default function CreateJobPage() {
       setGenerating(false);
     }
   };
+
+  /** Ask the server's fixed rules which level the duties and reporting line suggest. */
+  const suggestLevel = async () => {
+    setSuggesting(true);
+    try {
+      const res = await api<{ suggested_level: JobLevel | null }>(
+        "/api/v2/vhint/level-suggestion",
+        {
+          method: "POST",
+          body: { title: form.title, duties: `${duties}\n${form.jd_markdown}`, reporting_to: form.reporting_to },
+        },
+      );
+      setSuggested({ level: res.suggested_level });
+    } catch (error) {
+      toast({ title: "No level was suggested", description: apiErrorMessage(error), variant: "destructive" });
+    } finally {
+      setSuggesting(false);
+    }
+  };
+  const lowerThanSuggested =
+    suggested?.level && form.grade &&
+    JOB_LEVELS.indexOf(form.grade as JobLevel) < JOB_LEVELS.indexOf(suggested.level);
 
   /**
    * SCROLLING IS NOT THE SAME AS MOVING. Both of these refusals used to
@@ -559,27 +589,6 @@ export default function CreateJobPage() {
                   setDepartmentError(null);
                 }}
               />
-              <FormField label="Job level" htmlFor="grade" required error={gradeError}>
-                <Select
-                  value={form.grade}
-                  onValueChange={(value) => {
-                    setForm((prev) => ({ ...prev, grade: value as JobLevel }));
-                    setGradeError(null);
-                  }}
-                >
-                  <SelectTrigger id="grade">
-                    <SelectValue placeholder="Select a level" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {JOB_LEVELS.map((level) => (
-                      <SelectItem key={level} value={level}>
-                        {level}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <JobCreditHint level={form.grade} />
-              </FormField>
               <FormField
                 label="Requirement period"
                 htmlFor="requirement_period"
@@ -594,6 +603,68 @@ export default function CreateJobPage() {
                 />
               </FormField>
             </div>
+
+            <fieldset id="grade" tabIndex={-1} className="space-y-2" aria-describedby={gradeError ? "grade-error" : undefined}>
+              <legend className="text-sm font-medium">
+                Job level <span aria-hidden="true">*</span>
+              </legend>
+              <ul className="grid gap-2">
+                {JOB_LEVELS.map((level) => (
+                  <li key={level}>
+                    <label className="flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm has-[:checked]:border-primary">
+                      <input
+                        type="radio"
+                        name="grade"
+                        value={level}
+                        checked={form.grade === level}
+                        onChange={() => {
+                          setForm((prev) => ({ ...prev, grade: level }));
+                          setGradeError(null);
+                        }}
+                        className="mt-1"
+                      />
+                      <span>
+                        <span className="font-semibold">{level}</span>
+                        {suggested?.level === level ? (
+                          <span className="ml-2 rounded-full border px-2 py-0.5 text-xs">Suggested</span>
+                        ) : null}
+                        <span className="block text-muted-foreground">{LEVEL_DEFINITIONS[level]}</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              {gradeError ? (
+                <p id="grade-error" role="alert" className="text-sm font-medium text-destructive">
+                  {gradeError}
+                </p>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={suggesting || (!duties.trim() && !form.reporting_to.trim() && !form.jd_markdown.trim())}
+                  onClick={() => void suggestLevel()}
+                >
+                  {suggesting ? "Suggesting" : "Suggest a level from the duties and reporting line"}
+                </Button>
+                {suggested ? (
+                  <p role="status" className="text-sm">
+                    {suggested.level
+                      ? `Suggested: ${suggested.level}. You can choose another level.`
+                      : "The duties and reporting line do not decide a level yet. Once the draft is saved, our agents suggest one."}
+                  </p>
+                ) : null}
+              </div>
+              {lowerThanSuggested ? (
+                <p className="text-sm">
+                  This level is lower than suggested. The V-HINT report will say
+                  &ldquo;Assessed at {form.grade} level&rdquo;.
+                </p>
+              ) : null}
+              <JobCreditHint level={form.grade} />
+            </fieldset>
 
             {/* The span limit is a hint because a recruiter would otherwise
                 only learn it from the refusal. */}
@@ -800,12 +871,16 @@ export default function CreateJobPage() {
             <FormField label="Skills" htmlFor="skills">
               <Input id="skills" value={form.skills} onChange={set("skills")} />
             </FormField>
-            <FormField label="Brief for the AI draft" htmlFor="ai-brief">
+            <FormField
+              label="Main duties"
+              htmlFor="duties"
+              hint="Shown in the public job description. Keep private notes, leaders' inputs and pay limits out."
+            >
               <Textarea
-                id="ai-brief"
+                id="duties"
                 rows={3}
-                value={brief}
-                onChange={(e) => setBrief(e.target.value)}
+                value={duties}
+                onChange={(e) => setDuties(e.target.value)}
               />
             </FormField>
             <Button

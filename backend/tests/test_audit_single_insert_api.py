@@ -23,6 +23,7 @@ the evidence that lied.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from typing import Iterator
 
@@ -40,6 +41,7 @@ from app.main import app
 from app.models.enums import Role
 from app.services.hiring import pipeline_halt
 from harness.tenant_cleanup import purge_tenants_sql
+from tests.job_setup_api_fixtures import AGREED_RESULTS
 
 JD = "## The role\nOwns the payments platform and its two services end to end."
 
@@ -244,6 +246,15 @@ def _save_setup(world: World) -> None:
                             "id": str(world.job),
                             "ctx": '{"role_summary": "", "generated_by": "sutra"}',
                         },
+                    )
+                    # Publish waits for the five agreed results the company confirmed.
+                    await session.execute(
+                        sa.text(
+                            "INSERT INTO job_vhint_settings (id, tenant_id, job_id, "
+                            "outcomes_json, results_confirmed_at) SELECT gen_random_uuid(), "
+                            "tenant_id, id, CAST(:o AS jsonb), now() FROM jobs WHERE id = :id"
+                        ),
+                        {"id": str(world.job), "o": json.dumps(AGREED_RESULTS)},
                     )
 
     _run(_insert())

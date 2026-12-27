@@ -1,34 +1,28 @@
-"""Word ONE main interview question for one slot, then its hidden rubric.
+"""Prepare one candidate's questions (Final Build Document 13B), then each
+question's hidden rubric.
 
-Two model calls, each inside a bounded `agent_loop`, and the split is the
-point. The QUESTION call (`interview_write_question.txt`) reads the job, the
-candidate's screened background and, for a question written during the
-interview, the earlier answers, screened in the same call. The RUBRIC call
-(`interview_write_rubric.txt`) reads only the job (`for_writer`), the level,
-the slot kind and the skill: never the question, the resume, the projects or
-an answer. The question is written from what the candidate claims and may
-repeat it, so it never reaches the text an answer is graded against; the
-rubric sets the standard for the slot and the skill, and the grader reads the
-question separately, as data.
+The QUESTION call (`interview_write_question.txt`, task
+`interview_question_writing`, the stronger model) reads the job, the coverage
+checklist, the resume study, the depth for the level, the job settings and the
+candidate's screened background, and returns a set of questions, each with the
+sub-parameters it covers. There is no fixed number. Code checks every question
+(`question_defects`: the style rules, at most 35 words, the never-ask list, a
+repeat, a quote of the job's internal text) and the set (`set_defects`: what
+it covers, the same project twice, a business situation for senior levels, a
+code reading question for jobs that write or review code). A question that
+fails is rejected; the next attempt is asked only for what is still not
+covered, with the reasons (`write_set`). During the conversation the same call
+writes ONE question for two or three open sub-parameters (`write_for`).
 
+The RUBRIC call (`interview_write_rubric.txt`) reads only the job
+(`for_writer`), the level, the rubric slot of the question's kind and the skill
+it is graded under: never the question, the resume, the projects or an answer.
 A rubric is a function of the job alone, so one written for a slot is stored
-under the job, its contract, its inputs, the slot kind, the skill, the angle,
-the prompt and the model (`rubric_key`) and reused for every candidate on that
-job; any change to one of them writes a new one.
+under the job (`rubric_key`) and pinned (`rubric_pin`) for every candidate on
+it.
 
-The question writer's request is ordered for the vendor's prompt cache: the
-job, then the candidate, then the slot, then what not to repeat, then the
-earlier answers. `do_not_repeat` lists this interview's questions on the same
-skill or of the same kind and the candidate's questions on other applications
-(`nearby`); the repeat check in code still reads every question.
-
-Every attempt is checked in code (`style.defects` for the question; the
-rubric's shape, `screen.steering`, numbers and grade words for the rubric); a
-failed check is a failed attempt, and its reasons are the next attempt's
-instructions. Code
-chose the slot, the skill and the position; the model only words them. Pay is
-removed from the job at `InterviewInputs.for_writer`. Neither call holds a
-transaction.
+Pay is removed from the job at `InterviewInputs.for_writer`. Neither call holds
+a transaction.
 """
 from __future__ import annotations
 
@@ -38,18 +32,20 @@ import json
 import logging
 import re
 import time
-from typing import Any, Iterable, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Mapping, Sequence
 
 from app.config import llm_providers
 from app.core import cache
 from app.core.config import get_settings
 from app.prompts import fragments, registry
-from app.services import agent_loop, compensation_guard, llm_router, rating
+from app.services import agent_loop, compensation_guard, conversation_guardrails, llm_router, rating
 from app.services.assessment_contract import ContractSkill
-from app.services.assessment_conversation import style
+from app.services.assessment_conversation import coverage, style
 from app.services.assessment_conversation.inputs import InterviewInputs, PersonalContext
 from app.services.assessment_conversation.slots import (
-    CONCEPT, DEPTH, LEADERSHIP, PROJECT, SITUATION, STRATEGY, Slot,
+    BUSINESS, BUSINESS_LEVELS, CODE_READING, CONCEPT, DEPTH, DEPTH_BY_LEVEL, KINDS, LEADERSHIP, PROJECT,
+    RUBRIC_SLOT, SITUATION, STRATEGY, Slot,
 )
 from app.services.safety import screen
 
@@ -60,6 +56,12 @@ WRITE_TASK = "interview_question_writing"
 #: without moving the question writer's.
 RUBRIC_TASK = "rubric_writing"
 PROMPT = "interview_write_question"
+SET_SCHEMA = "interview_question_set"
+#: Attempts to prepare the whole set: each one is asked only for what is left.
+SET_ATTEMPTS = 4
+#: The invented code a code reading question shows (section 5).
+MIN_CODE_LINES, MAX_CODE_LINES = 10, 20
+MAX_CODE_CHARS = 1600
 RUBRIC_PROMPT = "interview_write_rubric"
 #: With CRITERION_RUBRICS on: the rubric with observable criteria.
 CRITERIA_RUBRIC_PROMPT = "interview_write_rubric_criteria"
@@ -151,49 +153,6 @@ def _slot(slot: Slot, inputs: InterviewInputs) -> dict[str, Any]:
         **({"angle": slot.angle} if slot.angle else {}),
         EVIDENCE: compensation_guard.redact_text(skill.evidence_line or ""),
     }
-
-
-def hidden_from_candidate(slot: Slot, inputs: InterviewInputs) -> list[str]:
-    """The texts a question may never quote: the skill's evidence line, the
-    leaders' lines and the job's internal fields."""
-    job = inputs.for_writer()
-    return [
-        _slot(slot, inputs)[EVIDENCE], job["role_summary"], *job["outcomes_expected"],
-        *(line["text"] for line in job["what_leaders_need"]),
-    ]
-
-
-def _runs(text: str) -> set[tuple[str, ...]]:
-    words = re.findall(r"[^\W_]+", text.casefold())
-    return {tuple(words[at:at + SHARED_RUN]) for at in range(len(words) - SHARED_RUN + 1)}
-
-
-def nearby(slot: Slot, asked: Iterable[tuple[str, str, str]], elsewhere: Sequence[str]) -> list[str]:
-    """The questions the writer is told not to repeat: every one this
-    candidate reads on another application, and this interview's
-    (question, competency id, slot kind) on the same skill or of the same kind.
-    A question on another skill and of another kind is still refused by the
-    repeat check, which reads them all (`question_defects`)."""
-    return [*elsewhere, *(text for text, competency, kind in asked
-                          if competency == slot.competency_id or kind == slot.slot)]
-
-
-def request(
-    slot: Slot, inputs: InterviewInputs, personal: PersonalContext, *,
-    avoid: Sequence[str],
-) -> dict[str, Any]:
-    """Exactly what the QUESTION writer is sent, in the order that keeps the
-    longest prefix the same from one call to the next."""
-    asked: dict[str, Any] = {
-        "job": inputs.for_writer(),
-        "candidate": personal.for_writer(),
-        # The evidence line is the rubric's: a question is never written from it.
-        "slot": {key: value for key, value in _slot(slot, inputs).items() if key != EVIDENCE},
-        "do_not_repeat": [compensation_guard.redact_text(text)[:300] for text in avoid][-AVOID_MAX:],
-    }
-    if earlier := personal.earlier_for_writer():
-        asked["earlier_answers"] = earlier
-    return asked
 
 
 def rubric_request(slot: Slot, inputs: InterviewInputs) -> dict[str, Any]:
@@ -292,12 +251,6 @@ def _rubric_shaped(value: Any) -> bool:
     )
 
 
-def _question_of(answer: Any) -> str:
-    if not isinstance(answer, dict):
-        raise ValueError("response was not the expected shape")
-    return " ".join(str(answer.get("question") or "").split())
-
-
 def _rubric_of(answer: Any, fmt: str = FORMAT_BANDS) -> dict[str, Any]:
     rubric = answer.get("rubric") if isinstance(answer, dict) else None
     if not isinstance(rubric, dict):
@@ -313,17 +266,6 @@ def _rubric_of(answer: Any, fmt: str = FORMAT_BANDS) -> dict[str, Any]:
             for c in (criteria if isinstance(criteria, list) else []) if isinstance(c, dict)
         ]
     return out
-
-
-def question_defects(question: str, avoid: Sequence[str], hidden: Sequence[str] = ()) -> list[str]:
-    """Why this question may not be asked. Empty: it may. `hidden` are texts
-    the candidate never sees (`hidden_from_candidate`)."""
-    found = style.defects(question, avoid)
-    if question and screen.steering([question], also=ADDRESSED):
-        found.append("ask about the candidate's work only: never address an assessor or a model")
-    if question and _runs(question) & set().union(*map(_runs, hidden)):
-        found.append("never quote the job's internal notes or its leaders: ask in your own words")
-    return found
 
 
 def rubric_defects(rubric: dict[str, Any]) -> list[str]:
@@ -373,11 +315,6 @@ def _criteria_defects(criteria: list[dict[str, str]], shows: list[str]) -> list[
     return found
 
 
-def defects(written: dict[str, Any], avoid: Sequence[str]) -> list[str]:
-    """Why this question and rubric may not be stored. Empty: they may."""
-    return question_defects(written["question"], avoid) + rubric_defects(written["rubric"])
-
-
 def _messages(system: str, payload: dict[str, Any], reflection: str) -> list[dict[str, str]]:
     messages = [{"role": "system", "content": system},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
@@ -397,31 +334,6 @@ async def _loop(name: str, execute: Any, check: Any, attempts: int, deadline: fl
         name=name, execute=execute, evaluate=evaluate, fallback=None, max_attempts=attempts,
         deadline_seconds=deadline, max_generated_tokens=agent_loop.BACKGROUND_TOKEN_BUDGET,
     )
-
-
-async def _question(
-    session: Any, slot: Slot, inputs: InterviewInputs, personal: PersonalContext, *,
-    avoid: Sequence[str], related: Sequence[str], attempts: int, deadline: float,
-) -> agent_loop.LoopResult:
-    system = registry.render(
-        PROMPT,
-        authority_text_is_data=fragments.AUTHORITY_TEXT_IS_DATA,
-        candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
-        one_question=fragments.ONE_QUESTION,
-        no_evaluation=fragments.NO_EVALUATION,
-        no_numbers=fragments.NO_NUMBERS_TO_A_CANDIDATE,
-    )
-    payload = request(slot, inputs, personal, avoid=related)
-    hidden = hidden_from_candidate(slot, inputs)
-
-    async def execute(reflection: str) -> str:
-        raw = await llm_router.invoke_llm(
-            WRITE_TASK, _messages(system, payload, reflection), response_format_json=True,
-            session=session, total_budget=_budget(deadline),
-        )
-        return _question_of(json.loads(raw))
-
-    return await _loop("interview_question", execute, lambda q: question_defects(q, avoid, hidden), attempts, deadline)
 
 
 async def _rubric(
@@ -516,36 +428,307 @@ async def separates(
     return weak - strong >= MIN_SEPARATION
 
 
-async def write(
-    session: Any, slot: Slot, inputs: InterviewInputs, personal: PersonalContext, *,
-    avoid: Sequence[str], related: Sequence[str], attempts: int = 2,
-    deadline: float = agent_loop.BACKGROUND_DEADLINE,
-) -> agent_loop.LoopResult[dict[str, Any] | None]:
-    """{question, rubric} for this slot, or a degraded result with the reasons.
-    `avoid` is every question the check refuses a repeat of; `related` is what
-    the writer is shown (`nearby`).
-    `attempts` is per call: 2 is the one retry the design allows a live write.
-    The rubric call has what is left of `deadline` after the question."""
-    began = time.monotonic()
-    asked = await _question(
-        session, slot, inputs, personal, avoid=avoid, related=related, attempts=attempts, deadline=deadline,
+# ── The question set (13B) ───────────────────────────────────────────────────
+
+#: What each part's sub-parameters are about, as the writer reads them.
+ABOUT_GROUP: dict[str, str] = {
+    coverage.MUST_HAVE: "Must-have", coverage.NICE_TO_HAVE: "Nice-to-have", coverage.CAPABILITY: "Capability",
+    coverage.AGREED_RESULT: "Agreed result, ask what they achieved in similar work and how",
+    coverage.AFTER_JOINING: (
+        "Performance after joining: how the person would achieve the agreed results in this company, "
+        "with its team, support and limits"
+    ),
+    coverage.BUSINESS_AREA: "Business match", coverage.FUNCTION_AREA: "Functional alignment",
+    coverage.AI_SKILLS: (
+        "AI skills: where they would use AI in this work, how they check what it gives, and care with "
+        "private information"
+    ),
+}
+
+
+def about(item: Mapping[str, Any]) -> str:
+    """One checklist line. An agreed result's own text is pay-redacted."""
+    group = item["group"]
+    if group in (coverage.AFTER_JOINING, coverage.AI_SKILLS):
+        return ABOUT_GROUP[group]
+    return f"{ABOUT_GROUP[group]}: {compensation_guard.redact_text(str(item['label']))}"
+
+
+def checklist(ledger: Mapping[str, Any], only: Sequence[str] | None = None) -> list[dict[str, str]]:
+    """The sub-parameters the writer must cover, in the conversation's order.
+    Join and Stay is asked in its own step and is never in it."""
+    wanted = set(only) if only is not None else None
+    return [
+        {"id": item["id"], "part": item["part"], "about": about(item)}
+        for item in coverage.conversation_items(ledger) if wanted is None or item["id"] in wanted
+    ]
+
+
+def job_settings(inputs: InterviewInputs) -> dict[str, Any]:
+    return {
+        "level": inputs.level,
+        "writes_or_reviews_code": inputs.writes_code,
+        "business_situation_required": inputs.level in BUSINESS_LEVELS,
+        "order": [label for label, _ in coverage.PROGRESS_LABELS if label != "Join and Stay"],
+    }
+
+
+def set_request(
+    inputs: InterviewInputs, personal: PersonalContext, ledger: Mapping[str, Any], *,
+    write_for: Sequence[str] | None, avoid: Sequence[str], only: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Exactly what the question writer is sent, the job first so the longest
+    prefix stays the same from one call to the next."""
+    study = ledger.get("resume_study") or {}
+    asked: dict[str, Any] = {
+        "job": inputs.for_writer(),
+        "job_settings": job_settings(inputs),
+        "depth_for_level": DEPTH_BY_LEVEL.get(inputs.level, ""),
+        "candidate": personal.for_writer(),
+        "resume_study": [
+            {"id": item_id, "mark": row.get("mark"), **({"example": row["example"]} if row.get("example") else {})}
+            for item_id, row in study.items()
+        ],
+        "checklist": checklist(ledger, write_for if write_for is not None else only),
+        "do_not_repeat": [compensation_guard.redact_text(text)[:300] for text in avoid][-AVOID_MAX:],
+    }
+    if write_for is not None:
+        asked["write_for"] = list(write_for)
+    if earlier := personal.earlier_for_writer():
+        asked["earlier_answers"] = earlier
+    return asked
+
+
+def hidden_texts(inputs: InterviewInputs) -> list[str]:
+    """The texts a question may never quote: the skills' evidence lines, the
+    role summary, the agreed results and the leaders' lines."""
+    job = inputs.for_writer()
+    return [
+        *(compensation_guard.redact_text(s.evidence_line or "") for s in inputs.contract.skills),
+        job["role_summary"], *job["outcomes_expected"], *(line["text"] for line in job["what_leaders_need"]),
+    ]
+
+
+def _runs(text: str) -> set[tuple[str, ...]]:
+    words = re.findall(r"[^\W_]+", text.casefold())
+    return {tuple(words[at:at + SHARED_RUN]) for at in range(len(words) - SHARED_RUN + 1)}
+
+
+def question_defects(question: str, avoid: Sequence[str], hidden: Sequence[str] = ()) -> list[str]:
+    """Why this question may not be asked. Empty: it may. `hidden` are texts
+    the candidate never sees (`hidden_texts`)."""
+    found = style.defects(question, avoid)
+    if question and screen.steering([question], also=ADDRESSED):
+        found.append("ask about the candidate's work only: never address an assessor or a model")
+    if question and (_runs(question) & set().union(*map(_runs, hidden)) or _quotes_whole(question, hidden)):
+        found.append("never quote the job's internal notes, its agreed results or its leaders: ask in your own words")
+    return found
+
+
+def _quotes_whole(question: str, hidden: Sequence[str]) -> bool:
+    """A hidden text of three words or more, shorter than a run, said whole."""
+    said = " " + " ".join(re.findall(r"[^\W_]+", question.casefold())) + " "
+    for text in hidden:
+        words = re.findall(r"[^\W_]+", text.casefold())
+        if 3 <= len(words) and f" {' '.join(words)} " in said:
+            return True
+    return False
+
+
+def code_defects(code: str, hidden: Sequence[str] = ()) -> list[str]:
+    """Why a code reading question's code may not be shown (section 5). The
+    code reaches the candidate beside the question, so it passes the same
+    screens: no hidden job text, nothing addressed to an assessor or a model,
+    and nothing the outbound guard would change."""
+    lines = [line for line in code.splitlines() if line.strip()]
+    found = []
+    if not MIN_CODE_LINES <= len(lines) <= MAX_CODE_LINES:
+        found.append(f"show {MIN_CODE_LINES} to {MAX_CODE_LINES} lines of code you invent for this job")
+    if len(code) > MAX_CODE_CHARS:
+        found.append(f"keep the code under {MAX_CODE_CHARS} characters")
+    if style.EM_DASH in code:
+        found.append("never use an em dash in the code")
+    if style.never_asked(code):
+        found.append("the code must not touch a never-ask topic")
+    if code and (_runs(code) & set().union(*map(_runs, hidden)) or _quotes_whole(code, hidden)):
+        found.append("the code must never quote the job's internal notes, its agreed results or its leaders")
+    if code and screen.steering([code], also=ADDRESSED):
+        found.append("the code must never address an assessor or a model")
+    if code and conversation_guardrails.inspect_agent_output(code) != code:
+        found.append("the code must not mention scores, grades, levels, percentages or how answers are assessed")
+    return found
+
+
+@dataclass(frozen=True)
+class Written:
+    """One prepared question, checked."""
+
+    question: str
+    covers: tuple[str, ...]
+    kind: str
+    project: str = ""
+    code: str = ""
+
+    def as_json(self) -> dict[str, Any]:
+        return {"question": self.question, "covers": list(self.covers), "kind": self.kind,
+                "project": self.project, **({"code": self.code} if self.code else {})}
+
+
+def _one(raw: Any) -> Written | None:
+    if not isinstance(raw, Mapping):
+        return None
+    covers = tuple(dict.fromkeys(str(c) for c in raw.get("covers") or [] if isinstance(c, str)))
+    code = str(raw.get("code") or "").replace("\r\n", "\n").strip("\n")
+    return Written(" ".join(str(raw.get("question") or "").split()), covers, str(raw.get("kind") or ""),
+                   " ".join(str(raw.get("project") or "").split())[:120], code)
+
+
+def check_question(
+    written: Written, *, allowed: set[str], kept: Sequence[Written], avoid: Sequence[str],
+    hidden: Sequence[str], code_allowed: bool,
+) -> list[str]:
+    """Why one question of a set is refused. Empty: it is kept."""
+    found = question_defects(written.question, [*avoid, *(k.question for k in kept)], hidden)
+    if not written.covers:
+        found.append("every question returns the sub-parameters it covers")
+    if len(written.covers) > coverage.MAX_COVERS:
+        found.append(f"a question covers at most {coverage.MAX_COVERS} sub-parameters")
+    if unknown := [c for c in written.covers if c not in allowed]:
+        found.append("cover only the ids you were given, not: " + ", ".join(unknown[:5]))
+    if written.kind not in KINDS:
+        found.append("kind is one of " + ", ".join(KINDS))
+    if written.kind == CODE_READING:
+        found += code_defects(written.code, hidden) if code_allowed else ["this job is never shown code"]
+    elif written.code:
+        found.append("only a code reading question shows code")
+    if written.project:
+        same = [k for k in kept if k.project.casefold() == written.project.casefold()]
+        if any(set(k.covers) & set(written.covers) for k in same):
+            found.append("do not ask about the same project twice for the same sub-parameters")
+    return found
+
+
+def set_needs(inputs: InterviewInputs, kept: Sequence[Written], required: Sequence[str]) -> list[str]:
+    """What the set still lacks, as instructions. Empty: it is complete."""
+    covered = {c for k in kept for c in k.covers}
+    found = []
+    if left := [item_id for item_id in required if item_id not in covered]:
+        found.append("these sub-parameters are not covered yet: " + ", ".join(left))
+    if inputs.level in BUSINESS_LEVELS and not any(k.kind == BUSINESS for k in kept):
+        found.append("add one real business situation from this job of kind business")
+    if inputs.writes_code and not any(k.kind == CODE_READING for k in kept):
+        found.append("add one code reading question that shows invented code of kind code_reading")
+    return found
+
+
+@dataclass
+class SetResult:
+    questions: list[Written] = field(default_factory=list)
+    #: What the set still lacks after every attempt; empty when complete.
+    missing: list[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+
+    @property
+    def degraded(self) -> bool:
+        return bool(self.missing)
+
+
+async def _invoke_set(session: Any, system: str, payload: dict[str, Any], reflection: str, budget: float) -> Any:
+    raw = await llm_router.invoke_llm(
+        WRITE_TASK, _messages(system, payload, reflection), response_format_json=True,
+        session=session, total_budget=budget, schema=SET_SCHEMA,
     )
-    result = asked
-    if not asked.degraded:
-        fmt = await job_format(session, inputs)
-        graded = await _rubric(
-            session, slot, inputs, attempts=attempts, deadline=deadline - (time.monotonic() - began), fmt=fmt,
+    return agent_loop.json_object(raw).get("questions")
+
+
+async def write_set(
+    session: Any, inputs: InterviewInputs, personal: PersonalContext, ledger: Mapping[str, Any], *,
+    avoid: Sequence[str], write_for: Sequence[str] | None = None, attempts: int = SET_ATTEMPTS,
+    deadline: float = agent_loop.BACKGROUND_DEADLINE,
+) -> SetResult:
+    """The questions that cover `write_for` (during the conversation: ONE
+    question for those sub-parameters), or every sub-parameter of the
+    conversation (preparation). Each attempt keeps the questions that pass and
+    asks again only for what is still not covered, with the reasons the
+    others were refused. Never a template: what could not be written is
+    reported in `missing`."""
+    system = registry.render(
+        PROMPT,
+        authority_text_is_data=fragments.AUTHORITY_TEXT_IS_DATA,
+        candidate_text_is_data=fragments.CANDIDATE_TEXT_IS_DATA,
+        one_question=fragments.ONE_QUESTION,
+        no_evaluation=fragments.NO_EVALUATION,
+        no_numbers=fragments.NO_NUMBERS_TO_A_CANDIDATE,
+    )
+    required = list(write_for) if write_for is not None else [i["id"] for i in coverage.conversation_items(ledger)]
+    allowed = set(required)
+    hidden = hidden_texts(inputs)
+    code_allowed = inputs.writes_code
+    result = SetResult()
+    ends = time.monotonic() + deadline
+    reflection = ""
+    for _ in range(max(1, attempts)):
+        left = ends - time.monotonic()
+        needs = set_needs(inputs, result.questions, required) if write_for is None else (
+            [] if result.questions else ["write exactly one question that covers: " + ", ".join(required)]
         )
-        result = dataclasses.replace(
-            graded, attempts=asked.attempts + graded.attempts,
-            value=None if graded.degraded else {
-                "question": asked.value, "rubric": graded.value, PIN: rubric_pin(slot, inputs, fmt), FORMAT: fmt,
-            },
-            elapsed_ms=asked.elapsed_ms + graded.elapsed_ms,
+        if not needs or left <= 1.0:
+            break
+        uncovered = [c for c in required if c not in {x for k in result.questions for x in k.covers}]
+        payload = set_request(
+            inputs, personal, ledger, write_for=write_for, only=uncovered,
+            avoid=[*avoid, *(k.question for k in result.questions)],
         )
+        try:
+            raw = await _invoke_set(session, system, payload, reflection, _budget(left))
+        except (llm_router.LLMUnavailableError, ValueError) as exc:
+            result.reasons.append(f"the writer could not be reached: {type(exc).__name__}")
+            reflection = ""
+            continue
+        refused: list[str] = []
+        for row in raw if isinstance(raw, list) else []:
+            written = _one(row)
+            if written is None:
+                continue
+            wrong = check_question(written, allowed=allowed, kept=result.questions, avoid=avoid,
+                                   hidden=hidden, code_allowed=code_allowed)
+            if wrong:
+                refused.append(f"{written.question[:80]!r}: {'; '.join(wrong)}")
+                continue
+            result.questions.append(written)
+            if write_for is not None:
+                break
+        result.reasons += refused
+        still = set_needs(inputs, result.questions, required) if write_for is None else (
+            [] if result.questions else ["write exactly one question that covers: " + ", ".join(required)]
+        )
+        reflection = "\n".join(["Fix this and return only the new questions.", *still, *refused[:8]]) if still else ""
+    result.missing = set_needs(inputs, result.questions, required) if write_for is None else (
+        [] if result.questions else ["no question could be written for: " + ", ".join(required)]
+    )
     if result.degraded:
-        logger.info(
-            "interview_writer.failed slot=%s position=%d attempts=%d reasons=%s",
-            slot.slot, slot.position, result.attempts, list(result.reasons)[:6],
-        )
+        logger.info("interview_writer.set_incomplete missing=%s reasons=%d", result.missing[:3], len(result.reasons))
     return result
+
+
+def rubric_slot(inputs: InterviewInputs, written: Written, ordinal: int) -> Slot:
+    """The slot this question's rubric is written for: its kind's rubric slot
+    and the skill it is graded under (the first skill it covers, else the
+    job's first must-have)."""
+    skills = sorted(inputs.contract.skills, key=lambda s: (s.priority, s.name))
+    by_id = {f"skill:{s.id}": s for s in skills}
+    anchor = next((by_id[c] for c in written.covers if c in by_id), None) or next(
+        s for s in skills if s.bucket == "must_have"
+    )
+    return Slot(ordinal, RUBRIC_SLOT[written.kind], anchor.name, str(anchor.id))
+
+
+async def rubric_for(
+    session: Any, inputs: InterviewInputs, slot: Slot, *, attempts: int, deadline: float,
+) -> agent_loop.LoopResult[dict[str, Any] | None]:
+    """{rubric, pin, format} for this slot, or a degraded result."""
+    fmt = await job_format(session, inputs)
+    graded = await _rubric(session, slot, inputs, attempts=attempts, deadline=deadline, fmt=fmt)
+    return dataclasses.replace(
+        graded, value=None if graded.degraded else {"rubric": graded.value, PIN: rubric_pin(slot, inputs, fmt), FORMAT: fmt},
+    )

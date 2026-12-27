@@ -291,6 +291,21 @@ export interface JobJD {
 export const JOB_LEVELS = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"] as const;
 export type JobLevel = (typeof JOB_LEVELS)[number];
 
+/**
+ * What each level means, shown beside it while a job is created (build
+ * document 2026-12-27, section 2). No examples and no years. Mirrors
+ * `services/vhint/job_settings.LEVEL_DEFINITIONS`, which the settings API also
+ * serves.
+ */
+export const LEVEL_DEFINITIONS: Record<JobLevel, string> = {
+  "Entry Level": "Freshers with no work experience, who will learn the work under guidance",
+  Junior:
+    "Has some work experience and does the work personally, following given instructions and goals",
+  Managerial: "Manages a team, or is responsible for a sub-function or specialised area",
+  Leadership: "Responsible for a complete function, business unit or region",
+  CXO: "Part of the top team, responsible for the direction and results of the whole company",
+};
+
 export const WORK_MODES = ["Work from office", "Work from home", "Hybrid"] as const;
 export type WorkMode = (typeof WORK_MODES)[number];
 

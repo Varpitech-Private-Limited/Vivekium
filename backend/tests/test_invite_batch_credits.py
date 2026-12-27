@@ -42,6 +42,7 @@ from app.core.db import tenant_scope
 from app.core.security import AUDIENCE_ORG
 from app.main import app
 from app.models.enums import Role
+from app.services import candidate_identity
 from app.services import assessment_invitations, evaluation_cycles, lifecycle_email, skills
 from app.workers import dispatch as dispatch_mod
 from tests import comms_world, evaluation_fixtures, invite_world
@@ -270,6 +271,35 @@ async def test_skips_are_named_and_a_duplicate_is_one_invitation(
     }
     assert await _conversations(world) == 2
     assert await _conversations(other) == 0
+
+
+async def test_only_our_own_team_seat_stops_an_invitation(
+    seeded, no_drafting_in_the_request
+) -> None:
+    """Build document item 16. A seat another tenant holds under an applicant's
+    address changes nothing here, neither the result nor any reason."""
+    world = await seeded(applicants=2, grant_subunits=2 * STEM_REPORT)
+    other = await seeded(applicants=1)
+    theirs, ours = (world.email_for[link] for link in world.links)
+    async with comms_world.factory()() as session, session.begin():
+        await comms_world.bypass(session)
+        for tenant_id, email in ((other.tenant, theirs), (world.tenant, ours)):
+            await session.execute(
+                sa.text(
+                    "INSERT INTO users (id, tenant_id, role, email, status, "
+                    " firebase_uid, created_at) VALUES (gen_random_uuid(), :t, "
+                    " 'recruiter', :e, 'active', :uid, now())"
+                ),
+                {"t": str(tenant_id), "e": email, "uid": f"fb-{uuid.uuid4().hex}"},
+            )
+    with _client(world) as http:
+        sent = _invite(http, world, world.links)
+
+    assert sent.status_code == 202, sent.text
+    assert sent.json()["invited"] == 1
+    (skipped,) = sent.json()["skipped"]
+    assert skipped["link_id"] == str(world.links[1])
+    assert skipped["reason"] == candidate_identity.COMPANY_ACCOUNT_DETAIL
 
 
 async def test_nobody_is_invited_before_a_matching_run_has_taken_them_in(

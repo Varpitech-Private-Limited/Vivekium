@@ -48,7 +48,7 @@ route("GET", "/jobs/reporting-to-options", () => ({
 route("GET", "/jobs/setup/status-hygiene", () => ({ jobs: [], total_unresolved: 0 }));
 
 interface Brief {
-  title: string; department: string | null; grade: string | null; skills: string[]; key_requirements: string; reporting_to: string | null;
+  title: string; department: string | null; grade: string | null; skills: string[]; duties: string | null; reporting_to: string | null;
   experience_min_years: number | null; experience_max_years: number | null;
 }
 
@@ -62,7 +62,7 @@ route("POST", "/jobs/generate-jd", ({ body }) => {
   const jd = draftJd(
     { title: brief.title.trim(), department: brief.department || "hiring", reportingTo: brief.reporting_to ?? "" },
     brief.skills ?? [],
-    brief.key_requirements ?? "",
+    brief.duties ?? "",
     band(brief.experience_min_years, brief.experience_max_years),
   );
   return { jd_markdown: markdownOf(jd), jd_draft_id: null, role_classification: null, credit_cost_per_report: null, generated_by_ai: false };

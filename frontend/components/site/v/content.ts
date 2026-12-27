@@ -34,8 +34,8 @@ export const FAQS = [
     a: "Each candidate is told what the conversation is for and agrees before it begins. Background verification needs the candidate\u2019s consent. So does the same employer keeping the report or the photo.",
   },
   {
-    q: "Which grades does it cover?",
-    a: "Six: Entry Level, Junior, Managerial, Senior, Leadership and CXO. The four parameters stay the same. The conversation and the standard of evidence change with the grade. Our focus is Managerial and above.",
+    q: "Which job levels does it cover?",
+    a: "Five: Entry Level, Junior, Managerial, Leadership and CXO. The four parameters stay the same. The conversation and the standard of evidence change with the level. Our focus is Managerial and above.",
   },
   {
     q: "What does it cost?",

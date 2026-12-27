@@ -18,7 +18,7 @@ QUESTION = "In the settlement service you built, how did you model a payment tha
 def _view() -> dict:
     return InterviewOut.model_validate({
         "conversation_id": "7d4f0c2a-1111-4c8e-9a51-1b2c3d4e5f60", "status": "active", "question_number": 3,
-        "total_questions": 25, "progress_label": "Question 3 of 25", "turn_seq": 5, "turn_kind": "main",
+        "progress_label": "Must-have needs: 3 of 5 covered", "turn_seq": 5, "turn_kind": "main",
         "waiting": False, "draft": None, "voice_input_available": False, "termination_message": None,
         "messages": [{"speaker": "candidate", "kind": "answer", "text": "I built it."},
                      {"speaker": "ai", "kind": "question", "text": QUESTION}],

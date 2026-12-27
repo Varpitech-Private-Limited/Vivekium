@@ -57,7 +57,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.dual_mode import MODE_CONVERSATIONAL
 from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
 from app.models.enums import Role
-from app.services import evaluation_cycles
+from app.services import candidate_identity, evaluation_cycles
 from app.services import hiring_pipeline as pipeline
 from app.services.audit import audit
 from app.workers.dispatch import dispatch_after_commit
@@ -153,7 +153,7 @@ async def invite_batch(
         await session.execute(
             text(
                 "SELECT l.id, l.tenant_id, l.job_id, l.status, l.evaluation_cycle_id, "
-                "       c.full_name "
+                "       c.full_name, c.email "
                 "FROM job_candidate_links l "
                 "JOIN candidates c ON c.id = l.candidate_id "
                 "WHERE l.id = ANY(CAST(:ids AS uuid[])) "
@@ -202,6 +202,17 @@ async def invite_batch(
                     "link_id": str(link_id),
                     "name": row["full_name"],
                     "reason": evaluation_cycles.NOT_MATCHED_DETAIL,
+                }
+            )
+            continue
+        if await candidate_identity.company_account_email(
+            session, row["email"], tenant_id=tenant_id
+        ):
+            skipped.append(
+                {
+                    "link_id": str(link_id),
+                    "name": row["full_name"],
+                    "reason": candidate_identity.COMPANY_ACCOUNT_DETAIL,
                 }
             )
             continue
