@@ -283,18 +283,22 @@ async def test_a_partly_answer_gets_a_follow_up_on_the_missing_point_at_most_twi
         assert {k: asked["messages"][-1][k] for k in ("speaker", "kind", "text")} == {
             "speaker": "ai", "kind": "follow_up", "text": coverage.FOLLOW_UP_TEXT["result"]}
         assert asked["turn_timing"] == {"think": 15, "speak": 90, "type": 135}
-        again = iw.ok(tab.respond(iw.SHORT))
-        assert again["turn_kind"] == "follow_up" and again["question_number"] == 1
-        moved = iw.ok(tab.respond(iw.SHORT))
-        assert moved["turn_kind"] == "main" and moved["question_number"] == 2
-    answers = await _answers(world)
-    assert answers[0].answer_json["main"] == iw.FOURTEEN
-    assert answers[0].answer_json["extra"] == f"{iw.SHORT}\n\n{iw.SHORT}"
-    assert answers[0].answer_json["extra_turns"] == 2
+        view, follow_ups = asked, 1
+        while view["turn_kind"] == "follow_up":
+            assert view["question_number"] == 1
+            view = iw.ok(tab.respond(iw.SHORT))
+            follow_ups += view["turn_kind"] == "follow_up"
+        assert view["turn_kind"] == "main" and view["question_number"] == 2
     row = await cw.conversation_row(cw.sessions(), world)
     first = row.composition_json["pool"][0]["covers"]
+    # Read back from a second connection after the commit: every item the
+    # question covered took its two follow-ups, no more, and stays Partly.
     ledger = coverage.by_id(row.coverage_json)
-    assert all(ledger[c]["follow_ups"] == coverage.MAX_FOLLOW_UPS and ledger[c]["mark"] == "Partly" for c in first[:1])
+    assert all(ledger[c]["follow_ups"] == coverage.MAX_FOLLOW_UPS and ledger[c]["mark"] == "Partly" for c in first)
+    assert follow_ups == coverage.MAX_FOLLOW_UPS * len(first)
+    answers = await _answers(world)
+    assert answers[0].answer_json["main"] == iw.FOURTEEN
+    assert answers[0].answer_json["extra_turns"] == follow_ups
     assert not [m for m in await cw.messages(cw.sessions(), world) if "more detail" in (m.content or "")]
 
 

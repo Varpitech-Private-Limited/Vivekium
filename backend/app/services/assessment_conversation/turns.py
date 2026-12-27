@@ -1452,8 +1452,9 @@ async def view(iv: Interview) -> dict[str, Any]:
         )
         messages.append({"speaker": "ai", "kind": KIND_NOTICE, "text": notice})
     total = iv.total
-    number = min(conversation.next_question_index + 1, total) if total else 0
     running = not iv.finished and iv.clock is not None
+    # The question being worked on (or waited for) while it runs; then how many were asked.
+    number = conversation.next_question_index + 1 if running else total
     ledger = generation.ledger_of(conversation)
     on_screen = shown.get(conversation.pending_question_key or "") or {}
     timing = TIMING.get(TIMING_FOLLOW_UP if conversation.pending_kind else str(on_screen.get("kind") or ""))
