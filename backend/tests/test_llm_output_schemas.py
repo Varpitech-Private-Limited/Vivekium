@@ -49,8 +49,10 @@ JSON_CALL_SITES: list[tuple[str, str, str | None]] = [
     ("scripts/yukti_invariance.py", "yukti_matching", None),
 ]
 
-#: `vhint/prose.invoke` passes `schema=prompt`, one call for these four prompts.
-VHINT_PROMPTS = ("vhint_analysis", "vhint_join_stay", "vhint_outcomes", "vhint_role_offer")
+#: `vhint/prose.invoke` passes `schema=prompt`, one call for these five prompts.
+VHINT_PROMPTS = (
+    "vhint_analysis", "vhint_join_stay", "vhint_outcomes", "vhint_role_offer", "vhint_job_level",
+)
 
 #: The shapes strict mode cannot express (per-call keys), sent as
 #: `strict: false` schemas. A new one is a reviewed decision.

@@ -26,6 +26,7 @@ the hiring team may press Try again (`api.vhint`, `POST /links/{id}/retry`).
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -65,6 +66,7 @@ from app.services.vhint import (
     evidence,
     facts,
     grades,
+    job_settings,
     join_stay,
     likely,
     prose,
@@ -77,7 +79,8 @@ from app.services.vhint.prose import VHintGenerationFailed
 from app.services.vhint.text_rules import check_text
 
 __all__ = [
-    "ReportNotReleased", "VHintGenerationFailed", "generate", "suggest_outcomes", "suggest_role_offer",
+    "ReportNotReleased", "SuggestedResults", "VHintGenerationFailed", "generate", "suggest_outcomes",
+    "suggest_role_offer",
 ]
 
 logger = logging.getLogger(__name__)
@@ -122,6 +125,8 @@ class _Source:
     events: tuple[tuple[str, int | None, Mapping[str, Any]], ...]
     #: Abuse or an attempt to direct the AI, as a fact; it changes no grade.
     conduct: str | None = None
+    #: The level suggested from the duties (section 2), as the job keeps it.
+    suggested_level: str | None = None
 
     @property
     def job(self) -> Any:
@@ -141,11 +146,6 @@ class _Source:
             return self.settings.job_grade
         return spec.LEVEL_FOR_ASSESSMENT_GRADE[self.contract.grade]
 
-    @property
-    def suggested_level(self) -> str | None:
-        """The level suggested from the duties, when the contract snapshot holds
-        one (section 2)."""
-        return getattr(self.contract, "suggested_level", None)
 
     @property
     def code_reading(self) -> bool:
@@ -279,6 +279,7 @@ async def _load(
         ).scalar() or {},
         events=tuple(await sections.recorded_events(session, link.id)),
         conduct=conduct,
+        suggested_level=(await job_settings.level_record(session, link.job_id))["suggested_level"],
     )
 
 
@@ -710,12 +711,32 @@ async def generate(
 # ── Suggestions before the lock ──────────────────────────────────────────────
 
 
+#: A measure that opens with one of these names a duty, not a result (item 15).
+_DUTY_OPENERS = re.compile(
+    r"^\s*(manage|managing|handle|handling|coordinate|coordinating|support|supporting|"
+    r"assist|assisting|oversee|overseeing|own|ensure|ensuring|work on|working on|"
+    r"responsible for|be responsible|lead|leading|drive|driving|perform|performing)\b",
+    re.IGNORECASE,
+)
+_RESULT_DETAIL_WORDS = 40
+
+
+@dataclass(frozen=True)
+class SuggestedResults:
+    #: Five agreed results without a target: the company sets every target.
+    results: list[dict[str, str]]
+    #: Behaviours the sheet named, for the capabilities.
+    capabilities: list[str]
+
+
 async def suggest_outcomes(
     session: AsyncSession, *, job: Job, job_grade: str, kpi_text: str = ""
-) -> list[str]:
-    """Five outcomes the job will be judged on (spec section 6, steps 1 and 2):
-    from the job, or condensed from the attached KPIs or KRAs. The hiring
-    manager edits and confirms them; nothing is locked here."""
+) -> SuggestedResults:
+    """Five agreed results the job will be measured on (build document section
+    3): checkable results, never duties, from the job or from the company's
+    KRAs, KPIs, OKRs or appraisal sheet (already stripped of names, ratings and
+    comments by `job_settings.clean_sheet_text`). The company sets the targets,
+    edits and confirms them; nothing is confirmed here."""
     payload: dict[str, Any] = {
         "job": {
             "title": job.title,
@@ -727,17 +748,56 @@ async def suggest_outcomes(
         payload["kpis"] = _redact(kpi_text, 8000)
 
     def check(value: dict) -> list[Defect]:
-        rows = value.get("outcomes")
+        rows = value.get("results")
         if not isinstance(rows, list) or len(rows) != spec.OUTCOME_COUNT:
-            return [Defect("count", "outcomes", f"return exactly {spec.OUTCOME_COUNT} outcomes")]
-        return [
-            defect
-            for index, text in enumerate(rows)
-            for defect in check_text(text, location=f"outcomes[{index}]", limit=spec.OUTCOME_MAX_WORDS)
-        ]
+            return [Defect("count", "results", f"return exactly {spec.OUTCOME_COUNT} results")]
+        found: list[Defect] = []
+        for index, row in enumerate(rows):
+            where = f"results[{index}]"
+            if not isinstance(row, dict):
+                found.append(Defect("missing", where, "return each result as an object"))
+                continue
+            measure = row.get("measure")
+            found += check_text(measure, location=f"{where}.measure", limit=spec.OUTCOME_MAX_WORDS)
+            if isinstance(measure, str) and _DUTY_OPENERS.search(measure):
+                found.append(Defect(
+                    "duty", f"{where}.measure",
+                    "write a result that can be checked, not a duty; do not begin with a duty word",
+                ))
+            for name in ("definition", "how_checked"):
+                found += check_text(row.get(name), location=f"{where}.{name}", limit=_RESULT_DETAIL_WORDS)
+            if row.get("result_type") not in job_settings.RESULT_TYPES:
+                found.append(Defect(
+                    "invalid", f"{where}.result_type",
+                    f"choose one of: {', '.join(job_settings.RESULT_TYPES)}",
+                ))
+            if row.get("importance") not in job_settings.IMPORTANCE:
+                found.append(Defect(
+                    "invalid", f"{where}.importance",
+                    f"choose one of: {', '.join(job_settings.IMPORTANCE)}",
+                ))
+        capabilities = value.get("capabilities", [])
+        if not isinstance(capabilities, list):
+            found.append(Defect("invalid", "capabilities", "return capabilities as a list of strings"))
+        else:
+            for index, text in enumerate(capabilities):
+                found += check_text(text, location=f"capabilities[{index}]", limit=12)
+        return found
 
     value = await prose.run("vhint_outcomes", OUTCOMES_PROMPT, payload, check, session)
-    return [str(t).strip() for t in value["outcomes"]]
+    # Built field by field: a "target" the model wrote anyway is never kept.
+    results = [
+        {
+            "text": str(row["measure"]).strip(),
+            "definition": str(row["definition"]).strip(),
+            "how_checked": str(row["how_checked"]).strip(),
+            "result_type": str(row["result_type"]),
+            "importance": str(row["importance"]),
+        }
+        for row in value["results"]
+    ]
+    capabilities = [str(text).strip() for text in value.get("capabilities") or []][:5]
+    return SuggestedResults(results=results, capabilities=capabilities)
 
 
 async def suggest_role_offer(

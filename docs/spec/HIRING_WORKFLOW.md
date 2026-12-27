@@ -117,6 +117,7 @@ The Hiring Manager (or HR and Recruitment Managers) owns the Skills. Sutra draft
 ### Before matching: the readiness check (W-92)
 
 - **Enforced by** `services/evaluation_readiness.check`, called by `POST /matching/jobs/{id}/run`. 409 with the list of missing inputs: company, people, leadership, hiring team, job, Skills and report.
+- **The hiring team's items** (build document 2026-12-27): the job level and the five agreed results the company confirmed (`outcomes`), the meaning of the grades agreed (`grades_agreed`), the leaders' statements settled (`leaders_settled`, listed only once somebody recorded a disagreement), and the joining and stay inputs. The lock itself waits for the first three. Publishing does not come here; it has its own step for the agreed results ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 6).
 - **Each item names** what is missing, who owes it and the page that takes it. When nobody holds a role, a company administrator (`complete_evaluation_inputs`) gives its input, and the record says so.
 - **Creating a job, publishing, applying and seeing applicants never wait.** A run that would have started by itself waits quietly and starts when the last input is saved.
 - **A run freezes a cycle** (`services/evaluation_cycles.py`, insert-only). Later changes never alter it; the job says its inputs changed and a new cycle can be started.

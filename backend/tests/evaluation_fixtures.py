@@ -23,7 +23,12 @@ SKILLS = [
     ("must_have", "Kafka stream processing", True, "sutra", None, "Ran Kafka."),
     ("behavioural", "Ownership", True, "sutra", None, "Owned outcomes."),
 ]
-OUTCOMES = [{"text": f"Outcome {n}: move the ledger to the new platform"} for n in range(1, 6)]
+OUTCOMES = [
+    {"text": f"Outcome {n}: ledger moved to the new platform", "definition": "Every book moved.",
+     "how_checked": "From the migration log.", "result_type": "Date", "target": "By March",
+     "importance": "High"}
+    for n in range(1, 6)
+]
 JOIN_STAY: dict[str, Any] = {
     "stay_horizon_years": 3,
     "needed_by_date": "2027-03-01",
@@ -106,9 +111,10 @@ async def give_everything(tenant: uuid.UUID, job: uuid.UUID, author: uuid.UUID) 
 
 _SETTINGS = (
     "INSERT INTO job_vhint_settings (id, tenant_id, job_id, job_grade, outcomes_json, "
-    "pay_min_inr, pay_max_inr, join_stay_json, version, locked_at, locked_by) VALUES "
+    "pay_min_inr, pay_max_inr, join_stay_json, version, locked_at, locked_by, "
+    "results_confirmed_at, grades_agreed_at) VALUES "
     "(:i, :t, :j, 'Managerial', CAST(:o AS jsonb), 1800000, 2600000, CAST(:s AS jsonb), 1, "
-    "CASE WHEN :l THEN now() END, CASE WHEN :l THEN CAST(:u AS uuid) END)"
+    "CASE WHEN :l THEN now() END, CASE WHEN :l THEN CAST(:u AS uuid) END, now(), now())"
 )
 
 
