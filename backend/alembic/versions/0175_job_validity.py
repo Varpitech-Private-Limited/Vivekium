@@ -1,7 +1,7 @@
 """The job locks at publication, is valid for 30 days, and can be held (build document section 9).
 
 Revision ID: 0175_job_validity
-Revises: 0172_outcome_records
+Revises: 0174_agreed_results
 
 * `job_skill_snapshots.source` admits `publish`: publication writes the
   snapshot that freezes the job (`assessment_contract.freeze_at_publish`),
@@ -27,7 +27,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0175_job_validity"
-down_revision = "0172_outcome_records"
+down_revision = "0174_agreed_results"
 branch_labels = None
 depends_on = None
 

@@ -268,7 +268,7 @@ def test_the_migration_vocabulary_is_the_models() -> None:
     spec.loader.exec_module(module)
     assert module.SOURCES_AFTER == SNAPSHOT_SOURCES
     assert module.revision == "0175_job_validity"
-    assert module.down_revision == "0172_outcome_records"
+    assert module.down_revision == "0174_agreed_results"
 
 
 # ── What a locked job reports ────────────────────────────────────────────────
