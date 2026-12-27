@@ -83,6 +83,7 @@ import {
   teamSeats,
 } from "@/components/hiring-team-fields";
 import { PipelineFunnel } from "@/components/pipeline-status";
+import { PayLimitField } from "@/components/pay-limit-field";
 import { PostingWindowBanner } from "@/components/posting-window";
 import { AssessmentRetentionPanel } from "@/components/assessment-retention-panel";
 import { JobSkillsPanel, type SkillsOut } from "@/components/job-skills";
@@ -857,6 +858,9 @@ export default function OrgJobDetailPage() {
                   />
                 </FormField>
               </div>
+
+              {/* Candidates lane: the Compensation column's limit, saved on its own. */}
+              <PayLimitField jobId={jobId} />
 
               <div className="space-y-2">
                 <h4 className="font-semibold">Hiring team</h4>

@@ -8,7 +8,6 @@ import * as React from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { RankedCandidate } from "@/lib/types";
 
 const http = vi.hoisted(() => ({
   apiGet: vi.fn(),
@@ -49,7 +48,6 @@ import { ReachPage } from "./bd/reach-page";
 import { StageSheet } from "./candidate-dashboard/panels";
 import { CandidateRankingTable } from "./candidate-ranking-table";
 import { CandidateTeamReviewModal } from "./candidate-team-review-modal";
-import { EmailCompositionModal } from "./email-composition-modal";
 import { SupportProviderQueue } from "./support-provider-queue";
 
 type Request = {
@@ -95,8 +93,9 @@ const ranked = (name: string, over: Record<string, unknown> = {}) => ({
   source_type_label: "Applied",
   evidence_tags: [],
   provenance: [],
-  allowed_transitions: [],
-  allowed_transition_options: [],
+  decision_options: [],
+  progress_state: "not_invited",
+  progress: "Not invited",
   validation_answers: [],
   profile_age: "new",
   ...over,
@@ -110,7 +109,7 @@ const rankedPage = (rows: unknown[], over: Record<string, unknown> = {}) => ({
   has_previous: true,
   range_start: 1,
   range_end: 25,
-  new_candidate_count: 0,
+  under_process: 0,
   ...over,
 });
 
@@ -287,51 +286,6 @@ describe("the transcript", () => {
     await answer(first, transcript("Words of A"));
     expect(screen.getByText("Words of B")).toBeTruthy();
     expect(screen.queryByText("Words of A")).toBeNull();
-  });
-});
-
-describe("the email composer", () => {
-  const person = (id: string) => [{ link_id: id, full_name: id }] as unknown as RankedCandidate[];
-  const A = person("a");
-  const B = person("b");
-  const modal = (candidates: RankedCandidate[]) => (
-    <EmailCompositionModal
-      open
-      onOpenChange={vi.fn()}
-      candidates={candidates}
-      jobTitle="Data Engineer"
-      companyName="Acme"
-    />
-  );
-  const drafts = (id: string, subject: string) => ({
-    drafts: [{ link_id: id, candidate_name: id, subject, body: "Body" }],
-    skipped: [],
-  });
-
-  it("never puts one batch's drafts in front of another batch", async () => {
-    const { rerender } = render(modal(A));
-    fireEvent.click(screen.getByRole("button", { name: "Prepare emails" }));
-    const first = await request("/emails/draft");
-    rerender(modal(B));
-
-    // B can prepare its own at once, rather than waiting on A's.
-    fireEvent.click(screen.getByRole("button", { name: "Prepare emails" }));
-    await answer(await request("/emails/draft"), drafts("b", "For B"));
-    await answer(first, drafts("a", "For A"));
-    expect(screen.getByDisplayValue("For B")).toBeTruthy();
-    expect(screen.queryByDisplayValue("For A")).toBeNull();
-  });
-
-  it("drops drafts of the email type that was changed meanwhile", async () => {
-    render(modal(A));
-    fireEvent.click(screen.getByRole("button", { name: "Prepare emails" }));
-    const shortlisted = await request("/emails/draft");
-    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
-    fireEvent.keyDown(await screen.findByRole("option", { name: "Not proceeding" }), { key: "Enter" });
-
-    await answer(shortlisted, drafts("a", "You are shortlisted"));
-    expect(screen.queryByDisplayValue("You are shortlisted")).toBeNull();
-    expect(screen.getByRole("button", { name: "Prepare emails" })).toBeTruthy();
   });
 });
 

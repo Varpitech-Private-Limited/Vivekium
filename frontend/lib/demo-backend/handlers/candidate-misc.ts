@@ -199,6 +199,20 @@ function videoAccess(application: Application) {
 
 route("GET", "/videos/links/:id", ({ params }) => videoAccess(teamApplication(params.id)));
 
+// Conversation notes on the Candidates list: what was noted during the
+// session, in words (build document 2026-12-27, items 6 and 10).
+route("GET", "/api/v2/proctoring/links/:id/report", ({ params }) => {
+  const application = teamApplication(params.id, "view_candidate_reports");
+  if (!application.assessment.report) throw refuse(404, "The proctoring report is not ready");
+  return {
+    outcome: "Nothing needed attention.",
+    summary: "The session ran without a break in the connection.",
+    findings: { screen_browser: [], audio: [], answer_patterns: [] },
+    activity_log: [],
+    closing: "Identity: to be checked by the employer at the first meeting.",
+  };
+});
+
 function delivery(linkId: string, disposition: "inline" | "attachment") {
   const application = teamApplication(linkId, disposition === "attachment" ? "download_reports" : undefined);
   const access = videoAccess(application);

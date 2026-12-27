@@ -131,20 +131,19 @@ describe("V-HINT demo routes", () => {
 
   it("shows each state of a report that cannot be read yet, the same in the table and on its page", async () => {
     const { results } = (await call("GET", "/api/v1/jobs/job-qa/candidates")).body;
-    const written = "The assessment is finished. The V-HINT Analysis is being written.";
     const failed = expect.stringMatching(/^The V-HINT Analysis could not be written after several attempts\. /);
-    for (const [id, state, message, word, detail] of [
-      ["app-nisha-qa", "ready", "The V-HINT Analysis is ready.", "Available", null],
-      ["app-kunal-qa", "being_written", "The V-HINT Analysis is being written.", "Processing", written],
-      ["app-yash-qa", "being_written", "The V-HINT Analysis is being written. The record of the assessment session is added first.", "Processing", written],
-      ["app-uday-qa", "failed", failed, "Not available", failed],
+    for (const [id, state, message, progress] of [
+      ["app-nisha-qa", "ready", "The V-HINT Analysis is ready.", null],
+      ["app-kunal-qa", "being_written", "The V-HINT Analysis is being written.", "Report being written"],
+      ["app-yash-qa", "being_written", "The V-HINT Analysis is being written. The record of the assessment session is added first.", "Report being written"],
+      ["app-uday-qa", "failed", failed, "Report failed"],
     ]) {
       const { activity, ...said } = (await call("GET", `/api/v2/vhint/links/${id}/state`)).body;
       expect(said).toEqual({ state, message, waiting_for: [] });
       // Only a run that has started has milestones to show (vhint-writing.test.ts).
       expect(Boolean(activity), id as string).toBe(id === "app-kunal-qa");
       expect((await call("GET", `/api/v2/vhint/links/${id}`)).status).toBe(state === "ready" ? 200 : 404);
-      expect(results.find((row: { link_id: string }) => row.link_id === id), id as string).toMatchObject({ has_report: state === "ready", vhint_report_status: word, vhint_report_detail: detail });
+      expect(results.find((row: { link_id: string }) => row.link_id === id), id as string).toMatchObject({ has_report: state === "ready", progress });
     }
   });
 

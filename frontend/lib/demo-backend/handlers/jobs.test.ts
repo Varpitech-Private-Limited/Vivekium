@@ -78,7 +78,12 @@ describe("company hiring routes", () => {
     expect(JSON.stringify(table.body)).not.toMatch(/"(score|percent|rank)"/i);
     const words = new Set(table.body.results.map((row: { ai_match_label: string | null }) => row.ai_match_label));
     expect([...words].every((word) => word === null || ["Highly Matching", "Matching", "Partly Matching", "Not Matching"].includes(word as string))).toBe(true);
-    const statuses = new Set(table.body.results.map((row: { status: string }) => row.status));
+    // Ten to a page (section 10): read every page for the stages.
+    const statuses = new Set<string>();
+    for (let page = 1; page <= table.body.total_pages; page += 1) {
+      const rows = (await call("GET", `/jobs/job-backend/candidates?page=${page}`)).body.results;
+      rows.forEach((row: { status: string }) => statuses.add(row.status));
+    }
     for (const status of ["sourced", "applied", "assessment_invited", "assessment_in_progress", "assessment_completed", "shortlisted", "interview_scheduled", "interview_completed", "offer_extended", "hold", "rejected"]) {
       expect(statuses).toContain(status);
     }
@@ -92,18 +97,17 @@ describe("company hiring routes", () => {
     expect(invited.body).toMatchObject({ invited: 1 });
   });
 
-  it("answers 402 and invites nobody when the reports do not cover the batch, and creates no job at zero", async () => {
+  it("sends the assessment email with no reports left, and creates no job at zero", async () => {
     as("p-owner");
     const leave = (reports: number) =>
       update((draft) => {
         const pool = draft.workspaces.find((item) => item.companyId === "co-northwind")!;
         Object.assign(pool, { lots: [], ledger: [{ id: "led-one", at: "2026-12-01T00:00:00.000Z", event: "added", delta: reports, note: "Test" }] });
       });
-    leave(1);
-    const refused = await call("POST", "/pipeline/jobs/job-backend/select-candidates", { link_ids: ["app-sam-backend"] });
-    expect(refused).toMatchObject({ status: 402, body: { detail: expect.stringMatching(/^Not enough reports\..*Nobody was invited\./) } });
-    expect(getState().applications.find((item) => item.id === "app-sam-backend")!.stage).not.toBe("Action needed");
     leave(0);
+    // Sending uses no credits (build document 2026-12-27, section 10).
+    const sent = await call("POST", "/pipeline/jobs/job-backend/select-candidates", { link_ids: ["app-sam-backend"] });
+    expect(sent.status).toBe(200);
     for (const path of ["/jobs", "/jobs/generate-jd"]) {
       expect(await call("POST", path, { title: "Support Engineer", grade: "Junior" })).toMatchObject({ status: 402, body: { detail: expect.stringContaining("reports are used up") } });
     }

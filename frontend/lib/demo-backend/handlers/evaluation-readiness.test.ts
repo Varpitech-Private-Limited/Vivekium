@@ -111,7 +111,7 @@ describe("AI Matching in the demo", () => {
     expect(sent).toEqual({
       invited: 0,
       skipped: [
-        { link_id: "app-meena-data", name: "Meena Example", reason: "Already at stage 'Assessment complete, under review'" },
+        { link_id: "app-meena-data", name: "Meena Example", reason: "The assessment email was already sent to this candidate for this job." },
         { link_id: "app-sam-backend", reason: "Application belongs to another job" },
         { link_id: "app-nobody", reason: "Application not found" },
       ],
