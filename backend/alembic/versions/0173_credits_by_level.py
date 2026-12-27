@@ -15,7 +15,8 @@ document 2026-12-27, sections 1 item 2, 11 and 15).
    reserved atomically at the grading gate, settled when the report is
    written, released when it fails. Tenant table: RLS policy and grant.
 4. `credit_purchases.trial_reminder_7_sent_at` and `trial_reminder_1_sent_at`:
-   each Trial reminder is sent once.
+   each Trial reminder is sent once; `buyer_gstin`: the GSTIN printed on the
+   invoice, the verified identifier a Trial elsewhere is matched against.
 5. `jobs.credit_cost_per_report` holds 1, 2 or 4 (the level's credits, fixed
    at publish); the retired STEM rate of 1.5 becomes the 1 it was charged at.
 6. DATA FIX (item 2). Every credit charged at completion for an application
@@ -196,7 +197,12 @@ def upgrade() -> None:
     op.execute(
         "ALTER TABLE credit_purchases "
         "ADD COLUMN trial_reminder_7_sent_at timestamptz, "
-        "ADD COLUMN trial_reminder_1_sent_at timestamptz"
+        "ADD COLUMN trial_reminder_1_sent_at timestamptz, "
+        "ADD COLUMN buyer_gstin varchar(20)"
+    )
+    op.execute(
+        "CREATE INDEX ix_credit_purchases_buyer_gstin ON credit_purchases (buyer_gstin) "
+        "WHERE buyer_gstin IS NOT NULL"
     )
 
     # A job's credits per report come from its level: 1, 2 or 4. The STEM
@@ -242,7 +248,8 @@ def downgrade() -> None:
     )
     op.execute(
         "ALTER TABLE credit_purchases "
-        "DROP COLUMN trial_reminder_7_sent_at, DROP COLUMN trial_reminder_1_sent_at"
+        "DROP COLUMN trial_reminder_7_sent_at, DROP COLUMN trial_reminder_1_sent_at, "
+        "DROP COLUMN buyer_gstin"
     )
     op.execute(f"DROP TABLE {RESERVATIONS}")
     op.execute(f"DROP TABLE {TABLE}")

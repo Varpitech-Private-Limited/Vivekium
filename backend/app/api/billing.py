@@ -697,15 +697,22 @@ async def put_billing_details(
 ) -> BillingDetailsOut:
     """Set the legal name, address, GSTIN and state an invoice is addressed to."""
     tenant = await _tenant_or_404(session, user.tenant_id)
+    previous_gstin = tenant.gstin
     tenant.billing_legal_name = body.legal_name
     tenant.billing_address = body.address
     tenant.gstin = body.gstin or None
     tenant.billing_state_code = body.state_code
     await session.flush()
+    metadata: dict[str, object] = {"state_code": body.state_code, "has_gstin": bool(body.gstin)}
+    if previous_gstin != tenant.gstin:
+        # The GSTIN is the identifier a Trial is matched on: every change is
+        # on the record, from what to what (a GSTIN is printed on invoices,
+        # not a secret).
+        metadata["gstin_changed"] = {"from": previous_gstin, "to": tenant.gstin}
     await audit(
         session, tenant_id=tenant.id, actor_user_id=user.user_id,
         action="billing_details_updated", target_type="tenant", target_id=tenant.id,
-        metadata={"state_code": body.state_code, "has_gstin": bool(body.gstin)},
+        metadata=metadata,
     )
     return _details_out(tenant)
 

@@ -1323,6 +1323,8 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
     the one a settings change dispatched. A held lease therefore always means
     another run is writing exactly this analysis."""
     from app.models.candidate import JobCandidateLink
+    from app.models.job import Job
+    from app.services import credits as credits_service
     from app.services import evaluation_cycles, locks
     from app.services.activity import events as ev
     from app.services.activity.stream import ActivityStream
@@ -1356,6 +1358,18 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
                     operation_id=f"{key}:{ctx.run_id}",
                     publish=lambda payload: ctx.publish(payload, run_id=key),
                 )
+                # The report's credits are reserved (or renewed, after a failed
+                # run released them) before any model call, under the company's
+                # credit lock; without credits it waits and a grant orders it
+                # again through `release_held_assessments`.
+                job = await session.get(Job, link.job_id)
+                if not await credits_service.reserve_report(
+                    session, tenant_id=link.tenant_id, link_id=link.id, job=job
+                ):
+                    await session.commit()
+                    logger.info("vhint.waiting_for_credits link_id=%s", link_id)
+                    return
+                await session.commit()
                 activity.emit(ev.TASK_STARTED)
                 try:
                     # REL-D12: no transaction is held across the model call.

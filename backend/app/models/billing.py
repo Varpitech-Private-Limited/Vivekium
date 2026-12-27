@@ -333,6 +333,9 @@ class CreditPurchase(Base, UUIDPKMixin, CreatedAtMixin):
     #: When each Trial reminder went out (7 days and 1 day before the end,
     #: migration 0173). NULL until sent; the sweep sends each once.
     trial_reminder_7_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: The buyer's GSTIN as printed on this invoice, written at settlement
+    #: (migration 0173). A later Trial elsewhere is matched against it.
+    buyer_gstin: Mapped[str | None] = mapped_column(String(20))
     trial_reminder_1_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

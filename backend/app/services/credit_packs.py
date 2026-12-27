@@ -45,6 +45,9 @@ TRIAL_ALREADY_BOUGHT = (
     "The Trial can be bought once per company, and this company has used it. "
     "Choose another plan."
 )
+#: The refusal when another account of the same company holds the Trial. It
+#: names no other company and no identifier.
+TRIAL_ONCE_PER_COMPANY = "The Trial is available once for each company."
 #: The Trial reminders: days before the end at which each goes out.
 TRIAL_REMINDER_DAYS: tuple[int, ...] = (7, 1)
 TRIAL_REMINDER_TASK = "pickready.send_trial_reminders"
@@ -124,30 +127,50 @@ async def _bought(
 _TRIAL_ELSEWHERE_SQL = text(
     """
     SELECT 1
-      FROM tenants t
-     WHERE t.id <> CAST(:me AS uuid)
-       AND (lower(btrim(t.name)) = lower(btrim(:name))
-            OR lower(t.domain) = lower(:domain)
-            OR (:gstin <> '' AND upper(btrim(coalesce(t.gstin, ''))) = :gstin))
-       AND EXISTS (
-            SELECT 1 FROM credit_purchases p
-              JOIN billing_plans b ON b.id = p.pack_slug
-             WHERE p.tenant_id = t.id AND p.status = :paid AND b.one_time)
+      FROM credit_purchases p
+      JOIN billing_plans b ON b.id = p.pack_slug AND b.one_time
+      JOIN tenants t ON t.id = p.tenant_id
+     WHERE p.status = :paid
+       AND p.tenant_id <> CAST(:me AS uuid)
+       AND p.id <> CAST(:exclude AS uuid)
+       AND (lower(t.domain) = :domain
+            OR (:gstin <> '' AND p.buyer_gstin = :gstin))
      LIMIT 1
     """
 )
 
 
-async def trial_used_elsewhere(session: AsyncSession, tenant: Tenant) -> bool:
+def _trial_identity(tenant: Tenant) -> tuple[str, str]:
+    """The company's verified identifiers: the domain of the email that
+    registered it (verified at registration) and its GSTIN, normalised."""
+    return (tenant.domain or "").strip().lower(), (tenant.gstin or "").strip().upper()
+
+
+async def _lock_trial_identity(session: AsyncSession, tenant: Tenant) -> None:
+    """Serialise Trial decisions on the company's identity, across accounts:
+    one advisory lock per verified identifier, in sorted order."""
+    domain, gstin = _trial_identity(tenant)
+    keys = sorted(
+        key for key in (f"domain:{domain}" if domain else "", f"gstin:{gstin}" if gstin else "") if key
+    )
+    for key in keys:
+        await locks.advisory_xact_lock(session, locks.TRIAL_IDENTITY, key)
+
+
+async def trial_used_elsewhere(
+    session: AsyncSession, tenant: Tenant, *, excluding: uuid.UUID | None = None
+) -> bool:
     """Has the same company bought the Trial under another account? Matched
-    by name, email domain or GST number (final build document, section 11).
+    only on verified identifiers: the registering email's domain, or a GSTIN
+    printed on another company's paid Trial invoice (`buyer_gstin`). Asked
+    only at checkout and settlement, under `_lock_trial_identity`; the quote
+    never asks it, so a price list reveals nothing about other accounts.
 
     No tenant scope can see another company's purchases, so this one read
     lifts the RLS bypass flag for itself, transaction-local, and puts the
-    previous value back in `finally`: nothing else in the transaction runs
-    with it. It returns one yes or no; nothing about the other account
-    leaves here.
+    previous value back in `finally`. It returns one yes or no.
     """
+    domain, gstin = _trial_identity(tenant)
     previous = (
         await session.execute(text("SELECT current_setting('app.bypass_rls', true)"))
     ).scalar()
@@ -158,9 +181,9 @@ async def trial_used_elsewhere(session: AsyncSession, tenant: Tenant) -> bool:
                 _TRIAL_ELSEWHERE_SQL,
                 {
                     "me": str(tenant.id),
-                    "name": tenant.name or "",
-                    "domain": tenant.domain or "",
-                    "gstin": (tenant.gstin or "").strip().upper(),
+                    "exclude": str(excluding or uuid.UUID(int=0)),
+                    "domain": domain,
+                    "gstin": gstin,
                     "paid": PURCHASE_PAID,
                 },
             )
@@ -172,15 +195,13 @@ async def trial_used_elsewhere(session: AsyncSession, tenant: Tenant) -> bool:
     return row is not None
 
 
-async def _trial_taken(session: AsyncSession, tenant: Tenant, plan: BillingPlan) -> bool:
-    return await _bought(session, tenant.id, plan.id) or await trial_used_elsewhere(session, tenant)
-
-
 async def quote(session: AsyncSession, tenant: Tenant) -> list[PlanQuote]:
     """Price every published plan for this tenant."""
     quotes: list[PlanQuote] = []
     for plan in await plans(session):
-        bought = plan.one_time and await _trial_taken(session, tenant, plan)
+        # This company's own purchases only: the quote asks nothing about
+        # other accounts.
+        bought = plan.one_time and await _bought(session, tenant.id, plan.id)
         quotes.append(
             PlanQuote(
                 id=plan.id,
@@ -208,10 +229,13 @@ async def _purchasable(
         # Held to commit: the second of two racing free checkouts waits, then
         # sees the first one's settled Trial.
         await locks.advisory_xact_lock(session, locks.ONE_TIME_PLAN, tenant.id)
+        await _lock_trial_identity(session, tenant)
         # Two gateway Trial orders opened before either is paid are both
         # allowed here; `settle_purchase` grants only the first to be paid.
-        if await _trial_taken(session, tenant, plan):
+        if await _bought(session, tenant.id, plan.id):
             raise ValueError(TRIAL_ALREADY_BOUGHT)
+        if await trial_used_elsewhere(session, tenant):
+            raise ValueError(TRIAL_ONCE_PER_COMPANY)
     return plan
 
 
@@ -368,9 +392,17 @@ async def settle_purchase(
     it is logged at error level for a refund.
     """
     plan = await session.get(BillingPlan, purchase.pack_slug)
+    buyer = await session.get(Tenant, purchase.tenant_id)
     if plan is not None and plan.one_time:
         await locks.advisory_xact_lock(session, locks.ONE_TIME_PLAN, purchase.tenant_id)
-        if await _bought(session, purchase.tenant_id, plan.id, excluding=purchase.id):
+        if buyer is not None:
+            await _lock_trial_identity(session, buyer)
+        # Asked again under the identity locks: another account of the same
+        # company may have settled its Trial since this order was opened.
+        if await _bought(session, purchase.tenant_id, plan.id, excluding=purchase.id) or (
+            buyer is not None
+            and await trial_used_elsewhere(session, buyer, excluding=purchase.id)
+        ):
             log.error(
                 "billing.second_trial_payment_needs_refund purchase=%s tenant=%s payment=%s",
                 purchase.id, purchase.tenant_id, payment_id,
@@ -379,7 +411,7 @@ async def settle_purchase(
     won = (
         await session.execute(
             text(
-                "UPDATE credit_purchases SET status = :paid "
+                "UPDATE credit_purchases SET status = :paid, buyer_gstin = :gstin "
                 "WHERE id = :id AND status IN (:created, :failed) RETURNING id"
             ),
             {
@@ -387,6 +419,9 @@ async def settle_purchase(
                 "created": PURCHASE_CREATED,
                 "failed": PURCHASE_FAILED,
                 "id": str(purchase.id),
+                # The GSTIN printed on this invoice: what a later Trial
+                # elsewhere is matched against.
+                "gstin": (_trial_identity(buyer)[1] or None) if buyer is not None else None,
             },
         )
     ).first()

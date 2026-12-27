@@ -458,9 +458,11 @@ async def charge_report(
             {"l": str(link_id)},
         )
         # The reservation becomes the charge, in the report's own transaction.
+        # A reservation released by an earlier failure is settled too: its
+        # release ends with the charge, never beside it.
         await session.execute(
             text(
-                "UPDATE report_credit_reservations SET settled_at = now() "
+                "UPDATE report_credit_reservations SET settled_at = now(), released_at = NULL "
                 "WHERE job_candidate_link_id = :l AND settled_at IS NULL"
             ),
             {"l": str(link_id)},

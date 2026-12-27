@@ -63,6 +63,9 @@ async def world():
     w = await fx.seed(
         draft_status="drafting", draft_requested_at=datetime.now(timezone.utc)
     )
+    # The writer reserves the report's credits before its model call; a
+    # demonstration tenant is never refused, so the analysis is written.
+    await vh.http.demo(w)
     yield w
     await vh.http.drop(w)
 

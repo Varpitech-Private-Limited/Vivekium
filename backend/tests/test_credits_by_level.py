@@ -328,63 +328,205 @@ async def test_the_refund_returns_a_charge_for_a_report_that_never_became_ready(
     assert await _in_scope(factory, already_paid) is True
 
 
-async def test_the_trial_is_once_per_company_across_accounts(world) -> None:
-    from app.models.tenant import Tenant
+GSTIN = "29ABCDE1234F1Z5"
 
-    factory, w = world
-    twin = uuid.uuid4()
-    name = (await cw.committed(factory, "SELECT name FROM tenants WHERE id = :t", t=str(w.tenant)))[0][0]
+
+async def _company(factory, *, gstin: str | None) -> uuid.UUID:
+    tenant_id = uuid.uuid4()
     await cw.committed(
         factory,
         "INSERT INTO tenants (id, name, domain, spf_dkim_status, gstin) "
-        "VALUES (:id, :n, :d, 'pending', '29ABCDE1234F1Z5') RETURNING id",
-        id=str(twin), n=f"Other {twin.hex[:6]}", d=f"{twin.hex[:12]}.twin.test",
+        "VALUES (:id, :n, :d, 'pending', :g) RETURNING id",
+        id=str(tenant_id), n=f"Trial {tenant_id.hex[:6]}", d=f"{tenant_id.hex[:12]}.trial.test", g=gstin,
     )
+    return tenant_id
+
+
+async def test_the_trial_is_once_per_company_across_accounts_and_the_race_is_serialised() -> None:
+    """Two accounts of one company (the same GSTIN) check out the Trial at
+    once: exactly one is granted, the other is refused in a sentence that
+    names nobody. The price list of the second still shows the Trial: the
+    quote reads only the company's own purchases."""
+    import asyncio
+
+    from sqlalchemy import text
+
+    from app.models.tenant import Tenant
+
+    if not await cw.reachable():
+        pytest.skip("no database reachable")
+    factory = cw.sessions()
+    first, second = await _company(factory, gstin=GSTIN), await _company(factory, gstin=GSTIN)
     try:
-        tenant = (await _in_scope(factory, lambda s: s.get(Tenant, w.tenant)))
+        async def checkout(tenant_id):
+            async with factory() as s:
+                await s.execute(text("SELECT set_config('app.bypass_rls', 'on', false)"))
+                try:
+                    async with s.begin():
+                        tenant = await s.get(Tenant, tenant_id)
+                        await credit_packs.grant_free_purchase(s, tenant, None, "trial")
+                    return "granted"
+                except ValueError as refused:
+                    return str(refused)
 
-        async def elsewhere(s):
-            # Asked from the company's own tenant scope, as checkout asks it.
-            from app.core.db import tenant_scope
+        outcomes = await asyncio.gather(checkout(first), checkout(second))
+        assert sorted(outcomes) == sorted(["granted", credit_packs.TRIAL_ONCE_PER_COMPANY])
+        assert "Trial" in credit_packs.TRIAL_ONCE_PER_COMPANY
+        loser = second if outcomes[1] != "granted" else first
+        winner = first if loser == second else second
+        printed = await cw.committed(
+            factory,
+            "SELECT buyer_gstin FROM credit_purchases WHERE tenant_id = :t AND status = 'paid'",
+            t=str(winner),
+        )
+        assert [r[0] for r in printed] == [GSTIN]
 
-            from sqlalchemy import text
+        async def quote(s):
+            tenant = await s.get(Tenant, loser)
+            return {q.id: q.available for q in await credit_packs.quote(s, tenant)}
+        assert (await _in_scope(factory, quote))["trial"] is True
+    finally:
+        await cw.committed(
+            factory, "DELETE FROM tenants WHERE id IN (:a, :b) RETURNING id", a=str(first), b=str(second)
+        )
 
-            flag = text("SELECT current_setting('app.bypass_rls', true)")
-            async with tenant_scope(s, w.tenant):
-                before = (await s.execute(flag)).scalar()
-                found = await credit_packs.trial_used_elsewhere(s, tenant)
-                # The flag is back to what it was for the rest of the transaction.
-                assert (await s.execute(flag)).scalar() == (before or "")
-                return found
+
+async def test_the_cross_account_check_matches_only_verified_identifiers(world) -> None:
+    """A Trial elsewhere is matched on a GSTIN printed on its paid invoice, or
+    on the registering domain; never on a name, and never on a GSTIN merely
+    typed into another account. The read leaves the bypass flag as it was."""
+    from sqlalchemy import text
+
+    from app.core.db import tenant_scope
+    from app.models.tenant import Tenant
+
+    factory, w = world
+    name = (await cw.committed(factory, "SELECT name FROM tenants WHERE id = :t", t=str(w.tenant)))[0][0]
+    twin = await _company(factory, gstin=GSTIN)
+    try:
+        tenant = await _in_scope(factory, lambda s: s.get(Tenant, w.tenant))
+        flag = text("SELECT current_setting('app.bypass_rls', true)")
 
         async def ask():
             async with factory() as s:
                 async with s.begin():
-                    return await elsewhere(s)
+                    async with tenant_scope(s, w.tenant):
+                        before = (await s.execute(flag)).scalar()
+                        found = await credit_packs.trial_used_elsewhere(s, tenant)
+                        assert (await s.execute(flag)).scalar() == (before or "")
+                        return found
 
-        assert await ask() is False
+        await cw.committed(
+            factory, "UPDATE tenants SET name = :n WHERE id = :t RETURNING id", n=name, t=str(twin)
+        )
         await cw.committed(
             factory,
             "INSERT INTO credit_purchases (id, tenant_id, pack_slug, credits_purchased, "
             "bonus_credits, subtotal_inr, setup_fee_inr, setup_fee_waived, gst_inr, total_inr, "
-            "status, credit_validity_days, paid_at) VALUES (gen_random_uuid(), :t, 'trial', 20, "
-            "0, 9999, 0, false, 1800, 11799, 'paid', 30, now()) RETURNING id",
+            "status, credit_validity_months, paid_at, buyer_gstin) VALUES (gen_random_uuid(), :t, "
+            "'trial', 20, 0, 9999, 0, false, 1800, 11799, 'paid', 1, now(), NULL) RETURNING id",
             t=str(twin),
         )
-        # Same GST number under another account: the Trial is taken.
+        # Same name, and the twin's own GSTIN typed in but not printed on its
+        # Trial invoice: not a match.
+        tenant.gstin = GSTIN
+        assert await ask() is False
+        await cw.committed(
+            factory, "UPDATE credit_purchases SET buyer_gstin = :g WHERE tenant_id = :t RETURNING id",
+            g=GSTIN, t=str(twin),
+        )
+        # The GSTIN printed on the paid Trial invoice: a match.
         tenant.gstin = "29abcde1234f1z5 "
         assert await ask() is True
-        # Same name, different GST: taken too.
-        tenant.gstin = None
-        await cw.committed(
-            factory, "UPDATE tenants SET name = :n WHERE id = :t RETURNING id", n=name, t=str(twin)
-        )
-        assert await ask() is True
     finally:
-        await cw.committed(
-            factory, "DELETE FROM tenants WHERE id = :t RETURNING id", t=str(twin)
-        )
+        await cw.committed(factory, "DELETE FROM tenants WHERE id = :t RETURNING id", t=str(twin))
 
+
+async def test_a_gstin_change_is_audited_from_what_to_what(world) -> None:
+    from app.api.billing import put_billing_details
+    from app.api.deps import CurrentUser
+    from app.models.enums import Role
+    from app.schemas.billing import BillingDetailsIn
+
+    factory, w = world
+    user = CurrentUser(user_id=uuid.uuid4(), tenant_id=w.tenant, role=Role.client)
+
+    async def put(s, gstin):
+        from app.core.db import tenant_scope
+
+        async with tenant_scope(s, w.tenant):
+            await put_billing_details(
+                BillingDetailsIn(legal_name="Co", address="Hyderabad", gstin=gstin, state_code="29"),
+                user=user, session=s,
+            )
+    await _in_scope(factory, lambda s: put(s, GSTIN))
+    await _in_scope(factory, lambda s: put(s, GSTIN))
+    rows = await cw.committed(
+        factory,
+        "SELECT metadata_json FROM audit_log WHERE tenant_id = :t AND action = 'billing_details_updated' "
+        "ORDER BY at",
+        t=str(w.tenant),
+    )
+    assert rows[0][0]["gstin_changed"] == {"from": None, "to": GSTIN}
+    assert "gstin_changed" not in rows[1][0]
+
+
+async def test_a_released_reservation_settles_cleanly_when_the_report_is_charged(world) -> None:
+    """Release, then the report is written after all: the charge settles the
+    reservation and clears its release. A reserve after a release renews it."""
+    factory, w = world
+    await _grant(factory, w, 2, f"settle-grant-{w.tenant}")
+
+    async def reserve(s):
+        job = await s.get(Job, w.job)
+        return await credits.reserve_report(s, tenant_id=w.tenant, link_id=w.link, job=job)
+
+    async def state():
+        rows = await cw.committed(
+            factory,
+            "SELECT settled_at IS NOT NULL, released_at IS NOT NULL FROM report_credit_reservations "
+            "WHERE job_candidate_link_id = :l",
+            l=str(w.link),
+        )
+        return tuple(rows[0])
+
+    assert await _in_scope(factory, reserve) is True
+    assert await _in_scope(factory, lambda s: credits.release_reservation(s, w.link)) is True
+    assert await state() == (False, True)
+    # Retried: the reservation is renewed before the model work.
+    assert await _in_scope(factory, reserve) is True
+    assert await state() == (False, False)
+    assert await _in_scope(factory, lambda s: credits.release_reservation(s, w.link)) is True
+
+    async def charge(s):
+        return await credits.charge_report(s, tenant_id=w.tenant, link_id=w.link, job=await s.get(Job, w.job))
+    assert await _in_scope(factory, charge) is True
+    assert await state() == (True, False)
+    assert await _in_scope(factory, lambda s: credits.reserved_subunits(s, w.tenant)) == 0
+
+
+def test_the_writer_reserves_after_its_lease_and_before_its_model_call() -> None:
+    """The V-HINT writer asks for the report's credits under the company's
+    credit lock after the gate and its lease and before any model call."""
+    import ast
+
+    source = (BACKEND / "app" / "workers" / "tasks.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    task = next(
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "generate_vhint_analysis"
+    )
+
+    def first_line(name: str) -> int:
+        lines = [
+            node.lineno for node in ast.walk(task)
+            if isinstance(node, ast.Call)
+            and (getattr(node.func, "attr", None) == name or getattr(node.func, "id", None) == name)
+        ]
+        assert lines, name
+        return min(lines)
+
+    assert first_line("blocked_by") < first_line("lease") < first_line("reserve_report") < first_line("generate")
 
 
 async def test_each_trial_reminder_is_sent_once(world) -> None:
