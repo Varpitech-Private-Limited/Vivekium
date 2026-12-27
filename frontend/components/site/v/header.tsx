@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 // Converted verbatim from the owner's Vivekium Website Preview (2026-12-24). Keep it in step with that file.
+// Insights in the top bar is the owner's order of 2026-12-28.
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -11,6 +12,7 @@ const LINKS = [
   ["/report", "V-HINT Analysis"],
   ["/humalligence", "Humalligence Lab"],
   ["/pricing", "Pricing"],
+  ["/insights", "Insights"],
   ["/company", "Company"],
 ] as const;
 
@@ -38,7 +40,7 @@ export function SiteHeader() {
           <img alt="Vivekium" src="/brand/vivekium-logo.png" />
           <nav aria-label="Main" className={open ? "lk open" : "lk"} id="lk">
             {LINKS.map(([href, label]) => {
-              const on = pathname === href;
+              const on = pathname === href || pathname?.startsWith(`${href}/`);
               return (
                 <a key={href} href={href} className={on ? "on" : undefined} aria-current={on ? "page" : undefined}>
                   {label}
