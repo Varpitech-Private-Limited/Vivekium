@@ -48,6 +48,7 @@ __all__ = [
     "SNAPSHOT_SOURCE_CYCLE",
     "SNAPSHOT_SOURCE_LOCK",
     "SNAPSHOT_SOURCE_MIGRATION",
+    "SNAPSHOT_SOURCE_PUBLISH",
     "SNAPSHOT_SOURCES",
 ]
 
@@ -58,9 +59,13 @@ SNAPSHOT_SOURCE_LOCK = "lock"
 #: Written by migration 0118 for a job that already had a started assessment,
 #: from the exact rows those candidates were questioned against.
 SNAPSHOT_SOURCE_MIGRATION = "migration"
-#: Written by `assessment_contract.freeze_at_application` in the transaction of
-#: the first GENUINE application (CONTRACT v10, migration 0131).
+#: Written by the retired freeze at the first genuine application (CONTRACT
+#: v10, migration 0131). Rows written then stay readable; nothing writes one
+#: any more (build document section 9).
 SNAPSHOT_SOURCE_APPLICATION = "application"
+#: Written by `assessment_contract.freeze_at_publish` in the transaction that
+#: publishes the job: a job locks when it is published (migration 0175).
+SNAPSHOT_SOURCE_PUBLISH = "publish"
 #: Written by `assessment_contract.snapshot_for_cycle` when a matching run
 #: freezes an evaluation cycle whose contract no snapshot carries yet (migration
 #: 0166). It does NOT freeze the job: "locked" means a snapshot of any OTHER
@@ -72,6 +77,7 @@ SNAPSHOT_SOURCES: tuple[str, ...] = (
     SNAPSHOT_SOURCE_MIGRATION,
     SNAPSHOT_SOURCE_APPLICATION,
     SNAPSHOT_SOURCE_CYCLE,
+    SNAPSHOT_SOURCE_PUBLISH,
 )
 
 

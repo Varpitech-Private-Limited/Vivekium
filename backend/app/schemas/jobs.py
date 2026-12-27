@@ -350,6 +350,17 @@ class JobOut(BaseModel):
     #: either, because why a requisition closed is the client's business.
     closed_at: datetime | None = None
     closed_reason: str | None = None
+    #: When the job was put on hold, None when it is not. A hold never stops
+    #: the 30 days (build document section 9).
+    held_at: datetime | None = None
+    #: draft | active | on_hold | closed | over: where the job is in its 30
+    #: days, computed at read time (`job_posting.validity`).
+    validity_state: str | None = None
+    #: The days-left line ("12 days left for this job"), shown verbatim. None
+    #: for a draft.
+    validity_sentence: str | None = None
+    #: The earlier job this one was activated from after its 30 days ended.
+    previous_job_id: uuid.UUID | None = None
     #: The stated requisition facts, on the create and detail answers only.
     #: None also when the reader may not see the job's pay and settings.
     requisition: dict | None = None
@@ -377,6 +388,10 @@ class JobOut(BaseModel):
 
 class JobDetailOut(JobOut):
     jd_json: dict
+    #: For a job activated from an earlier one: whether it states exactly what
+    #: the earlier job stated. True: the earlier reports can be compared with
+    #: new ones. False: they can only be viewed. None: no earlier job.
+    same_details_as_earlier: bool | None = None
     compensation_json: dict | None
     #: INTERNAL: the hiring team. Never on `PublicJobOut` or a candidate read.
     hiring_team: list[HiringTeamMember] = Field(

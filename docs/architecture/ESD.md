@@ -115,7 +115,7 @@ Each request resolves identity, workspace and audience, tenant context, membersh
 
 ## 9. Job setup
 
-Create Job (draft with JD), Sutra drafts Skills, the team edits and saves them, the Final Job Posting is previewed, the job publishes, and the first genuine application freezes the JD and Skills into an immutable snapshot that every candidate is assessed against. The approval flow and publish rights decided on 2026-10-14 are not built. Normative: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.md); API: [../reference/JOB_SETUP_API.md](../reference/JOB_SETUP_API.md).
+Create Job (draft with JD), Sutra drafts Skills, the team edits and saves them, the Final Job Posting is previewed, the job publishes and locks: publication freezes the JD and Skills into an immutable snapshot that every candidate is assessed against, and starts the job's 30 days (no Extend; Hold and Close never stop the count; after them the job is activated as a new job, `services/job_lifecycle.py`). The approval flow and publish rights decided on 2026-10-14 are not built. Normative: [../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.md); API: [../reference/JOB_SETUP_API.md](../reference/JOB_SETUP_API.md).
 
 Posting state is derived from publish, end and grace dates (generated columns), archive and closure; public lookup returns nothing after the window; application editing honours the five-day grace. Closing a job withholds then purges its assessment data after 30 days.
 
@@ -129,7 +129,7 @@ An application creates or links the candidate record and snapshots the reusable 
 
 Leaders write in one place: `api/leadership.py` and the `/org/leadership` page, where a leader lands at sign-in. Each writes three fields (goals, requirements, the ideal person), with an AI draft that is never saved by itself, as an insert-only version in `leadership_profiles` (`services/leadership/profiles.py`). A company leader (Founder, Chairman, CEO, MD) writes for the whole company, a department head (CFO, CHRO, CTO, CXO, Functional Head) for one department, read from the `users` row and never from the request. A seat's name is `users.role_title` and grants nothing.
 
-The input ranks candidates and shapes assessments, and nothing else. It never creates, drafts or publishes a job and never blocks one (a job with no leadership input behaves as before). `services/skills.py` reads it at Save Skills into `job_leadership_contexts` (hidden assessment context); `leadership/context.refresh` brings that row up to date before each ranking run and at the first application; after that the contract carries the frozen copy and a locked contract never moves. Question writing and Yukti read the frozen copy. In scoring it places a score inside the rubric band and never moves the band.
+The input ranks candidates and shapes assessments, and nothing else. It never creates, drafts or publishes a job and never blocks one (a job with no leadership input behaves as before). `services/skills.py` reads it at Save Skills into `job_leadership_contexts` (hidden assessment context); `leadership/context.refresh` brings that row up to date before each ranking run and at publication; after that the contract carries the frozen copy and a locked contract never moves. Question writing and Yukti read the frozen copy. In scoring it places a score inside the rubric band and never moves the band.
 
 ## 11. Resume reading and ranking
 

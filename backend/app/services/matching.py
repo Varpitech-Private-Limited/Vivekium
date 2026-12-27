@@ -26,11 +26,11 @@ What is left, in order:
    one (audit Part 1 #12). Now a linked candidate is ALWAYS read from
    `link.profile_id`, the resume their application carries, whatever resume
    retrieval found.
-4. Databank discovery stays platform-wide over CONSENTING candidates (owner
-   ruling), and a link it mints enters at `sourced` with its history row
-   through `hiring_pipeline.start_sourced`: being found in a databank is not
-   applying (audit Part 1 #5). The resume read is the candidate's MAIN resume
-   when it has text, else the one retrieval found.
+4. A run NEVER adds anybody to the job. Only the people already on it (they
+   applied, the team uploaded them, or they accepted an invitation) are read:
+   a person is added to another job only with their consent (owner, build
+   document section 1, item 13). A retrieval hit who is not on the job is
+   skipped.
 5. `score_links` for the whole pool, one commit. A model failure is
    "Not assessed" on that link, never a substitute score, and a transient
    failure never overwrites a good earlier reading (`scoring.apply_outcome`).
@@ -60,13 +60,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.llm_providers import EMBEDDING_CONTRACT_VERSION, EMBEDDING_MODEL
 from app.core.db import commit_before_model_calls
-from app.models import Job, JobCandidateLink, LinkSource, Profile
-from app.models.candidate import SOURCE_TYPE_DATABANK
+from app.models import Job, JobCandidateLink, Profile
 from app.services import (
     assessment_contract,
     evaluation_cycles,
     evaluation_readiness,
-    hiring_pipeline,
     locks,
 )
 from app.services.embeddings import EmbeddingError, embed, provenance_filter_on, provenance_for
@@ -84,7 +82,6 @@ logger = logging.getLogger(__name__)
 DEFAULT_TOP_N = 50
 
 #: The history remark on every link AI Matching mints from the databank.
-DATABANK_REMARK = "Found in the Vivekium databank by AI Matching"
 
 # ── The sentences a recruiter reads when a run cannot proceed or degrades ──
 # Server words, rendered verbatim by the job page (the one-author rule the
@@ -422,42 +419,6 @@ async def _backfill_missing_embeddings(
         logger.info("matching.parse_resume_requeued profile_id=%s", profile.id)
 
 
-async def _databank_profiles(
-    session: AsyncSession, found: dict[uuid.UUID, uuid.UUID]
-) -> dict[uuid.UUID, uuid.UUID]:
-    """candidate -> the profile Yukti reads, for UNLINKED databank candidates.
-
-    Consent is re-checked HERE, from the candidate row, rather than trusted
-    from the retrieval query: this is the line that turns a search hit into a
-    link on a customer's job. The resume read is the candidate's MAIN resume
-    when it carries text (the one they maintain), else the profile retrieval
-    ranked them on.
-    """
-    if not found:
-        return {}
-    rows = await session.execute(
-        text(
-            """
-            SELECT c.id AS candidate_id,
-                   c.main_profile_id,
-                   COALESCE(btrim(p.resume_text, E' \\t\\r\\n') <> '', false) AS main_has_text
-            FROM candidates c
-            LEFT JOIN profiles p ON p.id = c.main_profile_id
-            WHERE c.consent_databank = true
-              AND c.id = ANY(CAST(:ids AS uuid[]))
-            """
-        ),
-        {"ids": [str(cid) for cid in found]},
-    )
-    chosen: dict[uuid.UUID, uuid.UUID] = {}
-    for row in rows:
-        if row.main_profile_id is not None and row.main_has_text:
-            chosen[row.candidate_id] = row.main_profile_id
-        else:
-            chosen[row.candidate_id] = found[row.candidate_id]
-    return chosen
-
-
 # ── The run ──────────────────────────────────────────────────────────────────
 
 
@@ -606,44 +567,20 @@ async def _run_matching(
         .all()
     )
     links_by_candidate = {link.candidate_id: link for link in links}
-    unlinked = {
-        cid: retrieved[cid] for cid in pool if cid not in links_by_candidate and cid in retrieved
-    }
-    databank = await _databank_profiles(session, unlinked)
 
     ordered: list[JobCandidateLink] = []
-    minted = 0
     for candidate_id in pool:
         link = links_by_candidate.get(candidate_id)
-        if link is not None:
-            # An archived application was taken off this job by a person, and
-            # retrieval finding the same candidate again does not put them back.
-            if link.archived_at is None:
-                ordered.append(link)
-            continue
-        profile_id = databank.get(candidate_id)
-        if profile_id is None:
-            # Not linked and not a consenting databank candidate.
-            continue
-        link = JobCandidateLink(
-            tenant_id=job.tenant_id,
-            job_id=job_id,
-            candidate_id=candidate_id,
-            profile_id=profile_id,
-            source=LinkSource.databank,
-            source_type=SOURCE_TYPE_DATABANK,
-        )
-        await hiring_pipeline.start_sourced(session, link, remarks=DATABANK_REMARK)
-        links_by_candidate[candidate_id] = link
-        ordered.append(link)
-        minted += 1
+        # Not on this job: never added without the person's consent. An
+        # archived application was taken off this job by a person, and
+        # retrieval finding the same candidate again does not put them back.
+        if link is not None and link.archived_at is None:
+            ordered.append(link)
     reporter.finish(
         "fusion",
         f"{len(ordered)} candidate(s) to check, including every candidate "
         "linked to this job.",
     )
-    if minted:
-        logger.info("matching.databank_linked job_id=%s links=%d", job_id, minted)
 
     # ── The resume each link carries, and nothing else (audit Part 1 #12). ──
     profile_ids = [link.profile_id for link in ordered if link.profile_id is not None]

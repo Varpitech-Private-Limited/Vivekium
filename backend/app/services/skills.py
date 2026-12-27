@@ -21,12 +21,12 @@ THE FLOW (CONTRACT v10, 2026-09-28: JD, then Skills, then the posting)
         `rename`, `move`, `remove`); every edit makes the skills UNSAVED again
     Save Skills -> `save`: ONE Sutra call writes the hidden context BEFORE any
         row changes, then one transaction writes it all
-    the first GENUINE APPLICATION freezes the JD and the skills
-        (`assessment_contract.freeze_at_application`)
+    publication freezes the JD and the skills
+        (`assessment_contract.freeze_at_publish`)
 
 THE RULES EVERY WRITE FOLLOWS, IN THIS ORDER
 --------------------------------------------
-1. `locks.advisory_xact_lock(SKILLS, job)`, the lock an application's freeze
+1. `locks.advisory_xact_lock(SKILLS, job)`, the lock publication's freeze
    and a candidate's start take too, so an edit and a freeze never interleave.
 2. `assessment_contract.require_unlocked`: once the job is frozen every write
    is refused with the frozen sentence (`assessment_contract.FROZEN_DETAIL`)

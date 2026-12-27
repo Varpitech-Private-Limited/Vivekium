@@ -148,11 +148,12 @@ async def test_the_public_posting_never_carries_the_skill_tiers(world) -> None:
 async def test_a_frozen_posting_carries_no_skills_and_setup_reports_the_freeze(world) -> None:
     w = await world(saved=True)
     await _publish(w)
-    # The freeze an application takes, through the ONE writer of it.
-    link = await _application(w)
 
-    async def _freeze(session, _job):
-        return await assessment_contract.freeze_at_application(session, w.job, link)
+    # The freeze publication takes, through the ONE writer of it.
+    async def _freeze(session, job):
+        return await assessment_contract.freeze_at_publish(
+            session, job, actor_user_id=w.client, actor_role="client"
+        )
 
     contract = await fx.run_as(w, _freeze)
     assert contract is not None and contract.locked
@@ -168,31 +169,4 @@ async def test_a_frozen_posting_carries_no_skills_and_setup_reports_the_freeze(w
     assert setup["frozen"] is True and setup["frozen_at"] is not None
     assert setup["frozen_reason"] == frozen
     assert setup["skills_locked"] is True and setup["grade_locked"] is True
-    assert frozen.startswith(
-        "The job description and skills are frozen because a candidate has applied."
-    )
-
-
-async def _application(w: fx.World) -> uuid.UUID:
-    """One applied link on the job, written directly (the apply route's own
-    freeze is pinned by `tests/test_freeze_at_application.py`)."""
-    candidate, profile, link = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    await http.sql(
-        w,
-        "INSERT INTO candidates (id, full_name, email, consent_databank) "
-        "VALUES (:c, 'Preview Applicant', :e, false)",
-        c=candidate, e=f"{candidate.hex[:12]}@preview.test",
-    )
-    await http.sql(
-        w,
-        "INSERT INTO profiles (id, candidate_id, source_tenant_id, resume_text) "
-        "VALUES (:p, :c, :t, 'Python')",
-        p=profile, c=candidate, t=w.tenant,
-    )
-    await http.sql(
-        w,
-        "INSERT INTO job_candidate_links (id, tenant_id, job_id, candidate_id, profile_id, "
-        "source, status) VALUES (:l, :t, :j, :c, :p, 'fresh', 'applied')",
-        l=link, t=w.tenant, j=w.job, c=candidate, p=profile,
-    )
-    return link
+    assert frozen.startswith("This job was published and locked on ")

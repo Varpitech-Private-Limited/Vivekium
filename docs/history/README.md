@@ -39,6 +39,7 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [removal-conversation-assessment-2026-12-23.md](removal-conversation-assessment-2026-12-23.md) | The assessment as a conversation: per-question clocks, six formats, spoken answers, follow-ups (replaced by the 30 question paper, W-89) |
 | [removal-assessment-paper-2026-12-25.md](removal-assessment-paper-2026-12-25.md) | The 30 question paper, its question bank, coding questions, the session recording and the device pause, with their five documents (replaced by the AI interview, W-106) |
 | [removal-vhint-report-3-2026-12-23.md](removal-vhint-report-3-2026-12-23.md) | V-HINT report 3.0, its lengths, the day 8 opening, the two downloads and the G4 lock (replaced by report 4.0, W-94 to W-96) |
+| [job-lock-at-first-application.md](job-lock-at-first-application.md) | The lock at the first genuine application, Renew, a closed job with no reopen, and AI Matching adding databank people to a job (replaced by the lock at publication and the 30-day rule, build document section 9) |
 | [removal-code-sandbox-2026-12-23.md](removal-code-sandbox-2026-12-23.md) | The code sandbox, its Run button, tasks and settings (S-20; replaced by the syntax check and AI review of W-89) |
 | [removal-github-file-reads-2026-12-23.md](removal-github-file-reads-2026-12-23.md) | Reading a repository through the REST API, and the technical-job limit of the project gate (W-93) |
 | [RELEASES.md](RELEASES.md) | The deployment log, the Vivekium release working notes and the 2026-08 build log |
