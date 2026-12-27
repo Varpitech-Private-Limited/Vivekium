@@ -327,15 +327,17 @@ def test_vhint_is_counted_in_its_own_words(co: Company) -> None:
     for phrase, earlier in (("Matching", True), ("Matching", False), ("Not Matching", False),
                             ("Not assessed", False)):
         co.analysis(job, co.application(job), phrase, earlier=earlier)
+    # A grade stored in the 4.0 Matching words reads in the V-HINT words (build
+    # document section 15: only AI Match and Compensation use "Matching").
     card = co.cards()["vhint_overall_result"]
-    assert (card["value"], card["display"], card["sample_size"]) == ("Matching", "Matching (2 of 4)", 4)
+    assert (card["value"], card["display"], card["sample_size"]) == ("High", "High (2 of 4)", 4)
     detail = co.detail("vhint_overall_result")
     assert [(s["label"], s["value"]) for s in detail["segments"]] == [
-        ("Matching", 2), ("Not Matching", 1), ("Not assessed", 1),
+        ("High", 2), ("Low", 1), ("Not enough information", 1),
     ]
     parameters = co.detail("vhint_parameter_result")
-    # An earlier report's High is today's Matching: one count, one vocabulary.
-    assert {s["label"]: s["value"] for s in parameters["segments"]}["Business match: Matching"] == 4
+    # An earlier report's High and a 4.0 report's Matching are one count, one vocabulary.
+    assert {s["label"]: s["value"] for s in parameters["segments"]}["Business match: High"] == 4
 
 
 def test_prediction_accuracy_waits_for_hr_then_counts_known_outcomes(co: Company) -> None:

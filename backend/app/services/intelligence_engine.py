@@ -26,7 +26,8 @@ from app.services import intelligence_dictionary as dictionary
 from app.services.hiring_pipeline import PIPELINE_ORDER, STAGE_LABELS
 from app.services.intelligence_config import ACTION_TYPES, CHANNELS, Configuration
 from app.services.intelligence_dictionary import METRICS, SECTIONS, Input, Metric
-from app.services.rating import GRADES, PARAMETER_GRADES
+from app.services.rating import GRADES as MATCH_GRADES
+from app.services.vhint import grades as vhint_grades
 from app.services.vhint.spec import NOT_ASSESSED, PARAMETERS
 from app.services.vhint.join_stay import NOT_ENOUGH
 
@@ -162,8 +163,10 @@ def duration_sql(unit: str, start: str, end: str, business: bool) -> str:
 # ── Relations ────────────────────────────────────────────────────────────────
 
 
-#: A parameter grade recorded before version 4.0, in the words used since.
-_GRADE_TODAY = dict(zip(PARAMETER_GRADES, GRADES))
+#: A V-HINT grade stored by report version 4.0 (the Matching words), in the
+#: V-HINT words used before and since (build document section 15: only AI Match
+#: and Compensation use "Matching").
+_GRADE_TODAY = dict(zip(MATCH_GRADES, vhint_grades.GRADES)) | {NOT_ASSESSED: vhint_grades.NOT_ENOUGH}
 
 
 def _case(column: str, labels: dict[str, str], otherwise: str) -> str:
@@ -312,7 +315,7 @@ _RELATIONS: dict[str, tuple[tuple[str, ...], str]] = {
         SELECT reqs.*, ja.user_id FROM reqs
         LEFT JOIN job_assignments ja ON ja.job_id = reqs.job_id AND ja.active AND ja.assignment_role = 'recruiter'"""),
     "analyses": (("apps",), f"""
-        SELECT DISTINCT ON (apps.link_id) apps.*, va.overall_phrase AS phrase, va.content_json -> 'parameters' AS parameters,
+        SELECT DISTINCT ON (apps.link_id) apps.*, {_case("va.overall_phrase", _GRADE_TODAY, "va.overall_phrase")} AS phrase, va.content_json -> 'parameters' AS parameters,
                NULLIF(NULLIF(COALESCE(va.content_json #>> '{{joining,likelihood}}',
                                va.content_json #>> '{{joining,grade}}',
                                va.content_json #>> '{{join_stay,join,grade}}'), '{NOT_ASSESSED}'),
@@ -587,7 +590,7 @@ def _judge_words(metric: Metric, row: dict[str, Any]) -> Result:
     links = int(row["links"])
     if metric.id == "vhint_parameter_result":
         return Result(dictionary.AVAILABLE, sample_size=links, value=f"{links} analysed", text=f"{links} analysed")
-    top = max(words, key=lambda word: (words[word], -(*GRADES, NOT_ASSESSED).index(word)))
+    top = max(words, key=lambda word: (words[word], -vhint_grades.ALL_GRADES.index(word)))
     return Result(
         dictionary.AVAILABLE, value=top, sample_size=links, numerator=words[top], denominator=links,
         text=f"{top} ({words[top]} of {links})",
