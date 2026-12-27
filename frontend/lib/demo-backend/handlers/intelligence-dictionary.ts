@@ -3728,7 +3728,7 @@ export const METRICS: DictMetric[] = [
   "formula": "Count of saved changes before publishing, by what changed",
   "inputs": [
    {
-    "label": "Job edits before publishing, with the person and date",
+    "label": "Job changes before publishing, with the person and date",
     "source": "Automatic Vivekium Capture",
     "entered_by": "System",
     "kind": null
@@ -3741,7 +3741,7 @@ export const METRICS: DictMetric[] = [
    }
   ],
   "rules": [
-   "Each save counts once for each part it changed.",
+   "Each change counts once for each fact it changed.",
    "Each number opens the candidates or jobs behind it."
   ],
   "shape": "words",
@@ -3765,7 +3765,7 @@ export const METRICS: DictMetric[] = [
   "section": "governance",
   "title": "Jobs under the 30-day rule",
   "unit": "words",
-  "definition": "Published jobs that are active, closed or past their 30 days.",
+  "definition": "Published jobs that are active, on hold, closed or past their 30 days.",
   "purpose": "Shows which jobs can still take new assessments.",
   "formula": "Count of published jobs by where they stand",
   "inputs": [
@@ -3774,10 +3774,16 @@ export const METRICS: DictMetric[] = [
     "source": "Automatic Vivekium Capture",
     "entered_by": "System",
     "kind": null
+   },
+   {
+    "label": "Hold and Close, with the person and date",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
    }
   ],
   "rules": [
-   "A job is valid for 30 days from publishing. Closing does not stop the count.",
+   "A job is valid for 30 days from publishing. Hold and Close do not stop the count.",
    "A job activated as new after 30 days is a new job, linked to the earlier one. A report belongs to the job it was written for, so it is never counted twice.",
    "Each number opens the candidates or jobs behind it."
   ],
@@ -3821,6 +3827,156 @@ export const METRICS: DictMetric[] = [
   "segment": "job",
   "empty": "not_applicable",
   "empty_reason": "No job is active.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "jobs",
+  "measurable": true,
+  "total": null
+ },
+ {
+  "id": "job_days_on_hold",
+  "section": "governance",
+  "title": "Days spent on hold",
+  "unit": "days",
+  "definition": "Days published jobs spent on hold, within their 30 days.",
+  "purpose": "Shows how long hiring was paused.",
+  "formula": "Sum of the days from each hold to its removal, or to today, never past the 30th day",
+  "inputs": [
+   {
+    "label": "Hold and Close, with the person and date",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Each job's days are in its record.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "sum",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No job has been on hold.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "jobs",
+  "measurable": true,
+  "total": null
+ },
+ {
+  "id": "jobs_activated_as_new",
+  "section": "governance",
+  "title": "Jobs activated again as new",
+  "unit": "count",
+  "definition": "Jobs created from an earlier job after its 30 days ended.",
+  "purpose": "Shows how often hiring had to start a new 30 days.",
+  "formula": "Count of jobs activated from an earlier job",
+  "inputs": [
+   {
+    "label": "Activation as a new job after 30 days",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "A job activated as new after 30 days is a new job, linked to the earlier one. A report belongs to the job it was written for, so it is never counted twice.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "count",
+  "segment": "job",
+  "empty": "not_applicable",
+  "empty_reason": "No job has been activated again as new.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "jobs",
+  "measurable": true,
+  "total": null
+ },
+ {
+  "id": "new_job_days_added",
+  "section": "governance",
+  "title": "Days added by a new job",
+  "unit": "days",
+  "definition": "For a job activated as new, days from publishing the earlier job to publishing the new one.",
+  "purpose": "Shows the time a new 30 days added to the hiring.",
+  "formula": "New job's publishing date minus the earlier job's",
+  "inputs": [
+   {
+    "label": "Activation as a new job after 30 days",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "Publishing date",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Counts calendar days.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "duration",
+  "segment": "job",
+  "empty": "not_applicable",
+  "empty_reason": "No job activated as new has been published.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "jobs",
+  "measurable": true,
+  "total": null
+ },
+ {
+  "id": "new_job_candidates_carried",
+  "section": "governance",
+  "title": "Candidates carried to a new job",
+  "unit": "count",
+  "definition": "Candidates of an earlier job carried to the job activated from it.",
+  "purpose": "Shows how many candidates a new 30 days affected.",
+  "formula": "Sum of candidates carried from the earlier job",
+  "inputs": [
+   {
+    "label": "Activation as a new job after 30 days",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Their earlier reports stay readable and are never charged again.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "sum",
+  "segment": "job",
+  "empty": "not_applicable",
+  "empty_reason": "No job has been activated again as new.",
   "words": [
    "Counted",
    "Not counted"
@@ -5091,6 +5247,22 @@ export const KINDS: DictKind[] = [
      {
       "value": "job_days_left",
       "label": "Days left for active jobs"
+     },
+     {
+      "value": "job_days_on_hold",
+      "label": "Days spent on hold"
+     },
+     {
+      "value": "jobs_activated_as_new",
+      "label": "Jobs activated again as new"
+     },
+     {
+      "value": "new_job_days_added",
+      "label": "Days added by a new job"
+     },
+     {
+      "value": "new_job_candidates_carried",
+      "label": "Candidates carried to a new job"
      }
     ],
     "hint": null,
