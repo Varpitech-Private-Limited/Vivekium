@@ -133,16 +133,37 @@ export interface InterviewMessage {
   speaker: "ai" | "candidate";
   kind: InterviewMessageKind;
   text: string;
+  /** Invented code to read, never to write, on a code reading question.
+   *  Shown so that it cannot be copied. */
+  code?: string | null;
+}
+
+/** One progress line, as "Must-have needs: 3 of 5 covered". A label, never
+ *  a topic. */
+export interface CoverageProgress {
+  label: string;
+  covered: number;
+  total: number;
+}
+
+/** Seconds to think, to speak and to type for the turn on screen. */
+export interface TurnTiming {
+  think: number;
+  speak: number;
+  type: number;
 }
 
 export interface InterviewOut {
   conversation_id: string;
   status: InterviewStatus;
-  /** The main question being answered, 1..total. */
+  /** How many questions have been asked, this one included. There is no
+   *  fixed number of questions. */
   question_number: number;
-  total_questions: number;
-  /** "Question 3 of 25", worded by the server. */
+  /** "Must-have needs: 3 of 5 covered", worded by the server. */
   progress_label: string;
+  /** One line per part, with no topic named. */
+  coverage_progress: CoverageProgress[];
+  turn_timing: TurnTiming | null;
   /** The identity of the turn on screen. Every submission names it, and a
    *  submission naming a turn that is no longer current is refused with a
    *  409 and writes nothing. */

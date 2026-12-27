@@ -16,6 +16,7 @@ import { projectEvidenceForSkills, projectRows, type ProjectEvidence } from "@/l
 import {
   LEGAL_NAME,
   MATCH_WORDS,
+  SURVEY,
   type Confidence,
   type EmployerCheck,
   type Evidence,
@@ -23,7 +24,8 @@ import {
   type Line,
   type Match,
   type ParameterKey,
-  type Prediction,
+  type Likely,
+  type LikelyCheck,
   type InterviewItem,
   type ReportParameter,
   type Result,
@@ -41,7 +43,6 @@ import { type Application, type CandidateProfile, type DemoState, type Grade, ty
 /** The overall phrase for a sample grade. */
 export const PHRASE: Record<Grade, Match> = { "Very High": "Highly Matching", High: "Matching", Medium: "Partly Matching", Low: "Not Matching" };
 const WORD: Record<Letter, Match> = { H: "Highly Matching", M: "Matching", P: "Partly Matching", N: "Not Matching", U: "Not assessed" };
-const LIKELY: Record<Prediction["likelihood"], Match> = { ...PHRASE, "Not assessed": "Not assessed" };
 const NO_RESPONSE = "No response recorded";
 
 const SCALE: VHintReport["scale"] = [
@@ -298,9 +299,7 @@ function noticeDays(text: string): number | null {
   return Number(found[1]) * (unit.startsWith("month") ? 30 : unit.startsWith("week") ? 7 : 1);
 }
 
-const NOT_EVIDENCED = "Not evidenced";
 const LIMITS = "Based on what the candidate told us. Not a promise. It does not change any grade in this analysis.";
-const OFFERED: Record<string, string> = { Offered: "offered", Partly: "offered in part", "Not offered": "not offered" };
 
 interface Facts {
   job: Job;
@@ -312,44 +311,6 @@ interface Facts {
   projects: ProjectEvidence[];
 }
 
-const quoted = ({ answers }: Facts, about: RegExp) => {
-  const text = Object.entries(answers).find(([question, answer]) => about.test(question) && answer.trim())?.[1];
-  return text ? `The candidate says: "${text.trim()}"` : null;
-};
-
-function joiningSignals(facts: Facts): Prediction["signals"] {
-  const { job, profile, settings } = facts;
-  const { expectedSalary, noticePeriod, workMode, searchStatus } = profile.preferences;
-  const [low, high] = [Number(settings.payMin) || 0, Number(settings.payMax) || 0];
-  const expected = rupeesOf(expectedSalary);
-  const against = !low || !high ? "The job has no pay range set to compare it with." : expected! < low ? "That is below the range for this job." : expected! > high ? "That is above the range for this job." : "That is within the range for this job.";
-  const days = noticeDays(noticePeriod);
-  const limit = Number(settings.joiningDays) || 0;
-  const window = days === null || !limit ? "" : days <= limit ? " That fits the time this job allows." : " That is longer than this job allows.";
-  const mode = settings.workMode || MODE[job.mode];
-  return [
-    { label: "Motivation for the opportunity", reading: quoted(facts, /stay in a role|attracts you/i) ?? (searchStatus ? `The profile reads: ${searchStatus}.` : NOT_EVIDENCED) },
-    { label: "Compensation expectation and offer", reading: expected === null ? `No amount was given. The profile reads: ${expectedSalary || "nothing"}.` : `Expects ${expectedSalary} a year. ${against}` },
-    { label: "Role and career expectation", reading: `${workMode ? `Prefers this way of working: ${workMode}.` : "No way of working was named."} The job is ${mode.toLowerCase()}, ${settings.location || job.location}. ${quoted(facts, /move to the job/i) ?? ""}`.trim() },
-    { label: "Notice period and availability", reading: noticePeriod ? `Stated as: ${noticePeriod}.${window} ${quoted(facts, /soon could you join|realistically join/i) ?? ""}`.trim() : NOT_EVIDENCED },
-    { label: "Competing options", reading: quoted(facts, /stop you|other interviews/i) ?? NOT_EVIDENCED },
-  ];
-}
-
-function staySignals(facts: Facts): Prediction["signals"] {
-  const offer = facts.settings.joinStay.role_offer ?? {};
-  const fits = (rows: [string, string][]) => {
-    const said = rows.flatMap(([key, label]) => (offer[key] ? [`${label}: ${OFFERED[offer[key].level] ?? "not set"}`] : []));
-    return said.length ? `What this role gives. ${said.join("; ")}.` : NOT_EVIDENCED;
-  };
-  return [
-    { label: "Career motivation and direction", reading: quoted(facts, /stay in a role|three years/i) ?? NOT_EVIDENCED },
-    { label: "Role scope and growth", reading: fits([["growth", "Growth"], ["scope", "Scope"], ["learning", "Learning"]]) },
-    { label: "Leadership and work environment", reading: fits([["manager_style", "Manager style"], ["location_flexibility", "Location or flexibility"]]) },
-    { label: "Tenure and transitions", reading: facts.employers.length ? `${facts.employers.map((row) => `${row.employer}, ${row.from} to ${row.to}`).join("; ")}.` : "No previous employer." },
-    { label: "Expectations and what the role offers", reading: fits([["pay_path", "Pay path"]]) },
-  ];
-}
 
 // ── Integrity and background ────────────────────────────────────────────────
 
@@ -447,19 +408,39 @@ interface Stated {
 }
 const LIKELY_WORDS: Record<Grade, string> = { "Very High": "is very likely to", High: "is likely to", Medium: "may", Low: "is unlikely to" };
 
-function outlook(name: string, act: string, stated: Stated[], probes: string[], signals: Prediction["signals"]): Prediction {
+/** The two checks the demo can read from the profile; the others need answers it does not keep. */
+function joinChecks({ profile, settings }: Facts): LikelyCheck[] {
+  const { expectedSalary, noticePeriod } = profile.preferences;
+  const [low, high] = [Number(settings.payMin) || 0, Number(settings.payMax) || 0];
+  const expected = rupeesOf(expectedSalary);
+  const days = noticeDays(noticePeriod);
+  const limit = Number(settings.joiningDays) || 0;
+  const pay: LikelyCheck =
+    expected === null
+      ? { key: "pay_offer", label: "Pay and offer", grade: "Not enough information", reason: `No amount was given. The profile reads: ${expectedSalary || "nothing"}.` }
+      : !low || !high
+        ? { key: "pay_offer", label: "Pay and offer", grade: "Not enough information", reason: `Expects ${expectedSalary} a year. The job has no pay range set to compare it with.` }
+        : { key: "pay_offer", label: "Pay and offer", grade: expected > high ? "Medium" : "High", reason: `Expects ${expectedSalary} a year. ${expected < low ? "That is below the range for this job." : expected > high ? "That is above the range for this job." : "That is within the range for this job."}` };
+  const notice: LikelyCheck =
+    !noticePeriod || days === null || !limit
+      ? { key: "notice", label: "Notice and earliest joining date", grade: "Not enough information", reason: noticePeriod ? `Stated as: ${noticePeriod}.` : "Not stated." }
+      : { key: "notice", label: "Notice and earliest joining date", grade: days <= limit ? "High" : "Low", reason: `Stated as: ${noticePeriod}. ${days <= limit ? "That fits the time this job allows." : "That is longer than this job allows."}` };
+  return [pay, notice];
+}
+
+function outlook(name: string, act: string, stated: Stated[], probes: string[], title: string, survey: string, checks: LikelyCheck[] = []): Likely {
   const known = stated.filter((item) => item.fits !== null);
   const share = known.filter((item) => item.fits).length / (known.length || 1);
   // One known point is too little for a firm word either way.
   const likelihood: Grade = known.length < 2 ? "Medium" : share === 1 && known.length > 2 ? "Very High" : share >= 0.6 ? "High" : share >= 0.35 ? "Medium" : "Low";
   return {
-    grade: PHRASE[likelihood],
-    likelihood,
-    statement: `${name} ${LIKELY_WORDS[likelihood]} ${act}.`,
-    rationale: `${known.map((item) => (item.fits ? item.yes : item.no)).join(" ") || "The candidate gave nothing to compare with this job."} ${known.length < 2 ? "That is too little to be sure either way, so ask before you plan around it." : "This rests on what the candidate stated, so confirm it in person before an offer is written."}`,
-    unknowns: stated.filter((item) => item.fits === null).map((item) => item.what),
-    probes,
-    signals,
+    title,
+    grade: likelihood,
+    remark: `${name} ${LIKELY_WORDS[likelihood]} ${act}. ${known.map((item) => (item.fits ? item.yes : item.no)).join(" ") || "The candidate gave nothing to compare with this job."} ${known.length < 2 ? "That is too little to be sure either way, so ask before you plan around it." : "This rests on what the candidate stated, so confirm it in person before an offer is written."}`,
+    // The demo keeps no graded Join and Stay answers, so it shows only the checks the profile gives.
+    checks,
+    survey,
+    questions: probes,
     limits: LIMITS,
   };
 }
@@ -471,26 +452,28 @@ function joiningStated(facts: Facts): Stated[] {
   const high = Number(settings.payMax) || 0;
   const days = noticeDays(noticePeriod);
   const limit = Number(settings.joiningDays) || 0;
-  const counter = Object.entries(facts.answers).find(([question]) => /offers you more/i.test(question))?.[1] ?? "";
+  const counter = Object.entries(facts.answers).find(([question]) => /fixed this, would you stay/i.test(question))?.[1] ?? "";
   const mode = settings.workMode || MODE[job.mode];
   return [
     { what: "Whether the expected pay fits the range", fits: expected === null || !high ? null : expected <= high, yes: "The expected pay is within what this job can offer.", no: "The expected pay is above what this job can offer." },
     { what: "Whether the notice period fits the start date", fits: days === null || !limit ? null : days <= limit, yes: "The notice period fits the time this job allows.", no: "The notice period is longer than this job allows." },
     { what: "Whether the way of working suits the candidate", fits: workMode ? mode.toLowerCase().includes(workMode.toLowerCase()) || workMode.toLowerCase().includes(mode.toLowerCase()) : null, yes: "The way of working is the one the candidate prefers.", no: "The candidate prefers another way of working than this job has." },
-    { what: "What the candidate would do with a counter offer", fits: /leave/i.test(counter) ? true : /stay/i.test(counter) ? false : null, yes: "The candidate would still leave if the present employer offered more.", no: "The candidate would stay if the present employer offered more." },
+    { what: "What the candidate would do with a counter offer", fits: /unlikely to change/i.test(counter) ? true : /needs attention/i.test(counter) ? false : null, yes: "The candidate would still leave if the present employer offered more.", no: "The candidate would stay if the present employer offered more." },
   ];
 }
 
 const DRIVER: Record<string, string> = { growth: "growth", scope: "scope", pay_path: "a pay path", manager_style: "the manager's style", learning: "learning", location_flexibility: "location or flexibility" };
+/** The top three as the hiring team reads them, against the six drivers the role states. */
+const WANTS: Record<string, RegExp> = { growth: /growth|next grade/i, scope: /\brole\b/i, pay_path: /\bpay\b/i, manager_style: /culture/i, learning: /^$/, location_flexibility: /location|flexibility/i };
 
 function stayStated(facts: Facts): Stated[] {
   const offer = facts.settings.joinStay.role_offer ?? {};
-  const wanted = Object.entries(facts.answers).find(([question]) => /matter most to you/i.test(question))?.[1] ?? "";
+  const wanted = Object.entries(facts.answers).find(([question]) => /top three/i.test(question))?.[1] ?? "";
   const spans = facts.employers.map(({ from, to }) => [Number(from.match(/\d{4}/)?.[0]), /present|now|current/i.test(to) ? new Date().getFullYear() : Number(to.match(/\d{4}/)?.[0])]).filter(([from, to]) => from && to);
   const years = spans.reduce((sum, [from, to]) => sum + to - from, 0) / (spans.length || 1);
   return [
     ...Object.entries(DRIVER)
-      .filter(([key]) => wanted.includes(key))
+      .filter(([key]) => wanted && WANTS[key].test(wanted))
       .map(([key, words]): Stated => ({ what: `Whether this role gives ${words}`, fits: offer[key] ? offer[key].level !== "Not offered" : null, yes: `The candidate looks for ${words}, and this role gives it.`, no: `The candidate looks for ${words}, and this role does not give it.` })),
     ...(wanted ? [] : [{ what: "What would keep the candidate in a job", fits: null, yes: "", no: "" }]),
     { what: "How long the candidate stays with an employer", fits: spans.length ? years >= 2 : null, yes: "Past employers were usually kept for two years or longer.", no: "Past employers were usually left within two years." },
@@ -645,8 +628,8 @@ function fromInterview(application: Application, run: InterviewRun, facts: Facts
       must_have_note: mustHaveNote(needed),
     },
     parameters,
-    joining: outlook(name, "accept and join within the time this job allows", joiningStated(facts), ["What would have to be true about this role for you to accept it?", "Which other conversations are you in, and when do you expect to decide?"], joiningSignals(facts)),
-    stay: outlook(name, "stay for the time this job hopes for", stayStated(facts), ["What would make you start looking again?", "What would you want to be responsible for in two years?"], staySignals(facts)),
+    joining: outlook(name, "accept and join within the time this job allows", joiningStated(facts), ["What would have to be true about this role for you to accept it?", "Which other conversations are you in, and when do you expect to decide?", "What notice do you have to serve, and what could shorten it?"], "Likely to join", SURVEY.join, joinChecks(facts)),
+    stay: outlook(name, "stay for the time this job hopes for", stayStated(facts), ["What would make you start looking again?", "What would you want to be responsible for in two years?", "What kept you in the job you stayed in longest?"], "Likely to stay", SURVEY.stay),
     proctoring: monitored(application, run.startedAt),
     transcript: {
       note: "Every main question in the order it was asked, with its follow-up or redirect when there was one, the answers as given, one grade word and a short reason. A question with no answer reads Not assessed.",
@@ -686,7 +669,15 @@ function written(dossier: Dossier, paper: Paper, facts: Facts, skills: JobSetup[
     parameter(2, WORD[grades.business], dossier.business, groupsOf("business_match", dossier.business.groups), count("business_match")),
     parameter(3, WORD[grades.outcomes], dossier.outcomes, [...groupsOf("performance_outcomes", dossier.outcomes.groups), ...outcomeGroup(dossier.outcomes.results, outcomes)], count("performance_outcomes")),
   ];
-  const read = (value: Dossier["joining"], signals: Prediction["signals"]): Prediction => ({ grade: LIKELY[value.likelihood], ...value, signals, limits: LIMITS });
+  const read = (value: Dossier["joining"], title: string, survey: string): Likely => ({
+    title,
+    grade: value.likelihood === "Not assessed" ? "Not enough information" : value.likelihood,
+    remark: `${value.statement} ${value.rationale}`,
+    checks: [],
+    survey,
+    questions: value.probes,
+    limits: LIMITS,
+  });
   return {
     overall: {
       grade: WORD[grades.overall],
@@ -699,8 +690,8 @@ function written(dossier: Dossier, paper: Paper, facts: Facts, skills: JobSetup[
       must_have_note: mustHaveNote(parameters[0].groups.find((group) => group.key === "must_have")?.lines ?? []),
     },
     parameters,
-    joining: read(dossier.joining, joiningSignals(facts)),
-    stay: read(dossier.stay, staySignals(facts)),
+    joining: { ...read(dossier.joining, "Likely to join", SURVEY.join), checks: joinChecks(facts) },
+    stay: read(dossier.stay, "Likely to stay", SURVEY.stay),
     proctoring: proctoring(dossier.flagged),
     transcript: transcript(answers),
   };

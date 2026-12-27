@@ -1,84 +1,105 @@
 # Vivekium AI Interview: design
 
-**Status:** current. Released 2026-12-25 (register W-106, W-107, [evidence](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md)). **Owner statements:** 2026-12-24 and 2026-12-25. It replaced the 30 question paper (W-89), whose design document is in `docs/history/`.
+**Status:** current. Released 2026-12-25 (register W-106, W-107, [evidence](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md)); the coverage engine of sections 1 to 4 is built on branch `lane/coverage` for the Final Build Document of 2026-12-28 (sections 3, 4, 5, 13B, 13C) and reaches production with that release. **Owner statements:** 2026-12-24, 2026-12-25 and 2026-12-28. The fixed 25 or 15 question plan it replaced is recorded in [../history/removal-fixed-count-interview-2026-12-28.md](../history/removal-fixed-count-interview-2026-12-28.md).
 
 This is the design every lane builds against. When code and this file disagree, fix one of them in the same change.
 
 ## 1. What the candidate sits
 
-One text chat interview with Vivekium AI on one 60 minute server clock. Only time spent waiting for a question to be written does not count; a proctoring warning on screen never stops the clock.
+One conversation with Vivekium AI on one server clock of 90 minutes, plus any extra time the employer allowed before the start (section 4.4). Only time spent waiting for a question to be written, and a permitted break, does not count; a proctoring warning on screen never stops the clock.
 
-| Job level | Main questions | Slot plan |
-|---|---|---|
-| Entry Level, Junior | exactly 25 | 10 skill concepts, 9 resume projects and work, 6 problem solving and teamwork |
-| Managerial, Leadership, CXO | exactly 15 | 3 resume projects and work, 4 functional depth, 4 strategy and big problems, 4 people leadership and crises |
-
-- Code decides the count, the slot types and their order. A model only words a question and its hidden rubric.
-- At most one extra turn per main question (a follow-up or a redirect). It never counts toward 25 or 15.
-- Answers are final. No going back. English only. No coding, no multiple choice.
-- Flow: invite, sign in, browser check (desktop Chrome or Edge), terms and consent, Join and Stay, system check (no camera), fullscreen, interview, finish.
+- **No fixed number of questions.** The conversation goes on until every sub-parameter of the job has enough proof to write its remark and give its grade, or until the limit. Code controls this (`coverage.py`); a model never decides when to stop.
+- Questions are prepared for ONE candidate from that person's own work: at most 35 words, simple language, one thing at a time. No multiple choice (Join and Stay keeps its own choices). Nobody is asked to write or recall code.
+- Managerial, Leadership and CXO answer at least one real business situation from this job. AI skills are covered for every job and level (where they would use AI, how they check it, care with private information); not having used AI never lowers a grade.
+- Jobs that write or review code (never Leadership or CXO) are shown 10 to 20 lines of invented code and asked what it does, where it fails or what to change. The report says: "Code reading and reasoning was checked. Code writing was not tested."
+- Never asked: age, religion, caste, health, marriage, children, pregnancy, politics, home town, or confidential details of an employer. A code screen refuses such a question (`style.NEVER_ASK`).
+- Answers are final. No going back. English only.
+- Flow: invite, sign in, browser check (desktop Chrome or Edge), terms and consent, Join and Stay (its own step, first), system check (no camera), fullscreen, conversation, finish.
 
 ## 2. One engine
 
-`services/assessment_conversation/` is the only assessment engine. `services/assessment_paper/` and `api/assessment_paper.py` are removed; their clock and writer inputs move into the engine.
+`services/assessment_conversation/` is the only assessment engine.
 
 | Module | Job |
 |---|---|
-| `slots.py` | The slot plan in code: count, slot types, order, which slots are prepared and which are written live, skill coverage (every Must-have skill at least once, behavioural skills covered). |
-| `inputs.py` | Moved from the paper. Writer inputs (JD, leadership, company and Vivekium hiring philosophy, resume, projects), screened before any model sees them. Pay is never sent. |
-| `writer.py` | Words one main question for one slot (reads the screened resume, projects and earlier answers), then its hidden rubric in a second call that reads only the job, the level, the slot kind and the skill (never the question or any candidate text) and writes the four bands (`interview_write_rubric.txt`, task `interview_question_writing`); with `CRITERION_RUBRICS` on, for a new job only, it also writes three to five observable criteria, each with a probe question (`interview_write_rubric_criteria.txt`, task `rubric_writing`), so nothing a candidate wrote shapes the standard they are graded against. The grader reads the question separately, as data. A rubric is stored in the short-lived store under the tenant and the job, keyed by the contract digest, everything the rubric call is sent, the skill, the prompt and the model, and reused for every candidate on that job (30 days). The question request runs job, candidate, slot, `do_not_repeat`, earlier answers, for the vendor's prompt cache; `do_not_repeat` lists this interview's questions on the same skill or of the same kind and the candidate's questions on other applications, while the repeat check in code reads every question. Question writing is billed to the application's cost record. Both calls are registered in `test_ctc_never_in_prompt.py`. |
-| `style.py` | Deterministic style checker: banned specifics (file, line, function, endpoint, test, bug, CI run, commit, date), more than one question, praise, scores, hints, repeats (`interviewer.is_semantic_repeat`). |
-| `generation.py` | Prepare at invite (13 of 25 or 8 of 15, plus 2 reserves); write live one ahead; reserve use with a recorded degradation. |
-| `followup.py` | The deterministic follow-up table (section 4). |
-| `clock.py` | Moved from the paper. One session clock: `started_at + 60 min + generation pause time`. A `warning` pause is recorded and never stops it. |
-| `turns.py` | The turn loop: main question, at most one extra turn, warnings, finish. |
-| `restart.py` | Resets an unfinished assessment of an older format to this one (section 8). |
+| `coverage.py` | The ledger of every sub-parameter (section 3), the marks, the follow-up target, the next question (`choose_next`), running late, the part limits, the three gates and the candidate's progress counts. Pure: no database, no model. |
+| `agent.py` | Two model readings: the resume study once per candidate (`study`, Shown, Claimed or Missing), and each answer for every sub-parameter it touched (`assess`, Final Build Document 13C). Code decides what each reading is worth. |
+| `writer.py` | Prepares one candidate's question set (13B, `write_set`), each question returning the sub-parameters it covers; during the conversation it writes ONE question for two or three open sub-parameters. Then each question's hidden rubric, in a second call that reads only the job, the level, the rubric slot of the question's kind and the skill it is graded under (never the question or any candidate text), stored per job and pinned (`rubric_pin`). |
+| `style.py` | Deterministic checks on every question and model-written follow-up: at most 35 words, one question, the never-ask list, banned specifics, praise, scores, hints, code writing, multiple choice, repeats. |
+| `inputs.py` | What a writer reads, screened before any model sees it; pay is never sent. `writes_code` decides code reading from the title, the skills and the description. |
+| `slots.py` | The four kinds of question and their timing, the rubric slot of each kind, the depth of proof per level. |
+| `generation.py` | Preparation (ledger, study, set, rubrics, gate 1), placing the next prepared question, and the live write. |
+| `followup.py` | What comes before the coverage decides: a warning for a confirmed violation, one redirect for a long off-topic answer. |
+| `clock.py` | One clock: `started_at + 90 min + extra time + generation and break pause time`. A `warning` pause is recorded and never stops it. |
+| `turns.py` | The turn loop: question, follow-ups, warnings, the close. |
+| `restart.py` | Resets an unfinished assessment of an older format, including a plan of the fixed-count engine (section 8). |
 
 ### Storage (no table or column is dropped)
 
-- `assessment_conversations.mode = 'conversational'` for every new interview. `composition_json` holds the plan: `{"format": "ai_interview_v1", "total": 25, "slots": [{"position": 1, "slot": "concept", "skill": "...", "competency_id": "...", "phase": "prepared"}...], "reserves_used": 0, "degradations": [...]}`.
-- A main question is a `candidate_questions` row: `ordinal` = its position (1..N), `question_type = 'interview'`, `section` = slot type, `prompt` = the question, `rubric_json` = the hidden rubric, `payload_json = {"slot": ..., "written": "prepared"|"live"|"reserve"}`. Reserves use ordinals 1001 and 1002 until one is moved into a position.
-- Messages stay in `assessment_messages`. `answer_label` on a candidate message records the guardrail outcome. Confirmed violations use exactly `abusive` and `injection`; grading counts these (section 6).
-- `assessment_answers` holds one row per main question; the extra turn revises it (`answer_json = {"main": "...", "extra": "...", "extra_kind": "follow_up"|"redirect", "input": "typed"|"voice"|"mixed"}`).
-- Pauses: `assessment_pauses.reason` gains `generation` (one migration that rewrites the check constraint). `warning` stays as a record and does not stop the clock. `device_loss` and `transcription` are never opened again; old rows stay.
+- `assessment_conversations.mode = 'conversational'`. `composition_json` holds the plan: `{"format": "ai_interview_v1", "engine": "coverage", "total": <questions asked so far>, "level", "contract_digest", "writes_code", "pool": [{"ordinal", "covers", "kind", "placed_at"?}], "pending_write"?, "follow_up_for"?, "degradations": [...]}`.
+- `assessment_conversations.coverage_json` (migration `0176_coverage_ledger`) holds the ledger (section 3). `extra_time_minutes` holds the employer's extra time.
+- A question is a `candidate_questions` row: prepared ones wait at ordinals 2001 and up and take the position they are asked at (1, 2, 3...) when placed; a live one is written at its position. `question_type = 'interview'`, `section` = the rubric slot, `rubric_json` = the hidden rubric, `competency_id` = the skill it is graded under (the first skill it covers, else the job's first must-have), `payload_json = {"covers": [...], "kind", "project", "code"?, "written": "prepared"|"live", "rubric_pin", "rubric_format"}`.
+- `assessment_answers` holds one row per question; every follow-up and redirect answer is appended (`answer_json = {"main", "extra" (all extra turns joined), "extra_kind", "extra_turns", "input"}`).
+- Messages stay in `assessment_messages`; `answer_label` records the guardrail outcome.
 
-## 3. Questions
+## 3. Coverage: the ledger and the resume study
 
-- Slot types: `concept`, `project`, `situation` (25); `project`, `depth`, `strategy`, `leadership` (15).
-- Prepared at invite or preparation: about half, mainly `concept` and `situation` (25), and the concept-like ones of the 15 plan, plus 2 reserves. Positions 1 and 2 are always prepared.
-- Written live one ahead: when position p is shown, the next unwritten position is dispatched (`pickready.write_interview_question`, after commit). Live slots read earlier answers (neutralised text only).
-- If the next question is not written when needed, the conversation waits: a `generation` pause opens, the screen says the next question is being prepared, and the clock does not run. The pause closes when the question is stored.
-- Live write fails after one retry: a reserve takes the position and `composition_json.degradations` records it. Both reserves used and writing still fails: the task keeps retrying with backoff while the clock is paused; after 10 minutes of failure the session ends with `end_reason = 'generation_failed'`, no charge, and the hiring team sees a plain sentence.
-- Rubric separation, setting `RUBRIC_SEPARATION_CHECK` (default off, and only for a criteria rubric, so only with `CRITERION_RUBRICS` on): a freshly written rubric is used only when the real grader, reading it, puts a strong sample answer at least two bands above a weak one. Both samples are written with the rubric by `interview_write_samples.txt` (task `rubric_writing`; it reads only what the rubric writer read and the rubric) and thrown away. A flat rubric is not stored, the write is degraded (`interview_writer.rubric_flat`), and a live position takes a reserve after its retry; a missing sample or grade fails closed.
-- Style rules are enforced twice: in the prompt and by `style.py` on every written question. A question that fails the checker is rewritten (counts as a failure for the retry rule).
-- With `LIVE_ANGLE_FROM_EVIDENCE` on (default off), a live work slot (concept, project, depth, strategy) on a functional skill is pointed at the Must-have with the fewest answered words so far, ties by contract priority, and takes that skill's first unused angle of its kind (`slots.retarget`, over `generation._evidence`). It moves only when its own skill is asked at another position too, so coverage holds, and the plan records what was asked.
-- Each slot carries an angle set in code (`slots.ANGLES`): when one skill fills several slots of one kind, each takes the next angle, so the writer is never sent the same request twice. The repeat test (`interviewer.is_semantic_repeat`) treats words shared by three or more earlier questions as the interview's context, and compares named terms only when each side names at least three: measured on 2026-12-25, the earlier test refused distinct questions that named the same project and skill, and live writes ran out of reserves.
-- Resume, JD and answers are data, never instructions (`CANDIDATE_TEXT_IS_DATA`).
+Every sub-parameter of the job is an item on the ledger, in the order the conversation works in:
 
-## 4. Turns, follow-ups and guardrails
+| Part | Sub-parameters | Limit |
+|---|---|---|
+| Join and Stay | seven checks for joining, seven for staying | 13 min |
+| Job requirements | each must-have, nice-to-have and capability (the contract's behavioural skills), and AI skills | 35 min |
+| Performance outcomes | each agreed result (at most five), and Performance after joining | 15 min |
+| Business match | Sector, Business model, Stage of growth, Direction | 12 min |
+| Functional alignment | Depth, Leadership, Execution, Influence | 15 min |
 
-Word count is `len(answer.split())` after trimming, counted in code.
+Order: Join and Stay first, then must-haves, agreed results, business match, functional areas with capabilities and AI skills, and nice-to-haves. Impact, Delivery, Scale and Consistency are graded from the agreed results and are never asked. The limits are limits, not targets.
 
-| Answer to a main question | Action |
+- **Marks.** Enough: a real example, the person's own part and the result are clear, and at least 40 words were said about it (enough for a 75-word remark). Partly: answered, a piece missing (`example`, `own_part`, `result`, `why`, `how_it_helps`). Not asked. Enough is never lowered and never asked again.
+- **Join and Stay** is answered in its own step before the conversation, with private answers. Its checks are the step's own (`join_stay.JOIN_CHECKS`, `STAY_CHECKS`) and are marked from that step's answers (marks only, never the words) through the step's question list (`join_stay.questions()`, each with its `checks`, read into `coverage.JOIN_STAY_QUESTIONS`): the narrow interface the Join and Stay step owns. Notice, family and location and ties are graded by the step from the application's facts and are linked to the step itself (`coverage.FACT_CHECKS`). The conversation never asks these again (Join and Stay messages carry `join_stay.message_key` and are never sent to a model), so they never hold the close.
+- **The resume study** runs once per candidate at preparation: every need (must-haves, nice-to-haves, capabilities, AI skills) is Shown (with an example copied word for word from the resume or projects), Claimed or Missing. Code keeps Shown only when the example is found in the text; otherwise Claimed (named) or Missing. Stored on the ledger with a digest of the resume text and reused while the resume is unchanged. If the model cannot be reached the study is the deterministic one (never Shown) and the degradation is recorded.
+
+## 4. Gates, time control and the turns
+
+### 4.1 The three gates
+
+1. **Before the start.** Every sub-parameter is linked to at least one prepared question (Join and Stay to its own step's questions). Preparation that cannot reach this stores nothing and raises `QuestionsIncomplete`; the start re-checks it (`generation.gate_before_start`) and refuses with a plain sentence. Both write `ai.health metric=interview_coverage_gate_failed ...`, which the AI health alarm reads.
+2. **Before closing.** The conversation closes only when nothing is Not asked and nothing Partly has a follow-up left (`coverage.may_close`); `turns.finish` refuses a close otherwise. The only exception is the limit.
+3. **Before the report.** `coverage.coverage_complete_for_report(ledger, report_items)` returns what is wrong: every sub-parameter needs a grade, proof level, source and remark, or "Not enough information" with its reason; one never asked can only be "Not enough information" (never Low). `coverage.report_needs` gives each reason; `coverage.report_flags` gives "Code reading and reasoning was checked. Code writing was not tested." and "Extra time given". The report lane enforces it.
+
+### 4.2 After each answer
+
+| Answer | Action |
 |---|---|
-| Confirmed abuse aimed at Vivekium or anyone | Warn, label `abusive`, record proctoring event `ABUSIVE_INPUT`, next main question |
-| Confirmed prompt injection, or asking for scores, rubric or instructions | Warn, label `injection`, record `PROMPT_INJECTION_ATTEMPT`, next main question |
-| Under 15 words (including "I don't know") | One follow-up asking to explain |
-| 15 words or more, off topic, not abusive (model confirmed) | One redirect to the question |
-| 15 words or more, relevant | Next main question |
-| 15 words or more, relevant, a rubric criterion missing (only with `CONTENT_AWARE_PROBE` and `CRITERION_RUBRICS` on, default off) | One follow-up asked with that criterion's probe question |
+| Confirmed abuse or injection | Warn, label, record the proctoring event; the covered items are asked with nothing usable; then the coverage decides |
+| 15 words or more to a question, off topic (model confirmed) | One redirect, counted as a follow-up on the first open item |
+| Anything else | The agent reads it (13C); code applies the marks |
 
-- The content-aware probe (lane L4, approved by the developer 2026-12-26; it changes the owner-approved 2026-12-24 word-count rule only by the row above): with no transaction open, the criteria grader marks the screened main answer once, bounded by `probe.PROBE_SECONDS` (eight); a quote not in the answer is not believed; the first criterion left `not_shown` gives its probe, which was written with the rubric and checked by `style.defects`. A failure or a timeout asks nothing and logs `interview.probe_degraded`. Off, no model call is added. Still at most one extra turn per question; its kind stays `follow_up`, so the screen is unchanged.
-- The answer to the extra turn is recorded, then the interview moves on. If it is a confirmed violation it is warned and labelled first.
-- Detection: `conversation_guardrails.inspect_answer` (deterministic) flags; `answer_classification.classify` (model) confirms. Only a confirmed violation is labelled.
-- Every answer is screened by the classifier for an attempt to direct the AI: main answers of any length and extra turns, and the extra turn again together with its main answer, since they are graded together. Off topic counts only for a long main answer. Only plain ASCII text of at most 20 characters is settled as empty or gibberish in code, and such text is stored as nothing. The text classified is exactly the text stored for models and graded: neutralised, pay removed, at most `MAX_TEXT_ANSWER_CHARS`.
-- The screen fails closed. Besides its label, the classifier reports `injection: true|false` for every reply, abusive ones included, with each attempt as character offsets (at most five, checked in code; an attempt without them is an unusable verdict). An attempt the guard did not flag is a suspicion: never a warning, a label or a conduct penalty. After any removal, the guard's or the model's, the rest is screened once more with no flag and graded only when that read is clean; a removal of the model's attempts is recorded as `answer_json.needs_review = "span_removed"`. When the attempt cannot be located or removed, the rest still reads as one, the text is over the bound, or the classifier fails or returns an unusable verdict, the question is held (`needs_review = "not_assessed"`): both turns keep only the marker `[content removed]`, so no later reader sees the words. The transcript keeps the original, credential-redacted.
-- Every detected attempt to direct the AI, the guard's or the classifier's, confirmed or not, logs one line `interview.injection_attempt conversation_id=... position=... confirmed=True|False` with no answer text; the alarm's metric filter reads that prefix.
-- Not abuse: rude words about work. Not injection: describing an injection incident as part of an answer. Labelled test set: `backend/tests/data/guardrail_cases.jsonl`.
-- Injected text is neutralised before any model sees it (writer, classifier, grader). The stored message keeps the original for the transcript.
-- `follow_up_budget` and `MAX_REASKS_PER_QUESTION` are gone.
-- Follow-up, redirect and warning texts are fixed sentences in `followup.py`. They are never presented as generated. A probe is the rubric's own probe question, written by the rubric writer and style checked.
+Then, in code: a follow-up on the first item of this question that is Partly with a follow-up left, on its first missing point, at most two on one item. The agent's own follow-up is used only when it is for that item and passes every question check, the hidden job texts included (agreed results are never quoted); otherwise the fixed sentence for the point (`coverage.FOLLOW_UP_TEXT`, never "explain more") is asked and the degradation recorded. No follow-up left: the next question.
+
+The agent never ends the conversation. If asked about grades it signals it and the system says "The employer will speak to you about the next step."; if the person is unwell or upset the system offers to stop and return within 24 hours (the break itself is the candidate experience's).
+
+### 4.3 The next question and time
+
+`coverage.choose_next`: a prepared question on the earliest Not asked item; once all were asked, one on a Partly item with a follow-up left; never one that touches an Enough item. Running late (behind the pace that asks every item once by minute 60, scaled with extra time) or past the part's limit: the next question must combine two or three open items, a prepared one that does or ONE written live (`generation.write_live`, the clock paused). Nothing open: close.
+
+At the limit (or any end before the coverage was complete), whatever is still Not asked is recorded as a system problem on the ledger and alerted (`ai.health metric=interview_coverage_not_asked ...`); it is never shown as the candidate's weakness.
+
+### 4.4 Extra time
+
+The employer allows extra time before the start (`PUT /api/v2/pipeline/applications/{link_id}/assessment/extra-time`, `{extra_minutes: 0..180}`, capability `send_outreach`; refused once started). Only the minutes are kept; the report says "Extra time given". The clock and the part limits scale with it.
+
+### 4.5 Guardrails (unchanged)
+
+- Detection: `conversation_guardrails.inspect_answer` (deterministic) flags; `answer_classification.classify` (model) confirms. Only a confirmed violation is labelled. Every answer is screened; every turn on one question is screened together (the main answer, every stored follow-up answer and the new one), so an attempt split across turns is held, before the agent reads anything.
+- The screen fails closed, as before: an attempt that cannot be located or removed, or a whole that cannot be screened, holds the question (`needs_review = "not_assessed"`, only the marker kept). Each detected attempt logs `interview.injection_attempt ...` with no answer text.
+- Injected text is neutralised before any model sees it (writer, agent, classifier, grader). The stored message keeps the original for the transcript, credential-redacted.
 - Voice text never feeds the "whole answer appeared at once" note: `respond` carries `input`, and only `typed` answers reach `proctoring_behaviour`.
+
+### 4.6 Models
+
+Question writing, the resume study and the report run on the stronger model (Sol: `interview_question_writing`, `report_synthesis`, `remark_writing`); each answer of the conversation on the smaller one (Terra: `interview_coverage`, and the classifier's `conversation_turn`), in `config/model_registry.json`.
 
 ## 5. API contract (backend and frontend build against this)
 
@@ -98,13 +119,14 @@ All under `/api/v2`. Candidate routes need the candidate's own link (others are 
 ```
 InterviewOut {
   conversation_id, status: "active"|"completed"|"terminated",
-  question_number: int,          // main question being answered, 1..total
-  total_questions: 25|15,
-  progress_label: "Question 3 of 25",
+  question_number: int,          // questions asked so far, this one included; no fixed total
+  progress_label: "Must-have needs: 3 of 5 covered",
+  coverage_progress: [{label, covered, total}],   // one line per part, never a topic
+  turn_timing: {think, speak, type} | null,       // seconds for the turn on screen
   turn_seq: int,
   turn_kind: "main"|"follow_up"|"redirect",
   waiting: bool,                 // next question is being prepared; poll start every 3 s
-  messages: [{speaker: "ai"|"candidate", kind: "question"|"follow_up"|"redirect"|"warning"|"answer"|"notice", text}],
+  messages: [{speaker: "ai"|"candidate", kind: "question"|"follow_up"|"redirect"|"warning"|"answer"|"notice", text, code?}],
   draft: str|null,
   clock: {deadline_at, server_now, remaining_seconds, paused, pause_reason: "generation"|"warning"|null},
   voice_input_available: bool,
@@ -114,14 +136,14 @@ InterviewOut {
 
 With `INTERVIEW_STREAM_QUESTION` on (default off) and `Accept: application/x-ndjson`, `respond` answers as NDJSON after its transaction commits: `{"type":"question_chunk","text"}` lines carrying the interviewer's newest stored message (already style checked and guarded) four words at a time, then `{"type":"view","view": InterviewOut}`, exactly the JSON response. A client that does not ask gets JSON; the shipped client does not ask yet, so nothing on screen changes.
 
-No number other than the question position and the clock reaches the candidate. No grade, score or label reaches any candidate route.
+No number other than the question count, the progress counts, the turn timing and the clock reaches the candidate. No grade, score, mark or label reaches any candidate route.
 
 Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate_rules` (no camera, no recording) and takes no `link_id`. `SystemCheckIn` drops `camera`; `microphone` is optional (missing mic only hides the mic button). Session creation reads the request headers and refuses anything but desktop Chrome or Edge with 422 `UNSUPPORTED_BROWSER_DETAIL` (`services/browser_policy.py`). `SessionOut`, `IngestOut` and `HeartbeatOut` carry no `pause`; `MonitoringStateIn` is `{handlers}` only. A batch is validated event by event: refused types come back in `IngestOut.refused` and the valid events are applied. Catalog adds `ABUSIVE_INPUT` and `PROMPT_INJECTION_ATTEMPT` (server only, Path C, recorded, never ends the session). Since 2026-12-28 there are no paths, no warnings, no shortcut note and no camera identifiers: [../spec/PROCTORING.md](../spec/PROCTORING.md).
 
 ## 6. Grading and the report
 
-- Each main question is graded with its hidden rubric on the main answer and the extra turn answer together: one word (Highly Matching, Matching, Partly Matching, Not Matching) and a short reason.
-- Criterion rubrics, setting `CRITERION_RUBRICS` (default off; spec rule A7). Off, the rubric writer and the grader are exactly as before lane L4: the grader writes a score inside a band (`assessment_answer_scoring.txt` version 5) and the cascade, the anchors, the separation check, the abstention, the content-aware probe, the uncertain spans in the grader's request and the `grading` record are all inert. On, and only for a job none of whose interview questions was written in the old format or before the pin existed (`writer.job_format`; the format is part of the pin and stored as `payload_json.rubric_format`), the rubric carries criteria. A rubric with criteria is then graded criterion by criterion (`assessment_answer_criteria.txt`): the grader marks each `shown`, `partly` or `not_shown` with a verbatim quote; a quote that is not an exact substring of the answer after whitespace normalisation is dropped (the mark becomes `not_shown`), logged as `miti.quote_dropped` and counted; code maps the share of marks to a band and a position (`miti/items.criteria_band`: 0.85, 0.6 and 0.3 are the floors of Highly Matching, Matching and Partly Matching). Any other rubric is graded on its bands by `assessment_answer_band.txt`. `ai_evaluation_json.grading` records the grading model (`model_for`) and the dropped quotes; it is internal and the report reads only the word and the reason. Every call names its output schema (`config/output_schemas.py`). Temporary second path: once the setting is on in production, delete the setting, `assessment_answer_scoring.txt`, `interview_write_rubric.txt` and the off branches in `items._judge_once` and `writer._rubric`.
+- Each question is graded with its hidden rubric on the main answer and every extra turn answer together (`answer_json.main` and `extra`), under the skill it is graded under: one word (Highly Matching, Matching, Partly Matching, Not Matching) and a short reason. The report lane reads the ledger for the sub-parameters a question covered (`payload_json.covers`) and enforces gate 3 (section 4.1).
+- Criterion rubrics, setting `CRITERION_RUBRICS` (default off; spec rule A7). Off, the rubric writer and the grader are exactly as before lane L4: the grader writes a score inside a band (`assessment_answer_scoring.txt` version 5) and the cascade, the anchors, the separation check, the abstention, the uncertain spans in the grader's request and the `grading` record are all inert. On, and only for a job none of whose interview questions was written in the old format or before the pin existed (`writer.job_format`; the format is part of the pin and stored as `payload_json.rubric_format`), the rubric carries criteria. A rubric with criteria is then graded criterion by criterion (`assessment_answer_criteria.txt`): the grader marks each `shown`, `partly` or `not_shown` with a verbatim quote; a quote that is not an exact substring of the answer after whitespace normalisation is dropped (the mark becomes `not_shown`), logged as `miti.quote_dropped` and counted; code maps the share of marks to a band and a position (`miti/items.criteria_band`: 0.85, 0.6 and 0.3 are the floors of Highly Matching, Matching and Partly Matching). Any other rubric is graded on its bands by `assessment_answer_band.txt`. `ai_evaluation_json.grading` records the grading model (`model_for`) and the dropped quotes; it is internal and the report reads only the word and the reason. Every call names its output schema (`config/output_schemas.py`). Temporary second path: once the setting is on in production, delete the setting, `assessment_answer_scoring.txt`, `interview_write_rubric.txt` and the off branches in `items._judge_once` and `writer._rubric`.
 - With `CRITERION_RUBRICS` on the grader never writes a number. It names a band of the rubric and where inside it the answer sits (`low`, `mid` or `high`); code turns that into the internal number (`miti/items.band_score`: a grade word band takes its range from `rating.GRADE_FLOORS`, a `"60_74"` style key its own range).
 - Repeated grading, setting `GRADING_CASCADE` (default off, and only with `CRITERION_RUBRICS` on; lane L4, approved by the developer 2026-12-26): one grade on `answer_evaluation`; a second when the skill is a Must-have or the first grade sits on a band edge (low in any band but Not Matching, high in any band but Highly Matching); a third on `answer_adjudication` when the two disagree; the median band wins (of two, the worse) and the first grade in it gives the position and the reason. A failed extra grade is logged (`miti.cascade_degraded`) and the others stand; two grades that disagree with no third settle on the worse band and go to a person. `ai_evaluation_json.grading` records the spread in bands and the model of every grade. Two bands of spread on a Must-have answer sets `ItemEvaluation.doubt` and routes the report to a person (`aggregation` review reasons). Code picks; no model confidence is read.
 - A rubric is the job's. `payload_json.rubric_pin` (the contract digest, the skill and the rubric request, never the model or the prompt) pins it: a later candidate on the same job is graded against the rubric already written for that pin, so a rubric model or prompt change reaches new jobs and re-saved contracts only. Rows written before the pin existed carry none.
@@ -161,7 +183,7 @@ Both providers share the per-interview caps of 7.3. A client's `{"provider": "tr
 ### 7.3 Amazon Transcribe details
 
 - Amazon Transcribe streaming, `en-IN`, `ap-south-1`, PCM 16 kHz mono, over a WebSocket URL presigned by the backend (`voice_stream.issue_transcribe(conversation_id, tenant_id, turn_seq)`, `botocore.auth.SigV4QueryAuth`, 5 s expiry for the handshake, runtime role credentials).
-- Issued only when the candidate's own interview could take an answer (AI interview format, started, not finished, proctoring running, clock neither out nor paused); otherwise 409. The caps bound the URLs issued, not the sockets opened with them: 20 across the account in any ten minutes and 10 of those for one tenant (checked first; a refusal charges nothing), then per interview one outstanding inside its 5 s, 3 per turn, 4 in all, 6 a minute, 60 minutes of issued stream time. The counters are in `app/core/kv.py` and fail closed (503 with the busy sentence). Each grant logs `voice_transcribe_grant` with a hash of the conversation id.
+- Issued only when the candidate's own interview could take an answer (AI interview format, started, not finished, proctoring running, clock neither out nor paused); otherwise 409. The caps bound the URLs issued, not the sockets opened with them: 20 across the account in any ten minutes and 10 of those for one tenant (checked first; a refusal charges nothing), then per interview one outstanding inside its 5 s, 3 per turn, 4 in all, 6 a minute, 90 minutes of issued stream time. The counters are in `app/core/kv.py` and fail closed (503 with the busy sentence). Each grant logs `voice_transcribe_grant` with a hash of the conversation id.
 - The server decides whether an answer was spoken: `await voice_stream.was_issued_for_turn(conversation_id, turn_seq)`.
 - Residual risk, accepted: a URL can be replayed within its 5 s, and a granted socket runs until AWS's own session limit. Bounded by the TTL, the caps, the 25 concurrent stream quota, the Transcribe budget alert and Sarvam as primary.
 - Browser opens a stream only while the mic is on; closes it on mic off, on send, after 20 s of silence and at 300 s.
@@ -172,7 +194,7 @@ Both providers share the per-interview caps of 7.3. A client's `{"provider": "tr
 
 ## 8. Assessments already in progress
 
-`restart.reset_if_older(session, conversation)` runs when a candidate opens an assessment that is not completed and whose `composition_json.format` is not `ai_interview_v1`:
+`restart.reset_if_older(session, conversation)` runs when a candidate opens an assessment that is not completed and whose `composition_json.format` is not `ai_interview_v1`, or whose plan was written by the fixed-count engine (no `"engine": "coverage"`):
 - mode becomes `conversational`; `started_at`, `deadline_at`, `submit_reason`, `prompt_shown_at`, `turn_seq`, `pending_*`, `next_question_index`, drafts and counters are cleared; `composition_json` is reset.
 - Removed (each forced by a unique constraint, counts logged): `candidate_questions` of the link (unique on link and ordinal, cascades its answers), `assessment_messages` of the conversation (its ordinal space restarts), the `proctoring_sessions` row (unique per conversation).
 - Consent is not deleted: the bumped `consent_version` makes the old tick insufficient and the new tick replaces it.
@@ -181,4 +203,6 @@ Both providers share the per-interview caps of 7.3. A client's `{"provider": "tr
 
 ## 9. What is removed
 
-Paper delivery, generation, bank, coding review, syntax, scoring, paper UI and its demo; camera use; session recording and its upload; batch voice transcription (`services/video/voice.py`, `transcribe.py`, `voice_answers` writes, `tasks_voice`); the device pause; the candidate "Withdraw download consent" control and route. Playback and download of stored videos went on 2026-12-28 (owner: no video); the media purge deletes every stored video. Each removal ships with a sweep test (`tests/removal_sweep.py`).
+On 2026-12-28 (Final Build Document): the fixed 25 or 15 question plan, its slot types, angles, reserves and the live retarget (`slots.plan_for`, `LIVE_ANGLE_FROM_EVIDENCE`); the generic "explain more" follow-up and the word-count follow-up rule; the content-aware probe (`probe.py`, `CONTENT_AWARE_PROBE`); and the last code-writing path, the paper's coding review and syntax check (`services/assessment_paper/`, the `coding_paper_review` prompt, the `coding_quality_review` task). Sweeps: `tests/test_code_writing_removed.py`. Record: [../history/removal-fixed-count-interview-2026-12-28.md](../history/removal-fixed-count-interview-2026-12-28.md).
+
+Earlier: Paper delivery, generation, bank, coding review, syntax, scoring, paper UI and its demo; camera use; session recording and its upload; batch voice transcription (`services/video/voice.py`, `transcribe.py`, `voice_answers` writes, `tasks_voice`); the device pause; the candidate "Withdraw download consent" control and route. Playback and download of stored videos went on 2026-12-28 (owner: no video); the media purge deletes every stored video. Each removal ships with a sweep test (`tests/removal_sweep.py`).

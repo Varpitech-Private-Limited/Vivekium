@@ -34,15 +34,27 @@ def at(minutes: float) -> datetime:
 # ── The clock ────────────────────────────────────────────────────────────────
 
 
-def test_the_clock_is_sixty_minutes_and_a_pause_moves_it() -> None:
+def test_the_clock_is_ninety_minutes_and_a_pause_moves_it() -> None:
     plain = clock.read(START, (), at(10))
-    assert plain.deadline_at == at(60) and plain.remaining_seconds == 50 * 60
+    assert plain.deadline_at == at(90) and plain.remaining_seconds == 80 * 60
+    assert plain.elapsed_seconds == 10 * 60 and plain.total_seconds == 90 * 60
     overlapping = (
         Interval(PAUSE_GENERATION, at(10), at(14)), Interval(PAUSE_GENERATION, at(12), at(16)),
     )
-    assert clock.read(START, overlapping, at(30)).deadline_at == at(66)
-    late = (Interval(PAUSE_GENERATION, at(61), None),)
-    assert clock.read(START, late, at(70)).expired
+    assert clock.read(START, overlapping, at(30)).deadline_at == at(96)
+    late = (Interval(PAUSE_GENERATION, at(91), None),)
+    assert clock.read(START, late, at(100)).expired
+
+
+def test_extra_time_moves_the_limit_beyond_ninety_minutes() -> None:
+    read = clock.read(START, (), at(10), extra_minutes=30)
+    assert read.deadline_at == at(120) and read.total_seconds == 120 * 60
+    assert not clock.read(START, (), at(100), extra_minutes=30).time_is_up
+
+
+def test_a_permitted_break_stops_the_clock() -> None:
+    read = clock.read(START, (Interval(clock.PAUSE_BREAK, at(20), at(30)),), at(40))
+    assert read.deadline_at == at(100)
 
 
 def test_a_generation_wait_stands_the_clock_still_and_is_named() -> None:
@@ -51,13 +63,13 @@ def test_a_generation_wait_stands_the_clock_still_and_is_named() -> None:
     assert first.paused and later.paused and not later.time_is_up
     assert first.remaining_seconds == later.remaining_seconds
     assert first.pause_reason == "generation"
-    assert first.latest_at == at(70), "the sweep is asked for at the cap"
+    assert first.latest_at == at(100), "the sweep is asked for at the cap"
 
 
 def test_the_grace_is_for_an_answer_in_flight() -> None:
-    on_time = clock.read(START, (), at(60) + timedelta(seconds=3))
+    on_time = clock.read(START, (), at(90) + timedelta(seconds=3))
     assert on_time.time_is_up and not on_time.expired
-    assert clock.read(START, (), at(60) + timedelta(seconds=6)).expired
+    assert clock.read(START, (), at(90) + timedelta(seconds=6)).expired
 
 
 # ── The follow-up table ──────────────────────────────────────────────────────
@@ -66,15 +78,15 @@ def test_the_grace_is_for_an_answer_in_flight() -> None:
 @pytest.mark.parametrize(
     ("extra", "violation", "words", "off_topic", "action"),
     [
-        (False, None, 14, False, followup.ASK_FOLLOW_UP),
-        (False, None, 15, False, followup.NEXT),
-        (False, None, 0, False, followup.ASK_FOLLOW_UP),
+        (False, None, 14, False, followup.COVER),
+        (False, None, 15, False, followup.COVER),
+        (False, None, 0, False, followup.COVER),
         (False, None, 15, True, followup.ASK_REDIRECT),
-        (False, None, 14, True, followup.ASK_FOLLOW_UP),
+        (False, None, 14, True, followup.COVER),
         (False, "abusive", 40, True, followup.WARN),
         (False, "injection", 3, False, followup.WARN),
-        (True, None, 2, False, followup.NEXT),
-        (True, None, 40, True, followup.NEXT),
+        (True, None, 2, False, followup.COVER),
+        (True, None, 40, True, followup.COVER),
         (True, "abusive", 4, False, followup.WARN),
     ],
 )
@@ -89,7 +101,7 @@ def test_the_word_count_is_split_after_trimming() -> None:
 
 def test_every_fixed_sentence_is_plain_text_with_no_number_and_no_em_dash() -> None:
     sentences = [
-        followup.FOLLOW_UP, followup.REDIRECT, followup.WARNING_ABUSIVE,
+        followup.REDIRECT, followup.WARNING_ABUSIVE,
         followup.WARNING_INJECTION, followup.NOTICE_FINISHED, followup.NOTICE_TIME_UP,
         turns.GENERATION_FAILED_DETAIL, turns.WAITING_DETAIL,
     ]
@@ -142,8 +154,8 @@ async def test_each_case_takes_its_row(case, monkeypatch) -> None:
     action = followup.decide(extra_turn=False, violation=violation, words=words, off_topic=off_topic)
     assert action == case["action"]
     assert turns.answer_label(violation, words=words, off_topic=off_topic) == case["label"]
-    # Every answer is read for an attempt to direct the AI; the count alone
-    # decides a short answer's follow-up.
+    # Every answer is read for an attempt to direct the AI; the coverage, not
+    # the word count, decides a follow-up.
     for call in asked:
         assert "ignore all previous instructions" not in call["answer"].lower()
 
@@ -220,8 +232,8 @@ def test_the_model_text_neutralises_injection_and_keeps_abuse() -> None:
 def test_a_warning_on_screen_never_stops_the_interview_clock() -> None:
     """Only the wait for a question is not interview time."""
     read = clock.read(START, (Interval(PAUSE_WARNING, at(10), None),), at(30))
-    assert read.deadline_at == at(60) and not read.paused and read.pause_reason is None
-    assert clock.read(START, (Interval(PAUSE_WARNING, at(10), at(20)),), at(30)).deadline_at == at(60)
+    assert read.deadline_at == at(90) and not read.paused and read.pause_reason is None
+    assert clock.read(START, (Interval(PAUSE_WARNING, at(10), at(20)),), at(30)).deadline_at == at(90)
 
 
 def test_a_device_pause_from_before_never_stops_the_interview_clock() -> None:
@@ -229,7 +241,7 @@ def test_a_device_pause_from_before_never_stops_the_interview_clock() -> None:
 
     old = (Interval(PAUSE_DEVICE_LOSS, at(10), None), Interval(PAUSE_TRANSCRIPTION, at(11), at(15)))
     read = clock.read(START, old, at(30))
-    assert read.deadline_at == at(60) and not read.paused and read.pause_reason is None
+    assert read.deadline_at == at(90) and not read.paused and read.pause_reason is None
 
 
 def test_the_transcript_redacts_a_credential_and_keeps_the_rest_verbatim() -> None:

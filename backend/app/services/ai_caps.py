@@ -200,7 +200,6 @@ SCORING_TASK_TYPES: frozenset[str] = frozenset(
         "answer_adjudication",
         "dimension_evaluation",
         "triangulation",
-        "coding_quality_review",
         "report_synthesis",
         "remark_writing",
         "gap_probe_writing",

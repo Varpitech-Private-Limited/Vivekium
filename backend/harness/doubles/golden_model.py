@@ -193,30 +193,6 @@ def _interview(answer: Callable[[Mapping[str, Any]], Any]) -> Answer:
 
 # ── Coding: read by the reviewer, never run ─────────────────────────────────
 
-#: What the candidate of `harness.golden_journey` writes for a coding question.
-PAPER_CODE = "line = input()\nwords = line.split()\nprint(len(words))\n"
-
-
-def _coding_review(model: "GoldenModel", messages: Sequence[Mapping[str, Any]]) -> Any:
-    request = _user_payload(messages)
-    if not isinstance(request, Mapping) or request.get("code", "").strip() != PAPER_CODE.strip():
-        raise UnscriptedTask("coding_quality_review was asked about code this script did not submit")
-    return {
-        "band": "strong",
-        "syntax_ok": True,
-        "reasoning": (
-            "The program reads the whole line, splits it on any run of spaces and prints how "
-            "many parts there are, which is what the problem asks. Splitting without a "
-            "separator also handles repeated spaces and an empty line, so the unusual cases "
-            "give the expected answer. The names say what each step holds and the program has "
-            "no step it does not need, so another engineer could read and change it easily."
-        ),
-        "strengths": ["Handles repeated spaces", "Reads clearly"],
-        "gaps": [],
-        "citations": ["words = line.split()"],
-    }
-
-
 # ── The conversation (Vaada) ─────────────────────────────────────────────────
 
 _WRITE_MARKER = "The skill you are probing now:"
@@ -430,7 +406,6 @@ SCRIPT: dict[str, Answer] = {
     "yukti_matching": _yukti,
     "extraction": _extraction,
     **{task: _interview(answer) for task, answer in interview_model.ANSWERS.items()},
-    "coding_quality_review": _coding_review,
     "conversation_turn": _conversation_turn,
     "answer_evaluation": _answer_evaluation,
     "dimension_evaluation": _dimension,

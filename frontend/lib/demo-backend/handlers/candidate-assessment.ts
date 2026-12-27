@@ -105,9 +105,9 @@ export const TERMS = {
     "Data is kept and deleted as the Privacy Policy describes.",
   ],
   checkbox_label: "I agree and consent to Vivekium's Terms of Service and Privacy Policy, and to the collection and AI analysis of my answers.",
-  consent_version: "2026-12-26.1",
-  privacy_policy_version: "2026-12-25",
-  terms_version: "2026-12-26",
+  consent_version: "2026-12-28.1",
+  privacy_policy_version: "2026-12-28",
+  terms_version: "2026-12-28",
 };
 
 /** An assessment begun in an earlier format starts again as an AI interview
@@ -144,28 +144,38 @@ route("POST", CONSENT, ({ params, body }) => {
   });
 });
 
-// ── Join and Stay (V-56): untimed, unproctored, every question skippable ────
+// ── Join and Stay (build document section 6): every question skippable ─────
+// The same questions as services/vhint/join_stay.py. A private answer is kept
+// for the candidate; the hiring team reads only its topic.
 
-const JOIN = "About joining";
-const STAY = "About staying";
-const JOIN_STAY_QUESTIONS = [
-  { key: "notice", section: JOIN, text: "What is your notice period? Can it be shortened or bought out?", kind: "notice" },
-  { key: "other_offers", section: JOIN, text: "Are you in other interviews, or holding other offers? When will you decide?", kind: "other_offers" },
-  { key: "reason_looking_now", section: JOIN, text: "Why are you looking now?", kind: "text" },
-  { key: "counter_offer", section: JOIN, text: "If your employer offers you more to stay, what would you do?", kind: "choice", options: ["Would stay", "Would consider", "Would leave"] },
-  { key: "interest_in_role", section: JOIN, text: "What attracts you to this role?", kind: "text" },
-  { key: "earliest_join_date", section: JOIN, text: "When could you realistically join?", kind: "date" },
-  { key: "keep_words", section: STAY, text: "What would keep you in a job for many years?", kind: "text" },
-  { key: "top_drivers", section: STAY, text: "Of growth, scope, pay path, manager style, learning, and location or flexibility, which three matter most to you?", kind: "drivers" },
-  { key: "past_jobs", section: STAY, text: "Why did you leave each of your last few jobs?", kind: "past_jobs" },
-  { key: "want_next_3_years", section: STAY, text: "Where do you want to be in three years?", kind: "text" },
-  { key: "leave_in_first_year", section: STAY, text: "What would make you leave within the first year?", kind: "text" },
+const PRIVATE = "This answer is private. The employer will see only the topic, never your words.";
+const CHOICE_ONLY = "The employer will see only your choice, never your explanation.";
+type Shows = "answer" | "choices" | "topic";
+type DemoQuestion = { key: string; part: "join" | "stay"; text: string; options: string[]; shows: Shows; employer_sees: string; checks: string[]; pick?: number; ordered?: boolean; phrases?: Record<string, string> };
+const TOP = ["Pay", "Role", "Career growth", "Next grade", "Culture", "Location", "Flexibility"];
+const QUESTIONS: DemoQuestion[] = [
+  { key: "urgency", part: "join", text: "Do you need to move soon, are you waiting for the right role, or only exploring?", options: ["I need to move soon", "I am waiting for the right role", "I am only exploring"], shows: "answer", employer_sees: "The answer", checks: ["real_interest"] },
+  { key: "top_three", part: "join", text: "Choose your top three, in order: pay, role, career growth, next grade, culture, location, flexibility.", options: TOP, shows: "choices", employer_sees: "The top three, beside what the job offers", checks: ["fit_job_company", "pay_offer"], pick: 3, ordered: true },
+  { key: "leave_reason", part: "stay", text: "Why do you want to leave? Choose up to two.", options: ["Pay", "Increment", "Company policies", "HR policies", "Projects", "Work culture", "Manager", "Growth", "Other"], shows: "choices", employer_sees: "The main reason in neutral words. Any complaint is private", checks: ["past_pattern", "leave_early"], pick: 2, phrases: { Manager: "Working relationship with the manager", Other: "Another reason" } },
+  { key: "same_problem", part: "stay", text: "Could the same problem exist here?", options: ["It could", "I am not sure", "I do not think so"], shows: "answer", employer_sees: "A point to discuss", checks: ["leave_early"] },
+  { key: "counter_fix", part: "join", text: "If your present company fixed this, would you stay?", options: ["Yes, I would stay", "I might stay", "No, I would still leave"], shows: "choices", employer_sees: "Whether a counter-offer needs attention", checks: ["other_choices"], phrases: { "Yes, I would stay": "A counter-offer needs attention", "I might stay": "A counter-offer may need attention", "No, I would still leave": "A counter-offer is unlikely to change the decision" } },
+  { key: "other_offers", part: "join", text: "Are you speaking with other companies now?", options: ["No", "Yes, in early talks", "Yes, in final rounds", "Yes, I hold an offer"], shows: "answer", employer_sees: "The answer", checks: ["other_choices"] },
+  { key: "two_offers", part: "join", text: "If you had two offers today, how would you choose?", options: [...TOP, "Joining date", "Company stability"], shows: "topic", employer_sees: "Private. Only what will decide it", checks: ["other_choices"] },
+  { key: "heard", part: "join", text: "What have you heard about this company? Is there anything you want cleared up? Please do not give names.", options: ["Nothing in particular", "Work culture", "Pay and increments", "Growth and promotion", "Job security", "Leadership", "Work hours and load", "Support for the role", "Policies"], shows: "topic", employer_sees: "Private. Only the topic", checks: ["fit_job_company"] },
+  { key: "must_be_true", part: "stay", text: "What must be true for you to stay for the period this employer expects? Choose up to two.", options: ["A clear path to grow", "Regular pay increases", "The role as described", "A supportive manager", "A stable team", "Location or flexibility"], shows: "answer", employer_sees: "Both sides, with any difference", checks: ["leave_early"], pick: 2 },
+  { key: "growth", part: "stay", text: "Where do you want to be in two or three years?", options: ["Same work, larger scope", "The next grade", "Leading a team", "A deeper specialist", "Not sure yet"], shows: "answer", employer_sees: "The answer, beside the growth the role offers", checks: ["career_growth"] },
+  { key: "manager", part: "stay", text: "Which way of working with a manager helps you most?", options: ["Close guidance", "Regular check-ins", "Freedom with clear goals", "No strong preference"], shows: "answer", employer_sees: "The answer, beside the role's manager style", checks: ["manager_fit"] },
+  { key: "daily_work", part: "stay", text: "Do you know the daily work of this role, including its hard parts, and does it suit you?", options: ["I know it and it suits me", "Most of it suits me, and I have questions", "I do not know it well yet", "Some of it does not suit me"], shows: "answer", employer_sees: "The answer", checks: ["daily_work", "true_picture"] },
+  { key: "hiring", part: "join", text: "How has this hiring process been for you so far?", options: ["Clear and quick", "Fine so far", "Slow or unclear"], shows: "answer", employer_sees: "The answer", checks: ["hiring_experience"] },
 ];
+const JOIN_STAY_QUESTIONS = QUESTIONS.map(({ shows, phrases: _phrases, pick = 1, ordered = false, ...rest }) => ({
+  ...rest, pick, ordered, private: shows !== "answer", notice: shows === "topic" ? PRIVATE : shows === "choices" ? CHOICE_ONLY : null,
+}));
 
 function joinStayState(application: Application) {
   const runtime = readRuntime(application);
   return {
-    intro: "A few questions about joining and staying. Answer in your own words. You can skip any question.",
+    intro: "About twelve short questions about joining and staying. Choose an answer, and add one short explanation if you like. You can skip any question.",
     questions: JOIN_STAY_QUESTIONS,
     answers: runtime.joinStay,
     finished: runtime.joinStayFinished,
@@ -173,18 +183,18 @@ function joinStayState(application: Application) {
   };
 }
 
-/** One answer as the hiring team reads it beside the question. */
-function joinStayWords(answer: unknown): string {
-  if (answer === null || answer === undefined) return "";
-  if (typeof answer === "string") return answer;
-  if (Array.isArray(answer)) return answer.map(joinStayWords).filter(Boolean).join("; ");
-  if (typeof answer === "object") {
-    return Object.entries(answer as Record<string, unknown>)
-      .map(([, value]) => joinStayWords(value))
-      .filter(Boolean)
-      .join(", ");
+const lowerFirst = (word: string) => (/^.[A-Z]/.test(word) ? word : word.charAt(0).toLowerCase() + word.slice(1));
+const listed = (words: string[]) => [words[0], ...words.slice(1).map(lowerFirst)].join(", ");
+
+/** One answer as every employer account reads it: a private answer is its topic only. */
+function joinStayWords(question: DemoQuestion, answer: unknown): string {
+  const given = answer as { choices?: string[]; explanation?: string | null } | null;
+  if (!given?.choices?.length) return "The candidate chose not to answer.";
+  const words = given.choices.map((choice) => question.phrases?.[choice] ?? choice);
+  if (question.shows === "topic") {
+    return words[0] === "Nothing in particular" ? "Private answer. No topic raised." : `Private answer. Topic for discussion: ${lowerFirst(listed(words))}.`;
   }
-  return String(answer);
+  return question.shows === "answer" && given.explanation ? `${listed(words)}. "${given.explanation}"` : `${listed(words)}.`;
 }
 
 const JOIN_BASE = "/api/v2/assessments/conversations/links/:id/join-stay";
@@ -196,7 +206,8 @@ route("GET", JOIN_BASE, ({ params }) => {
 route("PUT", JOIN_BASE, ({ params, body }) => {
   const { key, answer } = (body ?? {}) as { key?: string; answer?: unknown };
   if (!JOIN_STAY_QUESTIONS.some((question) => question.key === key)) throw refuse(422, "That is not one of the questions.");
-  if (typeof answer === "string" && answer.trim().split(/\s+/).length > 120) throw refuse(422, "Keep your answer to 120 words or fewer.");
+  const explanation = (answer as { explanation?: unknown } | null)?.explanation;
+  if (typeof explanation === "string" && (explanation.length > 400 || explanation.trim().split(/\s+/).length > 40)) throw refuse(422, "Keep the explanation to 40 words or fewer.");
   return change((draft) => {
     const application = myApplication(draft, params.id);
     startable(draft, application);
@@ -212,7 +223,7 @@ route("POST", `${JOIN_BASE}/finish`, ({ params }) =>
     const runtime = runtimeOf(application);
     runtime.joinStayFinished = true;
     application.assessment.joinStay = Object.fromEntries(
-      JOIN_STAY_QUESTIONS.map((question) => [question.text, joinStayWords(runtime.joinStay[question.key])]),
+      QUESTIONS.filter((question) => question.key in runtime.joinStay).map((question) => [question.text, joinStayWords(question, runtime.joinStay[question.key])]),
     );
     return joinStayState(application);
   }),

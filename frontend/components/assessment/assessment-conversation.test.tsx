@@ -127,8 +127,9 @@ function interview(overrides: Partial<InterviewOut> = {}): InterviewOut {
     conversation_id: "conv-1",
     status: "active",
     question_number: 3,
-    total_questions: 25,
-    progress_label: "Question 3 of 25",
+    progress_label: "Must-have needs: 3 of 5 covered",
+    coverage_progress: [{ label: "Must-have needs", covered: 3, total: 5 }],
+    turn_timing: null,
     turn_seq: TURN_SEQ,
     turn_kind: "main",
     waiting: false,
@@ -249,7 +250,7 @@ describe("the chat", () => {
     ]);
     mount();
     await screen.findByText("Tell us about the migration.");
-    expect(screen.getByTestId("progress-label").textContent).toBe("Question 3 of 25");
+    expect(screen.getByTestId("progress-label").textContent).toBe("Must-have needs: 3 of 5 covered");
     for (const text of [
       "Short.",
       "Could you explain a little more?",

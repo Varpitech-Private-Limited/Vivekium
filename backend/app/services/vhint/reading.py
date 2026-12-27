@@ -38,7 +38,7 @@ from app.services import (
 from app.services.proctoring import phrasing
 from app.services.proctoring import report as proctoring_report
 from app.services.projects.skills import project_names
-from app.services.vhint import evidence, facts, gate, join_stay, legacy, spec
+from app.services.vhint import evidence, facts, gate, join_stay, legacy, likely, spec
 
 NOT_MONITORED = "No proctoring report was recorded for this assessment."
 
@@ -186,6 +186,8 @@ async def load(
         payload = evidence.with_project_names(
             analysis.content_json, analysis.project_ids_json, await project_names(session, link.id)
         ) | {"background": background}
+        # A block written before section 6 is read in today's shape.
+        payload |= {key: likely.from_stored(key, payload[key]) for key in (likely.JOINING, likely.STAY)}
         written_at, source_id = analysis.created_at, analysis.id
     else:
         source = (
@@ -302,8 +304,11 @@ _STATED_FACTS = frozenset({
     "Total experience", "Last or current role", "Last or current employer", "Notice period",
     "Preferred work mode",
 })
-_PREDICTION = {
-    "grade": True, "likelihood": True, "statement": True, "rationale": True, "limits": True,
+#: Likely to join and Likely to stay: the grades, the remark and the survey
+#: line; each check's grade without its reason, and no questions.
+_LIKELY = {
+    "title": True, "grade": True, "remark": True, "survey": True, "limits": True,
+    "checks": {"key": True, "label": True, "grade": True},
 }
 #: What somebody who may open the report and not the detailed analysis may see:
 #: every match word, the summaries and the stated facts. True is shown, a
@@ -328,8 +333,8 @@ _WITHOUT_DETAIL: dict[str, Any] = {
             "lines": {"name": True, "grade": True},
         },
     },
-    "joining": _PREDICTION,
-    "stay": _PREDICTION,
+    "joining": _LIKELY,
+    "stay": _LIKELY,
     # `GET /proctoring/links/{id}/report` shows these to the same readers.
     "proctoring": {"status": True, "summary": True, "checks": True, "review_note": True},
     # Decided by its own permission in `background_section`.

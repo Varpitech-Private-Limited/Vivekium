@@ -1,8 +1,10 @@
-"""The one 60 minute clock of an interview. The server keeps it.
+"""The one 90 minute clock of an interview. The server keeps it.
 
-The clock is DERIVED, never counted: the start plus sixty minutes plus the time
-the pause record stopped it (`pauses`, the one pause implementation). Only a
-`generation` pause (the next question is being written) stops it: time spent
+The clock is DERIVED, never counted: the start plus ninety minutes, plus any
+extra time the employer allowed before the start (`extra_time_minutes`, for a
+candidate who needs it, even beyond ninety), plus the time the pause record
+stopped it (`pauses`, the one pause implementation). A `generation` pause (the
+next question is being written) and a permitted `break` stop it: time spent
 waiting for a question is not interview time. A `warning` pause (a proctoring
 warning is on screen) is recorded and never stops it. There is no clock per
 question.
@@ -25,7 +27,9 @@ from app.models.assessment import AssessmentConversation
 from app.services.assessment_conversation import pauses
 from app.workers.schedule import schedule_once_after_commit
 
-INTERVIEW_MINUTES = 60
+INTERVIEW_MINUTES = 90
+#: The most extra time an employer can allow (the database CHECK holds it too).
+MAX_EXTRA_MINUTES = 180
 #: The sweep that closes an interview whose time is over, browser or no browser.
 SWEEP_TASK = "pickready.reconcile_interviews"
 
@@ -40,10 +44,17 @@ class Clock:
     latest_at: datetime
     paused: bool
     pause_reason: str | None
+    #: The whole allowance in seconds: ninety minutes plus any extra time.
+    total_seconds: int = INTERVIEW_MINUTES * 60
 
     @property
     def remaining_seconds(self) -> int:
         return max(0, math.ceil((self.deadline_at - self.now).total_seconds()))
+
+    @property
+    def elapsed_seconds(self) -> int:
+        """Interview time used so far: the allowance less what is left."""
+        return max(0, self.total_seconds - self.remaining_seconds)
 
     @property
     def time_is_up(self) -> bool:
@@ -58,11 +69,12 @@ class Clock:
 
 
 def _deadline(
-    started_at: datetime, intervals: Sequence[pauses.Interval], until: datetime | None
+    started_at: datetime, intervals: Sequence[pauses.Interval], until: datetime | None, extra_minutes: int = 0,
 ) -> datetime:
-    """Sixty running minutes after the start. A pause that began after the
-    time was already over gives nothing back; overlaps count once."""
-    deadline = started_at + timedelta(minutes=INTERVIEW_MINUTES)
+    """Ninety running minutes, plus extra time, after the start. A pause that
+    began after the time was already over gives nothing back; overlaps count
+    once."""
+    deadline = started_at + timedelta(minutes=INTERVIEW_MINUTES + max(0, extra_minutes))
     cursor = started_at
     for interval in sorted(intervals, key=lambda item: item.start):
         start = max(interval.start, cursor)
@@ -76,22 +88,28 @@ def _deadline(
     return deadline
 
 
-#: The pauses that stop the interview clock: the wait for a question, nothing
-#: else. A `warning`, `device_loss` or `transcription` row is ignored: a lost
-#: microphone only hides the mic button (W-106).
-COUNTED: frozenset[str] = frozenset({pauses.PAUSE_GENERATION})
+#: A permitted break (Final Build Document section 4). Its pause reason is
+#: written by the candidate's break, not here.
+PAUSE_BREAK = "break"
+#: The pauses that stop the interview clock: the wait for a question and a
+#: permitted break, nothing else. A `warning`, `device_loss` or `transcription`
+#: row is ignored: a lost microphone only hides the mic button (W-106).
+COUNTED: frozenset[str] = frozenset({pauses.PAUSE_GENERATION, PAUSE_BREAK})
 
 
-def read(started_at: datetime, intervals: Sequence[pauses.Interval], now: datetime) -> Clock:
+def read(
+    started_at: datetime, intervals: Sequence[pauses.Interval], now: datetime, *, extra_minutes: int = 0,
+) -> Clock:
     intervals = [item for item in intervals if item.reason in COUNTED]
-    deadline = _deadline(started_at, intervals, now)
+    deadline = _deadline(started_at, intervals, now, extra_minutes)
     running = sorted(
         item.reason for item in intervals if item.open_at(now) and item.start < deadline
     )
     return Clock(
         now=now,
         deadline_at=deadline,
-        latest_at=max(deadline, _deadline(started_at, intervals, None)),
+        latest_at=max(deadline, _deadline(started_at, intervals, None, extra_minutes)),
+        total_seconds=(INTERVIEW_MINUTES + max(0, extra_minutes)) * 60,
         paused=bool(running),
         # A generation wait is the one the screen explains, so it is named first.
         pause_reason=(
@@ -107,7 +125,7 @@ async def for_conversation(
     if conversation.started_at is None:
         raise ValueError(f"interview {conversation.id} has not started, so it has no clock")
     intervals = await pauses.pauses_for_turn(session, conversation.id, since=conversation.started_at)
-    return read(conversation.started_at, intervals, now)
+    return read(conversation.started_at, intervals, now, extra_minutes=int(conversation.extra_time_minutes or 0))
 
 
 def store_deadline(
