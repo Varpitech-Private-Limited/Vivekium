@@ -47,8 +47,10 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.db import superadmin_scope
+from app.core.security import _ORG_ROLES
 from app.models.candidate import Candidate, JobCandidateLink
-from app.models.enums import PipelineStatus
+from app.models.enums import PipelineStatus, UserStatus
 from app.models.user import User
 from app.services import engagement
 from app.services.audit import audit
@@ -70,6 +72,13 @@ NO_CANDIDATE_DETAIL = (
 )
 
 
+#: One sentence for the sign-in refusal and the invitation refusal.
+COMPANY_ACCOUNT_DETAIL = (
+    "This email belongs to a company account, so it cannot be used as a candidate. "
+    "Company team members sign in on the Client login page."
+)
+
+
 def normalise_email(email: str | None) -> str | None:
     """Trimmed and lower-cased; an empty or absent address is None.
 
@@ -82,6 +91,31 @@ def normalise_email(email: str | None) -> str | None:
         return None
     cleaned = email.strip().lower()
     return cleaned or None
+
+
+async def company_account_email(session: AsyncSession, email: str | None) -> bool:
+    """Whether a company team account, in any tenant, uses this address.
+
+    `users` is tenant-isolated, so this reads in a session of its own with the
+    bypass flag and answers only yes or no. A disabled seat does not count:
+    that person has left and may apply like anybody else.
+    """
+    address = normalise_email(email)
+    if address is None:
+        return False
+    async with AsyncSession(bind=session.bind) as other, other.begin():
+        async with superadmin_scope(other):
+            found = await other.execute(
+                select(User.id)
+                .where(
+                    func.lower(User.email) == address,
+                    User.role.in_(_ORG_ROLES),
+                    User.status != UserStatus.disabled,
+                    User.public_demo.is_(False),
+                )
+                .limit(1)
+            )
+            return found.first() is not None
 
 
 async def resolve_candidate_id(

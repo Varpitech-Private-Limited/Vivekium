@@ -397,6 +397,14 @@ async def firebase_session(
             # this is not.
             if _filter_portal(list(matched), portal):
                 raise HTTPException(status_code=403, detail="Account unavailable")
+            # A company address on the candidate page is told what it is,
+            # rather than that it has no candidate workspace.
+            if portal == "candidate" and await candidate_identity.company_account_email(
+                session, identity.email
+            ):
+                raise HTTPException(
+                    status_code=403, detail=candidate_identity.COMPANY_ACCOUNT_DETAIL
+                )
             raise HTTPException(
                 status_code=403,
                 detail=f"No {_PORTAL_LABEL[portal]} workspace is linked to this account",

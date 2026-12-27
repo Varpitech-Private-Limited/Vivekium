@@ -36,7 +36,7 @@ from sqlalchemy.pool import NullPool
 
 from app.api.auth import firebase_session
 from app.core.config import get_settings
-from app.core.db import superadmin_scope
+from app.core.db import superadmin_scope, tenant_scope
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.enums import JobStatus, LinkSource, Role, UserStatus
 from app.models.job import Job
@@ -434,6 +434,41 @@ async def test_a_link_owned_by_a_signed_in_record_is_never_taken(
             await _drop_job(factory, tenant_id, job_id)
     finally:
         await _cleanup(factory, email)
+
+
+# ── A company address is not a candidate (build document item 16) ────────────
+
+async def test_a_company_address_is_refused_as_a_candidate_with_one_message(
+    factory, monkeypatch
+) -> None:
+    email = _address()
+    async with factory() as session, session.begin(), superadmin_scope(session):
+        tenant = Tenant(name=f"Company {uuid.uuid4().hex}", domain=f"{uuid.uuid4().hex}.company.test")
+        session.add(tenant)
+        await session.flush()
+        seat = User(role=Role.recruiter, email=email, tenant_id=tenant.id,
+                    status=UserStatus.active)
+        session.add(seat)
+    try:
+        # Asked from inside ANOTHER tenant's scope, where the row is invisible.
+        async with factory() as session, session.begin():
+            async with tenant_scope(session, uuid.uuid4()):
+                assert await candidate_identity.company_account_email(session, email.upper())
+                assert not await candidate_identity.company_account_email(session, _address())
+        with pytest.raises(HTTPException) as refused:
+            await _sign_in(factory, _identity(email, verified=True), monkeypatch)
+        assert refused.value.status_code == 403
+        assert refused.value.detail == candidate_identity.COMPANY_ACCOUNT_DETAIL
+        async with factory() as session, session.begin(), superadmin_scope(session):
+            await session.execute(
+                text("UPDATE users SET status = 'disabled' WHERE tenant_id = :t"),
+                {"t": str(tenant.id)},
+            )
+        async with factory() as session, session.begin():
+            assert not await candidate_identity.company_account_email(session, email)
+    finally:
+        async with factory() as session, session.begin(), superadmin_scope(session):
+            await session.execute(text(purge_tenants_sql("id = :t")), {"t": tenant.id})
 
 
 # ── No request-time resolver outside the module ──────────────────────────────
