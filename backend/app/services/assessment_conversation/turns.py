@@ -81,8 +81,7 @@ from app.services import (
 )
 from app.services.assessment_conversation import agent, coverage, followup, generation, pauses, restart
 from app.services.assessment_conversation import clock as interview_clock
-from app.services.assessment_conversation.slots import FOLLOW_UP as TIMING_FOLLOW_UP
-from app.services.assessment_conversation.slots import TIMING
+from app.services.assessment_conversation import answer_window
 from app.services.leadership import context as leadership_context
 from app.services.miti import interview as miti_interview
 from app.services.proctoring import gate as proctoring_gate
@@ -626,6 +625,45 @@ async def _spent_on_screen(iv: Interview) -> int:
     return round(max(0.0, (iv.now - shown).total_seconds() - stopped))
 
 
+def _turn_timing(conversation: AssessmentConversation, question: CandidateQuestion) -> dict[str, int] | None:
+    """Seconds to think, speak and type for the turn on screen."""
+    return answer_window.timing(
+        (question.payload_json or {}).get("kind"), follow_up=conversation.pending_kind is not None,
+    )
+
+
+async def mark_ready(iv: Interview, *, turn_seq: int) -> None:
+    """The candidate pressed Ready: the question opens and its time starts
+    (`answer_window`). Pressing it again changes nothing."""
+    _require_open_prompt(iv, turn_seq)
+    conversation = iv.conversation
+    if answer_window.is_ready(conversation):
+        return
+    row = _turn_timing(conversation, await _on_screen(iv))
+    conversation.prompt_shown_at = iv.now
+    conversation.turn_allocation_seconds = answer_window.whole_window(row) if row is not None else 0
+    await iv.session.flush()
+
+
+async def _within_window(
+    iv: Interview, question: CandidateQuestion, turn_seq: int, text: str, input_kind: str,
+) -> str:
+    """The answer as the time allows it: refused before Ready; past its
+    window the words saved in time stand instead; an empty answer at the end
+    of the window is recorded as no answer."""
+    row = _turn_timing(iv.conversation, question)
+    if row is None:
+        return text
+    answer_window.require_ready(iv.conversation)
+    spent = await _spent_on_screen(iv)
+    if answer_window.over(spent, row, input_kind):
+        logger.info("interview.answer_after_window conversation_id=%s turn=%d", iv.conversation.id, turn_seq)
+        return answer_window.late_text(iv.conversation, turn_seq)
+    if not text and spent >= answer_window.window_seconds(row, input_kind):
+        return answer_window.NO_ANSWER_TEXT
+    return text
+
+
 def _record_degradation(iv: Interview, reason: str) -> None:
     composition = dict(iv.conversation.composition_json or {})
     composition["degradations"] = [
@@ -1001,11 +1039,11 @@ async def take_answer(
     """
     _require_open_prompt(iv, turn_seq)
     input_kind = await effective_input(iv.conversation, turn_seq, input_kind)
-    text = answer.strip()
+    question = await _on_screen(iv)
+    text = await _within_window(iv, question, turn_seq, answer.strip(), input_kind)
     if not text:
         raise HTTPException(status_code=422, detail=ANSWER_NEEDED_DETAIL)
     await proctoring_gate.require_active(iv.session, iv.conversation)
-    question = await _on_screen(iv)
     extra_kind = iv.conversation.pending_kind
     held = await _answer_row(iv, question) if extra_kind is not None else None
     held_json = dict(held.answer_json or {}) if held is not None else {}
@@ -1271,6 +1309,11 @@ async def save_draft(iv: Interview, *, turn_seq: int, answer: str) -> None:
     """Keep the unsent answer for the prompt on screen, so a reload restores
     it. A draft is never submitted for the candidate."""
     _require_open_prompt(iv, turn_seq)
+    row = _turn_timing(iv.conversation, await _on_screen(iv))
+    if row is not None:
+        answer_window.require_ready(iv.conversation)
+        if await _spent_on_screen(iv) > answer_window.whole_window(row) + get_settings().assessment_submit_grace_seconds:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=answer_window.TIME_OVER_DETAIL)
     iv.conversation.draft_answer_json = {"answer": answer}
     iv.conversation.draft_turn_seq = turn_seq
     iv.conversation.draft_saved_at = iv.now
@@ -1457,7 +1500,18 @@ async def view(iv: Interview) -> dict[str, Any]:
     number = conversation.next_question_index + 1 if running else total
     ledger = generation.ledger_of(conversation)
     on_screen = shown.get(conversation.pending_question_key or "") or {}
-    timing = TIMING.get(TIMING_FOLLOW_UP if conversation.pending_kind else str(on_screen.get("kind") or ""))
+    timing = answer_window.timing(on_screen.get("kind"), follow_up=conversation.pending_kind is not None)
+    # Until Ready the question on screen is hidden: it opens with its time.
+    awaiting_ready = bool(
+        running and conversation.pending_question_key and timing is not None
+        and not answer_window.is_ready(conversation)
+    )
+    if awaiting_ready:
+        for message in reversed(messages):
+            if message["speaker"] == "ai" and message["kind"] in AGENT_KINDS:
+                message["text"] = answer_window.HIDDEN
+                message.pop("code", None)
+                break
     clock = iv.clock
     pause_reason = clock.pause_reason if running and clock is not None else None
     draft = conversation.draft_answer_json or {}
@@ -1474,6 +1528,11 @@ async def view(iv: Interview) -> dict[str, Any]:
         "progress_label": coverage.progress_line(ledger) if running and ledger else "Conversation ended",
         "coverage_progress": coverage.progress(ledger) if ledger else [],
         "turn_timing": timing if running and conversation.pending_question_key else None,
+        "awaiting_ready": awaiting_ready,
+        "turn_elapsed_seconds": (
+            await _spent_on_screen(iv)
+            if running and conversation.pending_question_key and not awaiting_ready else 0
+        ),
         "turn_seq": conversation.turn_seq,
         "turn_kind": conversation.pending_kind or "main",
         "waiting": running and iv.waiting,

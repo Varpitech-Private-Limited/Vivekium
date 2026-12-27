@@ -164,6 +164,11 @@ export interface InterviewOut {
   /** One line per part, with no topic named. */
   coverage_progress: CoverageProgress[];
   turn_timing: TurnTiming | null;
+  /** The question on screen waits for Ready; its words arrive empty until
+   *  then. Ready opens it and starts its time. */
+  awaiting_ready: boolean;
+  /** Seconds since Ready on this turn, as the server counts them. */
+  turn_elapsed_seconds: number;
   /** The identity of the turn on screen. Every submission names it, and a
    *  submission naming a turn that is no longer current is refused with a
    *  409 and writes nothing. */

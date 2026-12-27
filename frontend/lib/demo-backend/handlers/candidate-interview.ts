@@ -130,6 +130,8 @@ function view(state: DemoState, application: Application) {
     progress_label: `Must-have needs: ${number} of ${total} covered`,
     coverage_progress: [{ label: "Must-have needs", covered: number, total }],
     turn_timing: null,
+    awaiting_ready: false,
+    turn_elapsed_seconds: 0,
     turn_seq: run.turnSeq,
     turn_kind: run.turnKind,
     waiting: Boolean(run.waiting) && !done,

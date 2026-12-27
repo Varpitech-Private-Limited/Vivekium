@@ -44,6 +44,7 @@ from app.schemas.assessment_conversation import (
     InvitationResolveOut,
     JoinStayAnswerIn,
     ReadinessOut,
+    ReadyIn,
 )
 from app.services import (
     assessment_consent,
@@ -492,6 +493,26 @@ async def save_draft(
     if isinstance(refused, JSONResponse):
         return refused
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/conversations/{conversation_id}/ready",
+    response_model=InterviewOut,
+    dependencies=[Depends(rate_limit("assessment_ready", limit=30, window=60))],
+)
+async def ready(
+    conversation_id: uuid.UUID,
+    body: ReadyIn,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
+) -> dict[str, Any] | JSONResponse:
+    """The candidate pressed Ready: the question on screen opens and its time
+    starts (Final Build Document section 5). A stale `turn_seq` is a 409."""
+    iv = await _interview_by_id(session, user, conversation_id)
+    refused = await _committed(turns.mark_ready(iv, turn_seq=body.turn_seq))
+    if isinstance(refused, JSONResponse):
+        return refused
+    return await turns.view(iv)
 
 
 # ── Consent: one text ────────────────────────────────────────────────────────

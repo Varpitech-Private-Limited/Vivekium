@@ -733,6 +733,16 @@ class Settings(BaseSettings):
     #: How late an answer may arrive and still be the candidate's own. Covers
     #: the request in flight at the moment the countdown reaches zero.
     assessment_submit_grace_seconds: int = 5
+    #: Seconds to think, to speak and to type for one answer, by kind of
+    #: question (Final Build Document section 5, "Speak or type"). The
+    #: question opens on Ready; the server keeps these windows
+    #: (`assessment_conversation.answer_window`). JSON in the environment.
+    interview_turn_seconds: dict[str, dict[str, int]] = {
+        "past_experience": {"think": 30, "speak": 120, "type": 180},
+        "work_situation": {"think": 60, "speak": 180, "type": 270},
+        "business": {"think": 90, "speak": 240, "type": 360},
+        "follow_up": {"think": 15, "speak": 90, "type": 135},
+    }
     #: The longest the clock waits on the next question being written. The
     #: `generation` pause is capped here; past it the interview ends as
     #: generation failed, with no charge.

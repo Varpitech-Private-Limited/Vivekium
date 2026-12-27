@@ -246,6 +246,35 @@ async def test_a_stale_turn_is_refused_with_nothing_written(candidate, world, ve
     assert len(await _answers(world)) == 1
 
 
+async def test_the_question_opens_on_ready_and_its_window_is_kept_by_the_server(
+    candidate, world, verdicts, monkeypatch,
+) -> None:
+    """Section 5: the question opens on Ready, an answer before it is refused;
+    past its window the words saved in time stand for the answer."""
+    from datetime import timedelta
+
+    with iw.client(candidate) as http:
+        tab = iw.Tab(http, world)
+        first = iw.ok(tab.start())
+        assert first["awaiting_ready"] is True and first["messages"][-1]["text"] == ""
+        assert tab.respond(iw.FULL, press_ready=False).status_code == 409
+        opened = iw.ok(tab.ready())
+        assert opened["awaiting_ready"] is False and opened["messages"][-1]["text"]
+        assert iw.ok(tab.ready())["turn_seq"] == opened["turn_seq"]
+        assert tab.draft("saved in time").status_code == 204
+        # The window ends: the Ready moment moves back past think + type + grace.
+        await cw.committed(
+            cw.sessions(),
+            "UPDATE assessment_conversations SET prompt_shown_at = prompt_shown_at - :gap "
+            "WHERE id = :c RETURNING id",
+            gap=timedelta(seconds=30 + 180 + 60), c=str(world.conversation),
+        )
+        assert tab.draft("too late").status_code == 409
+        iw.ok(tab.respond(iw.FULL))
+    answers = await _answers(world)
+    assert answers[0].answer_json["main"] == "saved in time"
+
+
 async def test_another_candidate_cannot_reach_this_interview(candidate, world, verdicts) -> None:
     factory = cw.sessions()
     stranger = await create_candidate_session(factory)
