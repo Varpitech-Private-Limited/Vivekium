@@ -9,6 +9,7 @@ export interface DictMetric {
   definition: string; purpose: string; formula: string; inputs: DictInput[]; rules: string[];
   shape: string; segment: string; empty: string; empty_reason: string; words: string[]; needs: string[];
   status: string | null; reason: string | null; missing_label: string | null; relation: string | null; measurable: boolean;
+  total: string | null;
 }
 export interface DictKind { kind: string; label: string; description: string; fields: FormFieldSpec[]; period_required: boolean; missing_reason: string; scope: string[]; unlocks: string[] }
 
@@ -55,7 +56,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": "Number of approved positions",
   "relation": "slots",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "filled_positions",
@@ -96,7 +98,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "slots",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "open_positions",
@@ -143,7 +146,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": "Number of approved positions",
   "relation": "slots",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "cancelled_positions",
@@ -178,7 +182,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "slots",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "fulfilment_rate",
@@ -219,7 +224,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": "Number of approved positions",
   "relation": "slots",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "open_position_ageing",
@@ -255,7 +261,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "slots",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "demand_change",
@@ -296,7 +303,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "reqs",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "demand_change_rate",
@@ -337,7 +345,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "reqs",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "time_to_fill",
@@ -386,7 +395,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "slots",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "open_requisition_age",
@@ -421,7 +431,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "reqs",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "time_to_hire",
@@ -463,7 +474,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": "Offer acceptance date",
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "time_to_shortlist",
@@ -504,7 +516,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "time_to_interview",
@@ -545,7 +558,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "interview_decision_turnaround",
@@ -586,7 +600,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "offer_approval_turnaround",
@@ -621,7 +636,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "offer_release_turnaround",
@@ -662,7 +678,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "offer_to_joining",
@@ -703,7 +720,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": "Offer acceptance date",
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "stage_turnaround",
@@ -739,7 +757,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "stages",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "sla_compliance",
@@ -782,7 +801,50 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "actions",
-  "measurable": true
+  "measurable": true,
+  "total": null
+ },
+ {
+  "id": "email_to_completion",
+  "section": "speed",
+  "title": "Days from the assessment email to completion",
+  "unit": "days",
+  "definition": "Days from the assessment email to the candidate completing the assessment.",
+  "purpose": "Shows how quickly invited candidates finish.",
+  "formula": "Completion date minus the date the email was sent",
+  "inputs": [
+   {
+    "label": "Assessment email sent",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "Assessment started and completed",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Only completed steps are averaged; the main figure is the median. Pending steps appear as ageing.",
+   "A step that ends before it starts is left out and reported as a data exception."
+  ],
+  "shape": "duration",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No activity has been recorded for this yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": true,
+  "total": null
  },
  {
   "id": "internal_recruitment_cost",
@@ -830,7 +892,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": null,
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "external_recruitment_cost",
@@ -890,7 +953,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": null,
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "total_recruitment_cost",
@@ -967,7 +1031,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": null,
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "cost_per_hire",
@@ -1052,7 +1117,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": null,
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "agency_cost_per_hire",
@@ -1093,7 +1159,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": null,
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "department_cost_per_hire",
@@ -1177,7 +1244,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": null,
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "budget_variance",
@@ -1261,7 +1329,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": null,
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "budget_utilisation",
@@ -1345,7 +1414,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": null,
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "sourcing_channel_cost",
@@ -1429,7 +1499,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": null,
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "sourcing_channel_cost_per_hire",
@@ -1519,7 +1590,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": null,
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "cost_of_vacancy",
@@ -1567,7 +1639,159 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": null,
-  "measurable": true
+  "measurable": true,
+  "total": null
+ },
+ {
+  "id": "credits_used",
+  "section": "cost",
+  "title": "Credits used",
+  "unit": "count",
+  "definition": "Credits used by V-HINT reports that became ready, by job, job level and month.",
+  "purpose": "Shows where credits go.",
+  "formula": "Credits used by ready reports minus credits returned",
+  "inputs": [
+   {
+    "label": "Credits used when a report is ready",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "A report uses 1, 2 or 4 credits by the job's level, once, when it is ready.",
+   "A job activated as new after 30 days is a new job, linked to the earlier one. A report belongs to the job it was written for, so it is never counted twice.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "sum",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No report has used credits yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "charges",
+  "measurable": true,
+  "total": null
+ },
+ {
+  "id": "credit_balance",
+  "section": "cost",
+  "title": "Credit balance",
+  "unit": "count",
+  "definition": "Credits the company has left.",
+  "purpose": "Shows how many reports the company can still receive.",
+  "formula": "Credits left in every plan that has not ended",
+  "inputs": [
+   {
+    "label": "Credits bought and the date they end",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Credits belong to the whole company, so the job filters do not change this figure."
+  ],
+  "shape": "sum",
+  "segment": "ends",
+  "empty": "waiting",
+  "empty_reason": "The company has no credits left.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "lots",
+  "measurable": true,
+  "total": null
+ },
+ {
+  "id": "credit_days_left",
+  "section": "cost",
+  "title": "Days left for credits",
+  "unit": "days",
+  "definition": "Days until the credits that end first.",
+  "purpose": "Shows when credits must be used or bought.",
+  "formula": "The date the first credits end minus today",
+  "inputs": [
+   {
+    "label": "Credits bought and the date they end",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Credits belong to the whole company, so the job filters do not change this figure.",
+   "If credits end on different dates, the nearest date counts.",
+   "Counts calendar days."
+  ],
+  "shape": "duration",
+  "segment": "ends",
+  "empty": "not_applicable",
+  "empty_reason": "No credits have an end date.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "lots",
+  "measurable": true,
+  "total": null
+ },
+ {
+  "id": "reports_waiting_for_credits",
+  "section": "cost",
+  "title": "Reports waiting for credits",
+  "unit": "count",
+  "definition": "Completed assessments whose report waits until credits are added.",
+  "purpose": "Shows reports the company will receive after buying a plan.",
+  "formula": "Count of completed assessments waiting for credits",
+  "inputs": [
+   {
+    "label": "Assessment started and completed",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "Credits used when a report is ready",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "What is waiting now, whatever the selected period.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "count",
+  "segment": "job",
+  "empty": "not_applicable",
+  "empty_reason": "No report is waiting for credits.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": true,
+  "total": null
  },
  {
   "id": "applications_received",
@@ -1602,7 +1826,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "shortlist_rate",
@@ -1643,7 +1868,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "interview_rate",
@@ -1684,7 +1910,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "interview_to_selection_rate",
@@ -1725,7 +1952,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "offer_rate",
@@ -1766,7 +1994,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "offer_acceptance_rate",
@@ -1807,7 +2036,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "offer_to_join_rate",
@@ -1848,7 +2078,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "accepted_offer_to_join_rate",
@@ -1889,7 +2120,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "stage_drop_off_rate",
@@ -1924,7 +2156,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "stages",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "stage_conversion_rate",
@@ -1958,7 +2191,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "stages",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "diversity_funnel",
@@ -1990,32 +2224,34 @@ export const METRICS: DictMetric[] = [
   "reason": "Vivekium does not collect demographic attributes and never infers them.",
   "missing_label": null,
   "relation": null,
-  "measurable": false
+  "measurable": false,
+  "total": null
  },
  {
-  "id": "vhint_overall_result",
-  "section": "quality",
-  "title": "V-HINT overall result",
+  "id": "ai_match_grades",
+  "section": "funnel",
+  "title": "AI Match grades",
   "unit": "words",
-  "definition": "How many analysed applications received each overall V-HINT word.",
-  "purpose": "Shows how well candidates fit the jobs.",
-  "formula": "Count of V-HINT Analyses by overall word",
+  "definition": "How many candidates hold each AI Match grade.",
+  "purpose": "Shows the resumes the team can choose from.",
+  "formula": "Count of candidates by AI Match grade",
   "inputs": [
    {
-    "label": "V-HINT Analysis",
+    "label": "AI Match of the resume",
     "source": "Automatic Vivekium Capture",
     "entered_by": "System",
     "kind": null
    }
   ],
   "rules": [
-   "Uses the V-HINT engine's own words. No score is shown and nothing is averaged.",
-   "The latest Analysis of each application. Analyses are deleted 30 days after a job closes."
+   "Counts every candidate on the job's list: applied, uploaded or matched, once each. Archived candidates are left out.",
+   "A resume AI Matching has not read yet is shown as Not matched yet.",
+   "Each number opens the candidates or jobs behind it."
   ],
   "shape": "words",
-  "segment": "department",
+  "segment": "job",
   "empty": "waiting",
-  "empty_reason": "No V-HINT Analysis has been written yet.",
+  "empty_reason": "No candidate is on a job yet.",
   "words": [
    "Counted",
    "Not counted"
@@ -2024,8 +2260,179 @@ export const METRICS: DictMetric[] = [
   "status": null,
   "reason": null,
   "missing_label": null,
-  "relation": "analyses",
-  "measurable": false
+  "relation": "people",
+  "measurable": false,
+  "total": "candidates"
+ },
+ {
+  "id": "ai_match_sent",
+  "section": "funnel",
+  "title": "AI Match of candidates sent the assessment",
+  "unit": "words",
+  "definition": "How many candidates of each AI Match grade were sent the assessment email.",
+  "purpose": "Shows whether the assessment goes to the best matched resumes.",
+  "formula": "Count of candidates sent the assessment, by their AI Match grade when it was sent",
+  "inputs": [
+   {
+    "label": "AI Match of the resume",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "Assessment email sent",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Counts every candidate on the job's list: applied, uploaded or matched, once each. Archived candidates are left out.",
+   "The grade is the one the candidate held when the email was sent.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "words",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No assessment email has been sent yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": false,
+  "total": "sent the assessment"
+ },
+ {
+  "id": "assessments_sent",
+  "section": "funnel",
+  "title": "Assessments sent",
+  "unit": "count",
+  "definition": "Candidates who were sent the one assessment email.",
+  "purpose": "Shows how many candidates were invited.",
+  "formula": "Count of candidates sent the assessment email",
+  "inputs": [
+   {
+    "label": "Assessment email sent",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Counts every candidate on the job's list: applied, uploaded or matched, once each. Archived candidates are left out.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "count",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No assessment email has been sent yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": true,
+  "total": null
+ },
+ {
+  "id": "assessments_completed",
+  "section": "funnel",
+  "title": "Assessments completed",
+  "unit": "count",
+  "definition": "Candidates who completed the assessment.",
+  "purpose": "Shows how many invited candidates finished.",
+  "formula": "Count of candidates who completed the assessment",
+  "inputs": [
+   {
+    "label": "Assessment email sent",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "Assessment started and completed",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Counts every candidate on the job's list: applied, uploaded or matched, once each. Archived candidates are left out.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "count",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No assessment email has been sent yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": true,
+  "total": null
+ },
+ {
+  "id": "assessment_status",
+  "section": "funnel",
+  "title": "Where each assessment stands",
+  "unit": "words",
+  "definition": "Candidates sent the assessment: not started, in progress, report being written, waiting for credits, report ready or report failed.",
+  "purpose": "Shows where invited candidates are.",
+  "formula": "Count of candidates sent the assessment, by where it stands",
+  "inputs": [
+   {
+    "label": "Assessment email sent",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "Assessment started and completed",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "V-HINT Analysis",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Counts every candidate on the job's list: applied, uploaded or matched, once each. Archived candidates are left out.",
+   "Completed is report being written, waiting for credits, report ready and report failed together.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "words",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No assessment email has been sent yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": false,
+  "total": "sent the assessment"
  },
  {
   "id": "vhint_parameter_result",
@@ -2060,56 +2467,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "parameters",
-  "measurable": false
- },
- {
-  "id": "joining_prediction_accuracy",
-  "section": "quality",
-  "title": "Joining prediction accuracy",
-  "unit": "percent",
-  "definition": "How often the V-HINT joining word matched what the candidate then did.",
-  "purpose": "Shows whether the prediction can be relied on.",
-  "formula": "Correct joining predictions ÷ predictions with a known joining outcome × 100",
-  "inputs": [
-   {
-    "label": "V-HINT Analysis",
-    "source": "Automatic Vivekium Capture",
-    "entered_by": "System",
-    "kind": null
-   },
-   {
-    "label": "Prediction words",
-    "source": "Central HR Configuration",
-    "entered_by": "HR",
-    "kind": "prediction_rule"
-   },
-   {
-    "label": "Actual joining date",
-    "source": "Automatic Vivekium Capture",
-    "entered_by": "System",
-    "kind": null
-   }
-  ],
-  "rules": [
-   "Counts only offers that ended in a joining or a refusal. An offer the company withdrew says nothing about the candidate.",
-   "A prediction is never treated as a result."
-  ],
-  "shape": "ratio",
-  "segment": "department",
-  "empty": "waiting",
-  "empty_reason": "No predicted candidate has a known joining outcome yet.",
-  "words": [
-   "Correct",
-   "Incorrect"
-  ],
-  "needs": [
-   "prediction_rule:joining"
-  ],
-  "status": null,
-  "reason": null,
-  "missing_label": null,
-  "relation": "predictions",
-  "measurable": true
+  "measurable": false,
+  "total": "analysed"
  },
  {
   "id": "stay_prediction_accuracy",
@@ -2165,7 +2524,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "predictions",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "early_attrition_rate",
@@ -2214,7 +2574,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": "Post-joining outcome",
   "relation": "joiners",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "quality_of_hire",
@@ -2252,7 +2613,8 @@ export const METRICS: DictMetric[] = [
   "reason": "Needs post-joining performance, probation and ramp-up results, and approved weights. Vivekium holds none of them.",
   "missing_label": null,
   "relation": null,
-  "measurable": false
+  "measurable": false,
+  "total": null
  },
  {
   "id": "candidate_nps",
@@ -2284,7 +2646,296 @@ export const METRICS: DictMetric[] = [
   "reason": "Vivekium has no candidate survey.",
   "missing_label": null,
   "relation": null,
-  "measurable": false
+  "measurable": false,
+  "total": null
+ },
+ {
+  "id": "vhint_overall_result",
+  "section": "quality",
+  "title": "V-HINT Overall Analysis",
+  "unit": "words",
+  "definition": "How many candidates received each Overall Analysis grade.",
+  "purpose": "Shows how well candidates fit each job.",
+  "formula": "Count of V-HINT Analyses by Overall Analysis grade",
+  "inputs": [
+   {
+    "label": "V-HINT Analysis",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Uses the V-HINT engine's own words. No score is shown and nothing is averaged.",
+   "The latest Analysis of each candidate, in today's grades: Very High, High, Medium, Low and Not enough information.",
+   "A job activated as new after 30 days is a new job, linked to the earlier one. A report belongs to the job it was written for, so it is never counted twice.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "words",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No V-HINT Analysis has been written yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": false,
+  "total": "analysed"
+ },
+ {
+  "id": "ai_match_vhint_differ",
+  "section": "quality",
+  "title": "Where AI Match and V-HINT differ",
+  "unit": "words",
+  "definition": "Candidates whose Overall Analysis grade sits at a different place from their AI Match grade.",
+  "purpose": "Shows where the assessment found more, or less, than the resume showed.",
+  "formula": "Count of analysed candidates whose two grades differ, by the pair of grades",
+  "inputs": [
+   {
+    "label": "AI Match of the resume",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "V-HINT Analysis",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Each number opens the candidates or jobs behind it.",
+   "Highly Matching sits beside Very High, Matching beside High, Partly Matching beside Medium and Not Matching beside Low. Not enough information is left out."
+  ],
+  "shape": "words",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No analysed candidate has grades that differ.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": false,
+  "total": "candidates"
+ },
+ {
+  "id": "agreed_results_source",
+  "section": "quality",
+  "title": "Where the agreed results came from",
+  "unit": "words",
+  "definition": "Each job's agreed results, by whether the company uploaded them, our agents recommended them, or the company wrote them.",
+  "purpose": "Shows how jobs set the measures candidates are assessed against.",
+  "formula": "Count of agreed results by where they came from",
+  "inputs": [
+   {
+    "label": "Agreed results",
+    "source": "Job Creation",
+    "entered_by": "HR",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "words",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No job has agreed results yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "measures",
+  "measurable": false,
+  "total": "agreed results"
+ },
+ {
+  "id": "agreed_result_reached",
+  "section": "quality",
+  "title": "Agreed results reached",
+  "unit": "words",
+  "definition": "For each agreed result, how many analysed candidates were Reached, Not reached or Not clear.",
+  "purpose": "Shows which of the company's own measures candidates have met before.",
+  "formula": "Count of analysed candidates by agreed result and its finding",
+  "inputs": [
+   {
+    "label": "Agreed results",
+    "source": "Job Creation",
+    "entered_by": "HR",
+    "kind": null
+   },
+   {
+    "label": "V-HINT Analysis",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Uses the V-HINT engine's own words. No score is shown and nothing is averaged.",
+   "From the candidate's own answers. A result not asked is Not clear.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "words",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No V-HINT Analysis has graded an agreed result yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "reached",
+  "measurable": false,
+  "total": "analysed"
+ },
+ {
+  "id": "performance_after_joining",
+  "section": "quality",
+  "title": "Performance after joining",
+  "unit": "words",
+  "definition": "How many analysed candidates received each Performance after joining grade.",
+  "purpose": "Shows how candidates are likely to perform against the company's own measures.",
+  "formula": "Count of V-HINT Analyses by Performance after joining grade",
+  "inputs": [
+   {
+    "label": "Agreed results",
+    "source": "Job Creation",
+    "entered_by": "HR",
+    "kind": null
+   },
+   {
+    "label": "V-HINT Analysis",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Uses the V-HINT engine's own words. No score is shown and nothing is averaged.",
+   "A likelihood written in the report, never a result.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "words",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No V-HINT Analysis has a Performance after joining grade yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": false,
+  "total": "analysed"
+ },
+ {
+  "id": "compensation_fit",
+  "section": "quality",
+  "title": "Compensation",
+  "unit": "words",
+  "definition": "Candidates whose expected pay is Matching, Marginally matching, Not matching or Not stated.",
+  "purpose": "Shows whether the budget suits the candidates.",
+  "formula": "Count of candidates by Compensation",
+  "inputs": [
+   {
+    "label": "Expected pay, the job's budget and its limit",
+    "source": "Job Creation",
+    "entered_by": "HR",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Counts every candidate on the job's list: applied, uploaded or matched, once each. Archived candidates are left out.",
+   "Only jobs with a budget are counted. Nobody's pay is shown.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "words",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No job with a budget has candidates yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": false,
+  "total": "candidates"
+ },
+ {
+  "id": "join_grade_outcome",
+  "section": "quality",
+  "title": "Likely to join beside what happened",
+  "unit": "words",
+  "definition": "Each Likely to join grade beside what happened: Offer, Joined or Withdrew.",
+  "purpose": "Shows how the Likely to join grade compares with what candidates did.",
+  "formula": "Count of analysed candidates by Likely to join grade and what happened",
+  "inputs": [
+   {
+    "label": "V-HINT Analysis",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "Offer sent",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "Actual joining date",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Uses the V-HINT engine's own words. No score is shown and nothing is averaged.",
+   "Withdrew is an offer the candidate declined, or Not shortlisted because the candidate withdrew.",
+   "A grade is never treated as a result.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "words",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No analysed candidate has an offer, a joining or a withdrawal yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": false,
+  "total": "with an outcome"
  },
  {
   "id": "stakeholder_sla_compliance",
@@ -2327,7 +2978,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "actions",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "profile_review_turnaround",
@@ -2368,7 +3020,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "interview_feedback_turnaround",
@@ -2409,7 +3062,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "actions",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "approval_turnaround",
@@ -2444,7 +3098,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "actions",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "overdue_actions",
@@ -2487,7 +3142,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "actions",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "stakeholder_waiting_time",
@@ -2522,7 +3178,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "actions",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "recruiter_active_requisitions",
@@ -2557,7 +3214,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "recruiters",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "recruiter_open_applications",
@@ -2592,7 +3250,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "actions",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "recruiter_delivery",
@@ -2639,7 +3298,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "apps",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "interviewer_calibration",
@@ -2671,7 +3331,134 @@ export const METRICS: DictMetric[] = [
   "reason": "Vivekium has no structured interviewer scorecards to compare.",
   "missing_label": null,
   "relation": null,
-  "measurable": false
+  "measurable": false,
+  "total": null
+ },
+ {
+  "id": "report_to_decision",
+  "section": "team",
+  "title": "Days from report ready to decision",
+  "unit": "days",
+  "definition": "Days from the V-HINT report being ready to Shortlist, Hold or Not shortlisted.",
+  "purpose": "Shows how long candidates wait for a decision.",
+  "formula": "First decision date minus the date the report was ready",
+  "inputs": [
+   {
+    "label": "V-HINT Analysis",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "Shortlist, Hold or Not shortlisted, with the person and date",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Only completed steps are averaged; the main figure is the median. Pending steps appear as ageing.",
+   "A step that ends before it starts is left out and reported as a data exception."
+  ],
+  "shape": "duration",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No activity has been recorded for this yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": true,
+  "total": null
+ },
+ {
+  "id": "waiting_for_decision",
+  "section": "team",
+  "title": "Candidates waiting for a decision",
+  "unit": "count",
+  "definition": "Candidates with a ready report and no Shortlist, Hold or Not shortlisted yet.",
+  "purpose": "Shows decisions the team still owes.",
+  "formula": "Count of candidates with a ready report and no decision",
+  "inputs": [
+   {
+    "label": "V-HINT Analysis",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "Shortlist, Hold or Not shortlisted, with the person and date",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "What is waiting now, whatever the selected period.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "count",
+  "segment": "job",
+  "empty": "not_applicable",
+  "empty_reason": "No candidate with a ready report is waiting.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": true,
+  "total": null
+ },
+ {
+  "id": "not_shortlisted_reasons",
+  "section": "team",
+  "title": "Not shortlisted reasons",
+  "unit": "words",
+  "definition": "How many candidates were Not shortlisted for each reason, with the text written for Other.",
+  "purpose": "Shows why candidates are not taken forward. The reason is the company's and never reaches the candidate.",
+  "formula": "Count of Not shortlisted candidates by reason",
+  "inputs": [
+   {
+    "label": "Shortlist, Hold or Not shortlisted, with the person and date",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "Not shortlisted reason",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Each candidate's latest Not shortlisted reason.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "words",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No candidate has been Not shortlisted with a reason yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "people",
+  "measurable": false,
+  "total": "Not shortlisted"
  },
  {
   "id": "requirement_completeness",
@@ -2707,7 +3494,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "reqs",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "approval_compliance",
@@ -2748,7 +3536,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "reqs",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "scope_change_rate",
@@ -2789,7 +3578,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "reqs",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "priority_change_count",
@@ -2823,7 +3613,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "reqs",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "exception_rate",
@@ -2858,7 +3649,8 @@ export const METRICS: DictMetric[] = [
   "reason": null,
   "missing_label": null,
   "relation": "reqs",
-  "measurable": true
+  "measurable": true,
+  "total": null
  },
  {
   "id": "requirement_feasibility",
@@ -2890,7 +3682,8 @@ export const METRICS: DictMetric[] = [
   "reason": "Needs an approved talent market data source and method. The number of applicants does not show feasibility.",
   "missing_label": null,
   "relation": null,
-  "measurable": false
+  "measurable": false,
+  "total": null
  },
  {
   "id": "competitor_talent_movement",
@@ -2922,7 +3715,123 @@ export const METRICS: DictMetric[] = [
   "reason": "Needs a licensed and validated external data source.",
   "missing_label": null,
   "relation": null,
-  "measurable": false
+  "measurable": false,
+  "total": null
+ },
+ {
+  "id": "job_changes_before_publishing",
+  "section": "governance",
+  "title": "Job changes before publishing",
+  "unit": "words",
+  "definition": "How often each job was changed before it was published, what was changed and by whom.",
+  "purpose": "Shows how settled a job is when it is published.",
+  "formula": "Count of saved changes before publishing, by what changed",
+  "inputs": [
+   {
+    "label": "Job edits before publishing, with the person and date",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   },
+   {
+    "label": "Publishing date",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Each save counts once for each part it changed.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "words",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No job was changed before publishing.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "job_changes",
+  "measurable": false,
+  "total": "changes"
+ },
+ {
+  "id": "jobs_by_validity",
+  "section": "governance",
+  "title": "Jobs under the 30-day rule",
+  "unit": "words",
+  "definition": "Published jobs that are active, closed or past their 30 days.",
+  "purpose": "Shows which jobs can still take new assessments.",
+  "formula": "Count of published jobs by where they stand",
+  "inputs": [
+   {
+    "label": "Publishing date",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "A job is valid for 30 days from publishing. Closing does not stop the count.",
+   "A job activated as new after 30 days is a new job, linked to the earlier one. A report belongs to the job it was written for, so it is never counted twice.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "words",
+  "segment": "job",
+  "empty": "waiting",
+  "empty_reason": "No job has been published yet.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "jobs",
+  "measurable": false,
+  "total": "jobs"
+ },
+ {
+  "id": "job_days_left",
+  "section": "governance",
+  "title": "Days left for active jobs",
+  "unit": "days",
+  "definition": "Days left of the 30 days, for each active job.",
+  "purpose": "Shows which jobs end soon.",
+  "formula": "The job's 30th day minus today",
+  "inputs": [
+   {
+    "label": "Publishing date",
+    "source": "Automatic Vivekium Capture",
+    "entered_by": "System",
+    "kind": null
+   }
+  ],
+  "rules": [
+   "Counts calendar days, as the job page does.",
+   "Each number opens the candidates or jobs behind it."
+  ],
+  "shape": "duration",
+  "segment": "job",
+  "empty": "not_applicable",
+  "empty_reason": "No job is active.",
+  "words": [
+   "Counted",
+   "Not counted"
+  ],
+  "needs": [],
+  "status": null,
+  "reason": null,
+  "missing_label": null,
+  "relation": "jobs",
+  "measurable": true,
+  "total": null
  }
 ];
 export const KINDS: DictKind[] = [
@@ -3764,7 +4673,7 @@ export const KINDS: DictKind[] = [
  {
   "kind": "prediction_rule",
   "label": "Prediction words",
-  "description": "Which V-HINT words mean the candidate was expected to join or to stay.",
+  "description": "Which Likely to stay grades mean the candidate was expected to stay. Likely to join is shown beside what happened, so it needs no words.",
   "fields": [
    {
     "key": "prediction",
@@ -3772,10 +4681,6 @@ export const KINDS: DictKind[] = [
     "type": "select",
     "required": true,
     "options": [
-     {
-      "value": "joining",
-      "label": "Likely to join"
-     },
      {
       "value": "stay",
       "label": "Likely to stay"
@@ -3817,7 +4722,6 @@ export const KINDS: DictKind[] = [
    "prediction"
   ],
   "unlocks": [
-   "Joining prediction accuracy",
    "Stay prediction accuracy"
   ]
  },
@@ -4001,6 +4905,10 @@ export const KINDS: DictKind[] = [
       "label": "Deadlines met"
      },
      {
+      "value": "email_to_completion",
+      "label": "Days from the assessment email to completion"
+     },
+     {
       "value": "internal_recruitment_cost",
       "label": "Internal recruitment cost"
      },
@@ -4045,6 +4953,22 @@ export const KINDS: DictKind[] = [
       "label": "Cost of vacancy"
      },
      {
+      "value": "credits_used",
+      "label": "Credits used"
+     },
+     {
+      "value": "credit_balance",
+      "label": "Credit balance"
+     },
+     {
+      "value": "credit_days_left",
+      "label": "Days left for credits"
+     },
+     {
+      "value": "reports_waiting_for_credits",
+      "label": "Reports waiting for credits"
+     },
+     {
       "value": "applications_received",
       "label": "Applications received"
      },
@@ -4085,8 +5009,12 @@ export const KINDS: DictKind[] = [
       "label": "Stage conversion rate"
      },
      {
-      "value": "joining_prediction_accuracy",
-      "label": "Joining prediction accuracy"
+      "value": "assessments_sent",
+      "label": "Assessments sent"
+     },
+     {
+      "value": "assessments_completed",
+      "label": "Assessments completed"
      },
      {
       "value": "stay_prediction_accuracy",
@@ -4133,6 +5061,14 @@ export const KINDS: DictKind[] = [
       "label": "Recruiter delivery"
      },
      {
+      "value": "report_to_decision",
+      "label": "Days from report ready to decision"
+     },
+     {
+      "value": "waiting_for_decision",
+      "label": "Candidates waiting for a decision"
+     },
+     {
       "value": "requirement_completeness",
       "label": "Requirement completeness"
      },
@@ -4151,6 +5087,10 @@ export const KINDS: DictKind[] = [
      {
       "value": "exception_rate",
       "label": "Exception rate"
+     },
+     {
+      "value": "job_days_left",
+      "label": "Days left for active jobs"
      }
     ],
     "hint": null,

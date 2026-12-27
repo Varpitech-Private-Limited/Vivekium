@@ -1064,7 +1064,7 @@ async def detail(
         result = judge(ctx, metric, rows[metric.id])
         if metric.shape == "words":
             options = {"word": "Word", "job": "Requisition"}
-            by = by if by in options else "word"
+            by = segment_by if segment_by in options else "word"
             segments = await _word_segments(ctx, metric, by, result.sample_size) if rows[metric.id]["words"] else []
         elif metric.id == "recruiter_delivery" and by == "stakeholder":
             segments = await _delivery(ctx, metric)

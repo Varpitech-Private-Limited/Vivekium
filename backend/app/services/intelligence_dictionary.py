@@ -958,4 +958,8 @@ _RULES: tuple[Metric, ...] = (
     ),
 )
 
-METRICS: dict[str, Metric] = {metric.id: metric for metric in (*_ALL, *_RULES)}
+#: In section order, each section's measures in the order written.
+METRICS: dict[str, Metric] = {
+    metric.id: metric
+    for metric in sorted((*_ALL, *_RULES), key=lambda m: [s.key for s in SECTIONS].index(m.section))
+}

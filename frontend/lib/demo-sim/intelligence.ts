@@ -188,6 +188,12 @@ interface AppRow {
 }
 
 
+/** A grade stored before the Final Build words, in today's word (section 15). */
+const TODAY: Record<string, string> = {
+  "Highly Matching": "Very High", Matching: "High", "Partly Matching": "Medium", "Not Matching": "Low",
+  "Not assessed": "Not enough information",
+};
+
 function owners(ctx: Pick<Ctx, "state">, info: JobInfo): { role: string; label: string; name: string }[] {
   const seats = ctx.state.access.assignments
     .filter((seat) => seat.jobId === info.id)
@@ -248,7 +254,7 @@ function liveApp(ctx: Ctx, info: JobInfo, application: Application): AppRow {
     exited: outcome?.exited_on ?? null,
     observed: outcome?.observed_on ?? null,
     rejected: application.stage === "Closed" && application.outcome !== "Selected" ? when((entry) => entry.stage === "Closed") : null,
-    phrase: report ? report.overall : null,
+    phrase: report ? TODAY[report.overall] ?? report.overall : null,
     params: report ? Object.entries(report.parameters).flatMap(([label, { grade }]) => (grade ? [[label, grade] as [string, string]] : [])) : [],
     joinWord: null,
     stayWord: null,
@@ -1136,7 +1142,7 @@ export function detail(ctx: Ctx, id: string, segmentBy: string | null, word: str
   let found: Result;
   let list: { records: MetricDetail["records"]; total: number } = { records: [], total: 0 };
   let options: Record<string, string> = {};
-  let by = segmentBy || metric.segment;
+  let by = segmentBy || (metric.shape === "words" ? "word" : metric.segment);
   if (metric.shape === "cost") {
     const book = ledger(ctx);
     found = judgeCost(ctx, book, metric.id);
@@ -1167,7 +1173,8 @@ export function detail(ctx: Ctx, id: string, segmentBy: string | null, word: str
       segments = delivery(ctx, spec);
     } else {
       options = Object.fromEntries(Object.entries(segmentsOf(metric)).map(([key, [label]]) => [key, label]));
-      if (!(by in options)) by = metric.segment;
+      // The demo holds no credits rows, so their own groupings fall back to the department.
+      if (!(by in options)) by = metric.segment in options ? metric.segment : "department";
       segments = relationSegments(ctx, metric, spec, by);
     }
     list = records(ctx, metric, spec, metric.shape === "words" ? word : null);
