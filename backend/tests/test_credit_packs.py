@@ -102,7 +102,7 @@ async def test_trial_is_bought_once_and_unknown_plans_are_refused(monkeypatch) -
             quotes = await credit_packs.quote(session, tenant)
             assert [(q.id, q.available) for q in quotes][0] == ("trial", False)
             assert all(q.available for q in quotes[1:])
-            with pytest.raises(ValueError, match="once per company"):
+            with pytest.raises(ValueError, match="available once for each company"):
                 await credit_packs.create_purchase(session, tenant, None, plan_id="trial")
             await session.rollback()
     finally:

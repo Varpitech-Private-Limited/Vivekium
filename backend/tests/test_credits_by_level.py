@@ -9,7 +9,7 @@ document 2026-12-27, sections 1 item 2, 2, 11 and 15), against real Postgres.
 * a report already paid for under the old completion charge is not charged
   again, and the migration's refund returns a charge for a report that never
   became ready, once, with an audit row;
-* the Trial is once per company across accounts (name, domain or GST), and
+* the Trial is once per company across accounts (the verified registration domain refuses; a name or GSTIN match is reviewed), and
   its reminders are each sent once.
 """
 from __future__ import annotations
@@ -368,9 +368,9 @@ async def _checkout(factory, tenant_id) -> str:
     from app.models.tenant import Tenant
 
     async with factory() as s:
-        await s.execute(text("SELECT set_config('app.bypass_rls', 'on', false)"))
         try:
             async with s.begin():
+                await s.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
                 tenant = await s.get(Tenant, tenant_id)
                 await credit_packs.grant_free_purchase(s, tenant, None, "trial")
             return "granted"
