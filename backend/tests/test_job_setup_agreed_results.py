@@ -165,6 +165,41 @@ def test_mixed_delimiters_start_a_new_table_and_ragged_rows_are_dropped() -> Non
         assert gone not in cleaned, gone
 
 
+def test_a_data_row_saying_score_never_reopens_a_dropped_column() -> None:
+    sheet = "\n".join([
+        "Employee Name\tKRA\tTarget",
+        "Ravi Kumar\tImprove customer feedback score\tTarget above last year",
+        "Meena Iyer\tFaster refunds\tTarget within a week",
+    ])
+    cleaned = job_settings.clean_sheet_text(sheet)
+    assert "Ravi" not in cleaned and "Meena" not in cleaned
+    assert "Improve customer feedback score | Target above last year" in cleaned
+
+
+def test_a_later_header_only_adds_dropped_columns() -> None:
+    sheet = "\n".join([
+        "Employee Name\tKRA\tTarget\tWeightage",
+        "Ravi Kumar\tAudits closed\tBy March\tHigh",
+        "KRA\tTarget\tWeightage\tRating",
+        "Meena Iyer\tRefunds fast\tIn a week\t4",
+    ])
+    cleaned = job_settings.clean_sheet_text(sheet)
+    assert "Ravi" not in cleaned and "Meena" not in cleaned
+    assert "Refunds fast | In a week" in cleaned and "| 4" not in cleaned
+
+
+@pytest.mark.parametrize("line", ["Comments: a, b, c", "Employee name: Kumar, Ravi", "Rating: 4"])
+def test_a_line_labelled_with_a_person_or_a_rating_is_dropped_whole(line: str) -> None:
+    assert job_settings.clean_sheet_text(f"Collections closed on time\n{line}") == (
+        "Collections closed on time"
+    )
+
+
+def test_prose_with_commas_is_not_a_table() -> None:
+    text = "Collections, audits and refunds closed on time"
+    assert job_settings.clean_sheet_text(text) == text
+
+
 async def test_suggested_results_are_results_not_duties_and_carry_no_target(monkeypatch) -> None:
     """Item 15: a duty is sent back, and a target the model writes anyway is dropped."""
     replies = iter([

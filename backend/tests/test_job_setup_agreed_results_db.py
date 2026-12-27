@@ -201,3 +201,19 @@ async def test_creation_suggests_a_level_and_asks_a_model_only_when_the_rules_ca
     await asyncio.to_thread(tasks.suggest_job_level, *asked.args)
     assert (await _row(w))["suggested_level"] == "Managerial"
     assert job_settings.assessed_level_note("Junior", "Managerial") == "Assessed at Junior level"
+
+
+async def test_a_department_scoped_reader_never_sees_the_leaders_words(world) -> None:
+    """The leadership read is company-wide: a principal confined to one
+    department is refused it even while holding the capability."""
+    w = world
+    ceo = await lx.add_leader(w, "ceo")
+    await lx.save(w, ceo, goals=lx.CEO_LINE, requirements=lx.MD_LINE)
+    finance = await lx.add_department(w, "Finance")
+    await lx.set_job_department(w, finance, "Finance")
+    await http.sql(w, "UPDATE users SET department_id = :d WHERE id = :u", d=finance, u=w.client)
+    async with http.api(w) as api:
+        view = (await api.http.get(_settings(w))).json()
+        raised = await api.http.put(_settings(w), json={"leaders_disagree": True})
+    assert view["can_read_leaders"] is False and view["leaders"] == []
+    assert raised.status_code == 403, raised.text

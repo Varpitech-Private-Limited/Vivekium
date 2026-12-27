@@ -50,6 +50,7 @@ from app.services import assessment_video_access as video_access
 from app.services import (
     audit,
     bgv_workflow,
+    department_access,
     direct_uploads,
     hiring_approvals,
     job_access,
@@ -139,9 +140,11 @@ async def _settings_out(session: AsyncSession, user: CurrentUser, job: Job) -> d
 
 
 async def _may_read_leaders(session: AsyncSession, user: CurrentUser) -> bool:
+    """`view_leadership_intelligence`, company-wide as the leadership read is
+    (`require_organisation_wide`): a department-scoped grant never reads it."""
     return await rbac.has_capability(
         session, user.tenant_id, user.role, caps.VIEW_LEADERSHIP_INTELLIGENCE, user.user_id
-    )
+    ) and await department_access.department_scope(session, user) is None
 
 
 async def _reanalyse(session: AsyncSession, job_id: uuid.UUID) -> None:

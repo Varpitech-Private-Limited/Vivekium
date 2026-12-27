@@ -347,21 +347,41 @@ def _personal(cell: str) -> bool:
     return bool(_PERSONAL.search(cell)) or cell.strip().lower() in _PERSONAL_EXACT
 
 
-#: A header row names what is measured: one of these beside a personal label
-#: tells a header from a data row that happens to say "score".
-_MEASURE_HEADER = _words(
-    "kra", "kras", "kpi", "kpis", "okr", "okrs", "objective", "objectives", "goal", "goals",
-    "measure", "measures", "metric", "metrics", "target", "targets", "weight", "weightage",
-    "importance", "key result", "key results", "result area", "description", "timeline",
+#: What a header cell may say: a short label from one of two vocabularies,
+#: with at most two qualifying words before it ("Final Rating", "Manager
+#: Comments") and a bracket after it ("Rating (1 to 5)"). A data cell such as
+#: "Improve customer feedback score" is not a label.
+_PERSONAL_VOCAB = (
+    r"employee(?:'s)? name|name of (?:the )?employee|full name|appraisee name|emp id|"
+    r"employee id|employee code|staff id|appraisee|appraiser|reviewer|reviewed by|"
+    r"manager name|ratings?|rated|scores?|comments?|remarks?|feedback|self[ -]assessment|"
+    r"achieved|actual|signature|name|employee|designation|manager"
 )
+_MEASURE_VOCAB = (
+    r"kras?|kpis?|okrs?|objectives?|goals?|measures?|metrics?|targets?|weight(?:age)?|"
+    r"importance|key results?|result areas?|description|timeline"
+)
+
+
+def _label_pattern(vocab: str) -> re.Pattern[str]:
+    return re.compile(
+        rf"(?:[a-z]+\s+){{0,2}}(?:{vocab})(?:\s*\([^)]*\))?", re.IGNORECASE
+    )
+
+
+_PERSONAL_LABEL = _label_pattern(_PERSONAL_VOCAB)
+_MEASURE_LABEL = _label_pattern(_MEASURE_VOCAB)
 _DELIMITERS = ("\t", "|", ";", ",")
 _QUOTED = re.compile(r'"[^"]*"')
+#: A comma followed by a space is prose ("a, b and c"), never a column break.
+_CSV_COMMA = re.compile(r",(?! )")
 
 
 def _delimiter(line: str) -> str | None:
     """The line's own delimiter: the one it uses most outside quoted cells."""
     bare = _QUOTED.sub("", line)
-    counts = {d: bare.count(d) for d in _DELIMITERS}
+    counts = {d: bare.count(d) for d in _DELIMITERS if d != ","}
+    counts[","] = len(_CSV_COMMA.findall(bare))
     best = max(_DELIMITERS, key=lambda d: counts[d])
     return best if counts[best] else None
 
@@ -375,21 +395,32 @@ def _cells(line: str, delimiter: str) -> list[str]:
 
 
 def _is_header(cells: list[str]) -> bool:
-    """A later row that labels a person's column beside a measure."""
-    return any(_personal(c) for c in cells) and any(_MEASURE_HEADER.search(c) for c in cells)
+    """A later header row: every cell a short label, more than one of them,
+    and at least one naming a person, a rating or a comment."""
+    filled = [cell for cell in cells if cell]
+    personal = [c for c in filled if _PERSONAL_LABEL.fullmatch(c)]
+    labels = [c for c in filled if _PERSONAL_LABEL.fullmatch(c) or _MEASURE_LABEL.fullmatch(c)]
+    return len(filled) > 1 and len(labels) == len(filled) and bool(personal)
+
+
+def _labelled_personal(line: str) -> bool:
+    """"Employee name: Kumar, Ravi" or "Comments: a, b, c": the text before
+    the first colon names a person, a rating or a comment."""
+    return ":" in line and _personal(line.split(":", 1)[0])
 
 
 def clean_sheet_text(text: str) -> str:
     """Remove people's names, ratings and comments from an appraisal sheet or a
     pasted list, keeping what is measured, the target and its importance.
 
-    A table is a run of lines sharing one delimiter (tab, pipe, semicolon or
-    comma; quoted cells read as one). Its first row, and any later row that
-    names a person, a rating or a comment beside a measure, is a header: every
-    column it labels that way is dropped from the rows under it. A row whose
-    cell count does not match its header is dropped whole, since its columns
-    cannot be trusted. A line labelled that way ("Employee name: ...",
-    "Rating: 4") is dropped whole. Clean each source on its own before joining."""
+    A line labelled with a person, a rating or a comment ("Rating: 4") is
+    dropped whole, before anything else reads it. A table is a run of lines
+    sharing one delimiter (tab, pipe, semicolon, or a comma with no space after
+    it; quoted cells read as one). Its first row is its header, and every column
+    the header labels that way is dropped from the rows under it. A later row
+    made only of such labels is a header too; the columns dropped only ever
+    grow. A row whose cell count does not match its header is dropped whole.
+    Clean each source on its own before joining."""
     kept: list[str] = []
     delimiter: str | None = None
     header: list[str] | None = None
@@ -399,20 +430,23 @@ def clean_sheet_text(text: str) -> str:
         if not line:
             delimiter = header = None
             continue
+        if _labelled_personal(line):
+            continue
         own = _delimiter(line)
         if own is None or (delimiter is not None and delimiter not in _QUOTED.sub("", line)):
             delimiter = header = None
         if own is None:
-            label = line.split(":", 1)[0] if ":" in line else ""
-            if not (label and _personal(label)):
-                kept.append(line)
+            kept.append(line)
             continue
         if delimiter is None:
             delimiter = own
         cells = _cells(line, delimiter)
-        if header is None or _is_header(cells):
+        if header is None:
             header = cells
             dropped = {i for i, cell in enumerate(cells) if _personal(cell)}
+        elif _is_header(cells):
+            header = cells
+            dropped |= {i for i, cell in enumerate(cells) if _personal(cell)}
         elif len(cells) != len(header):
             continue
         row = [cell for i, cell in enumerate(cells) if i not in dropped and cell]
