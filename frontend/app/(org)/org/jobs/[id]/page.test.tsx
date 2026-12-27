@@ -109,9 +109,6 @@ vi.mock("@/components/candidate-ranking-table", () => ({
   CandidateRankingTable: () => null,
 }));
 vi.mock("@/components/databank-upload", () => ({ DatabankUpload: () => null }));
-vi.mock("@/components/email-composition-modal", () => ({
-  EmailCompositionModal: () => null,
-}));
 vi.mock("@/components/intelligence/requisition-panel", () => ({ RequisitionPanel: () => null }));
 vi.mock("@/components/ppi-report-modal", () => ({ PPIReportModal: () => null }));
 vi.mock("@/components/assessment-transcript", () => ({

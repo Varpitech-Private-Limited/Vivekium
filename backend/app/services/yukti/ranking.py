@@ -50,13 +50,12 @@ from app.services.miti import caps
 
 __all__ = [
     "RANKED_STATUSES",
-    "header_sentence",
+    "grade_filter_sql",
     "grade_word",
     "must_have_ceiling",
-    "order_by_sql",
+    "pre_score_sql",
     "rank_score",
     "rank_score_sql",
-    "weight_word",
 ]
 
 #: The Yukti statuses whose pre score may rank a candidate. Written out rather
@@ -65,7 +64,7 @@ __all__ = [
 #: they equal `config.STATUS_SCORED` and `config.STATUS_LEGACY`.
 RANKED_STATUSES: tuple[str, str] = ("scored", "legacy")
 
-#: The recruiter's one line above the table when nobody on it has been assessed.
+#: The Candidate Dashboard's note while nobody on a job has been assessed.
 #: Owner copy, verbatim.
 HEADER_RESUME_ONLY = "Resume check only. Real skills are tested in the assessment."
 
@@ -123,10 +122,22 @@ def rank_score_sql(link: str = "l", report: str = "rep", tenant: str = "t") -> s
     )
 
 
-def grade_filter_sql(
-    grade: str, link: str = "l", report: str = "rep", tenant: str = "t"
-) -> str:
-    """A WHERE fragment keeping the rows whose key grades as `grade`.
+def pre_score_sql(link: str = "l") -> str:
+    """The AI Match key: the resume check's pre score alone, NULL when Yukti
+    has not scored the link. Never blended with the assessment (build document
+    2026-12-27, item 8): the same resume shows the same AI Match in the
+    databank and after applying, and the V-HINT Analysis stands beside it."""
+    if not link.isidentifier():
+        raise ValueError(f"{link!r} is not a SQL alias")
+    statuses = ", ".join(f"'{status}'" for status in RANKED_STATUSES)
+    return (
+        f"(CASE WHEN {link}.yukti_status IN ({statuses})"
+        f" THEN CAST({link}.yukti_pre_score AS double precision) END)"
+    )
+
+
+def grade_filter_sql(grade: str, link: str = "l") -> str:
+    """A WHERE fragment keeping the rows whose AI Match is `grade`.
 
     The bounds come from `rating.GRADE_FLOORS`, the same table `grade_word`
     reads, and the key is rounded to six places exactly as `grade_word` rounds
@@ -136,7 +147,7 @@ def grade_filter_sql(
     """
     if grade not in rating.GRADES:
         raise ValueError(f"{grade!r} is not a grade word")
-    key = f"ROUND(CAST({rank_score_sql(link, report, tenant)} AS numeric), 6)"
+    key = f"ROUND(CAST({pre_score_sql(link)} AS numeric), 6)"
     floors = dict(rating.GRADE_FLOORS)
     ordered = [floor for _, floor in rating.GRADE_FLOORS]
     clauses = [f"{key} IS NOT NULL"]
@@ -148,14 +159,6 @@ def grade_filter_sql(
     else:
         clauses.append(f"{key} < {int(ordered[-1])}")
     return "(" + " AND ".join(clauses) + ")"
-
-
-def order_by_sql(link: str = "l", report: str = "rep", tenant: str = "t") -> str:
-    """The table's TOTAL order: one key, then arrival, then id."""
-    return (
-        f"{rank_score_sql(link, report, tenant)} DESC NULLS LAST, "
-        f"{link}.created_at ASC, {link}.id ASC"
-    )
 
 
 def rank_score(
@@ -197,44 +200,3 @@ def grade_word(score: float | None) -> str | None:
     if score is None:
         return None
     return rating.grade_for_percent(round(float(score), 6))
-
-
-def weight_word(pct: int | float) -> str:
-    """How much the assessment decides an assessed candidate's place, in a word.
-
-    100 "entirely", 60 to 99 "mostly", 41 to 59 "about half", 1 to 40
-    "partly", 0 "not at all". The ratio is data a recruiter never sees as a
-    number (D3), so this is the whole of what they are told about it.
-    """
-    value = float(pct)
-    if value >= 100:
-        return "entirely"
-    if value >= 60:
-        return "mostly"
-    if value > 40:
-        return "about half"
-    if value > 0:
-        return "partly"
-    return "not at all"
-
-
-def header_sentence(*, has_assessed: bool, weight_pct: int | float) -> str:
-    """The one line the recruiter reads above the ranked table.
-
-    Before anybody on the job has been assessed, the owner's sentence. After,
-    a sentence that says how the order is made, in words: the ratio as a word,
-    never as a number.
-    """
-    if not has_assessed:
-        return HEADER_RESUME_ONLY
-    word = weight_word(weight_pct)
-    if word == "not at all":
-        return (
-            "Assessed candidates are ranked on their resume check, held back "
-            "where the assessment found a Must-have skill missing. Everyone "
-            "else is a resume check only."
-        )
-    return (
-        f"Assessed candidates are ranked {word} on their Tatva Assessment. "
-        "Everyone else is a resume check only."
-    )

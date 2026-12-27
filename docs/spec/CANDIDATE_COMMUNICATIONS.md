@@ -8,7 +8,7 @@
 |---|---|---|
 | Security codes and the account notice | `noreply@vivekium.com` | Vivekium |
 | Mail sent on a company's behalf when the company has a connected mailbox (I-58, W-45) | the connected Gmail or Microsoft 365 mailbox, sent through the provider's API | the mailbox's own name |
-| Automatic mail on a company's behalf when it has NO connected mailbox (application confirmation, assessment invitation and reminders, pipeline transition emails, databank invitation, background-verification requests, report and message notices, staff invitations) | `contact@vivekium.com` | "<company> via Vivekium" |
+| Automatic mail on a company's behalf when it has NO connected mailbox (application confirmation, assessment invitation, pipeline transition emails, databank invitation, background-verification requests, report and message notices, staff invitations) | `contact@vivekium.com` | "<company> via Vivekium" |
 | Every other platform email (customer invitation, credit notices, departmental inquiry, account-deletion confirmation, consent notices) | `contact@vivekium.com` | Vivekium |
 
 **Mail a person writes leaves through their own mailbox (W-70, owner 2026-12-21).** The composer (`POST /api/v1/emails/send`: shortlist, rejected, hold) stamps the sender's own connected mailbox; a person with none sends from the platform address under the company name (the recorded fallback below). Automatic mail, which no person sent, always takes the fallback. The old "register a sender" feature (SES under a company address, the Sender Authorization page and the Email senders card) was removed on 2026-12-16 (W-45). Its table `client_email_senders` and the column `email_log.sender_id` are left in the schema, unread and unwritten, until the owner approves dropping them (R-02). Connecting a mailbox needs the Google and Microsoft OAuth app credentials, which are not configured yet (owner task); until they are, everyone is on the fallback.
@@ -160,7 +160,7 @@ and posts the reply into the thread:
   original text rather than posting nothing;
 - a `bgv` thread is unchanged: the employer's reply, and no inferred verdict.
 
-**Automatic emails (application confirmation, reminders) keep today's
+**Automatic emails (application confirmation) keep today's
 Reply-To**, because a reply to an email no human sent would land in a thread
 nobody is watching. ASSUMPTION, owner visible.
 
@@ -188,9 +188,12 @@ working in production until that is done and observed.**
   logged and counted, NEVER resent: the send may have happened, and a
   duplicate email is worse than a late alarm. Rows left `queued` by a lost
   dispatch are re-dispatched by `pickready.reconcile_queued_emails`.
-- **Reminders are keyed by STAGE**: `assessment_reminder:<link>:<hours>`
-  under a unique `email_log.dedupe_key`. The 24 hour and the 72 hour
-  reminder both send; a redelivered 24 hour reminder is a no-op.
+- **The assessment email is sent once per candidate per job** (build document
+  2026-12-27, section 10), under the unique key
+  `assessment_invitation:<link>`. There is no reminder, and nobody composes it
+  by hand (`lifecycle_email.NOT_COMPOSED`, refused by `/emails/draft` and
+  `/emails/send`). A corrected address after a bounce is the one second send,
+  under its own key.
 
 ---
 

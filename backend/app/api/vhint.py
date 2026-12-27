@@ -77,6 +77,8 @@ class SettingsIn(BaseModel):
     outcomes: list[dict[str, Any]] | None = None
     pay_min_inr: int | None = None
     pay_max_inr: int | None = None
+    #: The most above the budget this job may pay (migration 0181).
+    pay_limit_inr: int | None = None
     joining_window_days: int | None = None
     work_mode: str | None = None
     work_location: str | None = None
@@ -118,7 +120,7 @@ async def _settings_out(session: AsyncSession, user: CurrentUser, job: Job) -> d
     ).allowed
     view = job_settings.as_view(await job_settings.get(session, job.id))
     if not can_edit:
-        view["pay_min_inr"] = view["pay_max_inr"] = None
+        view["pay_min_inr"] = view["pay_max_inr"] = view["pay_limit_inr"] = None
         # The buy-out limit is money, shown only to people who may see pay.
         view["join_stay"] = view["join_stay"] | {"notice_buyout_limit_inr": None}
     # The leaders' own words go only to people who may read leadership input,

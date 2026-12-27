@@ -380,6 +380,9 @@ class AssessmentConversation(Base, UUIDPKMixin, CreatedAtMixin):
     # every attribute read of them raised AttributeError and turned
     # POST /assessments/conversations/links/{id}/start into a 500. The row IS
     # the invitation, so the gate cannot work without them being mapped.
+    #: The AI Match word the candidate held when the assessment email was sent
+    #: (migration 0181), for the Intelligence dashboard (build section 15).
+    ai_match_at_send: Mapped[str | None] = mapped_column(String(24))
     invitation_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     invited_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")

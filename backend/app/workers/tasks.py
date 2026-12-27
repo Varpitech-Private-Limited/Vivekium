@@ -586,8 +586,8 @@ async def _autosend_lifecycle_email(
 ) -> dict:
     """Draft and queue one of the AUTOMATIC lifecycle emails.
 
-    Types 1 and 2 (application confirmation, assessment reminder) fire on an
-    event rather than on a recruiter's click, so there is no human in the loop
+    The application confirmation fires on an event rather than on a
+    recruiter's click, so there is no human in the loop
     to approve the copy  -  the draft goes straight into `email_log` and out.
     `edited_by_human` is therefore False on these rows, which is exactly the
     distinction the audit trail needs to record.
@@ -596,9 +596,7 @@ async def _autosend_lifecycle_email(
     they were rejected, shortlisted, or put on hold is a decision a person
     makes and should read before it is sent (api/emails).
 
-    IDEMPOTENT BY `dedupe_key`, which names the STAGE. It used to be "any row
-    of this type for this application", so the 72 hour reminder always found
-    the 24 hour one and was never sent. The key is checked BEFORE drafting, so
+    IDEMPOTENT BY `dedupe_key`. The key is checked BEFORE drafting, so
     a redelivery does not pay for a model call, and the outbox's insert is
     `ON CONFLICT DO NOTHING` on the unique key, so two concurrent runs still
     produce one row. The row carries the tenant's connected mailbox, chosen by
@@ -627,9 +625,8 @@ async def _autosend_lifecycle_email(
         "job_title": job.title,
         "company_name": tenant.name if tenant else "",
         "link_id": link.id,
-        # Same signed link as the recruiter-drafted path. Built through the
-        # one builder so a reminder and an invitation can never point at
-        # different things (services/assessment_invite).
+        # Same signed link as the recruiter-drafted path, built through the
+        # one builder (services/assessment_invite).
         "assessment_link": assessment_invite.assessment_link_url(
             frontend, link_id=link.id, email=candidate.email
         ),
@@ -680,58 +677,6 @@ def send_application_confirmation(link_id: str):
                 link_id,
                 "application_confirmation",
                 dedupe_key=email_outbox.confirmation_key(link_id),
-            )
-
-    return _run(_task())
-
-
-def reminder_stage_for(hours_elapsed: int) -> int:
-    """The schedule stage a reminder payload with no explicit stage belongs to.
-
-    The largest `REMINDER_SCHEDULE_HOURS` entry at or below the elapsed hours,
-    which is what a payload queued before stages were explicit meant; below the
-    first entry it is the first. Only such in-flight payloads reach this: the
-    reconciliation passes the stage itself.
-    """
-    from app.services.credit_reconciliation import REMINDER_SCHEDULE_HOURS
-
-    due = [hours for hours in REMINDER_SCHEDULE_HOURS if hours <= int(hours_elapsed)]
-    return max(due) if due else REMINDER_SCHEDULE_HOURS[0]
-
-
-@task(
-    name="pickready.send_assessment_reminder",
-    queue=Queue.MAIL,
-    rls="bypass",
-    rls_reason=(
-        "reads the candidate row, which a tenant session cannot see when a databank "
-        "candidate owned by another tenant is linked to this job"
-    ),
-)
-def send_assessment_reminder(
-    link_id: str, hours_elapsed: int = 24, reminder_stage: int | None = None
-):
-    """Email type 2: nudge a candidate whose assessment is still unfinished.
-
-    `reminder_stage` is the schedule entry in hours (24, then 72) and it keys
-    the idempotence, so each stage sends once. It is TRAILING and optional
-    because a payload queued before this release carries only the elapsed
-    hours; `reminder_stage_for` derives its stage.
-    """
-    async def _task():
-        from app.services import email_outbox
-
-        stage = (
-            int(reminder_stage)
-            if reminder_stage is not None
-            else reminder_stage_for(hours_elapsed)
-        )
-        async with _worker_session() as session:
-            return await _autosend_lifecycle_email(
-                session,
-                link_id,
-                "assessment_reminder",
-                dedupe_key=email_outbox.reminder_key(link_id, stage),
             )
 
     return _run(_task())
@@ -3032,28 +2977,18 @@ def reconcile_project_intake():
     rls_reason="a sweep: one run reads every tenant's rows",
 )
 def reconcile_assessment_credits():
-    """Daily sweep: charge abandoned assessments and queue due reminders.
+    """Daily sweep: settle abandoned assessments and repair lost invitations.
 
     A completed assessment charges itself the moment it completes. An abandoned
-    one has no such moment, so it is settled here once the reminder sequence has
-    been exhausted (services/credit_reconciliation). Every write is idempotent,
-    so a retry of this task never double-charges.
+    one has no such moment, so it is settled here (services/credit_reconciliation).
+    Every write is idempotent, so a retry of this task never double-charges. No
+    reminder is sent: one assessment email per candidate per job.
     """
     async def _task():
         from app.services import credit_reconciliation
 
         async with _worker_session() as session:
-
-            def _queue(link_id: str, hours_elapsed: int, stage_hours: int) -> None:
-                # AFTER the commit that increments `reminders_sent`: a run that
-                # rolls back queues nothing, and the next run re-derives it.
-                dispatch_after_commit(
-                    session,
-                    "pickready.send_assessment_reminder",
-                    args=[link_id, hours_elapsed, stage_hours],
-                )
-
-            result = await credit_reconciliation.reconcile(session, queue_reminder=_queue)
+            result = await credit_reconciliation.reconcile(session)
             await session.commit()
             return result.as_dict()
 

@@ -541,21 +541,6 @@ function held(s: DemoState, companyId: string, except?: string): number {
   ).length;
 }
 
-/** The server's three questions about the balance (`services/entitlements.py`), each a 402 in its words. */
-export function needReportsForInvites(s: DemoState, job: Job | undefined, count = 1): void {
-  if (!job) return;
-  const left = reportsOf(s, job.companyId);
-  const required = count + held(s, job.companyId);
-  if (left >= required) return;
-  throw new DemoRefusal(
-    402,
-    `Not enough reports. Inviting ${count === 1 ? "1 candidate" : `${count} candidates`} to this ${kindOf(job) === "STEM" ? "STEM" : "Non-STEM"} role ` +
-      "needs 1 report per V-HINT Analysis, and open invitations and assessments already under way hold reports too: " +
-      `${required} reports in all. Current balance: ${left} reports, ${required - left} short. Not enough reports for another invitation. ` +
-      "Nobody was invited. Top up, or invite fewer candidates.",
-  );
-}
-
 /** Asked when the clock would start. The candidate is told nothing about the employer's balance. */
 export function needReportToStart(s: DemoState, job: Job | undefined, applicationId: string): void {
   if (!job || reportsOf(s, job.companyId) >= 1 + held(s, job.companyId, applicationId)) return;

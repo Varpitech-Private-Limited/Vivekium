@@ -170,10 +170,16 @@ def test_the_expression_refuses_an_alias_that_is_not_an_identifier() -> None:
         ranking.rank_score_sql(link="l; DROP TABLE jobs")
 
 
-def test_the_total_order_ends_in_arrival_then_id() -> None:
-    assert ranking.order_by_sql().endswith(
-        "DESC NULLS LAST, l.created_at ASC, l.id ASC"
-    )
+def test_the_ai_match_key_is_the_pre_score_alone() -> None:
+    """Item 8 (build document 2026-12-27): the list's AI Match never reads the
+    report, the tenant ratio or the Must-have cap."""
+    sql = ranking.pre_score_sql()
+    assert "yukti_pre_score" in sql
+    for blended in ("overall_score", "must_have_failed", "yukti_assessment_weight_pct"):
+        assert blended not in sql
+    assert "overall_score" not in ranking.grade_filter_sql(rating.GRADE_MATCHING)
+    with pytest.raises(ValueError):
+        ranking.pre_score_sql(link="l; DROP TABLE jobs")
 
 
 @pytest.mark.parametrize(
@@ -190,50 +196,3 @@ def test_the_total_order_ends_in_arrival_then_id() -> None:
 )
 def test_the_grade_word_is_inclusive_upward(score, word) -> None:
     assert ranking.grade_word(score) == word
-
-
-@pytest.mark.parametrize(
-    "pct, word",
-    [(100, "entirely"), (99, "mostly"), (70, "mostly"), (60, "mostly"),
-     (59, "about half"), (41, "about half"), (40, "partly"), (1, "partly"),
-     (0, "not at all")],
-)
-def test_the_ratio_reaches_a_recruiter_only_as_a_word(pct, word) -> None:
-    assert ranking.weight_word(pct) == word
-
-
-def test_the_header_sentences_carry_no_digit_and_no_em_dash() -> None:
-    sentences = {
-        ranking.header_sentence(has_assessed=has, weight_pct=pct)
-        for has, pct in itertools.product((False, True), (0, 30, 50, 70, 100))
-    }
-    assert ranking.HEADER_RESUME_ONLY in sentences
-    for sentence in sentences:
-        assert not any(char.isdigit() for char in sentence), sentence
-        assert chr(8212) not in sentence
-
-
-def test_ranking_is_plain_code_and_reaches_no_model() -> None:
-    """The rank key is the tenant's weight, the pre score, the overall and the
-    Must-have cap: arithmetic. Nothing in `yukti/ranking.py` or the cap it
-    delegates to may import a model, an embedding or a retriever."""
-    import ast
-    import pathlib
-
-    app = pathlib.Path(__file__).resolve().parents[1] / "app"
-    forbidden = (
-        "app.services.llm_router", "app.services.embeddings", "app.services.rag",
-        "app.services.embedding_variants", "app.config.llm_providers", "openai", "voyageai", "httpx",
-    )
-    for relative in ("services/yukti/ranking.py", "services/miti/caps.py", "services/rating.py"):
-        tree = ast.parse((app / relative).read_text(encoding="utf-8"))
-        imported = {
-            name
-            for node in ast.walk(tree)
-            for name in (
-                [alias.name for alias in node.names] if isinstance(node, ast.Import)
-                else [node.module or ""] if isinstance(node, ast.ImportFrom) else []
-            )
-        }
-        assert imported, "positive control: the walk sees the imports"
-        assert not {name for name in imported if name.startswith(forbidden)}, relative

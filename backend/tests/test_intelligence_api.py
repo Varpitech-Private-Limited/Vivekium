@@ -385,6 +385,8 @@ def test_a_hire_from_shortlist_to_joining(api: Api, co: Company) -> None:
     link = co.application(job, created="2026-12-01")
     co.scoped(lambda s: intelligence_events.on_application(
         s, tenant_id=co.id, job_id=job, link_id=link, at=at("2026-12-01")))
+    # A decision needs a finished V-HINT Analysis (build document 2026-12-27).
+    co.analysis(job, link, "Matching", join="High")
     _move(api, link, "shortlisted")
     api("POST", f"{V1}/pipeline/applications/{link}/schedule-interview", 201, json={
         "scheduled_at": datetime.now(timezone.utc).isoformat(), "interviewer_id": str(interviewer.user_id)})

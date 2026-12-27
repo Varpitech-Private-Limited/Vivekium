@@ -33,7 +33,7 @@ VIEW = JobSkillsView(names={}, digest="digest")
 
 
 def _payload(row: dict) -> dict:
-    return job_candidates._row_payload(row, VIEW, weight_pct=70)
+    return job_candidates._row_payload(row, VIEW)
 
 
 def _row(**overrides) -> dict:
@@ -53,7 +53,7 @@ def _row(**overrides) -> dict:
         "archived_at": None,
         # Yukti has not read this resume yet: the honest default state.
         "yukti_status": "pending",
-        "rank_score": None,
+        "pre_score": None,
         # The validation questionnaire this row carries for the recruiter's
         # Q&A column. None is what a link submitted before the fields existed
         # looks like, which is the case worth having in the default fixture.
@@ -71,10 +71,6 @@ def _row(**overrides) -> dict:
         "report_id": None,
         "report_ready_at": None,
         "profile_age": "new",
-        # New Candidate (workflow section 32). False is the default state and
-        # the common one: it is only true after an assessment round has run on
-        # the job and somebody applied afterwards.
-        "is_new_candidate": False,
         "review_charged": False,
     }
     base.update(overrides)

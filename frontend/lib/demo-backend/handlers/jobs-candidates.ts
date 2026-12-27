@@ -10,7 +10,7 @@ import { JOHN, blankProfile } from "@/lib/demo-sim/seed";
 import type { EmploymentCheck, TeamReview } from "@/lib/demo-sim/seed-hiring";
 import { getState, newId } from "@/lib/demo-sim/store";
 import { GRADES, PARAMETERS, type Application, type Candidate, type DemoState, type Grade, type Job, type Stage } from "@/lib/demo-sim/types";
-import { findStaff, needReportsForInvites, type StaffMember } from "@/lib/demo-sim/workspace";
+import { findStaff, type StaffMember } from "@/lib/demo-sim/workspace";
 import { PIPELINE_LABELS, PIPELINE_STATUSES, type PipelineStage } from "@/lib/types";
 import { hiringEvidence, projectsOf } from "../project-reading";
 import { liftedBy, projectEvidenceForSkills } from "../project-skills";
@@ -49,12 +49,13 @@ export function statusOf(s: DemoState, app: Application): PipelineStage {
 
 /** `hiring_pipeline.allowed_transitions`: forward edges, plus Not proceeding and On hold from anywhere open. */
 const FORWARD: Partial<Record<PipelineStage, PipelineStage[]>> = {
-  sourced: ["applied"], applied: ["assessment_invited", "shortlisted"], assessment_invited: ["assessment_in_progress", "assessment_completed"],
+  sourced: ["applied", "assessment_invited"], applied: ["assessment_invited", "shortlisted"], assessment_invited: ["assessment_in_progress", "assessment_completed"],
   assessment_in_progress: ["assessment_completed"], assessment_completed: ["shortlisted"], shortlisted: ["interview_scheduled", "offer_extended"],
   interview_scheduled: ["interview_completed"], interview_completed: ["offer_extended", "interview_scheduled"], offer_extended: ["joined"],
+  hold: ["shortlisted"],
 };
 const SYSTEM_ONLY: PipelineStage[] = ["assessment_in_progress", "assessment_completed"];
-const NOT_IN_MENU: PipelineStage[] = ["shortlisted", ...SYSTEM_ONLY];
+const NOT_IN_MENU: PipelineStage[] = [...SYSTEM_ONLY];
 
 export function allowedFrom(status: PipelineStage): PipelineStage[] {
   if (status === "joined" || status === "rejected") return [];
@@ -63,6 +64,18 @@ export function allowedFrom(status: PipelineStage): PipelineStage[] {
 
 const optionsFrom = (status: PipelineStage) =>
   PIPELINE_STATUSES.filter((stage) => allowedFrom(status).includes(stage) && !NOT_IN_MENU.includes(stage)).map((stage) => ({ status: stage, label: PIPELINE_LABELS[stage] }));
+
+/** `hiring_pipeline.DECISION_ACTIONS` and `DECISION_LABELS` (section 10). */
+const DECISION_ACTIONS: Array<[PipelineStage, string]> = [
+  ["shortlisted", "Shortlist"], ["interview_scheduled", "Interview"], ["interview_completed", "Interview done"],
+  ["offer_extended", "Offer"], ["joined", "Joined"], ["hold", "Hold"], ["rejected", "Not shortlisted"],
+];
+const DECISION_LABELS: Partial<Record<PipelineStage, string>> = {
+  shortlisted: "Shortlisted", hold: "On hold", rejected: "Not shortlisted", interview_scheduled: "Interview",
+  interview_completed: "Interview done", offer_extended: "Offer", joined: "Joined",
+};
+const decisionOptions = (status: PipelineStage) =>
+  DECISION_ACTIONS.filter(([stage]) => allowedFrom(status).includes(stage)).map(([stage, label]) => ({ status: stage, label }));
 
 /** What each move takes (`transition_capability`). */
 const capabilityFor = (target: string) => (["shortlisted", "hold", "rejected"].includes(target) ? "decide_profile" : "update_pipeline_status");
@@ -199,14 +212,24 @@ function rowOf(s: DemoState, job: Job, app: Application) {
   const { read } = sharingOf(app);
   const withheld = Boolean(setup.closedAt) || read !== null;
   const old = Boolean(setup.renewedAt && app.appliedAt < setup.renewedAt);
-  const ran = s.hiring.matchRuns?.[job.id];
-  const bgv = bgvOf(s, app.candidateId).status;
   const { must, nice } = inputsFor(s, app).setup.skills;
   const listOf = (skill: string) => (must.includes(skill) ? "must_have" : nice.includes(skill) ? "nice_to_have" : null);
-  const video = videoState(app);
   const failed = app.assessment.unwritten === "failed";
-  const reportWord = withheld || failed ? "Not available" : report ? "Available" : app.assessment.status === "complete" ? "Processing" : "Not available";
-  const ready = report ? (app.history.find((item) => item.stage === "Decision")?.at ?? null) : null;
+  const finished = Boolean(report) && !withheld;
+  const invited = app.assessment.status !== "not invited";
+  const progress: [string, string | null] = finished
+    ? ["finished", null]
+    : !invited
+      ? ["not_invited", "Not invited"]
+      : app.assessment.status === "invited"
+        ? ["invited", `Invitation sent ${app.appliedAt.slice(8, 10).replace(/^0/, "")} ${new Date(app.appliedAt).toLocaleString("en-GB", { month: "short" })} ${app.appliedAt.slice(0, 4)}`]
+        : app.assessment.status === "in progress"
+          ? ["in_progress", "In progress"]
+          : withheld
+            ? ["completed", read ?? "This job is closed, so its V-HINT Analysis is no longer available."]
+            : failed
+              ? ["failed", "Report failed"]
+              : ["writing", "Report being written"];
   return {
     link_id: app.id,
     candidate_id: app.candidateId,
@@ -219,21 +242,27 @@ function rowOf(s: DemoState, job: Job, app: Application) {
     has_resume: Boolean(profile?.resume),
     resume_filename: profile?.resume?.fileName ?? null,
     resume_mime_type: profile?.resume ? "application/pdf" : null,
-    has_report: Boolean(report) && !withheld,
-    report_ready_at: withheld ? null : ready,
-    application_source: source === "applied" ? "direct" : "sourced",
+    has_report: finished,
     source_type: source,
     source_type_label: SOURCE_LABEL[source],
     applicant_label: status === "sourced" ? `${SOURCE_LABEL[source]}, not an applicant` : null,
     profile_age: old ? "old" : "new",
     profile_age_label: old ? "Old Profile" : "New Profile",
-    is_new_candidate: Boolean(ran && app.appliedAt > ran),
     review_charged: true,
+    vhint_grade: finished && report ? report.overall : null,
+    join_grade: null,
+    compensation_label: profile?.preferences.expectedSalary ? "Matching" : "Not stated",
+    progress_state: progress[0],
+    progress: progress[1],
+    can_send_assessment: !invited && ["applied", "sourced"].includes(status) && Boolean(match),
+    can_correct_address: false,
+    can_compare: finished,
     status,
-    stage_label: PIPELINE_LABELS[status],
-    status_updated_at: timelineOf(s, app).at(-1)?.at ?? app.appliedAt,
-    allowed_transitions: allowedFrom(status),
-    allowed_transition_options: optionsFrom(status),
+    decision_label: DECISION_LABELS[status] ?? null,
+    decision_options: finished ? decisionOptions(status) : [],
+    expected_pay: profile?.preferences.expectedSalary || null,
+    notice_period: profile?.preferences.noticePeriod || null,
+    education: profile?.education.length ? String(profile.education[0]) : null,
     ai_match_status: match ? "scored" : "pending",
     ai_match_label: match ? WORD[match.grade] : null,
     ai_match_status_word: match ? null : "Not checked yet",
@@ -245,7 +274,7 @@ function rowOf(s: DemoState, job: Job, app: Application) {
         ].map((tag, index) => ({ ...tag, skill_group: listOf(tag.text), shown_in_row: index < 3 }))
       : [],
     provenance: match
-      ? ["Resume check against the job's Must-have skills.", ...(match.inProjects.length ? [`Projects: ${match.inProjects.join(", ").replace(/, ([^,]*)$/, " and $1")}, seen in the project files the candidate added.`] : []), ...(report ? ["The Tatva Assessment is complete, and its V-HINT Analysis is part of the ranking."] : [])]
+      ? ["Resume check against the job's Must-have skills.", ...(match.inProjects.length ? [`Projects: ${match.inProjects.join(", ").replace(/, ([^,]*)$/, " and $1")}, seen in the project files the candidate added.`] : [])]
       : ["AI Matching has not read this resume yet. Run AI Matching to check it."],
     ai_match_stale: false,
     validation_answers: [
@@ -254,51 +283,33 @@ function rowOf(s: DemoState, job: Job, app: Application) {
       { key: "work_mode", question: "Which work mode do you prefer?", answer: profile?.preferences.workMode || null, group: "Application" },
       { key: "verification", question: "May we verify your previous employment?", answer: profile?.preferences.verification || null, group: "Application" },
     ],
-    vhint_report_status: reportWord,
-    vhint_report_detail:
-      reportWord === "Available"
-        ? null
-        : withheld
-          ? read ?? "This job is closed, so its V-HINT Analysis is no longer available."
-          : reportWord === "Processing"
-            ? "The assessment is finished. The V-HINT Analysis is being written."
-            : failed
-              ? WRITING_FAILED
-              : "The candidate has not completed the assessment yet.",
-    video_status: video.word,
-    video_status_detail: video.detail,
-    proctoring_report_status: report && !withheld ? "Available" : !read && app.assessment.status === "in progress" ? "Processing" : "Not available",
-    ctc_match_label: null,
-    notice_period_label: NOTICE[profile?.preferences.noticePeriod ?? ""] ?? null,
-    education_match_label: profile?.education.length ? "Match" : null,
-    bgv_status: bgv,
-    bgv_status_label: { verified: "Done", pending: "Pending", not_started: "Not Started", not_verified: "Not Confirmed", not_required: "Not Required" }[bgv] ?? "Not Started",
   };
 }
 
+/** Section 10's order: finished by V-HINT grade, then under process, then not invited by AI Match. */
 const rank = (s: DemoState, job: Job, app: Application) => {
   const report = app.assessment.report;
-  if (report) return GRADES.indexOf(report.overall);
+  const withheld = Boolean(setupOf(s, job.id).closedAt) || sharingOf(app).read !== null;
+  if (report && !withheld) return GRADES.indexOf(report.overall);
+  if (app.assessment.status !== "not invited") return 10;
   const match = matchOf(s, app, findCandidate(s, app.candidateId));
-  return match ? GRADES.indexOf(match.grade) + 0.5 : 9;
+  return match ? 20 + GRADES.indexOf(match.grade) : 30;
 };
 
-const PAGE = 25;
+const PAGE = 10;
 
 route("GET", "/jobs/:id/candidates", async ({ params, query }) => {
   const { s, job } = await onJob(params.id, "view_review_screen", "Your role on this job does not open candidate profiles.");
   const all = s.applications.filter((app) => app.jobId === job.id);
-  const ran = s.hiring.matchRuns?.[job.id];
   const search = query.get("search")?.trim().toLowerCase();
   const rows = all
-    .sort((a, b) => rank(s, job, a) - rank(s, job, b) || b.appliedAt.localeCompare(a.appliedAt))
+    .sort((a, b) => rank(s, job, a) - rank(s, job, b) || (findCandidate(s, a.candidateId)?.profile.name ?? "").localeCompare(findCandidate(s, b.candidateId)?.profile.name ?? ""))
     .map((app) => rowOf(s, job, app))
     .filter((row) =>
       (!query.get("ai_match") || row.ai_match_label === query.get("ai_match")) &&
       (!query.get("source_type") || row.source_type === query.get("source_type")) &&
       (!query.get("status") || row.status === query.get("status")) &&
       (!query.get("profile_age") || row.profile_age === query.get("profile_age")) &&
-      (!query.get("arrival") || row.is_new_candidate === (query.get("arrival") === "new")) &&
       (!search || `${row.full_name} ${row.email} ${row.reference_code}`.toLowerCase().includes(search)),
     );
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
@@ -306,10 +317,6 @@ route("GET", "/jobs/:id/candidates", async ({ params, query }) => {
   const shown = rows.slice((page - 1) * PAGE, page * PAGE);
   return {
     job_id: job.id,
-    grade: setupOf(s, job.id).grade,
-    ranking_header: all.some((app) => app.assessment.report)
-      ? "Assessed candidates are ranked mostly on their Tatva Assessment. Everyone else is a resume check only."
-      : "Resume check only. Real skills are tested in the assessment.",
     results: shown,
     total: rows.length,
     page,
@@ -319,7 +326,7 @@ route("GET", "/jobs/:id/candidates", async ({ params, query }) => {
     has_previous: page > 1,
     range_start: rows.length ? (page - 1) * PAGE + 1 : 0,
     range_end: (page - 1) * PAGE + shown.length,
-    new_candidate_count: all.filter((app) => ran && app.appliedAt > ran).length,
+    under_process: rows.filter((row) => row.progress_state !== "finished" && row.progress_state !== "not_invited").length,
   };
 });
 
@@ -357,16 +364,70 @@ route("POST", "/pipeline/jobs/:id/select-candidates", async ({ params, body }) =
       skipped.push({ link_id: id, reason: "Application belongs to another job" });
     } else {
       const status = statusOf(s, app);
-      const reason = status !== "applied" ? `Already at stage '${PIPELINE_LABELS[status]}'` : isMatched(s, app) ? null : NOT_MATCHED;
+      // One assessment email per candidate per job; databank candidates too (section 10).
+      const reason =
+        app.assessment.status !== "not invited"
+          ? ALREADY_SENT
+          : !["applied", "sourced"].includes(status)
+            ? `Already at stage '${PIPELINE_LABELS[status]}'`
+            : isMatched(s, app)
+              ? null
+              : NOT_MATCHED;
       if (reason === null) ready.push(id);
       else skipped.push({ link_id: id, name: findCandidate(s, app.candidateId)?.profile.name, reason });
     }
   }
+  // Sending uses no credits (section 10).
   await change((draft) => {
-    if (ready.length) needReportsForInvites(draft, findJob(draft, params.id), ready.length);
     ready.forEach((id) => moveTo(draft, id, "assessment_invited", null, member.name));
   });
   return { invited: ready.length, skipped };
+});
+
+const ALREADY_SENT = "The assessment email was already sent to this candidate for this job.";
+
+// Select all: every candidate the email can go to, best AI Match first.
+route("GET", "/jobs/:id/candidates/invitable", async ({ params }) => {
+  const { s, job } = await onJob(params.id, "send_outreach", "Your role on this job does not invite candidates to the assessment.");
+  return {
+    link_ids: s.applications
+      .filter((app) => app.jobId === job.id)
+      .sort((a, b) => rank(s, job, a) - rank(s, job, b))
+      .map((app) => rowOf(s, job, app))
+      .filter((row) => row.can_send_assessment)
+      .map((row) => row.link_id),
+  };
+});
+
+// Compare candidates: 2 to 10 finished, Overall Analysis then name, no rank.
+route("GET", "/jobs/:id/candidates/compare", async ({ params, query }) => {
+  const { s, job } = await onJob(params.id, "view_candidate_reports", "Your role on this job does not open reports.");
+  const ids = [...new Set(query.getAll("link_ids"))];
+  if (ids.length < 2 || ids.length > 10) throw refuse(422, "Choose 2 to 10 candidates with a finished V-HINT Analysis.");
+  const rows = ids.map((id) => {
+    const app = s.applications.find((item) => item.id === id && item.jobId === job.id);
+    const row = app ? rowOf(s, job, app) : null;
+    if (!app || !row?.vhint_grade) throw refuse(422, "Only candidates with a finished V-HINT Analysis can be compared.");
+    return { link_id: id, report_link_id: id, full_name: row.full_name, vhint_grade: row.vhint_grade, reason: (app.assessment.report?.summary ?? "").split(". ")[0] };
+  });
+  return { results: rows.sort((a, b) => GRADES.indexOf(a.vhint_grade as never) - GRADES.indexOf(b.vhint_grade as never) || a.full_name.localeCompare(b.full_name)) };
+});
+
+// The one assessment email bounced: correct the address and send it there.
+route("POST", "/pipeline/applications/:link/assessment-email", async ({ params }) => {
+  await onLink(params.link, "send_outreach");
+  throw refuse(409, "The assessment email reached this candidate, so it cannot be sent again.");
+});
+
+// Try again for a failed report.
+route("POST", "/api/v2/vhint/links/:link/retry", async ({ params }) => {
+  const { app } = await onLink(params.link, "view_candidate_reports");
+  if (app.assessment.unwritten !== "failed") throw refuse(409, "This report has not failed.");
+  await change((draft) => {
+    const target = draft.applications.find((item) => item.id === app.id);
+    if (target) target.assessment.unwritten = "writing";
+  });
+  return { message: "The report is being prepared again." };
 });
 
 // AI Matching: the resume check, words only -----------------------------------

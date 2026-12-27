@@ -1,26 +1,18 @@
 "use client";
 
-// The candidate table. Lives on the Candidates page (owner, 2026-12-21), for
-// the job chosen in that page's selector.
+// The Candidates list (build document 2026-12-27, section 10). One list for
+// each job, seven columns: Name, AI Match, V-HINT, Join, Compensation, Resume,
+// Action. Ten candidates a page, one line each, Previous and Next at the
+// bottom; on a phone, one card per candidate with the same buttons.
 //
-// ONE ROW IS ONE LINE. Every column has a real width (`columnsFor`), nothing
-// wraps, and what does not fit is cut short with its full text in the title
-// and in the details that open under the row. The table is wider than most
-// screens on purpose: it scrolls sideways inside its own box while the tick
-// box and the candidate stay pinned, and the page itself never moves. Below
-// `lg` each candidate is a card instead.
+// Two buttons above the list, Send assessments and Compare candidates. Tick
+// boxes appear only after one is pressed, and ticks survive Next.
 //
-// Two rules this component exists to honour:
-//   * NO NUMBERS. Every rating is a word label supplied by the backend; this
-//     file contains no score, percentage, or rank arithmetic at all, and the
-//     API sends none (the row schema forbids undeclared keys).
-//   * NO CLIENT SORT. Order comes from the API, which sorts in SQL on one
-//     derived key with a total order (arrival, then id). Re-sorting a single
-//     page here would let a candidate appear on two pages, or on none.
+// The browser decides nothing: the order, every word, who may be ticked and
+// who is finished are the server's. NO NUMBER is shown beside a candidate.
 
 import * as React from "react";
 import {
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -28,15 +20,16 @@ import {
   Mail,
   MessageSquareText,
   MessagesSquare,
+  NotebookText,
   ScanSearch,
   Share2,
-  ShieldCheck,
+  UserRound,
   Users,
 } from "lucide-react";
 
 import { apiGet, apiPost } from "@/lib/api";
 import type {
-  ProfileAge,
+  CompareRow,
   RankedCandidate,
   RankedCandidatesResponse,
   ReviewProfileResponse,
@@ -44,98 +37,48 @@ import type {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyState, ErrorState } from "@/components/page-primitives";
-import { BandLegend, RatingLabel } from "@/components/rating-label";
-import { AiMatchDialog } from "@/components/ai-match-dialog";
-import { ProcurementBadge } from "@/components/procurement-badge";
-import { StageBadge, StatusActions } from "@/components/pipeline-status";
-import {
-  CandidateDetails,
-  RowActions,
-  SkillLine,
-  type RowHandlers,
-} from "@/components/candidate-dashboard/candidate-row";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { CandidateTeamReviewModal } from "@/components/candidate-team-review-modal";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useToast } from "@/components/ui/toast";
+import { EmptyState, ErrorState } from "@/components/page-primitives";
+import { RatingLabel } from "@/components/rating-label";
+import { AiMatchDialog } from "@/components/ai-match-dialog";
+import { resumeTabUrl } from "@/components/resume-viewer";
+import { CandidateTeamReviewModal } from "@/components/candidate-team-review-modal";
+import {
+  DecisionCell,
+  GradeChip,
+  ProgressCell,
+  RowMenu,
+  type MenuItem,
+} from "@/components/candidate-dashboard/candidate-row";
 
-export interface CandidateRankingTableHandle {
-  reload: () => void;
-}
-
-/** The compact filters above the table. Each narrows the SERVER's query, so
- *  the count and the pages describe the filtered list, never one page of it. */
+/** The filters behind Add candidates. Each narrows the SERVER's query. */
 export interface CandidateFilters {
   /** An AI Match grade word. */
   aiMatch?: string;
   /** A Type of Procurement: applied, sourced or databank. */
   sourceType?: string;
-  /** A pipeline stage. */
-  status?: string;
   /** Part of a candidate's name, from the header search's link. */
   search?: string;
 }
 
-interface Column {
-  key: string;
-  label: string;
-  /** Pixels. The last column has none and takes what is left over. */
-  width: number | string;
-}
+type OnRow = (row: RankedCandidate) => void;
+type Mode = "send" | "compare" | null;
 
-/** The columns, ONE list for the widths and the headers, so every header sits
- *  over its cells. Actions come before the comparison columns: they are what a
- *  row is opened for, and must be in view without scrolling from `lg` up,
- *  with the sidebar open. From 1280 px the status and the decision are too. */
-function columnsFor({ selectable, decides }: { selectable: boolean; decides: boolean }): Column[] {
-  return [
-    ...(selectable ? [{ key: "select", label: "", width: SELECT_WIDTH }] : []),
-    { key: "candidate", label: "Candidate", width: "var(--candidate)" },
-    { key: "ai_match", label: "AI Match", width: "var(--match)" },
-    { key: "actions", label: "Actions", width: "var(--actions)" },
-    { key: "status", label: "Status", width: "var(--status)" },
-    ...(decides ? [{ key: "decision", label: "Decision", width: "var(--decision)" }] : []),
-    { key: "must", label: "Must-have", width: 224 },
-    { key: "nice", label: "Nice-to-have", width: 204 },
-    { key: "ctc", label: "CTC Match", width: 128 },
-    { key: "notice", label: "Notice Period", width: 140 },
-    { key: "education", label: "Education", width: 124 },
-    { key: "bgv", label: "Background Check", width: 168 },
-    { key: "source", label: "Source", width: 200 },
-  ];
-}
+/** Compare candidates takes 2 to 10 (section 10). */
+const COMPARE_MAX = 10;
+const COMPARE_MIN = 2;
 
-const SELECT_WIDTH = 44;
-const CANDIDATE_WIDTH = 236;
+const NARROW = "(max-width: 767px)";
 
-/** The columns up to the decision fit the table's box: with room, with less of
- *  it (`TIGHT` in candidate-row.tsx, same widths), and with the actions as
- *  icons (`COMPACT` there). `scripts/candidates-layout.mjs` measures them. */
-const FIRST_WIDTHS = cn(
-  "[--candidate:236px] [--match:140px] [--actions:384px] [--status:112px] [--decision:140px]",
-  "[@container(min-width:904px)_and_(max-width:1055px)]:[--candidate:160px] [@container(max-width:903px)]:[--candidate:196px]",
-  "[@container(max-width:1055px)]:[--match:128px] [@container(max-width:1055px)]:[--status:96px] [@container(max-width:1055px)]:[--decision:128px]",
-  "[@container(min-width:904px)_and_(max-width:1055px)]:[--actions:348px] [@container(max-width:903px)]:[--actions:200px]",
-);
-
-/** Cells paint their own background: the pinned ones must hide what scrolls
- *  under them, and one rule for all keeps a hovered row one colour. */
-const CELL =
-  "h-14 border-b border-border bg-surface px-3 py-1.5 [@container(max-width:1055px)]:px-2 align-middle group-hover:bg-secondary group-data-[state=selected]:bg-brand-100";
-const HEAD =
-  "h-10 whitespace-nowrap border-b border-border bg-secondary px-3 [@container(max-width:1055px)]:px-2 text-left align-middle text-table-head font-semibold uppercase";
-const PINNED = "sticky z-10";
-const PINNED_EDGE = "border-r";
-
-const NARROW = "(max-width: 1023px)";
-
-/** Whether the screen is too narrow for the pinned columns: cards instead. */
+/** A phone: one card per candidate instead of the table. */
 function useIsNarrow(): boolean {
   return React.useSyncExternalStore(
     (changed) => {
@@ -148,72 +91,42 @@ function useIsNarrow(): boolean {
   );
 }
 
-/** Which way the box can still scroll sideways. */
-function useSideways(box: React.RefObject<HTMLDivElement>, shown: boolean) {
-  const [more, setMore] = React.useState({ left: false, right: false });
-  const measure = React.useCallback(() => {
-    const el = box.current;
-    if (!el) return;
-    const left = el.scrollLeft > 1;
-    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-    setMore((now) => (now.left === left && now.right === right ? now : { left, right }));
-  }, [box]);
-  React.useEffect(() => {
-    measure();
-    if (!shown || !box.current || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(box.current);
-    return () => observer.disconnect();
-  }, [box, measure, shown]);
-  return { more, measure };
-}
+const DASH = "\u2013";
 
-/** A small set of choices, one pressed. */
-function Choices<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: ReadonlyArray<readonly [T, string]>;
-  onChange: (value: T) => void;
-}) {
+function Fact({ label, value }: { label: string; value: string | null }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap rounded-lg border border-border p-0.5">
-      {options.map(([option, text]) => (
-        <button
-          key={option}
-          type="button"
-          aria-pressed={value === option}
-          onClick={() => onChange(option)}
-          className={cn(
-            "whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            value === option ? "bg-primary text-primary-foreground" : "hover:bg-brand-100/60",
-          )}
-        >
-          {text}
-        </button>
-      ))}
+    <div className="grid grid-cols-[9rem_minmax(0,1fr)] gap-3 py-1.5 text-sm">
+      <dt className="font-semibold">{label}</dt>
+      <dd>{value ?? "Not stated"}</dd>
     </div>
   );
 }
 
-function ValidationAnswersModal({
-  row,
-  open,
-  onOpenChange,
-}: {
-  row: RankedCandidate | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+/** Item 9: pay, notice and education, read from the form first, then the
+ *  resume. "Not stated" only when none of them says it. */
+function ProfileDialog({ row, onClose }: { row: RankedCandidate | null; onClose: () => void }) {
+  return (
+    <Dialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{row?.full_name}</DialogTitle>
+          <DialogDescription>{row?.reference_code}</DialogDescription>
+        </DialogHeader>
+        {row ? (
+          <dl>
+            <Fact label="Source" value={row.applicant_label ?? row.source_type_label} />
+            <Fact label="Expected pay" value={row.expected_pay} />
+            <Fact label="Notice period" value={row.notice_period} />
+            <Fact label="Education" value={row.education} />
+          </dl>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ValidationAnswersDialog({ row, onClose }: { row: RankedCandidate | null; onClose: () => void }) {
   const answers = row?.validation_answers ?? [];
-  // Grouped by the application's own six fields plus the profile form's own
-  // sections, so 44 answers read as two questionnaires rather than one flat
-  // wall of text. Order follows first appearance, which is already form order
-  // (the server assembles it that way).
   const groups: Array<{ title: string; items: typeof answers }> = [];
   for (const item of answers) {
     const title = item.group ?? "Application";
@@ -225,28 +138,24 @@ function ValidationAnswersModal({
     group.items.push(item);
   }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Validation Q&amp;A</DialogTitle>
+          <DialogTitle>Validation answers</DialogTitle>
           <DialogDescription>
-            {row?.full_name ?? "Candidate"}&apos;s application and profile answers, shown exactly as submitted and without AI scoring.
+            {row?.full_name ?? "Candidate"}&apos;s application and profile answers, exactly as submitted.
           </DialogDescription>
         </DialogHeader>
         {answers.length ? (
           <div className="space-y-5">
             {groups.map((group) => (
               <div key={group.title}>
-                <h4 className="mb-2 type-eyebrow text-muted-foreground">
-                  {group.title}
-                </h4>
+                <h3 className="mb-2 text-sm font-semibold">{group.title}</h3>
                 <dl className="divide-y rounded-xl border">
                   {group.items.map((item) => (
                     <div key={item.key} className="p-4">
                       <dt className="text-sm font-semibold">{item.question}</dt>
-                      <dd className="mt-2 whitespace-pre-wrap text-sm">
-                        {item.answer?.trim() || "Not answered"}
-                      </dd>
+                      <dd className="mt-2 whitespace-pre-wrap text-sm">{item.answer?.trim() || "Not answered"}</dd>
                     </div>
                   ))}
                 </dl>
@@ -263,185 +172,208 @@ function ValidationAnswersModal({
   );
 }
 
-/** The grade as a chip that opens the evidence behind it, or the server's word
- *  when there is no grade. */
-function AiMatchCell({
+/** V-HINT's View: the Overall Analysis remark, with the full report a click away. */
+function RemarksDialog({
   row,
-  onOpen,
+  onClose,
+  onOpenReport,
 }: {
-  row: RankedCandidate;
-  onOpen: (row: RankedCandidate) => void;
+  row: RankedCandidate | null;
+  onClose: () => void;
+  onOpenReport?: OnRow;
+}) {
+  const [remark, setRemark] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const linkId = row?.link_id;
+  const reportLink = row?.report_link_id ?? linkId;
+  React.useEffect(() => {
+    if (!linkId) return;
+    let live = true;
+    setRemark(null);
+    setError(null);
+    apiGet<{ overall?: { narrative?: string } }>(`/api/v2/vhint/links/${reportLink}`)
+      .then((report) => live && setRemark(report.overall?.narrative ?? ""))
+      .catch((e) => live && setError(e instanceof Error ? e.message : "The remarks could not be loaded."));
+    return () => {
+      live = false;
+    };
+  }, [linkId, reportLink]);
+  return (
+    <Dialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Overall Analysis: {row?.full_name}</DialogTitle>
+          <DialogDescription>
+            {row?.vhint_grade ? <GradeChip grade={row.vhint_grade} /> : null}
+            {row?.earlier_report ? <span className="ml-2 text-xs">From the earlier job</span> : null}
+          </DialogDescription>
+        </DialogHeader>
+        {error ? (
+          <p className="text-sm">{error}</p>
+        ) : remark === null ? (
+          <Skeleton className="h-24 w-full" />
+        ) : (
+          <p className="whitespace-pre-wrap text-sm leading-relaxed">{remark}</p>
+        )}
+        {onOpenReport && row ? (
+          <DialogFooter>
+            <Button
+              onClick={() => {
+                onClose();
+                onOpenReport(row);
+              }}
+            >
+              Open full report
+            </Button>
+          </DialogFooter>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Compare candidates: name, Overall Analysis grade, the main reason, Open
+ *  report. No total, no rank, no "best candidate". */
+function CompareDialog({
+  rows,
+  onClose,
+  onOpenReport,
+}: {
+  rows: CompareRow[] | null;
+  onClose: () => void;
+  onOpenReport?: (row: CompareRow) => void;
 }) {
   return (
-    <div data-testid="ai-match-cell" className="flex min-w-0 flex-col items-start">
-      <button
-        type="button"
-        aria-label={`AI Match details for ${row.full_name}`}
-        title="Open the evidence behind this grade"
-        onClick={() => onOpen(row)}
-        className="inline-flex max-w-full items-center gap-1 rounded text-xs font-medium underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
-      >
-        {row.ai_match_label ? (
-          <RatingLabel label={row.ai_match_label} className="whitespace-nowrap" />
-        ) : (
-          <span className="whitespace-nowrap">{row.ai_match_status_word ?? "Not checked yet"}</span>
-        )}
-        <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      </button>
-      {row.ai_match_stale ? (
-        <span className="block text-xs" title="Run AI matching to refresh this check">
-          Out of date
-        </span>
-      ) : null}
-    </div>
+    <Dialog open={rows !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Compare candidates</DialogTitle>
+          <DialogDescription>In order of Overall Analysis, then by name.</DialogDescription>
+        </DialogHeader>
+        <ul className="divide-y rounded-xl border">
+          {(rows ?? []).map((row) => (
+            <li key={row.link_id} className="flex items-start gap-3 p-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold">{row.full_name}</span>
+                  <GradeChip grade={row.vhint_grade} />
+                </div>
+                <p className="mt-1 line-clamp-2 text-sm">{row.reason}</p>
+              </div>
+              {onOpenReport ? (
+                <Button size="sm" variant="outline" onClick={() => onOpenReport(row)}>
+                  Open report
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-/** Who this is: the name, the reference and whether they are new. */
-function CandidateName({ row }: { row: RankedCandidate }) {
+function Confirm({
+  text,
+  onCancel,
+  onOk,
+  busy,
+}: {
+  text: string | null;
+  onCancel: () => void;
+  onOk: () => void;
+  busy: boolean;
+}) {
   return (
-    <div className="min-w-0 flex-1">
-      <div className="flex min-w-0 items-center gap-1.5">
-        <span
-          data-candidate-name
-          title={row.full_name}
-          className="font-medium max-lg:text-base max-lg:leading-snug lg:truncate"
-        >
-          {row.full_name}
-        </span>
-        {row.is_new_candidate ? (
-          <span data-chip className="shrink-0 rounded border border-border bg-muted px-1.5 text-chip font-semibold">
-            New
-          </span>
-        ) : null}
-      </div>
-      {/* COMPANY-JOB-CANDIDATE, monospace so codes line up and can be compared
-          by eye. A label, never a permission. */}
-      {row.reference_code ? (
-        <span
-          data-reference-code
-          className="block select-all truncate type-ref"
-          title={row.reference_code}
-        >
-          {row.reference_code}
-        </span>
-      ) : null}
-    </div>
+    <Dialog open={text !== null} onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{text}</DialogTitle>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button disabled={busy} onClick={onOk}>
+            OK
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-/** One short word from the server on one line. */
-function Word({ children }: { children: string }) {
-  return (
-    <span className="block truncate text-xs" title={children}>
-      {children}
-    </span>
-  );
-}
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export function CandidateRankingTable({
   jobId,
+  filters,
+  reloadKey = 0,
   onOpenReport,
   onOpenTranscript,
   onOpenEvidence,
-  onOpenIntegrity,
-  onOpenVideo,
+  onOpenConversationNotes,
   onOpenMessages,
   onOpenBackgroundCheck,
-  canDownloadReport = false,
-  onEmail,
-  onSelectionChange,
-  canMoveTo,
-  canOpenResume = true,
   onShare,
   canReview = false,
-  reloadKey = 0,
-  filters,
+  canSend = false,
+  canCompare = false,
+  canMoveTo,
+  canOpenResume = true,
 }: {
   jobId: string;
-  /** Omit to hide it (caller lacks view_candidate_reports on this job). */
-  onOpenReport?: (row: RankedCandidate) => void;
-  /**
-   * Open the question-and-answer transcript. Separate from the report on
-   * purpose, and available EARLIER than it: the transcript exists the moment
-   * the candidate answers question one, while the report does not exist until
-   * they finish. A recruiter chasing a stalled assessment needs the former.
-   * Omit to hide it (caller lacks view_detailed_analysis on this job).
-   */
-  onOpenTranscript?: (row: RankedCandidate) => void;
-  /** Open the Candidate Evidence panel. Omit to hide it (caller lacks
-   *  view_candidate_reports). */
-  onOpenEvidence?: (row: RankedCandidate) => void;
-  /** Open the stage and integrity disposition panel. Omit to hide it
-   *  (caller lacks integrity_disposition). */
-  onOpenIntegrity?: (row: RankedCandidate) => void;
-  /** Open the recording's player. Omit to hide it (caller lacks
-   *  view_detailed_analysis). */
-  onOpenVideo?: (row: RankedCandidate) => void;
-  /** Omit to hide it (caller lacks view_candidate_communication). */
-  onOpenMessages?: (row: RankedCandidate) => void;
-  /** Omit to hide it (caller lacks view_bgv). */
-  onOpenBackgroundCheck?: (row: RankedCandidate) => void;
-  /** Whether the caller may save the report as a PDF. */
-  canDownloadReport?: boolean;
-  /** Omit to hide the email action (caller lacks send_outreach). */
-  onEmail?: (rows: RankedCandidate[]) => void;
-  /** Which stages the caller may move somebody to on this job. Omit to hide
-   *  the status actions (caller may move nobody). */
-  canMoveTo?: (stage: string) => boolean;
-  /** Whether the caller may view candidate profiles on this job. */
-  canOpenResume?: boolean;
-  /** Share a candidate with a colleague. Omit to hide it. */
-  onShare?: (row: RankedCandidate) => void;
-  /** Offer Team review in the row's menu (caller has add_team_review_remark): an
-   *  opinion on the panel, which is not the same authority as deciding. */
-  canReview?: boolean;
-  /** Notified whenever the tick-box selection changes, so the job page can
-   *  offer "Send Assessment Invitations" for the selected rows. */
-  onSelectionChange?: (rows: RankedCandidate[]) => void;
-  /** Bump to force a refetch, e.g. after a matching run finishes. */
-  reloadKey?: number;
-  /** Grade, source and stage filters, applied by the server. */
   filters?: CandidateFilters;
+  /** Bump to re-read, e.g. after a matching run or an upload. */
+  reloadKey?: number;
+  /** Each handler is omitted when the reader may not use it on this job. */
+  onOpenReport?: OnRow;
+  onOpenTranscript?: OnRow;
+  onOpenEvidence?: OnRow;
+  onOpenConversationNotes?: OnRow;
+  onOpenMessages?: OnRow;
+  onOpenBackgroundCheck?: OnRow;
+  onShare?: OnRow;
+  canReview?: boolean;
+  /** send_outreach: Send assessments. */
+  canSend?: boolean;
+  /** view_candidate_reports: Compare candidates. */
+  canCompare?: boolean;
+  /** Which decisions the reader may take; omit when none. */
+  canMoveTo?: (stage: string) => boolean;
+  canOpenResume?: boolean;
 }) {
+  const { toast } = useToast();
   const aiMatch = filters?.aiMatch ?? "";
   const sourceType = filters?.sourceType ?? "";
-  const stageFilter = filters?.status ?? "";
   const search = filters?.search ?? "";
   const [page, setPage] = React.useState(1);
-  // Old Profiles vs New Profiles (spec §4.2). Only meaningful once a job has
-  // been renewed; the tabs render regardless so the distinction is discoverable
-  // rather than appearing out of nowhere the day a posting is renewed.
-  const [profileAge, setProfileAge] = React.useState<ProfileAge | "all">("all");
-  // New Candidates (workflow section 32). Somebody who applies the morning
-  // after a selection round lands wherever their score puts them, which is
-  // usually a page nobody opens again. This is how the team finds out they are
-  // there: the count comes back on every page and is never narrowed by the
-  // filter, so it still reads correctly while the supplement is filtered out.
-  const [arrival, setArrival] = React.useState<"all" | "new" | "considered">(
-    "all",
-  );
   const [data, setData] = React.useState<RankedCandidatesResponse | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
-  const [selected, setSelected] = React.useState<Set<string>>(new Set());
-  // The row whose AI Match details are open. Null closes the dialog.
+  const [mode, setMode] = React.useState<Mode>(null);
+  // Ticks survive Next: a set of link ids, not rows of one page.
+  const [ticked, setTicked] = React.useState<Set<string>>(new Set());
+  const [confirm, setConfirm] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [compared, setCompared] = React.useState<CompareRow[] | null>(null);
   const [aiMatchRow, setAiMatchRow] = React.useState<RankedCandidate | null>(null);
-  const [teamReviewRow, setTeamReviewRow] = React.useState<RankedCandidate | null>(null);
+  const [remarksRow, setRemarksRow] = React.useState<RankedCandidate | null>(null);
+  const [profileRow, setProfileRow] = React.useState<RankedCandidate | null>(null);
   const [validationRow, setValidationRow] = React.useState<RankedCandidate | null>(null);
-  // The one row whose details are open under it.
-  const [openLink, setOpenLink] = React.useState<string | null>(null);
+  const [teamReviewRow, setTeamReviewRow] = React.useState<RankedCandidate | null>(null);
+  const narrow = useIsNarrow();
 
-  // Changing a filter changes what page 1 even means, so go back. Done while
-  // rendering, so the old page number is never asked of the new filter.
-  const question = [profileAge, arrival, aiMatch, sourceType, stageFilter, search].join("\n");
+  // A changed filter changes what page 1 means. Done while rendering, so the
+  // old page number is never asked of the new filter.
+  const question = [aiMatch, sourceType, search].join("\n");
   const [asked, setAsked] = React.useState(question);
   if (asked !== question) {
     setAsked(question);
     setPage(1);
   }
 
-  // A slow answer for a filter or page already left must not overwrite the current one.
+  // A slow answer for a filter or page already left must not overwrite this one.
   const latest = React.useRef(0);
   const load = React.useCallback(async () => {
     const ticket = ++latest.current;
@@ -449,511 +381,441 @@ export function CandidateRankingTable({
     setLoadError(null);
     try {
       const query = new URLSearchParams({ page: String(page) });
-      if (profileAge !== "all") query.set("profile_age", profileAge);
-      if (arrival !== "all") query.set("arrival", arrival);
       if (aiMatch) query.set("ai_match", aiMatch);
       if (sourceType) query.set("source_type", sourceType);
-      if (stageFilter) query.set("status", stageFilter);
       if (search) query.set("search", search);
-      const res = await apiGet<RankedCandidatesResponse>(
-        `/jobs/${jobId}/candidates?${query.toString()}`
-      );
+      const res = await apiGet<RankedCandidatesResponse>(`/jobs/${jobId}/candidates?${query.toString()}`);
       if (ticket === latest.current) setData(res);
     } catch (e) {
       if (ticket !== latest.current) return;
-      setLoadError(
-        e instanceof Error ? e.message : "The request did not complete."
-      );
+      setLoadError(e instanceof Error ? e.message : "The request did not complete.");
       setData(null);
     } finally {
       if (ticket === latest.current) setLoading(false);
     }
-  }, [jobId, page, profileAge, arrival, aiMatch, sourceType, stageFilter, search]);
+  }, [jobId, page, aiMatch, sourceType, search]);
 
-  // Re-read after a write, with the filters of NOW rather than of the click.
   const [writes, reload] = React.useReducer((count: number) => count + 1, 0);
   React.useEffect(() => {
     void load();
   }, [load, reloadKey, writes]);
 
-  // Selection is per-page on purpose: "select all" across pages you have not
-  // read would let a recruiter email people they never looked at.
-  React.useEffect(
-    () => setSelected(new Set()),
-    [jobId, page, profileAge, arrival, aiMatch, sourceType, stageFilter, search, reloadKey],
-  );
-
   const rows = data?.results ?? [];
-  const newCandidateCount = data?.new_candidate_count ?? 0;
+  const tickable = (row: RankedCandidate) =>
+    mode === "send" ? row.can_send_assessment : mode === "compare" ? row.can_compare : false;
+  const full = mode === "compare" && ticked.size >= COMPARE_MAX;
+
+  const start = (next: Mode) => {
+    setMode(next);
+    setTicked(new Set());
+  };
   const toggle = (linkId: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
+    setTicked((now) => {
+      const next = new Set(now);
       if (next.has(linkId)) next.delete(linkId);
-      else next.add(linkId);
+      else if (!(mode === "compare" && next.size >= COMPARE_MAX)) next.add(linkId);
       return next;
     });
 
-  const allOnPageSelected = rows.length > 0 && rows.every((r) => selected.has(r.link_id));
-  const selectable = Boolean(onEmail || onSelectionChange);
-  const columns = columnsFor({ selectable, decides: Boolean(canMoveTo) });
-  const tableWidth = columns
-    .map(({ width }) => (typeof width === "number" ? `${width}px` : width))
-    .join(" + ");
-  const narrow = useIsNarrow();
-  const box = React.useRef<HTMLDivElement>(null);
-  const showTable = !narrow && (rows.length > 0 || loading);
-  const { more, measure } = useSideways(box, showTable);
-  const scrollBy = (direction: 1 | -1) =>
-    box.current?.scrollBy({ left: direction * box.current.clientWidth * 0.6, behavior: "smooth" });
-  const selectedRows = rows.filter((r) => selected.has(r.link_id));
+  const selectAll = async () => {
+    try {
+      const res = await apiGet<{ link_ids: string[] }>(`/jobs/${jobId}/candidates/invitable`);
+      setTicked(new Set(res.link_ids));
+    } catch (e) {
+      toast({ title: "Could not select everyone", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+    }
+  };
 
-  /**
-   * Open a candidate's detail view, recording the review if it is an Old
-   * Profile (spec §3.2).
-   *
-   * The record is fire-and-forget on purpose: it costs nothing, it is
-   * idempotent per (profile, reviewer) server-side, and a recruiter must never
-   * be blocked from reading a candidate because that write was slow or failed.
-   */
-  const openCandidateDetail = React.useCallback(
-    (row: RankedCandidate) => {
-      setAiMatchRow(row);
-      if (row.profile_age !== "old" || row.review_charged) return;
-      void apiPost<ReviewProfileResponse>(
-        `/jobs/${jobId}/candidates/${row.link_id}/review`
-      )
-        .then(reload)
-        .catch(() => {
-          /* Reading is never gated on the record. See above. */
+  const ask = () =>
+    setConfirm(
+      mode === "send"
+        ? `${plural(ticked.size, "candidate")} will receive the assessment email.`
+        : `${plural(ticked.size, "candidate")} selected.`,
+    );
+
+  const go = async () => {
+    setBusy(true);
+    const ids = [...ticked];
+    try {
+      if (mode === "send") {
+        const res = await apiPost<{ invited: number; skipped: { reason: string }[] }>(
+          `/pipeline/jobs/${jobId}/select-candidates`,
+          { link_ids: ids },
+        );
+        toast({
+          title: `${plural(res.invited, "assessment email")} sent`,
+          description: res.skipped.length
+            ? `${res.skipped.length} not sent. ${[...new Set(res.skipped.map((s) => s.reason))].join(" ")}`
+            : undefined,
         });
-    },
-    [jobId]
-  );
+        reload();
+      } else {
+        const query = new URLSearchParams();
+        ids.forEach((id) => query.append("link_ids", id));
+        setCompared((await apiGet<{ results: CompareRow[] }>(`/jobs/${jobId}/candidates/compare?${query}`)).results);
+      }
+      setConfirm(null);
+      start(null);
+    } catch (e) {
+      toast({
+        title: mode === "send" ? "The emails were not sent" : "The comparison could not open",
+        description: e instanceof Error ? e.message : undefined,
+        variant: "destructive",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
 
-  // Report the selection upward so the job page can act on it (assessment
-  // invitations). Keyed on the id set rather than the row objects, which are
-  // new on every fetch and would loop.
-  const selectedKey = selectedRows.map((r) => r.link_id).join(",");
-  React.useEffect(() => {
-    onSelectionChange?.(selectedRows);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedKey]);
+  /** Opening an Old Profile's AI Match records the review (spec 3.2), never
+   *  blocking the reading on the record. */
+  const openAiMatch = (row: RankedCandidate) => {
+    setAiMatchRow(row);
+    if (row.profile_age !== "old" || row.review_charged) return;
+    void apiPost<ReviewProfileResponse>(`/jobs/${jobId}/candidates/${row.link_id}/review`)
+      .then(reload)
+      .catch(() => undefined);
+  };
 
-  const handlers: RowHandlers = {
-    canOpenResume,
-    onOpenReport,
-    canDownloadReport,
-    onOpenVideo,
-    menu: [
+  const menu: MenuItem[] = (
+    [
+      { label: "Profile", icon: UserRound, open: setProfileRow },
       { label: "Questions and answers", icon: MessagesSquare, open: onOpenTranscript },
       { label: "Candidate evidence", icon: FileSearch, open: onOpenEvidence },
-      // The application form's questionnaire (spec 29), not the assessment's.
       { label: "Validation answers", icon: ClipboardList, open: setValidationRow },
       { label: "Messages", icon: Mail, open: onOpenMessages },
       { label: "Background check", icon: ScanSearch, open: onOpenBackgroundCheck },
       { label: "Team review", icon: MessageSquareText, open: canReview ? setTeamReviewRow : undefined },
-      { label: "Integrity review", icon: ShieldCheck, open: onOpenIntegrity },
+      { label: "Conversation notes", icon: NotebookText, open: onOpenConversationNotes },
       { label: "Share", icon: Share2, open: onShare },
-    ].flatMap(({ open, ...item }) => (open ? [{ ...item, open }] : [])),
-  };
-  const filtered = Boolean(
-    aiMatch || sourceType || stageFilter || search || profileAge !== "all" || arrival !== "all",
-  );
+    ] as Array<Omit<MenuItem, "open"> & { open?: OnRow }>
+  ).flatMap(({ open, ...item }) => (open ? [{ ...item, open }] : []));
 
-  const selectBox = (row: RankedCandidate) => (
-    <input
-      type="checkbox"
-      aria-label={`Select ${row.full_name}`}
-      className="block h-4 w-4 accent-foreground max-lg:h-5 max-lg:w-5"
-      checked={selected.has(row.link_id)}
-      onChange={() => toggle(row.link_id)}
-    />
-  );
-  const detailsButton = (row: RankedCandidate, className: string, words?: boolean) => {
-    const open = openLink === row.link_id;
-    return (
-      <Button
-        variant="ghost"
-        size="sm"
-        className={className}
-        aria-expanded={open}
-        aria-label={`${open ? "Hide" : "Show"} details for ${row.full_name}`}
-        onClick={() => setOpenLink(open ? null : row.link_id)}
-      >
-        <ChevronDown
-          aria-hidden="true"
-          className={cn("transition-transform motion-reduce:transition-none", !open && "-rotate-90")}
-        />
-        {words ? (open ? "Hide details" : "Show details") : null}
-      </Button>
-    );
-  };
-  const decision = (row: RankedCandidate) =>
-    canMoveTo ? (
-      <div data-decision className="flex flex-wrap items-center gap-1.5 whitespace-nowrap lg:gap-1 lg:[&>button]:h-8 lg:[&>button]:px-2">
-        <StatusActions
-          linkId={row.link_id}
-          status={row.status}
-          allowed={row.allowed_transitions ?? []}
-          options={row.allowed_transition_options ?? []}
-          candidateName={row.full_name}
-          canMoveTo={canMoveTo}
-          onChanged={reload}
-        />
-      </div>
+  const tick = (row: RankedCandidate) =>
+    mode ? (
+      <input
+        type="checkbox"
+        aria-label={`Tick ${row.full_name}`}
+        className="block h-4 w-4 accent-foreground max-md:h-5 max-md:w-5"
+        checked={ticked.has(row.link_id)}
+        disabled={!tickable(row) || (full && !ticked.has(row.link_id))}
+        onChange={() => toggle(row.link_id)}
+      />
     ) : null;
 
+  const name = (row: RankedCandidate) => (
+    <div className="flex min-w-0 items-center gap-1">
+      <span data-candidate-name className="truncate font-medium" title={`${row.full_name}, ${row.reference_code ?? ""}`}>
+        {row.full_name}
+      </span>
+      {row.applicant_label ? (
+        <span className="shrink-0 rounded border border-border bg-muted px-1 text-chip font-semibold" title={row.applicant_label}>
+          {row.source_type_label}
+        </span>
+      ) : null}
+      <RowMenu row={row} items={menu} />
+    </div>
+  );
+
+  const match = (row: RankedCandidate) => (
+    <button
+      type="button"
+      aria-label={`AI Match details for ${row.full_name}`}
+      onClick={() => openAiMatch(row)}
+      className="inline-flex max-w-full items-center rounded text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {row.ai_match_label ? (
+        <RatingLabel label={row.ai_match_label} className="whitespace-nowrap" />
+      ) : (
+        <span className="whitespace-nowrap underline underline-offset-4">{row.ai_match_status_word ?? "Not checked yet"}</span>
+      )}
+    </button>
+  );
+
+  const vhint = (row: RankedCandidate) =>
+    row.vhint_grade ? (
+      <span className="flex min-w-0 items-center gap-2">
+        <GradeChip grade={row.vhint_grade} />
+        {row.earlier_report ? (
+          <span className="truncate text-xs" title="From the earlier job. Never charged again.">
+            From the earlier job
+          </span>
+        ) : null}
+        {onOpenReport ? (
+          <button
+            type="button"
+            onClick={() => setRemarksRow(row)}
+            aria-label={`View the Overall Analysis of ${row.full_name}`}
+            className="text-xs font-semibold underline underline-offset-4"
+          >
+            View
+          </button>
+        ) : null}
+      </span>
+    ) : row.progress_state === "completed" && row.has_report && onOpenReport ? (
+      <button type="button" onClick={() => onOpenReport(row)} className="text-xs font-semibold underline underline-offset-4">
+        {row.progress}
+      </button>
+    ) : (
+      <ProgressCell row={row} canSend={canSend} onChanged={reload} />
+    );
+
+  const resume = (row: RankedCandidate) => {
+    const url =
+      canOpenResume && row.has_resume
+        ? resumeTabUrl({ profileId: row.profile_id, resumeFileName: row.resume_filename, resumeMimeType: row.resume_mime_type })
+        : null;
+    return url ? (
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener"
+        aria-label={`Resume of ${row.full_name}, opens in a new tab`}
+        className="text-xs font-semibold underline underline-offset-4"
+      >
+        View
+      </a>
+    ) : (
+      <span className="text-xs">{DASH}</span>
+    );
+  };
+
+  const word = (value: string | null) => <span className="whitespace-nowrap text-xs">{value ?? DASH}</span>;
+  const decision = (row: RankedCandidate) => <DecisionCell row={row} canMoveTo={canMoveTo} onChanged={reload} />;
+  const greyed = (row: RankedCandidate) => row.progress_state !== "finished";
+
+  const CELL = "h-10 border-b border-border px-2 py-1 align-middle";
+  const HEAD = "h-9 border-b border-border bg-secondary px-2 text-left align-middle text-table-head font-semibold uppercase whitespace-nowrap";
+
   return (
-    <section aria-label="Candidate ranking">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <section aria-label="Candidate list" className="rounded-2xl border border-border bg-surface shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
         <p className="text-sm">
           {data && data.total > 0 ? (
             <>
-              Showing {data.range_start}–{data.range_end} of {data.total} candidate
-              {data.total === 1 ? "" : "s"}
+              <span className="font-semibold">{data.under_process} under process</span>
+              <span className="mx-2" aria-hidden="true">
+                |
+              </span>
+              Showing {data.range_start} to {data.range_end} of {plural(data.total, "candidate")}
             </>
           ) : loading ? (
-            // The table below is already in skeleton rows.
-            <span role="status" className="sr-only">Loading candidates</span>
+            <span role="status" className="sr-only">
+              Loading candidates
+            </span>
           ) : loadError ? (
             "Candidates could not be loaded."
           ) : (
             "No candidates to show."
           )}
         </p>
-        <div className="flex flex-wrap items-center gap-2">
-          {/* New Candidates (workflow section 32). Rendered only once there
-              ARE some, so the control appearing is itself the notification:
-              before the first assessment round the whole pool is one list and
-              a permanently-empty tab would be furniture. */}
-          {newCandidateCount > 0 || arrival !== "all" ? (
-            <Choices
-              label="Filter by whether the candidate has been considered"
-              value={arrival}
-              onChange={setArrival}
-              options={[
-                ["all", "Everyone"],
-                ["new", `New candidates (${newCandidateCount})`],
-                ["considered", "Already considered"],
-              ]}
-            />
-          ) : null}
-          {/* Old Profiles / New Profiles. Filtering only: an Old Profile is
-              ranked, opened and assessed exactly like a new one, so this
-              narrows the view and never restricts what can be done with a row. */}
-          <Choices
-            label="Filter by when the candidate applied"
-            value={profileAge}
-            onChange={setProfileAge}
-            options={[
-              ["all", "All"],
-              ["new", "New Profiles"],
-              ["old", "Old Profiles"],
-            ]}
-          />
-          {onEmail && selectedRows.length > 0 ? (
-            <Button size="sm" className="gap-1.5" onClick={() => onEmail(selectedRows)}>
-              <Mail className="h-4 w-4" />
-              Email {selectedRows.length} selected
-            </Button>
-          ) : null}
-          {showTable && (more.left || more.right) ? (
-            <div role="group" aria-label="Scroll the table sideways" className="flex items-center gap-1">
-              <span className="text-xs font-medium">More columns</span>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 w-8 px-0"
-                aria-label="Show earlier columns"
-                disabled={!more.left}
-                onClick={() => scrollBy(-1)}
-              >
-                <ChevronLeft aria-hidden="true" />
+        {mode ? (
+          <div role="group" aria-label={mode === "send" ? "Send assessments" : "Compare candidates"} className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium" role="status">
+              {mode === "compare"
+                ? full
+                  ? `${ticked.size} selected, the most that can be compared`
+                  : `${ticked.size} selected (2 to 10)`
+                : `${ticked.size} selected`}
+            </span>
+            {mode === "send" ? (
+              <Button size="sm" variant="outline" className="h-8" onClick={() => void selectAll()}>
+                Select all
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 w-8 px-0"
-                aria-label="Show later columns"
-                disabled={!more.right}
-                onClick={() => scrollBy(1)}
-              >
-                <ChevronRight aria-hidden="true" />
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      </div>
-      {profileAge === "old" ? (
-        <p className="mb-3 text-sm">
-          These people applied before this job was renewed. Their profiles stay
-          yours to read, and opening one uses no reports.
-        </p>
-      ) : null}
-
-      <TooltipProvider delayDuration={200}>
-        {showTable ? (
-          <div className="relative overflow-hidden rounded-xl border border-border bg-surface">
-            {/* `relative` keeps the screen reader words inside the box: they
-                are absolutely placed, and would otherwise stretch the page. */}
-            <div
-              ref={box}
-              role="region"
-              aria-label="Candidate table"
-              tabIndex={0}
-              onScroll={measure}
-              // Keyboard focus never lands underneath the pinned columns.
-              style={{ scrollPaddingLeft: CANDIDATE_WIDTH + (selectable ? SELECT_WIDTH : 0) }}
-              className="relative scroll-pt-12 max-h-[75vh] overflow-auto rounded-xl [container-type:inline-size] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            ) : null}
+            <Button
+              size="sm"
+              className="h-8"
+              disabled={mode === "send" ? ticked.size === 0 : ticked.size < COMPARE_MIN}
+              onClick={ask}
             >
-              <table
-                aria-label="Candidate ranking"
-                style={{ width: `max(100%, ${tableWidth})` }}
-                className={cn(
-                  FIRST_WIDTHS,
-                  "table-fixed border-separate border-spacing-0 text-table [font-variant-numeric:tabular-nums]",
-                )}
-              >
-                <colgroup>
-                  {columns.map((column, index) => (
-                    <col
-                      key={column.key}
-                      style={index === columns.length - 1 ? undefined : { width: column.width }}
-                    />
-                  ))}
-                </colgroup>
-                <thead className="sticky top-0 z-20">
-                  <tr>
-                    {columns.map((column) =>
-                      column.key === "select" ? (
-                        <th key={column.key} scope="col" data-sticky className={cn(HEAD, PINNED, "left-0")}>
-                          <input
-                            type="checkbox"
-                            aria-label="Select all candidates on this page"
-                            className="block h-4 w-4 accent-foreground"
-                            checked={allOnPageSelected}
-                            onChange={() =>
-                              setSelected(
-                                allOnPageSelected ? new Set() : new Set(rows.map((r) => r.link_id)),
-                              )
-                            }
-                          />
-                        </th>
-                      ) : (
-                        <th
-                          key={column.key}
-                          scope="col"
-                          data-sticky={column.key === "candidate" ? true : undefined}
-                          className={cn(HEAD, column.key === "candidate" && [PINNED, PINNED_EDGE])}
-                          style={column.key === "candidate" ? { left: selectable ? SELECT_WIDTH : 0 } : undefined}
-                        >
-                          {column.label}
-                        </th>
-                      ),
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.length === 0
-                    ? // Skeleton rows, not a spinner: the table's height stays
-                      // put while the page loads, so nothing below it jumps.
-                      Array.from({ length: 6 }, (_, index) => (
-                        <tr key={`skeleton-${index}`} aria-hidden="true">
-                          {columns.map((column) => (
-                            <td key={column.key} className={CELL}>
-                              <Skeleton className="h-4 w-full rounded" />
-                            </td>
-                          ))}
-                        </tr>
-                      ))
-                    : rows.map((row) => (
-                        <React.Fragment key={row.link_id}>
-                          <tr
-                            data-row
-                            data-state={selected.has(row.link_id) ? "selected" : undefined}
-                            className="group"
-                          >
-                            {selectable ? (
-                              <td data-sticky className={cn(CELL, PINNED, "left-0")}>
-                                {selectBox(row)}
-                              </td>
-                            ) : null}
-                            <td
-                              data-sticky
-                              className={cn(CELL, PINNED, PINNED_EDGE)}
-                              style={{ left: selectable ? SELECT_WIDTH : 0 }}
-                            >
-                              <div className="flex min-w-0 items-center gap-1">
-                                {detailsButton(row, "-ml-1.5 h-8 w-7 shrink-0 px-0")}
-                                <CandidateName row={row} />
-                              </div>
-                            </td>
-                            <td className={CELL}>
-                              <AiMatchCell row={row} onOpen={openCandidateDetail} />
-                            </td>
-                            <td className={CELL}>
-                              <RowActions row={row} handlers={handlers} />
-                            </td>
-                            <td className={CELL}>
-                              <StageBadge status={row.status} short />
-                            </td>
-                            {canMoveTo ? <td className={CELL}>{decision(row)}</td> : null}
-                            <td className={CELL}>
-                              <SkillLine row={row} group="must_have" />
-                            </td>
-                            <td className={CELL}>
-                              <SkillLine row={row} group="nice_to_have" />
-                            </td>
-                            {/* Derived words from the server. "Not stated" is
-                                a real state, never hidden. */}
-                            <td className={CELL}>
-                              <Word>{row.ctc_match_label ?? "Not stated"}</Word>
-                            </td>
-                            <td className={CELL}>
-                              <Word>{row.notice_period_label ?? "Not stated"}</Word>
-                            </td>
-                            <td className={CELL}>
-                              <Word>{row.education_match_label ?? "Not stated"}</Word>
-                            </td>
-                            <td className={CELL}>
-                              <Word>{row.bgv_status_label ?? "Not Started"}</Word>
-                            </td>
-                            <td className={CELL}>
-                              <ProcurementBadge type={row.source_type} label={row.source_type_label} />
-                              {row.applicant_label ? <Word>{row.applicant_label}</Word> : null}
-                            </td>
-                          </tr>
-                          {openLink === row.link_id ? (
-                            <tr data-details>
-                              <td colSpan={columns.length} className="border-b border-border bg-secondary p-0">
-                                {/* As wide as the visible box and pinned to
-                                    it, so nothing here needs scrolling. */}
-                                <div className="sticky left-0 w-[100cqw] px-5 py-4">
-                                  <CandidateDetails row={row} handlers={handlers} />
-                                </div>
-                              </td>
-                            </tr>
-                          ) : null}
-                        </React.Fragment>
-                      ))}
-                </tbody>
-              </table>
-            </div>
-            {more.right ? (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 right-0 z-30 w-6 bg-gradient-to-l from-surface to-transparent"
-              />
+              {mode === "send" ? "Send" : "Compare"}
+            </Button>
+            <Button size="sm" variant="ghost" className="h-8" onClick={() => start(null)}>
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            {canSend ? (
+              <Button size="sm" variant="outline" className="h-8" onClick={() => start("send")}>
+                Send assessments
+              </Button>
+            ) : null}
+            {canCompare ? (
+              <Button size="sm" variant="outline" className="h-8" onClick={() => start("compare")}>
+                Compare candidates
+              </Button>
             ) : null}
           </div>
-        ) : rows.length > 0 ? (
-          <ul aria-label="Candidates" className="space-y-3">
-            {rows.map((row) => (
-              <li
-                key={row.link_id}
-                data-card
-                className={cn(
-                  "space-y-3 rounded-xl border border-border p-4",
-                  selected.has(row.link_id) ? "bg-brand-100" : "bg-surface",
-                )}
-              >
-                <div className="flex items-start gap-3">
-                  {selectable ? <span className="pt-1">{selectBox(row)}</span> : null}
-                  <CandidateName row={row} />
-                </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <AiMatchCell row={row} onOpen={openCandidateDetail} />
-                  <StageBadge status={row.status} short />
-                </div>
-                <RowActions row={row} handlers={handlers}>
-                  {detailsButton(row, "h-11 w-full", true)}
-                </RowActions>
-                {decision(row)}
-                {openLink === row.link_id ? <CandidateDetails row={row} handlers={handlers} /> : null}
-              </li>
-            ))}
-          </ul>
-        ) : loading ? (
-          <div aria-hidden="true" className="space-y-3">
-            {[0, 1, 2].map((index) => (
-              <Skeleton key={index} className="h-56 w-full rounded-xl" />
-            ))}
-          </div>
-        ) : loadError ? (
-          <ErrorState
-            title="Could not load candidates"
-            description={loadError}
-            action={
-              <Button variant="outline" onClick={() => void load()}>
-                Try again
-              </Button>
-            }
-          />
-        ) : (
-          <EmptyState
-            icon={Users}
-            title={filtered ? "No candidates match these filters" : "No candidates yet"}
-            description={
-              filtered
-                ? "Clear a filter to see more of this job's candidates."
-                : "Applications appear here as they arrive."
-            }
-          />
         )}
-      </TooltipProvider>
+      </div>
 
-      {/* The AI Match evidence and provenance, from a row's Details button. */}
-      <AiMatchDialog
-        row={aiMatchRow}
-        open={aiMatchRow !== null}
-        onOpenChange={(next) => {
-          if (!next) setAiMatchRow(null);
-        }}
+      {rows.length === 0 && loading ? (
+        <div aria-hidden="true" className="space-y-2 border-t border-border p-4">
+          {Array.from({ length: 5 }, (_, i) => (
+            <Skeleton key={i} className="h-8 w-full rounded" />
+          ))}
+        </div>
+      ) : rows.length === 0 && loadError ? (
+        <ErrorState
+          title="Could not load candidates"
+          description={loadError}
+          action={
+            <Button variant="outline" onClick={() => void load()}>
+              Try again
+            </Button>
+          }
+        />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title={aiMatch || sourceType || search ? "No candidates match these filters" : "No candidates yet"}
+          description={
+            aiMatch || sourceType || search
+              ? "Clear a filter to see more of this job's candidates."
+              : "Add candidates, or wait for applications to arrive."
+          }
+        />
+      ) : narrow ? (
+        <ul aria-label="Candidates" className="space-y-3 border-t border-border p-3">
+          {rows.map((row) => (
+            <li
+              key={row.link_id}
+              data-card
+              data-unfinished={greyed(row) || undefined}
+              className={cn(
+                "space-y-2 rounded-xl border border-border p-3",
+                ticked.has(row.link_id) ? "bg-brand-100" : "bg-surface",
+                greyed(row) && "text-muted-foreground",
+              )}
+            >
+              <div className="flex items-center gap-2">
+                {tick(row)}
+                {name(row)}
+              </div>
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                <dt className="font-semibold">AI Match</dt>
+                <dd>{match(row)}</dd>
+                <dt className="font-semibold">V-HINT</dt>
+                <dd>{vhint(row)}</dd>
+                <dt className="font-semibold">Join</dt>
+                <dd>{word(row.join_grade)}</dd>
+                <dt className="font-semibold">Compensation</dt>
+                <dd>{word(row.compensation_label)}</dd>
+                <dt className="font-semibold">Resume</dt>
+                <dd>{resume(row)}</dd>
+              </dl>
+              {decision(row)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="border-t border-border">
+          <table aria-label="Candidates" className="w-full table-fixed border-separate border-spacing-0 text-table">
+            <colgroup>
+              {mode ? <col style={{ width: 40 }} /> : null}
+              <col />
+              <col style={{ width: "11%" }} />
+              <col style={{ width: "15%" }} />
+              <col style={{ width: "8%" }} />
+              <col style={{ width: "13%" }} />
+              <col style={{ width: "6%" }} />
+              <col style={{ width: "26%" }} />
+            </colgroup>
+            <thead>
+              <tr>
+                {mode ? (
+                  <th scope="col" className={HEAD}>
+                    <span className="sr-only">Tick</span>
+                  </th>
+                ) : null}
+                {["Name", "AI Match", "V-HINT", "Join", "Compensation", "Resume", "Action"].map((label) => (
+                  <th key={label} scope="col" className={HEAD}>
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr
+                  key={row.link_id}
+                  data-row
+                  data-unfinished={greyed(row) || undefined}
+                  className={cn(
+                    "hover:bg-secondary",
+                    ticked.has(row.link_id) && "bg-brand-100",
+                    greyed(row) && "text-muted-foreground",
+                  )}
+                >
+                  {mode ? <td className={CELL}>{tick(row)}</td> : null}
+                  <td className={CELL}>{name(row)}</td>
+                  <td className={CELL}>{match(row)}</td>
+                  <td className={cn(CELL, "overflow-hidden")}>{vhint(row)}</td>
+                  <td className={CELL}>{row.join_grade ? <GradeChip grade={row.join_grade} /> : word(null)}</td>
+                  <td className={CELL}>{word(row.compensation_label)}</td>
+                  <td className={CELL}>{resume(row)}</td>
+                  <td className={CELL}>{decision(row)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {data && data.total_pages > 1 ? (
+        <nav className="flex items-center justify-end gap-2 border-t border-border px-4 py-1.5" aria-label="Candidate pages">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1"
+            disabled={!data.has_previous || loading}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Previous
+          </Button>
+          <span className="text-sm">
+            Page {data.page} of {data.total_pages}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1"
+            disabled={!data.has_next || loading}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Next <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </nav>
+      ) : null}
+
+      <Confirm text={confirm} busy={busy} onCancel={() => setConfirm(null)} onOk={() => void go()} />
+      <CompareDialog
+        rows={compared}
+        onClose={() => setCompared(null)}
+        onOpenReport={
+          onOpenReport
+            ? (picked) => {
+                const row = rows.find((r) => r.link_id === picked.link_id);
+                setCompared(null);
+                onOpenReport(
+                  row ?? ({ link_id: picked.link_id, report_link_id: picked.report_link_id, full_name: picked.full_name } as RankedCandidate),
+                );
+              }
+            : undefined
+        }
       />
+      <RemarksDialog row={remarksRow} onClose={() => setRemarksRow(null)} onOpenReport={onOpenReport} />
+      <ProfileDialog row={profileRow} onClose={() => setProfileRow(null)} />
+      <ValidationAnswersDialog row={validationRow} onClose={() => setValidationRow(null)} />
+      <AiMatchDialog row={aiMatchRow} open={aiMatchRow !== null} onOpenChange={(open) => !open && setAiMatchRow(null)} />
       <CandidateTeamReviewModal
         linkId={teamReviewRow?.link_id ?? null}
         candidateName={teamReviewRow?.full_name ?? "Candidate"}
         open={teamReviewRow !== null}
-        onOpenChange={(next) => {
-          if (!next) setTeamReviewRow(null);
-        }}
+        onOpenChange={(open) => !open && setTeamReviewRow(null)}
       />
-      <ValidationAnswersModal
-        row={validationRow}
-        open={validationRow !== null}
-        onOpenChange={(next) => {
-          if (!next) setValidationRow(null);
-        }}
-      />
-
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <BandLegend />
-        {data && data.total_pages > 1 ? (
-          <nav className="flex items-center gap-2" aria-label="Candidate pages">
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1"
-              disabled={!data.has_previous || loading}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              <ChevronLeft className="h-4 w-4" /> Previous
-            </Button>
-            <span className="text-sm">
-              Page {data.page} of {data.total_pages}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1"
-              disabled={!data.has_next || loading}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next <ChevronRight className="h-4 w-4" />
-            </Button>
-          </nav>
-        ) : null}
-      </div>
     </section>
   );
 }

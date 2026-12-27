@@ -231,7 +231,6 @@ EXPECTED_QUEUE = {
     "pickready.send_application_confirmation": Queue.MAIL,
     "pickready.send_assessment_invitation": Queue.MAIL,
     "pickready.send_closure_emails": Queue.MAIL,
-    "pickready.send_assessment_reminder": Queue.MAIL,
     "pickready.notify_candidate_of_message": Queue.MAIL,
     "pickready.notify_support_message": Queue.MAIL,
     "pickready.send_bgv_inquiry": Queue.MAIL,

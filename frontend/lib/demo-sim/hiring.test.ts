@@ -213,7 +213,7 @@ describe("people in the workspace", () => {
     expect(() => registerCompany(s, given)).toThrow("already registered");
   });
 
-  it("invites nobody to an assessment without reports, and uses one for each analysis", () => {
+  it("invites with no reports left, and uses one for each analysis", () => {
     const s = seeded();
     const northwind = workspaceFor(s, "co-northwind");
     const before = balance(northwind);
@@ -223,7 +223,8 @@ describe("people in the workspace", () => {
     expect(s.applications.find((item) => item.id === "app-sam-backend")?.assessment.report).toBeTruthy();
     expect(balance(northwind)).toBe(before - 1);
     Object.assign(northwind, { lots: [], ledger: [] });
-    expect(() => advance(s, "app-john-frontend")).toThrow("Not enough reports. Inviting 1 candidate to this STEM role");
+    // Sending uses no credits (build document 2026-12-27, section 10).
+    expect(() => advance(s, "app-john-frontend")).not.toThrow();
   });
 
   it("lets a person invited on the Hiring Team page join from the email, once", () => {

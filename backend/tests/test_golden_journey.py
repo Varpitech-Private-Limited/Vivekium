@@ -475,13 +475,11 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
         assert opened["report_version"] == "5.0" and not opened["earlier_format"]
         assert [p["grade"] for p in opened["parts"]] == [b["grade"] for b in blocks]
     elif name == "reranked":
-        before = state.responses["ranked_before"]
         after = state.responses["ranked_after"]
-        # YUKTI RE-RANKS ON THE ASSESSMENT: the assessed candidate's overall is
-        # blended over their resume reading and now lists them above the rival,
-        # who still ranks on the resume alone. Nothing was stored to do it.
+        # THE ASSESSED CANDIDATE LEADS THE LIST (build document 2026-12-27,
+        # section 10): finished or under process before anyone not invited,
+        # whatever the rival's resume reads. Nothing was stored to do it.
         assert _order(after) == [state.link, state.rival_link], after["results"]
-        assert before["ranking_header"] != after["ranking_header"]
         rival = await _rows(
             "SELECT status FROM job_candidate_links WHERE id = :l", l=str(state.rival_link)
         )

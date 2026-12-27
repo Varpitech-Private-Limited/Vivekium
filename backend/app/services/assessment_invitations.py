@@ -14,27 +14,29 @@ two routes: `select-candidates` (the batch) and the hand move to
 `assessment_invited` on `change-status`, which used to write the stage with
 no row at all and is an invitation of one now.
 
-THREE PASSES, AND NOTHING IS WRITTEN UNTIL THE LAST
----------------------------------------------------
-1. READ AND LOCK. The job, its readiness, and every ticked application,
-   locked `FOR UPDATE` in id order. Two recruiters inviting the same
-   applicant at once used to both see `applied`, both insert, and the second
-   `apply_transition` raised `InvalidTransition` and 500'd its whole batch.
-   Now the second waits for the first, reads `assessment_invited`, and skips
-   that applicant with a reason. So is an applicant no matching run has taken
-   in: the interview, the grade and the report all read the run's frozen inputs
-   (`services/evaluation_cycles`), and there are none for them yet.
-2. ONE CREDIT QUESTION FOR THE WHOLE BATCH. `entitlements.restriction_reason`
-   (`send_assessment`, over `credits.can_start_assessment`) with `count` = the
-   eligible applicants. It used to ask about ONE report and
-   then invite everybody ticked, so a balance holding one assessment let a
-   recruiter invite two hundred people, each charged at completion into a
-   deficit nobody chose. A shortfall is refused in ONE sentence naming the
-   count, the cost, the balance and the gap, and nothing is written. The
-   separate "balance above zero" gate is folded into this one: a positive
-   count at a positive cost already demands a positive balance.
-3. WRITE. The conversation row, the stage change, and two dispatches AFTER
-   the commit: the invitation email and the candidate's questions.
+TWO PASSES, AND NOTHING IS WRITTEN UNTIL THE LAST
+-------------------------------------------------
+1. READ AND LOCK. The job and every ticked application, locked `FOR UPDATE`
+   in id order. Two recruiters inviting the same candidate at once used to
+   both see `applied`, both insert, and the second `apply_transition` raised
+   `InvalidTransition` and 500'd its whole batch. Now the second waits for the
+   first, reads `assessment_invited`, and skips that candidate with a reason.
+   So is a candidate no matching run has taken in: the interview, the grade and
+   the report all read the run's frozen inputs (`services/evaluation_cycles`),
+   and there are none for them yet.
+2. WRITE. The conversation row (with the AI Match word the candidate held at
+   that moment), the stage change, and two dispatches AFTER the commit: the
+   invitation email and the candidate's questions.
+
+ONE ASSESSMENT EMAIL PER CANDIDATE PER JOB, EVER (build document 2026-12-27,
+section 10). A candidate whose conversation row already carries
+`invitation_sent_at` is skipped, whatever their stage, and there is no
+reminder. One-time sign-in codes are not counted. When the email did not reach
+the candidate (it bounced or failed), the address can be corrected and the
+email sent to it: `resend_to_corrected_address`.
+
+SENDING USES NO CREDITS. A credit is used only when a V-HINT Analysis is
+ready; nothing here asks about the balance.
 
 THE EMAIL IS DRAFTED BY A WORKER, NEVER BY THE CLICK
 ----------------------------------------------------
@@ -45,10 +47,6 @@ records the tenant's sender and dispatches the send after ITS commit. A lost
 invoke is repaired by `credit_reconciliation.reconcile`, which asks the TABLE
 for invited applications with no invitation email.
 
-A credit check at invitation is not a reservation: two batches that each fit
-the balance are not jointly covered by it. The START of each assessment asks
-again (PLAN-p3 3.2 step 5, owned by the start route), and that is the last
-moment the work is still a choice.
 """
 from __future__ import annotations
 
@@ -63,9 +61,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.dual_mode import MODE_CONVERSATIONAL
 from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
 from app.models.enums import Role
-from app.services import candidate_identity, entitlements, evaluation_cycles, job_posting
+from app.services import candidate_identity, evaluation_cycles, job_posting
 from app.services import hiring_pipeline as pipeline
 from app.services.audit import audit
+from app.services.yukti import projection
 from app.workers.dispatch import dispatch_after_commit
 
 logger = logging.getLogger(__name__)
@@ -85,6 +84,7 @@ NOT_READY_DETAIL = (
     "This job's skills are not saved yet. Save the skills on the job's setup "
     "screen before inviting candidates."
 )
+ALREADY_SENT_DETAIL = "The assessment email was already sent to this candidate for this job."
 CLOSED_DETAIL = (
     "This job is closed, so nobody new can be invited to its assessment. Its "
     "assessment records are no longer available to the team, and a report "
@@ -129,9 +129,9 @@ async def invite_batch(
     `remarks` is the recruiter's internal note, recorded on each history row
     (the "Move to" route passes it; the batch route has none).
 
-    Raises `InvitationRefused` (404 job, 409 not ready or closed, 402 short of
-    credits) BEFORE the first write, so a refusal leaves every application
-    exactly as it was.
+    Raises `InvitationRefused` (404 job, 409 not ready, closed or past its 30
+    days) BEFORE the first write, so a refusal leaves every application exactly
+    as it was.
     """
     now = now or datetime.now(timezone.utc)
 
@@ -140,7 +140,7 @@ async def invite_batch(
         await session.execute(
             text(
                 "SELECT id, tenant_id, assessment_grade, assessment_status, "
-                "       role_classification, closed_at, held_at, ratified_at, "
+                "       closed_at, held_at, ratified_at, "
                 "       posting_start_date, posting_end_date "
                 "FROM jobs WHERE id = :jid"
             ),
@@ -165,9 +165,12 @@ async def invite_batch(
         await session.execute(
             text(
                 "SELECT l.id, l.tenant_id, l.job_id, l.status, l.evaluation_cycle_id, "
-                "       c.full_name, c.email "
+                "       l.yukti_status, l.yukti_pre_score, c.full_name, c.email, "
+                "       ac.invitation_sent_at "
                 "FROM job_candidate_links l "
                 "JOIN candidates c ON c.id = l.candidate_id "
+                "LEFT JOIN assessment_conversations ac "
+                "  ON ac.job_candidate_link_id = l.id "
                 "WHERE l.id = ANY(CAST(:ids AS uuid[])) "
                 "ORDER BY l.id "
                 "FOR UPDATE OF l"
@@ -182,6 +185,7 @@ async def invite_batch(
     }
 
     eligible: list[uuid.UUID] = []
+    match_words: dict[uuid.UUID, str | None] = {}
     skipped: list[dict] = []
     for link_id in requested:
         row = by_id.get(link_id)
@@ -193,8 +197,13 @@ async def invite_batch(
                 {"link_id": str(link_id), "reason": "Application belongs to another job"}
             )
             continue
+        if row["invitation_sent_at"] is not None:
+            skipped.append(
+                {"link_id": str(link_id), "name": row["full_name"], "reason": ALREADY_SENT_DETAIL}
+            )
+            continue
         current = pipeline.normalize(row["status"])
-        if current != pipeline.APPLIED:
+        if current not in (pipeline.APPLIED, pipeline.SOURCED):
             # Re-inviting somebody already mid-assessment would restart their
             # clock and re-mail them; somebody rejected is not invited at all.
             skipped.append(
@@ -229,20 +238,9 @@ async def invite_batch(
             )
             continue
         eligible.append(link_id)
+        match_words[link_id] = projection.pre_grade_word(row["yukti_status"], row["yukti_pre_score"])
 
-    # ── Pass 2: one credit question for the whole batch ─────────────────────
-    if eligible:
-        refused = await entitlements.restriction_reason(
-            session,
-            tenant_id,
-            entitlements.ACTION_SEND_ASSESSMENT,
-            role_classification=job["role_classification"],
-            count=len(eligible),
-        )
-        if refused is not None:
-            raise InvitationRefused(402, refused)
-
-    # ── Pass 3: write, and dispatch after the commit ────────────────────────
+    # ── Pass 2: write, and dispatch after the commit ────────────────────────
     grade = job["assessment_grade"] or "non_managerial"
     transitions: list[pipeline.TransitionResult] = []
     for link_id in eligible:
@@ -255,10 +253,11 @@ async def invite_batch(
                 """
                 INSERT INTO assessment_conversations
                     (id, tenant_id, job_id, job_candidate_link_id, grade, status, mode,
-                     next_question_index, invitation_sent_at, invited_by, created_at)
+                     next_question_index, invitation_sent_at, invited_by, ai_match_at_send,
+                     created_at)
                 VALUES
                     (gen_random_uuid(), :tid, :jid, :lid, :grade, 'active', :mode, 0,
-                     :at, :actor, :at)
+                     :at, :actor, :match, :at)
                 ON CONFLICT (job_candidate_link_id) DO UPDATE
                 SET grade = CASE
                         WHEN assessment_conversations.invitation_sent_at IS NULL
@@ -271,6 +270,9 @@ async def invite_batch(
                     ),
                     invited_by = COALESCE(
                         assessment_conversations.invited_by, EXCLUDED.invited_by
+                    ),
+                    ai_match_at_send = COALESCE(
+                        assessment_conversations.ai_match_at_send, EXCLUDED.ai_match_at_send
                     )
                 """
             ),
@@ -282,6 +284,7 @@ async def invite_batch(
                 "mode": MODE_CONVERSATIONAL,
                 "at": now,
                 "actor": str(actor_user_id),
+                "match": match_words[link_id],
             },
         )
         result = await pipeline.apply_transition(
@@ -442,3 +445,111 @@ async def invite_by_stage_move(
     if not invited.transitions:
         raise InvitationRefused(409, invited.skipped[0]["reason"])
     return invited.transitions[0]
+
+
+NOT_SENT_DETAIL = "No assessment email has been sent to this candidate yet."
+REACHED_DETAIL = (
+    "The assessment email reached this candidate, so it cannot be sent again."
+)
+STARTED_DETAIL = "This candidate has already started the assessment."
+NOT_OURS_DETAIL = "This candidate's application could not be changed by your company."
+SAME_ADDRESS_DETAIL = "This is the address the email did not reach. Enter the correct one."
+
+#: The outcomes that mean the email never reached the candidate.
+UNDELIVERED = ("bounced", "failed")
+
+
+async def resend_to_corrected_address(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    link_id: uuid.UUID,
+    email: str,
+    actor_user_id: uuid.UUID,
+) -> None:
+    """Correct a wrong address and send the assessment email to it.
+
+    Build document 2026-12-27, section 10: "If the address was wrong and the
+    email did not reach the candidate, the team can correct it and send it."
+    Allowed only when the latest assessment email for this application bounced
+    or failed and the candidate has not started.
+
+    WHERE THE CORRECTION IS KEPT. A candidate record this company owns and
+    nobody signs in to (`tenant_id` = this tenant, `user_id` NULL) is corrected
+    in place: the ownership is in the WHERE of the write itself. A shared
+    record (`tenant_id` NULL, the databank) or one bound to a sign-in is never
+    changed by one company: the corrected address is kept on THIS application
+    (`job_candidate_links.assessment_email`) and the email goes there, so no
+    other company's view of the person moves. Both rows are locked. The caller
+    commits; the commit dispatches the send.
+    """
+    from app.services import email_outbox  # noqa: PLC0415
+
+    row = (
+        await session.execute(
+            text(
+                "SELECT l.tenant_id, l.candidate_id, c.email, c.user_id, "
+                "       c.tenant_id AS candidate_tenant_id, l.assessment_email, "
+                "       ac.invitation_sent_at, ac.started_at, "
+                "       (SELECT e.status FROM email_log e "
+                "         WHERE e.job_candidate_link_id = l.id AND e.email_type = :type "
+                "         ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS last_status, "
+                "       (SELECT count(*) FROM email_log e "
+                "         WHERE e.job_candidate_link_id = l.id AND e.email_type = :type) AS sent "
+                "FROM job_candidate_links l "
+                "JOIN candidates c ON c.id = l.candidate_id "
+                "LEFT JOIN assessment_conversations ac ON ac.job_candidate_link_id = l.id "
+                "WHERE l.id = :lid FOR UPDATE OF l, c"
+            ),
+            {"lid": str(link_id), "type": EMAIL_TYPE_ASSESSMENT_INVITATION},
+        )
+    ).mappings().first()
+    if row is None or str(row["tenant_id"]) != str(tenant_id):
+        raise InvitationRefused(404, "Application not found")
+    if row["invitation_sent_at"] is None:
+        raise InvitationRefused(409, NOT_SENT_DETAIL)
+    if row["started_at"] is not None:
+        raise InvitationRefused(409, STARTED_DETAIL)
+    if row["last_status"] not in UNDELIVERED:
+        raise InvitationRefused(409, REACHED_DETAIL)
+    address = email.strip()
+    current = (row["assessment_email"] or row["email"] or "").strip().lower()
+    if address.lower() == current:
+        raise InvitationRefused(422, SAME_ADDRESS_DETAIL)
+    ours = str(row["candidate_tenant_id"] or "") == str(tenant_id) and row["user_id"] is None
+    if ours:
+        changed = await session.execute(
+            text(
+                "UPDATE candidates SET email = :email "
+                "WHERE id = :cid AND tenant_id = :tid AND user_id IS NULL"
+            ),
+            {"email": address, "cid": str(row["candidate_id"]), "tid": str(tenant_id)},
+        )
+    else:
+        changed = await session.execute(
+            text(
+                "UPDATE job_candidate_links SET assessment_email = :email "
+                "WHERE id = :lid AND tenant_id = :tid"
+            ),
+            {"email": address, "lid": str(link_id), "tid": str(tenant_id)},
+        )
+    if changed.rowcount != 1:  # type: ignore[attr-defined]
+        # Never send to the old address under the pretence of a correction.
+        raise InvitationRefused(409, NOT_OURS_DETAIL)
+    await email_outbox.queue_transition_email(
+        session,
+        link_id=link_id,
+        email_type=EMAIL_TYPE_ASSESSMENT_INVITATION,
+        sent_by=actor_user_id,
+        # The first send's key is `invitation_key`; each corrected send is its own.
+        dedupe_key=f"{email_outbox.invitation_key(link_id)}:corrected:{int(row['sent'])}",
+    )
+    await audit(
+        session,
+        tenant_id=tenant_id,
+        actor_user_id=actor_user_id,
+        action="assessment_email_address_corrected",
+        target_type="job_candidate_link",
+        target_id=link_id,
+        metadata={"previous_status": row["last_status"], "kept_on": "candidate" if ours else "application"},
+    )
