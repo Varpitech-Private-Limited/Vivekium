@@ -204,11 +204,9 @@ class PlanOut(BaseModel):
     total_inr: int
     one_time: bool
     popular: bool
-    #: Months the granted credits stay spendable (C-11 carry forward); None for
-    #: a plan sold for a number of days.
-    validity_months: int | None
-    #: Days the granted credits stay spendable: the Trial's 30.
-    validity_days: int | None
+    #: Calendar months the granted credits stay spendable: 1 for the Trial, 3
+    #: for the paid plans.
+    validity_months: int
 
 
 class CreditExpiryOut(BaseModel):

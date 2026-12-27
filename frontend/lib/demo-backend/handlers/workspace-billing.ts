@@ -2,7 +2,7 @@
 // grants its reports at once and charges nothing, as the product does while
 // payments are off. See ../README.md.
 import { acceptInvite, addOwner, alreadyBought, balance, buyPlan, expireReports, workspaceFor, type Ledger, type Workspace } from "@/lib/demo-sim/workspace";
-import { PLANS, ROLLOVER_MONTHS, TRIAL_DAYS, gstOn, type Plan } from "@/lib/demo-sim/seed-workspace";
+import { PLANS, ROLLOVER_MONTHS, TRIAL_MONTHS, gstOn, type Plan } from "@/lib/demo-sim/seed-workspace";
 import { sendEmail } from "@/lib/demo-sim/actions";
 import { getState, newId, update } from "@/lib/demo-sim/store";
 import type { DemoState } from "@/lib/demo-sim/types";
@@ -115,8 +115,7 @@ const planOut = (plan: Plan) => ({
   total_inr: plan.price + gstOn(plan.price),
   one_time: Boolean(plan.oneTime),
   popular: plan.id === "growth",
-  validity_months: plan.oneTime ? null : ROLLOVER_MONTHS,
-  validity_days: plan.oneTime ? TRIAL_DAYS : null,
+  validity_months: plan.oneTime ? TRIAL_MONTHS : ROLLOVER_MONTHS,
 });
 
 function reader() {
@@ -196,7 +195,7 @@ route("GET", "/billing/purchases/:id/invoice", ({ params }) => {
   const s = getState();
   const row = workspaceOf(s, companyId)?.purchases.find((item) => item.id === params.id);
   if (!row) throw refuse(404, "No invoice for this purchase");
-  const validity = planOut(PLANS.find((plan) => plan.id === row.planId) as Plan).validity_days ? `${TRIAL_DAYS} days` : `${ROLLOVER_MONTHS} months`;
+  const validity = PLANS.find((plan) => plan.id === row.planId)?.oneTime ? "1 month" : `${ROLLOVER_MONTHS} months`;
   const pdf = invoicePdf({
     number: row.invoice,
     at: row.at,

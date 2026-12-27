@@ -101,7 +101,6 @@ async def public_plans(
                 total_inr=plan.total_inr, one_time=plan.one_time,
                 popular=plan.popular,
                 validity_months=credit_packs.validity_months(plan),
-                validity_days=plan.validity_days,
             )
             for plan in await credit_packs.plans(session)
         ],

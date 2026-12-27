@@ -68,9 +68,9 @@ async def test_the_public_price_list_is_the_c11_list() -> None:
                 for p in served.plans
             ] == C11
             assert [p.total_inr for p in served.plans] == C11_TOTALS
-            assert [(p.id, p.validity_months, p.validity_days) for p in served.plans] == [
-                ("trial", None, 30),
-                *[(pid, CREDIT_VALIDITY_MONTHS, None) for pid in ("starter", "growth", "scale", "pro")],
+            assert [(p.id, p.validity_months) for p in served.plans] == [
+                ("trial", 1),
+                *[(pid, CREDIT_VALIDITY_MONTHS) for pid in ("starter", "growth", "scale", "pro")],
             ]
     finally:
         await engine.dispose()

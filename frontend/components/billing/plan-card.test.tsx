@@ -9,17 +9,17 @@ afterEach(cleanup);
 
 const trial: PlanQuote = {
   id: "trial", name: "Trial", credits: 20, price_inr: 9999, gst_inr: 1800, total_inr: 11799,
-  one_time: true, popular: false, validity_months: null, validity_days: 30, available: true,
+  one_time: true, popular: false, validity_months: 1, available: true,
 };
 const starter: PlanQuote = {
-  ...trial, id: "starter", name: "Starter", one_time: false, validity_months: 3, validity_days: null,
+  ...trial, id: "starter", name: "Starter", one_time: false, validity_months: 3,
 };
 
 describe("a plan on the billing page", () => {
-  it("calls the Trial a First Time Purchase and says it lasts 30 days", () => {
+  it("calls the Trial a First Time Purchase and says it lasts one month", () => {
     render(<PlanCard plan={trial} disabled={false} onBuy={() => {}} />);
     expect(screen.getByText("First Time Purchase")).toBeTruthy();
-    expect(screen.getByText("Valid for 30 days, then expire.")).toBeTruthy();
+    expect(screen.getByText("Valid for one month from purchase, then expire.")).toBeTruthy();
     expect(screen.queryByText(/One-time/i)).toBeNull();
   });
 

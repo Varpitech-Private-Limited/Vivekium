@@ -19,10 +19,8 @@ export interface BillingPlan {
   total_inr: number;
   one_time: boolean;
   popular: boolean;
-  /** Months unused credits carry forward; null for a plan sold for a number of days. */
-  validity_months: number | null;
-  /** Days the credits last: the Trial's 30. */
-  validity_days: number | null;
+  /** Calendar months the credits last: the Trial's 1, the paid plans' 3. */
+  validity_months: number;
 }
 
 export interface PublicPlans {

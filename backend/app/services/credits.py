@@ -251,10 +251,12 @@ async def grant(
     idempotency_key: str,
     metadata: dict[str, Any] | None = None,
     validity_days: int | None = None,
+    validity_months: int | None = None,
 ) -> bool:
     """Add granted credits. False when already granted.
 
-    `validity_days` is the Trial's 30-day term; None is the three-month rule.
+    `validity_months` is the Trial's one calendar month; None is the
+    three-month rule. `validity_days` only for a purchase sold in days.
 
     SUPERSEDES the original "nothing ever expires" rule, NARROWLY. Every grant
     written from here opens a `credit_lots` row carrying a three-month expiry,
@@ -295,6 +297,7 @@ async def grant(
         ledger_entry_id=entry.id,
         subunits=subunits,
         validity_days=validity_days,
+        validity_months=validity_months,
     )
     if uncovered:
         # The draw is booked against the grant's own entry: the debits it settles

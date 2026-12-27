@@ -1,7 +1,9 @@
 """Credits by job level, charged when a V-HINT report is ready (final build
 document 2026-12-27, sections 1 item 2, 11 and 15).
 
-1. `billing_plans.reports` becomes `credits`. The figures are unchanged: one
+1. `billing_plans.reports` becomes `credits`, and `validity_days` becomes
+   `validity_months`: the Trial lasts one calendar month (1), the paid plans
+   three (NULL, the rule). The figures are unchanged: one
    report was one credit, so every balance converts one to one, in place.
 2. The ledger learns two events: `report_ready` (the one charge, 1, 2 or 4
    credits by the job's level) and `report_refund` (a credit returned for a
@@ -116,6 +118,10 @@ def upgrade() -> None:
     op.execute("SELECT set_config('app.bypass_rls', 'on', true)")
 
     op.execute("ALTER TABLE billing_plans RENAME COLUMN reports TO credits")
+    # The Trial lasts one calendar month from purchase (build document: "one
+    # month"), not 30 days; the paid plans keep the three-month rule (NULL).
+    op.execute("ALTER TABLE billing_plans RENAME COLUMN validity_days TO validity_months")
+    op.execute("UPDATE billing_plans SET validity_months = CASE WHEN one_time THEN 1 END")
 
     op.execute("ALTER TABLE credit_ledger DROP CONSTRAINT ck_credit_ledger_event_type")
     op.execute(
@@ -212,3 +218,5 @@ def downgrade() -> None:
         f"CHECK ({_event_check(_EVENTS_BEFORE)})"
     )
     op.execute("ALTER TABLE billing_plans RENAME COLUMN credits TO reports")
+    op.execute("UPDATE billing_plans SET validity_months = CASE WHEN one_time THEN 30 END")
+    op.execute("ALTER TABLE billing_plans RENAME COLUMN validity_months TO validity_days")

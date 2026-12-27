@@ -6,7 +6,7 @@ import { COMPANY_ROLE_LABELS, LEADERSHIP_ROLES, manageableRoles, requiresDepartm
 import type { ComplianceDocumentType, ComplianceSlot, StaffRole, SupportMessage, SupportThreadStatus } from "@/lib/types";
 import { DemoRefusal } from "../demo-backend/router";
 import { sendEmail } from "./actions";
-import { PLANS, ROLLOVER_MONTHS, TRIAL_DAYS, addMonths, blankWorkspace, gstOn, planExpiry } from "./seed-workspace";
+import { PLANS, ROLLOVER_MONTHS, addMonths, blankWorkspace, gstOn, planExpiry } from "./seed-workspace";
 import { getState, newId } from "./store";
 import type { DemoState, Job } from "./types";
 
@@ -544,7 +544,7 @@ export function needReportsForNewJob(s: DemoState, companyId: string): void {
 export function expireReports(workspace: Workspace, at = now()): void {
   for (const lot of workspace.lots) {
     if (lot.left === 0 || lot.expiresAt > at) continue;
-    const term = Date.parse(lot.expiresAt) - Date.parse(lot.at) < 60 * 86_400_000 ? `${TRIAL_DAYS} days` : "three months";
+    const term = Date.parse(lot.expiresAt) - Date.parse(lot.at) < 60 * 86_400_000 ? "one month" : "three months";
     move(workspace, "expired", -lot.left, `${lot.name}, unused after ${term}`, lot.expiresAt);
     lot.left = 0;
   }

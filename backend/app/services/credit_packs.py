@@ -1,6 +1,6 @@
 """C-11 plan checkout, settlement and GST invoices.
 
-The Trial is valid for 30 days from purchase and can be bought once per
+The Trial is valid for one calendar month from purchase and can be bought once per
 company, ever: the same company is recognised by its name, its email domain
 or its GST number, across accounts (final build document, section 11). It
 has no carry forward and no extension, and two reminders go out, 7 days and 1
@@ -69,16 +69,14 @@ class PlanQuote:
     popular: bool
     #: False only for a one-time plan this company has already bought.
     available: bool
-    #: Months the granted credits stay spendable (C-11 carry forward); None for
-    #: a plan sold for a number of days.
-    validity_months: int | None
-    #: Days the granted credits stay spendable, for the Trial only.
-    validity_days: int | None
+    #: Calendar months the granted credits stay spendable: 1 for the Trial,
+    #: 3 for the paid plans.
+    validity_months: int
 
 
-def validity_months(plan: BillingPlan) -> int | None:
-    """Months the plan's credits carry forward; None for a plan sold in days."""
-    return None if plan.validity_days else CREDIT_VALIDITY_MONTHS
+def validity_months(plan: BillingPlan) -> int:
+    """Calendar months the plan's credits last: the Trial's one, else three."""
+    return plan.validity_months or CREDIT_VALIDITY_MONTHS
 
 
 async def plans(session: AsyncSession) -> list[BillingPlan]:
@@ -188,7 +186,6 @@ async def quote(session: AsyncSession, tenant: Tenant) -> list[PlanQuote]:
                 popular=plan.popular,
                 available=not bought,
                 validity_months=validity_months(plan),
-                validity_days=plan.validity_days,
             )
         )
     return quotes
@@ -236,7 +233,7 @@ def _new_purchase(
         total_inr=0 if free else plan.total_inr,
         status=PURCHASE_CREATED,
         credit_validity_months=validity_months(plan),
-        credit_validity_days=plan.validity_days,
+        credit_validity_days=None,
     )
 
 
@@ -404,6 +401,7 @@ async def settle_purchase(
             "razorpay_order_id": purchase.razorpay_order_id,
         },
         validity_days=purchase.credit_validity_days,
+        validity_months=purchase.credit_validity_months,
     )
 
     # Rule 1 + Rule 6 on the tenant, in one statement. trial_used goes TRUE on
@@ -463,11 +461,16 @@ async def settle_purchase(
         session, "pickready.send_credit_invoice_email", args=[str(purchase.id)]
     )
     # The release of reports waiting for credits is dispatched by the grant.
-    if purchase.credit_validity_days is not None:
+    if plan is not None and plan.one_time:
         # The Trial's two reminders, each at its known moment.
+        from app.services.credit_lots import expiry_for
         from app.workers.schedule import schedule_once_after_commit
 
-        ends = now + timedelta(days=purchase.credit_validity_days)
+        ends = (
+            now + timedelta(days=purchase.credit_validity_days)
+            if purchase.credit_validity_days
+            else expiry_for(now, purchase.credit_validity_months or 1)
+        )
         for days in TRIAL_REMINDER_DAYS:
             schedule_once_after_commit(
                 session, TRIAL_REMINDER_TASK, ends - timedelta(days=days)
@@ -496,14 +499,19 @@ async def due_trial_reminders(
         await session.execute(
             text(
                 """
-                SELECT id, tenant_id,
-                       paid_at + make_interval(days => credit_validity_days) AS ends_at
-                  FROM credit_purchases
-                 WHERE status = :paid AND credit_validity_days IS NOT NULL
-                   AND paid_at IS NOT NULL
-                   AND paid_at + make_interval(days => credit_validity_days) > :now
-                   AND paid_at + make_interval(days => credit_validity_days)
-                       <= :now + make_interval(days => :week)
+                SELECT id, tenant_id, ends_at FROM (
+                    SELECT p.id, p.tenant_id, p.trial_reminder_1_sent_at,
+                           p.paid_at + CASE
+                               WHEN p.credit_validity_days IS NOT NULL
+                               THEN make_interval(days => p.credit_validity_days)
+                               ELSE make_interval(months => COALESCE(p.credit_validity_months, 1))
+                           END AS ends_at
+                      FROM credit_purchases p
+                      JOIN billing_plans b ON b.id = p.pack_slug AND b.one_time
+                     WHERE p.status = :paid AND p.paid_at IS NOT NULL
+                ) trial
+                 WHERE ends_at > :now
+                   AND ends_at <= :now + make_interval(days => :week)
                    AND trial_reminder_1_sent_at IS NULL
                 """
             ),
@@ -543,13 +551,15 @@ async def due_trial_reminders(
 
 
 def validity_phrase(purchase: CreditPurchase) -> str | None:
-    """The term the purchase was sold under: "30 days", "3 months", or None for
-    a purchase that predates plans and never expires. Read from the ROW, never
-    from a constant, so an old invoice keeps the term it was issued with."""
+    """The term the purchase was sold under: "1 month", "3 months", "30 days",
+    or None for a purchase that predates plans and never expires. Read from
+    the ROW, never from a constant, so an old invoice keeps the term it was
+    issued with."""
     if purchase.credit_validity_days is not None:
         return f"{purchase.credit_validity_days} days"
     if purchase.credit_validity_months is not None:
-        return f"{purchase.credit_validity_months} months"
+        months = purchase.credit_validity_months
+        return f"{months} month" if months == 1 else f"{months} months"
     return None
 
 

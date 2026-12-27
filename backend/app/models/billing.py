@@ -243,10 +243,10 @@ class BillingPlan(Base):
     popular: Mapped[bool] = mapped_column(Boolean, nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    #: Days the credits stay spendable, for a plan that overrides the
-    #: three-month roll-over. Only the Trial has one (30); NULL means the
-    #: calendar-month rule (`CREDIT_VALIDITY_MONTHS`).
-    validity_days: Mapped[int | None] = mapped_column(Integer)
+    #: Calendar months the credits stay spendable, for a plan that overrides
+    #: the three-month carry forward. Only the Trial has one (1, migration
+    #: 0173); NULL means `CREDIT_VALIDITY_MONTHS`.
+    validity_months: Mapped[int | None] = mapped_column(Integer)
 
     @property
     def gst_inr(self) -> int:

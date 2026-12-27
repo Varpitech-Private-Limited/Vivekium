@@ -94,7 +94,7 @@ class LotView:
     remaining_subunits: int
 
 
-def expiry_for(issued_at: datetime) -> datetime:
+def expiry_for(issued_at: datetime, months: int = CREDIT_VALIDITY_MONTHS) -> datetime:
     """When a lot issued now stops being spendable.
 
     Calendar months rather than 90 days, because the customer-facing promise is
@@ -103,7 +103,7 @@ def expiry_for(issued_at: datetime) -> datetime:
     clamps a 31st to the last day of a shorter month, so this is done in SQL at
     the point of insert; the Python form exists for the tests and the copy.
     """
-    month_index = issued_at.month - 1 + CREDIT_VALIDITY_MONTHS
+    month_index = issued_at.month - 1 + months
     year = issued_at.year + month_index // 12
     month = month_index % 12 + 1
     day = min(issued_at.day, _days_in_month(year, month))
@@ -124,6 +124,7 @@ async def open_lot(
     subunits: int,
     expires: bool = True,
     validity_days: int | None = None,
+    validity_months: int | None = None,
 ) -> uuid.UUID:
     """Create the lot a grant just paid for. Returns its id.
 
@@ -133,9 +134,10 @@ async def open_lot(
     and a backfill that had to reach around this function would be a second
     implementation of "what a lot is".
 
-    `validity_days` replaces the three calendar months with that many days: the
-    Trial's 30. It changes the date only; the expiry is still the `expiry`
-    ledger row `expire_due` appends, never a delete.
+    `validity_months` replaces the three calendar months (the Trial's one).
+    `validity_days` is only for a purchase sold in days before 2026-12-28 and
+    settled after. Either changes the date only; the expiry is still the
+    `expiry` ledger row `expire_due` appends, never a delete.
 
     The expiry is computed by POSTGRES, from the row's own `issued_at`, so a
     worker whose clock has drifted cannot mint a lot that expires at a
@@ -176,7 +178,7 @@ async def open_lot(
             "tid": str(tenant_id),
             "entry": str(ledger_entry_id),
             "expires": expires,
-            "months": CREDIT_VALIDITY_MONTHS,
+            "months": validity_months or CREDIT_VALIDITY_MONTHS,
             "days": validity_days,
             "units": subunits,
             "source": SOURCE_GRANT,

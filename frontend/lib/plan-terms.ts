@@ -12,8 +12,11 @@ export function planTerm(plan: { one_time: boolean }): string {
 }
 
 /** How long a plan's credits last, from the term the server publishes. */
-export function planValidity(plan: { validity_days: number | null; validity_months: number | null }): string {
-  return plan.validity_days
-    ? `Valid for ${plan.validity_days} days, then expire.`
-    : `Unused credits carry forward for ${plan.validity_months} months, then expire.`;
+export function planValidity(plan: { one_time: boolean; validity_months: number }): string {
+  if (plan.one_time) {
+    return plan.validity_months === 1
+      ? "Valid for one month from purchase, then expire."
+      : `Valid for ${plan.validity_months} months from purchase, then expire.`;
+  }
+  return `Unused credits carry forward for ${plan.validity_months} months, then expire.`;
 }

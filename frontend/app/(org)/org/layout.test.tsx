@@ -42,7 +42,7 @@ const overview = (reports: number) => ({
 });
 const PLAN = {
   id: "starter", name: "Starter", credits: 48, price_inr: 24000, gst_inr: 4320, total_inr: 28320,
-  one_time: false, popular: false, validity_months: 3, validity_days: null, available: true,
+  one_time: false, popular: false, validity_months: 3, available: true,
 };
 
 let balance: number;

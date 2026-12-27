@@ -263,16 +263,20 @@ async def test_the_trial_is_once_per_company_across_accounts(world) -> None:
 
 
 async def test_each_trial_reminder_is_sent_once(world) -> None:
+    """A Trial bought one calendar month ago less six days ends in six days."""
+    from app.services.credit_lots import expiry_for
+
     factory, w = world
     now = datetime.now(timezone.utc)
+    paid = now - (expiry_for(now, 1) - now) + timedelta(days=6)
     purchase = uuid.uuid4()
     await cw.committed(
         factory,
         "INSERT INTO credit_purchases (id, tenant_id, pack_slug, credits_purchased, "
         "bonus_credits, subtotal_inr, setup_fee_inr, setup_fee_waived, gst_inr, total_inr, "
-        "status, credit_validity_days, paid_at) VALUES (:id, :t, 'trial', 20, 0, 9999, 0, "
-        "false, 1800, 11799, 'paid', 30, :paid) RETURNING id",
-        id=str(purchase), t=str(w.tenant), paid=now - timedelta(days=24),
+        "status, credit_validity_months, paid_at) VALUES (:id, :t, 'trial', 20, 0, 9999, 0, "
+        "false, 1800, 11799, 'paid', 1, :paid) RETURNING id",
+        id=str(purchase), t=str(w.tenant), paid=paid,
     )
 
     async def due(at):
@@ -286,5 +290,6 @@ async def test_each_trial_reminder_is_sent_once(world) -> None:
 
     assert await due(now) == [(purchase, 7)]
     assert await due(now) == []
-    assert await due(now + timedelta(days=5, hours=12)) == [(purchase, 1)]
-    assert await due(now + timedelta(days=5, hours=13)) == []
+    ends = expiry_for(paid, 1)
+    assert await due(ends - timedelta(hours=12)) == [(purchase, 1)]
+    assert await due(ends - timedelta(hours=11)) == []

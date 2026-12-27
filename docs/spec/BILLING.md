@@ -8,7 +8,7 @@ Five plans, read from `billing_plans` through the billing API (`credits` column,
 
 | Plan | Price | Credits | Entry Level or Junior reports | Managerial reports | Leadership or CXO reports | Credits last |
 |---|---|---|---|---|---|---|
-| Trial | 9,999 | 20 | 20 | 10 | 5 | 30 days from purchase, once per company |
+| Trial | 9,999 | 20 | 20 | 10 | 5 | One calendar month from purchase, once per company |
 | Starter | 24,000 | 48 | 48 | 24 | 12 | Carry forward three calendar months |
 | Growth | 52,800 | 110 | 110 | 55 | 27 | Carry forward three calendar months |
 | Scale | 1,19,600 | 260 | 260 | 130 | 65 | Carry forward three calendar months |
@@ -52,7 +52,7 @@ Every balance is shown in credits. One report was one credit, so balances conver
 
 ## The Trial
 
-- One month (30 days) from purchase, once per company: the same company is recognised by its name, its email domain (`tenants.domain`) or its GST number, across accounts (`credit_packs.trial_used_elsewhere`, a short cross-tenant read). No carry forward and no extension. An assessment already started can finish; its report waits for credits if the Trial has ended.
+- One calendar month from purchase (`billing_plans.validity_months = 1`, migration 0173), once per company: the same company is recognised by its name, its email domain (`tenants.domain`) or its GST number, across accounts (`credit_packs.trial_used_elsewhere`, a short cross-tenant read). No carry forward and no extension. An assessment already started can finish; its report waits for credits if the Trial has ended.
 - Checkout (`credit_packs.create_purchase`, the free grant and the demo grant) takes an advisory lock per company, then refuses with 422 and "The Trial can be bought once per company, and this company has used it. Choose another plan." Settlement re-checks under the same lock. Two gateway orders opened before either was paid can both be paid; the first to settle is granted, the second grants nothing and is logged at error level (`billing.second_trial_payment_needs_refund`) for a manual refund.
 - Reminders 7 days and 1 day before the end: settling a Trial schedules `pickready.send_trial_reminders` at both moments (`schedule_once_after_commit`). The sweep stamps `credit_purchases.trial_reminder_7_sent_at` or `trial_reminder_1_sent_at` and queues the formal `trial_ending` email through the outbox, each once.
 
@@ -62,7 +62,7 @@ Migration 0173 returned every credit charged at completion for an application wi
 
 ## Expiry is a ledger entry
 
-A grant opens a credit lot with an expiry. `credit_lots.expire_due` writes an `expiry` ledger row and zeroes the lot when the date passes; the grant row is never touched. The Trial's lot expires `validity_days` after it opens; nothing else about expiry differs.
+A grant opens a credit lot with an expiry. `credit_lots.expire_due` writes an `expiry` ledger row and zeroes the lot when the date passes; the grant row is never touched. The Trial's lot expires one calendar month after it opens (a Trial sold in days before 2026-12-28 keeps its 30 days); nothing else about expiry differs.
 
 ## The GST tax invoice
 
