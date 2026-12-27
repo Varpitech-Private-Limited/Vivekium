@@ -18,9 +18,9 @@ document 2026-12-27, sections 1 item 2, 11 and 15).
    each Trial reminder is sent once. `buyer_gstin`: the GSTIN the invoice
    prints (backfilled from the company's GSTIN for paid purchases).
    `trial_domain_key` and `trial_name_key`: a paid Trial's verified
-   registration email domain (free mail hosts excluded) and normalised
-   company name, what a Trial under another account is refused on
-   (backfilled for paid Trials).
+   registration email domain (free mail families excluded) and normalised
+   company name. The domain refuses a Trial under another account; the name
+   is reviewed (backfilled for paid Trials).
 5. `jobs.credit_cost_per_report` holds 1, 2 or 4 (the level's credits, fixed
    at publish); the retired STEM rate of 1.5 becomes the 1 it was charged at.
 6. DATA FIX (item 2). Every credit charged at completion for an application
@@ -125,15 +125,12 @@ SELECT gen_random_uuid(), tenant_id, NULL, 'credit_returned_report_not_ready',
 
 #: As `services/credit_packs` on 2026-12-28 (a dated copy: a migration never
 #: imports the application).
-_FREE_MAIL_HOSTS = frozenset(
-    {
-        "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com",
-        "msn.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me",
-        "protonmail.com", "pm.me", "rediffmail.com", "zohomail.com", "zohomail.in",
-        "yandex.com", "mail.com", "gmx.com",
-    }
+_FREE_MAIL_FAMILIES = (
+    "gmail.", "googlemail.", "yahoo.", "ymail.", "rocketmail.", "hotmail.", "live.",
+    "outlook.", "msn.", "aol.", "gmx.", "yandex.", "mail.", "zoho.", "zohomail.",
+    "proton.", "protonmail.", "icloud.", "rediffmail.",
 )
-_FREE_MAIL_PREFIXES = ("yahoo.", "ymail.", "rocketmail.")
+_FREE_MAIL_HOSTS = frozenset({"me.com", "mac.com", "pm.me"})
 _SUFFIXES = frozenset({"private", "pvt", "limited", "ltd", "llp"})
 
 
@@ -148,7 +145,7 @@ def _name_key(name):
 
 def _domain_key(email):
     domain = (email or "").rpartition("@")[2].strip().lower()
-    if not domain or domain in _FREE_MAIL_HOSTS or domain.startswith(_FREE_MAIL_PREFIXES):
+    if not domain or domain in _FREE_MAIL_HOSTS or domain.startswith(_FREE_MAIL_FAMILIES):
         return None
     return domain
 

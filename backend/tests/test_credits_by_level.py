@@ -331,7 +331,10 @@ async def test_the_refund_returns_a_charge_for_a_report_that_never_became_ready(
 GSTIN = "29ABCDE1234F1Z5"
 
 
-async def _company(factory, *, name: str, gstin: str | None = None) -> uuid.UUID:
+async def _company(
+    factory, *, name: str, gstin: str | None = None, email: str | None = None
+) -> uuid.UUID:
+    """A company, and when `email` is given its verified registration."""
     tenant_id = uuid.uuid4()
     await cw.committed(
         factory,
@@ -339,7 +342,24 @@ async def _company(factory, *, name: str, gstin: str | None = None) -> uuid.UUID
         "VALUES (:id, :n, :d, 'pending', :g) RETURNING id",
         id=str(tenant_id), n=name, d=f"{tenant_id.hex[:12]}.trial.test", g=gstin,
     )
+    if email:
+        await cw.committed(
+            factory,
+            "INSERT INTO company_registrations (id, email, first_name, last_name, phone, "
+            "company_name, industry, status, email_verified_at, tenant_id) VALUES "
+            "(gen_random_uuid(), :e, 'A', 'B', '+919876543210', :n, 'Technology', "
+            "'email_verified', now(), :t) RETURNING id",
+            e=email, n=name, t=str(tenant_id),
+        )
     return tenant_id
+
+
+async def _drop(factory, *tenants) -> None:
+    for tenant_id in tenants:
+        await cw.committed(
+            factory, "DELETE FROM company_registrations WHERE tenant_id = :t RETURNING id", t=str(tenant_id)
+        )
+        await cw.committed(factory, "DELETE FROM tenants WHERE id = :t RETURNING id", t=str(tenant_id))
 
 
 async def _checkout(factory, tenant_id) -> str:
@@ -363,16 +383,28 @@ def test_company_names_are_compared_without_their_legal_form() -> None:
     assert {credit_packs.normalised_company_name(name) for name in same} == {"acme"}
     assert credit_packs.normalised_company_name("Acme Health Pvt Ltd") == "acme health"
     assert credit_packs.normalised_company_name("Pvt Ltd") == ""
-    assert credit_packs.is_free_mail_host("gmail.com")
-    assert credit_packs.is_free_mail_host("yahoo.co.in")
-    assert not credit_packs.is_free_mail_host("acme.in")
+    for host in (
+        "gmail.com", "gmail.co.uk", "yahoo.co.in", "outlook.in", "hotmail.fr", "live.co.uk",
+        "zoho.com", "proton.me", "protonmail.ch", "icloud.com", "me.com", "rediffmail.com",
+        "GMX.de",
+    ):
+        assert credit_packs.is_free_mail_host(host), host
+    for host in ("acme.in", "acmemail.com", "infosys.com"):
+        assert not credit_packs.is_free_mail_host(host), host
 
 
-async def test_the_same_company_name_at_once_is_granted_one_trial() -> None:
-    """Two accounts named for one company (legal forms aside) check out the
-    Trial at once: exactly one is granted, the other gets the one sentence,
-    and the price list of the second still shows the Trial (the quote reads
-    only the company's own purchases)."""
+def test_the_backfill_uses_the_same_free_mail_rule() -> None:
+    migration = _migration()
+    for host in ("gmail.co.uk", "outlook.in", "zoho.com", "me.com", "acme.in"):
+        expected = None if credit_packs.is_free_mail_host(host) else host
+        assert migration._domain_key(f"someone@{host}") == expected, host
+
+
+async def test_the_same_verified_domain_at_once_is_granted_one_trial() -> None:
+    """Two accounts registered from one corporate domain check out the Trial
+    at once: exactly one is granted, the other gets the one sentence, and the
+    price list of the second still shows the Trial (the quote reads only the
+    company's own purchases)."""
     import asyncio
 
     from app.models.tenant import Tenant
@@ -381,8 +413,8 @@ async def test_the_same_company_name_at_once_is_granted_one_trial() -> None:
         pytest.skip("no database reachable")
     factory = cw.sessions()
     word = uuid.uuid4().hex[:8]
-    first = await _company(factory, name=f"Orbit {word} Pvt. Ltd.")
-    second = await _company(factory, name=f"ORBIT {word} Private Limited")
+    first = await _company(factory, name=f"Orbit {word}", email=f"a@orbit{word}.in")
+    second = await _company(factory, name=f"Nimbus {word}", email=f"b@orbit{word}.in")
     try:
         outcomes = await asyncio.gather(_checkout(factory, first), _checkout(factory, second))
         assert sorted(outcomes) == sorted(["granted", credit_packs.TRIAL_ALREADY_BOUGHT])
@@ -394,9 +426,36 @@ async def test_the_same_company_name_at_once_is_granted_one_trial() -> None:
             return {q.id: q.available for q in await credit_packs.quote(s, tenant)}
         assert (await _in_scope(factory, quote))["trial"] is True
     finally:
-        await cw.committed(
-            factory, "DELETE FROM tenants WHERE id IN (:a, :b) RETURNING id", a=str(first), b=str(second)
+        await _drop(factory, first, second)
+
+
+async def test_the_same_name_or_a_free_mail_domain_is_allowed_and_a_name_is_reviewed() -> None:
+    """The same company name (legal forms aside) never refuses and is
+    reviewed; two companies on gmail.com never share a key."""
+    if not await cw.reachable():
+        pytest.skip("no database reachable")
+    factory = cw.sessions()
+    word = uuid.uuid4().hex[:8]
+    first = await _company(factory, name=f"Orbit {word} Pvt. Ltd.", email=f"x{word}@gmail.com")
+    second = await _company(factory, name=f"ORBIT {word} Private Limited", email=f"y{word}@gmail.com")
+    try:
+        assert await _checkout(factory, first) == "granted"
+        assert await _checkout(factory, second) == "granted"
+        reviews = await cw.committed(
+            factory,
+            "SELECT tenant_id, metadata_json->>'match' FROM audit_log "
+            "WHERE action = 'trial_review_name_match' AND tenant_id IN (:a, :b)",
+            a=str(first), b=str(second),
         )
+        assert [(r[0], r[1]) for r in reviews] == [(second, "name")]
+        keys = await cw.committed(
+            factory,
+            "SELECT trial_domain_key, trial_name_key FROM credit_purchases WHERE tenant_id = :t",
+            t=str(second),
+        )
+        assert [(r[0], r[1]) for r in keys] == [(None, f"orbit {word}")]
+    finally:
+        await _drop(factory, first, second)
 
 
 async def test_the_same_gstin_is_allowed_and_reviewed() -> None:
@@ -407,6 +466,7 @@ async def test_the_same_gstin_is_allowed_and_reviewed() -> None:
     factory = cw.sessions()
     first = await _company(factory, name=f"Lumen {uuid.uuid4().hex[:8]}", gstin=GSTIN)
     second = await _company(factory, name=f"Quartz {uuid.uuid4().hex[:8]}", gstin=GSTIN)
+    # Different domain (none verified) and different name: only the GSTIN.
     try:
         assert await _checkout(factory, first) == "granted"
         assert await _checkout(factory, second) == "granted"
@@ -424,9 +484,7 @@ async def test_the_same_gstin_is_allowed_and_reviewed() -> None:
         )
         assert [r[0] for r in reviews] == [second]
     finally:
-        await cw.committed(
-            factory, "DELETE FROM tenants WHERE id IN (:a, :b) RETURNING id", a=str(first), b=str(second)
-        )
+        await _drop(factory, first, second)
 
 
 async def test_a_gstin_change_is_audited_from_what_to_what(world) -> None:

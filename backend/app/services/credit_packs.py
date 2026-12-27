@@ -122,24 +122,23 @@ async def _bought(
     return row is not None
 
 
-#: Free and shared mail hosts: a domain anybody can sign up on identifies no
-#: company, so it is never a Trial key.
-FREE_MAIL_HOSTS: frozenset[str] = frozenset(
-    {
-        "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com",
-        "msn.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me",
-        "protonmail.com", "pm.me", "rediffmail.com", "zohomail.com", "zohomail.in",
-        "yandex.com", "mail.com", "gmx.com",
-    }
+#: Free and shared mail families: a domain anybody can sign up on identifies
+#: no company, so it is never a Trial key. Matched under ANY country suffix
+#: (gmail.com, yahoo.co.in, outlook.in, ...). Migration 0173 holds a dated copy.
+FREE_MAIL_FAMILIES: tuple[str, ...] = (
+    "gmail.", "googlemail.", "yahoo.", "ymail.", "rocketmail.", "hotmail.", "live.",
+    "outlook.", "msn.", "aol.", "gmx.", "yandex.", "mail.", "zoho.", "zohomail.",
+    "proton.", "protonmail.", "icloud.", "rediffmail.",
 )
-#: Hosts free under any country suffix (yahoo.com, yahoo.co.in, ...).
-FREE_MAIL_PREFIXES: tuple[str, ...] = ("yahoo.", "ymail.", "rocketmail.")
+#: Free hosts that are not a family under a country suffix.
+FREE_MAIL_HOSTS: frozenset[str] = frozenset({"me.com", "mac.com", "pm.me"})
 #: Trailing words a company name carries for its legal form.
 COMPANY_SUFFIXES: frozenset[str] = frozenset({"private", "pvt", "limited", "ltd", "llp"})
 
 
 def is_free_mail_host(domain: str) -> bool:
-    return domain in FREE_MAIL_HOSTS or domain.startswith(FREE_MAIL_PREFIXES)
+    domain = domain.strip().lower()
+    return domain in FREE_MAIL_HOSTS or domain.startswith(FREE_MAIL_FAMILIES)
 
 
 def normalised_company_name(name: str | None) -> str:
@@ -153,9 +152,9 @@ def normalised_company_name(name: str | None) -> str:
 
 @dataclass(frozen=True)
 class TrialKeys:
-    """What identifies a company for the once-per-company Trial: the verified
-    registration email domain (free hosts excluded) and the normalised name.
-    The GSTIN is recorded for review, never a block."""
+    """What identifies a company for the once-per-company Trial. Only the
+    verified, non-free registration email domain refuses; the normalised name
+    and the GSTIN are recorded for a person to review, never a block."""
 
     domain: str
     name: str
@@ -163,14 +162,7 @@ class TrialKeys:
 
     @property
     def lock_subjects(self) -> list[str]:
-        return sorted(
-            subject
-            for subject in (
-                f"domain:{self.domain}" if self.domain else "",
-                f"name:{self.name}" if self.name else "",
-            )
-            if subject
-        )
+        return [f"domain:{self.domain}"] if self.domain else []
 
 
 @asynccontextmanager
@@ -212,8 +204,9 @@ async def trial_keys(session: AsyncSession, tenant: Tenant) -> TrialKeys:
 
 
 async def _lock_trial_identity(session: AsyncSession, keys: TrialKeys) -> None:
-    """Serialise Trial decisions on the company's identity across accounts:
-    one advisory lock per key, in sorted order."""
+    """Serialise Trial decisions on the company's refusing key across
+    accounts: the verified domain (the subjects are sorted, should a key ever
+    be added)."""
     for subject in keys.lock_subjects:
         await locks.advisory_xact_lock(session, locks.TRIAL_IDENTITY, subject)
 
@@ -231,43 +224,48 @@ _OTHER_TRIALS = """
 async def trial_used_elsewhere(
     session: AsyncSession, keys: TrialKeys, tenant_id: uuid.UUID, *, excluding: uuid.UUID | None = None
 ) -> bool:
-    """Has another account bought the Trial with the same verified domain or
-    the same normalised name? Asked only at checkout and settlement, under
-    `_lock_trial_identity`; the quote never asks it. One yes or no."""
-    if not keys.domain and not keys.name:
+    """Has another account bought the Trial with the same verified, non-free
+    registration email domain? Asked only at checkout and settlement, under
+    `_lock_trial_identity`; the quote never asks it. One yes or no. A name
+    match never refuses (`_review_matches`)."""
+    if not keys.domain:
         return False
     async with _cross_tenant(session):
         row = (
             await session.execute(
                 text(
-                    _OTHER_TRIALS
-                    + " AND ((:domain <> '' AND p.trial_domain_key = :domain)"
-                    "      OR (:name <> '' AND p.trial_name_key = :name)) LIMIT 1"
+                    _OTHER_TRIALS + " AND p.trial_domain_key = :domain LIMIT 1"
                 ),
                 {
                     "paid": PURCHASE_PAID, "me": str(tenant_id),
                     "exclude": str(excluding or uuid.UUID(int=0)),
-                    "domain": keys.domain, "name": keys.name,
+                    "domain": keys.domain,
                 },
             )
         ).first()
     return row is not None
 
 
-async def _gstin_on_another_trial(
+async def _review_matches(
     session: AsyncSession, keys: TrialKeys, tenant_id: uuid.UUID, purchase_id: uuid.UUID
-) -> uuid.UUID | None:
-    """Another account's paid Trial printed with this GSTIN: never a block (a
-    GSTIN one company types can belong to another), only a review."""
-    if not keys.gstin:
-        return None
+) -> list[tuple[str, uuid.UUID]]:
+    """Another account's paid Trial with the same GSTIN or the same normalised
+    name: (what matched, that purchase). Never a block (a GSTIN one company
+    types, or a name, can belong to another company), only a review."""
+    found: list[tuple[str, uuid.UUID]] = []
     async with _cross_tenant(session):
-        return (
-            await session.execute(
-                text(_OTHER_TRIALS + " AND p.buyer_gstin = :gstin LIMIT 1"),
-                {"paid": PURCHASE_PAID, "me": str(tenant_id), "exclude": str(purchase_id), "gstin": keys.gstin},
-            )
-        ).scalar()
+        for match, column, value in (("gstin", "buyer_gstin", keys.gstin), ("name", "trial_name_key", keys.name)):
+            if not value:
+                continue
+            other = (
+                await session.execute(
+                    text(_OTHER_TRIALS + f" AND p.{column} = :value LIMIT 1"),
+                    {"paid": PURCHASE_PAID, "me": str(tenant_id), "exclude": str(purchase_id), "value": value},
+                )
+            ).scalar()
+            if other is not None:
+                found.append((match, other))
+    return found
 
 
 async def quote(session: AsyncSession, tenant: Tenant) -> list[PlanQuote]:
@@ -526,20 +524,19 @@ async def settle_purchase(
     )
 
     if trial:
-        other = await _gstin_on_another_trial(session, keys, purchase.tenant_id, purchase.id)
-        if other is not None:
-            # Allowed, and put in front of a person: the same GSTIN printed on
-            # another account's Trial invoice.
-            log.warning(
-                "trial.review gstin_match purchase=%s tenant=%s other_purchase=%s",
-                purchase.id, purchase.tenant_id, other,
-            )
-            from app.services.audit import audit
+        # Allowed, and put in front of a person: the same GSTIN or the same
+        # company name on another account's Trial. The credits are granted.
+        from app.services.audit import audit
 
+        for match, other in await _review_matches(session, keys, purchase.tenant_id, purchase.id):
+            log.warning(
+                "trial.review %s_match purchase=%s tenant=%s other_purchase=%s",
+                match, purchase.id, purchase.tenant_id, other,
+            )
             await audit(
                 session, tenant_id=purchase.tenant_id, actor_user_id=None,
-                action="trial_review_gstin_match", target_type="credit_purchase",
-                target_id=purchase.id, metadata={"other_purchase_id": str(other)},
+                action=f"trial_review_{match}_match", target_type="credit_purchase",
+                target_id=purchase.id, metadata={"match": match, "other_purchase_id": str(other)},
             )
 
     # Rule 1 + Rule 6 on the tenant, in one statement. trial_used goes TRUE on
