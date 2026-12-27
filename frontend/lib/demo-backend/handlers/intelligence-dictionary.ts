@@ -2451,7 +2451,7 @@ export const METRICS: DictMetric[] = [
    }
   ],
   "rules": [
-   "Uses the V-HINT engine's own words. No score is shown and nothing is averaged.",
+   "Uses the V-HINT engine's own words, never a number, and nothing is averaged.",
    "The latest Analysis of each application."
   ],
   "shape": "words",
@@ -2666,7 +2666,7 @@ export const METRICS: DictMetric[] = [
    }
   ],
   "rules": [
-   "Uses the V-HINT engine's own words. No score is shown and nothing is averaged.",
+   "Uses the V-HINT engine's own words, never a number, and nothing is averaged.",
    "The latest Analysis of each candidate, in today's grades: Very High, High, Medium, Low and Not enough information.",
    "A job activated as new after 30 days is a new job, linked to the earlier one. A report belongs to the job it was written for, so it is never counted twice.",
    "Each number opens the candidates or jobs behind it."
@@ -2787,7 +2787,7 @@ export const METRICS: DictMetric[] = [
    }
   ],
   "rules": [
-   "Uses the V-HINT engine's own words. No score is shown and nothing is averaged.",
+   "Uses the V-HINT engine's own words, never a number, and nothing is averaged.",
    "From the candidate's own answers. A result not asked is Not clear.",
    "Each number opens the candidates or jobs behind it."
   ],
@@ -2830,7 +2830,7 @@ export const METRICS: DictMetric[] = [
    }
   ],
   "rules": [
-   "Uses the V-HINT engine's own words. No score is shown and nothing is averaged.",
+   "Uses the V-HINT engine's own words, never a number, and nothing is averaged.",
    "A likelihood written in the report, never a result.",
    "Each number opens the candidates or jobs behind it."
   ],
@@ -2916,7 +2916,7 @@ export const METRICS: DictMetric[] = [
    }
   ],
   "rules": [
-   "Uses the V-HINT engine's own words. No score is shown and nothing is averaged.",
+   "Uses the V-HINT engine's own words, never a number, and nothing is averaged.",
    "Withdrew is an offer the candidate declined, or Not shortlisted because the candidate withdrew.",
    "A grade is never treated as a result.",
    "Each number opens the candidates or jobs behind it."

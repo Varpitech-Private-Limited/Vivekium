@@ -166,7 +166,7 @@ R_CTC = "Budgeted CTC is compensation and is never part of recruitment cost."
 R_SHARED = "A shared cost is divided once, by its one method, across every job of the company, then filtered."
 R_PERIOD_COST = "Costs and joiners both come from the selected period."
 R_SERIES = "Planned, approved, committed and actual amounts are kept apart and never added together."
-R_WORDS = "Uses the V-HINT engine's own words. No score is shown and nothing is averaged."
+R_WORDS = "Uses the V-HINT engine's own words, never a number, and nothing is averaged."
 
 
 
