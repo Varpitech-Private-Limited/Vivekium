@@ -332,6 +332,8 @@ async def _write_live(
         raise ValueError(f"position {position} of assessment {conversation.id} has no live write asked for")
     link = await session.get(JobCandidateLink, conversation.job_candidate_link_id)
     job = await session.get(Job, conversation.job_id)
+    if link is None or job is None:
+        raise LookupError(f"assessment {conversation.id} has no application or job")
     inputs = await interview_inputs.read_inputs(session, job, conversation)
     skills = [s for s in inputs.contract.skills if f"skill:{s.id}" in items]
     personal = await interview_inputs.read_personal(
