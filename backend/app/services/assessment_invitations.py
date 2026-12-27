@@ -442,11 +442,7 @@ REACHED_DETAIL = (
     "The assessment email reached this candidate, so it cannot be sent again."
 )
 STARTED_DETAIL = "This candidate has already started the assessment."
-OWN_ACCOUNT_DETAIL = (
-    "This candidate signs in with their own account, so their address cannot be "
-    "changed here."
-)
-NOT_OURS_DETAIL = "This candidate's record cannot be changed by your company."
+NOT_OURS_DETAIL = "This candidate's application could not be changed by your company."
 SAME_ADDRESS_DETAIL = "This is the address the email did not reach. Enter the correct one."
 
 #: The outcomes that mean the email never reached the candidate.
@@ -466,9 +462,16 @@ async def resend_to_corrected_address(
     Build document 2026-12-27, section 10: "If the address was wrong and the
     email did not reach the candidate, the team can correct it and send it."
     Allowed only when the latest assessment email for this application bounced
-    or failed, the candidate has not started, and nobody signs in to the
-    candidate record (a signed-in person's address is their account's). The
-    caller commits; the commit dispatches the send.
+    or failed and the candidate has not started.
+
+    WHERE THE CORRECTION IS KEPT. A candidate record this company owns and
+    nobody signs in to (`tenant_id` = this tenant, `user_id` NULL) is corrected
+    in place: the ownership is in the WHERE of the write itself. A shared
+    record (`tenant_id` NULL, the databank) or one bound to a sign-in is never
+    changed by one company: the corrected address is kept on THIS application
+    (`job_candidate_links.assessment_email`) and the email goes there, so no
+    other company's view of the person moves. Both rows are locked. The caller
+    commits; the commit dispatches the send.
     """
     from app.services import email_outbox  # noqa: PLC0415
 
@@ -476,6 +479,7 @@ async def resend_to_corrected_address(
         await session.execute(
             text(
                 "SELECT l.tenant_id, l.candidate_id, c.email, c.user_id, "
+                "       c.tenant_id AS candidate_tenant_id, l.assessment_email, "
                 "       ac.invitation_sent_at, ac.started_at, "
                 "       (SELECT e.status FROM email_log e "
                 "         WHERE e.job_candidate_link_id = l.id AND e.email_type = :type "
@@ -485,7 +489,7 @@ async def resend_to_corrected_address(
                 "FROM job_candidate_links l "
                 "JOIN candidates c ON c.id = l.candidate_id "
                 "LEFT JOIN assessment_conversations ac ON ac.job_candidate_link_id = l.id "
-                "WHERE l.id = :lid FOR UPDATE OF l"
+                "WHERE l.id = :lid FOR UPDATE OF l, c"
             ),
             {"lid": str(link_id), "type": EMAIL_TYPE_ASSESSMENT_INVITATION},
         )
@@ -498,18 +502,29 @@ async def resend_to_corrected_address(
         raise InvitationRefused(409, STARTED_DETAIL)
     if row["last_status"] not in UNDELIVERED:
         raise InvitationRefused(409, REACHED_DETAIL)
-    if row["user_id"] is not None:
-        raise InvitationRefused(409, OWN_ACCOUNT_DETAIL)
     address = email.strip()
-    if address.lower() == (row["email"] or "").strip().lower():
+    current = (row["assessment_email"] or row["email"] or "").strip().lower()
+    if address.lower() == current:
         raise InvitationRefused(422, SAME_ADDRESS_DETAIL)
-    changed = await session.execute(
-        text("UPDATE candidates SET email = :email WHERE id = :cid"),
-        {"email": address, "cid": str(row["candidate_id"])},
-    )
+    ours = str(row["candidate_tenant_id"] or "") == str(tenant_id) and row["user_id"] is None
+    if ours:
+        changed = await session.execute(
+            text(
+                "UPDATE candidates SET email = :email "
+                "WHERE id = :cid AND tenant_id = :tid AND user_id IS NULL"
+            ),
+            {"email": address, "cid": str(row["candidate_id"]), "tid": str(tenant_id)},
+        )
+    else:
+        changed = await session.execute(
+            text(
+                "UPDATE job_candidate_links SET assessment_email = :email "
+                "WHERE id = :lid AND tenant_id = :tid"
+            ),
+            {"email": address, "lid": str(link_id), "tid": str(tenant_id)},
+        )
     if changed.rowcount != 1:  # type: ignore[attr-defined]
-        # A record this company cannot write (row security): never send to the
-        # old address under the pretence of a correction.
+        # Never send to the old address under the pretence of a correction.
         raise InvitationRefused(409, NOT_OURS_DETAIL)
     await email_outbox.queue_transition_email(
         session,
@@ -526,5 +541,5 @@ async def resend_to_corrected_address(
         action="assessment_email_address_corrected",
         target_type="job_candidate_link",
         target_id=link_id,
-        metadata={"previous_status": row["last_status"]},
+        metadata={"previous_status": row["last_status"], "kept_on": "candidate" if ours else "application"},
     )

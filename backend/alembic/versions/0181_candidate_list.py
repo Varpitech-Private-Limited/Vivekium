@@ -15,11 +15,15 @@ Build document 2026-12-27, sections 10 and 15, item 18.
 * `assessment_conversations.ai_match_at_send`: the AI Match word the candidate
   held when the assessment email was sent, so the dashboard can say how many
   of each grade were sent it.
+* `job_candidate_links.assessment_email`: the corrected address the one
+  assessment email goes to after a bounce, when the candidate record is shared
+  with other companies (`tenant_id` NULL) or bound to a sign-in, so one
+  company never changes another's view of a person.
 * DATA FIX (item 18): a recruiter-sourced link that duplicates another link on
   the same job for the same email address, and has no invitation, is archived.
   The list also merges by person at read time, so this only tidies the table.
 
-Additive. The downgrade drops the three columns; archived duplicates stay
+Additive. The downgrade drops the four columns; archived duplicates stay
 archived (restoring them would bring the duplicate rows back).
 """
 from __future__ import annotations
@@ -40,6 +44,7 @@ def upgrade() -> None:
     )
     op.execute("ALTER TABLE pipeline_status ADD COLUMN reason varchar(40)")
     op.execute("ALTER TABLE assessment_conversations ADD COLUMN ai_match_at_send varchar(24)")
+    op.execute("ALTER TABLE job_candidate_links ADD COLUMN assessment_email varchar(320)")
     op.execute(
         """
         UPDATE job_candidate_links dup
@@ -68,6 +73,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("ALTER TABLE job_candidate_links DROP COLUMN assessment_email")
     op.execute("ALTER TABLE assessment_conversations DROP COLUMN ai_match_at_send")
     op.execute("ALTER TABLE pipeline_status DROP COLUMN reason")
     op.execute(

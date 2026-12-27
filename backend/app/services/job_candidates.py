@@ -467,7 +467,6 @@ async def ranked_candidates(
                     j.tenant_id             AS tenant_id,
                     c.full_name             AS full_name,
                     c.email                 AS email,
-                    c.user_id               AS candidate_user_id,
                     c.profile_form_json     AS profile_form,
                     p.resume_url            AS resume_url,
                     p.resume_original_filename AS resume_filename,
@@ -587,9 +586,7 @@ def _row_payload(
         and row.get("evaluation_cycle_id") is not None,
         # The one assessment email did not reach them and the address can be
         # corrected (`assessment_invitations.resend_to_corrected_address`).
-        "can_correct_address": bounced
-        and row.get("started_at") is None
-        and row.get("candidate_user_id") is None,
+        "can_correct_address": bounced and row.get("started_at") is None,
         "can_compare": finished,
         "status": status,
         "decision_label": hiring_pipeline.DECISION_LABELS.get(status),

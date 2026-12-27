@@ -549,26 +549,76 @@ async def _bounce(world, link, status: str) -> None:
     )
 
 
-async def test_a_bounced_assessment_email_goes_to_the_corrected_address(seeded) -> None:
+async def _correct(http, link, email: str):
+    return http.post(f"/api/v1/pipeline/applications/{link}/assessment-email", json={"email": email})
+
+
+async def test_an_owned_record_is_corrected_in_place_and_mailed(seeded) -> None:
     world = await seeded(applicants=1, grant_subunits=0)
     link = world.links[0]
+    await invite_world.scalar(
+        "UPDATE candidates SET tenant_id = :t WHERE id = :c RETURNING 1",
+        {"t": str(world.tenant), "c": str(world.candidate_for[link])},
+    )
     with _client(world) as http:
         assert _invite(http, world, [link]).status_code == 202
         await _bounce(world, link, "bounced")
-        sent = http.post(
-            f"/api/v1/pipeline/applications/{link}/assessment-email",
-            json={"email": "right@example.test"},
-        )
+        sent = await _correct(http, link, "right@example.test")
     assert sent.status_code == 202, sent.text
     assert await invite_world.scalar(
-        "SELECT c.email FROM candidates c JOIN job_candidate_links l ON l.candidate_id = c.id "
-        "WHERE l.id = :l", {"l": str(link)},
+        "SELECT email FROM candidates WHERE id = :c", {"c": str(world.candidate_for[link])}
     ) == "right@example.test"
     assert await invite_world.scalar(
         "SELECT count(*) FROM email_log WHERE job_candidate_link_id = :l "
         "AND recipient_email = 'right@example.test' AND dedupe_key LIKE '%:corrected:%'",
         {"l": str(link)},
     ) == 1
+
+
+async def test_a_shared_record_is_never_changed_for_another_company(seeded) -> None:
+    """A databank record (tenant_id NULL) linked to two companies: company A's
+    correction lives on A's application only. B sees and sends to what it did."""
+    world = await seeded(applicants=1, grant_subunits=0)
+    other = await seeded(applicants=1, grant_subunits=0)
+    link = world.links[0]
+    shared = world.candidate_for[link]
+    original = await invite_world.scalar("SELECT email FROM candidates WHERE id = :c", {"c": str(shared)})
+    assert await invite_world.scalar(
+        "SELECT tenant_id FROM candidates WHERE id = :c", {"c": str(shared)}
+    ) is None
+    b_link = await invite_world.scalar(
+        "INSERT INTO job_candidate_links (id, tenant_id, job_id, candidate_id, source, status) "
+        "VALUES (gen_random_uuid(), :t, :j, :c, 'databank', 'applied') RETURNING id",
+        {"t": str(other.tenant), "j": str(other.job), "c": str(shared)},
+    )
+    with _client(world) as http:
+        assert _invite(http, world, [link]).status_code == 202
+        await _bounce(world, link, "bounced")
+        sent = await _correct(http, link, "right@example.test")
+    assert sent.status_code == 202, sent.text
+    assert await invite_world.scalar(
+        "SELECT email FROM candidates WHERE id = :c", {"c": str(shared)}
+    ) == original
+    assert await invite_world.scalar(
+        "SELECT assessment_email FROM job_candidate_links WHERE id = :l", {"l": str(link)}
+    ) == "right@example.test"
+    assert await invite_world.scalar(
+        "SELECT assessment_email FROM job_candidate_links WHERE id = :l", {"l": str(b_link)}
+    ) is None
+    assert await invite_world.scalar(
+        "SELECT recipient_email FROM email_log WHERE job_candidate_link_id = :l "
+        "AND dedupe_key LIKE '%:corrected:%'",
+        {"l": str(link)},
+    ) == "right@example.test"
+    # Company B's own send still goes to the record's address.
+    from app.services import email_outbox
+
+    async with comms_world.factory()() as session, session.begin():
+        await comms_world.bypass(session)
+        queued = await email_outbox.queue_transition_email(
+            session, link_id=b_link, email_type="assessment_invitation", sent_by=None,
+        )
+        assert queued is not None and queued.recipient_email == original
 
 
 async def test_an_email_that_reached_the_candidate_is_never_sent_again(seeded) -> None:
