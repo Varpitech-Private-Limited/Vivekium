@@ -128,10 +128,30 @@ class InterviewMessageOut(BaseModel):
     speaker: Literal["ai", "candidate"]
     kind: Literal["question", "follow_up", "redirect", "warning", "answer", "notice"]
     text: str
+    #: Invented code to read (never to write), on a code reading question. The
+    #: screen shows it so that it cannot be copied.
+    code: str | None = None
+
+
+class CoverageProgressOut(BaseModel):
+    """One line of the candidate's progress, as "Must-have needs: 3 of 5
+    covered". A label, never a topic."""
+
+    label: str
+    covered: int
+    total: int
+
+
+class TurnTimingOut(BaseModel):
+    """Seconds to think, to speak and to type for the turn on screen."""
+
+    think: int
+    speak: int
+    type: int
 
 
 class InterviewClockOut(BaseModel):
-    """The one 60 minute clock as the server keeps it. `server_now` lets the
+    """The one 90 minute clock as the server keeps it. `server_now` lets the
     countdown correct for a browser whose clock is wrong."""
 
     deadline_at: datetime | None
@@ -144,10 +164,13 @@ class InterviewClockOut(BaseModel):
 class InterviewOut(BaseModel):
     conversation_id: uuid.UUID
     status: Literal["active", "completed", "terminated"]
-    #: The main question being answered, 1 to `total_questions`.
+    #: How many questions have been asked so far, this one included. There is
+    #: no fixed number of questions.
     question_number: int
-    total_questions: int
+    #: The part being worked on, as "Must-have needs: 3 of 5 covered".
     progress_label: str
+    coverage_progress: list[CoverageProgressOut] = []
+    turn_timing: TurnTimingOut | None = None
     turn_seq: int
     turn_kind: Literal["main", "follow_up", "redirect"]
     #: The next question is being prepared; poll `start` every 3 seconds.

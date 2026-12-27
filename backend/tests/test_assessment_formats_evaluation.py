@@ -208,15 +208,15 @@ def test_the_two_rubrics_are_the_ones_the_specification_lists() -> None:
     assert evaluation.rubric_for(types.EVIDENCE_BASED) == evaluation.EVIDENCE_CRITERIA
     with pytest.raises(ValueError):
         evaluation.rubric_for(types.MCQ_SINGLE)
-    # A coding answer is reviewed by `assessment_paper/coding_review`, not here.
+    # Code writing is never assessed (Final Build Document section 5).
     with pytest.raises(ValueError):
         evaluation.rubric_for(types.CODING)
 
 
 @pytest.mark.asyncio
 async def test_a_coding_answer_is_refused_rather_than_graded_by_reading(monkeypatch) -> None:
-    """A coding answer is reviewed by `assessment_paper/coding_review`. A caller
-    that routes one here fails loudly, before any model is called."""
+    """Code writing is never assessed. A caller that routes a coding answer
+    here fails loudly, before any model is called."""
     sent = _responder(monkeypatch, [_valid_evidence_output()])
     with pytest.raises(ValueError, match="coding answer"):
         await evaluation.evaluate(

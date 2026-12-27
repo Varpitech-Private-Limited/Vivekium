@@ -218,7 +218,7 @@ def by_id(ledger: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
 def asked_in_conversation(item: Mapping[str, Any]) -> bool:
     """Join and Stay is answered in its own step before the conversation;
     everything else is asked in the conversation."""
-    return item["part"] != JOIN_STAY
+    return bool(item["part"] != JOIN_STAY)
 
 
 def conversation_items(ledger: Mapping[str, Any]) -> list[dict[str, Any]]:

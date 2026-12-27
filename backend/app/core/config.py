@@ -734,14 +734,6 @@ class Settings(BaseSettings):
     #: a threshold calibrated on human labels (`miti.abstention`). Inactive,
     #: and says so, until enough labels exist.
     grading_abstention: bool = False
-    #: Point each live functional question at the Must-have skill with the
-    #: thinnest answered evidence so far (`slots.retarget`), keeping every
-    #: skill covered. Off: the plan's own skill and angle.
-    live_angle_from_evidence: bool = False
-    #: An on-topic main answer of fifteen words or more that leaves a rubric
-    #: criterion out gets the one extra turn, asked with that criterion's
-    #: probe (`assessment_conversation.probe`). Off: the word-count table only.
-    content_aware_probe: bool = False
     #: Keep the final voice segments the recogniser was unsure of
     #: (`voice_relay`) and tell the grader those spans, as data, so they are
     #: read leniently. No model rewrites a transcript.
@@ -758,8 +750,9 @@ class Settings(BaseSettings):
 
     # ── The interview clock (W-106) ──────────────────────────────────────────
     #
-    # ONE 60 minute server clock per interview (`assessment_conversation.clock`),
-    # stopped only by pause rows the server wrote. No clock per question.
+    # ONE 90 minute server clock per interview (`assessment_conversation.clock`),
+    # plus any extra time the employer allowed, stopped only by pause rows the
+    # server wrote. No clock per question.
     #: How late an answer may arrive and still be the candidate's own. Covers
     #: the request in flight at the moment the countdown reaches zero.
     assessment_submit_grace_seconds: int = 5
