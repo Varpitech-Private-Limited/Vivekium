@@ -23,7 +23,8 @@ import {
   type InterviewItem,
   type Line,
   type Match,
-  type Prediction,
+  type Likely,
+  type LikelyGrade,
   type ReportParameter,
   type Result,
   type TranscriptItem,
@@ -344,33 +345,41 @@ function Parameter({ parameter }: { parameter: ReportParameter }) {
   );
 }
 
-function PredictionSection({ id, title, purpose, value }: { id: string; title: string; purpose: string; value: Prediction }) {
+function LikelyGradeChip({ grade }: { grade: LikelyGrade }) {
   return (
-    <Section id={id} title={title} purpose={purpose} grade={value.grade}>
+    <span className="inline-flex whitespace-nowrap rounded-full border border-border px-2.5 py-0.5 text-body-sm font-semibold">
+      {grade}
+    </span>
+  );
+}
+
+function LikelySection({ id, purpose, value }: { id: string; purpose: string; value: Likely }) {
+  return (
+    <Section id={id} title={value.title} purpose={purpose}>
       <div className={cn(CARD, "space-y-5")}>
-        <div>
-          <p className="text-body-sm">Likelihood</p>
-          <p className="font-display text-title-sm">{value.likelihood}</p>
-          <p className="mt-1 text-body font-semibold">{value.statement}</p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="font-display text-title-sm">{value.title}</p>
+          <LikelyGradeChip grade={value.grade} />
         </div>
-        <Prose text={value.rationale} />
-        {value.signals.length ? (
-          <div>
-            <h3 className="text-subheading">Signals</h3>
-            <dl className="mt-2 divide-y divide-border border-y border-border">
-              {value.signals.map((signal) => (
-                <div key={signal.label} className="grid gap-x-6 gap-y-0.5 py-3 roomy:grid-cols-[13rem_minmax(0,1fr)]">
-                  <dt className="text-body font-semibold">{signal.label}</dt>
-                  <dd className="text-body">{signal.reading}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
+        <div>
+          <h3 className="text-subheading">Remarks</h3>
+          <Prose text={value.remark} className="mt-2" />
+        </div>
+        {value.checks.length ? (
+          <dl className="divide-y divide-border border-y border-border">
+            {value.checks.map((check) => (
+              <div key={check.key} className="grid gap-x-6 gap-y-0.5 py-3 roomy:grid-cols-[13rem_8rem_minmax(0,1fr)]">
+                <dt className="text-body font-semibold">{check.label}</dt>
+                <dd className="text-body">{check.grade}</dd>
+                <dd className="text-body">{check.reason}</dd>
+              </div>
+            ))}
+          </dl>
         ) : null}
-        <Points title="Not known" items={value.unknowns} />
+        <p className="text-body-sm">{value.survey}</p>
         <p className="text-body-sm">{value.limits}</p>
       </div>
-      <Probes about={title} items={value.probes} />
+      <Probes about={value.title} items={value.questions} />
     </Section>
   );
 }
@@ -561,7 +570,7 @@ function Answer({ item }: { item: TranscriptItem }) {
     <li className="py-5">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <h4 className="min-w-0 flex-1 basis-64 text-body font-semibold">
-          {item.number}. {item.question}
+          {item.reference ?? item.number}. {item.question}
         </h4>
         {item.result ? <ResultChip result={item.result} /> : null}
       </div>
@@ -697,8 +706,8 @@ const stops = (report: VHintReport): Stop[] => [
   { id: "vhint-candidate", label: "Candidate and job" },
   { id: "vhint-overall", label: "Overall Analysis", grade: report.overall.grade },
   ...report.parameters.map((parameter) => ({ id: sectionId(parameter.key), label: parameter.label, grade: parameter.grade })),
-  { id: "vhint-joining", label: "Joining Prediction", grade: report.joining.grade },
-  { id: "vhint-stay", label: "Stay Prediction", grade: report.stay.grade },
+  { id: "vhint-joining", label: report.joining.title },
+  { id: "vhint-stay", label: report.stay.title },
   { id: "vhint-proctoring", label: "Proctoring" },
   { id: "vhint-background", label: "Background Verification" },
   { id: "vhint-transcript", label: "Questions and Answers" },
@@ -812,16 +821,14 @@ export function VHintReportView({ report, inDialog = false }: { report: VHintRep
         {report.parameters.map((parameter) => (
           <Parameter key={parameter.key} parameter={parameter} />
         ))}
-        <PredictionSection
+        <LikelySection
           id="vhint-joining"
-          title="Joining Prediction"
-          purpose="How likely the candidate is to accept and join. It is separate from the four parameters."
+          purpose="Join and Stay. Based on what the candidate told us. It is separate from the four parameters."
           value={report.joining}
         />
-        <PredictionSection
+        <LikelySection
           id="vhint-stay"
-          title="Stay Prediction"
-          purpose="How likely the candidate is to stay and contribute. It is separate from the joining prediction."
+          purpose="Join and Stay. Based on what the candidate told us, for the years the employer chose."
           value={report.stay}
         />
         <Proctoring value={report.proctoring} />

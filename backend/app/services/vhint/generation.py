@@ -61,7 +61,7 @@ from app.services.vhint import (
     facts,
     grading,
     join_stay,
-    predictions,
+    likely,
     prose,
     sections,
     spec,
@@ -136,6 +136,10 @@ async def _exchanges(session: AsyncSession, link_id: uuid.UUID) -> list[Exchange
     seen: set[str] = set()
     pending: AssessmentMessage | None = None
     for message in messages:
+        if join_stay.is_join_stay_message(message.question_key):
+            # Join and Stay turns are not evidence; their answers are read from
+            # `join_stay_answers`, and a private answer is never quoted.
+            continue
         if message.speaker == "agent":
             pending = message
             continue
@@ -518,13 +522,7 @@ async def _build(
         work_location=settings.work_location if settings else None,
     )
     inputs = settings.join_stay_json if source.locked else None
-    readings = (
-        predictions.joining(
-            source.join_stay_answers, inputs,
-            pay_fit=compared["expected_pay"]["vs_requirement"], today=today,
-        ),
-        predictions.stay(source.join_stay_answers, inputs),
-    )
+    readings = likely.readings(source.join_stay_answers, inputs, compared)
     assessed = [block for block in blocks if block.assessed]
     reached(ev.GAPS_IDENTIFIED)
     predicted, *texts = await prose.together(
@@ -535,7 +533,7 @@ async def _build(
     )
     said = {
         f"{key}.{name}": text for key, reading in predicted.items()
-        for name, text in (reading | dict(enumerate(reading["probes"]))).items()
+        for name, text in (reading | dict(enumerate(reading["questions"]))).items()
         if isinstance(text, str)
     }
     reached(ev.RECOMMENDATIONS_GENERATED)
@@ -584,10 +582,13 @@ async def _build(
             "conduct_note": result.conduct_note,
         },
         "parameters": parameters,
-        **{r.key: predictions.block(r, predicted.get(r.key)) for r in readings},
+        **{r.key: likely.block(r, predicted.get(r.key)) for r in readings},
         "proctoring": source.proctoring,
         "background": dict(sections.BACKGROUND),
-        "transcript": source.transcript,
+        # The Join and Stay answers last; a private answer shows only its topic.
+        "transcript": join_stay.with_transcript(
+            source.transcript, source.join_stay_answers, (inputs or {}).get("stay_horizon_years")
+        ),
     }, used
 
 

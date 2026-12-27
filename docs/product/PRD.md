@@ -126,7 +126,7 @@ The **Tatva Assessment** is the process; the **V-HINT Analysis** is the document
 
 - **Immutable**, with no retake. Every completed assessment gets one.
 - **Words only:** Highly Matching, Matching, Partly Matching, Not Matching, or Not assessed, on every section, sub-section and skill (cut points in `services/rating.py`).
-- **Fixed order:** header, candidate, job brief, Overall Analysis, Job-based Requirements, Functional Alignment, Business Match, Performance Outcomes, Joining Prediction, Stay Prediction, Proctoring, Background Verification, and a transcript of every question, its follow-up, the answers, a grade word and a short reason.
+- **Fixed order:** header, candidate, job brief, Overall Analysis, Job-based Requirements, Functional Alignment, Business Match, Performance Outcomes, Likely to join, Likely to stay, Proctoring, Background Verification, and a transcript of every question, its follow-up, the answers, a grade word and a short reason, ending with the Join and Stay questions (a private answer shows only its topic).
 - **Conduct penalty (W-106, released 2026-12-25).** Each confirmed abuse or prompt injection lowers the overall grade one step, at most two, and the report says why.
 - **Recommendation:** Proceed, Proceed with focus areas, Hold or Do not proceed. It helps the hiring manager, whose decision is logged beside the report.
 - **The hiring manager's settings.** The job level, five performance outcomes and the joining and stay answers are confirmed and locked one way; a later change needs a reason and writes a new version.

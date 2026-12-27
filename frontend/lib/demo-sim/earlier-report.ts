@@ -2,7 +2,7 @@
 // services/vhint/legacy.py reads it: the recorded grades stay as they are,
 // nothing is graded again and what was never collected reads Not assessed.
 import type { EarlierDossier, EarlierOutlook, Letter } from "@/lib/demo-backend/content/types";
-import { MATCH_WORDS, type Group, type Line, type Match, type Prediction, type ReportParameter, type VHintReport } from "@/lib/vhint-report";
+import { MATCH_WORDS, SURVEY, type Group, type Likely, type Line, type Match, type ReportParameter, type VHintReport } from "@/lib/vhint-report";
 import { GRADES, type CandidateProfile } from "./types";
 
 const NOT_COLLECTED = "This was not part of the earlier assessment, so it reads Not assessed.";
@@ -37,14 +37,15 @@ function parameter(head: Pick<ReportParameter, "key" | "label" | "purpose">, let
   };
 }
 
-const outlook = (said: EarlierOutlook, signals: Prediction["signals"], unknowns: string[]): Prediction => ({
-  grade: MATCH_WORDS[GRADES.indexOf(said.likelihood)],
-  likelihood: said.likelihood,
-  statement: `${said.line}: ${said.likelihood}`,
-  rationale: said.rationale,
-  signals,
-  unknowns,
-  probes: said.probes,
+// The earlier report's signals carried no grade, so it shows no checks
+// (`likely.from_stored`).
+const outlook = (said: EarlierOutlook, title: string, survey: string): Likely => ({
+  title,
+  grade: said.likelihood,
+  remark: said.rationale,
+  checks: [],
+  survey,
+  questions: said.probes,
   limits: LIMITS,
 });
 
@@ -106,8 +107,8 @@ export function earlierReport(dossier: EarlierDossier, profile: CandidateProfile
       must_have_note: must.lines.some(({ grade }) => grade === "Not Matching") ? "At least one Must-have skill reads Not Matching." : null,
     },
     parameters,
-    joining: outlook(dossier.joining, dossier.joining.signals, ["Pay expectation: not answered."]),
-    stay: outlook(dossier.stay, dossier.stay.signals, []),
+    joining: outlook(dossier.joining, "Likely to join", SURVEY.join),
+    stay: outlook(dossier.stay, "Likely to stay", SURVEY.stay),
     transcript: {
       note: NOTE,
       sections: dossier.asked.map(({ key, label, items }) => ({

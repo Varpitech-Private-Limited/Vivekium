@@ -30,7 +30,7 @@ from app.services.intelligence_config import ACTION_TYPES, CHANNELS, Configurati
 from app.services.intelligence_dictionary import METRICS, SECTIONS, Input, Metric
 from app.services.rating import GRADE_FLOORS, GRADE_NOT, GRADES, PARAMETER_GRADES
 from app.services.vhint import gate
-from app.services.vhint.grades import NOT_ENOUGH
+from app.services.vhint.join_stay import NOT_ENOUGH
 from app.services.vhint.spec import NOT_ASSESSED, PARAMETERS
 from app.services.yukti.ranking import pre_score_sql
 
