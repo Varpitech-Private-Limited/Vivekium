@@ -318,11 +318,15 @@ def _norm(text: str) -> str:
     return " ".join(text.replace("\u2019", "'").split()).casefold()
 
 
-def unquoted(text: str | None, answers: Iterable[str]) -> list[str]:
-    """Quotations in `text` that are not, word for word, in a stored answer."""
+_ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "later")
+
+
+def unquoted_places(text: str | None, answers: Iterable[str]) -> list[int]:
+    """The positions (from 0) of the quotations in `text` that are not, word
+    for word, in a stored answer."""
     stored = [_norm(answer) for answer in answers if answer]
     return [
-        quote for quote in _QUOTED.findall(text or "")
+        place for place, quote in enumerate(_QUOTED.findall(text or ""))
         if not any(_norm(quote).strip(" .,;:!?") in answer for answer in stored)
     ]
 
@@ -353,11 +357,13 @@ def check_words(
             f"name the evidence in {location} by what was said, not by a question's number; "
             "references belong in source",
         ))
-    for quote in unquoted(text, answers):
+    # By its place only: the candidate's words never travel in a reason, which
+    # is logged and may end in an exception.
+    for place in unquoted_places(text, answers):
         found.append(Defect(
             "quote", location,
-            f"the quotation {quote!r} in {location} is not word for word in any stored answer; "
-            "copy it exactly or do not quote",
+            f"the {_ORDINALS[min(place, len(_ORDINALS) - 1)]} quotation in {location} is not word "
+            "for word in any stored answer; copy it exactly or do not quote",
         ))
     return found
 

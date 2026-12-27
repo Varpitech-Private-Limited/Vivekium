@@ -104,10 +104,15 @@ class Asked:
     kind: str = "Question"
     #: The main question a follow-up follows, or None.
     parent: str | None = None
+    #: What Agent D reads: the stored answer neutralised (an AI interview's
+    #: `answer_json`, screened). `answer` is shown in Questions and answers.
+    said: str = ""
+    #: Held for text that tried to direct the AI: never graded, never sent.
+    held: bool = False
 
     @property
     def answered(self) -> bool:
-        return bool(self.answer.strip())
+        return bool(self.answer.strip()) and not self.held
 
 
 def touched(refs: Iterable[str], known: Mapping[str, Asked]) -> list[Asked]:
@@ -225,7 +230,7 @@ def part_defects(
     found = text_rules.check_remark(draft.get("remark"), location="remark", answers=answers)
     quote = draft.get("quote")
     if quote is not None:
-        if not isinstance(quote, str) or text_rules.unquoted(f"\u201c{quote}\u201d", answers):
+        if not isinstance(quote, str) or text_rules.unquoted_places(f"\u201c{quote}\u201d", answers):
             found.append(Defect("quote", "quote",
                                 "copy quote word for word from one stored answer, or give null"))
     found += text_rules.check_questions(draft.get("questions"), location="questions")
@@ -339,6 +344,8 @@ def settle_item(spec: Spec, entry: Mapping[str, Any], known: Mapping[str, Asked]
         str(entry.get("grade")), asked=asked, followed_up=followed,
         reason=_str(entry.get("reason")) or None,
     )
+    if not asked and any(q.held for q in reached):
+        allowed = grades.Permitted(grades.NOT_ENOUGH, grades.HELD)
     graded = allowed.grade != grades.NOT_ENOUGH
     source = ", ".join(dict.fromkeys(
         [RESUME] * (RESUME.casefold() in str(entry.get("source") or "").casefold())

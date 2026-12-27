@@ -49,7 +49,13 @@ from app.models.job import Job
 from app.models.vhint import JoinStayAnswers, VHintAnalysis
 from app.prompts import registry
 from app.schemas.vhint_report_v14 import REPORT_VERSION
-from app.services import assessment_contract, compensation_guard, cost_telemetry, evaluation_cycles
+from app.services import (
+    assessment_contract,
+    compensation_guard,
+    conversation_guardrails,
+    cost_telemetry,
+    evaluation_cycles,
+)
 from app.services.activity import events as ev
 from app.services.activity.stream import ActivityStream
 from app.services.agent_loop import Defect
@@ -114,6 +120,8 @@ class _Source:
     asked: tuple[Asked, ...]
     join_stay_answers: dict[str, Any]
     events: tuple[tuple[str, int | None, Mapping[str, Any]], ...]
+    #: Abuse or an attempt to direct the AI, as a fact; it changes no grade.
+    conduct: str | None = None
 
     @property
     def job(self) -> Any:
@@ -179,26 +187,36 @@ async def _questions(session: AsyncSession, link_id: uuid.UUID) -> list[Any]:
     )
 
 
+def _screened(text: str) -> str:
+    """What a model may read of a candidate's text: screened for injection,
+    the one rule every engine's answers pass."""
+    return conversation_guardrails.inspect_answer(text).sanitized.strip()
+
+
 def asked_from(
     items: Sequence[Mapping[str, Any]], skills: Mapping[int, tuple[str | None, str | None]],
-    modes: Mapping[int, str],
+    modes: Mapping[int, str], stored: Mapping[int, tuple[str, str, bool]] | None = None,
 ) -> list[Asked]:
     """The stored questions as the report numbers them: every main question
     and every follow-up its own line, in ask order. `skills` is the skill name
-    and bucket a question was prepared for, by its transcript number."""
+    and bucket a question was prepared for, by its transcript number. `stored`
+    is an AI interview's neutralised (main, extra, held) answers by number:
+    what Agent D reads in place of the words shown."""
     out: list[Asked] = []
     kinds = {bucket: kind for bucket, _, _, kind in analysis.REQUIREMENT_GROUPS}
     for item in items:
-        skill, bucket = skills.get(item["number"], (None, None))
+        number = item["number"]
+        skill, bucket = skills.get(number, (None, None))
         answer = "" if item.get("answer") == evidence.NO_RESPONSE else str(item.get("answer") or "")
+        extra = "" if item.get("extra_answer") == evidence.NO_RESPONSE else str(item.get("extra_answer") or "")
+        main_said, extra_said, held = (stored or {}).get(number) or (_screened(answer), _screened(extra), False)
         ref = f"Q{len(out) + 1}"
-        mode = modes.get(item["number"], "Typed")
+        mode = modes.get(number, "Typed")
         out.append(Asked(ref, skill, str(item["question"]), answer.strip(), mode,
-                         kinds.get(bucket or "", "Question")))
+                         kinds.get(bucket or "", "Question"), said=main_said, held=held))
         if item.get("extra_question"):
-            extra = "" if item.get("extra_answer") == evidence.NO_RESPONSE else str(item.get("extra_answer") or "")
             out.append(Asked(f"Q{len(out) + 1}", skill, str(item["extra_question"]), extra.strip(),
-                             mode, "Follow-up", parent=ref))
+                             mode, "Follow-up", parent=ref, said=extra_said, held=held))
     return out
 
 
@@ -217,14 +235,22 @@ async def _load(
     skills: dict[Any, tuple[str | None, str | None]] = {s.id: (s.name, s.bucket) for s in contract.skills}
     by_name = {s.name: s.bucket for s in contract.skills}
     modes: dict[int, str] = {}
+    neutral: dict[int, tuple[str, str, bool]] = {}
+    conduct = None
     if interview.is_interview(conversation):
+        conduct = (await interview.conduct(session, conversation.id)).note()
         questions = interview.issued(conversation, await _questions(session, link.id))
         answers = await _answers(session, conversation.id)
         transcript = sections.interview_transcript(questions, answers, await _messages(session, conversation.id))
         numbered = {q.ordinal: skills.get(q.competency_id, (None, None)) for q in questions}
         for q in questions:
-            said = (getattr(answers.get(str(q.id)), "answer_json", None) or {}).get("input")
-            modes[q.ordinal] = "Voice" if said in ("voice", "mixed") else "Typed"
+            record = answers.get(str(q.id))
+            stored_json = getattr(record, "answer_json", None) or {}
+            modes[q.ordinal] = "Voice" if stored_json.get("input") in ("voice", "mixed") else "Typed"
+            main, extra = interview.answer_text(record)
+            neutral[q.ordinal] = (
+                main, extra, stored_json.get(interview.NEEDS_REVIEW) == interview.REVIEW_NOT_ASSESSED,
+            )
     elif paper.is_paper(conversation):
         questions = await _questions(session, link.id)
         answers = await _answers(session, conversation.id)
@@ -243,7 +269,7 @@ async def _load(
         report=report,
         contract=contract,
         conversation=conversation,
-        asked=tuple(asked_from(items, numbered, modes)),
+        asked=tuple(asked_from(items, numbered, modes, neutral)),
         join_stay_answers=(
             await session.execute(
                 select(JoinStayAnswers.answers_json).where(
@@ -252,6 +278,7 @@ async def _load(
             )
         ).scalar() or {},
         events=tuple(await sections.recorded_events(session, link.id)),
+        conduct=conduct,
     )
 
 
@@ -328,6 +355,19 @@ def _brief(source: _Source) -> dict[str, Any]:
     ).payload()
 
 
+HELD_ANSWER = "This answer was held and is not graded."
+NO_ANSWER = "No answer was given."
+
+
+def _for_model(question: Asked) -> str:
+    """The answer as Agent D reads it: neutralised, never a held one."""
+    if question.held:
+        return HELD_ANSWER
+    if not question.said:
+        return NO_ANSWER
+    return evidence.FromCandidate(evidence.clean(question.said, _ANSWER_CHARS))
+
+
 def base_payload(source: _Source, outcomes: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """What every call of Agent D is told. Candidate text is marked as such,
     so it is screened and never read as an instruction."""
@@ -341,9 +381,7 @@ def base_payload(source: _Source, outcomes: Sequence[Mapping[str, Any]]) -> dict
         },
         "questions": [
             {"ref": q.ref, "kind": q.kind, "follows": q.parent, "mode": q.mode,
-             "question": q.question,
-             "answer": evidence.FromCandidate(evidence.clean(q.answer, _ANSWER_CHARS)) if q.answer
-             else "No answer was given."}
+             "question": q.question, "answer": _for_model(q)}
             for q in source.asked
         ],
     }
@@ -458,7 +496,13 @@ async def _summary(
             for p in parts
         ],
         "conversation_facts": list(notes),
-        "expects_and_offers": list(offers),
+        # Pay is left out: code writes that row, and no amount reaches a model
+        # (A-09). What the candidate stated is marked as theirs and screened.
+        "expects_and_offers": [
+            {"point": row["point"], "offers": row["offers"], "result": row["result"],
+             "expects": evidence.FromCandidate(evidence.clean(row["expects"]))}
+            for row in offers if row["point"] != "Pay"
+        ],
     }
     await prose.analyse(session, "vhint_analysis_summary", payload, take, deadline=prose.SUMMARY_DEADLINE)
     return kept
@@ -541,7 +585,9 @@ async def _build(
     offers = sections.expects_offers(compared, job_line)
     started, finished = source.conversation.started_at, source.conversation.completed_at
     minutes = round((finished - started).total_seconds() / 60) if started and finished else None
-    notes = sections.notes(source.events, [q.mode for q in source.asked if q.parent is None], minutes)
+    notes = sections.notes(
+        source.events, [q.mode for q in source.asked if q.parent is None], minutes, source.conduct
+    )
     summary = await _summary(session, base, parts, notes, offers, said, answers)
 
     reached(ev.RECOMMENDATIONS_GENERATED)

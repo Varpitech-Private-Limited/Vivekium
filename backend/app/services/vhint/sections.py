@@ -114,7 +114,7 @@ def _times(count: int) -> str:
 
 def notes(
     events: Sequence[tuple[str, int | None, Mapping[str, Any]]], modes: Sequence[str],
-    minutes: int | None,
+    minutes: int | None, conduct: str | None = None,
 ) -> list[dict[str, str]]:
     """The conversation's facts (section 5, "Fair checks, without a camera").
     `events` are (type, duration in milliseconds, metadata). Pure."""
@@ -134,6 +134,7 @@ def notes(
         ("Second screen", _times(len(screens)) if screens else "None noticed"),
         ("A whole answer appeared at once", _times(len(whole)) if whole else "None noticed"),
         ("Second voice", _times(len(voices)) if voices else "None noticed"),
+        *((("Conduct", conduct),) if conduct else ()),
         ("Identity", "Employer to check"),
     ]
     return [{"label": label, "value": value} for label, value in rows]

@@ -683,6 +683,29 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
 
 
 @every_disguise
+async def test_the_vhint_summary_carries_no_compensation(monkeypatch) -> None:
+    """Agent D's summary call: the Pay row of Expects and offers is code's and
+    never sent, whether the amount is written bare, in lakh or as words; what
+    the candidate stated on the other rows is screened as theirs."""
+    from app.services.vhint import generation
+
+    said = PAY(f"CTC {AMOUNT} {SENTINEL}")
+    router = CapturingRouter(lambda task, messages: "{}")
+    monkeypatch.setattr(llm_router, "invoke_llm", router)
+    offers = [
+        {"point": "Pay", "expects": "7319000", "offers": "Rs. 73 lakh a year", "result": "Please discuss"},
+        {"point": "Pay", "expects": "73.19 lakh", "offers": "Rs. 7,319,000 a year", "result": "Please discuss"},
+        {"point": "Joining", "expects": said, "offers": "Within 30 days", "result": "Please discuss"},
+    ]
+    base = {"job": {"title": "Data Engineer"}, "agreed_results": [], "resume_study": {}, "questions": []}
+    with pytest.raises(generation.VHintGenerationFailed):
+        await generation._summary(None, base, [], [], offers, {}, [])
+    _assert_no_pay(router)
+    sent = router.text()
+    assert "73 lakh" not in sent and "73.19 lakh" not in sent and "Pay" not in sent
+
+
+@every_disguise
 def test_the_sutra_payload_carries_no_compensation() -> None:
     from app.services.hiring import sutra
 

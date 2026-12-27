@@ -54,6 +54,7 @@ REACHED_WORDS: tuple[str, ...] = (REACHED, NOT_REACHED, NOT_CLEAR)
 NOT_ASKED = "Not asked"
 NO_FOLLOW_UP = "Asked, without a specific follow-up"
 SYSTEM_PROBLEM = "A system problem stopped this from being graded"
+HELD = "The answer was held for text that tried to direct the AI, so it was not graded"
 
 #: Section 7: what each grade means. The first page prints this table.
 MEANINGS: tuple[tuple[str, str], ...] = (
