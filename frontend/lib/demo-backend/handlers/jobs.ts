@@ -236,19 +236,6 @@ route("POST", "/jobs/:id/close", async ({ params, body }) => {
   return job(params.id);
 });
 
-route("POST", "/jobs/:id/renew", async ({ params }) => {
-  const { s } = await onJob(params.id, "publish_job", "Your role on this job does not renew it.");
-  const status = postingOf(setupOf(s, params.id)).posting_status;
-  if (status !== "expired" && status !== "grace_period") throw refuse(409, "Only a posting whose 30 days have ended can be renewed.");
-  await onSetup(params.id, (setup, draft) => {
-    setup.renewedAt = now();
-    const target = draft.jobs.find((item) => item.id === params.id);
-    // The public page counts its 30 days from this date.
-    if (target) Object.assign(target, { status: "Open", postedAt: setup.renewedAt });
-  });
-  return job(params.id);
-});
-
 // Archive and restore, the one route the Jobs page builds from `/jobs/{id}/{action}`.
 const ARCHIVE: Record<string, boolean> = { archive: true, restore: false };
 

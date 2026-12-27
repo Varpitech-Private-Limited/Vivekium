@@ -38,8 +38,8 @@
  *
  * FROZEN IS A STATE, NOT A PERMISSION
  * -----------------------------------
- * From the first genuine application (CONTRACT v10, superseding D5's
- * assessment-start lock) the skills and the grade are read-only for everybody:
+ * From publication (build document section 9, superseding the lock at the
+ * first genuine application) the skills and the grade are read-only for everybody:
  * the payload's `locked` is the snapshot's existence, which the freeze takes.
  * That is said in a plain state sentence; the page's banner carries the
  * server's sentence and the date. The

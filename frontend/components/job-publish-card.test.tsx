@@ -19,7 +19,7 @@ const { apiGet, apiPost } = api;
 vi.mock("@/lib/api", () => api);
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
-import { JobPublishCard, type JobSetupStatus } from "./job-publish-card";
+import { JobPublishCard, PUBLISH_AND_LOCK_SENTENCE, type JobSetupStatus } from "./job-publish-card";
 
 function setup(overrides: Partial<JobSetupStatus> = {}): JobSetupStatus {
   return {
@@ -94,6 +94,9 @@ describe("JobPublishCard", () => {
     render(<JobPublishCard canPublish jobId="job-1" job={JOB} onPublished={onPublished} />);
 
     fireEvent.click(await screen.findByRole("button", { name: /Publish job/ }));
+    // Publishing locks the job, so the owner's confirmation comes first.
+    expect(apiPost).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Publish and lock" }));
     await waitFor(() => expect(apiPost).toHaveBeenCalledWith("/jobs/job-1/publish"));
     expect(onPublished).toHaveBeenCalled();
     expect(await screen.findByText("This job is published.")).toBeTruthy();
@@ -108,7 +111,22 @@ describe("JobPublishCard", () => {
     render(<JobPublishCard canPublish jobId="job-1" job={JOB} />);
 
     fireEvent.click(await screen.findByRole("button", { name: /Publish job/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Publish and lock" }));
     expect(await screen.findByText("You are not assigned to this job.")).toBeTruthy();
+  });
+
+  it("asks before publishing in the owner's words, and Go back and edit publishes nothing", async () => {
+    apiGet.mockResolvedValue(setup());
+    render(<JobPublishCard canPublish jobId="job-1" job={JOB} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Publish job/ }));
+    expect(await screen.findByText(PUBLISH_AND_LOCK_SENTENCE)).toBeTruthy();
+    expect(PUBLISH_AND_LOCK_SENTENCE).toBe(
+      "Please check if any changes are required. Once published, this job will be locked and no further changes will be allowed. The job is valid for 30 days from publishing. After 30 days, it can be activated as a new job."
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Go back and edit" }));
+    await waitFor(() => expect(screen.queryByText(PUBLISH_AND_LOCK_SENTENCE)).toBeNull());
+    expect(apiPost).not.toHaveBeenCalled();
   });
 
   it("offers no Publish control without the capability, and says so through the one notice", async () => {
