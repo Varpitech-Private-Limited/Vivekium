@@ -18,7 +18,7 @@ import { useVisibleInterval } from "@/lib/visible-poll";
 export interface VoiceReviewLine {
   line: number;
   text: string;
-  state: "rechecking" | "rechecked" | "kept" | "not_heard" | null;
+  state: "rechecking" | "rechecked" | "kept" | "not_heard" | "review" | null;
   can_recheck: boolean;
 }
 
@@ -43,6 +43,7 @@ const STATE_WORDS: Record<Exclude<VoiceReviewLine["state"], null>, string> = {
   rechecked: "Changed into text again",
   kept: "Kept as first heard",
   not_heard: "Could not be heard again, kept as first heard",
+  review: "Kept as first heard, and marked to be checked",
 };
 
 export function VoiceReview({ conversationId }: { conversationId: string }) {
