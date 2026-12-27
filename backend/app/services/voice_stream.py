@@ -138,6 +138,8 @@ def _endpoint(region: str, language_code: str) -> str:
         f"wss://transcribestreaming.{region}.amazonaws.com:8443"
         f"/stream-transcription-websocket?language-code={language_code}"
         f"&media-encoding={MEDIA_ENCODING}&sample-rate={SAMPLE_RATE}"
+        # Speaker labels let the page note a second voice, as a fact only.
+        "&show-speaker-label=true"
     )
 
 

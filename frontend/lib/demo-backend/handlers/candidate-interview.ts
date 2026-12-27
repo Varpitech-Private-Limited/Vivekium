@@ -131,6 +131,7 @@ function view(state: DemoState, application: Application) {
     coverage_progress: [{ label: "Must-have needs", covered: number, total }],
     turn_timing: null,
     awaiting_ready: false,
+    resume_code_required: false,
     turn_elapsed_seconds: 0,
     turn_seq: run.turnSeq,
     turn_kind: run.turnKind,
@@ -347,6 +348,34 @@ route("PUT", `${CONVERSATION}/draft`, ({ params, body }) =>
     return reply(204);
   }),
 );
+
+// The demo opens every question at once (`awaiting_ready` is false), so Ready
+// only answers with where the interview stands.
+route("POST", `${CONVERSATION}/ready`, ({ params }) =>
+  change((draft) => {
+    const { application } = running(draft, params.cid);
+    return view(draft, application);
+  }),
+);
+
+// The demo never loses a connection, so no code is ever needed.
+route("POST", `${CONVERSATION}/resume-code`, () => reply(204));
+route("POST", `${CONVERSATION}/resume-code/verify`, ({ params }) =>
+  change((draft) => {
+    const { application } = running(draft, params.cid);
+    return view(draft, application);
+  }),
+);
+
+// The demo takes no voice, so there is nothing spoken to review or delete.
+const NO_VOICE = { state: "none", lines: [], closes_at: null, deleted_message: null };
+route("GET", `${CONVERSATION}/voice-review`, () => reply(200, { ...NO_VOICE, server_now: now() }));
+route("POST", `${CONVERSATION}/voice-review/lines/:line`, () => {
+  throw refuse(409, "The time to check your spoken answers has ended.");
+});
+route("POST", `${CONVERSATION}/voice-review/done`, () => {
+  throw refuse(409, "The time to check your spoken answers has ended.");
+});
 
 // The demo streams no voice. A page that asks anyway is told to type.
 route("POST", `${CONVERSATION}/voice/stream`, () => {

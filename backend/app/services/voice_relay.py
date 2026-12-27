@@ -10,6 +10,13 @@ function URL cannot hold a WebSocket, so the backend relays:
   (`claim`), opens Sarvam with the key in a header, forwards the chunks in
   order and streams NDJSON lines back (`stream_events`).
 
+HELD FOR THE REVIEW, THEN DELETED (Final Build Document section 5). Each chunk
+the relay forwards is also kept, under the conversation and turn
+(`held_pk`), so a line the candidate marks "Heard wrongly" can be changed
+into text once more (`transcribe_held`). `voice_audio.close_review` deletes
+every held chunk once the review ends; the store's expiry, `HELD_TTL_SECONDS`,
+is only the backstop if that deletion never runs.
+
 The key, the provider URL, audio and transcripts are never logged. A relay
 failure the client should recover from on Amazon Transcribe ends the stream
 with `{"type": "error", "fallback": true}` and logs one `voice_provider_fallback`
@@ -84,6 +91,11 @@ _COOLDOWN_KEY = f"{_PREFIX}:cooldown"
 USED_TTL_SECONDS = 6 * 3600
 #: How long a relay failure the server saw lets its turn fall back to Transcribe.
 FAILED_TTL_SECONDS = 120
+#: The backstop expiry of a held chunk: the conversation (90 minutes), two
+#: returns within 24 hours, and the review. The review deletes them first.
+HELD_TTL_SECONDS = 26 * 3600
+#: How many held chunks one read takes.
+HELD_PAGE = 500
 
 
 class SessionNotFound(Exception):
@@ -120,6 +132,11 @@ def _audio_pk(session_id: str) -> str:
 def _open_pk(conversation_id: str, user_id: str) -> str:
     """Which relay session is the open one for this candidate and conversation."""
     return f"{_PREFIX}:open:{conversation_id}:{user_id}"
+
+
+def held_pk(conversation_id: str, turn_seq: int) -> str:
+    """Where the chunks of one turn's spoken answer are held for the review."""
+    return f"voice-held:{conversation_id}:{turn_seq}"
 
 
 def _digest(token: str) -> str:
@@ -433,6 +450,7 @@ async def _pump(ws: ClientConnection, relay: RelaySession) -> str:
     started = last_audio = checked = loop.time()
     after, expected = "", 0
     pk = _audio_pk(relay.session_id)
+    held, stamp = held_pk(relay.conversation_id, relay.turn_seq), f"{int(time.time() * 1000):013d}"
     while True:
         now = loop.time()
         if now - started >= relay.max_seconds:
@@ -450,6 +468,7 @@ async def _pump(ws: ClientConnection, relay: RelaySession) -> str:
             if value == END_MARKER:
                 return "end"
             await ws.send(json.dumps({"event": "audio_input", "audio": value}))
+            await kv.set(held, value, HELD_TTL_SECONDS, sk=f"{stamp}:{expected - 1:06d}")
             if expected == 1:
                 await kv.set(used_key(relay.conversation_id, relay.turn_seq), "1", USED_TTL_SECONDS)
             last_audio = loop.time()
@@ -569,3 +588,51 @@ async def stream_events(relay: RelaySession) -> AsyncIterator[bytes]:
             await driver
         await _keep_uncertain(relay, uncertain)
         await close_session(relay.session_id)
+
+
+# ---------------------------------------------------------------------------
+# The held audio of the review
+
+async def held_chunks(conversation_id: str, turn_seq: int) -> list[str]:
+    """The held chunks of one turn's spoken answer, in the order spoken."""
+    pk, after, chunks = held_pk(conversation_id, turn_seq), "", []
+    while True:
+        page = await kv.items_after(pk, after, HELD_PAGE)
+        if not page:
+            return chunks
+        chunks.extend(value for _sk, value in page)
+        after = page[-1][0]
+
+
+async def delete_held(conversation_id: str, turns: list[int]) -> dict[str, int]:
+    """Delete the held chunks of these turns. Returns how many each had."""
+    return {str(turn): await kv.delete_prefix(held_pk(conversation_id, turn), "") for turn in turns}
+
+
+async def transcribe_held(conversation_id: str, turn_seq: int) -> str | None:
+    """Change one turn's held audio into text once more, with Sarvam. None
+    when there is no audio or the provider failed (logged with a reason,
+    never the audio or the text)."""
+    chunks = await held_chunks(conversation_id, turn_seq)
+    if not chunks:
+        return None
+    out: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    try:
+        async with await _connect() as ws:
+            listen = asyncio.create_task(_listen(ws, out))
+            for value in chunks:
+                await ws.send(json.dumps({"event": "audio_input", "audio": value}))
+            await ws.send(json.dumps({"event": "end"}))
+            failure = await asyncio.wait_for(listen, CONNECT_TIMEOUT_SECONDS + len(chunks) / CHUNKS_PER_SECOND)
+    except (OSError, TimeoutError, WebSocketException) as exc:
+        logger.warning("voice_relay.recheck_failed reason=%s", type(exc).__name__)
+        return None
+    if failure is not None:
+        logger.warning("voice_relay.recheck_failed reason=%s", failure.reason)
+        return None
+    finals = []
+    while not out.empty():
+        line = out.get_nowait()
+        if line.get("type") == "final":
+            finals.append(str(line["text"]).strip())
+    return " ".join(part for part in finals if part) or None

@@ -378,6 +378,13 @@ class Settings(BaseSettings):
     #: `/api/health` (its readiness and release check) answers 404 there, so
     #: the function that holds no database grant serves no route needing one.
     voice_relay_only: bool = False
+    #: The owner confirms, once the vendor accounts are set, that each speech
+    #: service keeps no voice: Sarvam's account opt-out from data use and
+    #: retention, and the AWS Organizations AI services opt-out policy for
+    #: Transcribe. Neither has a per-request option. Each deletion record
+    #: states these as they stand (`voice_audio.provider_retention`).
+    sarvam_data_opt_out_confirmed: bool = False
+    aws_ai_opt_out_confirmed: bool = False
 
     @property
     def sarvam_enabled(self) -> bool:

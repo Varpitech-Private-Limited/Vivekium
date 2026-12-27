@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel, ConfigDict, Field
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,7 +55,7 @@ from app.services import (
     cost_telemetry,
     job_posting,
 )
-from app.services.assessment_conversation import restart, turns
+from app.services.assessment_conversation import restart, resume_code, turns, voice_audio
 from app.services.rate_limit import rate_limit
 from app.services.vhint import join_stay
 from app.services.skills import READY_FOR_CANDIDATES
@@ -513,6 +514,108 @@ async def ready(
     if isinstance(refused, JSONResponse):
         return refused
     return await turns.view(iv)
+
+
+# ── Coming back after a lost connection (section 5, "Lost internet") ─────────
+
+
+class ResumeCodeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
+
+
+@router.post(
+    "/conversations/{conversation_id}/resume-code",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit("assessment_resume_code", limit=5, window=600, fail_closed=True))],
+)
+async def send_resume_code(
+    conversation_id: uuid.UUID,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
+) -> Response:
+    """Email a new one-time code to the candidate's own address."""
+    await _interview_by_id(session, user, conversation_id)
+    account = await session.get(User, user.user_id)
+    if account is None or not account.email:
+        raise HTTPException(status_code=409, detail="This account has no email address to send a code to.")
+    await resume_code.send(session, conversation_id=conversation_id, user_id=user.user_id, email=account.email)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/conversations/{conversation_id}/resume-code/verify",
+    response_model=InterviewOut,
+    dependencies=[Depends(rate_limit("assessment_resume_verify", limit=20, window=600, fail_closed=True))],
+)
+async def verify_resume_code(
+    conversation_id: uuid.UUID,
+    body: ResumeCodeIn,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
+) -> dict[str, Any] | JSONResponse:
+    """A right code lets the interview carry on."""
+    iv = await _interview_by_id(session, user, conversation_id)
+    refused = await _committed(resume_code.verify(conversation_id=conversation_id, user_id=user.user_id, code=body.code))
+    if isinstance(refused, JSONResponse):
+        return refused
+    return await turns.view(iv)
+
+
+# ── The review of spoken answers, then the deletion of the voice ─────────────
+
+
+@router.get(
+    "/conversations/{conversation_id}/voice-review",
+    dependencies=[Depends(rate_limit("assessment_voice_review", limit=60, window=60))],
+)
+async def get_voice_review(
+    conversation_id: uuid.UUID,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
+) -> dict[str, Any]:
+    """The candidate's own spoken text, read only, and the deletion record's
+    sentence once the voice is deleted."""
+    iv = await _interview_by_id(session, user, conversation_id)
+    return await voice_audio.review_view(session, iv.conversation, now=iv.now)
+
+
+@router.post(
+    "/conversations/{conversation_id}/voice-review/lines/{line}",
+    response_model=None,
+    dependencies=[Depends(rate_limit("assessment_voice_recheck", limit=30, window=600))],
+)
+async def recheck_voice_line(
+    conversation_id: uuid.UUID,
+    line: int,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
+) -> dict[str, Any] | JSONResponse:
+    """Mark a line "Heard wrongly": it is changed into text once more."""
+    iv = await _interview_by_id(session, user, conversation_id)
+    refused = await _committed(voice_audio.request_recheck(session, iv.conversation, line=line, now=iv.now))
+    if isinstance(refused, JSONResponse):
+        return refused
+    return await voice_audio.review_view(session, iv.conversation, now=iv.now)
+
+
+@router.post(
+    "/conversations/{conversation_id}/voice-review/done",
+    response_model=None,
+    dependencies=[Depends(rate_limit("assessment_voice_done", limit=10, window=600))],
+)
+async def finish_voice_review(
+    conversation_id: uuid.UUID,
+    user: CurrentUser = Depends(get_current_candidate),
+    session: AsyncSession = Depends(get_candidate_db, scope="function"),
+) -> dict[str, Any] | JSONResponse:
+    """The candidate has checked the text: the voice is deleted now."""
+    iv = await _interview_by_id(session, user, conversation_id)
+    refused = await _committed(voice_audio.finish_review(session, iv.conversation, now=iv.now))
+    if isinstance(refused, JSONResponse):
+        return refused
+    return await voice_audio.review_view(session, iv.conversation, now=iv.now)
 
 
 # ── Consent: one text ────────────────────────────────────────────────────────

@@ -118,6 +118,18 @@ TEMPLATES: dict[str, tuple[str, str, frozenset[str], frozenset[str]]] = {
         frozenset({"code", "action"}),
         frozenset(),
     ),
+    "security_code_resume": (
+        "Your Vivekium code to carry on your interview",
+        "Dear Candidate,\n\n"
+        "Your connection was lost during your interview. Use this code to "
+        "carry on from where you were:\n\n"
+        "**{code}**\n\n"
+        "The code expires in {ttl_minutes} minutes. Your answers so far are "
+        "saved. Nobody from Vivekium will ever ask you for this code.\n\n"
+        "Kind regards,\nVivekium",
+        frozenset({"code"}),
+        frozenset(),
+    ),
     "account_exists_notice": (
         "Your Vivekium account",
         "Dear Sir or Madam,\n\n"

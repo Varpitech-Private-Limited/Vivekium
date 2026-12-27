@@ -227,6 +227,7 @@ export function ProctoringShell({
       fieldHooksFor: (questionKey: string) => runtime.current?.fieldHooksFor(questionKey) ?? NO_HOOKS,
       collectAnswerBehaviour: (questionKey: string): AnswerBehaviour | null =>
         runtime.current?.collectAnswerBehaviour(questionKey) ?? null,
+      noteSecondVoice: () => runtime.current?.emit({ event_type: "SECOND_VOICE_HEARD" }),
       onConversationEnded: (status: "completed" | "terminated") => {
         // Flush what is queued before the detectors are torn down, so the
         // last few events reach the notes rather than dying with the page.

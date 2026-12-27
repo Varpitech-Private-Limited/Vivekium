@@ -29,7 +29,8 @@ import type {
   TranscribeSession,
 } from "@/lib/assessment/transcribe-stream";
 
-const { apiPost, apiPut, toast, openMicrophone, startTranscription, startRelay } = vi.hoisted(() => ({
+const { apiGet, apiPost, apiPut, toast, openMicrophone, startTranscription, startRelay } = vi.hoisted(() => ({
+  apiGet: vi.fn(async () => ({ state: "none", lines: [], closes_at: null, server_now: "", deleted_message: null })),
   apiPost: vi.fn(),
   apiPut: vi.fn(),
   toast: vi.fn(),
@@ -40,7 +41,7 @@ const { apiPost, apiPut, toast, openMicrophone, startTranscription, startRelay }
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
-  return { ...actual, apiPut, apiPost };
+  return { ...actual, apiGet, apiPut, apiPost };
 });
 vi.mock("@/lib/assessment/transcribe-stream", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/assessment/transcribe-stream")>();
@@ -131,6 +132,7 @@ function interview(overrides: Partial<InterviewOut> = {}): InterviewOut {
     coverage_progress: [{ label: "Must-have needs", covered: 3, total: 5 }],
     turn_timing: null,
     awaiting_ready: false,
+    resume_code_required: false,
     turn_elapsed_seconds: 0,
     turn_seq: TURN_SEQ,
     turn_kind: "main",

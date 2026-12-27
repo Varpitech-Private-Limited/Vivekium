@@ -88,9 +88,9 @@ def _deadline(
     return deadline
 
 
-#: A permitted break (Final Build Document section 4). Its pause reason is
-#: written by the candidate's break, not here.
-PAUSE_BREAK = "break"
+#: A permitted break or a lost connection (Final Build Document section 4
+#: and 5). Written by `returns` when the candidate comes back.
+PAUSE_BREAK = pauses.PAUSE_BREAK
 #: The pauses that stop the interview clock: the wait for a question and a
 #: permitted break, nothing else. A `warning`, `device_loss` or `transcription`
 #: row is ignored: a lost microphone only hides the mic button (W-106).

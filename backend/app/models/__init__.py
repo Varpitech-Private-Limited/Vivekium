@@ -67,7 +67,7 @@ from app.models.conversation import (
 )
 from app.models.employment import CandidateEmployment
 from app.models.dual_mode import AssessmentConsent, VideoRecording, VideoRecordingSegment
-from app.models.voice import VoiceAnswer
+from app.models.voice import VoiceAnswer, VoiceDeletion
 from app.models.vhint import (
     AIFeedback,
     JoinStayAnswers,
@@ -274,6 +274,7 @@ __all__ = [
     "ConversationMessage",
     "ConversationAttachment",
     "VoiceAnswer",
+    "VoiceDeletion",
     "JoinStayAnswers",
     "JobVHintSettings",
     "JobVHintSettingsChange",

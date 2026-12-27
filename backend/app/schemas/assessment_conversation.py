@@ -191,6 +191,9 @@ class InterviewOut(BaseModel):
     turn_timing: TurnTimingOut | None = None
     #: The question on screen waits for Ready; its words are hidden until then.
     awaiting_ready: bool = False
+    #: The connection was lost: a new one-time code sent to the candidate's
+    #: email must be entered before the interview carries on.
+    resume_code_required: bool = False
     #: Seconds since Ready on this turn, without the pauses that stop the clock.
     turn_elapsed_seconds: int = 0
     turn_seq: int

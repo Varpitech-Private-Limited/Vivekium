@@ -57,8 +57,10 @@ PAUSE_DEVICE_LOSS = "device_loss"
 PAUSE_TRANSCRIPTION = "transcription"
 PAUSE_WARNING = "warning"
 PAUSE_GENERATION = "generation"
+#: The candidate was away: a lost connection or a permitted break (0177).
+PAUSE_BREAK = "break"
 PAUSE_REASONS: tuple[str, ...] = (
-    PAUSE_DEVICE_LOSS, PAUSE_TRANSCRIPTION, PAUSE_WARNING, PAUSE_GENERATION,
+    PAUSE_DEVICE_LOSS, PAUSE_TRANSCRIPTION, PAUSE_WARNING, PAUSE_GENERATION, PAUSE_BREAK,
 )
 
 
@@ -67,7 +69,7 @@ class AssessmentPause(Base, UUIDPKMixin, CreatedAtMixin):
     __table_args__ = (
         CheckConstraint(
             "reason IN ('device_loss', 'transcription', 'warning', 'recruiter_decision', "
-            "'generation')",
+            "'generation', 'break')",
             name="ck_assessment_pauses_reason",
         ),
         CheckConstraint(

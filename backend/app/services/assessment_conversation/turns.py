@@ -81,7 +81,7 @@ from app.services import (
 )
 from app.services.assessment_conversation import agent, coverage, followup, generation, pauses, restart
 from app.services.assessment_conversation import clock as interview_clock
-from app.services.assessment_conversation import answer_window
+from app.services.assessment_conversation import answer_window, resume_code, returns, voice_audio
 from app.services.leadership import context as leadership_context
 from app.services.miti import interview as miti_interview
 from app.services.proctoring import gate as proctoring_gate
@@ -233,6 +233,7 @@ async def open_interview(
     link: JobCandidateLink,
     conversation: AssessmentConversation,
     now: datetime | None = None,
+    candidate: bool = True,
 ) -> Interview:
     """The interview as it stands NOW. `conversation` is row-locked by the caller.
 
@@ -247,6 +248,10 @@ async def open_interview(
     if conversation.started_at is None or conversation.submit_reason is not None:
         return iv
     iv.clock = await interview_clock.for_conversation(session, conversation, now=now)
+    # Time away first (section 5, "Lost internet"): the clock stopped while
+    # the candidate was away; the sweep never closes their conversation for time.
+    if conversation.status != "terminated" and await returns.on_open(iv, candidate=candidate):
+        return iv
     if conversation.status == "terminated":
         await finish(iv, REASON_SESSION_ENDED)
     elif await _generation_gave_up(iv):
@@ -636,6 +641,7 @@ async def mark_ready(iv: Interview, *, turn_seq: int) -> None:
     """The candidate pressed Ready: the question opens and its time starts
     (`answer_window`). Pressing it again changes nothing."""
     _require_open_prompt(iv, turn_seq)
+    await resume_code.require_cleared(iv.conversation.id)
     conversation = iv.conversation
     if answer_window.is_ready(conversation):
         return
@@ -1038,6 +1044,7 @@ async def take_answer(
     `open_interview` has already closed the interview, so this is a 409.
     """
     _require_open_prompt(iv, turn_seq)
+    await resume_code.require_cleared(iv.conversation.id)
     input_kind = await effective_input(iv.conversation, turn_seq, input_kind)
     question = await _on_screen(iv)
     text = await _within_window(iv, question, turn_seq, answer.strip(), input_kind)
@@ -1205,6 +1212,9 @@ async def apply_answer(
         iv, question, message, judged.model_text, extra_kind=extra_kind, input_kind=taken.input_kind,
         review=judged.review, uncertain=judged.uncertain,
     )
+    if taken.input_kind != "typed":
+        # Spoken text is shown for review at the end; its voice is then deleted.
+        await voice_audio.note_spoken(iv.session, conversation, ordinal=message.ordinal, turn_seq=taken.turn_seq)
     if taken.input_kind != "voice":
         # Spoken words never feed the fast typing or quick answer rules. A
         # mixed answer's behaviour covers only its typed characters, so those
@@ -1309,6 +1319,7 @@ async def save_draft(iv: Interview, *, turn_seq: int, answer: str) -> None:
     """Keep the unsent answer for the prompt on screen, so a reload restores
     it. A draft is never submitted for the candidate."""
     _require_open_prompt(iv, turn_seq)
+    await resume_code.require_cleared(iv.conversation.id)
     row = _turn_timing(iv.conversation, await _on_screen(iv))
     if row is not None:
         answer_window.require_ready(iv.conversation)
@@ -1370,7 +1381,9 @@ async def finish(iv: Interview, reason: str) -> None:
             tenant_id=conversation.tenant_id,
             job_candidate_link_id=iv.link.id,
         )
-    dispatch_after_commit(session, SCORE_TASK, args=[str(iv.link.id)])
+    # Spoken answers are graded once their review closes (`voice_audio`).
+    if not await voice_audio.open_review(session, conversation, now=iv.now):
+        dispatch_after_commit(session, SCORE_TASK, args=[str(iv.link.id)])
     dispatch_after_commit(session, PROCTORING_REPORT_TASK, args=[str(iv.link.id)])
     logger.info("interview.finished conversation_id=%s reason=%s", conversation.id, reason)
 
@@ -1457,7 +1470,9 @@ async def settle(session: AsyncSession, conversation_id: uuid.UUID, *, now: date
     job = await session.get(Job, conversation.job_id)
     if link is None or job is None:
         raise LookupError(f"interview {conversation_id} has no application or no job")
-    return (await open_interview(session, job=job, link=link, conversation=conversation, now=now)).finished
+    return (await open_interview(
+        session, job=job, link=link, conversation=conversation, now=now, candidate=False,
+    )).finished
 
 
 # ── The view ─────────────────────────────────────────────────────────────────
@@ -1519,6 +1534,7 @@ async def view(iv: Interview) -> dict[str, Any]:
     if conversation.status == "terminated":
         termination = (
             GENERATION_FAILED_DETAIL if conversation.end_reason == END_GENERATION_FAILED
+            else returns.ABANDONED_DETAIL if conversation.submit_reason == returns.REASON_ABANDONED
             else proctoring_gate.SESSION_ENDED_DETAIL
         )
     return {
@@ -1529,6 +1545,7 @@ async def view(iv: Interview) -> dict[str, Any]:
         "coverage_progress": coverage.progress(ledger) if ledger else [],
         "turn_timing": timing if running and conversation.pending_question_key else None,
         "awaiting_ready": awaiting_ready,
+        "resume_code_required": bool(running and await resume_code.pending(conversation.id)),
         "turn_elapsed_seconds": (
             await _spent_on_screen(iv)
             if running and conversation.pending_question_key and not awaiting_ready else 0

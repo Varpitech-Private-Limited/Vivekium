@@ -167,6 +167,9 @@ export interface InterviewOut {
   /** The question on screen waits for Ready; its words arrive empty until
    *  then. Ready opens it and starts its time. */
   awaiting_ready: boolean;
+  /** The connection was lost: the new one-time code emailed to the
+   *  candidate must be entered before the interview carries on. */
+  resume_code_required: boolean;
   /** Seconds since Ready on this turn, as the server counts them. */
   turn_elapsed_seconds: number;
   /** The identity of the turn on screen. Every submission names it, and a
@@ -333,4 +336,7 @@ export interface ProctoringBridge {
   /** The conversation told us it ended (completed or terminated), so
    *  monitoring can stop and media can be released. */
   onConversationEnded(status: "completed" | "terminated"): void;
+  /** The voice capture heard another voice: noted as a fact, once per
+   *  answer, and never more than that (section 5, "Fair checks"). */
+  noteSecondVoice?(): void;
 }

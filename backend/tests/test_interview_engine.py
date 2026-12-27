@@ -959,3 +959,139 @@ def test_the_violation_events_are_in_the_proctoring_catalog() -> None:
     for event in turns.VIOLATION_EVENTS.values():
         spec = catalog.spec_for(event)
         assert not spec.client_emittable and not spec.terminates
+
+
+# ── Lost internet: the clock stops, a new code, a similar question, twice only ──
+
+
+async def test_a_lost_connection_returns_twice_and_the_third_time_ends_with_no_report(
+    candidate, world, verdicts, monkeypatch,
+) -> None:
+    """Section 5: the same link opens again with a new one-time code, the
+    interrupted question is replaced with a similar one, the clock stops while
+    away; a third time away ends it: no report, no credit."""
+    from app.services import security_codes
+    from app.services.assessment_conversation import returns
+
+    with iw.client(candidate) as http:
+        tab = iw.Tab(http, world)
+        first = iw.ok(tab.start())
+        iw.ok(tab.ready())
+        replaced_key = first["turn_seq"]
+        # Every request now looks like a return after time away.
+        monkeypatch.setattr(returns, "GAP_SECONDS", -1)
+        back = iw.ok(tab.start())
+        assert back["resume_code_required"] is True
+        assert returns.RETURNED_NOTICE in [m["text"] for m in back["messages"]]
+        assert tab.respond(iw.FULL).status_code == 409
+        monkeypatch.setattr(security_codes, "check_code", _right_code)
+        verify = http.post(
+            f"{iw.BASE}/conversations/{world.conversation}/resume-code/verify", json={"code": "123456"},
+        )
+        assert verify.status_code == 200
+        monkeypatch.setattr(returns, "GAP_SECONDS", 10_000)
+        assert iw.ok(tab.start())["resume_code_required"] is False
+        row = await cw.conversation_row(cw.sessions(), world)
+        assert len(row.composition_json["returns"]) == 1
+        asked = await cw.committed(
+            cw.sessions(),
+            "SELECT ordinal FROM candidate_questions WHERE job_candidate_link_id = :l AND ordinal >= :b",
+            l=str(world.link), b=returns.INTERRUPTED_BASE,
+        )
+        assert len(asked) == 1 and replaced_key >= 1
+        breaks = await cw.committed(
+            cw.sessions(),
+            "SELECT ended_at FROM assessment_pauses WHERE conversation_id = :c AND reason = 'break'",
+            c=str(world.conversation),
+        )
+        assert len(breaks) == 1 and breaks[0][0] is not None
+        monkeypatch.setattr(returns, "GAP_SECONDS", -1)
+        iw.ok(tab.start())  # the second return
+        third = iw.ok(tab.start())
+    assert third["status"] == "terminated"
+    assert third["termination_message"] == returns.ABANDONED_DETAIL
+    row = await cw.conversation_row(cw.sessions(), world)
+    assert (row.status, row.submit_reason, row.completed_at) == ("terminated", "abandoned", None)
+    assert await _charges(world) == 0
+    assert turns.SCORE_TASK not in dispatch_mod.recorded_names()
+
+
+async def _right_code(purpose: str, subject: str, code: str) -> bool:
+    return purpose == "interview_resume" and code == "123456"
+
+
+async def test_the_sweep_never_closes_an_absent_candidates_conversation_for_time(
+    candidate, world, verdicts, monkeypatch,
+) -> None:
+    from app.services.assessment_conversation import returns
+
+    with iw.client(candidate) as http:
+        iw.ok(iw.Tab(http, world).start())
+    monkeypatch.setattr(returns, "GAP_SECONDS", -1)
+    await cw.set_conversation(cw.sessions(), world, deadline_at=datetime.now(timezone.utc) - timedelta(minutes=1))
+    async with cw.sessions()() as s:
+        async with s.begin():
+            async with cw.superadmin_scope(s):
+                closed = await turns.settle(s, world.conversation, now=datetime.now(timezone.utc))
+    assert closed is False
+    row = await cw.conversation_row(cw.sessions(), world)
+    assert row.status == "active" and row.submit_reason is None
+
+
+# ── Voice: review, Heard wrongly once, then the deletion record ──────────────
+
+
+async def test_spoken_answers_are_reviewed_then_the_voice_is_deleted_and_recorded(
+    candidate, world, verdicts,
+) -> None:
+    from app.core import kv
+    from app.models.assessment import AssessmentConversation
+    from app.services import voice_relay
+    from app.services.assessment_conversation import voice_audio
+
+    with iw.client(candidate) as http:
+        tab = iw.Tab(http, world)
+        iw.ok(tab.start())
+        iw.ok(tab.respond(iw.FULL))
+    answer = (await cw.committed(
+        cw.sessions(),
+        "SELECT ordinal FROM assessment_messages WHERE conversation_id = :c AND speaker = 'candidate'",
+        c=str(world.conversation),
+    ))[0][0]
+    await kv.set(voice_relay.held_pk(str(world.conversation), 1), "AAAA", 600, sk="0000000000001:000000")
+    now = datetime.now(timezone.utc)
+    async with cw.sessions()() as s:
+        async with s.begin():
+            async with cw.superadmin_scope(s):
+                conversation = await s.get(AssessmentConversation, world.conversation)
+                await voice_audio.note_spoken(s, conversation, ordinal=answer, turn_seq=1)
+                assert await voice_audio.open_review(s, conversation, now=now) is True
+                await voice_audio.request_recheck(s, conversation, line=answer, now=now)
+                with pytest.raises(Exception):
+                    await voice_audio.request_recheck(s, conversation, line=answer, now=now)
+    async with cw.sessions()() as s:
+        async with s.begin():
+            async with cw.superadmin_scope(s):
+                assert await voice_audio.apply_recheck(s, world.conversation, answer, "Heard again clearly.") == "rechecked"
+                conversation = await s.get(AssessmentConversation, world.conversation)
+                shown = await voice_audio.review_view(s, conversation, now=now)
+                assert shown["state"] == "open" and shown["deleted_message"] is None
+                assert shown["lines"][0]["text"] == "Heard again clearly."
+                record = await voice_audio.close_review(s, conversation, now=now)
+                assert record is not None and record.result == "deleted"
+                assert record.files["held_chunks_by_turn"] == {"1": 1}
+                assert record.provider_retention["sarvam"]["per_request_option"] == "none"
+                assert (await voice_audio.review_view(s, conversation, now=now))["deleted_message"] == (
+                    "Your voice has been deleted"
+                )
+    assert await voice_relay.held_chunks(str(world.conversation), 1) == []
+    rows = await cw.committed(
+        cw.sessions(), "SELECT result, deleted_at FROM voice_deletions WHERE conversation_id = :c",
+        c=str(world.conversation),
+    )
+    assert rows[0][0] == "deleted" and rows[0][1] is not None
+    audits = await cw.committed(
+        cw.sessions(), "SELECT action FROM audit_log WHERE target_id = :c AND action = 'voice_deleted'",
+        c=str(world.conversation),
+    )
+    assert len(audits) == 1

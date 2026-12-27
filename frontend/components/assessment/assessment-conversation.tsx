@@ -44,6 +44,8 @@ import { MicButton, type MicButtonHandle } from "@/components/assessment/mic-but
 import { SessionClock } from "@/components/assessment/turn-timer";
 import { AnswerTimer } from "@/components/assessment/answer-timer";
 import { CoverageProgressList } from "@/components/assessment/coverage-progress";
+import { ResumeCode } from "@/components/assessment/resume-code";
+import { VoiceReview } from "@/components/assessment/voice-review";
 import { useProctoring } from "@/components/proctoring/proctoring-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -161,7 +163,8 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
   const bridgePaused = Boolean(bridge.paused);
   const clockPaused = Boolean(interview?.clock.paused) || waiting || bridgePaused;
   const awaitingReady = Boolean(interview?.awaiting_ready);
-  const answerable = turnKey !== null && !clockPaused && !awaitingReady;
+  const needsCode = Boolean(interview?.resume_code_required);
+  const answerable = turnKey !== null && !clockPaused && !awaitingReady && !needsCode;
   const [readying, setReadying] = React.useState(false);
 
   /** Take a server response as the current state. The browser's clock is
@@ -502,11 +505,16 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                 <p className="mt-1 max-w-sm text-pretty text-sm">
                   Your answers were saved and your report is being compiled.
                 </p>
+                <div className="mt-5 w-full text-left">
+                  <VoiceReview conversationId={interview.conversation_id} />
+                </div>
                 <Button className="mt-5" variant="outline" asChild>
                   <Link href="/portal/applications">Back to Applied Jobs</Link>
                 </Button>
               </CardContent>
             </Card>
+          ) : interview && needsCode ? (
+            <ResumeCode conversationId={interview.conversation_id} onResumed={adopt} />
           ) : interview && awaitingReady && !waiting ? (
             <div className="flex flex-col items-start gap-3" data-testid="ready-step">
               <p className="text-sm">{READY_HINT}</p>
@@ -586,6 +594,7 @@ export function AssessmentConversation({ linkId }: { linkId: string }) {
                       onText={onSpoken}
                       onActiveChange={setMicActive}
                       onNotice={setMicNotice}
+                      onSecondVoice={() => bridgeRef.current.noteSecondVoice?.()}
                     />
                   ) : null}
                   <Button
