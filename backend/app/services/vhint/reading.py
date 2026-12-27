@@ -309,7 +309,8 @@ REASONS_WITHHELD = "The reasons behind this grade are part of the detailed analy
 _LIKELY = {"label": True, "grade": True, "remark": True, "survey": True, "proof": True,
            "checks": {"label": True, "grade": True}}
 #: What somebody who may open the report and not the detailed analysis may see:
-#: every grade, the summary page and the part remarks. True is shown, a
+#: every grade, the summary page and the part remarks, never the questions
+#: written from the answers (docs/reference/RBAC.md). True is shown, a
 #: sentence stands in place of the value, and A KEY THAT IS NOT HERE IS EMPTIED.
 _WITHOUT_DETAIL: dict[str, Any] = {
     "report_version": True,
@@ -321,14 +322,15 @@ _WITHOUT_DETAIL: dict[str, Any] = {
     "summary": True,
     "parts": {
         "key": True, "label": True, "purpose": True, "grade": True, "groups": True,
-        "remark": True, "note": True, "questions": True, "proof": True,
+        "remark": True, "note": True, "proof": True,
         "items": {
             "key": True, "name": True, "kind": True, "group": True, "grade": True, "proof": True,
             "reason": True, "reached": True, "remark": REASONS_WITHHELD,
         },
         "after_joining": {"grade": True, "proof": True, "reason": True, "remark": REASONS_WITHHELD},
     },
-    "join_stay": {"note": True, "join": _LIKELY, "stay": _LIKELY, "questions": True},
+    # The next-round questions are written from the answers (RBAC.md): closed.
+    "join_stay": {"note": True, "join": _LIKELY, "stay": _LIKELY},
     "expects_offers": True,
     "first_90_days": True,
     # Decided by its own permission in `background_section`.

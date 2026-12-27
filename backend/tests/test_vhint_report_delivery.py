@@ -229,7 +229,8 @@ def _leaves(value: object) -> set[str]:
 #: receive. A key in neither this list nor `reading._WITHOUT_DETAIL` fails the
 #: test below until somebody decides.
 CLOSED_WITHOUT_DETAIL = {
-    "parts.quote", "parts.items.source", "parts.items.remark",
+    "parts.quote", "parts.questions", "join_stay.questions",
+    "parts.items.source", "parts.items.remark",
     "parts.resume_claims.claim", "parts.resume_claims.answers", "parts.resume_claims.result",
     "parts.after_joining.source", "parts.after_joining.remark",
     "join_stay.join.checks.reason", "join_stay.stay.checks.reason",
