@@ -31,6 +31,7 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [removal-org-chart-and-sender-grants-2026-12-21.md](removal-org-chart-and-sender-grants-2026-12-21.md) | The org chart and reporting lines, the Super Admin-only mailbox and its grants, the Ctrl K box, the four sign-in tabs (replaced by W-70 to W-73) |
 | [removal-generated-candidate-email-2026-12-21.md](removal-generated-candidate-email-2026-12-21.md) | The model path for candidate lifecycle email, its prompts and the `/outreach` composer (owner walkthrough 2026-12-21) |
 | [removal-assessment-hold-2026-12-21.md](removal-assessment-hold-2026-12-21.md) | The recruiter's hold after the third attempt, its card, email and task, and the per-item consent checklist (replaced by W-57, W-58) |
+| [2026-12-28-join-and-stay-predictions.md](2026-12-28-join-and-stay-predictions.md) | Joining Prediction and Stay Prediction, the eleven free-text questions and the fact counts (replaced by build document section 6, 2026-12-28) |
 | [removal-intelligence-dashboards-2026-12-21.md](removal-intelligence-dashboards-2026-12-21.md) | The 18 intelligence dashboards, replaced by one with seven sections |
 | [removal-swot-2026-12-21.md](removal-swot-2026-12-21.md) | The Job SWOT Analysis, its routes, task, capability and the Bodha agent (replaced by nothing, W-57) |
 | [removal-bank-slot-2026-12-21.md](removal-bank-slot-2026-12-21.md) | The bank details compliance slot |

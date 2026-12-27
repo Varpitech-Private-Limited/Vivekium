@@ -33,7 +33,7 @@ from app.services.vhint import (
     gate,
     generation,
     grading,
-    predictions,
+    likely,
     prose,
     reading,
     reading,
@@ -306,16 +306,15 @@ def test_the_code_written_parts_meet_the_same_rules() -> None:
         for key, *_ in spec.REPORT_PARAMETERS
     }
     said |= {
-        f"{reading.key}.rationale": predictions.block(reading, None)["rationale"]
-        for reading in (predictions.joining({}, None, pay_fit=None, today=date.today()),
-                        predictions.stay({}, None))
+        f"{reading.key}.remark": likely.block(reading, None)["remark"]
+        for reading in likely.readings({}, None, None)
     }
     assert text_rules.repeated(said) == []
     for text in said.values():
         assert not text_rules.check_prose(
             text, location="x", limit=spec.REMARKS_MAX_WORDS, minimum=spec.REMARKS_MIN_WORDS
         ), text
-    for probes in (*spec.OPEN_PROBES.values(), *predictions.OPEN_PROBES.values()):
+    for probes in (*spec.OPEN_PROBES.values(), *likely.OPEN_QUESTIONS.values()):
         assert not text_rules.check_probes(list(probes), location="x")
 
 
@@ -331,34 +330,41 @@ INPUTS = {
     },
 }
 ANSWERS = {
-    "notice": {"notice_days": 30, "negotiable": "Yes"},
-    "other_offers": {"status": "None", "decision_date": None},
-    "counter_offer": {"stance": "Would leave"},
-    "interest_in_role": {"text": "The ledger work."},
-    "earliest_join_date": {"date": "2031-07-01"},
-    "top_drivers": {"drivers": ["growth", "pay_path"]},
+    "urgency": {"choices": ["I need to move soon"], "explanation": None},
+    "top_three": {"choices": ["Role", "Career growth", "Pay"], "explanation": None},
+    "other_offers": {"choices": ["No"], "explanation": None},
+    "counter_fix": {"choices": ["No, I would still leave"], "explanation": None},
+    "hiring": {"choices": ["Clear and quick"], "explanation": None},
+    "leave_reason": {"choices": ["Growth"], "explanation": None},
+    "growth": {"choices": ["The next grade"], "explanation": None},
+    "manager": {"choices": ["Freedom with clear goals"], "explanation": None},
+    "daily_work": {"choices": ["I know it and it suits me"], "explanation": None},
+    "must_be_true": {"choices": ["A clear path to grow"], "explanation": None},
+}
+STATED = {
+    "expected_pay": {"value": "Stated", "vs_requirement": "Above range"},
+    "notice": {"value": "30 days", "vs_requirement": "Within the joining window"},
+    "work_mode_location": {"value": "Office", "vs_requirement": "Matches"},
 }
 
 
-def test_pay_is_a_signal_and_is_never_in_the_request() -> None:
-    reading = predictions.joining(ANSWERS, INPUTS, pay_fit="Above range", today=date(2031, 6, 1))
-    # One open fact (the pay ask) and no conflict: High, second on both scales.
-    assert (reading.likelihood, reading.grade) == ("High", "Matching")
-    assert any("above range" in s["reading"] for s in reading.signals)
-    assert "range" not in json.dumps(reading.payload) and "pay" not in json.dumps(reading.payload)
-    stay = predictions.stay(ANSWERS, INPUTS)
-    assert (stay.likelihood, stay.grade) == ("Very High", "Highly Matching")
-    assert "pay" not in json.dumps(stay.payload).lower()
+def test_pay_is_a_check_and_is_never_in_the_request() -> None:
+    joining, stay = likely.readings(ANSWERS, INPUTS, STATED)
+    pay = next(c for c in joining.part.checks if c.key == "pay_offer")
+    assert (pay.grade, pay.reason) == ("Medium", "Expected pay is above the range.")
+    for written in (joining, stay):
+        sent = json.dumps(written.payload).lower()
+        assert "range" not in sent and "pay" not in sent
+    assert (joining.grade, stay.grade) == ("Very High", "Very High")
 
 
-def test_a_reading_without_answers_is_not_assessed_and_says_why() -> None:
-    for result, why in (
-        (predictions.joining({}, INPUTS, pay_fit=None, today=date.today()), predictions.NO_ANSWERS),
-        (predictions.stay(ANSWERS, None), predictions.NO_INPUTS),
-    ):
-        block = predictions.block(result, None)
-        assert (block["grade"], block["likelihood"]) == ("Not assessed", "Not assessed")
-        assert why in block["statement"] and block["unknowns"]
+def test_a_reading_without_answers_has_not_enough_information() -> None:
+    for unread in likely.readings({}, INPUTS, None):
+        block = likely.block(unread, None)
+        assert block["grade"] == "Not enough information"
+        assert len(block["checks"]) == 7
+        assert all(c["grade"] == "Not enough information" for c in block["checks"])
+        assert 3 <= len(block["questions"]) <= 5
 
 
 def _session(*findings: str) -> dict:
@@ -554,7 +560,7 @@ async def test_a_paper_becomes_a_complete_report(seeded, model) -> None:
     assert {"source": "Assessment", "status": "Observed in assessment",
             "text": pw.SHOWS["harmful"]} in shown
     assert body["proctoring"]["status"] == "No flags observed"
-    assert body["joining"]["grade"] == body["stay"]["grade"] == "Not assessed"
+    assert body["joining"]["grade"] == body["stay"]["grade"] == "Not enough information"
     assert body["background"]["employers"] == []
 
     _agrees_with_itself(body)
@@ -992,9 +998,10 @@ async def test_locked_settings_add_the_outcomes_and_the_two_readings(seeded, mod
     group = body["parameters"][3]["groups"][-1]
     assert [line["name"] for line in group["lines"]] == [o["text"] for o in OUTCOMES]
     assert [line["grade"] for line in group["lines"]] == ["Partly Matching"] + ["Not assessed"] * 4
-    # The pay ask was never answered, so one fact stays open.
-    assert body["joining"]["likelihood"] == "High"
-    assert body["stay"]["likelihood"] == "Very High"
+    # The pay ask was never answered: Likely to join cannot be Very High.
+    assert body["joining"]["grade"] == "High"
+    assert body["stay"]["grade"] == "Very High"
+    assert [c["grade"] for c in body["joining"]["checks"]][2] == "Not enough information"
     assert body["job"]["compensation"] == "Rs. 1,000,000 to Rs. 1,400,000"
     assert "1,000,000" not in json.dumps(model.requests)
     assert model.told("Performance Outcomes")[0]["job"]["level_focus"] == spec.LEVEL_FOCUS["Managerial"]
@@ -1290,11 +1297,10 @@ async def test_thirty_questions_grade_every_part_and_are_all_listed(seeded, monk
     assert {line["name"] for g in body["parameters"][0]["groups"] for line in g["lines"]} == {
         name for name, _ in cw.SKILLS.values()
     }
-    assert body["joining"]["grade"] in rating.GRADES and body["stay"]["grade"] in rating.GRADES
+    assert {body["joining"]["grade"], body["stay"]["grade"]} <= {*rating.PARAMETER_GRADES, "Not enough information"}
     # Nothing is said twice anywhere in the report, and no two passages open alike.
     said = {"narrative": body["overall"]["narrative"]} | {
-        f"{key}.{name}": body[key][name] for key in ("joining", "stay")
-        for name in ("statement", "rationale")
+        f"{key}.remark": body[key]["remark"] for key in ("joining", "stay")
     }
     for name in ("strengths", "gaps", "focus"):
         said |= {f"{name}[{n}]": text for n, text in enumerate(body["overall"][name])}
@@ -1311,9 +1317,10 @@ async def test_thirty_questions_grade_every_part_and_are_all_listed(seeded, monk
     _agrees_with_itself(body)
     assert set(_numbers(body)) == {".transcript.sections.items.number"}
 
-    items = sorted(
-        (i for s in body["transcript"]["sections"] for i in s["items"]), key=lambda i: i["number"]
-    )
+    # The Join and Stay questions come last, numbered J1, J2 on their own.
+    *paper, last = body["transcript"]["sections"]
+    assert last["key"] == "join_stay" and [i["reference"] for i in last["items"]][:2] == ["J1", "J2"]
+    items = sorted((i for s in paper for i in s["items"]), key=lambda i: i["number"])
     assert [i["number"] for i in items] == list(range(1, 31))
     word = {
         ("single", True): "Right", ("single", False): "Wrong", ("multi", 0.5): "Partly right",

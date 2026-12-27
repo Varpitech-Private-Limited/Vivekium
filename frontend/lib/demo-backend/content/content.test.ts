@@ -19,7 +19,7 @@ const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
 const VALUE: Record<string, number> = { S: 4, A: 3, K: 2, X: 1, N: 1, H: 4, M: 3, P: 2 };
 /** The assessor's own texts: everything but the paper and the recorded facts. */
 const written = ({ overall, parameters, joining, stay, proctoring }: VHintReport) =>
-  JSON.stringify([overall, parameters, [joining.statement, joining.rationale, joining.unknowns, joining.probes], [stay.statement, stay.rationale, stay.unknowns, stay.probes], proctoring.summary]);
+  JSON.stringify([overall, parameters, [joining.remark, joining.questions], [stay.remark, stay.questions], proctoring.summary]);
 
 describe("the demo's reports", () => {
   it("cover every sample candidate with a report, all levels and all overall grades", () => {

@@ -1,23 +1,30 @@
 "use client";
 
-// The optional Join and Stay questions (V-56), between consent and the
-// proctoring shell: untimed, unproctored, one at a time, each skippable.
+// The Join and Stay questions (build document section 6): about twelve, one at
+// a time, each a choice and one short explanation, each skippable. Before a
+// private question the candidate reads that the employer sees only the topic.
 // The server never sends the employer's side, so nothing here can show it.
 
 import * as React from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { apiPost, apiPut } from "@/lib/api";
 
 export interface JoinStayQuestion {
   key: string;
-  section: string;
+  part: "join" | "stay";
   text: string;
-  kind: "notice" | "other_offers" | "text" | "choice" | "date" | "drivers" | "past_jobs";
-  options?: string[];
+  options: string[];
+  /** How many options may be chosen; more than one keeps the order chosen. */
+  pick: number;
+  ordered: boolean;
+  private: boolean;
+  /** Read before the question when the employer will not see the words. */
+  notice: string | null;
+  employer_sees: string;
+  checks: string[];
 }
 
 export interface JoinStay {
@@ -28,18 +35,9 @@ export interface JoinStay {
   due: boolean;
 }
 
-// The server takes driver keys; its question carries no option list.
-const DRIVERS = [
-  ["growth", "Growth"],
-  ["scope", "Scope"],
-  ["pay_path", "Pay path"],
-  ["manager_style", "Manager style"],
-  ["learning", "Learning"],
-  ["location_flexibility", "Location or flexibility"],
-] as const;
-
-const ENDED_BY = ["My choice", "Layoff or closure", "Contract ended", "Career break"];
-const EMPTY_JOB = { employer: "", from: "", to: "", reason: "", ended_by: "" };
+/** The server refuses more; the field stops the candidate first. */
+const EXPLAIN_MAX_CHARS = 400;
+const PART: Record<JoinStayQuestion["part"], string> = { join: "About joining", stay: "About staying" };
 
 export function JoinStayStep({
   linkId,
@@ -95,7 +93,12 @@ export function JoinStayStep({
         <CardContent className="space-y-4">
           {question ? (
             <>
-              <p className="text-sm font-medium">{question.section}</p>
+              <p className="text-sm font-medium">{PART[question.part]}</p>
+              {question.notice ? (
+                <p className="rounded-md border border-border p-3 text-sm" id="join-stay-notice">
+                  {question.notice}
+                </p>
+              ) : null}
               <h2 ref={headingRef} tabIndex={-1} id="join-stay-question" className="text-base">
                 {question.text}
               </h2>
@@ -132,42 +135,6 @@ export function JoinStayStep({
   );
 }
 
-function Choices({
-  legend,
-  name,
-  options,
-  value,
-  onChange,
-}: {
-  legend?: string;
-  name: string;
-  options: string[];
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <fieldset
-      className="space-y-2"
-      aria-labelledby={legend ? undefined : "join-stay-question"}
-    >
-      {legend ? <legend className="mb-2 text-sm font-medium">{legend}</legend> : null}
-      {options.map((option) => (
-        <label key={option} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
-          <input
-            type="radio"
-            name={name}
-            required
-            className="h-4 w-4 shrink-0"
-            checked={value === option}
-            onChange={() => onChange(option)}
-          />
-          {option}
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
 function AnswerForm({
   question,
   busy,
@@ -177,35 +144,19 @@ function AnswerForm({
   busy: boolean;
   onSave: (answer: object | null) => void;
 }) {
-  const [days, setDays] = React.useState("");
-  const [choice, setChoice] = React.useState("");
-  const [date, setDate] = React.useState("");
-  const [text, setText] = React.useState("");
-  const [drivers, setDrivers] = React.useState<string[]>([]);
-  const [jobs, setJobs] = React.useState([EMPTY_JOB]);
+  const [chosen, setChosen] = React.useState<string[]>([]);
+  const [explanation, setExplanation] = React.useState("");
+  const one = question.pick === 1;
 
-  function answer(): object {
-    switch (question.kind) {
-      case "notice":
-        return { notice_days: Number(days), negotiable: choice };
-      case "other_offers":
-        return { status: choice, decision_date: choice === "None" ? null : date || null };
-      case "choice":
-        return { stance: choice };
-      case "date":
-        return { date };
-      case "drivers":
-        return { drivers };
-      case "past_jobs":
-        return { jobs };
-      default:
-        return { text };
-    }
-  }
-
-  const setJob = (row: number, field: keyof typeof EMPTY_JOB, value: string) =>
-    setJobs((current) =>
-      current.map((job, i) => (i === row ? { ...job, [field]: value } : job))
+  const toggle = (option: string) =>
+    setChosen((current) =>
+      one
+        ? [option]
+        : current.includes(option)
+          ? current.filter((item) => item !== option)
+          : current.length < question.pick
+            ? [...current, option]
+            : current
     );
 
   return (
@@ -213,193 +164,48 @@ function AnswerForm({
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave(answer());
+        onSave({ choices: chosen, explanation: explanation.trim() || null });
       }}
     >
-      {question.kind === "notice" ? (
-        <>
-          <label className="block space-y-1 text-sm font-medium">
-            Notice period in days
-            <Input
-              type="number"
-              min={0}
-              max={365}
-              step={1}
-              required
-              value={days}
-              onChange={(event) => setDays(event.target.value)}
-            />
-          </label>
-          <Choices
-            legend="Can it be shortened or bought out?"
-            name="negotiable"
-            options={["Yes", "No"]}
-            value={choice}
-            onChange={setChoice}
-          />
-        </>
-      ) : null}
-
-      {question.kind === "other_offers" || question.kind === "choice" ? (
-        <Choices
-          name={question.key}
-          options={
-            question.options ??
-            (question.kind === "choice" ? [] : ["None", "In progress", "Holding"])
-          }
-          value={choice}
-          onChange={setChoice}
-        />
-      ) : null}
-      {question.kind === "other_offers" && choice && choice !== "None" ? (
-        <label className="block space-y-1 text-sm font-medium">
-          When will you decide? (optional)
-          <Input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-        </label>
-      ) : null}
-
-      {question.kind === "date" ? (
-        <Input
-          type="date"
-          required
-          aria-labelledby="join-stay-question"
-          value={date}
-          onChange={(event) => setDate(event.target.value)}
-        />
-      ) : null}
-
-      {question.kind === "text" ? (
-        <>
-          <Textarea
-            required
-            rows={5}
-            aria-labelledby="join-stay-question"
-            aria-describedby="join-stay-limit"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-          />
-          <p id="join-stay-limit" className="text-sm">
-            Up to 120 words.
+      <fieldset className="space-y-2" aria-labelledby="join-stay-question" aria-describedby={question.notice ? "join-stay-notice" : undefined}>
+        {!one ? (
+          <p className="text-sm">
+            Choose up to {question.pick}
+            {question.ordered ? ", in order." : "."}
           </p>
-        </>
-      ) : null}
-
-      {question.kind === "drivers" ? (
-        <fieldset className="space-y-2" aria-labelledby="join-stay-question">
-          <p className="text-sm">Pick up to three.</p>
-          {DRIVERS.map(([key, label]) => (
-            <label key={key} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+        ) : null}
+        {question.options.map((option) => {
+          const at = chosen.indexOf(option);
+          return (
+            <label key={option} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
               <input
-                type="checkbox"
+                type={one ? "radio" : "checkbox"}
+                name={question.key}
                 className="h-4 w-4 shrink-0"
-                checked={drivers.includes(key)}
-                disabled={!drivers.includes(key) && drivers.length >= 3}
-                onChange={(event) =>
-                  setDrivers((current) =>
-                    event.target.checked
-                      ? [...current, key]
-                      : current.filter((item) => item !== key)
-                  )
-                }
+                checked={at >= 0}
+                disabled={!one && at < 0 && chosen.length >= question.pick}
+                onChange={() => toggle(option)}
               />
-              {label}
+              {option}
+              {question.ordered && at >= 0 ? <span className="text-sm font-medium">({at + 1})</span> : null}
             </label>
-          ))}
-        </fieldset>
-      ) : null}
-
-      {question.kind === "past_jobs" ? (
-        <>
-          {jobs.map((job, row) => (
-            // Rows are only ever removed from the end, so the index is a stable key.
-            <fieldset key={row} className="space-y-3 rounded-md border border-border p-4">
-              <legend className="px-1 text-sm font-medium">Job {row + 1}</legend>
-              <label className="block space-y-1 text-sm">
-                Employer
-                <Input
-                  required
-                  value={job.employer}
-                  onChange={(event) => setJob(row, "employer", event.target.value)}
-                />
-              </label>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {(["from", "to"] as const).map((field) => (
-                  <label key={field} className="block space-y-1 text-sm">
-                    {field === "from" ? "From (month)" : "To (month)"}
-                    {/* Browsers without a month picker show a text box. */}
-                    <Input
-                      type="month"
-                      required
-                      placeholder="YYYY-MM"
-                      pattern="\d{4}-(0[1-9]|1[0-2])"
-                      value={job[field]}
-                      onChange={(event) => setJob(row, field, event.target.value)}
-                    />
-                  </label>
-                ))}
-              </div>
-              <label className="block space-y-1 text-sm">
-                Why did you leave? (up to 60 words)
-                <Textarea
-                  required
-                  value={job.reason}
-                  onChange={(event) => setJob(row, "reason", event.target.value)}
-                />
-              </label>
-              <label className="block space-y-1 text-sm">
-                How it ended
-                <select
-                  required
-                  className="flex h-10 w-full rounded-lg border border-input bg-surface px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  value={job.ended_by}
-                  onChange={(event) => setJob(row, "ended_by", event.target.value)}
-                >
-                  <option value="">Choose one</option>
-                  {ENDED_BY.map((option) => (
-                    <option key={option}>{option}</option>
-                  ))}
-                </select>
-              </label>
-            </fieldset>
-          ))}
-          <div className="flex flex-wrap gap-3">
-            {jobs.length < 5 ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setJobs((current) => [...current, EMPTY_JOB])}
-              >
-                Add another job
-              </Button>
-            ) : null}
-            {jobs.length > 1 ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setJobs((current) => current.slice(0, -1))}
-              >
-                Remove the last job
-              </Button>
-            ) : null}
-          </div>
-        </>
-      ) : null}
-
+          );
+        })}
+      </fieldset>
+      <label className="block space-y-1 text-sm font-medium">
+        One short explanation (optional)
+        <Textarea
+          rows={2}
+          maxLength={EXPLAIN_MAX_CHARS}
+          value={explanation}
+          onChange={(event) => setExplanation(event.target.value)}
+        />
+      </label>
       <div className="flex flex-wrap gap-3">
-        <Button
-          type="submit"
-          size="lg"
-          disabled={busy || (question.kind === "drivers" && drivers.length === 0)}
-        >
+        <Button type="submit" size="lg" disabled={busy || chosen.length === 0}>
           Save and continue
         </Button>
-        <Button
-          type="button"
-          size="lg"
-          variant="outline"
-          disabled={busy}
-          onClick={() => onSave(null)}
-        >
+        <Button type="button" size="lg" variant="outline" disabled={busy} onClick={() => onSave(null)}>
           Skip this question
         </Button>
       </div>

@@ -11,7 +11,7 @@
 
 ## 2. Versions
 
-A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. Released: privacy `2026-12-24`, terms `2026-12-24`, consent `2026-12-24.1`; W-106 moves all three in its release (the values are in `backend/app/core/config.py`). `consent_version` (`assessment_consent_version`) names the checkbox and the terms shown above it; `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
+A candidate agrees once per assessment, and the row stores `privacy_policy_version` and `terms_version` (`backend/app/core/config.py`). A change to the text moves the version, so each new assessment records the text it was shown. The current values are in `backend/app/core/config.py` (section 10). `consent_version` (`assessment_consent_version`) names the checkbox and the terms shown above it; `report_download_digest` is the digest of the download statement itself. Rows already written keep the version they were given.
 
 ## 3. What the new text changes, for the owner and the lawyer
 
@@ -100,6 +100,16 @@ The draft terms, each item needing the lawyer's review:
 9. Data is kept and deleted as the Privacy Policy describes.
 
 **The public pages must agree** (`frontend/lib/legal/documents.ts`, built in the same change): Terms 6 and 10 no longer speak of a session recording, a camera or microphone stop, or spoken answers kept as recordings, and the existing contact-based withdrawal line stays. Each changed sentence also needs the lawyer's review.
+
+## 10. Audio only, 2026-12-28 (owner order)
+
+**Legal review:** needed (O-L1). The build document of 27 December 2026 (section 14) says a lawyer must approve the start screen and the private answers before real candidates use them.
+
+| Place | Change |
+|---|---|
+| Terms 6 | Adds the audio consent: speech is changed into text and then deleted automatically; answers are used only for this job and only by this employer; no video is recorded. The paragraph on videos from earlier assessments is removed |
+| Privacy 1 and 7 | The voice is deleted once it is text; no video is recorded. One sentence keeps the deletion of any earlier recording when its job closes |
+| Versions | Effective date of both pages, terms and privacy `2026-12-28`, consent `2026-12-28.1`, so an assessment not yet started asks for agreement again |
 
 ## 9. What none of these changes touch
 

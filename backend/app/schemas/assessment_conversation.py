@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -85,13 +85,31 @@ class ConsentTermsOut(BaseModel):
     terms_version: str
 
 
-class JoinStayAnswerIn(BaseModel):
-    """One Join and Stay answer (spec section 18.4). `answer` null is a skip."""
+#: The same limits `services/vhint/join_stay` holds, refused here first.
+JOIN_STAY_EXPLAIN_MAX_CHARS = 400
+JOIN_STAY_MAX_CHOICES = 3
+
+
+class JoinStayChoiceIn(BaseModel):
+    """A choice (one to three of the options given) and one short explanation,
+    or a stored skip."""
 
     model_config = ConfigDict(extra="forbid")
 
-    key: str
-    answer: dict[str, Any] | None = None
+    choices: list[Annotated[str, Field(max_length=80)]] | None = Field(
+        default=None, max_length=JOIN_STAY_MAX_CHOICES
+    )
+    explanation: str | None = Field(default=None, max_length=JOIN_STAY_EXPLAIN_MAX_CHARS)
+    skipped: bool | None = None
+
+
+class JoinStayAnswerIn(BaseModel):
+    """One Join and Stay answer (build document section 6). `answer` null is a skip."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(max_length=40)
+    answer: JoinStayChoiceIn | None = None
 
 
 class AssessmentConsentIn(BaseModel):

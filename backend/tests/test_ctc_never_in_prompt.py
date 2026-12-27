@@ -614,7 +614,7 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
     is given: names, evidence, the resume, projects, history and answers."""
     from datetime import date
 
-    from app.services.vhint import evidence, generation, grading, predictions, prose, spec
+    from app.services.vhint import evidence, generation, grading, likely, prose, spec
 
     said = PAY(f"CTC {AMOUNT} {SENTINEL}")
     router = CapturingRouter(lambda task, messages: "{}")
@@ -655,19 +655,20 @@ async def test_the_vhint_prompts_carry_no_compensation(monkeypatch) -> None:
         "past_leavers_note": f"Two left over {said}.",
     }
     answers = {
-        "notice": {"notice_days": 90, "negotiable": "Yes"},
-        "reason_looking_now": {"text": f"My current {said}."},
-        "keep_words": {"text": f"Above {said}."},
-        "top_drivers": {"drivers": ["growth", "pay_path"]},
-        "past_jobs": {"jobs": [{
-            "employer": "Acme", "from": "2020-01", "to": "2022-01",
-            "reason": f"My {said}.", "ended_by": "My choice",
-        }]},
+        "urgency": {"choices": ["I need to move soon"], "explanation": f"My current {said}."},
+        "top_three": {"choices": ["Pay", "Role", "Career growth"], "explanation": f"Above {said}."},
+        "leave_reason": {"choices": ["Pay"], "explanation": f"My {said}."},
+        "two_offers": {"choices": ["Pay"], "explanation": f"Whoever offers {said}."},
+        "must_be_true": {"choices": ["Regular pay increases"], "explanation": f"At least {said}."},
+        "growth": {"choices": ["The next grade"], "explanation": None},
+        "manager": {"choices": ["Regular check-ins"], "explanation": None},
     }
-    readings = (
-        predictions.joining(answers, inputs, pay_fit="Within range", today=date(2026, 12, 1)),
-        predictions.stay(answers, inputs),
-    )
+    stated = {
+        "expected_pay": {"value": said, "vs_requirement": "Within range"},
+        "notice": {"value": "30 days", "vs_requirement": "Within the joining window"},
+        "work_mode_location": {"value": "Office", "vs_requirement": "Matches"},
+    }
+    readings = likely.readings(answers, inputs, stated)
     assert all(reading.assessed for reading in readings)
     job = SimpleNamespace(title="Data Engineer", jd_markdown=JD_WITH_PAY)
     for call in (

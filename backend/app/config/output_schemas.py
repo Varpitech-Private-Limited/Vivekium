@@ -42,7 +42,7 @@ _BANDS = ["strong", "solid", "partial", "weak", "absent", "contradicted"]
 _SKILL_BUCKETS = ["must_have", "nice_to_have", "behavioural"]
 _ROLE_OFFER_KEYS = ("growth", "scope", "pay_path", "manager_style", "learning", "location_flexibility")
 _FROM_TEXT = _obj({"from": _STRINGS, "text": _STR})
-_READING = _obj({"statement": _STR, "rationale": _STR, "probes": _STRINGS})
+_READING = _obj({"remark": _STR, "questions": _STRINGS})
 
 #: {schema name: (schema, strict)}.
 SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {

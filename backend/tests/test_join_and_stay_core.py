@@ -4,8 +4,16 @@ from __future__ import annotations
 
 from datetime import date
 
-import pytest
+import time
 
+import pytest
+from pydantic import ValidationError
+
+from app.schemas.assessment_conversation import (
+    JOIN_STAY_EXPLAIN_MAX_CHARS,
+    JOIN_STAY_MAX_CHOICES,
+    JoinStayAnswerIn,
+)
 from app.services.vhint import join_stay as js
 
 TODAY = date(2026, 12, 14)
@@ -42,109 +50,213 @@ def test_merge_validates_and_merges_per_driver() -> None:
             js.merge_inputs(FULL, bad)
 
 
-def test_questions_and_answers() -> None:
-    qs = js.questions()
-    assert [q["key"] for q in qs][:2] == ["notice", "other_offers"] and len(qs) == 11
-    assert qs[3]["options"] == ["Would stay", "Would consider", "Would leave"]
-    assert js.clean_answer("notice", None) == {"skipped": True}
-    assert js.clean_answer("notice", {"notice_days": 90, "negotiable": "Yes"})["notice_days"] == 90
-    assert js.clean_answer("other_offers", {"status": "None", "decision_date": "2027-01-01"})["decision_date"] is None
-    for key, bad in (
-        ("notice", {"notice_days": 400, "negotiable": "Yes"}),
-        ("counter_offer", {"stance": "Maybe"}),
-        ("top_drivers", {"drivers": ["growth", "growth"]}),
-        ("top_drivers", {"drivers": []}),
-        ("top_drivers", {"drivers": ["a", "b", "c", "d"]}),
-        ("earliest_join_date", {"date": "soon"}),
-        ("keep_words", {"text": "word " * 121}),
-        ("past_jobs", {"jobs": []}),
-        ("past_jobs", {"jobs": [{"employer": "X", "from": "2022-05", "to": "2021-05", "reason": "", "ended_by": "My choice"}]}),
-        ("nope", {"text": "x"}),
+SECTION_6 = (
+    "What have you heard about this company? Is there anything you want cleared up? "
+    "Please do not give names.",
+    "If you had two offers today, how would you choose?",
+    "Why do you want to leave? Choose up to two.",
+    "Do you need to move soon, are you waiting for the right role, or only exploring?",
+    "Choose your top three, in order: pay, role, career growth, next grade, culture, "
+    "location, flexibility.",
+    "If your present company fixed this, would you stay?",
+    "Could the same problem exist here?",
+    "What must be true for you to stay for 3 years? Choose up to two.",
+)
+STATED = {
+    "expected_pay": {"value": "Stated", "vs_requirement": "Within range"},
+    "notice": {"value": "30 days", "vs_requirement": "Within the joining window"},
+    "work_mode_location": {"value": "Office", "vs_requirement": "Matches"},
+}
+
+
+def _say(key: str, *choices: str, why: str | None = None) -> dict:
+    return js.clean_answer(key, {"choices": list(choices), "explanation": why})
+
+
+def _answers(**over: dict) -> dict:
+    base = {
+        "urgency": _say("urgency", "I am waiting for the right role"),
+        "top_three": _say("top_three", "Role", "Career growth", "Pay"),
+        "leave_reason": _say("leave_reason", "Growth"),
+        "same_problem": _say("same_problem", "I do not think so"),
+        "counter_fix": _say("counter_fix", "No, I would still leave"),
+        "other_offers": _say("other_offers", "Yes, in early talks"),
+        "two_offers": _say("two_offers", "Role"),
+        "heard": _say("heard", "Support for the role"),
+        "must_be_true": _say("must_be_true", "A clear path to grow"),
+        "growth": _say("growth", "Leading a team"),
+        "manager": _say("manager", "Freedom with clear goals"),
+        "daily_work": _say("daily_work", "Most of it suits me, and I have questions"),
+        "hiring": _say("hiring", "Fine so far"),
+    }
+    base.update(over)
+    return base
+
+
+def test_about_twelve_questions_with_the_eight_of_section_6() -> None:
+    listed = js.questions(3)
+    assert 12 <= len(listed) <= 14
+    texts = [q["text"] for q in listed]
+    assert all(text in texts for text in SECTION_6)
+    assert js.questions(None)[8]["text"].endswith("the period this employer expects? Choose up to two.")
+    for q in listed:
+        assert q["options"] and q["checks"] and q["employer_sees"]
+        assert all(c in js.CHECK_LABELS for c in q["checks"])
+    # Every check is fed by a question or by an application fact.
+    fed = {c for q in listed for c in q["checks"]} | {
+        "pay_offer", "notice", "family_location", "ties"
+    }
+    assert fed == set(js.CHECK_LABELS)
+    private = {q["key"]: q["notice"] for q in listed if q["private"]}
+    assert private["heard"] == private["two_offers"] == js.PRIVATE_NOTICE
+    assert "only the topic" in js.PRIVATE_NOTICE
+    # Facts the application already holds are never asked again.
+    assert not {"notice", "earliest_join_date", "expected_pay", "location"} & set(js.QUESTION_KEYS)
+
+
+def test_answers_are_validated() -> None:
+    assert js.clean_answer("urgency", None) == {"skipped": True}
+    assert _say("top_three", "Pay", "Role", "Culture")["choices"] == ["Pay", "Role", "Culture"]
+    for key, answer in (
+        ("urgency", {"choices": ["Maybe"]}),
+        ("urgency", {"choices": ["I am only exploring", "I need to move soon"]}),
+        ("top_three", {"choices": ["Pay", "Pay"]}),
+        ("top_three", {"choices": []}),
+        ("urgency", {"choices": ["I am only exploring"], "explanation": "word " * 41}),
+        ("nope", {"choices": ["x"]}),
+        ("urgency", "text"),
     ):
         with pytest.raises(js.JoinStayRefused):
-            js.clean_answer(key, bad)
+            js.clean_answer(key, answer)
 
 
-def test_protected_topics_are_removed_and_em_dash_replaced() -> None:
-    out = js.clean_answer(
-        "keep_words",
-        {"text": "A good manager. I am planning to get married next year. Room to grow \u2014 learn."},
+def test_long_or_hostile_text_is_refused_before_any_pattern_runs() -> None:
+    hostile = "a." * 50000
+    started = time.perf_counter()
+    with pytest.raises(js.JoinStayRefused):
+        js.clean_answer("urgency", {"choices": ["I am only exploring"], "explanation": hostile})
+    # The patterns are bounded too: even the longest allowed text is quick.
+    for text in ("a." * 200, "a@" * 200, "Mr " * 133, "1-" * 200, "Ab " * 133):
+        js.redact_names(text[: js.EXPLAIN_MAX_CHARS])
+        js.redact_names(hostile)
+    assert time.perf_counter() - started < 1.0
+    assert JOIN_STAY_EXPLAIN_MAX_CHARS == js.EXPLAIN_MAX_CHARS
+    assert JOIN_STAY_MAX_CHOICES == max(q.pick for q in js.QUESTIONS)
+    with pytest.raises(ValidationError):
+        JoinStayAnswerIn.model_validate(
+            {"key": "urgency", "answer": {"choices": ["I am only exploring"], "explanation": hostile}}
+        )
+    with pytest.raises(ValidationError):
+        JoinStayAnswerIn.model_validate({"key": "top_three", "answer": {"choices": ["Pay"] * 4}})
+
+
+def test_protected_topics_and_names_are_removed_before_storing() -> None:
+    out = _say(
+        "same_problem", "It could",
+        why="Mr. Rao in HR told me so. I am planning to get married next year. "
+            "The team lead Anita Desai left \u2014 so did others.",
     )
-    assert out["text"] == "A good manager. Room to grow - learn."
+    assert "married" not in out["explanation"] and "\u2014" not in out["explanation"]
+    assert "Rao" not in out["explanation"] and "Anita" not in out["explanation"]
+    assert js.NAME_REMOVED in out["explanation"]
+    assert js.redact_names("Write to a.b@x.com or +91 98450 12345.").count(js.NAME_REMOVED) == 2
+    assert js.redact_names("I live in Pune and like Java.") == "I live in Pune and like Java."
     assert js.scrub("My health is poor.") == ""
     assert js.scrub("I work in health insurance.") == "I work in health insurance."
     assert js.mentions_protected_topic("She is pregnant") and not js.mentions_protected_topic("Great team")
     assert js.banned_word("A good match") == "match" and js.banned_word("Likely to join") is None
 
 
-def _answers(**over):
-    base = {
-        "notice": {"notice_days": 90, "negotiable": "Yes"},
-        "other_offers": {"status": "None", "decision_date": None},
-        "counter_offer": {"stance": "Would consider"},
-        "interest_in_role": {"text": "First choice"},
-        "top_drivers": {"drivers": ["growth", "manager_style", "pay_path"]},
-        "past_jobs": {"jobs": [
-            {"employer": "A", "from": "2018-01", "to": "2020-01", "reason": "growth", "ended_by": "My choice"},
-            {"employer": "B", "from": "2020-02", "to": "2022-02", "reason": "growth", "ended_by": "My choice"},
-        ]},
-    }
-    base.update(over)
-    return base
+def test_private_answers_show_only_the_topic() -> None:
+    secret = "The old CFO shouted at everyone in town halls"
+    answers = _answers(
+        heard=_say("heard", "Leadership", why=secret),
+        two_offers=_say("two_offers", "Pay", why=f"{secret} again"),
+        leave_reason=_say("leave_reason", "Manager", why=secret),
+        counter_fix=_say("counter_fix", "I might stay", why=secret),
+    )
+    shown = {i["key"]: i["answer"] for i in js.employer_items(answers, 3)}
+    assert shown["heard"] == "Private answer. Topic for discussion: leadership."
+    assert shown["two_offers"] == "Private answer. Topic for discussion: pay."
+    assert shown["leave_reason"] == "Working relationship with the manager."
+    assert shown["counter_fix"] == "A counter-offer may need attention."
+    assert shown["urgency"] == "I am waiting for the right role."
+    graded = js.grade(answers, FULL, STATED)
+    seen = " ".join(
+        [*shown.values(), *(c.reason for p in (graded.join, graded.stay) for c in p.checks),
+         *graded.join.held, *graded.stay.held, *js.shown_words(answers, "join"),
+         *js.shown_words(answers, "stay")]
+    )
+    assert "shouted" not in seen and "CFO" not in seen
+    assert len(js.private_words(answers)) == 4
+    open_answer = _answers(urgency=_say("urgency", "I need to move soon", why="My lease ends."))
+    assert js.shown("urgency", open_answer["urgency"]) == 'I need to move soon. "My lease ends."'
+    assert js.shown("heard", js.clean_answer("heard", None)) == js.SKIPPED_LINE
 
 
-def test_priya_sample_join_high_stay_medium() -> None:
-    inputs = js.merge_inputs(FULL, {"role_offer": {"pay_path": {"level": "Partly"}}})
-    join = js.grade_join(_answers(), inputs, pay_fit="Within range", today=TODAY)
-    assert join.grade == "High"
-    stay = js.grade_stay(_answers(), inputs)
-    assert stay.grade == "Medium"
-    assert [(d["key"], d["fit"]) for d in stay.drivers] == [
-        ("growth", "Fits"), ("manager_style", "Fits"), ("pay_path", "Partly fits")]
-    assert all("Rs" not in f.word for f in join.facts + stay.facts)
+def test_seven_checks_each_with_a_grade_and_a_reason() -> None:
+    graded = js.grade(_answers(), FULL, STATED)
+    for part, checks in ((graded.join, js.JOIN_CHECKS), (graded.stay, js.STAY_CHECKS)):
+        assert [c.key for c in part.checks] == [k for k, _ in checks]
+        assert all(c.grade in (*js.GRADES, js.NOT_ENOUGH) and c.reason for c in part.checks)
+        assert all(chr(8212) not in c.reason and not js.banned_word(c.reason) for c in part.checks)
+    assert (graded.join.grade, graded.stay.grade) == ("High", "Very High")
 
 
-def test_grade_counts_and_not_assessed() -> None:
-    assert [js.grade_from_counts(*c) for c in ((0, 0), (0, 1), (0, 2), (1, 0), (2, 0))] == [
-        "Very High", "High", "Medium", "Medium", "Low"]
-    assert js.grade_join({}, FULL, pay_fit=None, today=TODAY).grade == "Not assessed"
-    skipped = {k: {"skipped": True} for k in js.JOIN_GRADED}
-    assert js.grade_join(skipped, FULL, pay_fit="Within range", today=TODAY).grade == "Not assessed"
-    assert js.grade_stay({"past_jobs": _answers()["past_jobs"]}, FULL).grade == "Not assessed"
+def test_combine_takes_the_middle_and_the_lower_middle() -> None:
+    vh, h, m, lo = js.GRADES
+    assert js.combine([vh, h, lo]) == h
+    assert js.combine([vh, h, m, lo]) == m
+    assert js.combine([vh, js.NOT_ENOUGH, js.NOT_ENOUGH, js.NOT_ENOUGH]) == js.NOT_ENOUGH
+    assert js.combine([]) == js.NOT_ENOUGH
 
 
-def test_notice_branches() -> None:
-    def notice(**a):
-        r = js.grade_join({"notice": a}, FULL | {"notice_buyout_allowed": a.pop("buy", True)}, pay_fit=None, today=TODAY)
-        return next(f for f in r.facts if f.key == "notice").state
-    assert notice(notice_days=20, negotiable="No") == js.LINES_UP
-    assert notice(notice_days=90, negotiable="No") == js.CONFLICT
-    assert notice(notice_days=90, negotiable="Yes") == js.LINES_UP
-    assert notice(notice_days=90, negotiable="Yes", buy=False) == js.OPEN
-    late = {"notice": {"notice_days": 20, "negotiable": "No"}, "earliest_join_date": {"date": "2027-03-01"}}
-    assert next(f for f in js.grade_join(late, FULL, pay_fit=None, today=TODAY).facts if f.key == "notice").state == js.CONFLICT
+def test_join_is_not_very_high_when_pay_offers_or_notice_is_unknown_or_only_exploring() -> None:
+    best = _answers(
+        urgency=_say("urgency", "I need to move soon"),
+        other_offers=_say("other_offers", "No"),
+        hiring=_say("hiring", "Clear and quick"),
+    )
+    offered = js.grade(best, FULL, STATED)
+    assert offered.join.grade == "Very High" and not offered.join.held
+    for answers, stated in (
+        (best, {**STATED, "expected_pay": {"vs_requirement": "Not answered"}}),
+        (best, {**STATED, "notice": {"vs_requirement": "Not answered"}}),
+        ({k: v for k, v in best.items() if k != "other_offers"}, STATED),
+        ({**best, "urgency": _say("urgency", "I am only exploring")}, STATED),
+    ):
+        held = js.grade(answers, FULL, stated).join
+        assert held.grade != "Very High"
 
 
-def test_low_when_two_conflicts_and_pay_not_set_is_not_counted() -> None:
-    a = _answers(notice={"notice_days": 90, "negotiable": "No"}, counter_offer={"stance": "Would stay"})
-    r = js.grade_join(a, FULL, pay_fit="Job requirement not set", today=TODAY)
-    assert r.grade == "Low" and all(f.key != "pay" for f in r.facts)
+def test_stay_rules() -> None:
+    full = js.grade(_answers(), FULL, STATED)
+    assert full.stay.grade == "Very High"
+    for gone in ("leave_reason", "growth", "manager"):
+        held = js.grade({k: v for k, v in _answers().items() if k != gone}, FULL, STATED).stay
+        assert held.grade != "Very High"
+    could = js.grade(_answers(same_problem=_say("same_problem", "It could")), FULL, STATED).stay
+    assert could.grade == "High" and "also exist here" in could.held[-1]
+    no_growth = FULL | {"role_offer": OFFER | {"growth": {"level": "Not offered", "example": None}}}
+    assert js.grade(_answers(), no_growth, STATED).stay.grade in ("Medium", "Low")
 
 
-def test_tenure_ignores_layoffs_and_never_conflicts() -> None:
-    jobs = [{"employer": "A", "from": "2020-01", "to": "2020-06", "reason": "", "ended_by": "Layoff or closure"}]
-    a = {"top_drivers": {"drivers": ["growth"]}, "past_jobs": {"jobs": jobs}}
-    assert js.tenure_months(a) == []
-    r = js.grade_stay(a, FULL)
-    assert r.grade == "Very High" and all(f.key != "tenure" for f in r.facts)
-    short = {"top_drivers": a["top_drivers"], "past_jobs": _answers()["past_jobs"]}
-    assert js.grade_stay(short, FULL | {"stay_horizon_years": 2}).grade == "Very High"
-    assert js.grade_stay(short, FULL | {"stay_horizon_years": 5}).grade == "High"
+def test_negative_feedback_alone_does_not_lower_a_grade() -> None:
+    calm = js.grade(_answers(heard=_say("heard", "Nothing in particular")), FULL, STATED)
+    loud = js.grade(_answers(heard=_say("heard", "Work culture", why="Awful place.")), FULL, STATED)
+    assert [c.grade for c in calm.join.checks] == [c.grade for c in loud.join.checks]
+    assert (calm.join.grade, calm.stay.grade) == (loud.join.grade, loud.stay.grade)
+    fit = loud.join.checks[0]
+    assert "topic to clear up" in fit.reason and "Awful" not in fit.reason
+
+
+def test_nothing_answered_is_not_enough_information() -> None:
+    graded = js.grade({}, None, None)
+    assert graded.join.grade == graded.stay.grade == js.NOT_ENOUGH
 
 
 def test_tenure_tags_resolve_at_read_time() -> None:
-    rows = js.tenure_rows(_answers())
-    assert {r["source"] for r in rows} == {"From the candidate"}
+    rows = [{"employer": "A", "source": "From the candidate"}, {"employer": "B", "source": "From the candidate"}]
     content = {"stay": {"tenure": rows}}
     bgv = {"employers": [{"name": "  a ", "status": "Employer confirmed"}, {"name": "B", "status": "Differs"}]}
     out = js.resolve_tenure_sources(content, bgv)
@@ -158,3 +270,5 @@ def test_wording_and_no_em_dash() -> None:
     import pathlib
     src = pathlib.Path(js.__file__).read_text(encoding="utf-8")
     assert chr(8212) not in src
+    for line in js.SURVEY.values():
+        assert "does not affect the grade" in line
