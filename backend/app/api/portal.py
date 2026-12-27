@@ -72,7 +72,6 @@ from app.services import object_storage
 from app.services import profile_autofill
 from app.services.rate_limit import rate_limit
 from app.services import application_validation
-from app.services import assessment_contract
 from app.services import candidate_identity
 from app.services import candidate_updates
 from app.services import candidate_profile_form as profile_form
@@ -2011,17 +2010,9 @@ async def apply_to_job(
       were written and read by nothing; the name and city belong to the
       profile form, which this snapshots.
 
-    APPLYING FREEZES THE JOB (CONTRACT v10). This is the FIRST GENUINE
-    APPLICATION's transaction, so once the link is written (or a sourced link
-    converted), `assessment_contract.freeze_at_application` snapshots the
-    saved skills, the hidden context and the grade in the SAME transaction:
-    the application and the snapshot commit together, and a rolled-back
-    application leaves no snapshot. From then on the JD, the title, the
-    experience band, the grade and the skills are read-only. A legacy job with
-    no saved skills is not frozen and the application still succeeds; the
-    next genuine application after the skills are saved freezes them. This is
-    the ONE caller: a sourced upload, a databank link, the matching run's
-    links and an invitation are not applications.
+    APPLYING FREEZES NOTHING. The job locked when it was published
+    (`assessment_contract.freeze_at_publish`, build document section 9), so
+    every applicant answers for exactly the job they read.
 
     A SOURCED LINK IS CONVERTED, NEVER DUPLICATED (Gate 5). A recruiter's
     databank entry on this job is not an application, so it is not a
@@ -2216,10 +2207,6 @@ async def apply_to_job(
         await intelligence_events.on_application(
             session, tenant_id=job.tenant_id, job_id=job.id, link_id=link.id, at=link.status_updated_at
         )
-
-    # CONTRACT v10: the first genuine application freezes the JD and skills,
-    # in THIS transaction. Idempotent: a job already frozen is left as it is.
-    await assessment_contract.freeze_at_application(session, job.id, link.id)
 
     # Master Directive Part 2 section 5.1: EV_PROFILE_SUBMIT, the profile
     # entering this job's pipeline. `source_type` was derived by the link's

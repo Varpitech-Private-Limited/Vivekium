@@ -173,27 +173,14 @@ async def test_missing_leadership_changes_nothing(world, monkeypatch) -> None:
 
 
 async def _freeze(w: fx.World) -> None:
-    """The first genuine application's freeze, on a link the test writes."""
-    link = uuid.uuid4()
-    candidate = uuid.uuid4()
-    async with fx.sessions()() as session:
-        async with session.begin():
-            async with superadmin_scope(session):
-                await session.execute(
-                    text(
-                        "INSERT INTO candidates (id, tenant_id, full_name, email, consent_databank) "
-                        "VALUES (:c, :t, 'Test Applicant', :e, false)"
-                    ),
-                    {"c": candidate, "t": w.tenant, "e": f"{candidate.hex[:10]}@lead.test"},
-                )
-                await session.execute(
-                    text(
-                        "INSERT INTO job_candidate_links (id, tenant_id, job_id, candidate_id, "
-                        "source, status) VALUES (:l, :t, :j, :c, 'fresh', 'applied')"
-                    ),
-                    {"l": link, "t": w.tenant, "j": w.job, "c": candidate},
-                )
-                await assessment_contract.freeze_at_application(session, w.job, link)
+    """The freeze publication takes, through its one writer."""
+
+    async def _publish(session, job):  # noqa: ANN001
+        await assessment_contract.freeze_at_publish(
+            session, job, actor_user_id=w.client, actor_role="client"
+        )
+
+    await fx.run_as(w, _publish)
 
 
 async def test_a_leadership_edit_after_the_freeze_moves_no_contract(world, monkeypatch) -> None:

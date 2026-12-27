@@ -845,9 +845,18 @@ async def _job_with_unapplied_candidate(
 
     The apply path is the thing under test, so seeding the link would leave the
     scenario asserting over a row the harness wrote rather than one the product
-    did.
+    did. The job is locked the way publication locks it, through the product's
+    own writer (build document section 9).
     """
+    from app.models.job import Job  # noqa: PLC0415
+    from app.services import assessment_contract  # noqa: PLC0415
+
     await _job_with_saved_skills(session, world, overrides)
+    await session.flush()
+    await assessment_contract.freeze_at_publish(
+        session, await session.get(Job, world.id("job")),
+        actor_user_id=world.id("staff"), actor_role="client",
+    )
     await _seed_candidate(
         session,
         world,

@@ -71,9 +71,15 @@ PROFILE_AGE_LABELS: dict[str, str] = {
     PROFILE_AGE_NEW: "New Profile",
 }
 
+#
+# Only a job whose window started AFTER it was published (a renewal, retired
+# 2026-12-28: there is no Extend) has Old Profiles. Publication stamps the
+# window's start, so somebody the team added to a draft before it went live is
+# never an Old Profile.
 _PROFILE_AGE_SQL = (
     "CASE WHEN j.posting_start_date IS NOT NULL "
     "      AND l.created_at < j.posting_start_date "
+    "      AND (j.ratified_at IS NULL OR j.ratified_at < j.posting_start_date) "
     f"     THEN '{PROFILE_AGE_OLD}' ELSE '{PROFILE_AGE_NEW}' END"
 )
 
@@ -125,13 +131,15 @@ ARRIVAL_CONSIDERED = "considered"
 ARRIVALS: tuple[str, ...] = (ARRIVAL_NEW, ARRIVAL_CONSIDERED)
 
 
-def profile_age(link_created_at, posting_start) -> str:
+def profile_age(link_created_at, posting_start, published_at=None) -> str:
     """Pure counterpart of `_PROFILE_AGE_SQL`, for callers holding the values.
 
     The two MUST agree: a row the SQL calls old and this function calls new
     would be billed at one rate and labelled at another.
     """
     if link_created_at is None or posting_start is None:
+        return PROFILE_AGE_NEW
+    if published_at is not None and not published_at < posting_start:
         return PROFILE_AGE_NEW
     left = link_created_at if link_created_at.tzinfo else link_created_at.replace(tzinfo=None)
     right = posting_start if posting_start.tzinfo else posting_start.replace(tzinfo=None)

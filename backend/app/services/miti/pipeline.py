@@ -138,10 +138,6 @@ class EvaluationInputs:
     #: carries them, and G4 then passes.
     review_disposition: str | None = None
     review_decided_by: Any = None
-    #: Grade words the overall is lowered for confirmed abuse or injection in an
-    #: AI interview (`miti.interview.Conduct.steps`). Read from the stored
-    #: answer labels, never from proctoring.
-    conduct_steps: int = 0
 
 
 @dataclass
@@ -498,7 +494,6 @@ async def evaluate(
             if not item.settled_benignly
         ],
         integrity_flags=integrity_flags,
-        conduct_steps=inputs.conduct_steps,
     )
 
     # ── G4: a human decided, before delivery ────────────────────────────────

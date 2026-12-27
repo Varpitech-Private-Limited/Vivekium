@@ -181,7 +181,7 @@ async def test_the_screen_fails_closed_on_every_path(path, mode, said, outcome, 
     assert item.review is not None and item.weight > 0
     out = aggregation.aggregate((), skill_grades=[grade])
     assert out.needs_human_review and any("direct the AI" in r for r in out.review_reasons), path
-    assert out.conduct_steps == 0, "grading reads conduct from the labels, never from a hold"
+    assert "conduct_steps" not in out.as_dict(), "conduct never moves a grade"
     if outcome == HELD:
         assert stored[interview.NEEDS_REVIEW] == interview.REVIEW_NOT_ASSESSED
         assert grader.prompts == [], "a held answer is never read by the grader"

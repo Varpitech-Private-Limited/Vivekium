@@ -465,10 +465,10 @@ route("GET", `${V}/links/:id`, ({ params }) => {
 export const WRITING_MILESTONES: [kind: string, text: string][] = [
   ["TASK_STARTED", "Opening this candidate's graded assessment to write the V-HINT Analysis."],
   ["DOCUMENT_PARSED", "Reading the answers this candidate gave during the assessment."],
-  ["REQUIREMENTS_IDENTIFIED", "Listing what the saved criteria for this job ask a candidate to show."],
-  ["SKILLS_COMPARED", "Matching each answer to the part of the role it bears on."],
-  ["GAPS_IDENTIFIED", "Writing what the answers showed, and did not show, for each part of the role."],
-  ["RECOMMENDATIONS_GENERATED", "Reading the sections as one report so that none repeats another."],
+  ["REQUIREMENTS_IDENTIFIED", "Listing every requirement, area and agreed result this job is graded on."],
+  ["SKILLS_COMPARED", "Grading each requirement from the candidate's own answers, with its proof."],
+  ["GAPS_IDENTIFIED", "Combining the grades by this job's rules and writing the summary page."],
+  ["RECOMMENDATIONS_GENERATED", "Checking that every requirement has a grade and its reason before the report is released."],
   ["RESULTS_RECORDED", "Filing the V-HINT Analysis against this application."],
 ];
 export const MILESTONE_MS = 6000;

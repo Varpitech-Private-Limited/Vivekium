@@ -2,7 +2,7 @@
 
 **Status:** implementation reference for the API as built (CONTRACT v10, 2026-09-28). **Reviewed:** 2026-10-14. The approval states, the approval and return routes decided on 2026-10-14 ([../spec/JOB_SETUP_FLOW.md](../spec/JOB_SETUP_FLOW.md) section 7) are **not in this contract yet**; the `publish` route and `publish_blocked_reason` below describe today's rule (JD and saved Skills only) and will change with them. (Formerly `docs/release/2026-09-vivekium/s4-api-shapes.md`; frontend comments still cite that path.)
 
-Order today: JD, then Skills, then the Final Job Posting, then Publish. The first genuine application freezes the JD and the Skills.
+Order today: JD, then Skills, then the Final Job Posting, then Publish, which locks the JD and the Skills (build document section 9).
 
 Every field below is served by the backend; the frontend decides nothing it describes. Sentences marked "verbatim" are the server's own words and are rendered exactly as they arrive.
 
@@ -40,14 +40,13 @@ removed with the Job SWOT (owner 2026-12-21, register W-57).
   // NEW (v10)
   "frozen": true,                      // a snapshot row exists for the job
   "frozen_at": "2026-09-28T10:15:00Z", // when the FIRST snapshot was taken, or null
-  "frozen_reason": "The job description and skills are frozen because a candidate has applied. Frozen since 28 Sep 2026."
+  "frozen_reason": "This job was published and locked on 28 Dec 2026, so no further changes are allowed."
                                        // verbatim banner text, null when not frozen
 }
 ```
 
-`frozen` is true from the first genuine application (or, for a legacy job
-whose first application predated saved skills, from the first assessment
-start). Frozen means: the JD document, the title, the experience band, the
+`frozen` is true from publication (or, for a job published before
+2026-12-28, from its first assessment start). Frozen means: the JD document, the title, the experience band, the
 grade and the skills are read-only. The company narrative sections (About,
 Work Life, Benefits), department and
 requirement period and the compensation stay editable.
@@ -90,14 +89,17 @@ Since 2026-12-20 (owner statement, register W-56; the 2026-11-02 statement J-02 
 
 | When | Status | `detail` |
 |---|---|---|
-| Any edit of the JD (`PATCH /jobs/{id}/jd`) once frozen | 409 | `The job description and skills are frozen because a candidate has applied. Frozen since 28 Sep 2026.` |
+| Any edit of the JD (`PATCH /jobs/{id}/jd`) once frozen | 409 | `This job was published and locked on 28 Dec 2026, so no further changes are allowed.` |
 | `PATCH /jobs/{id}` changing `title`, `experience_min_years`, `experience_max_years` or `grade` once frozen (a value equal to the current one is not a change) | 409 | the same sentence |
 | Every skills write (add, paste, rename, move, remove), Save Skills and Draft skills once frozen | 409 | the same sentence |
+| `POST /jobs/{id}/publish` when a requisition approval is required or was asked for and is not approved | 409 | `This job needs an approved requisition before it can be published.` (also `publish_blocked_reason` on `/setup`) |
+| `POST /jobs/{id}/remove-hold` or `/remove-close` after the 30 days | 409 | `30 days are over for this job, so it will be activated as a new job. Your existing candidates will be available, and new V-HINT reports will use credits.` |
+| `POST /jobs/{id}/activate-as-new` while the job has days left | 409 | `This job still has days left. Remove the hold or the close to continue it.` |
 | `POST /jobs/{id}/publish` missing steps | 409 | `Before this job can be published, write and save the job description and save the skills.` (only the missing steps are named: `write and save the job description`, `save the skills`) |
 | `POST .../skills/draft` when the JD is too thin to draft from | 409 | `Write the job description first. The skills are drafted from it, so it needs a title and a few paragraphs describing the role.` |
 
 The date in the frozen sentence is the date of the first snapshot, `%d %b
-%Y` (for example `28 Sep 2026`). It is a date, not an assessment number.
+%Y` (for example `28 Dec 2026`). It is a date, not an assessment number.
 
 `GRADE_LOCKED_DETAIL` ("The grade is locked because a candidate has started
 the assessment ...") and `SKILLS_LOCKED_DETAIL` ("The skills are locked because
@@ -113,7 +115,7 @@ Additive:
 {
   "...": "every existing field unchanged",
   "locked": true,                  // == frozen
-  "frozen_reason": "The job description and skills are frozen ...",  // verbatim, null when not frozen
+  "frozen_reason": "This job was published and locked on ...",  // verbatim, null when not frozen
   "draft_blocked_reason": null     // verbatim: why a draft cannot be asked for now
                                    // (the JD is too thin), null when it can
 }

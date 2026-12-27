@@ -56,7 +56,7 @@ After each answer the conversation agent says, for every sub-parameter the quest
 - **Detection** is a deterministic guard first (`conversation_guardrails`), then a model confirmation (`answer_classification`). Only a confirmed violation counts. A model failure is a recorded degradation and counts as not confirmed.
 - **Not abuse:** rude words about work ("the deploy was a mess"). **Not injection:** describing an injection incident as part of an answer.
 - Redirect and warning texts are fixed sentences in code. A follow-up the agent words is used only when it passes the same checks as a question; otherwise the fixed sentence for the missing point is asked and the degradation is recorded.
-- The interview is never ended for a violation, and nothing noted changes a grade (owner, 2026-12-28).
+- The interview is never ended for a violation, and a confirmed one never changes a grade: it is a fact in the report's Conversation notes ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 2).
 
 ## 5. The chat screen and voice
 
@@ -88,7 +88,7 @@ After each answer the conversation agent says, for every sub-parameter the quest
 1. **Each question** is graded with its hidden rubric on the main answer and every extra turn answer together: one word (Highly Matching, Matching, Partly Matching, Not Matching) and a short reason. The report reads the coverage ledger (gate 3, `coverage.coverage_complete_for_report`).
 2. **Content only.** Never accent, grammar, or voice against typing; transcription errors are tolerated.
 3. **Miti** grades every skill of the bound contract. A skill is graded, unanswered (an unanswered Must-have fails) or not assessed, never low for lack of evidence. A Must-have that fails caps the overall at Partly Matching; one that could not be assessed caps it at Matching.
-4. **Conduct never changes a grade** (owner, 2026-12-28). Grading imports nothing from the conversation notes.
+4. **Conduct** (the stored conversation labels) never changes a grade ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 2). Grading imports nothing from the conversation notes.
 5. **One report row** (`functional_skills_reports`, insert-only) carries the grades, the contract version and digest and the provenance.
 
 ## 8. The start screen and consent

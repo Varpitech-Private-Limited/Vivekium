@@ -13,7 +13,7 @@ How the AI runtime is built: [../architecture/AI_RUNTIME.md](../architecture/AI_
 | Yukti | Reads resumes against the saved Skills; one rank key | Model returns words and quotes; code decides worth; failure is "not assessed" |
 | Interview writer (`assessment_conversation/writer.py`) | Words one main question and its hidden rubric for a slot that code chose | Reads the bound snapshot and screened inputs, never pay; `style.py` checks every question in code; a failed live write takes a reserve and records the degradation |
 | Answer classifier (`answer_classification`) | Confirms what the deterministic guard (`conversation_guardrails`) flagged: abuse, prompt injection, off topic | Only a confirmed violation is labelled; a model failure is a recorded degradation and counts as not confirmed |
-| Miti | **Sole grading authority** | Each main question is graded with its hidden rubric on the answer and its extra turn together, on content only; code turns the result into one word. Evaluators judge authenticity, floors, hold and confidence; they grade nothing. The conduct penalty is applied in grading from the conversation labels |
+| Miti | **Sole grading authority** | Each main question is graded with its hidden rubric on the answer and its extra turn together, on content only; code turns the result into one word. Evaluators judge authenticity, floors, hold and confidence; they grade nothing. Conduct during the interview never changes a grade |
 | Siddhi | Composes the report of a conversation | Withholds any statement without a supporting citation; no bypass flag |
 | `services/vhint` | Writes the V-HINT Analysis from the grades | Code grades; the model is given the grade word and writes about it. No draft passes, nothing is written |
 

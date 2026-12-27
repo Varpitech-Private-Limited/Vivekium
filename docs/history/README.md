@@ -43,7 +43,9 @@ git log --oneline -- docs/spec/CODE_EXECUTION.md    # when it changed
 | [removal-video-playback-2026-12-28.md](removal-video-playback-2026-12-28.md) | Playback and download of videos stored before W-106, their list words, the candidate's keep-video choice and the retention wait before their purge (owner, 2026-12-28) |
 | [removal-proctoring-warnings-2026-12-28.md](removal-proctoring-warnings-2026-12-28.md) | Proctoring warnings, the warning pause, every monitoring termination, fast typing and the camera vocabulary; "Integrity review" became Conversation notes (owner, 2026-12-28) |
 | [assessment-terms-w106.md](assessment-terms-w106.md) | The W-106 assessment terms, replaced by the start screen on 2026-12-28 |
+| [removal-vhint-report-4-2026-12-28.md](removal-vhint-report-4-2026-12-28.md) | V-HINT report 4.0, its percent grading, the conduct penalty, the tagging and writing prompts and the six-failure bound (replaced by report 5.0, the Version 14 report) |
 | [removal-vhint-report-3-2026-12-23.md](removal-vhint-report-3-2026-12-23.md) | V-HINT report 3.0, its lengths, the day 8 opening, the two downloads and the G4 lock (replaced by report 4.0, W-94 to W-96) |
+| [job-lock-at-first-application.md](job-lock-at-first-application.md) | The lock at the first genuine application, Renew, a closed job with no reopen, and AI Matching adding databank people to a job (replaced by the lock at publication and the 30-day rule, build document section 9) |
 | [removal-code-sandbox-2026-12-23.md](removal-code-sandbox-2026-12-23.md) | The code sandbox, its Run button, tasks and settings (S-20; replaced by the syntax check and AI review of W-89) |
 | [removal-github-file-reads-2026-12-23.md](removal-github-file-reads-2026-12-23.md) | Reading a repository through the REST API, and the technical-job limit of the project gate (W-93) |
 | [RELEASES.md](RELEASES.md) | The deployment log, the Vivekium release working notes and the 2026-08 build log |
