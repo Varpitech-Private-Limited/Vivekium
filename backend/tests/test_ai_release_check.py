@@ -109,9 +109,10 @@ def test_a_failed_check_is_named_and_is_a_failed_message(part, spoil, check, mon
     assert LINE.fullmatch(line) and check in line.rsplit("failed=", 1)[1].split(","), line
 
 
-def test_a_narrative_with_a_figure_is_a_failed_message(monkeypatch, caplog) -> None:
+def test_a_report_remark_stating_a_score_is_a_failed_message(monkeypatch, caplog) -> None:
     def figure(task, reply):
-        return {**reply, "narrative": reply["narrative"] + " That is 80% of the work."} if "narrative" in reply else reply
+        return {**reply, "remark": reply["remark"] + " That is a score of eighty out of a hundred."} \
+            if "remark" in reply else reply
 
     monkeypatch.setattr(llm_router, "invoke_llm", Models(figure))
     assert _send("report narrative") == [{"itemIdentifier": "ai-release-check"}]

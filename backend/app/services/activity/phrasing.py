@@ -198,17 +198,17 @@ PHRASING: dict[tuple[str, str], Phrase] = {
         detailed="Reading the {answer_count} this candidate gave during the assessment.",
     ),
     (_REPORT, ev.REQUIREMENTS_IDENTIFIED): Phrase(
-        plain="Listing what the saved criteria for this job ask a candidate to show.",
+        plain="Listing every requirement, area and agreed result this job is graded on.",
         detailed="Listing what each of the {criterion_count} for this job asks a candidate to show.",
     ),
     (_REPORT, ev.SKILLS_COMPARED): Phrase(
-        plain="Matching each answer to the part of the role it bears on.",
+        plain="Grading each requirement from the candidate's own answers, with its proof.",
     ),
     (_REPORT, ev.GAPS_IDENTIFIED): Phrase(
-        plain="Writing what the answers showed, and did not show, for each part of the role.",
+        plain="Combining the grades by this job's rules and writing the summary page.",
     ),
     (_REPORT, ev.RECOMMENDATIONS_GENERATED): Phrase(
-        plain="Reading the sections as one report so that none repeats another.",
+        plain="Checking that every requirement has a grade and its reason before the report is released.",
     ),
     (_REPORT, ev.RESULTS_RECORDED): Phrase(
         plain="Filing the V-HINT Analysis against this application.",

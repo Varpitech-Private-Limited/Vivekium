@@ -1,68 +1,57 @@
 # V-HINT Analysis
 
-**Status:** current. Report 4.0 released 2026-12-24 (register W-94 to W-96). The interview transcript, the conduct penalty and consent without video were released on 2026-12-25 (W-106, [evidence](../verification/AI_INTERVIEW_RELEASE_2026-12-25.md)). **Reviewed:** 2026-12-23 against `services/vhint/`, `services/report_access.py` and `schemas/vhint_report.py`; 2026-12-25 against the owner's AI interview specification and [../architecture/AI_INTERVIEW_DESIGN.md](../architecture/AI_INTERVIEW_DESIGN.md) section 6, not against running code. Report 3.0, which it replaced: [record](../history/removal-vhint-report-3-2026-12-23.md).
-**Source:** the owner's Report Model specification and sample, version 12 (W-94), over the owner's V-HINT developer specification of 7 December 2026 and Join and Stay document of 11 December 2026. The decisions are V-01 to V-58 and W-94 to W-96 in [../decisions/REGISTER.md](../decisions/REGISTER.md); the later one wins. Code cites the section numbers of this page.
+**Status:** current. Report 5.0, the Version 14 report, built 2026-12-28 on branch `lane/grading-report-v14` (Final Build Document items 1, 3 to 7 and 17, sections 7 and 8); not yet released, no live evidence in `docs/verification/`. **Reviewed:** 2026-12-28 against `services/vhint/`, `schemas/vhint_report_v14.py` and the Version 14 sample. Report 4.0, which it replaces: [record](../history/removal-vhint-report-4-2026-12-28.md).
+**Source:** the Final Build Document of 27 December 2026 and its Version 14 sample report, which replace every earlier specification where they conflict; the earlier decisions are V-01 to V-58 and W-94 to W-106 in [../decisions/REGISTER.md](../decisions/REGISTER.md). Code cites the section numbers of this page.
 
 ## 1. What it is
 
-One report for one candidate and one job, written once and never edited. Every grade is a word. It is written from the graded assessment ([ASSESSMENT_FLOW.md](ASSESSMENT_FLOW.md)), includes the proctoring report and background verification, and costs the one credit of the assessment (V-39). It helps; the hiring manager decides.
+One report for one candidate and one job, written once and never edited. Every grade is a word, with its proof level beside it. It is written from the stored answers of the assessment ([ASSESSMENT_FLOW.md](ASSESSMENT_FLOW.md)) by Agent D and checked in code. It helps; the hiring team decides. Vivekium does not select or reject anyone.
 
 ## 2. Rules that do not reopen
 
 | Rule | Decision |
 |---|---|
-| Grades | Highly Matching, Matching, Partly Matching, Not Matching, or Not assessed, on every section, sub-section and skill (W-94). Very High, High, Medium and Low are the grades of Likely to join and Likely to stay (section 18) |
-| Numbers | None reaches a client: no score, count, percentage or index, on screen, in the PDF, in an email or in an API response (V-02). The only figure is a transcript item's place |
-| Who grades | Code, from Miti's internal points. A model never sees or chooses a grade (S-01) |
-| No photograph | The report carries no picture of the candidate |
-| Job levels | Entry Level, Junior, Managerial, Leadership, CXO (V-04) |
+| Grades | Very High, High, Medium, Low, Not enough information, on every part and sub-parameter. Only AI Match and Compensation use "Matching" |
+| Proof level | Beside every grade: Shown, Only stated or Not shown |
+| Numbers | No grade is a number; no score, index or percentage match reaches a client. Figures the candidate or employer stated (a team size, a period) may appear as facts |
+| Never Low by default | Not asked is "Not enough information" with the reason "Not asked". Low only after a clear question with specific follow-ups. Partial knowledge is Medium |
+| What never changes a grade | Grammar, accent, typing speed, answer length; Join and Stay, clarity, background verification and conversation notes never change Overall; conduct during the interview is a fact only |
+| Banned words | Never in a grade, heading or remark: score, index, prediction, percentage match, proctoring, integrity, select, reject, hire, do not hire, proceed, do not proceed. No camera, face, photo, emotion, voice or body language reading, personality label or culture fit. No agent or model name, instruction or cost |
+| Job levels | Entry Level, Junior, Managerial, Leadership, CXO (V-04). "Assessed at <level> level" when the client kept a level below the one suggested |
 | Outcomes | Exactly five agreed results for a job, each with a checkable result and a target the company sets, confirmed by the company before publishing (section 6) |
 | Lock | Confirmed settings are locked. A change needs a reason and writes a new version (V-08) |
 | One job only | Nothing carries over to another job (V-09) |
-| Never locked by monitoring | A proctoring concern is shown and never holds the report or its PDF (W-95) |
 
 ## 3. Order
 
-Header; candidate; job brief; the scale; Overall Analysis; Job-based Requirements; Functional Alignment; Business Match; Performance Outcomes; Likely to join; Likely to stay; Proctoring; Background Verification; the transcript.
+Summary page (Overall and four grades, remark, three strengths, two or three points under Confirm before you decide, the meaning of the grades); Job requirements, with Resume and answers inside it; Functional alignment; Business match; Performance outcomes, with Performance after joining last; Join and Stay; Expects and offers; First 90 days; Background verification; Conversation notes; Clarity of answers; Questions and answers, last (the interview's questions as Q1, Q2, then the Join and Stay questions as J1, J2, a private answer shown only as its topic, section 18). Each part carries 3 to 5 questions for the interview team; there is no combined list.
 
-The hiring manager's decision (section 10) and the access panel (section 11) sit beside the report on screen and are not in the PDF.
+The hiring team's decision (section 10) sits beside the report on screen and is not in the PDF.
 
-**The transcript** lists every main question of the interview in order, with its follow-up or redirect when there was one, the candidate's answer and the answer to the extra turn, one grade word (Highly Matching, Matching, Partly Matching or Not Matching) and a short reason. An unanswered question says so. No number appears beside any of it. A report from the 30 question paper keeps its own transcript of choices with right and wrong (section 16).
+## 4. The four parts and their sub-parameters
 
-## 4. The four parameters
-
-| Parameter | Parts | Read from |
+| Part | Sub-parameters | Group grades |
 |---|---|---|
-| Job-based Requirements | Must-have, Nice-to-have, Capabilities, with one line for each skill of the locked contract | The skill grades |
-| Functional Alignment | Functional depth, Leadership, Execution, Stakeholder influence | The same answers, by the working area each bears on |
-| Business Match | Sector context, Business model, Growth stage, Strategic agenda | The same |
-| Performance Outcomes | Business impact, Delivery, Scale, Sustainability, and the five expected outcomes | The same, and the outcomes of section 6 |
+| Job requirements | Every skill of the locked contract (must-have, nice-to-have, capability) and AI skills | Must have, Nice to have, Capabilities, AI skills |
+| Functional alignment | Depth, Leadership, Execution, Influence | The four, one each |
+| Business match | Sector, Business model, Stage of growth, Direction: only the employer's sector, business, stage and plans | The four, one each |
+| Performance outcomes | The five agreed results, each Reached, Not reached or Not clear from the candidate's own answers; then Performance after joining | Impact, Delivery, Scale, Consistency, read from the results |
 
-- One model call says which working area a question bears on. It is not told how the candidate did, so the grouping cannot follow the result.
-- Each parameter carries its grade, the strength of the evidence, a coverage sentence, what aligns, what is partial, gaps, contradictions, assumptions, remarks and probing questions.
-- **Evidence** names its source (Resume, Assessment, Project, Employer input, Candidate input, Document; Coding only on a report from the paper) and its status (for example Observed in assessment, Candidate-reported). A project explains a skill and never moves its grade.
-- A part nothing bore on reads Not assessed, says so in words written by code, and is left out of every mean.
+Every sub-parameter has a grade, proof level, source ("Resume, Q4, Q5") and a remark, or "Not enough information" with its reason. An item never asked gets one line with the reason, written by code. Code checks every question reference a draft cites against the stored answers, so no item is called answered that was not (item 3). A held answer is never sent to the model or graded.
 
-## 5. Grades and the overall
+Performance after joining says how the person is likely to perform against the company's own measures, what supports it, what can slow them down and the support needed. Its grade is never above the Performance outcomes grade, it changes no other grade, mentions no period and promises nothing.
 
-- **Cut points** are in `services/rating.py` and nowhere else.
-- **Emphasis by job level** (V-38), in words. The weights behind them are internal.
+## 5. How grades combine (in code, `vhint/grades.py`)
 
-  | Job level | Job-based | Functional | Business | Outcomes |
-  |---|---|---|---|---|
-  | Entry Level | Highest | Moderate | Lower | Moderate |
-  | Junior | Highest | Highest | Lower | Moderate |
-  | Managerial | Moderate | Highest | Moderate | Highest |
-  | Leadership | Lower | Moderate | Highest | Highest |
-  | CXO | Lower | Moderate | Highest | Highest |
+- **Any group:** order its grades; odd count, the middle one; even count, the lower of the two middle ones.
+- **Must-haves:** the same, never more than one grade above the weakest must-have.
+- **Job requirements:** the must-haves' grade.
+- **Performance outcomes:** the grades of the five agreed results.
+- **Overall:** the four parts by the same rule, never above Job requirements.
+- **Missing information:** one must-have ungraded caps Job requirements at High and the summary page names it; two or more make it Not enough information. Any other part with more than half of it ungraded, and Overall with two or more parts ungraded, read Not enough information. With Job requirements ungraded, Overall reads Not enough information.
+- There is no recommendation and no conduct penalty.
 
-- **Must-have.** One that was not shown holds the overall and the first parameter at Partly Matching. One that could not be assessed holds them at Matching. The report says which skill and why.
-- **Recommendation:** Proceed, Proceed with focus areas, Hold or Do not proceed (V-29), from the overall grade.
-- **Strength of evidence:** Strong, Moderate or Limited evidence.
-- **Conduct penalty (W-106).** Each confirmed abuse or prompt injection in the interview (a candidate message labelled `abusive` or `injection`) lowers the overall grade by one step, at most two steps, never below Not Matching. The recommendation and the ranking follow the lowered grade, and the report says why in words. It is computed in grading from the stored conversation labels, never from the proctoring package.
-- Joining, stay, monitoring events (tab, fullscreen, clipboard) and background verification never move a grade.
-
-## 6. Expected outcomes and the job's settings
+## 6. Agreed results and the job's settings
 
 Before any interview the hiring manager confirms the job level and the five agreed results, agrees the meaning of the grades, and answers the joining and stay questions (section 18). The settings then lock. Build document 2026-12-27, sections 2, 3 and 7; code in `services/vhint/job_settings.py`.
 
@@ -75,25 +64,23 @@ Before any interview the hiring manager confirms the job level and the five agre
 - **Importance of AI skills** is the hiring manager's input (Essential, Useful, Not needed), outside the locked set.
 - The outcomes also shape the interview questions. No target is shown to a candidate.
 - When nobody holds the Hiring Manager role, a company administrator may lock, and the record says for whom (W-92, [HIRING_WORKFLOW.md](HIRING_WORKFLOW.md)).
-- **A job whose settings were never locked still gets its report**, from the locked skills. It is stored under settings version 0 and says what it was not told. A later lock writes version 1 beside it.
+- **A job whose settings were never locked still gets its report**, from the locked skills, stored under settings version 0, with Performance outcomes reading Not enough information. A later lock writes version 1 beside it.
 
-## 7. Probing questions
+## 7. Remarks
 
-3 to 5 for each parameter and for joining and stay, at most 35 words each, in plain language, asking for a real example. There is no control to edit or add one (V-07).
+At least 75 words and below about 120 (code allows 125), counted in code, in the order proof, meaning, this business, not proven, next. One for Overall, each part, every sub-parameter, Performance after joining, Likely to join, Likely to stay, conversation notes and clarity of answers. Never fill space, guess or repeat a paragraph: a sentence written twice anywhere in the report is refused. A quotation must be word for word in a stored answer. The background verification remark is written by code from the live rows and says only who replied and what is open.
 
 ## 8. Visuals
 
-A radar for the overall and for each parameter, with the grade word on every axis, and a tinted chip beside every grade. Meaning never rests on colour alone. The PDF draws the same charts.
+The grade word and its proof level on every block; colour never carries meaning alone. The PDF draws the same saved data.
 
 ## 9. Facts compared in code
 
-Pay, notice, joining date, work mode, documents and resignation acceptance are compared with the job's requirement by `services/vhint/facts.py` and shown as words. They never move a grade. **No model receives pay** (A-09). A requirement the employer has not set reads "Job requirement not set".
+Pay, notice, work mode and location are compared with the job's requirement by `services/vhint/facts.py` and shown as words in Expects and offers ("Meets the need" or "Please discuss"). **No model receives pay** (A-09): the Pay row is written by code and never sent.
 
-## 10. The hiring manager's decision and the lock
+## 10. The hiring team's decision
 
-- One choice for a candidate on a job: Proceed to next round, Hold, Do not proceed, or Refer to the functional head. A choice against the recommendation needs a reason of at most 25 words.
-- The decision log is append-only and is removed with the report (V-31). It never changes the report.
-- Nobody can edit a grade, hide a part, or change the settings after the lock without a new version and a reason.
+Shortlist, Hold or Not shortlisted. Not shortlisted always gives a short reason of at most 25 words. The decision log is append-only (V-31) and never changes the report.
 
 ## 11. Consent, viewing, downloading and removal
 
@@ -112,22 +99,21 @@ The consent is the one tick that starts the assessment; its wording is in [ASSES
 - **The request.** After a refusal or withdrawal the employer may send one request with the undertaking "I will delete my copy when the job closes, and will not use it for another job or purpose." Silence is a decline.
 - **Nothing waits** for a day, a verification reply or a proctoring finding.
 - **Removal (V-21).** Everything for a job closes and is removed 30 days after the job closes.
-- **Permissions still apply.** Downloading needs `download_reports`. A reader without `view_detailed_analysis` gets the grades and summaries without evidence, probing questions or transcript. A reader without `view_bgv_findings` gets the background section withheld. Each says so in the report.
+- **Candidates never download the V-HINT report** (item 17): the PDF route needs the staff permission `download_reports`, which no candidate holds, and no candidate route serves the report.
+- **Permissions still apply.** Downloading needs `download_reports`. A reader without `view_detailed_analysis` gets every grade, the summary page and the part remarks, without the sub-parameter remarks, sources or questions and answers. A reader without `view_bgv_findings` gets the background section withheld. Each says so in the report.
 
-**Routes**, under `/api/v2/vhint`: `GET /links/{id}` (the report), `/links/{id}/state` (below), `/links/{id}/pdf`, `POST /links/{id}/manager-decision`. Consent and requests are under `/api/v2/report-access`, a stored video under `/api/v1/videos`. The one button is Download V-HINT Report (PDF); the file is `Vivekium_VHINT_<Candidate>_<JobRef>_<YYYYMMDD>.pdf`, and every page repeats the candidate, the position and the company.
+**Routes**, under `/api/v2/vhint`: `GET /links/{id}` (the report), `/links/{id}/state` (below), `/links/{id}/pdf`, `POST /links/{id}/retry` (Try again), `POST /links/{id}/manager-decision`. Consent and requests are under `/api/v2/report-access`, a stored video under `/api/v1/videos`. The one button is Download V-HINT Report (PDF); the file is `Vivekium_VHINT_<Candidate>_<JobRef>_<YYYYMMDD>.pdf`, and every page repeats the candidate, the position and the company.
 
-**Where a report stands** (`vhint/reading.py`; the candidates table and the dashboard ask the same rule, `standing`, so a row offers a report exactly when the route opens it):
+**Where a report stands** (`vhint/reading.py`; the candidates table and the dashboard ask the same rule, `standing`):
 
 | State | When |
 |---|---|
 | `ready` | The report opens. An assessment graded before the V-HINT Analysis existed opens as an earlier report |
 | `waiting` | The assessment has not started, is not finished, or was stopped; the answer says which |
-| `being_written` | The answers are being graded, the record of the monitored session is being prepared, or the Analysis is being written |
-| `failed` | Nothing orders it any more: six runs failed, or seven days passed since grading. The sentence says how to order it again: lock or change the V-HINT settings, or contact support when the record of the session is what could not be prepared |
+| `being_written` | The answers are being graded, the record of the session is being prepared, or the Analysis is being written |
+| `failed` | Report failed: the newest writing run failed and none is open, or seven days passed since grading with no report. Stored in the run ledger, never shown as being written. The sweep does not order it again; Try again (`POST /links/{id}/retry`, `trigger_matching`, audited) does, after the commit, and is idempotent. No credit is used for a failed report |
 
-A run that a person orders again reads as `being_written`.
-
-**Progress while it is written (W-114).** A report that is `being_written` opens anyway, from the V-HINT button in the candidates table or the report page, and shows its progress the way AI Matching shows a run: the server's sentence, then the milestones of the run doing the work (`activity` on `/links/{id}/state`, the same block as the matching status, workflows in `services/activity/`). While the answers are graded, `pickready.run_functional_assessment` shows "Grading the assessment answers": reading the transcript, grading each answer, writing and checking the remarks, filing the graded answers. A run that could not grade every answer ends as stopped and tried again later, never as failed. While the record of the monitored session is added, `pickready.generate_proctoring_report` shows "Preparing the record of the assessment session"; the steps it names never state what the record found. Then `pickready.generate_vhint_analysis` shows "Writing the V-HINT Analysis". All three publish under one key per application, and each run is its own operation, so the indicator restarts cleanly. The screen asks again every four seconds and opens the report when it is ready. The row's V-HINT button and the job page's V-HINT panel show the AI mark while it is written. The PDF button stays closed until the report is ready.
+**Progress while it is written (W-114).** A report that is `being_written` shows the milestones of the run doing the work (`activity` on `/links/{id}/state`): listing every requirement, area and agreed result; grading each requirement from the candidate's own answers; combining the grades and writing the summary page; checking that every requirement has a grade and its reason before release; filing the report. The PDF button stays closed until the report is ready.
 
 ## 12. BGV section and wording guardrails
 
@@ -150,9 +136,9 @@ Rules:
 - If the job closes, pending requests stop and show "Stopped at job closure".
 - The candidate's page prompts them to follow up with previous HRs.
 - Nothing waits for it: the report is open before day 8 (section 11).
-- The report has one row for each employer: the response in words ("Employer confirmed", never "BGV Verified"), the period, the title, compensation, and three third-party columns, Education, Address and Identity proof. An item reads "Verified" only when that employer's reply was reviewed and confirmed and says so itself.
+- The report has one row for each previous employer (Replied, Waiting or Not asked), the period, the title, pay, and three third-party columns, Education, Address and Identity. An item reads "Confirmed" only when that employer's reply was reviewed and confirmed and says so itself. An employer the candidate has not entered yet is still listed from the resume, as Not asked (item 7). The present employer is asked only with consent. A short remark from code says who replied and what is still open, and "Not reported" means the employer gave no answer.
 
-Edge cases: a fresher with no previous employer shows "No previous employer" and skips the BGV. A bounced contact shows "Contact could not be reached" and prompts the candidate for another. A contact changed after day 0 restarts that employer's requests from the change, keeping day 7 as the job's window end **[open, spec item 14 area; Tech Lead to confirm]**.
+Edge cases: only a candidate who declared no work history shows "No previous employer" and skips the BGV; one who never answered is "Not started", and their resume's employers are listed. A bounced contact shows "Contact could not be reached" and prompts the candidate for another. A contact changed after day 0 restarts that employer's requests from the change, keeping day 7 as the job's window end **[open, spec item 14 area; Tech Lead to confirm]**.
 
 **Wording guardrails** (every screen, template, email, PDF and API field the employer or candidate can see):
 
@@ -171,9 +157,7 @@ Edge cases: a fresher with no previous employer shows "No previous employer" and
 
 ## 13. The shape
 
-`backend/app/schemas/vhint_report.py` is the one definition: `VHintReport`, version `4.0`, from which the screen and the PDF are both built (`services/vhint/reading.load`), so they cannot disagree. A field nobody declared is refused, so an undeclared number cannot reach a client. Analyses are insert-only rows (`vhint_analyses`), one per application and settings version (migration `0168_vhint_report_4`).
-
-Background verification is always read live, because an employer may answer after the report was written. The proctoring section is frozen into the report when it is written.
+`backend/app/schemas/vhint_report_v14.py` is the one definition: `VHintReport`, version `5.0`, mirrored by `frontend/lib/vhint-report-v14.ts`; the screen and the PDF are both built from `services/vhint/reading.load`. A field nobody declared is refused. Analyses are insert-only rows (`vhint_analyses`), one per application and settings version; migration `0179_vhint_v14` admits version 5.0, the five grades, "Not given" as the recommendation and the decisions Shortlist and Not shortlisted. Background verification is always read live.
 
 **The job's Join and Stay settings** (field `join_stay` of the job settings, never in the report and never shown to the candidate):
 
@@ -188,35 +172,27 @@ Background verification is always read live, because an employer may answer afte
 
 | Step | Who |
 |---|---|
-| When: graded, and the proctoring report exists for a monitored session | `vhint/gate.py`; the first run that fails orders one more 30 minutes later, the nightly sweep orders an owed one for 7 days, 200 a run, and stops after 6 failures (`failed`, section 11) |
-| Grades | `vhint/grading.py`, code |
-| Which working area a question bears on | One model call (`vhint_tagging`) |
-| Remarks, findings, the overall narrative, joining and stay | Model calls (`vhint_writing`, `vhint_overall`, `vhint_join_stay`), each a bounded loop that sends a draft back with the rule it broke |
-| Header, briefs, transcript, proctoring, anything Not assessed | `vhint/sections.py`, code |
-| The PDF | `vhint/pdf.py`, which draws the same report and rewords nothing |
+| When: graded, and the record of a monitored session exists | `vhint/gate.py`; the nightly sweep orders an owed one for 7 days, 200 a run, and leaves out a failed one |
+| The checklist, the floor of honesty, every check, gate 3, the grades | `vhint/analysis.py`, `vhint/grades.py`, code |
+| Each sub-parameter's grade, proof level, source and remark; the part remarks, quotes and questions; the summary page | Agent D (`vhint_analysis`, the Final Build Document section 13D word for word): one call per part side by side, then one for the summary page |
+| Joining and stay wording | `vhint_join_stay` |
+| Header, the meaning of the grades, conversation facts, Expects and offers, questions and answers | `vhint/sections.py`, code |
 
-- **Lengths, in real words:** remarks, the overall narrative and each reason for joining and stay 75 to 260; a finding 12 to 60; a probing question at most 35.
-- **A draft may not** carry a figure, a tally of answers, a question number, a grade word other than the one code gave, an em dash or a banned word. A text that repeats another is sent back.
-- **When no draft passes, nothing is written** and the job reads failed. A report is never padded, cut short or filled from a template.
-- **The model is told** the skill, the question, the grade word code gave and the neutralised answer. Candidate text travels as data.
+- **A loop keeps every good item** and asks again only for the rest, so one long remark no longer throws a whole draft away; a part that repeats another is written once more with that text to stay off.
+- **Gate 3:** the report is not released unless every sub-parameter has a grade, proof level, source and remark, or Not enough information with its reason. An item that was asked and still could not be graded is a system problem: nothing is written and the run fails.
+- **Agent D reads** the published job, the agreed results, the resume study and the stored answers, neutralised. Candidate text travels as data and is screened.
 
 ## 15. Acceptance
 
-The tests the owner's AI interview specification names in its section 12 (counts, follow-ups, guardrails, the penalty steps, consent, restart) for the interview; section D of the owner's paper checklist ([record](../history/removal-assessment-paper-2026-12-25.md)) for the rest of report 4.0; section 18.12 for joining and stay. The earlier list was checked on 2026-12-12 ([record](../history/verification/VHINT_ACCEPTANCE_2026-12-12.md)).
+Final Build Document section 14, step 6: every sub-parameter has a grade and at least 75 words, no paragraph is repeated, a skipped item is never Low, layout matches Version 14. Step 1: a forced failure shows Try again and uses no credit. Step 12: no banned word in any grade, heading or remark; no camera or face in the report. Tests: `test_vhint_grades.py`, `test_vhint_analysis_v14.py`, `test_vhint_report_5.py`.
 
 ## 16. Earlier reports
 
-An analysis of version 3.0, and an assessment graded before the V-HINT Analysis existed, open in this layout (`vhint/legacy.py`) with `from_earlier_assessment` true.
-
-- Nothing is graded again. A recorded Very High, High, Medium or Low reads as the phrase at the same position.
-- What was never collected reads Not assessed and says so.
-- The transcript shows the conversation without right or wrong.
-- A report 4.0 written from the 30 question paper keeps its transcript of choices with right and wrong, and its stored video stays watchable under section 11.
+A stored 4.0 analysis, a 3.0 analysis (through `vhint/legacy.py`) and an assessment graded before the V-HINT Analysis existed open in the 5.0 layout (`vhint/earlier.py`) with `earlier_format` true. Nothing is graded again: Highly Matching reads Very High, Matching High, Partly Matching Medium, Not Matching Low, Not assessed Not enough information (item 4). They carry no proof level, Expects and offers or First 90 days.
 
 ## 17. Open
 
-- The ESI pay threshold (V-26) and the cost of one report (O-J4) are not set.
-- The previous-employer form asks about an identity proof since 2026-12-24. A form sent back before that reads "Not reported" in that column.
+- The ESI pay threshold (V-26) is not set.
 
 ## 18. Join and Stay
 

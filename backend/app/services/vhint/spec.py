@@ -7,16 +7,15 @@ Every client-facing word the V-HINT code writes is a constant here or in
 """
 from __future__ import annotations
 
-REPORT_VERSION = "4.0"
+REPORT_VERSION = "5.0"
 
-#: What every report says at its head, whenever it was written (the owner's
-#: specification, row 1). `reading.load` puts it on each report it returns.
+#: What every report says at its head, whenever it was written (the Version 14
+#: sample). `reading.load` puts it on each report it returns.
 REPORT_HEADER: dict[str, str] = {
-    "title": "V-HINT Analysis Report",
-    "subtitle": "V-HINT Analysis · Candidate Intelligence Report",
+    "title": "V-HINT Analysis",
     "company": "Vivekium",
     "legal_name": "Varpitech Private Limited",
-    "confidentiality": "CONFIDENTIAL · EMPLOYER VIEW",
+    "confidentiality": "Employer view, confidential",
 }
 
 #: V-04: the five job levels, in order (owner walkthrough, 2026-12-21). The
@@ -81,14 +80,13 @@ PROBE_MAX = 5
 DECISION_REASON_WORD_LIMIT = 25
 CHANGE_REASON_WORD_LIMIT = 60
 
-#: Section 10: the hiring manager's choices.
-DECISION_PROCEED = "Proceed to next round"
+#: Final Build Document section 10: the team's choices. Not shortlisted always
+#: gives a reason. A 5.0 analysis makes no recommendation (item 5).
+DECISION_SHORTLIST = "Shortlist"
 DECISION_HOLD = "Hold"
-DECISION_DO_NOT_PROCEED = "Do not proceed"
-DECISION_REFER = "Refer to the functional head"
-DECISIONS: tuple[str, ...] = (
-    DECISION_PROCEED, DECISION_HOLD, DECISION_DO_NOT_PROCEED, DECISION_REFER,
-)
+DECISION_NOT_SHORTLISTED = "Not shortlisted"
+DECISIONS: tuple[str, ...] = (DECISION_SHORTLIST, DECISION_HOLD, DECISION_NOT_SHORTLISTED)
+NO_RECOMMENDATION = "Not given"
 
 #: Section 9: the job's work mode choices.
 WORK_MODES: tuple[str, ...] = ("Work from office", "Work from home", "Hybrid")
