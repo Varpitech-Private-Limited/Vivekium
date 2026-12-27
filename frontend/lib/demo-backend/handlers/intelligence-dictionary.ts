@@ -2390,7 +2390,7 @@ export const METRICS: DictMetric[] = [
   "section": "funnel",
   "title": "Where each assessment stands",
   "unit": "words",
-  "definition": "Candidates sent the assessment: not started, in progress, report being written, waiting for credits, report ready or report failed.",
+  "definition": "Candidates sent the assessment: not started, in progress, report being written, waiting for credits, report ready, report failed, or report not shared when the candidate has not shared the result.",
   "purpose": "Shows where invited candidates are.",
   "formula": "Count of candidates sent the assessment, by where it stands",
   "inputs": [
