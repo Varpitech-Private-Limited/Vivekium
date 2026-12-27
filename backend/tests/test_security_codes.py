@@ -114,8 +114,9 @@ async def test_malformed_input_is_simply_wrong() -> None:
         assert await security_codes.check_code("password_reset", subject, entered) is False
 
 
-async def test_only_the_three_purposes_exist() -> None:
-    assert security_codes.PURPOSES == {"company_register", "password_change", "password_reset"}
+async def test_only_the_four_purposes_exist() -> None:
+    # The fourth reopens an interview after a lost connection (owner, 2026-12-28).
+    assert security_codes.PURPOSES == {"company_register", "password_change", "password_reset", "interview_resume"}
     with pytest.raises(ValueError):
         await security_codes.issue_code("login", _subject())
 

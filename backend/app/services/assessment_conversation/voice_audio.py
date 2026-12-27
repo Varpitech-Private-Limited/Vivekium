@@ -16,10 +16,18 @@ GRADING WAITS FOR THE REVIEW. A conversation with spoken answers is graded
 when its review closes (`turns.finish` asks `open_review`), so a line heard
 again is graded as heard again. Without spoken answers nothing waits.
 
-A line heard again replaces the transcript line and, for a main answer, the
-answer the grader reads; for a follow-up it is added beside it
-(`heard_again`). The deterministic guard reads it first: text it flags is not
-taken and the original stands (no model re-reads it).
+A line heard again goes through the same fail-closed screen as an answer
+(`turns.screen_recheck`, with no transaction open). On any violation, held or
+degraded verdict the original stands (`kept`); one that differs a lot from the
+first text is not taken either and is marked for review (`review`). Taken, it
+replaces the transcript line and, for a main answer, the answer the grader
+reads; for a follow-up it is added beside it (`heard_again`).
+
+THE DELETION FINDS EVERY COPY. The relay's index names each turn with held
+audio; `close_review` closes the open relay session, then deletes the held
+chunks of every indexed turn, every turn of the conversation and every
+spoken one, whether or not a spoken answer was recorded. Erasure and the job
+and company purges call `purge_held` before they delete a conversation.
 
 OBJECTS BEFORE ROWS. `voice_answers.conversation_id` is ON DELETE CASCADE, so a
 purge that deletes the conversation takes the row, and the row is the only
@@ -64,7 +72,13 @@ LINE_NOT_SPOKEN_DETAIL = "Only a spoken answer can be heard again."
 LINE_ONCE_DETAIL = "This line has already been heard again."
 
 #: `rechecked` entry states.
-RECHECKING, RECHECKED, KEPT, NOT_HEARD = "rechecking", "rechecked", "kept", "not_heard"
+RECHECKING, RECHECKED, KEPT, NOT_HEARD, REVIEW = "rechecking", "rechecked", "kept", "not_heard", "review"
+#: A line heard again sharing less than this share of words with the first
+#: text is not taken: it is marked for review and the original stands.
+SAME_WORDS_FLOOR = 0.5
+#: How long after the review closes the deletion waits for a line still
+#: being heard again.
+RECHECK_WAIT = timedelta(minutes=5)
 
 
 def object_keys(row: VoiceAnswer) -> tuple[str, ...]:
@@ -216,26 +230,39 @@ def turn_of(row: VoiceDeletion, line: int) -> int | None:
     return next((int(item["turn_seq"]) for item in row.spoken if item["ordinal"] == line), None)
 
 
-async def apply_recheck(session: AsyncSession, conversation_id: uuid.UUID, line: int, text: str | None) -> str:
+def _same_words(first: str, again: str) -> float:
+    one, two = set(first.casefold().split()), set(again.casefold().split())
+    return len(one & two) / len(one | two) if one | two else 1.0
+
+
+async def apply_recheck(
+    session: AsyncSession, conversation_id: uuid.UUID, line: int, *, heard: str | None, screened: str | None,
+) -> str:
     """Take the line as heard again, under the row's lock. Returns the state
-    written. Nothing heard, or text the guard flags: the original stands."""
+    written. `heard` is what Sarvam heard; `screened` what the fail-closed
+    screen let through (`turns.screen_recheck`), None when it did not."""
     row = (
         await session.execute(
             select(VoiceDeletion).where(VoiceDeletion.conversation_id == conversation_id).with_for_update()
         )
     ).scalar_one_or_none()
     entry = None if row is None else _entry(row, line)
-    if row is None or entry is None or entry["state"] != RECHECKING:
+    if row is None or row.deleted_at is not None or entry is None or entry["state"] != RECHECKING:
         return "ignored"
-    guard = conversation_guardrails.inspect_answer(text) if text else None
-    state = NOT_HEARD if guard is None else (KEPT if (guard.flag or guard.injection_fired) else RECHECKED)
-    if state == RECHECKED and guard is not None:
-        message = (await session.execute(
-            select(AssessmentMessage).where(
-                AssessmentMessage.conversation_id == conversation_id, AssessmentMessage.ordinal == line,
-            )
-        )).scalar_one()
-        message.content = guard.transcript_text
+    message = (await session.execute(
+        select(AssessmentMessage).where(
+            AssessmentMessage.conversation_id == conversation_id, AssessmentMessage.ordinal == line,
+        )
+    )).scalar_one()
+    if heard is None:
+        state = NOT_HEARD
+    elif screened is None:
+        state = KEPT
+    elif _same_words(message.content, heard) < SAME_WORDS_FLOOR:
+        state = REVIEW
+    else:
+        state = RECHECKED
+        message.content = conversation_guardrails.inspect_answer(heard).transcript_text
         answer = (await session.execute(
             select(AssessmentAnswer).where(
                 AssessmentAnswer.conversation_id == conversation_id,
@@ -245,9 +272,9 @@ async def apply_recheck(session: AsyncSession, conversation_id: uuid.UUID, line:
         if answer is not None:
             body = dict(answer.answer_json or {})
             if answer.message_id == message.id:
-                body["main"] = guard.model_text
+                body["main"] = screened
             else:
-                body["heard_again"] = [*body.get("heard_again", []), guard.model_text]
+                body["heard_again"] = [*body.get("heard_again", []), screened]
             answer.answer_json = body
     row.rechecked = [{**item, "state": state} if item["ordinal"] == line else item for item in row.rechecked]
     flag_modified(row, "rechecked")
@@ -279,13 +306,28 @@ def provider_retention() -> dict[str, Any]:
 
 
 async def due_reviews(session: AsyncSession, *, now: datetime, limit: int) -> list[uuid.UUID]:
-    """Conversations whose review has closed and whose voice is not deleted."""
-    return list((await session.execute(
-        select(VoiceDeletion.conversation_id)
+    """Conversations whose review has closed and whose voice is not deleted.
+    One with a line still being heard again waits, up to `RECHECK_WAIT`."""
+    rows = (await session.execute(
+        select(VoiceDeletion)
         .where(VoiceDeletion.deleted_at.is_(None), VoiceDeletion.review_closes_at <= now)
         .order_by(VoiceDeletion.review_closes_at)
         .limit(limit)
-    )).scalars())
+    )).scalars()
+    return [
+        row.conversation_id for row in rows
+        if not any(item.get("state") == RECHECKING for item in row.rechecked)
+        or now - (row.review_closes_at or now) >= RECHECK_WAIT
+    ]
+
+
+async def purge_held(conversation_ids: Iterable[uuid.UUID]) -> None:
+    """Delete the held voice of these conversations: asked by erasure and
+    the job and company purges before they delete the rows."""
+    from app.services import voice_relay  # noqa: PLC0415 -- import cycle
+
+    for conversation_id in conversation_ids:
+        await voice_relay.delete_held(str(conversation_id), [])
 
 
 async def close_review(
@@ -296,11 +338,16 @@ async def close_review(
     copy could not be deleted, so the sweep tries again; nothing is stamped."""
     from app.services import assessment_media_retention, voice_relay  # noqa: PLC0415 -- import cycle
 
-    row = await _record(session, conversation.id)
+    row = (await session.execute(
+        select(VoiceDeletion).where(VoiceDeletion.conversation_id == conversation.id).with_for_update()
+    )).scalar_one_or_none()
     if row is not None and row.deleted_at is not None:
         return row
-    turns = sorted({int(item["turn_seq"]) for item in (row.spoken if row else [])})
-    held = await voice_relay.delete_held(str(conversation.id), turns) if turns else {}
+    turns = sorted({
+        *(int(item["turn_seq"]) for item in (row.spoken if row else [])),
+        *range(1, int(conversation.turn_seq or 0) + 1),
+    })
+    held = await voice_relay.delete_held(str(conversation.id), turns)
     stored = await undeleted_audio_keys(session, [conversation.id])
     if stored:
         outcome = await run_in_threadpool(
@@ -313,7 +360,7 @@ async def close_review(
         )).scalars():
             answer.audio_deleted_at = now
     if row is None:
-        if not stored:
+        if not stored and not held:
             return None
         row = VoiceDeletion(id=uuid.uuid4(), tenant_id=conversation.tenant_id, conversation_id=conversation.id,
                             spoken=[], rechecked=[])

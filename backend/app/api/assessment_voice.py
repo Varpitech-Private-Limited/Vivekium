@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, get_candidate_db, get_current_candidate
-from app.models.assessment import AssessmentConversation
+from app.models.assessment import AssessmentConversation, CandidateQuestion
 from app.models.candidate import JobCandidateLink
 from app.models.dual_mode import FORMAT_AI_INTERVIEW
 from app.core.config import get_settings
@@ -31,6 +31,7 @@ from app.schemas.assessment_voice import (
     VoiceStreamOut,
 )
 from app.services import candidate_identity, voice_relay, voice_stream
+from app.services.assessment_conversation import answer_window, resume_code
 from app.services.assessment_conversation import clock as session_clock
 from app.services.proctoring import gate as proctoring_gate
 from app.services.rate_limit import rate_limit
@@ -70,6 +71,17 @@ async def _require_answerable(session: AsyncSession, conversation: AssessmentCon
     ):
         raise refused
     await proctoring_gate.require_active(session, conversation)
+    # No stream while a resume code is outstanding or before Ready opened the question.
+    await resume_code.require_cleared(conversation.id)
+    question = (
+        await session.get(CandidateQuestion, uuid.UUID(conversation.pending_question_key))
+        if conversation.pending_question_key else None
+    )
+    timing = None if question is None else answer_window.timing(
+        (question.payload_json or {}).get("kind"), follow_up=conversation.pending_kind is not None,
+    )
+    if timing is not None and not answer_window.is_ready(conversation):
+        raise refused
     clock = await session_clock.for_conversation(
         session, conversation, now=datetime.now(timezone.utc)
     )

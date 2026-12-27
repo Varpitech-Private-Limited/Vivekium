@@ -1147,6 +1147,24 @@ async def judge_answer(taken: Taken) -> tuple[Judged, list[dict[str, Any]]]:
     return judged, list(view.conversation.composition_json.get("degradations", []))
 
 
+async def screen_recheck(
+    *, conversation_id: uuid.UUID, question_id: uuid.UUID, prompt: str, text: str, position: int,
+) -> str | None:
+    """A spoken line heard again, through the same fail-closed screen as an
+    answer (`_judge`), with NO transaction open. The screened text when it
+    is clean; None on any violation, held or degraded verdict, so the
+    original stands."""
+    view = _Unlocked(position=position, conversation=_JudgedConversation(id=conversation_id, composition_json={}))
+    guard = conversation_guardrails.inspect_answer(text)
+    judged = await _judge(
+        view, _JudgedQuestion(id=question_id, prompt=prompt), guard, extra=False, words=followup.word_count(text),
+    )
+    degraded = bool(view.conversation.composition_json.get("degradations"))
+    if judged.violation is not None or judged.review is not None or degraded or not judged.model_text.strip():
+        return None
+    return judged.model_text
+
+
 async def uncertain_spans(taken: Taken, model_text: str) -> tuple[str, ...]:
     """The relay's uncertain segments for this turn that are still in the
     answer as sent (the candidate may have edited them). Never rewritten."""
@@ -1215,6 +1233,10 @@ async def apply_answer(
     if taken.input_kind != "typed":
         # Spoken text is shown for review at the end; its voice is then deleted.
         await voice_audio.note_spoken(iv.session, conversation, ordinal=message.ordinal, turn_seq=taken.turn_seq)
+    from app.services import voice_relay  # noqa: PLC0415 -- the voice module reads the engine
+
+    # The turn is answered: its relay stops forwarding and holding audio.
+    await voice_relay.close_turn(str(conversation.id), taken.turn_seq)
     if taken.input_kind != "voice":
         # Spoken words never feed the fast typing or quick answer rules. A
         # mixed answer's behaviour covers only its typed characters, so those

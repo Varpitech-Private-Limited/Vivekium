@@ -290,6 +290,11 @@ async def heartbeat(
         logger.info("proctoring.heartbeat_gap session_id=%s gap_ms=%d", ps.id, gap_ms)
     if page_id is not None:
         await _second_device(session, ps, page_id, now, config.heartbeat_gap_seconds)
+    # A page back after time away: the gap is judged BEFORE this heartbeat
+    # counts as a sign of presence, and kept (section 5, "Lost internet").
+    from app.services.assessment_conversation import returns  # noqa: PLC0415 -- the engine reads proctoring
+
+    await returns.mark_if_away(session, ps.conversation_id, now=now)
     ps.last_heartbeat_at = now
     ps.updated_at = now
     down = sorted(name for name, alive in monitoring.items() if alive is False)

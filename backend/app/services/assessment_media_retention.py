@@ -261,6 +261,8 @@ async def _voice_keys(
     than queried a second way."""
     from app.services.assessment_conversation import voice_audio  # noqa: PLC0415
 
+    # The voice held for a review goes now, before the rows that name it.
+    await voice_audio.purge_held(conversation_ids)
     keys = await voice_audio.undeleted_audio_keys(session, conversation_ids)
     return [{"key": key, "kind": "assessment_voice_audio"} for key in keys]
 

@@ -139,6 +139,20 @@ def held_pk(conversation_id: str, turn_seq: int) -> str:
     return f"voice-held:{conversation_id}:{turn_seq}"
 
 
+def held_index_pk(conversation_id: str) -> str:
+    """Every turn of the conversation that has held audio, one item each."""
+    return f"voice-held-index:{conversation_id}"
+
+
+def _closed_turn_pk(conversation_id: str, turn_seq: int) -> str:
+    return f"voice-turn-closed:{conversation_id}:{turn_seq}"
+
+
+def _open_conversation_pk(conversation_id: str) -> str:
+    """The relay session open on this conversation, whoever opened it."""
+    return f"{_PREFIX}:open-conversation:{conversation_id}"
+
+
 def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -306,6 +320,7 @@ async def create_session(
     pointer = _open_pk(relay.conversation_id, relay.user_id)
     previous = await kv.get(pointer)
     await kv.set(pointer, relay.session_id, lifetime)
+    await kv.set(_open_conversation_pk(relay.conversation_id), relay.session_id, lifetime)
     # Closing the previous one only frees its storage early: the pointer alone
     # already refuses it everywhere (`_open_session`).
     if previous is not None and previous != relay.session_id:
@@ -461,6 +476,8 @@ async def _pump(ws: ClientConnection, relay: RelaySession) -> str:
             checked = now
             if await _open_session(relay.session_id) is None:
                 return "superseded"
+            if await kv.get(_closed_turn_pk(relay.conversation_id, relay.turn_seq)) is not None:
+                return "superseded"
         for sk, value in await kv.items_after(pk, after, 20):
             if int(sk) != expected:
                 break  # a gap: wait for the missing chunk
@@ -468,6 +485,9 @@ async def _pump(ws: ClientConnection, relay: RelaySession) -> str:
             if value == END_MARKER:
                 return "end"
             await ws.send(json.dumps({"event": "audio_input", "audio": value}))
+            if expected == 1:
+                # The index names every turn with held audio, so the deletion finds them all.
+                await kv.set(held_index_pk(relay.conversation_id), "1", HELD_TTL_SECONDS, sk=f"{relay.turn_seq:06d}")
             await kv.set(held, value, HELD_TTL_SECONDS, sk=f"{stamp}:{expected - 1:06d}")
             if expected == 1:
                 await kv.set(used_key(relay.conversation_id, relay.turn_seq), "1", USED_TTL_SECONDS)
@@ -595,7 +615,8 @@ async def stream_events(relay: RelaySession) -> AsyncIterator[bytes]:
 
 async def held_chunks(conversation_id: str, turn_seq: int) -> list[str]:
     """The held chunks of one turn's spoken answer, in the order spoken."""
-    pk, after, chunks = held_pk(conversation_id, turn_seq), "", []
+    pk, after = held_pk(conversation_id, turn_seq), ""
+    chunks: list[str] = []
     while True:
         page = await kv.items_after(pk, after, HELD_PAGE)
         if not page:
@@ -604,9 +625,42 @@ async def held_chunks(conversation_id: str, turn_seq: int) -> list[str]:
         after = page[-1][0]
 
 
+async def close_turn(conversation_id: str, turn_seq: int) -> None:
+    """The turn is answered: a relay still forwarding its audio stops, and
+    holds nothing more."""
+    await kv.set(_closed_turn_pk(conversation_id, turn_seq), "1", HELD_TTL_SECONDS)
+
+
+async def close_conversation(conversation_id: str) -> None:
+    """Close the relay session open on this conversation, before a deletion."""
+    pointer = _open_conversation_pk(conversation_id)
+    session_id = await kv.get(pointer)
+    if session_id is not None:
+        await close_session(session_id)
+        await kv.delete(pointer)
+
+
+async def held_turns(conversation_id: str) -> list[int]:
+    """Every turn the index says has held audio."""
+    pk, after = held_index_pk(conversation_id), ""
+    turns: list[int] = []
+    while True:
+        page = await kv.items_after(pk, after, HELD_PAGE)
+        if not page:
+            return turns
+        turns.extend(int(sk) for sk, _value in page)
+        after = page[-1][0]
+
+
 async def delete_held(conversation_id: str, turns: list[int]) -> dict[str, int]:
-    """Delete the held chunks of these turns. Returns how many each had."""
-    return {str(turn): await kv.delete_prefix(held_pk(conversation_id, turn), "") for turn in turns}
+    """Close the open relay session, then delete the held chunks of these
+    turns and of every turn the index names, then the index. Returns how many
+    chunks each turn had (a turn with none is left out)."""
+    await close_conversation(conversation_id)
+    every = sorted({*turns, *await held_turns(conversation_id)})
+    counts = {str(turn): await kv.delete_prefix(held_pk(conversation_id, turn), "") for turn in every}
+    await kv.delete_prefix(held_index_pk(conversation_id), "")
+    return {turn: count for turn, count in counts.items() if count}
 
 
 async def transcribe_held(conversation_id: str, turn_seq: int) -> str | None:
@@ -618,7 +672,8 @@ async def transcribe_held(conversation_id: str, turn_seq: int) -> str | None:
         return None
     out: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
     try:
-        async with await _connect() as ws:
+        ws = await _connect()
+        async with ws:
             listen = asyncio.create_task(_listen(ws, out))
             for value in chunks:
                 await ws.send(json.dumps({"event": "audio_input", "audio": value}))

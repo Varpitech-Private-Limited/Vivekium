@@ -93,10 +93,12 @@ def recheck_voice_line(conversation_id: str, line: int):
     """Change one spoken line into text once more from its held audio
     (`voice_audio.request_recheck`). No transaction is open while Sarvam
     listens."""
+    from sqlalchemy import select
+
+    from app.models.assessment import AssessmentMessage, CandidateQuestion
     from app.models.voice import VoiceDeletion
     from app.services import voice_relay
-    from app.services.assessment_conversation import voice_audio
-    from sqlalchemy import select
+    from app.services.assessment_conversation import turns, voice_audio
 
     async def _task():
         cid = uuid.UUID(conversation_id)
@@ -105,9 +107,24 @@ def recheck_voice_line(conversation_id: str, line: int):
                 select(VoiceDeletion).where(VoiceDeletion.conversation_id == cid)
             )).scalar_one_or_none()
             turn = None if row is None else voice_audio.turn_of(row, int(line))
-        text = None if turn is None else await voice_relay.transcribe_held(conversation_id, turn)
+            message = (await session.execute(
+                select(AssessmentMessage).where(
+                    AssessmentMessage.conversation_id == cid, AssessmentMessage.ordinal == int(line),
+                )
+            )).scalar_one_or_none()
+            question = None if message is None or not message.question_key else await session.get(
+                CandidateQuestion, uuid.UUID(message.question_key)
+            )
+            asked = None if question is None else (question.id, question.prompt, question.ordinal)
+        heard = None if turn is None else await voice_relay.transcribe_held(conversation_id, turn)
+        screened = None
+        if heard and asked is not None:
+            # The same fail-closed screen as an answer, with no transaction open.
+            screened = await turns.screen_recheck(
+                conversation_id=cid, question_id=asked[0], prompt=asked[1], text=heard, position=asked[2],
+            )
         async with _worker_session() as session:
-            state = await voice_audio.apply_recheck(session, cid, int(line), text)
+            state = await voice_audio.apply_recheck(session, cid, int(line), heard=heard, screened=screened)
             await session.commit()
         return {"state": state}
 

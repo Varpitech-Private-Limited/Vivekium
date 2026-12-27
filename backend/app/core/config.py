@@ -736,7 +736,7 @@ class Settings(BaseSettings):
     #
     # ONE 90 minute server clock per interview (`assessment_conversation.clock`),
     # plus any extra time the employer allowed, stopped only by pause rows the
-    # server wrote. No clock per question.
+    # server wrote. Each answer also has its own window (`answer_window`).
     #: How late an answer may arrive and still be the candidate's own. Covers
     #: the request in flight at the moment the countdown reaches zero.
     assessment_submit_grace_seconds: int = 5

@@ -63,7 +63,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "Assessment invitation: {job_title} at {company_name}",
         "Dear {candidate_name},\n\n"
         "As the next step for the {job_title} role at {company_name}, we "
-        "invite you to an AI interview with Vivekium AI. Please keep 90 "
+        "invite you to an AI interview with Vivekium AI. Please keep ninety "
         "minutes free; many conversations end earlier. Use a desktop computer "
         "in Chrome or Edge. You may type your answers or speak them; if you "
         "speak, your voice is changed into text and then deleted "
