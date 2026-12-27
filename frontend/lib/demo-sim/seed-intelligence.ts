@@ -171,7 +171,6 @@ const FIRST = [
 ];
 const LAST = ["Example", "Sample", "Placeholder"];
 
-const OVERALL = ["Highly Matching", "Matching", "Matching", "Partly Matching", "Partly Matching", "Not Matching"];
 const WORDS = ["Very High", "High", "High", "Medium", "Medium", "Low"];
 const PARAMETERS = ["Job-based requirements", "Functional alignment", "Business match", "Performance outcomes"];
 
@@ -260,7 +259,7 @@ export function sampleHistory(jobId: string, approvedAt: number, anchor: number)
       joined: joinedAt === null ? null : dayOf(joinedAt),
       exited,
       rejected: stopped ? Math.min(last + (1 + rand() * 3) * DAY, anchor) : null,
-      phrase: analysed ? (forced ? OVERALL[1 + Math.floor(rand() * 2)] : pick(OVERALL)) : null,
+      phrase: analysed ? (forced ? WORDS[1 + Math.floor(rand() * 2)] : pick(WORDS)) : null,
       params: analysed ? PARAMETERS.map((label) => [label, pick(WORDS)]) : [],
       joinWord: analysed ? (forced ? pick(WORDS.slice(0, 3)) : pick(WORDS)) : null,
       stayWord: analysed ? pick(WORDS) : null,
