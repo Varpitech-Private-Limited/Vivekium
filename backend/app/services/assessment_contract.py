@@ -651,8 +651,12 @@ async def _write_snapshot(
             )
         )
     ).scalar_one() + 1
+    from app.services.vhint import job_settings  # noqa: PLC0415  (it imports this module)
+
     context = dict(job.assessment_context_json or {})
     context.pop("role_summary", None)
+    # The chosen and suggested level travel with the locked contract (section 2).
+    context |= await job_settings.level_record(db, job.id)
     snapshot = JobSkillSnapshot(
         tenant_id=job.tenant_id,
         job_id=job.id,

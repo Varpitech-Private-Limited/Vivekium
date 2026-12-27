@@ -37,7 +37,7 @@ describe("the older report of the demo", () => {
     expect(business.coverage).toContain("Not assessed: Working environment.");
     expect([...business.gaps, ...business.partial]).not.toContain("Working environment");
     expect(business).toMatchObject({ confidence: "Limited evidence", assumptions: [expect.stringContaining("did not record how strong the evidence was")] });
-    expect(report.joining.unknowns).toEqual(["Pay expectation: not answered."]);
+    expect(report.joining.checks).toEqual([]);
   });
 
   it("keeps the recorded answers in order, and calls only an objective answer right or wrong", () => {

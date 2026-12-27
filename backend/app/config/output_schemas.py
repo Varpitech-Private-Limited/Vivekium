@@ -42,7 +42,7 @@ _BANDS = ["strong", "solid", "partial", "weak", "absent", "contradicted"]
 _SKILL_BUCKETS = ["must_have", "nice_to_have", "behavioural"]
 _ROLE_OFFER_KEYS = ("growth", "scope", "pay_path", "manager_style", "learning", "location_flexibility")
 _FROM_TEXT = _obj({"from": _STRINGS, "text": _STR})
-_READING = _obj({"statement": _STR, "rationale": _STR, "probes": _STRINGS})
+_READING = _obj({"remark": _STR, "questions": _STRINGS})
 
 #: {schema name: (schema, strict)}.
 SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
@@ -249,7 +249,25 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
         "properties": {"joining": _READING, "stay": _READING},
         "additionalProperties": False,
     }, False),
-    "vhint_outcomes": (_obj({"outcomes": _STRINGS}), True),
+    "vhint_outcomes": (_obj({
+        "results": {"type": "array", "items": _obj({
+            "measure": _STR,
+            "definition": _STR,
+            "how_checked": _STR,
+            "result_type": {
+                "type": "string", "enum": ["Number", "Amount", "Time", "Quality level", "Date"],
+            },
+            "importance": {"type": "string", "enum": ["High", "Medium", "Low"]},
+        })},
+        "capabilities": _STRINGS,
+    }), True),
+    # services/vhint/job_settings.ask_model_for_level.
+    "vhint_job_level": (_obj({
+        "level": {
+            "type": "string",
+            "enum": ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"],
+        },
+    }), True),
     "vhint_role_offer": (_obj({"role_offer": _obj({
         key: _obj({
             "level": {"type": "string", "enum": ["Offered", "Partly", "Not offered"]},

@@ -113,6 +113,7 @@ from app.services import telemetry_events
 from app.services.audit import audit, record_action
 from app.services.projects import reading
 from app.services.rate_limit import rate_limit
+from app.services.leadership import context as leadership_context
 from app.services.vhint import job_settings as vhint_job_settings
 from app.services.vhint import spec as vhint_spec
 from app.workers.dispatch import dispatch_after_commit
@@ -826,6 +827,8 @@ async def publish_job(
     # approval step already recorded them.
     await intelligence_requisitions.approve(session, job.id, actor_user_id=user.user_id)
     await job_lifecycle.record(session, job, job_lifecycle.PUBLISHED, actor_user_id=user.user_id)
+    # Only the agreed results stay: the file and text they came from go now.
+    await vhint_job_settings.discard_result_sources(await vhint_job_settings.get(session, job.id))
     await invalidate_public_job(job.id)
     # The credits hook point: a report's credit cost is fixed when the job is
     # published (the credits lane adds the call here).
@@ -876,6 +879,7 @@ async def publish_job(
 #: them. Each is the sentence the checklist and the 409 both render.
 PUBLISH_STEP_JD = "write and save the job description"
 PUBLISH_STEP_SKILLS = "save the skills"
+PUBLISH_STEP_RESULTS = "confirm the five agreed results"
 
 
 async def publication_missing_steps(session: AsyncSession, job: Job) -> list[str]:
@@ -892,6 +896,8 @@ async def publication_missing_steps(session: AsyncSession, job: Job) -> list[str
         missing.append(PUBLISH_STEP_JD)
     if not await assessment_contract.skills_saved(session, job.id):
         missing.append(PUBLISH_STEP_SKILLS)
+    if await vhint_job_settings.agreed_results_refusal(session, job):
+        missing.append(PUBLISH_STEP_RESULTS)
     return missing
 
 
@@ -1367,6 +1373,7 @@ async def archive_job(
     if job.archived_at is None:
         job.archived_at = datetime.now(timezone.utc)
         await session.flush()
+        await vhint_job_settings.clear_pasted_results(session, job.id)
         await intelligence_events.on_job_stopped(
             session, job.id, intelligence_requisitions.SLOT_JOB_ARCHIVED, actor_user_id=user.user_id
         )
@@ -1828,9 +1835,8 @@ async def generate_jd(
     await _require_credit(session, user.tenant_id)
     brief = {
         "title": body.title,
-        # The renamed "Skills" box, with the deprecated key_requirements folded
-        # in so a half-deployed client is never rejected.
-        "skills": body.merged_skills(),
+        "skills": body.skill_list(),
+        "duties": body.duties,
         "experience_min_years": body.experience_min_years,
         "experience_max_years": body.experience_max_years,
         "grade": body.grade,
@@ -1840,8 +1846,13 @@ async def generate_jd(
     # No transaction or connection is held while the model writes (REL-D12):
     # the reads commit, the model is asked, and the draft is written in a new
     # transaction under the company's scope, where the credit is asked again.
+    # Private input the public text must never repeat; never sent to the model.
+    private = await leadership_context.private_statements(session, user.tenant_id)
     await session.commit()
-    generated = await jd_generation.generate_jd_document(brief)
+    try:
+        generated = await jd_generation.generate_jd_document(brief, private)
+    except jd_generation.PrivateInputInPublicText as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     async with tenant_transaction(user, after=session) as fresh:
         await _require_credit(fresh, user.tenant_id)
         return await _record_jd_draft(fresh, user, body, generated)
@@ -2306,6 +2317,19 @@ async def invite_databank_candidates(
                         "is nowhere to send the invitation. Add one on the "
                         "candidate before inviting them."
                     ),
+                )
+            )
+            continue
+
+        if await candidate_identity.company_account_email(
+            session, candidate.email, tenant_id=job.tenant_id
+        ):
+            results.append(
+                DatabankInviteResultOut(
+                    link_id=link_id,
+                    invited=False,
+                    candidate_name=candidate.full_name,
+                    reason=candidate_identity.COMPANY_ACCOUNT_DETAIL,
                 )
             )
             continue

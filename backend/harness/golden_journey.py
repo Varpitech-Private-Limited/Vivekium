@@ -114,16 +114,21 @@ COMPANY_FACTS = {
 }
 VHINT_SETTINGS = {
     "job_grade": "Entry Level",
+    # The five agreed results the company confirmed before publishing.
     "outcomes": [
-        {"text": text}
-        for text in (
-            "Close the settlement ledger by the first working day of each month",
-            "Reconcile every partner bank before the next posting run",
-            "Write the runbook another engineer uses during an incident",
-            "Bring the two new partner banks onto the settlement platform",
-            "Lead the review after each production incident",
+        {"text": text, "definition": "What the settlement team counts as done.",
+         "how_checked": "From the monthly operations report.", "result_type": kind,
+         "target": target, "importance": "High"}
+        for text, kind, target in (
+            ("Settlement ledger closed on time each month", "Date", "First working day"),
+            ("Every partner bank reconciled before the next run", "Quality level", "No open breaks"),
+            ("Incident runbook usable by another engineer", "Quality level", "Used without help"),
+            ("New partner banks live on the settlement platform", "Date", "Both by March"),
+            ("Review written after each production incident", "Time", "Within the week"),
         )
     ],
+    "results_confirmed": True,
+    "grades_agreed": True,
     "pay_min_inr": 1800000,
     "pay_max_inr": 2600000,
     "join_stay": {
@@ -584,6 +589,13 @@ def drive(
     _expect("save_skills", status, body, 200)
     state.responses["skills_saved"] = body
     gate("skills_saved", state)
+
+    # Publish waits for the five agreed results the company confirmed.
+    status, body = client.call(
+        "agreed_results", "PUT", f"{V2}/vhint/jobs/{state.job}/settings",
+        json={key: VHINT_SETTINGS[key] for key in ("outcomes", "results_confirmed")},
+    )
+    _expect("agreed_results", status, body, 200)
 
     status, body = client.call(
         "posting_preview", "GET", f"{ASSESS}/jobs/{state.job}/posting-preview"

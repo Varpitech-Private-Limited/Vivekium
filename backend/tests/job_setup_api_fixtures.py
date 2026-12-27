@@ -180,6 +180,29 @@ async def demo(world: fx.World) -> None:
     await sql(world, "UPDATE tenants SET is_demo = true WHERE id = :t", t=world.tenant)
 
 
+#: Five complete agreed results (build document section 3).
+AGREED_RESULTS = [
+    {"id": f"o{n}", "text": f"Ledger books moved {n}", "definition": "Every book moved.",
+     "how_checked": "From the migration log.", "result_type": "Date", "target": "By March",
+     "importance": "High", "source": "edited"}
+    for n in range(1, 6)
+]
+
+
+async def confirm_agreed_results(world: fx.World, job_id=None) -> None:
+    """The company confirmed the five agreed results: publish waits for it."""
+    import json  # noqa: PLC0415
+
+    await sql(
+        world,
+        "INSERT INTO job_vhint_settings (id, tenant_id, job_id, outcomes_json, "
+        "results_confirmed_at) VALUES (gen_random_uuid(), :t, :j, CAST(:o AS jsonb), now()) "
+        "ON CONFLICT (job_id) DO UPDATE SET outcomes_json = EXCLUDED.outcomes_json, "
+        "results_confirmed_at = now()",
+        t=world.tenant, j=job_id or world.job, o=json.dumps(AGREED_RESULTS),
+    )
+
+
 async def sql(world: fx.World, statement: str, **params) -> None:
     """One committed write under the bypass scope, for state a test sets up."""
     async with fx.sessions()() as session:

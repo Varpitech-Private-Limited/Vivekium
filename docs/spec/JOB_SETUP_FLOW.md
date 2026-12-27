@@ -12,7 +12,8 @@ Create Job (a DRAFT, always, with its JD)
   -> Skills step: add / paste / rename / move / remove   per-bucket capability
   -> Save Skills: ONE Sutra context call, then one transaction
   -> Final Job Posting: GET .../posting-preview
-  -> Publish and lock: JD + saved skills (+ requisition approval where asked)
+  -> Publish and lock: JD + saved skills + five confirmed agreed results
+                       (+ requisition approval where asked)
                        LOCKS JD + Skills, immutable snapshot; 30 days start
   -> Hold / Close (the 30 days go on); after 30 days: Activate as new job
   -> first candidate start binds the conversation to the snapshot
@@ -25,7 +26,7 @@ Every "is it done" question is derived from the tables, never from a stamp:
 | Are the skills saved? | `jobs.framework_approved_at` AND `jobs.assessment_context_json` | `assessment_contract.skills_saved` |
 | Is the job locked? | a `job_skill_snapshots` row (not `cycle`) exists | `assessment_contract.is_locked`, `frozen_since` |
 | Ready for candidates? | skills saved | `skills.refresh_setup_status` writes `assessment_status` |
-| May it publish? | the JD and saved skills, every missing one named; then the requisition approval | `api/jobs._publication_blocked`, `hiring_approvals.publication_refusal` |
+| May it publish? | the JD, saved skills and the five confirmed agreed results, every missing one named; then the requisition approval | `api/jobs._publication_blocked`, `hiring_approvals.publication_refusal` |
 | May a draft be asked for? | the title and a JD body of at least `SKILLS_DRAFT_MIN_JD_WORDS` | `generation_sufficiency.skills_draft_input_state` |
 
 `framework_approved_at` means "skills saved at" (a persisted name is not renamed for copy).
@@ -34,7 +35,9 @@ Every "is it done" question is derived from the tables, never from a stamp:
 
 ### 2.1 Create Job
 
-`POST /api/v1/jobs` saves a DRAFT. `jd_markdown` is required and may not be headings only. `publish: true` is a 422 naming the separate publish step. Whoever creates a job joins its team in their own role (`job_team.assign_creator`; the Company Owner needs no seat), and active colleagues named on the form join it too (`job_team.sync_named`). The one dispatch is Sutra's skills draft from the JD, after the commit (`skills.after_jd_saved`); a JD too thin to draft from is recorded as the draft's `failed` state with a fixed sentence (the create succeeded, and a recorded state stops the sweep re-selecting the job). `POST /api/v1/jobs/generate-jd` runs the credit gate before the writer, commits its reads so no transaction is held while the model writes, and writes the draft in a new transaction under the company's RLS scope after asking the credit gate again (`services/ai_writer`). It and the team-review rewrite share a limit of 20 calls an hour per company (429).
+`POST /api/v1/jobs` saves a DRAFT. `jd_markdown` is required and may not be headings only. `publish: true` is a 422 naming the separate publish step. Whoever creates a job joins its team in their own role (`job_team.assign_creator`; the Company Owner needs no seat), and active colleagues named on the form join it too (`job_team.sync_named`). The one dispatch is Sutra's skills draft from the JD, after the commit (`skills.after_jd_saved`); a JD too thin to draft from is recorded as the draft's `failed` state with a fixed sentence (the create succeeded, and a recorded state stops the sweep re-selecting the job). `POST /api/v1/jobs/generate-jd` runs the credit gate before the writer, commits its reads so no transaction is held while the model writes, and writes the draft in a new transaction under the company's RLS scope after asking the credit gate again (`services/ai_writer`). It and the team-review rewrite share a limit of 20 calls an hour per company (429). Every field it takes is public (build document item 11): title, skills, duties, level, reporting line, department and experience band. There is no private brief. The leaders' saved statements are read only to check the draft, never sent: a model draft that repeats one of their sentences is sent back once, and a document that still repeats one (typed into the skills or duties) is refused with a 422 (`jd_generation.private_sentences`).
+
+The create screen shows the five levels with their definitions and no examples or years, and can suggest a level from the duties and reporting line (`POST /api/v2/vhint/level-suggestion`, fixed rules; [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 6). The client may keep another level; a lower one is named in the report.
 
 ### 2.3 The Skills step
 
@@ -56,7 +59,7 @@ Every "is it done" question is derived from the tables, never from a stamp:
 
 ### 2.6 Publish
 
-`POST /api/v1/jobs/{id}/publish` is the only way a job goes live. Today it names every missing step ("Before this job can be published, write and save the job description and save the skills."), writes PUBLISHED, and dispatches `pickready.run_matching` and `pickready.index_document` after the commit, so a rolled-back publish starts nothing. That automatic matching run waits quietly until the evaluation inputs are complete; publishing itself never waits (W-92: [HIRING_WORKFLOW.md](HIRING_WORKFLOW.md) section 2). Authorization runs the RBAC chain in the handler so a caller stopped by the job's state is told the missing steps; a scope refusal is never told them.
+`POST /api/v1/jobs/{id}/publish` is the only way a job goes live. Today it names every missing step ("Before this job can be published, write and save the job description, save the skills and confirm the five agreed results."; the agreed results are [V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 6), deletes the uploaded KPI file and pasted results text so only the agreed results stay, writes PUBLISHED, and dispatches `pickready.run_matching` and `pickready.index_document` after the commit, so a rolled-back publish starts nothing. That automatic matching run waits quietly until the evaluation inputs are complete; publishing itself never waits (W-92: [HIRING_WORKFLOW.md](HIRING_WORKFLOW.md) section 2). Authorization runs the RBAC chain in the handler so a caller stopped by the job's state is told the missing steps; a scope refusal is never told them.
 
 ### 2.7 The lock and the snapshot
 

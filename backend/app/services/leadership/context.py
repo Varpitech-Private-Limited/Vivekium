@@ -78,6 +78,7 @@ __all__ = [
     "active_company_leaders",
     "active_head",
     "company_input",
+    "private_statements",
     "company_profiles",
     "company_stand_in",
     "context_digest",
@@ -410,6 +411,22 @@ async def company_input(session: AsyncSession, tenant_id: uuid.UUID) -> list[Lea
         return own
     stand_in = await company_stand_in(session, tenant_id)
     return [stand_in] if stand_in is not None else []
+
+
+async def private_statements(session: AsyncSession, tenant_id: uuid.UUID) -> list[str]:
+    """Every leadership text this company saved, every version: private input
+    a public job description must never repeat (build document item 11)."""
+    rows = (
+        await session.execute(
+            select(
+                LeadershipProfile.goals,
+                LeadershipProfile.company_requirements,
+                LeadershipProfile.department_requirements,
+                LeadershipProfile.ideal_employee_expectations,
+            ).where(LeadershipProfile.tenant_id == tenant_id)
+        )
+    ).all()
+    return [text for row in rows for text in row if text]
 
 
 async def resolve_for_job(session: AsyncSession, job: Any) -> LeadershipContext | None:
