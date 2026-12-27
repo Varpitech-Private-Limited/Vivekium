@@ -100,12 +100,14 @@ async def test_the_screen_is_served_one_text_and_a_start_without_it_is_refused(
         assert [
             (row.assessment_mode, row.consent_version, row.report_download) for row in consents
         ] == [("conversational", "2026-12-28.2", "consented")]
+        # No per-item Stage B list: the one catalogue row is the start
+        # screen's audio consent (owner, 2026-12-28), with its version.
         stage_b = await cw.committed(
             factory,
-            "SELECT count(*) AS n FROM candidate_consents WHERE candidate_id = :c",
+            "SELECT item_key, item_version FROM candidate_consents WHERE candidate_id = :c",
             c=str(candidate.candidate_id),
         )
-        assert stage_b[0].n == 0
+        assert [tuple(row) for row in stage_b] == [("assessment_audio", 1)]
     finally:
         await cw.cleanup(factory, world)
 

@@ -210,10 +210,11 @@ async def test_a_restarted_assessment_is_charged_once(candidate) -> None:
         await cw.cleanup(factory, world)
 
 
-async def test_a_withdrawal_closes_every_earlier_consent_and_a_new_tick_never_reopens_video(
+async def test_a_withdrawal_closes_the_consent_and_a_new_tick_never_reopens_video(
     candidate,
 ) -> None:
-    """v2 consent, then the AI interview's v3 consent, then support withdraws,
+    """v2 consent, then the start screen's consent replaces it in place (no
+    video consent is carried over since 2026-12-28), then support withdraws,
     then the candidate consents again: the video stays closed."""
     factory = cw.sessions()
     world = await cw.seed(factory, candidate_id=candidate.candidate_id, consented=True)
@@ -244,7 +245,7 @@ async def test_a_withdrawal_closes_every_earlier_consent_and_a_new_tick_never_re
                 "FROM assessment_consents WHERE job_candidate_link_id = :l ORDER BY consented_at",
                 l=str(world.link),
             )
-            assert [tuple(row) for row in words] == [("withdrawn", True), ("withdrawn", True)]
+            assert [tuple(row) for row in words] == [("withdrawn", True)]
             assert http.post(url, json={"agreed": True}).status_code == 200
         shared = await in_scope(lambda s: report_access.load_sharing(s, world.link))
         no_video = (403, report_access.VIDEO_NOT_SHARED)

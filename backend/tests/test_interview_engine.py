@@ -961,7 +961,8 @@ def test_the_violation_events_are_in_the_proctoring_catalog() -> None:
 
     for event in turns.VIOLATION_EVENTS.values():
         spec = catalog.spec_for(event)
-        assert not spec.client_emittable and not spec.terminates
+        # Nothing noted ends a conversation since 2026-12-28: there is no `terminates`.
+        assert not spec.client_emittable
 
 
 # ── Lost internet: the clock stops, a new code, a similar question, twice only ──
