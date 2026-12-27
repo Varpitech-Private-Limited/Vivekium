@@ -345,3 +345,27 @@ def test_every_new_measure_is_honest_when_empty(co: World) -> None:
             card = cards[metric_id]
             assert card["value"] is None, metric_id
             assert card["status"] in (dictionary.WAITING, dictionary.NOT_APPLICABLE), metric_id
+
+
+def test_an_earlier_job_outside_the_readers_scope_is_not_named(co: World) -> None:
+    from app.models.enums import Role
+
+    department = uuid.uuid4()
+    co.sql("INSERT INTO company_departments (id, tenant_id, name, normalized_name) "
+           "VALUES (:d, :t, 'Engineering', 'engineering')", d=department)
+    earlier = co.job("Secret search", approved="2026-10-01", department="Finance")
+    renewed = co.job("Engineer", approved="2026-11-15", department_id=department)
+    co.sql("UPDATE jobs SET previous_job_id = :p WHERE id = :j", p=earlier, j=renewed)
+    head = co.person(Role.functional_head, "Farah Head", department)
+    co.sql("UPDATE users SET permissions_json = '{\"view_intelligence_dashboards\": true}' "
+           "WHERE id = :u AND tenant_id = :t", u=head.user_id)
+    from tests.intelligence_world import NOW, _filters, engine
+
+    seen = co.scoped(lambda s: engine.detail(s, head, "jobs_activated_as_new", _filters({}), now=NOW))
+    assert [r["label"] for r in seen["records"]] == ["Engineer"]
+    assert "Secret search" not in json.dumps(seen, default=str)
+    # Its publishing date is not read either, so no days added are made from it.
+    assert co.cards(user=head)["new_job_days_added"]["value"] is None
+    # The owner may see both jobs, whatever the filter.
+    named = co.records("jobs_activated_as_new", job_id=renewed)
+    assert [r["label"] for r in named] == ["Engineer, activated from Secret search"]

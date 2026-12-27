@@ -46,10 +46,12 @@ STATUS_DISPLAY: dict[str, str] = {
 }
 
 
-async def _visible_jobs(session: AsyncSession, user: Any, alias: str) -> tuple[str, dict[str, Any]]:
+async def _visible_jobs(
+    session: AsyncSession, user: Any, alias: str, prefix: str = "scope"
+) -> tuple[str, dict[str, Any]]:
     """The SQL predicate for the jobs whose figures this reader may see."""
     access = await job_access.load(session, user)
-    return access.scope(caps.VIEW_INTELLIGENCE_DASHBOARDS).sql(alias)
+    return access.scope(caps.VIEW_INTELLIGENCE_DASHBOARDS).sql(alias, prefix)
 
 
 @dataclass(frozen=True)
@@ -78,6 +80,9 @@ class Context:
     now: datetime
     job_where: str
     params: dict[str, Any] = field(default_factory=dict)
+    #: The jobs the reader may see, over alias `p`, whatever the filters: an
+    #: earlier job a job was activated from is named only inside this.
+    earlier_where: str = "FALSE"
 
     @property
     def today(self) -> date:
@@ -101,6 +106,8 @@ async def context(
     now = now or datetime.now(timezone.utc)
     config = await intelligence_config.load(session, user.tenant_id)
     visible, params = await _visible_jobs(session, user, "j")
+    earlier, earlier_params = await _visible_jobs(session, user, "p", "earlier")
+    params |= earlier_params
     today = config.conventions.day(now)
     where = [f"j.tenant_id = :tid AND ({visible})"]
     params |= {"tid": str(user.tenant_id), "tz": config.conventions.timezone, "now": now, "today": today}
@@ -124,7 +131,7 @@ async def context(
         "windows": config.windows(today),
         "requirement_fields": list(intelligence_requisitions.REQUIREMENT_FIELDS),
     }
-    ctx = Context(session, user, filters, config, now, " AND ".join(where), params)
+    ctx = Context(session, user, filters, config, now, " AND ".join(where), params, f"p.tenant_id = :tid AND ({earlier})")
     await _prepare(ctx)
     return ctx
 
@@ -477,7 +484,8 @@ _RELATIONS: dict[str, tuple[tuple[str, ...], str]] = {
                   FROM job_lifecycle_events h WHERE h.job_id = j.id AND h.kind = 'held') AS days_on_hold,
                (SELECT count(*) FROM job_candidate_links c
                  WHERE c.job_id = j.id AND c.carried_from_link_id IS NOT NULL) AS carried
-        FROM sj JOIN jobs j ON j.id = sj.job_id LEFT JOIN jobs p ON p.id = j.previous_job_id"""),
+        FROM sj JOIN jobs j ON j.id = sj.job_id
+        LEFT JOIN jobs p ON p.id = j.previous_job_id AND __EARLIER_SCOPE__"""),
     "charges": ((), f"""
         SELECT sj.*, e.job_candidate_link_id AS link_id, -e.subunits_delta / {SUBUNITS_PER_CREDIT}.0 AS credits,
                e.created_at, {_on('e.created_at', 'charged_on')}
@@ -564,7 +572,8 @@ def _with(ctx: Context, relations: set[str]) -> str:
 
     for name in sorted(relations):
         _add(name)
-    return "WITH " + ", ".join([_sj(ctx), *(f"{name} AS ({_RELATIONS[name][1]})" for name in needed)])
+    bodies = (_RELATIONS[name][1].replace("__EARLIER_SCOPE__", ctx.earlier_where) for name in needed)
+    return "WITH " + ", ".join([_sj(ctx), *(f"{name} AS ({body})" for name, body in zip(needed, bodies))])
 
 
 # ── One metric's expressions ─────────────────────────────────────────────────
