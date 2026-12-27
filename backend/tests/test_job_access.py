@@ -472,14 +472,18 @@ def test_a_recommendation_does_not_answer_with_the_report(world: World) -> None:
     assert given.status_code == 200, given.text
     assert set(given.json()) == {"job_id", "decision", "can_decide"}
     assert given.json()["decision"]["choice"] == "Hold"
-    # Whatever they choose, the refusal is the same: it must not say which word agrees.
+    # There is no V-HINT recommendation to agree with (build document section
+    # 10): the answer depends on the word alone and carries nothing of the report.
     said = {
-        (answer.status_code, answer.text)
-        for answer in (
-            world.call("cxo", "POST", f"{path}/manager-decision", json={"decision": word}) for word in spec.DECISIONS
-        )
+        word: world.call("cxo", "POST", f"{path}/manager-decision", json={"decision": word})
+        for word in spec.DECISIONS
     }
-    assert len(said) == 1 and said.pop()[0] == 422
+    assert {word: answer.status_code for word, answer in said.items()} == {
+        spec.DECISION_SHORTLIST: 200, spec.DECISION_HOLD: 200, spec.DECISION_NOT_SHORTLISTED: 422,
+    }
+    assert said[spec.DECISION_NOT_SHORTLISTED].json()["detail"] == "Give a short reason for Not shortlisted."
+    for word in (spec.DECISION_SHORTLIST, spec.DECISION_HOLD):
+        assert set(said[word].json()) == {"job_id", "decision", "can_decide"}
 
 
 def test_downloading_the_analysis_takes_the_right_to_read_it(world: World) -> None:
