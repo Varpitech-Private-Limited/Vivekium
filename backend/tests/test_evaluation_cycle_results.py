@@ -215,7 +215,7 @@ async def test_paper_grade_and_report_stay_in_the_cycle_the_person_was_matched_i
         assert report.settings_version == 1
         assert {"Payments Engineer", "Managerial"} <= set(body["job"].values())
         assert body["job"]["employer"].startswith("Conv ")
-        assert body["job"]["compensation"] == "Rs. 1,000,000 to Rs. 1,400,000"
+        assert body["job"]["pay"] == "Rs. 1,000,000 to Rs. 1,400,000 a year"
         words = json.dumps([body, model.requests])
         assert OUTCOMES[0]["text"] in words and cw.SKILLS["must_have"][0] in words
         assert "Later" not in words

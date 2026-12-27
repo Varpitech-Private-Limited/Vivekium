@@ -21,7 +21,7 @@ from app.services import (
     llm_router,
     report_access,
 )
-from app.services.vhint import analysis, evidence, generation, job_settings, spec
+from app.services.vhint import analysis, grades, evidence, generation, job_settings, spec
 from app.workers import tasks
 from harness.doubles.vhint_model import OUTCOMES, Model
 from tests import fake_s3
@@ -106,8 +106,10 @@ async def test_each_job_level_gets_the_whole_report(world, monkeypatch, grade) -
     )
     assert body["job"]["level"] == grade
     assert [p["label"] for p in body["parts"]] == [label for _key, label, _purpose in analysis.PARTS]
-    # Every sub-parameter reads High, so every level reads alike.
-    assert body["summary"]["overall"] == "High"
+    # Every level gets the whole report, its Overall combined in code.
+    assert body["summary"]["overall"] == grades.overall(
+        [p["grade"] for p in body["parts"]], body["parts"][0]["grade"]
+    )
     assert model.told("summary")[0]["job"]["level_focus"] == spec.LEVEL_FOCUS[grade]
 
 

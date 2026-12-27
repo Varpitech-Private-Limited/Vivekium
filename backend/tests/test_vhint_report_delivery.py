@@ -248,7 +248,7 @@ def test_every_key_of_the_report_is_decided_for_a_reader_without_the_detail() ->
 
 def test_a_key_nobody_decided_is_emptied() -> None:
     extended = payload()
-    extended["summary"]["new_note"] = "SECRET"
+    extended["parts"][0]["items"][0]["new_note"] = "SECRET"
     extended["new_section"] = {"text": "SECRET", "rows": ["SECRET"]}
     assert "SECRET" not in json.dumps(reading.without_detail(extended))
 
