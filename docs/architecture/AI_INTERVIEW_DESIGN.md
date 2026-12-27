@@ -78,7 +78,7 @@ Word count is `len(answer.split())` after trimming, counted in code.
 - Injected text is neutralised before any model sees it (writer, classifier, grader). The stored message keeps the original for the transcript.
 - `follow_up_budget` and `MAX_REASKS_PER_QUESTION` are gone.
 - Follow-up, redirect and warning texts are fixed sentences in `followup.py`. They are never presented as generated. A probe is the rubric's own probe question, written by the rubric writer and style checked.
-- Voice text never feeds the fast typing or quick answer rules: `respond` carries `input`, and only `typed` answers reach `proctoring_behaviour`.
+- Voice text never feeds the "whole answer appeared at once" note: `respond` carries `input`, and only `typed` answers reach `proctoring_behaviour`.
 
 ## 5. API contract (backend and frontend build against this)
 
@@ -116,7 +116,7 @@ With `INTERVIEW_STREAM_QUESTION` on (default off) and `Accept: application/x-ndj
 
 No number other than the question position and the clock reaches the candidate. No grade, score or label reaches any candidate route.
 
-Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate_rules` (no camera, no recording) and takes no `link_id`. `SystemCheckIn` drops `camera`; `microphone` is optional (missing mic only hides the mic button). Session creation reads the request headers and refuses anything but desktop Chrome or Edge with 422 `UNSUPPORTED_BROWSER_DETAIL` (`services/browser_policy.py`). `SessionOut`, `IngestOut` and `HeartbeatOut` carry no `pause`; `MonitoringStateIn` is `{handlers}` only. A batch is validated event by event: refused types come back in `IngestOut.refused` and the valid events are applied. Catalog adds `ABUSIVE_INPUT` and `PROMPT_INJECTION_ATTEMPT` (server only, Path C, recorded, never ends the session) and client events `KEYBOARD_SHORTCUT_BLOCKED` (Path C). Camera and mic Path P events become Path C server only, kept for old reports.
+Proctoring (`/api/v2/proctoring/...`): `config` returns the rewritten `candidate_rules` (no camera, no recording) and takes no `link_id`. `SystemCheckIn` drops `camera`; `microphone` is optional (missing mic only hides the mic button). Session creation reads the request headers and refuses anything but desktop Chrome or Edge with 422 `UNSUPPORTED_BROWSER_DETAIL` (`services/browser_policy.py`). `SessionOut`, `IngestOut` and `HeartbeatOut` carry no `pause`; `MonitoringStateIn` is `{handlers}` only. A batch is validated event by event: refused types come back in `IngestOut.refused` and the valid events are applied. Catalog adds `ABUSIVE_INPUT` and `PROMPT_INJECTION_ATTEMPT` (server only, Path C, recorded, never ends the session). Since 2026-12-28 there are no paths, no warnings, no shortcut note and no camera identifiers: [../spec/PROCTORING.md](../spec/PROCTORING.md).
 
 ## 6. Grading and the report
 

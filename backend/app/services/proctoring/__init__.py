@@ -1,5 +1,5 @@
 """Conversation notes: the candidate's browser reports, the server notes, the
-report states facts (docs/spec/conversation-notes.md; owner, 2026-12-28).
+report states facts (docs/spec/PROCTORING.md; owner, 2026-12-28).
 
 Package map, in pipeline order:
 

@@ -1,4 +1,4 @@
-"""Conversation notes routes (docs/spec/conversation-notes.md).
+"""Conversation notes routes (docs/spec/PROCTORING.md).
 
 Candidate routes: the session, its events and its heartbeat. Each one proves the caller is the candidate the
 application belongs to before it reads a row: the signed-in person is resolved

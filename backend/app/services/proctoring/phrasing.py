@@ -1,5 +1,5 @@
 """The Conversation notes sentence library (build document section 5, owner
-2026-12-28; docs/spec/conversation-notes.md).
+2026-12-28; docs/spec/PROCTORING.md).
 
 FACTS, IN PLAIN WORDS
 ---------------------

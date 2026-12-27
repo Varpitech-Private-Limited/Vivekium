@@ -1,4 +1,4 @@
-"""Conversation notes API shapes (docs/spec/conversation-notes.md).
+"""Conversation notes API shapes (docs/spec/PROCTORING.md).
 
 THE CANDIDATE SIDE IS EVENTS ONLY. `EventIn` carries an identifier, a time, a
 duration, a confidence and a small metadata object. There is no field for a

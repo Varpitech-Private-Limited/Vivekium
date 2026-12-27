@@ -73,7 +73,7 @@ At most one extra turn per main question. It never counts toward 25 or 15. The w
 - **Amazon Transcribe streaming**, `en-IN`, region `ap-south-1`. The browser connects by WebSocket on a short lived URL the backend presigns, only for the candidate's own live interview: 6 streams a minute, 300 seconds a stream, 60 minutes of stream time per interview. A stream is open only while the mic is on and closes on mic off, on send, after 20 seconds of silence and at 300 seconds.
 - **Audio is never written** to disk, S3, logs or any table.
 - **When voice is busy** (the account's stream limit, [../operations/TRANSCRIBE_STREAMING.md](../operations/TRANSCRIBE_STREAMING.md)): "Voice is busy. Type your answer or try the mic again shortly". The text stays, the interview never waits, the hit is logged and alarmed. Any other failure says so plainly, keeps the text and leaves typing; the clock runs.
-- Words added by voice never feed the fast typing or quick answer rules: only typed answers reach them.
+- Words added by voice never feed the "whole answer appeared at once" note: only typed answers reach it ([PROCTORING.md](PROCTORING.md)).
 - The draft autosaves. A reload restores the chat, the draft and the clock.
 
 ## 6. The clock and the end
