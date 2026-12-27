@@ -32,7 +32,7 @@ from app.models.candidate import JobCandidateLink
 from app.models.dual_mode import AssessmentConsent
 from app.models.job import Job
 from app.models.tenant import Tenant
-from app.models.vhint import JoinStayAnswers
+from app.models.vhint import JobVHintSettings, JoinStayAnswers
 from app.models.user import User
 from app.schemas.assessment_conversation import (
     AssessmentConsentIn,
@@ -552,11 +552,13 @@ async def accept_assessment_consent(
     return _consent_state(consent, conversation)
 
 
-# ── Join and Stay: the candidate's questions (spec section 18.4, V-56) ───────
+# ── Join and Stay: the candidate's questions (build document section 6) ──────
 #
-# A step after consent and before the timed questions: untimed, unproctored,
-# never graded by Miti, every question skippable. The employer's inputs (the
-# horizon, the needed-by date, the role offer) never cross these routes.
+# Never graded by Miti, every question skippable. The only employer input that
+# crosses these routes is the number of years in "stay for 3 years"; the
+# needed-by date and the role offer never do. The coverage engine schedules
+# the same questions (`join_stay.questions`) and stores answers through
+# `join_stay.clean_answer`, as these routes do.
 
 
 async def _join_stay_row(
@@ -568,13 +570,24 @@ async def _join_stay_row(
     return (await session.execute(query)).scalars().first()
 
 
+async def _horizon(session: AsyncSession, link: JobCandidateLink) -> int | None:
+    """The employer's expected years, for "What must be true for you to stay
+    for 3 years?". Only the number crosses; no other employer input does."""
+    inputs = (
+        await session.execute(
+            select(JobVHintSettings.join_stay_json).where(JobVHintSettings.job_id == link.job_id)
+        )
+    ).scalar()
+    return (inputs or {}).get("stay_horizon_years")
+
+
 def _join_stay_state(
-    row: JoinStayAnswers | None, conversation: AssessmentConversation
+    row: JoinStayAnswers | None, conversation: AssessmentConversation, horizon: int | None
 ) -> dict[str, Any]:
     finished = row is not None and row.finished_at is not None
     return {
         "intro": join_stay.INTRO,
-        "questions": join_stay.questions(),
+        "questions": join_stay.questions(horizon),
         "answers": dict(row.answers_json or {}) if row is not None else {},
         "finished": finished,
         # Never a hard gate: once the clock runs the candidate is never
@@ -612,7 +625,9 @@ async def get_join_stay(
     """The questions, the candidate's own answers so far, and whether the step
     is due."""
     link, _job, conversation = await _candidate_conversation(session, user, link_id)
-    return _join_stay_state(await _join_stay_row(session, link), conversation)
+    return _join_stay_state(
+        await _join_stay_row(session, link), conversation, await _horizon(session, link)
+    )
 
 
 @router.put("/conversations/links/{link_id}/join-stay")
@@ -622,8 +637,8 @@ async def save_join_stay_answer(
     user: CurrentUser = Depends(get_current_candidate),
     session: AsyncSession = Depends(get_candidate_db, scope="function"),
 ) -> dict[str, Any]:
-    """Save one answer, or a skip. Free text is stored with any sentence on a
-    protected topic removed (V-57)."""
+    """Save one answer, or a skip. The explanation is stored with any sentence
+    on a protected topic and any name removed (section 6)."""
     link, _job, conversation = await _candidate_conversation(session, user, link_id)
     _refuse_when_complete(conversation)
     try:
@@ -634,7 +649,7 @@ async def save_join_stay_answer(
     row.answers_json = {**(row.answers_json or {}), body.key: cleaned}
     row.updated_at = datetime.now(timezone.utc)
     await session.flush()
-    return _join_stay_state(row, conversation)
+    return _join_stay_state(row, conversation, await _horizon(session, link))
 
 
 @router.post("/conversations/links/{link_id}/join-stay/finish")
@@ -650,4 +665,4 @@ async def finish_join_stay(
         row.finished_at = datetime.now(timezone.utc)
         row.updated_at = row.finished_at
     await session.flush()
-    return _join_stay_state(row, conversation)
+    return _join_stay_state(row, conversation, await _horizon(session, link))
