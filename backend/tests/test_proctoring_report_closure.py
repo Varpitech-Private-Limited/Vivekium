@@ -33,9 +33,8 @@ from app.services import job_assessment_retention
 from app.services.proctoring import ingestion
 from app.services.proctoring import report as proctoring_report
 
+from app.models.proctoring import OUTCOME_ABANDONED
 from tests.test_proctoring_pipeline import (
-    CONFIG,
-    MS,
     _batch,
     _cleanup,
     _factory_or_skip,
@@ -64,8 +63,11 @@ async def _with_report(factory, fx: _Fx) -> None:
             async with superadmin_scope(s):
                 ps = await _load(s, fx)
                 await ingestion.ingest(
-                    s, ps,                     _batch(("INTEGRITY_CHECK_FAILED", CONFIG.integrity_failure_termination_seconds * MS)),
-                    now=datetime.now(timezone.utc), enqueue=fx.enqueue,
+                    s, ps, _batch(("WINDOW_FOCUS_LOST", 9_000)), now=datetime.now(timezone.utc),
+                )
+                await ingestion.end_session(
+                    s, ps, outcome=OUTCOME_ABANDONED, reason_code=None,
+                    now=datetime.now(timezone.utc),
                 )
                 await proctoring_report.generate(s, ps)
 
@@ -101,7 +103,7 @@ async def test_a_live_job_serves_the_report() -> None:
         await _with_report(factory, fx)
         report = await _get(factory, fx, _recruiter(fx))
         assert report.outcome
-        assert report.findings.camera
+        assert report.findings.screen_browser
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()

@@ -577,54 +577,35 @@ class Settings(BaseSettings):
     # candidate who declines the consent screen does not take the assessment.
     # RE-AFFIRMED by the owner on 2026-09-22 ("Proctoring remains mandatory"),
     # which is also the refusal of the pending request for a per-job on/off
-    # toggle. Do not add `proctoring_enabled`. The one feature flag below
-    # governs the AI-text detector only, because that signal is documented as
-    # unreliable and ships disabled.
+    # toggle. Do not add `proctoring_enabled`.
     #
     # No session is recorded since W-106 (camera and recording removed);
     # recordings stored before it are not played back and the media purge
     # deletes them (owner, 2026-12-28).
-    # No module in the proctoring pipeline carries a literal.
-    proctoring_max_warnings: int = 3
-    # Browser lockdown and focus (section 4.2).
+    # Conversation notes (owner, 2026-12-28): facts only, never a warning,
+    # never the end of a conversation, never a grade. No module in the
+    # pipeline carries a literal.
+    # Leaving the screen for less than this is not noted.
     proctoring_focus_loss_ignore_under_seconds: float = 2.0
     proctoring_display_check_interval_seconds: int = 60
-    # A session that ended without a Proctoring Report for this long is shown
-    # as "report could not be produced yet" and is re-dispatched by the hourly
-    # reconciler.
+    # A session that ended without its notes for this long is shown as "could
+    # not be produced yet" and is re-dispatched by the hourly reconciler.
     proctoring_report_overdue_minutes: int = 30
-    # Anti-tamper (section 9).
+    # The browser's heartbeat; a gap longer than GAP is stated in the notes,
+    # and two pages heartbeating within it is a second device.
     proctoring_heartbeat_interval_seconds: int = 10
     proctoring_heartbeat_gap_seconds: int = 30
-    proctoring_integrity_failure_termination_seconds: int = 60
-    # Behavioural capture (section 4.5). Thresholds compare the candidate
-    # against THEIR OWN baseline from their first answers, never a population.
-    proctoring_baseline_answers: int = 2
-    proctoring_fast_entry_multiplier: float = 3.5
-    proctoring_fast_entry_sustained_seconds: int = 10
-    # Nobody types this fast for a whole burst window: 25 keys a second is 300
-    # words a minute, twice a very fast typist.
-    proctoring_fast_entry_max_keys_per_second: int = 25
-    # P-33 (2026-11-30). One act counts once: an attempt-worthy event within
-    # this many seconds of the attempt just counted is the same act (switching
-    # tab also leaves full screen). "Answering in a very short time after a
-    # long gap": no keystroke for at least GAP seconds, then at least MIN_CHARS
-    # typed within MAX_SECONDS. Reasoned starting points, to be tuned on
-    # consented samples; settings so they move without a code change.
+    # One act counts once: leaving the screen again within this many seconds
+    # is the same act (switching tab also leaves full screen).
     proctoring_attempt_merge_seconds: int = 5
+    # "A whole answer appearing at once": no keystroke for at least GAP
+    # seconds, then at least MIN_CHARS typed within MAX_SECONDS; or an answer
+    # longer than MIN_LENGTH whose typed keys cover less than THRESHOLD of it.
     proctoring_quick_answer_gap_seconds: int = 90
     proctoring_quick_answer_min_chars: int = 100
     proctoring_quick_answer_max_seconds: int = 20
-    proctoring_uniform_span_chars: int = 200
-    proctoring_uniform_max_corrections: int = 5
-    proctoring_uniform_max_pause_seconds: float = 1.0
     proctoring_low_ratio_min_length: int = 150
     proctoring_low_ratio_threshold: float = 0.85
-    #: Below this share of the added characters the keystrokes were not recorded
-    #: (a reloaded page, a phone keyboard), which is stated and is no finding.
-    proctoring_keys_recorded_share: float = 0.5
-    proctoring_pause_gap_seconds: float = 2.0
-    proctoring_burst_window_seconds: int = 5
     proctoring_mouse_sample_hz: int = 10
     proctoring_max_keystroke_samples: int = 20_000
     proctoring_event_batch_max: int = 200
@@ -696,11 +677,6 @@ class Settings(BaseSettings):
     #: candidate may ask again. A run that runs out keeps what it wrote.
     assessment_paper_deadline_seconds: float = 480.0
 
-    #: The longest a blocking proctoring warning can stop the candidate's
-    #: clock for. The pause opens when the warning is issued and closes on the
-    #: candidate's acknowledgement, or here, whichever is first
-    #: (`services/assessment_conversation/pauses`).
-    assessment_warning_pause_max_seconds: int = 30
     #: The fewest words an AI evaluation's reasoning may carry. A bare verdict
     #: with a sentence attached is not a reasoning a recruiter can act on.
     assessment_evaluation_min_reasoning_words: int = 40
@@ -1194,13 +1170,6 @@ class Settings(BaseSettings):
             raise ValueError("SECURITY_CODE_MAX_ATTEMPTS must be at least 1")
         if self.security_code_resend_seconds < 1:
             raise ValueError("SECURITY_CODE_RESEND_SECONDS must be at least 1")
-        return self
-
-    @model_validator(mode="after")
-    def validate_proctoring_pause_rules(self) -> "Settings":
-        """A warning pause that cannot end is refused at boot."""
-        if self.assessment_warning_pause_max_seconds <= 0:
-            raise ValueError("ASSESSMENT_WARNING_PAUSE_MAX_SECONDS must be positive")
         return self
 
     @model_validator(mode="after")

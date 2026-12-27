@@ -1,50 +1,36 @@
-"""Every paste attempt is blocked, logged and shown in the proctoring report.
+"""Every paste attempt is refused, stored and counted in the Conversation notes.
 
-Master prompt, Phase 3: "Block paste, copy and drop everywhere (text boxes and
-Monaco). Log every attempt as a proctoring event and show it in the proctoring
-report." The browser refuses the action and reports it as
-`BLOCKED_ACTION_ATTEMPTED` with the action it refused in `metadata.action`
-(`frontend/lib/proctoring/lockdown`). The server:
+The browser refuses the action and reports it as `BLOCKED_ACTION_ATTEMPTED`
+with the action it refused in `metadata.action` (`frontend/lib/proctoring/
+lockdown`). The server stores EVERY refused action as its own row and the
+notes count the paste attempts (a paste or a drop) in one sentence.
 
-- stores EVERY attempt as its own row (Path C: never a warning, never an
-  ending), so the activity log lists each one;
-- counts them in the report on their own lines, one per kind, in a fixed
-  order (paste, copy or cut, drag and drop, anything else), after the one
-  sentence that says what is blocked, so a paste is never hidden inside a
-  total;
-- counts an action it does not recognise, or an attempt that named none,
-  under "another blocked action": still counted, never dropped.
-
-Counts are spelled out; no digit reaches the report.
+Changed on 2026-12-28 with the behaviour it pins: only paste attempts are a
+fact the owner asked for, so a refused copy, right-click or print is stored
+and not shown, and no attempt is a warning any more.
 """
 from __future__ import annotations
 
-import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from app.schemas.proctoring import EventBatchIn, EventIn
-from app.services.proctoring import catalog, ingestion, phrasing
+from app.services.proctoring import catalog, ingestion
 from app.services.proctoring import report as proctoring_report
 from app.services.proctoring.report import EventView
 
 from tests.test_proctoring_pipeline import _Fx, _cleanup, _events, _factory_or_skip, _load, _seed
 
-T0 = datetime(2026, 9, 24, 9, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 12, 28, 9, 0, tzinfo=timezone.utc)
 
 
 class _Ps:
-    """The slice of a session row the composer reads."""
-
     def __init__(self) -> None:
         self.started_at = T0
         self.consented_at = T0
         self.ended_at = T0 + timedelta(minutes=40)
         self.outcome = "completed"
-        self.warnings_used = 0
-        self.termination_reason = None
-        self.session_quality = "good"
 
 
 def _blocked(minute: int, action: str | None) -> EventView:
@@ -52,7 +38,7 @@ def _blocked(minute: int, action: str | None) -> EventView:
         event_type="BLOCKED_ACTION_ATTEMPTED",
         occurred_at=T0 + timedelta(minutes=minute),
         duration_ms=None,
-        path=catalog.PATH_C,
+        path=catalog.PATH_NOTED,
         warning_issued=False,
         warning_number=None,
         metadata={} if action is None else {"action": action, "via": "field"},
@@ -68,77 +54,29 @@ def _compose(actions: list[str | None]) -> dict:
     )
 
 
-def test_a_blocked_action_is_an_attempt_the_browser_reports() -> None:
-    spec = catalog.spec_for("BLOCKED_ACTION_ATTEMPTED")
-    assert spec.path == catalog.PATH_B and spec.client_emittable
+def test_a_paste_attempt_is_a_client_event() -> None:
+    assert "BLOCKED_ACTION_ATTEMPTED" in catalog.CLIENT_EMITTABLE
 
 
-def test_each_kind_is_itemised_in_a_fixed_order_after_the_blocked_sentence() -> None:
-    content = _compose(["copy", "paste", "drop", "paste", "cut", "context_menu", "paste"])
-    screen = content["findings"]["screen_browser"]
-    paste = phrasing.blocked_item_sentence(phrasing.BLOCKED_PASTE, times=3)
-    copy = phrasing.blocked_item_sentence(phrasing.BLOCKED_COPY, times=2)
-    drop = phrasing.blocked_item_sentence(phrasing.BLOCKED_DROP, times=1)
-    other = phrasing.blocked_item_sentence(phrasing.BLOCKED_OTHER, times=1)
-    for line in (paste, copy, drop, other):
-        assert line in screen, f"missing itemised line: {line!r}"
-    assert screen.index(paste) < screen.index(copy) < screen.index(drop) < screen.index(other)
-    assert "three times" in paste
-    # The summary sentence that says what is blocked comes first.
-    assert screen.index(paste) > 0
+def test_pastes_and_drops_are_counted_together() -> None:
+    content = _compose(["paste", "drop", "paste", "copy", "print", None])
+    assert content["findings"]["screen_browser"] == ["Tried to paste text into an answer three times."]
 
 
-def test_a_paste_alone_is_named_and_is_never_folded_into_a_total() -> None:
-    content = _compose(["paste"])
-    screen = content["findings"]["screen_browser"]
-    assert phrasing.blocked_item_sentence(phrasing.BLOCKED_PASTE, times=1) in screen
-    assert not any("copy or cut" in line for line in screen)
+def test_every_paste_attempt_has_its_own_row_in_the_activity_log() -> None:
+    content = _compose(["paste", "copy", "drop"])
+    assert [row["what_happened"] for row in content["activity_log"]] == [
+        "Tried to paste text", "Tried to paste text",
+    ]
 
 
-def test_every_attempt_has_its_own_row_in_the_activity_log() -> None:
-    content = _compose(["paste", "paste", "copy", None])
-    described = [row["what_happened"] for row in content["activity_log"]]
-    assert described.count("Tried to paste into an answer") == 2
-    assert described.count("Tried to copy or cut text") == 1
-    assert described.count("A blocked action was attempted") == 1
-    assert all(row["what_the_system_did"] == "Noted it" for row in content["activity_log"])
-
-
-@pytest.mark.parametrize(
-    ("metadata", "kind"),
-    [
-        ({"action": "paste"}, phrasing.BLOCKED_PASTE),
-        ({"action": " PASTE "}, phrasing.BLOCKED_PASTE),
-        ({"action": "copy"}, phrasing.BLOCKED_COPY),
-        ({"action": "cut"}, phrasing.BLOCKED_COPY),
-        ({"action": "drop"}, phrasing.BLOCKED_DROP),
-        ({"action": "developer_tools"}, phrasing.BLOCKED_OTHER),
-        ({"action": 7}, phrasing.BLOCKED_OTHER),
-        ({}, phrasing.BLOCKED_OTHER),
-        (None, phrasing.BLOCKED_OTHER),
-    ],
-)
-def test_an_unknown_or_missing_action_is_counted_as_another_blocked_action(
-    metadata, kind
-) -> None:
-    assert phrasing.blocked_kind(metadata) == kind
-
-
-def test_no_blocked_line_says_a_digit() -> None:
-    content = _compose(["paste"] * 12 + ["copy"] * 4)
-    for line in content["findings"]["screen_browser"]:
-        assert not re.search(r"\d", line), line
-
-
-def test_no_attempt_means_no_blocked_lines() -> None:
-    content = _compose([])
-    assert not any("Tried to" in line for line in content["findings"]["screen_browser"])
+def test_no_paste_attempt_means_no_paste_line() -> None:
+    content = _compose(["copy", "cut", None])
+    assert content["findings"]["screen_browser"] == ["Nothing was noted."]
 
 
 @pytest.mark.asyncio
-async def test_every_attempt_is_stored_and_one_batch_takes_one_warning() -> None:
-    """Five blocked actions in one batch are five rows, one warning (P-33),
-    and the report itemises them."""
+async def test_every_refused_action_is_stored_and_none_is_a_warning() -> None:
     from app.core.db import superadmin_scope
 
     engine, factory = await _factory_or_skip()
@@ -160,26 +98,17 @@ async def test_every_attempt_is_stored_and_one_batch_takes_one_warning() -> None
             async with s.begin():
                 async with superadmin_scope(s):
                     ps = await _load(s, fx)
-                    out = await ingestion.ingest(
-                        s, ps, batch, now=now, enqueue=fx.enqueue
-                    )
+                    out = await ingestion.ingest(s, ps, batch, now=now)
                     assert out.accepted == 5
-                    assert out.warning is not None and out.termination is None
-                    assert out.warnings_used == 1
                     rows = await _events(s, fx)
                     assert [row.event_type for row in rows] == ["BLOCKED_ACTION_ATTEMPTED"] * 5
-                    assert sum(row.warning_issued for row in rows) == 1
-                    assert sorted(row.metadata_json["action"] for row in rows) == [
-                        "copy", "drop", "paste", "paste", "print",
-                    ]
+                    assert not any(row.warning_issued for row in rows)
                     ps.outcome = "completed"
                     ps.ended_at = now
                     report = await proctoring_report.generate(s, ps)
-                    screen = report.report_content["findings"]["screen_browser"]
-                    assert phrasing.blocked_item_sentence(
-                        phrasing.BLOCKED_PASTE, times=2
-                    ) in screen
-                    assert fx.enqueued == []
+                    assert report.report_content["findings"]["screen_browser"] == [
+                        "Tried to paste text into an answer three times."
+                    ]
     finally:
         await _cleanup(factory, fx)
         await engine.dispose()

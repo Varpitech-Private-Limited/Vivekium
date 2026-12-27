@@ -1,16 +1,14 @@
-"""Proctoring API shapes (proctoring-spec-doc.md sections 5, 7, 8, 9).
+"""Conversation notes API shapes (docs/spec/conversation-notes.md).
 
 THE CANDIDATE SIDE IS EVENTS ONLY. `EventIn` carries an identifier, a time, a
 duration, a confidence and a small metadata object. There is no field for a
-frame, an image, a descriptor of anything but a face at session creation, or
-any text a candidate typed: keystroke capture arrives as timing offsets on the
+frame, an image, a sound or any text a candidate typed: keystroke capture arrives as timing offsets on the
 answer itself (`schemas/assessments.AnswerBehaviourIn`), never as characters.
 
-THE RECRUITER SIDE IS WORDS ONLY. `ProctoringReportOut` has no numeric field
+THE EMPLOYER SIDE IS WORDS ONLY. `ProctoringReportOut` has no numeric field
 at any path, because it travels inside the delivered V-HINT payload under
-`schemas/reports.NumberFreeDelivery`, and because the specification's own
-language rule (section 7.1) forbids counts, timings and confidences in the
-recruiter's view. Counts are spelled out; durations are approximate.
+`schemas/reports.NumberFreeDelivery`. The facts the owner asked to note (how
+many times, how many seconds away) are spelled out in words.
 """
 from __future__ import annotations
 
@@ -38,11 +36,8 @@ __all__ = [
     "SessionCreateIn",
     "SessionOut",
     "ProctoringConfigOut",
-    "WarningAckOut",
     "EventIn",
     "EventBatchIn",
-    "WarningOut",
-    "TerminationOut",
     "IngestOut",
     "MonitoringStateIn",
     "HeartbeatIn",
@@ -105,19 +100,10 @@ class SessionCreateIn(BaseModel):
         return value
 
 
-class WarningAckOut(BaseModel):
-    """POST /proctoring/sessions/{id}/warnings/ack. `resumed` is true when a
-    warning pause was open and this acknowledgement closed it."""
-
-    resumed: bool
-
-
 class SessionOut(BaseModel):
     session_id: uuid.UUID
     conversation_id: uuid.UUID
     status: str
-    warnings_used: int
-    max_warnings: int
     consented_at: datetime
     #: The browser-side thresholds (`services/proctoring/config.CLIENT_FIELDS`).
     config: dict[str, Any]
@@ -127,7 +113,6 @@ class ProctoringConfigOut(BaseModel):
     """GET /proctoring/config."""
 
     config: dict[str, Any]
-    max_warnings: int
     #: The monitoring rules in plain language, composed by the server from
     #: the same numbers it enforces (`phrasing.candidate_rules`). The consent
     #: screen renders these; it never words a rule itself.
@@ -200,42 +185,20 @@ class EventBatchIn(BaseModel):
         return self._refused
 
 
-class WarningOut(BaseModel):
-    """A warning the SERVER issued on this batch (section 8.3)."""
-
-    number: int
-    max_warnings: int
-    event_type: str
-    #: The whole message, specific and actionable, composed server-side.
-    message: str
-    #: True on the last warning. Later attempts are recorded without one, and
-    #: the assessment carries on (owner, 2026-12-21).
-    final: bool
-
-
-class TerminationOut(BaseModel):
-    reason_code: str
-    #: Plain language, for the candidate's screen.
-    message: str
-
-
 class IngestOut(BaseModel):
+    """A batch stored. Nothing here is a warning or an ending: a note never
+    reaches the candidate's screen (owner, 2026-12-28)."""
+
     accepted: int
-    warnings_used: int
-    max_warnings: int
     status: str
-    warning: WarningOut | None = None
-    termination: TerminationOut | None = None
     #: The identifiers of events refused from this batch ("invalid" when the
     #: event did not name one); the rest were applied.
     refused: list[str] = Field(default_factory=list)
 
 
 class MonitoringStateIn(BaseModel):
-    """The browser's own self-check (section 9): are the page's monitoring
-    handlers still live. A False is recorded once per session as a Path C note;
-    the browser's own integrity module escalates on its own clock. No camera or
-    microphone is monitored since W-106."""
+    """The browser's own self-check: are the page's handlers still live. A
+    False is noted once per session as a gap in what could be checked."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -248,15 +211,16 @@ class HeartbeatIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     monitoring: MonitoringStateIn = Field(default_factory=MonitoringStateIn)
+    #: A random id the page draws once and keeps for its life. Two ids
+    #: heartbeating together are a second device (`ingestion._second_device`).
+    page_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")
 
 
 class HeartbeatOut(BaseModel):
     status: str
-    warnings_used: int
     server_time: datetime
     #: Seconds the client should wait before the next heartbeat.
     interval_seconds: int
-    termination: TerminationOut | None = None
 
 
 # ── The report (section 7) ───────────────────────────────────────────────────
@@ -264,7 +228,9 @@ class HeartbeatOut(BaseModel):
 
 class ProctoringFindingsOut(BaseModel):
     screen_browser: list[str]
-    camera: list[str]
+    #: Nothing is written here since 2026-12-28 (no camera). Kept, empty, for
+    #: notes stored before and for `vhint/reading.py`, which still reads it.
+    camera: list[str] = Field(default_factory=list)
     audio: list[str]
     answer_patterns: list[str]
 

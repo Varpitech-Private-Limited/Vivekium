@@ -50,5 +50,5 @@ def test_no_video_url_setting_remains() -> None:
     from app.core.config import Settings
 
     fields = set(Settings.model_fields)
-    assert "proctoring_max_warnings" in fields, "the settings listing went vacuous"
+    assert "proctoring_heartbeat_gap_seconds" in fields, "the settings listing went vacuous"
     assert not {f for f in fields if f.startswith("video_") and f.endswith("_url_ttl_seconds")}

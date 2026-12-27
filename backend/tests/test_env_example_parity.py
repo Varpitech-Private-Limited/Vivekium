@@ -62,30 +62,15 @@ INTERNAL_ONLY: dict[str, frozenset[str]] = {
     # two environments monitor candidates differently; each moves in a
     # reviewed change to config.py, never in an environment file.
     "proctoring thresholds, served to the browser from one definition": frozenset({
-        
-        
-        "PROCTORING_BASELINE_ANSWERS",
-        "PROCTORING_BURST_WINDOW_SECONDS",
         "PROCTORING_DISPLAY_CHECK_INTERVAL_SECONDS",
-        "PROCTORING_EVENT_BATCH_MAX", 
-        
-        "PROCTORING_FAST_ENTRY_MULTIPLIER", "PROCTORING_FAST_ENTRY_MAX_KEYS_PER_SECOND",
-        "PROCTORING_FAST_ENTRY_SUSTAINED_SECONDS", "PROCTORING_ATTEMPT_MERGE_SECONDS",
+        "PROCTORING_EVENT_BATCH_MAX",
+        "PROCTORING_ATTEMPT_MERGE_SECONDS",
         "PROCTORING_QUICK_ANSWER_GAP_SECONDS", "PROCTORING_QUICK_ANSWER_MIN_CHARS",
         "PROCTORING_QUICK_ANSWER_MAX_SECONDS", "PROCTORING_FOCUS_LOSS_IGNORE_UNDER_SECONDS",
         "PROCTORING_HEARTBEAT_GAP_SECONDS", "PROCTORING_HEARTBEAT_INTERVAL_SECONDS",
-        
-        "PROCTORING_INTEGRITY_FAILURE_TERMINATION_SECONDS", 
         "PROCTORING_LOW_RATIO_MIN_LENGTH",
-        "PROCTORING_LOW_RATIO_THRESHOLD", "PROCTORING_KEYS_RECORDED_SHARE", "PROCTORING_MAX_KEYSTROKE_SAMPLES",
-        "PROCTORING_MAX_WARNINGS", "PROCTORING_MOUSE_SAMPLE_HZ",
-        
-        
-        "PROCTORING_PAUSE_GAP_SECONDS",
-        
-        
-        "PROCTORING_UNIFORM_MAX_CORRECTIONS",
-        "PROCTORING_UNIFORM_MAX_PAUSE_SECONDS", "PROCTORING_UNIFORM_SPAN_CHARS",
+        "PROCTORING_LOW_RATIO_THRESHOLD", "PROCTORING_MAX_KEYSTROKE_SAMPLES",
+        "PROCTORING_MOUSE_SAMPLE_HZ",
     }),
     # What a candidate is asked, for how long and at what weight. A value that
     # differed between deployments would make two candidates for one job sit

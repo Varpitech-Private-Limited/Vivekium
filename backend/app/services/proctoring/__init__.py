@@ -1,21 +1,20 @@
-"""Proctoring: the candidate's browser detects, the server decides, the report
-describes (proctoring-spec-doc.md).
+"""Conversation notes: the candidate's browser reports, the server notes, the
+report states facts (docs/spec/conversation-notes.md; owner, 2026-12-28).
 
 Package map, in pipeline order:
 
     config.py      every threshold, read once from Settings; the client subset
-    catalog.py     the event vocabulary with its consequence path (A, B, C)
-    gate.py        the two questions the assessment API asks: may this
-                   conversation proceed, and has it been terminated
-    state.py       the shared state on `core/kv.py`: warning counter, cooldowns,
-                   consecutive-evidence counters, heartbeats
-    ingestion.py   batch ingestion, server-side classification, warning and
-                   termination decisions
-    behaviour.py   keystroke and mouse aggregates against the candidate's own
-                   baseline, evaluated at submission
-    phrasing.py    the recruiter-facing sentence library and the candidate
-                   warning messages
-    report.py      the report generator and the V-HINT Analysis join
+    catalog.py     the noted facts and who may send each
+    gate.py        may this conversation proceed (a consented session)
+    state.py       the shared state on `core/kv.py`: the merge window, the
+                   once-per-session markers, the page that last heartbeated
+    ingestion.py   batch ingestion, the heartbeat, a second device
+    behaviour.py   whether a whole answer appeared at once
+    phrasing.py    the sentences the employer and the candidate read
+    report.py      the notes and the V-HINT Analysis join
+
+A note never warns the candidate, never ends the conversation and never
+changes a grade.
 
 Nothing in this package is imported by any scorer, by the Tatva matrix, by
 Miti, by the dashboard or by any ranking query (principle P3), and

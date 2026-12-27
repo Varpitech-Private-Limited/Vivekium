@@ -1,45 +1,34 @@
-"""The Proctoring Report (section 7) and its join onto the V-HINT Analysis.
+"""The Conversation notes (build document sections 5 and 8) and their join
+onto the V-HINT Analysis.
 
-WORDS, ORDERED, HEDGED
-----------------------
-Every field of the report is a sentence, a list of sentences or a table of
-sentences. Counts are spelled out and durations are approximate, through
+FACTS, IN WORDS, IN ORDER
+-------------------------
+Every field is a sentence, a list of sentences or a table of sentences, from
 `phrasing.py`; the only digits are the clock times in the date line and the
-activity log, which this module renders itself. "Ordering carries the
-weight": within each findings group the most significant thing comes first
-(a termination, then a warned occurrence, then an unwarned one, then a note),
-and the summary opens with the single most significant finding of the whole
-session. No icon, no colour, no column of severities.
+activity log, which this module renders itself. Only the facts the owner
+asked for are shown (owner, 2026-12-28): time away from the screen, paste
+attempts, a second device, another voice, a whole answer appearing at once,
+and any stretch that could not be checked. The notes never change a grade.
 
 WHAT COUNTS AS AN OCCURRENCE
 ----------------------------
-Events of one type are folded into one sentence: "A phone was visible on
-camera twice, for about a minute." The count excludes repeats the server
-recorded inside a cooldown or after a once-per-session marker (they are the
-same phone, still there), while the duration includes them (it was there
-that long). Two identifiers that read the same to a recruiter, a fullscreen
-exit and a focus loss, or a brief and a moderate absence, fold into one
-family so the report never says the same sentence twice.
+Events of one fact fold into one sentence: "Left the conversation screen three
+times, for forty-seven seconds in total." Leaving full screen and leaving the
+window are one fact, and one act inside the merge window counts once while its
+seconds still count (`ingestion.NOTE_SAME_ACT`).
 
-GAPS ARE STATED. A heartbeat gap, a degraded device, an unavailable analysis
-service, a pause while a camera or microphone was restored: each is a sentence
-in the findings and sets `monitoring_was_incomplete`, because a report that was
-blind for a while and says "no issues" is the false clean report section 9
-forbids.
+ROWS OF SESSIONS BEFORE 2026-12-28 ARE READ SAFELY. A stored identifier this
+catalog no longer has (the camera, face, identity, device-pause, fast-typing
+and pointer identifiers, among others) is SKIPPED: never shown, never an
+error. Two are mapped onto the fact they always were: `SECOND_VOICE_DETECTED`
+onto `SECOND_VOICE_HEARD`, and `QUICK_ANSWER_AFTER_GAP` and `LOW_TYPED_RATIO`
+onto `WHOLE_ANSWER_AT_ONCE`.
 
-BLOCKED ACTIONS ARE ITEMISED (master prompt, Phase 3). After the one sentence
-that says what is blocked and how often it was tried, a line per kind: paste,
-copy or cut, drag and drop, and everything else. The activity log carries
-every attempt on its own row. Blocking stops an ordinary candidate, not a
-determined one, and the report never says otherwise.
+GAPS ARE STATED. A heartbeat gap or the page's checks stopping is a sentence
+and sets `monitoring_was_incomplete`, because notes that were blind for a
+while and say "nothing was noted" would read as complete.
 
-SPEAKING DURING A QUESTION THAT DOES NOT TAKE A SPOKEN ANSWER is listed under
-Audio Monitoring every time it happened, and from
-`speech_highlight_threshold` occurrences it is also lifted into the summary.
-It never counts toward a warning or an ending, and the sentence says so.
-
-GENERATED ONCE. `generate` returns the existing row if one exists; the report
-is a record of a session that is over and does not change afterwards.
+GENERATED ONCE. `generate` returns the existing row if one exists.
 """
 from __future__ import annotations
 
@@ -59,8 +48,6 @@ from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
 from app.models.proctoring import (
     OUTCOME_ACTIVE,
-    OUTCOME_TERMINATED_WARNINGS,
-    QUALITY_GOOD,
     REPORT_VERSION,
     ProctoringEvent,
     ProctoringReport,
@@ -92,34 +79,18 @@ __all__ = [
 #: report and a schedule cannot drift into two different days.
 REPORT_TIMEZONE = config.PLATFORM_TIMEZONE
 
-#: Event types that read the same to a recruiter fold into one sentence.
+#: Identifiers that read as one fact fold into one sentence; the last three
+#: are identifiers of sessions before 2026-12-28.
 _FAMILY: dict[str, str] = {
     "FULLSCREEN_EXITED": "WINDOW_FOCUS_LOST",
-    "FACE_ABSENT_BRIEF": "FACE_ABSENT_MODERATE",
+    "SECOND_VOICE_DETECTED": "SECOND_VOICE_HEARD",
+    "QUICK_ANSWER_AFTER_GAP": "WHOLE_ANSWER_AT_ONCE",
+    "LOW_TYPED_RATIO": "WHOLE_ANSWER_AT_ONCE",
 }
 
-#: Server notes under which a stored event is a REPEAT rather than a new
-#: occurrence. Its duration still counts.
-_REPEAT_NOTES = frozenset(
-    {
-        ingestion.NOTE_WITHIN_COOLDOWN,
-        ingestion.NOTE_ALREADY_REPORTED,
-        # A second device loss while the assessment was already paused is the
-        # same interruption, not a new one.
-        ingestion.NOTE_ALREADY_PAUSED,
-        # Leaving full screen by switching tab is one act (P-33).
-        ingestion.NOTE_SAME_ACT,
-    }
-)
-
-#: The rows that recorded the end of a held exam. The hold was removed on
-#: 2026-12-21 (assessments are never paused); sessions from before keep them.
-_STOP_EVENTS = frozenset({catalog.RECRUITER_STOPPED, catalog.HOLD_ENDED_AT_CLOSURE})
-
-_RANK_TERMINATED = 0
-_RANK_WARNED = 1
-_RANK_UNWARNED = 2
-_RANK_NOTE = 3
+#: Server notes under which a stored event repeats an act already counted.
+#: Its seconds still count. The last two are on rows of sessions before.
+_REPEAT_NOTES = frozenset({ingestion.NOTE_SAME_ACT, "within_cooldown", "already_reported_this_session"})
 
 
 class ReportNotReady(RuntimeError):
@@ -134,6 +105,9 @@ class EventView:
     event_type: str
     occurred_at: datetime
     duration_ms: int | None
+    #: As stored. Every row since 2026-12-28 is `catalog.PATH_NOTED` with no
+    #: warning; older rows keep what they were. The composer reads none of
+    #: the three; `vhint/sections.py` builds views with them.
     path: str
     warning_issued: bool
     warning_number: int | None
@@ -152,56 +126,54 @@ class EventView:
         )
 
     @property
+    def camera_analysis_failing(self) -> bool:
+        """A row of a session before W-106, read by `vhint/sections.py`.
+        Nothing writes it now."""
+        return (
+            self.event_type == "SESSION_QUALITY_DEGRADED"
+            and self.metadata.get("note") == "camera_analysis_failing"
+        )
+
+    @property
+    def family(self) -> str:
+        return _FAMILY.get(self.event_type, self.event_type)
+
+    @property
     def is_repeat(self) -> bool:
         return self.metadata.get(ingestion.NOTE_KEY) in _REPEAT_NOTES
 
     @property
-    def opened_pause(self) -> bool:
-        return (
-            self.path == catalog.PATH_P
-            and self.metadata.get(ingestion.NOTE_KEY) == ingestion.NOTE_PAUSE_OPENED
-        )
-
-    @property
-    def resumed_pause(self) -> bool:
-        return (
-            self.event_type == catalog.DEVICE_RECOVERED
-            and self.metadata.get(ingestion.NOTE_KEY) == ingestion.NOTE_RESUMED
-        )
-
-    @property
-    def camera_analysis_failing(self) -> bool:
-        return (
-            self.event_type == "SESSION_QUALITY_DEGRADED"
-            and self.metadata.get("note") == phrasing.CAMERA_ANALYSIS_FAILING_NOTE
-        )
+    def shown(self) -> bool:
+        """Whether this row is a fact the notes show. A legacy identifier is
+        not, and neither is a conduct record, a focus loss too short to note
+        or a refused action that was not a paste."""
+        if not catalog.is_known(self.family):
+            return False
+        if catalog.spec_for(self.family).group == catalog.GROUP_NOT_SHOWN:
+            return False
+        if self.metadata.get(ingestion.NOTE_KEY) == ingestion.NOTE_UNDER_IGNORE_WINDOW:
+            return False
+        if self.event_type == "BLOCKED_ACTION_ATTEMPTED":
+            return phrasing.is_paste(self.metadata)
+        return True
 
 
 @dataclass
 class _Finding:
     family: str
-    group: str
     first_at: datetime
     occurrences: int = 0
     duration_ms: int = 0
-    rank: int = _RANK_NOTE
+
+    @property
+    def group(self) -> str:
+        return catalog.spec_for(self.family).group
 
     @property
     def sentence(self) -> str:
         return phrasing.finding_sentence(
             self.family, times=self.occurrences, duration_ms=self.duration_ms or None
         )
-
-
-def _rank(event: EventView) -> int:
-    if event.path == catalog.PATH_A:
-        return _RANK_TERMINATED
-    if event.path == catalog.PATH_B:
-        return _RANK_WARNED if event.warning_issued else _RANK_UNWARNED
-    if event.path == catalog.PATH_P:
-        # A loss that paused the assessment had a consequence, like a warning.
-        return _RANK_WARNED if event.opened_pause else _RANK_UNWARNED
-    return _RANK_NOTE
 
 
 def _clock(moment: datetime, zone: ZoneInfo) -> str:
@@ -215,99 +187,28 @@ def _date_line(started: datetime, ended: datetime | None, zone: ZoneInfo) -> str
     return f"{day}, {_clock(started, zone)} to {_clock(ended, zone)}"
 
 
-def _fold(events: list[EventView]) -> dict[str, _Finding]:
-    """One finding per family, counts and durations folded in."""
+def _fold(events: list[EventView]) -> list[_Finding]:
+    """One finding per fact, counts and seconds folded in, first seen first.
+    Heartbeat gaps are stated one by one (`_gap_sentences`), not folded."""
     findings: dict[str, _Finding] = {}
     for event in sorted(events, key=lambda e: e.occurred_at):
-        family = _FAMILY.get(event.event_type, event.event_type)
-        finding = findings.get(family)
-        if finding is None:
-            finding = _Finding(
-                family=family, group=catalog.spec_for(event.event_type).group, first_at=event.occurred_at
-            )
-            findings[family] = finding
+        if event.family == "MONITORING_INTERRUPTED":
+            continue
+        finding = findings.setdefault(
+            event.family, _Finding(family=event.family, first_at=event.occurred_at)
+        )
         if not event.is_repeat:
             finding.occurrences += 1
         finding.duration_ms += int(event.duration_ms or 0)
-        finding.rank = min(finding.rank, _rank(event))
-    return findings
+    return list(findings.values())
 
 
-def _ordered(findings: dict[str, _Finding]) -> list[_Finding]:
-    return sorted(findings.values(), key=lambda f: (f.rank, f.first_at))
-
-
-def _pause_sentence(events: list[EventView]) -> str | None:
-    """The device pauses, counted from the events that opened and closed them."""
-    opened = sum(1 for e in events if e.opened_pause)
-    resumed = sum(1 for e in events if e.resumed_pause)
-    ended = any(e.event_type in catalog.DEVICE_REASONS for e in events)
-    return phrasing.pause_summary(pauses=opened, resumed=resumed, ended=ended)
-
-
-def _blocked_sentences(events: list[EventView]) -> list[str]:
-    """The blocked-action lines, one per kind that occurred, in a fixed order."""
-    counts: dict[str, int] = {}
-    for event in events:
-        if event.event_type == "BLOCKED_ACTION_ATTEMPTED":
-            kind = phrasing.blocked_kind(event.metadata)
-            counts[kind] = counts.get(kind, 0) + 1
+def _gap_sentences(events: list[EventView]) -> list[str]:
+    gaps = sorted((e for e in events if e.family == "MONITORING_INTERRUPTED"), key=lambda e: e.occurred_at)
     return [
-        phrasing.blocked_item_sentence(kind, times=counts[kind])
-        for kind in phrasing.BLOCKED_KINDS
-        if counts.get(kind)
+        phrasing.finding_sentence(gap.family, times=1, duration_ms=gap.duration_ms)
+        for gap in gaps
     ]
-
-
-def _system_sentences(events: list[EventView], ps_quality: str) -> list[str]:
-    """Pauses, monitoring gaps and device quality notes, stated plainly."""
-    sentences: list[str] = []
-    # First: the summary keeps only the first two gaps, and what the camera
-    # could not see matters more than how fast it ran.
-    if any(e.camera_analysis_failing for e in events):
-        sentences.append(phrasing.CAMERA_ANALYSIS_FAILING)
-    pause = _pause_sentence(events)
-    if pause is not None:
-        sentences.append(pause)
-    gaps = [e for e in events if e.event_type == "MONITORING_INTERRUPTED"]
-    for gap in sorted(gaps, key=lambda e: e.occurred_at):
-        sentences.append(phrasing.finding_sentence(gap.event_type, times=1, duration_ms=gap.duration_ms))
-    degraded = any(
-        e.event_type == "SESSION_QUALITY_DEGRADED"
-        and not e.camera_analysis_failing
-        for e in events
-    )
-    if degraded or ps_quality != QUALITY_GOOD:
-        sentences.append(phrasing.MONITORING_REDUCED_RATE)
-    # A phone the camera analysis could not see is not a phone that was absent:
-    # these sentences set `monitoring_was_incomplete`, so the report cannot
-    # read as an all-clear for a period the monitoring was blind.
-    if any(e.event_type == "INTEGRITY_CHECK_WARNING" for e in events):
-        sentences.append(phrasing.MONITORING_COMPONENT_STOPPED)
-    if any(e.event_type == "TYPING_TIMINGS_MISSING" for e in events):
-        sentences.append(phrasing.TYPING_NOT_RECORDED)
-    return sentences
-
-
-def _warned_sentence(ps_outcome: str, warnings: int, findings: list[_Finding]) -> str:
-    if ps_outcome == OUTCOME_TERMINATED_WARNINGS:
-        return (
-            f"The candidate broke the assessment rules {phrasing.count_word(warnings)}; "
-            "the assessment then waited for the hiring team and did not continue."
-        )
-    if any(f.rank == _RANK_TERMINATED for f in findings):
-        if warnings > 0:
-            return (
-                f"The candidate was warned {phrasing.count_word(warnings)} before "
-                "the assessment was ended by the system."
-            )
-        return "The assessment was ended by the system without any prior warning."
-    if warnings > 0:
-        return (
-            f"The candidate was warned {phrasing.count_word(warnings)} and "
-            "continued to the end of the assessment."
-        )
-    return "The candidate was not warned at any point."
 
 
 def compose(
@@ -317,92 +218,53 @@ def compose(
     ps: ProctoringSession,
     events: list[EventView],
 ) -> dict[str, Any]:
-    """The report content, from the session row and its events. Pure."""
+    """The notes, from the session row and its events. Pure."""
     zone = ZoneInfo(REPORT_TIMEZONE)
     started = ps.started_at or ps.consented_at
-    findings = _ordered(_fold(events))
-    substantive = [
-        f for f in findings
-        if f.group != catalog.GROUP_SYSTEM
-        and f.family != "BLOCKED_ACTION_ATTEMPTED"
-    ]
-    system = _system_sentences(events, ps.session_quality)
-
+    shown = [event for event in events if event.shown]
+    findings = _fold(shown)
     groups: dict[str, list[str]] = {
         catalog.GROUP_SCREEN: [],
-        catalog.GROUP_CAMERA: [],
         catalog.GROUP_AUDIO: [],
         catalog.GROUP_ANSWERS: [],
     }
-    blocked = next((f for f in findings if f.family == "BLOCKED_ACTION_ATTEMPTED"), None)
+    gaps = _gap_sentences(shown)
     for finding in findings:
-        if finding.group not in groups or finding is blocked:
-            continue
-        groups[finding.group].append(finding.sentence)
-    if blocked is not None and blocked.occurrences > 0:
-        # Section 7.2: the blocked-actions sentence appears ONLY when attempts
-        # occurred, and it says what is blocked, not that blocking is total.
-        # Then one line per kind, so a paste is never hidden inside a total.
-        groups[catalog.GROUP_SCREEN].append(blocked.sentence)
-        groups[catalog.GROUP_SCREEN].extend(_blocked_sentences(events))
+        if finding.group == catalog.GROUP_SYSTEM:
+            gaps.append(finding.sentence)
+        else:
+            groups[finding.group].append(finding.sentence)
+    facts = [line for lines in groups.values() for line in lines]
     for key, sentences in groups.items():
         if not sentences:
             groups[key] = [phrasing.NO_ISSUES]
 
-    # The summary: the overall picture in two to four sentences.
-    gaps = list(system)
-    summary_parts: list[str] = []
-    # Blocked attempts lead only when nothing else does: they flag the report too.
-    notable = substantive or ([blocked] if blocked is not None and blocked.occurrences > 0 else [])
-    if notable:
-        lead = notable[0].sentence
-        summary_parts.append("The most notable thing detected: " + lead[0].lower() + lead[1:])
-    else:
-        summary_parts.append(phrasing.no_concern(len(events)))
-    summary_parts.append(_warned_sentence(ps.outcome, ps.warnings_used, findings))
-    summary_parts.extend(gaps[:2])
-
-    activity: list[dict[str, str]] = []
-    for event in sorted(events, key=lambda e: e.occurred_at):
-        activity.append(
-            {
-                "time": _clock(event.occurred_at, zone),
-                "what_happened": phrasing.activity_description(event.event_type, event.metadata),
-                "how_long": (
-                    phrasing.duration_phrase(event.duration_ms)
-                    if event.duration_ms else "Momentary"
-                ),
-                "what_the_system_did": phrasing.system_action(
-                    path=event.path,
-                    warning_issued=event.warning_issued,
-                    warning_number=event.warning_number,
-                    terminated=event.path == catalog.PATH_A
-                    or event.event_type in _STOP_EVENTS,
-                    paused=event.opened_pause,
-                    resumed=event.resumed_pause,
-                ),
-            }
-        )
-
-    incomplete = bool(gaps) or ps.session_quality != QUALITY_GOOD
+    activity = [
+        {
+            "time": _clock(event.occurred_at, zone),
+            "what_happened": phrasing.activity_description(event.family),
+            "how_long": (
+                phrasing.seconds_phrase(event.duration_ms) if event.duration_ms else "Momentary"
+            ),
+            "what_the_system_did": phrasing.NOTED,
+        }
+        for event in sorted(shown, key=lambda e: e.occurred_at)
+    ]
+    summary = facts[:2] + gaps[:2] or [phrasing.NO_EVENTS_AT_ALL]
     return {
         "candidate": candidate_name,
         "assessment": assessment_name,
         "date_line": _date_line(started, ps.ended_at, zone),
-        "outcome": phrasing.outcome_sentence(
-            ps.outcome, warnings=ps.warnings_used, termination_reason=ps.termination_reason,
-            recorded=len(events),
-        ),
-        "summary": " ".join(summary_parts),
+        "outcome": phrasing.outcome_sentence(ps.outcome),
+        "summary": " ".join(summary),
         "findings": {
             "screen_browser": groups[catalog.GROUP_SCREEN],
-            "camera": groups[catalog.GROUP_CAMERA],
             "audio": groups[catalog.GROUP_AUDIO],
             "answer_patterns": groups[catalog.GROUP_ANSWERS],
         },
         "activity_log": activity,
         "closing": phrasing.CLOSING,
-        "monitoring_was_incomplete": incomplete,
+        "monitoring_was_incomplete": bool(gaps),
     }
 
 
@@ -492,7 +354,7 @@ async def load_report_out(
     return ProctoringReportOut(**row.report_content, generated_at=row.generated_at)
 
 
-# ── The state of the report, for the V-HINT Analysis ────────────────────────────
+# ── The state of the notes, for the V-HINT Analysis ─────────────────────────────
 
 STATE_NO_SESSION = "no_session"
 STATE_IN_PROGRESS = "in_progress"
@@ -510,10 +372,10 @@ def state_of(
     now: datetime,
     overdue: timedelta,
 ) -> tuple[str, str | None]:
-    """The state of one application's Proctoring Report and, when it is not
-    simply a finished report, the sentence that says so. Pure.
+    """The state of one application's Conversation notes and, when they are
+    not simply finished, the sentence that says so. Pure.
 
-    "No report" is five different facts, and a recruiter reading a V-HINT Analysis
+    "No notes" is five different facts, and an employer reading a V-HINT Analysis
     needs to tell them apart: there was never a monitoring session; the session
     has not ended; the report is being written; the report should have been
     written by now and was not; and (with a report) either monitoring had gaps
