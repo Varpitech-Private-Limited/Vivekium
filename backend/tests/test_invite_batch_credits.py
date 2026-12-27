@@ -534,3 +534,52 @@ async def test_a_hand_move_to_in_progress_is_refused_and_not_offered(
     assert refused.json()["detail"] == hp.SYSTEM_ONLY_REFUSAL
     assert await _statuses(world) == ["assessment_invited"]
     assert await _conversations(world) == 1
+
+
+# ── A wrong address, corrected (section 10) ─────────────────────────────────
+
+
+async def _bounce(world, link, status: str) -> None:
+    await invite_world.scalar(
+        "INSERT INTO email_log (id, tenant_id, email_type, recipient_email, job_id, "
+        " job_candidate_link_id, subject, body, status) SELECT gen_random_uuid(), l.tenant_id, "
+        " 'assessment_invitation', 'wrong@example.invalid', l.job_id, l.id, 'Invite', 'Body', "
+        " :status FROM job_candidate_links l WHERE l.id = :l RETURNING 1",
+        {"l": str(link), "status": status},
+    )
+
+
+async def test_a_bounced_assessment_email_goes_to_the_corrected_address(seeded) -> None:
+    world = await seeded(applicants=1, grant_subunits=0)
+    link = world.links[0]
+    with _client(world) as http:
+        assert _invite(http, world, [link]).status_code == 202
+        await _bounce(world, link, "bounced")
+        sent = http.post(
+            f"/api/v1/pipeline/applications/{link}/assessment-email",
+            json={"email": "right@example.test"},
+        )
+    assert sent.status_code == 202, sent.text
+    assert await invite_world.scalar(
+        "SELECT c.email FROM candidates c JOIN job_candidate_links l ON l.candidate_id = c.id "
+        "WHERE l.id = :l", {"l": str(link)},
+    ) == "right@example.test"
+    assert await invite_world.scalar(
+        "SELECT count(*) FROM email_log WHERE job_candidate_link_id = :l "
+        "AND recipient_email = 'right@example.test' AND dedupe_key LIKE '%:corrected:%'",
+        {"l": str(link)},
+    ) == 1
+
+
+async def test_an_email_that_reached_the_candidate_is_never_sent_again(seeded) -> None:
+    world = await seeded(applicants=1, grant_subunits=0)
+    link = world.links[0]
+    with _client(world) as http:
+        assert _invite(http, world, [link]).status_code == 202
+        await _bounce(world, link, "delivered")
+        refused = http.post(
+            f"/api/v1/pipeline/applications/{link}/assessment-email",
+            json={"email": "right@example.test"},
+        )
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == assessment_invitations.REACHED_DETAIL

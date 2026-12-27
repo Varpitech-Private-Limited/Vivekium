@@ -446,6 +446,7 @@ OWN_ACCOUNT_DETAIL = (
     "This candidate signs in with their own account, so their address cannot be "
     "changed here."
 )
+NOT_OURS_DETAIL = "This candidate's record cannot be changed by your company."
 SAME_ADDRESS_DETAIL = "This is the address the email did not reach. Enter the correct one."
 
 #: The outcomes that mean the email never reached the candidate.
@@ -502,10 +503,14 @@ async def resend_to_corrected_address(
     address = email.strip()
     if address.lower() == (row["email"] or "").strip().lower():
         raise InvitationRefused(422, SAME_ADDRESS_DETAIL)
-    await session.execute(
+    changed = await session.execute(
         text("UPDATE candidates SET email = :email WHERE id = :cid"),
         {"email": address, "cid": str(row["candidate_id"])},
     )
+    if changed.rowcount != 1:  # type: ignore[attr-defined]
+        # A record this company cannot write (row security): never send to the
+        # old address under the pretence of a correction.
+        raise InvitationRefused(409, NOT_OURS_DETAIL)
     await email_outbox.queue_transition_email(
         session,
         link_id=link_id,

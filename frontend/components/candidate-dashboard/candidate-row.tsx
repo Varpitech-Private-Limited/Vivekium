@@ -212,7 +212,7 @@ export function DecisionCell({
             key={o.status}
             size="sm"
             variant={o.status === "shortlisted" ? "default" : "outline"}
-            className="h-8 px-2.5"
+            className="h-8 px-2"
             disabled={busy}
             onClick={() => void move(o.status, o.label)}
           >

@@ -192,11 +192,11 @@ export function CandidateDashboard() {
 
   return (
     <div className="space-y-3">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-border pb-3">
-        <div className="flex min-w-0 flex-wrap items-end gap-x-6 gap-y-2">
+      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border pb-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
           <h1 className="type-page-title">Candidates</h1>
           {!jobsLoading && jobs.length > 0 ? (
-            <JobSelector jobs={jobs} value={job?.id ?? ""} onChange={setJobParam} className="w-[min(28rem,100%)]" />
+            <JobSelector jobs={jobs} value={job?.id ?? ""} onChange={setJobParam} className="w-[min(28rem,100%)]" quietLabel />
           ) : null}
         </div>
         {job && !unknownJob ? (

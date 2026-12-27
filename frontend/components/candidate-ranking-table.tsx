@@ -575,12 +575,12 @@ export function CandidateRankingTable({
   const decision = (row: RankedCandidate) => <DecisionCell row={row} canMoveTo={canMoveTo} onChanged={reload} />;
   const greyed = (row: RankedCandidate) => row.progress_state !== "finished";
 
-  const CELL = "h-11 border-b border-border px-2.5 align-middle";
-  const HEAD = "h-9 border-b border-border bg-secondary px-2.5 text-left align-middle text-table-head font-semibold uppercase whitespace-nowrap";
+  const CELL = "h-10 border-b border-border px-2 py-1 align-middle";
+  const HEAD = "h-9 border-b border-border bg-secondary px-2 text-left align-middle text-table-head font-semibold uppercase whitespace-nowrap";
 
   return (
     <section aria-label="Candidate list" className="rounded-2xl border border-border bg-surface shadow-card">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
         <p className="text-sm">
           {data && data.total > 0 ? (
             <>
@@ -708,11 +708,11 @@ export function CandidateRankingTable({
               {mode ? <col style={{ width: 40 }} /> : null}
               <col />
               <col style={{ width: "11%" }} />
-              <col style={{ width: "17%" }} />
+              <col style={{ width: "15%" }} />
               <col style={{ width: "8%" }} />
-              <col style={{ width: "12%" }} />
+              <col style={{ width: "13%" }} />
               <col style={{ width: "6%" }} />
-              <col style={{ width: "24%" }} />
+              <col style={{ width: "26%" }} />
             </colgroup>
             <thead>
               <tr>
@@ -756,7 +756,7 @@ export function CandidateRankingTable({
       )}
 
       {data && data.total_pages > 1 ? (
-        <nav className="flex items-center justify-end gap-2 border-t border-border px-4 py-2" aria-label="Candidate pages">
+        <nav className="flex items-center justify-end gap-2 border-t border-border px-4 py-1.5" aria-label="Candidate pages">
           <Button
             variant="outline"
             size="sm"

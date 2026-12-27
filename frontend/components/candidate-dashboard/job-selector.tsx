@@ -76,6 +76,7 @@ export function JobSelector({
   onChange,
   allLabel,
   className,
+  quietLabel = false,
 }: {
   jobs: Job[];
   value: string;
@@ -83,11 +84,13 @@ export function JobSelector({
   /** When given, an option with this label and an empty value comes first. */
   allLabel?: string;
   className?: string;
+  /** The label for screen readers only, where the page title says it. */
+  quietLabel?: boolean;
 }) {
   const id = React.useId();
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      <label htmlFor={id} className="text-sm font-semibold">
+      <label htmlFor={id} className={quietLabel ? "sr-only" : "text-sm font-semibold"}>
         Job
       </label>
       <select
