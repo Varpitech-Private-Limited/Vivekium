@@ -78,6 +78,7 @@ __all__ = [
     "active_company_leaders",
     "active_head",
     "company_input",
+    "private_statements",
     "company_profiles",
     "company_stand_in",
     "context_digest",
@@ -412,6 +413,22 @@ async def company_input(session: AsyncSession, tenant_id: uuid.UUID) -> list[Lea
     return [stand_in] if stand_in is not None else []
 
 
+async def private_statements(session: AsyncSession, tenant_id: uuid.UUID) -> list[str]:
+    """Every leadership text this company saved, every version: private input
+    a public job description must never repeat (build document item 11)."""
+    rows = (
+        await session.execute(
+            select(
+                LeadershipProfile.goals,
+                LeadershipProfile.company_requirements,
+                LeadershipProfile.department_requirements,
+                LeadershipProfile.ideal_employee_expectations,
+            ).where(LeadershipProfile.tenant_id == tenant_id)
+        )
+    ).all()
+    return [text for row in rows for text in row if text]
+
+
 async def resolve_for_job(session: AsyncSession, job: Any) -> LeadershipContext | None:
     """The job's leadership context as it stands NOW, or None when none applies."""
     tenant_id = job.tenant_id
@@ -501,7 +518,7 @@ def same_input(a: LeadershipContext | None, b: LeadershipContext | None) -> bool
 async def refresh(session: AsyncSession, job: Any) -> None:
     """Bring an unlocked job's leadership context up to what the leaders say now.
 
-    Called before a ranking run and at the first application, so input written
+    Called before a ranking run and at publication, so input written
     after the skills were saved still counts. Idempotent: nothing is written
     when nothing changed. A job whose contract is locked is left alone: what a
     candidate applied to never moves. Takes the SKILLS lock, re-entrantly.

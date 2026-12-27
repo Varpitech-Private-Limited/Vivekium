@@ -39,7 +39,7 @@ from app.services import (
 from app.services.proctoring import phrasing
 from app.services.proctoring import report as proctoring_report
 from app.services.projects.skills import project_names
-from app.services.vhint import earlier, evidence, facts, gate, join_stay, legacy, sections, spec
+from app.services.vhint import earlier, evidence, facts, gate, join_stay, legacy, likely, sections, spec
 
 NOT_MONITORED = "No proctoring report was recorded for this assessment."
 
@@ -192,6 +192,8 @@ async def load(
                 analysis.content_json, analysis.project_ids_json,
                 await project_names(session, link.id),
             )
+            # A block written before section 6 is read in today's shape.
+            old |= {key: likely.from_stored(key, old[key]) for key in (likely.JOINING, likely.STAY)}
             written_at, source_id = analysis.created_at, analysis.id
         else:
             source = (
@@ -304,7 +306,7 @@ def _day(value: date) -> str:
 
 
 REASONS_WITHHELD = "The reasons behind this grade are part of the detailed analysis."
-_LIKELY = {"label": True, "grade": True, "remark": True, "survey": True,
+_LIKELY = {"label": True, "grade": True, "remark": True, "survey": True, "proof": True,
            "checks": {"label": True, "grade": True}}
 #: What somebody who may open the report and not the detailed analysis may see:
 #: every grade, the summary page and the part remarks. True is shown, a
@@ -319,7 +321,7 @@ _WITHOUT_DETAIL: dict[str, Any] = {
     "summary": True,
     "parts": {
         "key": True, "label": True, "purpose": True, "grade": True, "groups": True,
-        "remark": True, "note": True, "questions": True,
+        "remark": True, "note": True, "questions": True, "proof": True,
         "items": {
             "key": True, "name": True, "kind": True, "group": True, "grade": True, "proof": True,
             "reason": True, "reached": True, "remark": REASONS_WITHHELD,
@@ -478,7 +480,7 @@ def _bgv_remark(employers: list[dict[str, Any]]) -> str:
     unasked = [e["employer"] for e in employers if e["reply"] == NOT_ASKED and not e["present"]]
     present = [e["employer"] for e in employers if e["present"] and e["reply"] == NOT_ASKED]
     differs = [e["employer"] for e in employers
-               if any("Not confirmed" in e[key] for key in ("period", "title", "pay"))]
+               if "Not confirmed" in (e.get("period_note"), e.get("title_note"), e["pay"])]
     if replied:
         said.append(f"{_names(replied)} replied.")
     if differs:
@@ -555,8 +557,10 @@ def _employer_row(row: Mapping[str, Any], word: str | None) -> dict[str, Any]:
         "employer": row["employer_name"],
         "present": row["ended_on"] is None,
         "reply": _REPLY.get(word, NOT_ASKED),
-        "period": f"{_period(row['started_on'], row['ended_on'])} ({item('employment_period_accurate')})",
-        "title": f"{row['designation']} ({item('job_title_accurate')})",
+        "period": _period(row["started_on"], row["ended_on"]),
+        "title": str(row["designation"]),
+        "period_note": None if word is None else item("employment_period_accurate"),
+        "title_note": None if word is None else item("job_title_accurate"),
         "pay": item("compensation_accurate"),
         "education": third_party("education_verified_at_onboarding"),
         "address": third_party("address_verified_at_onboarding"),

@@ -9,23 +9,22 @@ role summary Sutra wrote at Save, and the grade that decides the question
 budget. The recruitment team sees skill NAMES only; everything else here is
 internal and crosses no API boundary.
 
-LIVE UNTIL THE FIRST GENUINE APPLICATION, SNAPSHOT FOREVER AFTER (CONTRACT v10)
--------------------------------------------------------------------------------
-Owner ruling v10 (2026-09-28) SUPERSEDES D5's lock point, which was the first
-candidate START. Before any candidate applies, the contract is read from the
-live rows (`job_competencies`, `jobs.assessment_context_json`,
-`jobs.assessment_grade`) and reports `version=0, locked=False`. The first
-GENUINE application (the one apply path, portal or public `/apply`, including
-a sourced link the candidate converts by applying) calls
-`freeze_at_application` in the SAME transaction as the application write,
-which writes an immutable `job_skill_snapshots` row (`source='application'`,
-`locked_by_link_id`). A sourced upload, a databank link, the matching run's
-own links and an invitation are not applications and freeze nothing.
+LIVE UNTIL PUBLICATION, SNAPSHOT FOREVER AFTER (BUILD DOCUMENT SECTION 9)
+-------------------------------------------------------------------------
+A job locks when it is published (owner, 2026-12-27; it replaced the lock at
+the first genuine application, `docs/history/job-lock-at-first-application.md`).
+Before publication the contract is read from the live rows
+(`job_competencies`, `jobs.assessment_context_json`, `jobs.assessment_grade`)
+and reports `version=0, locked=False`. `POST /jobs/{id}/publish` calls
+`freeze_at_publish` in the SAME transaction as the publication, which writes
+an immutable `job_skill_snapshots` row (`source='publish'`). Every candidate
+then answers for exactly the same job. An application, an upload, a databank
+link and an invitation freeze nothing.
 
 The start keeps `lock_contract` as an idempotent BACKSTOP: it binds the
 conversation to the snapshot that already exists, and writes one
-(`source='lock'`) only for a job whose first application arrived before its
-skills were saved, when no freeze was possible. From the first snapshot on,
+(`source='lock'`) only for a job published before the lock moved to
+publication that no candidate had started yet. From the first snapshot on,
 `load_contract` answers from the latest snapshot, and
 `load_contract_for_conversation` answers from the snapshot THAT conversation
 is bound to, so no later version can move a candidate who has already started.
@@ -65,11 +64,10 @@ A cycle (`services/evaluation_cycles`) is what one AI Matching run froze: the
 company, the job settings AND the contract. It never copies the contract; it
 names a snapshot here. `snapshot_for_cycle` reuses the latest snapshot when it
 says what the job says now, and otherwise writes one with `source='cycle'`:
-before any application that is the live skills, after one it is the frozen
-skills with the leadership input submitted since.
+the frozen skills with the leadership input submitted since publication.
 
-A `cycle` snapshot does NOT freeze the job: `frozen_since` ignores it, so the
-skills stay editable until somebody applies, exactly as v10 says. An application
+A `cycle` snapshot does NOT freeze the job: `frozen_since` ignores it. Matching
+runs only on a published job, which publication already froze. An application
 bound to a cycle is questioned and graded against THAT cycle's snapshot
 (`load_contract_for_link`, `lock_contract`), whatever the job's latest is.
 """
@@ -91,9 +89,9 @@ from app.models.job import Job
 from app.models.candidate import JobCandidateLink
 from app.models.evaluation_cycle import JobEvaluationCycle
 from app.models.job_skill_snapshot import (
-    SNAPSHOT_SOURCE_APPLICATION,
     SNAPSHOT_SOURCE_CYCLE,
     SNAPSHOT_SOURCE_LOCK,
+    SNAPSHOT_SOURCE_PUBLISH,
     JobSkillSnapshot,
 )
 from app.services import audit, locks
@@ -116,9 +114,9 @@ STAGE_VAADA = "vaada"
 STAGE_MITI = "miti"
 DIGEST_STAGES: tuple[str, ...] = (STAGE_VAADA, STAGE_MITI)
 
-#: `audit_log.action` for the freeze. A candidate's application (or, as the
-#: backstop, their start) takes it, so there is no human principal and no
-#: agent: the row names the job and the application or the conversation.
+#: `audit_log.action` for the freeze. Publication takes it as the publishing
+#: person; the start backstop takes it as the candidate, with no human
+#: principal: the row names the job and the conversation.
 AUDIT_SKILLS_LOCKED = "job_skills_locked"
 _AUDIT_ACTOR_ROLE = "candidate"
 
@@ -129,13 +127,10 @@ CONTRACT_NOT_READY = (
 )
 #: The ONE refusal every frozen field answers with: the JD document, the
 #: title, the experience band, the grade and every skills write. `{date}` is
-#: the day of the FIRST snapshot. It replaces the two sentences that named a
-#: started assessment (the skills lock and the grade lock), which v10 retired.
-#: Nobody can start an assessment without having applied first, so "has
-#: applied" is true of every snapshot, a start-time backstop included.
+#: the day of the FIRST snapshot, which publication writes.
 FROZEN_DETAIL = (
-    "The job description and skills are frozen because a candidate has "
-    "applied. Frozen since {date}."
+    "This job was published and locked on {date}, so no further changes "
+    "are allowed."
 )
 
 
@@ -314,19 +309,16 @@ async def _latest_snapshot(db: AsyncSession, job_id: uuid.UUID) -> JobSkillSnaps
 
 
 async def is_locked(db: AsyncSession, job_id: uuid.UUID) -> bool:
-    """True once an application or a start has frozen the job. The table, never
-    a stamp."""
-    return await frozen_since(db, job_id) is not None
+    """True once a contract snapshot exists (publication, or for an older job
+    its first start). The table, never a stamp: this decides which contract a
+    candidate is read against."""
+    return await _snapshot_since(db, job_id) is not None
 
 
-async def frozen_since(db: AsyncSession, job_id: uuid.UUID) -> datetime | None:
-    """When the job's JD and skills were FIRST frozen, or None if they are not.
-
-    The earliest snapshot's `locked_at`, asked of the table. A later version
-    does not move the day the job stopped being editable, and a snapshot a
-    matching run wrote (`source='cycle'`) froze nothing.
-    """
-    frozen_at: datetime | None = (
+async def _snapshot_since(db: AsyncSession, job_id: uuid.UUID) -> datetime | None:
+    """The earliest non-cycle snapshot's `locked_at`. A later version does not
+    move the day, and a snapshot a matching run wrote froze nothing."""
+    locked_at: datetime | None = (
         await db.execute(
             select(func.min(JobSkillSnapshot.locked_at)).where(
                 JobSkillSnapshot.job_id == job_id,
@@ -334,7 +326,22 @@ async def frozen_since(db: AsyncSession, job_id: uuid.UUID) -> datetime | None:
             )
         )
     ).scalar_one()
-    return frozen_at
+    return locked_at
+
+
+async def frozen_since(db: AsyncSession, job_id: uuid.UUID) -> datetime | None:
+    """When the job stopped being editable, or None while it is a draft.
+
+    The earlier of its publication and its first snapshot. Publication alone
+    locks the edits (belt and braces): a job published before the lock moved
+    to publication may carry no snapshot yet (the start backstop, or
+    `scripts/backfill_publish_locks`, writes it), and it is locked all the same.
+    """
+    published: datetime | None = (
+        await db.execute(select(Job.ratified_at).where(Job.id == job_id))
+    ).scalar_one_or_none()
+    moments = [moment for moment in (published, await _snapshot_since(db, job_id)) if moment]
+    return min(moments) if moments else None
 
 
 async def frozen_reason(db: AsyncSession, job_id: uuid.UUID) -> str | None:
@@ -347,7 +354,7 @@ async def require_unlocked(db: AsyncSession, job_id: uuid.UUID) -> None:
     """Raise `SkillsLocked` when the job's JD and skills are frozen.
 
     A writer calls this INSIDE `locks.advisory_xact_lock(SKILLS, job_id)`, so a
-    candidate's application (or start) and an edit cannot interleave.
+    publication (or a start) and an edit cannot interleave.
     """
     frozen_at = await frozen_since(db, job_id)
     if frozen_at is not None:
@@ -625,6 +632,8 @@ async def _write_snapshot(
     conversation_id: uuid.UUID | None,
     link_id: uuid.UUID | None,
     application_id: uuid.UUID | None,
+    actor_user_id: uuid.UUID | None = None,
+    actor_role: str = _AUDIT_ACTOR_ROLE,
 ) -> JobSkillSnapshot:
     """The ONE writer of a `job_skill_snapshots` row, and of its audit row
     (a `cycle` one has none of its own: the cycle's row says who ran what).
@@ -632,9 +641,8 @@ async def _write_snapshot(
     The caller holds `locks.advisory_xact_lock(SKILLS, job.id)` and has seen
     that nothing has frozen this content. Writes the live contract as the next version and
     ONE `audit_log` row in a single INSERT through `audit.record_action` (the
-    2026-09-20 rule). `link_id` is stored on the snapshot only when an
-    APPLICATION froze the job; `application_id` is the audit row's
-    application either way (the start's own link for the backstop).
+    2026-09-20 rule). `application_id` is the audit row's application (the
+    start's own link for the backstop, None at publication).
     """
     next_version = (
         await db.execute(
@@ -643,8 +651,12 @@ async def _write_snapshot(
             )
         )
     ).scalar_one() + 1
+    from app.services.vhint import job_settings  # noqa: PLC0415  (it imports this module)
+
     context = dict(job.assessment_context_json or {})
     context.pop("role_summary", None)
+    # The chosen and suggested level travel with the locked contract (section 2).
+    context |= await job_settings.level_record(db, job.id)
     snapshot = JobSkillSnapshot(
         tenant_id=job.tenant_id,
         job_id=job.id,
@@ -676,8 +688,8 @@ async def _write_snapshot(
     await audit.record_action(
         db,
         action=AUDIT_SKILLS_LOCKED,
-        actor_user_id=None,
-        actor_role=_AUDIT_ACTOR_ROLE,
+        actor_user_id=actor_user_id,
+        actor_role=actor_role,
         tenant_id=job.tenant_id,
         resource_type="job",
         resource_id=job.id,
@@ -696,45 +708,36 @@ async def _write_snapshot(
     return snapshot
 
 
-async def freeze_at_application(
-    db: AsyncSession, job_id: uuid.UUID, link_id: uuid.UUID
-) -> AssessmentContract | None:
-    """Freeze the job's JD and skills at a GENUINE application. Idempotent.
+async def freeze_at_publish(
+    db: AsyncSession, job: Job, *, actor_user_id: uuid.UUID | None, actor_role: str
+) -> AssessmentContract:
+    """Freeze the job's JD and skills as it is published. Idempotent.
 
-    Called by the ONE apply path (`api/portal.apply_to_job`) after the
-    application's link is written or converted from `sourced`, in the SAME
-    transaction, so the application and the snapshot commit together and a
-    rolled-back application leaves no snapshot. Under
-    `locks.advisory_xact_lock(SKILLS, job_id)`, the lock every skills write,
-    every JD, title, band and grade edit, and every start takes, so an edit
-    and an application cannot interleave: either the snapshot carries the
-    edit, or the edit is refused.
+    Called by the ONE publish path (`api/jobs.publish_job`) in the SAME
+    transaction as the publication, so the two commit together and a
+    rolled-back publication leaves no snapshot. Under
+    `locks.advisory_xact_lock(SKILLS, job.id)`, the lock every skills write and
+    every JD, title, band and grade edit takes, so an edit and the publication
+    cannot interleave.
 
     * Already frozen: the latest snapshot, nothing written.
     * Skills saved and non-empty: the live contract becomes the next version
-      with `source='application'` and `locked_by_link_id`.
-    * Otherwise (a legacy published job whose skills were never saved, or
-      skills edited after publication and not saved again): None. The
-      application still succeeds; nothing is frozen, and the next genuine
-      application after the skills are saved freezes them.
-
-    A sourced upload, a databank link, the matching run's links and an
-    invitation never call this: they are not applications.
+      with `source='publish'`.
+    * Otherwise `ContractNotReady`: publication already refused a job whose
+      skills are not saved, so this is a defect, never a state to publish past.
     """
-    await locks.advisory_xact_lock(db, locks.SKILLS, job_id)
-    if await is_locked(db, job_id):
-        return await load_contract(db, job_id)
-    job = await _job(db, job_id)
+    await locks.advisory_xact_lock(db, locks.SKILLS, job.id)
+    # Every read below is of the state committed before the lock was taken.
+    await db.refresh(job)
+    if await is_locked(db, job.id):
+        return await load_contract(db, job.id)
     live = await _lockable_contract(db, job)
     if live is None:
-        logger.info(
-            "assessment_contract.not_frozen job_id=%s link_id=%s reason=skills_not_saved",
-            job_id, link_id,
-        )
-        return None
+        raise ContractNotReady()
     snapshot = await _write_snapshot(
-        db, job, live, source=SNAPSHOT_SOURCE_APPLICATION,
-        conversation_id=None, link_id=link_id, application_id=link_id,
+        db, job, live, source=SNAPSHOT_SOURCE_PUBLISH,
+        conversation_id=None, link_id=None, application_id=None,
+        actor_user_id=actor_user_id, actor_role=actor_role,
     )
     return await _read_snapshot(db, snapshot)
 
@@ -743,15 +746,15 @@ async def snapshot_for_cycle(db: AsyncSession, job: Job) -> tuple[uuid.UUID, Ass
     """The snapshot a new evaluation cycle names: (its id, the contract).
 
     The job's contract with the leadership input submitted by now. Reuses the
-    latest snapshot when it already says exactly that, so a run after an
-    application normally writes nothing. The caller holds the SKILLS lock and
+    latest snapshot when it already says exactly that, so a run normally
+    writes nothing. The caller holds the SKILLS lock and
     has checked that the skills are saved.
     """
     await leadership_context.refresh(db, job)
     contract = await load_contract(db, job.id)
     if contract.locked:
         # `refresh` leaves a frozen job alone. The cycle is where input a leader
-        # submitted after the first application joins the contract.
+        # submitted after publication joins the contract.
         current = await leadership_context.resolve_for_job(db, job)
         held = contract.leadership
         if not leadership_context.same_input(held.context if held else None, current):
@@ -785,9 +788,9 @@ async def lock_contract(
     """Bind this conversation to the job's frozen contract. Idempotent.
 
     Called where a conversation's `started_at` is stamped, in the same
-    transaction. Since CONTRACT v10 the job is normally frozen already, by its
-    first genuine application (`freeze_at_application`), and this is the
-    BACKSTOP that binds the conversation to that snapshot. Under
+    transaction. The job is normally frozen already, by its publication
+    (`freeze_at_publish`), and this is the BACKSTOP that binds the
+    conversation to that snapshot. Under
     `locks.advisory_xact_lock(SKILLS, job_id)`, so two candidates starting at
     once and an edit racing a start all serialise;
     `uq_job_skill_snapshots_version` is the second line.
@@ -795,8 +798,8 @@ async def lock_contract(
     * A conversation already bound gets its own snapshot back, unchanged.
     * An application in an evaluation cycle binds to that cycle's snapshot.
     * Otherwise a job already frozen binds it to the latest snapshot.
-    * Otherwise (the job's first application predated its saved skills, so
-      nothing could freeze then) the skills must be saved and non-empty
+    * Otherwise (a job published before the lock moved to publication) the
+      skills must be saved and non-empty
       (`ContractNotReady`), and the live contract is written as the next
       version with `source='lock'`. The conversation is bound
       (`skill_snapshot_id` and `contract_digest`) either way.

@@ -10,7 +10,7 @@ WHAT DECIDES WHAT
   each part, side by side, and one for the summary page.
 * The header, the meaning of the grades, Conversation notes facts, Expects and
   offers, and Questions and answers: code (`vhint.sections`), from the records.
-* Joining and staying: decided in code (`vhint.predictions`), worded by a model
+* Joining and staying: decided in code (`vhint.join_stay`, `vhint.likely`), worded by a model
   that is never told anything about pay (A-09).
 * Background verification: read live when the report is opened (`reading`).
 
@@ -26,6 +26,7 @@ the hiring team may press Try again (`api.vhint`, `POST /links/{id}/retry`).
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -57,6 +58,7 @@ from app.services import (
     evaluation_cycles,
 )
 from app.services.activity import events as ev
+from app.services.assessment_conversation import coverage
 from app.services.activity.stream import ActivityStream
 from app.services.agent_loop import Defect
 from app.services.miti import interview, paper
@@ -65,8 +67,9 @@ from app.services.vhint import (
     evidence,
     facts,
     grades,
+    job_settings,
     join_stay,
-    predictions,
+    likely,
     prose,
     sections,
     spec,
@@ -77,7 +80,8 @@ from app.services.vhint.prose import VHintGenerationFailed
 from app.services.vhint.text_rules import check_text
 
 __all__ = [
-    "ReportNotReleased", "VHintGenerationFailed", "generate", "suggest_outcomes", "suggest_role_offer",
+    "ReportNotReleased", "SuggestedResults", "VHintGenerationFailed", "generate", "suggest_outcomes",
+    "suggest_role_offer",
 ]
 
 logger = logging.getLogger(__name__)
@@ -89,9 +93,6 @@ _ROLE_SUMMARY_CHARS = 1500
 _EMPLOYER_CHARS = 1200
 _RESUME_CHARS = 6000
 _ANSWER_CHARS = 4000
-
-CODE_READING_NOTE = "Code reading and reasoning was checked. Code writing was not tested."
-
 
 class ReportNotReleased(RuntimeError):
     """Gate 3 refused the report: an item without its grade and reason, or one
@@ -122,6 +123,10 @@ class _Source:
     events: tuple[tuple[str, int | None, Mapping[str, Any]], ...]
     #: Abuse or an attempt to direct the AI, as a fact; it changes no grade.
     conduct: str | None = None
+    #: The level suggested from the duties (section 2), as the job keeps it.
+    suggested_level: str | None = None
+    #: The coverage ledger of an AI interview that kept one; None otherwise.
+    ledger: Mapping[str, Any] | None = None
 
     @property
     def job(self) -> Any:
@@ -141,17 +146,14 @@ class _Source:
             return self.settings.job_grade
         return spec.LEVEL_FOR_ASSESSMENT_GRADE[self.contract.grade]
 
-    @property
-    def suggested_level(self) -> str | None:
-        """The level suggested from the duties, when the contract snapshot holds
-        one (section 2)."""
-        return getattr(self.contract, "suggested_level", None)
 
     @property
-    def code_reading(self) -> bool:
-        """Whether the conversation showed code to read (section 5)."""
-        composition = self.conversation.composition_json or {}
-        return bool(composition.get("code_reading"))
+    def flags(self) -> dict[str, Any]:
+        """How the conversation ran, as the coverage ledger states it: the
+        code-reading sentence and extra time (section 5)."""
+        return coverage.report_flags(
+            self.ledger, extra_time_minutes=getattr(self.conversation, "extra_time_minutes", None)
+        )
 
 
 async def _messages(session: AsyncSession, conversation_id: uuid.UUID) -> list[Any]:
@@ -193,30 +195,54 @@ def _screened(text: str) -> str:
     return conversation_guardrails.inspect_answer(text).sanitized.strip()
 
 
+#: The label of a question by the first sub-parameter it covered.
+_COVERED_KIND = {
+    coverage.MUST_HAVE: "Must-have", coverage.NICE_TO_HAVE: "Nice-to-have",
+    coverage.CAPABILITY: "Capability", coverage.AI_SKILLS: "AI skills",
+    coverage.FUNCTION_AREA: "Functional", coverage.BUSINESS_AREA: "Business match",
+    coverage.AGREED_RESULT: "Performance", coverage.AFTER_JOINING: "Performance",
+}
+
+
+def _group(item_id: str) -> str:
+    """The ledger group of an item id (`coverage.build_items`)."""
+    head = item_id.split(":", 1)[0]
+    return {"business": coverage.BUSINESS_AREA, "functional": coverage.FUNCTION_AREA,
+            "ai_skills": coverage.AI_SKILLS, "result": coverage.AGREED_RESULT,
+            "join": coverage.JOIN, "stay": coverage.STAY}.get(head, "")
+
+
 def asked_from(
     items: Sequence[Mapping[str, Any]], skills: Mapping[int, tuple[str | None, str | None]],
     modes: Mapping[int, str], stored: Mapping[int, tuple[str, str, bool]] | None = None,
+    covers: Mapping[int, tuple[str, ...]] | None = None,
 ) -> list[Asked]:
     """The stored questions as the report numbers them: every main question
     and every follow-up its own line, in ask order. `skills` is the skill name
     and bucket a question was prepared for, by its transcript number. `stored`
     is an AI interview's neutralised (main, extra, held) answers by number:
-    what Agent D reads in place of the words shown."""
+    what Agent D reads in place of the words shown. `covers` is the coverage
+    ledger's sub-parameter ids each question covered, by number: with it, a
+    question is labelled by what it covered, not by the competency it was filed
+    under."""
     out: list[Asked] = []
     kinds = {bucket: kind for bucket, _, _, kind in analysis.REQUIREMENT_GROUPS}
     for item in items:
         number = item["number"]
         skill, bucket = skills.get(number, (None, None))
+        covered = tuple((covers or {}).get(number, ()))
         answer = "" if item.get("answer") == evidence.NO_RESPONSE else str(item.get("answer") or "")
         extra = "" if item.get("extra_answer") == evidence.NO_RESPONSE else str(item.get("extra_answer") or "")
         main_said, extra_said, held = (stored or {}).get(number) or (_screened(answer), _screened(extra), False)
         ref = f"Q{len(out) + 1}"
         mode = modes.get(number, "Typed")
-        out.append(Asked(ref, skill, str(item["question"]), answer.strip(), mode,
-                         kinds.get(bucket or "", "Question"), said=main_said, held=held))
+        kind = _COVERED_KIND.get(_group(covered[0]), "Question") if covered else kinds.get(bucket or "", "Question")
+        out.append(Asked(ref, None if covers else skill, str(item["question"]), answer.strip(), mode,
+                         kind, said=main_said, held=held, covers=covered))
         if item.get("extra_question"):
-            out.append(Asked(f"Q{len(out) + 1}", skill, str(item["extra_question"]), extra.strip(),
-                             mode, "Follow-up", parent=ref, said=extra_said, held=held))
+            out.append(Asked(f"Q{len(out) + 1}", None if covers else skill, str(item["extra_question"]),
+                             extra.strip(), mode, "Follow-up", parent=ref, said=extra_said, held=held,
+                             covers=covered))
     return out
 
 
@@ -236,6 +262,8 @@ async def _load(
     by_name = {s.name: s.bucket for s in contract.skills}
     modes: dict[int, str] = {}
     neutral: dict[int, tuple[str, str, bool]] = {}
+    covers: dict[int, tuple[str, ...]] | None = None
+    ledger = conversation.coverage_json or None
     conduct = None
     if interview.is_interview(conversation):
         conduct = (await interview.conduct(session, conversation.id)).note()
@@ -251,6 +279,14 @@ async def _load(
             neutral[q.ordinal] = (
                 main, extra, stored_json.get(interview.NEEDS_REVIEW) == interview.REVIEW_NOT_ASSESSED,
             )
+        if ledger is not None:
+            # What each question covered, as the ledger recorded it (section 4).
+            covers = {
+                q.ordinal: tuple(
+                    item["id"] for item in coverage.items(ledger) if str(q.id) in item.get("question_ids", [])
+                )
+                for q in questions
+            }
     elif paper.is_paper(conversation):
         questions = await _questions(session, link.id)
         answers = await _answers(session, conversation.id)
@@ -269,7 +305,8 @@ async def _load(
         report=report,
         contract=contract,
         conversation=conversation,
-        asked=tuple(asked_from(items, numbered, modes, neutral)),
+        asked=tuple(asked_from(items, numbered, modes, neutral, covers)),
+        ledger=ledger if covers is not None else None,
         join_stay_answers=(
             await session.execute(
                 select(JoinStayAnswers.answers_json).where(
@@ -279,6 +316,7 @@ async def _load(
         ).scalar() or {},
         events=tuple(await sections.recorded_events(session, link.id)),
         conduct=conduct,
+        suggested_level=(await job_settings.level_record(session, link.job_id))["suggested_level"],
     )
 
 
@@ -313,6 +351,9 @@ async def _exchanges(session: AsyncSession, link_id: uuid.UUID) -> list[Exchange
     seen: set[str] = set()
     pending: Any = None
     for message in await _messages(session, conversation.id):
+        if join_stay.is_join_stay_message(message.question_key):
+            # Join and Stay turns are not evidence; a private answer is never quoted.
+            continue
         if message.speaker == "agent":
             pending = message
             continue
@@ -415,7 +456,7 @@ async def write_part(
     return kept
 
 
-def _block(key: str, kept: analysis.Kept) -> dict[str, Any]:
+def _block(key: str, kept: analysis.Kept, after_asked: bool = True) -> dict[str, Any]:
     """One part as the report shows it, its grades combined in code."""
     label, purpose = next((lbl, why) for k, lbl, why in analysis.PARTS if k == key)
     items = [analysis.settle_item(s, kept.items[s.key], kept.known) for s in kept.specs]
@@ -430,16 +471,18 @@ def _block(key: str, kept: analysis.Kept) -> dict[str, Any]:
     after = None
     if key == analysis.PERFORMANCE_OUTCOMES and items:
         written = fields.get("after_joining") or {}
-        allowed = grades.after_joining(str(written.get("grade")), grade)
+        # The ledger may say no question reached it: then it is not graded.
+        allowed = grades.after_joining(str(written.get("grade")), grade) if after_asked else grades.NOT_ENOUGH
         graded = allowed != grades.NOT_ENOUGH
+        reason = "Not enough to read it from" if after_asked else grades.NOT_ASKED
         refs, _ = analysis.cited(written.get("source"), kept.known)
         after = {
             "grade": allowed,
             "proof": written.get("proof") if graded else None,
             "source": ", ".join(refs) if graded else "",
             "remark": str(written.get("remark") or "").strip() if graded
-            else analysis.not_graded_line("Performance after joining", "there was not enough to read it from"),
-            "reason": None if graded else "Not enough to read it from",
+            else analysis.not_graded_line("Performance after joining", reason),
+            "reason": None if graded else reason,
         }
     quote = fields.get("quote")
     return {
@@ -459,8 +502,41 @@ def _block(key: str, kept: analysis.Kept) -> dict[str, Any]:
         ] if key == analysis.JOB_REQUIREMENTS else [],
         "after_joining": after,
         "questions": [str(q).strip() for q in fields.get("questions") or []],
+        "proof": grades.proof_middle([i["proof"] for i in items]) if grade != grades.NOT_ENOUGH else None,
         "_missing": missing,
     }
+
+
+def _ledger_rows(
+    parts: Sequence[Mapping[str, Any]], specs: Mapping[str, Sequence[analysis.Spec]],
+    readings: Sequence[likely.Reading], written: Mapping[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """What the report wrote for every ledger sub-parameter, for gate 3
+    (`coverage.coverage_complete_for_report`)."""
+    rows: dict[str, dict[str, Any]] = {}
+    for part in parts:
+        ids = {s.key: s.ledger_id for s in specs[part["key"]]}
+        for item in part["items"]:
+            rows[ids[item["key"]]] = {
+                "grade": item["grade"], "reason": item["reason"], "proof_level": item["proof"],
+                "source": item["source"], "remark": item["remark"],
+            }
+        if part["after_joining"] is not None:
+            after = part["after_joining"]
+            rows[analysis.AFTER_JOINING_ID] = {
+                "grade": after["grade"], "reason": after["reason"], "proof_level": after["proof"],
+                "source": after["source"], "remark": after["remark"],
+            }
+    # No agreed results, so no Performance after joining to read.
+    rows.setdefault(analysis.AFTER_JOINING_ID, {"grade": grades.NOT_ENOUGH, "reason": analysis.NO_RESULTS})
+    for reading in readings:
+        side = "join" if reading.key == likely.JOINING else "stay"
+        for check in likely.block(reading, written.get(reading.key))["checks"]:
+            rows[f"{side}:{check['key']}"] = {
+                "grade": check["grade"], "reason": check["reason"], "proof_level": grades.ONLY_STATED,
+                "source": "Join and Stay answers", "remark": check["reason"],
+            }
+    return rows
 
 
 def _missing_note(names: Sequence[str]) -> str | None:
@@ -508,23 +584,25 @@ async def _summary(
     return kept
 
 
-def _join_stay(readings: Sequence[predictions.Reading], written: Mapping[str, Any]) -> dict[str, Any]:
-    """The Join and Stay block in the 5.0 shape, from the two readings."""
-    def likely(reading: predictions.Reading) -> dict[str, Any]:
-        block = predictions.block(reading, written.get(reading.key))
-        word = block["likelihood"]
+def _join_stay(readings: Sequence[likely.Reading], written: Mapping[str, Any]) -> dict[str, Any]:
+    """The Join and Stay block: grades and the fourteen checks decided in code
+    (`join_stay.grade`), the remarks and questions worded by a model that is
+    never told pay or a private answer (`likely`)."""
+    blocks = [likely.block(r, written.get(r.key)) for r in readings]
+
+    def one(block: Mapping[str, Any]) -> dict[str, Any]:
         return {
-            "label": reading.line,
-            "grade": word if word in grades.GRADES else grades.NOT_ENOUGH,
-            "remark": block["rationale"],
-            "checks": [],
-            "survey": None,
+            "label": block["title"], "grade": block["grade"], "remark": block["remark"],
+            "checks": [{"label": c["label"], "grade": c["grade"], "reason": c["reason"]}
+                       for c in block["checks"]],
+            "survey": block["survey"],
+            "proof": grades.ONLY_STATED if block["grade"] in grades.GRADES else None,
         }
 
-    join, stay = (likely(r) for r in readings)
-    questions = [q for r in readings for q in predictions.block(r, written.get(r.key))["probes"]]
-    return {"note": join_stay.FOOTNOTE, "join": join, "stay": stay,
-            "questions": list(dict.fromkeys(questions))[: spec.PROBE_MAX]}
+    join, stay = blocks
+    questions = list(dict.fromkeys([*join["questions"], *stay["questions"]]))
+    return {"note": join_stay.FOOTNOTE, "join": one(join), "stay": one(stay),
+            "questions": questions[: spec.PROBE_MAX]}
 
 
 async def _build(
@@ -536,8 +614,8 @@ async def _build(
     settings, level, title = source.settings, source.level, source.job.title
     today = datetime.now(timezone.utc).date()
     outcomes = [dict(o) for o in settings.outcomes_json] if source.locked else []
-    skills = [analysis.Skill(s.name, s.bucket) for s in source.contract.skills]
-    specs = analysis.checklist(skills, outcomes, source.asked)
+    skills = [analysis.Skill(s.name, s.bucket, str(s.id)) for s in source.contract.skills]
+    specs = analysis.checklist(skills, outcomes, source.asked, source.ledger)
     known = {q.ref: q for q in source.asked}
     answers = [q.answer for q in source.asked if q.answer]
     reached(ev.REQUIREMENTS_IDENTIFIED)
@@ -552,11 +630,8 @@ async def _build(
         work_location=settings.work_location if settings else None,
     )
     inputs = settings.join_stay_json if source.locked else None
-    readings = (
-        predictions.joining(source.join_stay_answers, inputs,
-                            pay_fit=compared["expected_pay"]["vs_requirement"], today=today),
-        predictions.stay(source.join_stay_answers, inputs),
-    )
+    years = (inputs or {}).get("stay_horizon_years")
+    readings = likely.readings(source.join_stay_answers, inputs, compared)
     base = base_payload(source, outcomes)
     names = (title, *(s.name for s in skills), *(o["text"] for o in outcomes))
     reached(ev.SKILLS_COMPARED)
@@ -566,7 +641,9 @@ async def _build(
     )
     # Written side by side, so none knew what the others say: a part that
     # repeats an earlier one is written once more with that text to stay off.
-    said: dict[str, str] = {}
+    said: dict[str, str] = {
+        f"join_stay.{key}.remark": str(entry.get("remark") or "") for key, entry in written_js.items()
+    }
     for index, kept in enumerate(kepts):
         clashes = text_rules.said_twice(kept.texts(), said)
         if clashes:
@@ -578,7 +655,9 @@ async def _build(
                 deadline=prose.REWRITE_DEADLINE,
             )
         said |= kept.texts()
-    parts = [_block(key, kept) for key, kept in zip(analysis.PART_KEYS, kepts)]
+    after_item = coverage.by_id(source.ledger or {}).get(analysis.AFTER_JOINING_ID)
+    after_asked = after_item is None or after_item.get("mark") != coverage.NOT_ASKED
+    parts = [_block(key, kept, after_asked) for key, kept in zip(analysis.PART_KEYS, kepts)]
     reached(ev.GAPS_IDENTIFIED)
 
     job_line = sections.job(source.job, source.given.employer, settings, level, source.suggested_level)
@@ -586,12 +665,17 @@ async def _build(
     started, finished = source.conversation.started_at, source.conversation.completed_at
     minutes = round((finished - started).total_seconds() / 60) if started and finished else None
     notes = sections.notes(
-        source.events, [q.mode for q in source.asked if q.parent is None], minutes, source.conduct
+        source.events, [q.mode for q in source.asked if q.parent is None], minutes, source.conduct,
+        source.flags["extra_time_sentence"],
     )
     summary = await _summary(session, base, parts, notes, offers, said, answers)
 
     reached(ev.RECOMMENDATIONS_GENERATED)
     blocked = analysis.gate_three(parts)
+    if source.ledger is not None:
+        blocked += coverage.coverage_complete_for_report(
+            source.ledger, _ledger_rows(parts, specs, readings, written_js)
+        )
     if blocked:
         raise ReportNotReleased("; ".join(blocked[:10]))
     requirements = parts[0]
@@ -615,7 +699,7 @@ async def _build(
             "strengths": [str(t).strip() for t in summary["strengths"]],
             "confirm": [str(t).strip() for t in summary["confirm"]],
             "missing_note": _missing_note(missing),
-            "coverage_note": CODE_READING_NOTE if source.code_reading else None,
+            "coverage_note": source.flags["code_reading_sentence"],
         },
         "parts": parts,
         "join_stay": _join_stay(readings, written_js),
@@ -629,9 +713,17 @@ async def _build(
         "conversation_notes": {
             "note": sections.NOTES_NOTE, "facts": notes,
             "remark": summary["conversation_remark"].strip(), "identity": sections.IDENTITY,
+            "conduct": source.conduct,
         },
-        "clarity": {"grade": summary["clarity"]["grade"], "remark": summary["clarity"]["remark"].strip()},
-        "questions_answers": {"note": sections.QA_NOTE, "items": sections.answers(source.asked)},
+        "clarity": {
+            "grade": summary["clarity"]["grade"], "remark": summary["clarity"]["remark"].strip(),
+            "proof": grades.SHOWN if summary["clarity"]["grade"] in grades.GRADES else None,
+        },
+        # The Join and Stay answers last, J-numbered; a private one shows only its topic.
+        "questions_answers": {"note": sections.QA_NOTE, "items": [
+            *sections.answers(source.asked),
+            *sections.join_stay_answers(join_stay.employer_items(source.join_stay_answers, years)),
+        ]},
     }
     used = [prose.ANALYSIS_PROMPT] + ([prose.JOIN_STAY_PROMPT] if written_js else [])
     return content, used
@@ -697,12 +789,32 @@ async def generate(
 # ── Suggestions before the lock ──────────────────────────────────────────────
 
 
+#: A measure that opens with one of these names a duty, not a result (item 15).
+_DUTY_OPENERS = re.compile(
+    r"^\s*(manage|managing|handle|handling|coordinate|coordinating|support|supporting|"
+    r"assist|assisting|oversee|overseeing|own|ensure|ensuring|work on|working on|"
+    r"responsible for|be responsible|lead|leading|drive|driving|perform|performing)\b",
+    re.IGNORECASE,
+)
+_RESULT_DETAIL_WORDS = 40
+
+
+@dataclass(frozen=True)
+class SuggestedResults:
+    #: Five agreed results without a target: the company sets every target.
+    results: list[dict[str, str]]
+    #: Behaviours the sheet named, for the capabilities.
+    capabilities: list[str]
+
+
 async def suggest_outcomes(
     session: AsyncSession, *, job: Job, job_grade: str, kpi_text: str = ""
-) -> list[str]:
-    """Five outcomes the job will be judged on (spec section 6, steps 1 and 2):
-    from the job, or condensed from the attached KPIs or KRAs. The hiring
-    manager edits and confirms them; nothing is locked here."""
+) -> SuggestedResults:
+    """Five agreed results the job will be measured on (build document section
+    3): checkable results, never duties, from the job or from the company's
+    KRAs, KPIs, OKRs or appraisal sheet (already stripped of names, ratings and
+    comments by `job_settings.clean_sheet_text`). The company sets the targets,
+    edits and confirms them; nothing is confirmed here."""
     payload: dict[str, Any] = {
         "job": {
             "title": job.title,
@@ -714,17 +826,56 @@ async def suggest_outcomes(
         payload["kpis"] = _redact(kpi_text, 8000)
 
     def check(value: dict) -> list[Defect]:
-        rows = value.get("outcomes")
+        rows = value.get("results")
         if not isinstance(rows, list) or len(rows) != spec.OUTCOME_COUNT:
-            return [Defect("count", "outcomes", f"return exactly {spec.OUTCOME_COUNT} outcomes")]
-        return [
-            defect
-            for index, text in enumerate(rows)
-            for defect in check_text(text, location=f"outcomes[{index}]", limit=spec.OUTCOME_MAX_WORDS)
-        ]
+            return [Defect("count", "results", f"return exactly {spec.OUTCOME_COUNT} results")]
+        found: list[Defect] = []
+        for index, row in enumerate(rows):
+            where = f"results[{index}]"
+            if not isinstance(row, dict):
+                found.append(Defect("missing", where, "return each result as an object"))
+                continue
+            measure = row.get("measure")
+            found += check_text(measure, location=f"{where}.measure", limit=spec.OUTCOME_MAX_WORDS)
+            if isinstance(measure, str) and _DUTY_OPENERS.search(measure):
+                found.append(Defect(
+                    "duty", f"{where}.measure",
+                    "write a result that can be checked, not a duty; do not begin with a duty word",
+                ))
+            for name in ("definition", "how_checked"):
+                found += check_text(row.get(name), location=f"{where}.{name}", limit=_RESULT_DETAIL_WORDS)
+            if row.get("result_type") not in job_settings.RESULT_TYPES:
+                found.append(Defect(
+                    "invalid", f"{where}.result_type",
+                    f"choose one of: {', '.join(job_settings.RESULT_TYPES)}",
+                ))
+            if row.get("importance") not in job_settings.IMPORTANCE:
+                found.append(Defect(
+                    "invalid", f"{where}.importance",
+                    f"choose one of: {', '.join(job_settings.IMPORTANCE)}",
+                ))
+        capabilities = value.get("capabilities", [])
+        if not isinstance(capabilities, list):
+            found.append(Defect("invalid", "capabilities", "return capabilities as a list of strings"))
+        else:
+            for index, text in enumerate(capabilities):
+                found += check_text(text, location=f"capabilities[{index}]", limit=12)
+        return found
 
     value = await prose.run("vhint_outcomes", OUTCOMES_PROMPT, payload, check, session)
-    return [str(t).strip() for t in value["outcomes"]]
+    # Built field by field: a "target" the model wrote anyway is never kept.
+    results = [
+        {
+            "text": str(row["measure"]).strip(),
+            "definition": str(row["definition"]).strip(),
+            "how_checked": str(row["how_checked"]).strip(),
+            "result_type": str(row["result_type"]),
+            "importance": str(row["importance"]),
+        }
+        for row in value["results"]
+    ]
+    capabilities = [str(text).strip() for text in value.get("capabilities") or []][:5]
+    return SuggestedResults(results=results, capabilities=capabilities)
 
 
 async def suggest_role_offer(

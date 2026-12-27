@@ -150,3 +150,69 @@ describe("KPI or KRA attachment", () => {
     expect(screen.queryByLabelText(/Attach the job's KPIs or KRAs/)).toBeNull();
   });
 });
+
+describe("agreed results, grade meanings and leaders (build document sections 3 and 7)", () => {
+  const full = {
+    text: "Collections closed on time", definition: "Paid by the due date.",
+    how_checked: "From the ledger.", result_type: "Time", target: "Within 30 days",
+    importance: "High", source: "kpi",
+  };
+
+  it("collects each result's fields and confirms the five", async () => {
+    serve({ ...settings, outcomes: Array.from({ length: 5 }, () => full) });
+    render(<VHintJobPanel jobId="j" />);
+    fireEvent.change(await screen.findByLabelText("Agreed result one: target"), {
+      target: { value: "Within 20 days" },
+    });
+    fireEvent.click(screen.getByText("Confirm the five agreed results"));
+    await waitFor(() => expect(sent()).toBeTruthy());
+    const body = sent() as unknown as { outcomes: typeof full[]; results_confirmed: boolean };
+    expect(body.results_confirmed).toBe(true);
+    expect(body.outcomes).toHaveLength(5);
+    // An edited result is the company's own words; an untouched one keeps its source.
+    expect(body.outcomes[0]).toMatchObject({ target: "Within 20 days", source: "edited" });
+    expect(body.outcomes[1].source).toBe("kpi");
+    expect(screen.getByText(/Publishing stays inactive until the company confirms all 5/)).toBeTruthy();
+  });
+
+  it("shows the grade meanings and asks the team to agree them", async () => {
+    serve({
+      ...settings,
+      grade_meanings: [{ grade: "Medium", meaning: "Has done part of it, or gave a sound plan without having done it" }],
+    });
+    render(<VHintJobPanel jobId="j" />);
+    expect(await screen.findByText("Agree the meaning of the grades before publishing")).toBeTruthy();
+    expect(screen.getByText(/gave a sound plan/)).toBeTruthy();
+    fireEvent.click(screen.getByText("We agree the meaning of the grades"));
+    await waitFor(() =>
+      expect(api).toHaveBeenCalledWith("/api/v2/vhint/jobs/j/settings", {
+        method: "PUT", body: { grades_agreed: true },
+      })
+    );
+  });
+
+  it("shows both leaders' statements to a reader and only the status to anybody else", async () => {
+    const statements = [
+      { label: "Company leadership", lines: ["Grow the lending book."] },
+      { label: "Department head", lines: ["Cut costs first."] },
+    ];
+    serve({
+      ...settings, can_read_leaders: true, leaders: statements,
+      leaders_disagreement: { statements, settled: null, is_settled: false },
+    });
+    render(<VHintJobPanel jobId="j" />);
+    expect(await screen.findByText("Grow the lending book.")).toBeTruthy();
+    expect(screen.getByText("Cut costs first.")).toBeTruthy();
+    expect(screen.getByText(/Ask them to settle it before the lock/)).toBeTruthy();
+    cleanup();
+
+    serve({
+      ...settings, can_read_leaders: false, leaders: [],
+      leaders_disagreement: { statements: [], settled: null, is_settled: false },
+    });
+    render(<VHintJobPanel jobId="j" />);
+    expect(await screen.findByText(/Ask them to settle it before the lock/)).toBeTruthy();
+    expect(screen.queryByText("Grow the lending book.")).toBeNull();
+    expect(screen.queryByText("Record what they agreed")).toBeNull();
+  });
+});

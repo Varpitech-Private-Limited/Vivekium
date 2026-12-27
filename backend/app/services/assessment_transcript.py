@@ -4,6 +4,10 @@
 write and the wrong shape to read. The pairing, the answer key shown beside an
 answer and the correctness word are decided once, here, for the recruiter's
 transcript route and for the last section of an earlier V-HINT Analysis report.
+
+Join and Stay turns are never shown verbatim: their answers come last, from
+`join_stay_answers`, as every employer account reads them (a private answer
+shows only its topic, build document section 6).
 """
 from __future__ import annotations
 
@@ -20,12 +24,14 @@ from app.models.assessment import (
     JobCompetency,
 )
 from app.models.candidate import JobCandidateLink
+from app.models.vhint import JobVHintSettings, JoinStayAnswers
 from app.schemas.assessments import TranscriptAnswerDetailOut, TranscriptExchangeOut
 from app.services import ppi_interview
 from app.services.assessment_formats import rendering as format_rendering
 from app.services.assessment_formats import scoring as format_scoring
 from app.services.assessment_formats import types as question_types
 from app.services.miti import interview
+from app.services.vhint import join_stay
 
 
 async def conversation_for(
@@ -177,6 +183,8 @@ async def load(
     seen_keys: set[str] = set()
     pending: AssessmentMessage | None = None
     for message in messages:
+        if join_stay.is_join_stay_message(message.question_key):
+            continue
         if message.speaker == "agent":
             pending = message
             continue
@@ -212,4 +220,33 @@ async def load(
             )
         )
         pending = None
-    return exchanges
+    return exchanges + await _join_stay_exchanges(session, link, len(exchanges))
+
+
+async def _join_stay_exchanges(
+    session: AsyncSession, link: JobCandidateLink, before: int
+) -> list[TranscriptExchangeOut]:
+    answers = (
+        await session.execute(
+            select(JoinStayAnswers.answers_json).where(
+                JoinStayAnswers.job_candidate_link_id == link.id
+            )
+        )
+    ).scalar()
+    if not answers:
+        return []
+    inputs = (
+        await session.execute(
+            select(JobVHintSettings.join_stay_json).where(JobVHintSettings.job_id == link.job_id)
+        )
+    ).scalar()
+    return [
+        TranscriptExchangeOut(
+            ordinal=before + item["number"],
+            domain=join_stay.TRANSCRIPT_KEY,
+            question=item["question"],
+            answer=item["answer"],
+            criterion=join_stay.TRANSCRIPT_LABEL,
+        )
+        for item in join_stay.employer_items(answers, (inputs or {}).get("stay_horizon_years"))
+    ]

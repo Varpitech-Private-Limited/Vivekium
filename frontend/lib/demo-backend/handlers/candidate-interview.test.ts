@@ -26,7 +26,6 @@ type Out = {
   conversation_id: string;
   status: string;
   question_number: number;
-  total_questions: number;
   progress_label: string;
   turn_seq: number;
   turn_kind: string;
@@ -180,7 +179,7 @@ describe("before the clock", () => {
     expect((await call("POST", `${LINKS}/start`)).body).toMatchObject({ detail: SAID.noCheck });
     await call("POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true });
     const out = (await call("POST", `${LINKS}/start`)).body;
-    expect(out).toMatchObject({ status: "active", question_number: 1, total_questions: 15, progress_label: "Question 1 of 15", turn_kind: "main", voice_input_available: false });
+    expect(out).toMatchObject({ status: "active", question_number: 1, progress_label: "Must-have needs: 1 of 15 covered", turn_kind: "main", voice_input_available: false });
     expect(out.clock).toMatchObject({ remaining_seconds: 3600, paused: false });
     expect(out.messages.map((message) => message.kind)).toEqual(["notice", "question"]);
     expect((await call<{ state: string }>("GET", `${LINKS}/readiness`)).body.state).toBe("in_progress");

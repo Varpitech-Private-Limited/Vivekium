@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.services.agent_loop import Defect
+from app.services.assessment_conversation import coverage
 from app.services.vhint import grades, text_rules
 
 JOB_REQUIREMENTS = "job_requirements"
@@ -109,6 +110,9 @@ class Asked:
     said: str = ""
     #: Held for text that tried to direct the AI: never graded, never sent.
     held: bool = False
+    #: The coverage ledger's ids of the sub-parameters this question covers
+    #: (`assessment_conversation.coverage`); empty without a ledger.
+    covers: tuple[str, ...] = ()
 
     @property
     def answered(self) -> bool:
@@ -136,40 +140,90 @@ class Spec:
     linked: tuple[str, ...] = ()
     #: What it means, for the writer.
     meaning: str = ""
+    #: Its id on the coverage ledger.
+    ledger_id: str = ""
+    #: The ledger's mark (Enough, Partly, Not asked); None without a ledger.
+    mark: str | None = None
+    follow_ups: int = 0
+    #: Why the ledger says it was never asked, when it does.
+    not_asked_reason: str | None = None
 
 
 @dataclass(frozen=True)
 class Skill:
     name: str
     bucket: str
+    id: str = ""
+
+
+#: The ledger's id of each area (`coverage.build_items`).
+_LEDGER_AREA = {
+    "depth": "functional:depth", "leadership": "functional:leadership",
+    "execution": "functional:execution", "influence": "functional:influence",
+    "sector": "business:sector", "business_model": "business:business_model",
+    "stage": "business:stage_of_growth", "direction": "business:direction",
+}
+AFTER_JOINING_ID = "result:after_joining"
 
 
 def checklist(
-    skills: Sequence[Skill], outcomes: Sequence[Mapping[str, Any]], asked: Sequence[Asked]
+    skills: Sequence[Skill], outcomes: Sequence[Mapping[str, Any]], asked: Sequence[Asked],
+    ledger: Mapping[str, Any] | None = None,
 ) -> dict[str, list[Spec]]:
     """Every sub-parameter that needs a grade, by part. Every skill of the
-    locked contract, AI skills, the eight areas and the agreed results."""
-    linked: dict[str, list[str]] = {}
+    locked contract, AI skills, the eight areas and the agreed results.
+
+    With a coverage ledger, a sub-parameter is linked ONLY to the questions the
+    ledger says covered it: a business-match question prepared under a
+    must-have's competency never lands on that must-have. Without one (an
+    assessment taken before the ledger), a question is linked to the skill it
+    was prepared for."""
+    by_skill: dict[str, list[str]] = {}
+    by_id: dict[str, list[str]] = {}
     for question in asked:
         if question.skill:
-            linked.setdefault(question.skill, []).append(question.ref)
+            by_skill.setdefault(question.skill, []).append(question.ref)
+        for item_id in question.covers:
+            by_id.setdefault(item_id, []).append(question.ref)
+    items = {item["id"]: item for item in (ledger or {}).get("items") or []}
+    problem = set(((ledger or {}).get("system_problem") or {}).get("not_asked") or [])
+
+    def spec(key: str, name: str, kind: str, group: str, part: str, ledger_id: str,
+             meaning: str = "", skill: str | None = None) -> Spec:
+        if ledger is None:
+            return Spec(key, name, kind, group, part, tuple(by_skill.get(skill or "", ())), meaning, ledger_id)
+        item = items.get(ledger_id) or {}
+        mark = str(item.get("mark") or NOT_ASKED_MARK)
+        return Spec(
+            key, name, kind, group, part, tuple(by_id.get(ledger_id, ())), meaning, ledger_id,
+            mark, int(item.get("follow_ups") or 0),
+            (NOT_ASKED_SYSTEM if ledger_id in problem else grades.NOT_ASKED) if mark == NOT_ASKED_MARK else None,
+        )
+
     requirements = [
-        Spec(f"{group}_{index}", skill.name, kind, group, JOB_REQUIREMENTS,
-             tuple(linked.get(skill.name, ())))
+        spec(f"{group}_{index}", s.name, kind, group, JOB_REQUIREMENTS, f"skill:{s.id}", skill=s.name)
         for bucket, group, _, kind in REQUIREMENT_GROUPS
-        for index, skill in enumerate((s for s in skills if s.bucket == bucket), 1)
+        for index, s in enumerate((s for s in skills if s.bucket == bucket), 1)
     ]
     key, label, kind = AI_SKILLS
-    requirements.append(Spec(key, label, kind, key, JOB_REQUIREMENTS, (),
+    requirements.append(spec(key, label, kind, key, JOB_REQUIREMENTS, "ai_skills",
                              "where they would use AI, how they check it, and care with private information"))
     out = {JOB_REQUIREMENTS: requirements}
     for part, areas in AREAS.items():
-        out[part] = [Spec(area, label, "Area", area, part, (), meaning) for area, label, meaning in areas]
+        out[part] = [spec(area, label, "Area", area, part, _LEDGER_AREA[area], meaning)
+                     for area, label, meaning in areas]
     out[PERFORMANCE_OUTCOMES] = [
-        Spec(f"result_{index}", str(outcome["text"]), "Agreed result", "", PERFORMANCE_OUTCOMES)
+        spec(f"result_{index}", str(outcome["text"]), "Agreed result", "", PERFORMANCE_OUTCOMES,
+             f"result:{index}")
         for index, outcome in enumerate(outcomes, 1)
     ]
     return out
+
+
+#: The ledger's word for an item no question reached, and its reason when a
+#: system problem stopped it (`coverage.NOT_ASKED_SYSTEM_REASON`).
+NOT_ASKED_MARK = coverage.NOT_ASKED
+NOT_ASKED_SYSTEM = coverage.NOT_ASKED_SYSTEM_REASON
 
 
 def cited(source: Any, known: Mapping[str, Asked]) -> tuple[list[str], list[str]]:
@@ -326,10 +380,12 @@ class Kept:
 
 
 def not_graded_line(name: str, reason: str) -> str:
-    """The one line an item without a grade gets (section 8)."""
+    """The one line an item without a grade gets (section 8). Its closing words
+    are shorter than a sentence the repeat check counts, so the same honest
+    line may close every such item."""
     if reason == grades.NOT_ASKED:
-        return f"{name} was not asked in the conversation, so it has no grade. This is not a negative finding."
-    return f"{name} has no grade: {reason[0].lower()}{reason[1:]}. This is not a negative finding."
+        return f"{name} was not asked in the conversation, so it has no grade. Not a negative finding."
+    return f"{name} has no grade: {reason[0].lower()}{reason[1:].rstrip('.')}. Not a negative finding."
 
 
 def settle_item(spec: Spec, entry: Mapping[str, Any], known: Mapping[str, Asked]) -> dict[str, Any]:
@@ -337,14 +393,24 @@ def settle_item(spec: Spec, entry: Mapping[str, Any], known: Mapping[str, Asked]
     stored answers bear it out: the references it cites, or the questions
     prepared for it, must have been answered."""
     refs, _ = cited(entry.get("source"), known)
-    reached = touched([*refs, *spec.linked], known)
-    asked = any(q.answered for q in reached)
-    followed = any(q.answered and q.parent for q in reached)
+    if spec.mark is not None:
+        # The ledger decides what reached this item, and whether it was asked.
+        reached = touched(spec.linked, known)
+        allowed_refs = {q.ref for q in reached}
+        refs = [ref for ref in refs if ref in allowed_refs]
+        asked = spec.mark != NOT_ASKED_MARK and any(q.answered for q in reached)
+        followed = spec.follow_ups > 0 or any(q.answered and q.parent for q in reached)
+    else:
+        reached = touched([*refs, *spec.linked], known)
+        asked = any(q.answered for q in reached)
+        followed = any(q.answered and q.parent for q in reached)
     allowed = grades.permitted(
         str(entry.get("grade")), asked=asked, followed_up=followed,
         reason=_str(entry.get("reason")) or None,
     )
-    if not asked and any(q.held for q in reached):
+    if not asked and spec.not_asked_reason:
+        allowed = grades.Permitted(grades.NOT_ENOUGH, spec.not_asked_reason)
+    elif not asked and any(q.held for q in reached):
         allowed = grades.Permitted(grades.NOT_ENOUGH, grades.HELD)
     graded = allowed.grade != grades.NOT_ENOUGH
     source = ", ".join(dict.fromkeys(

@@ -192,7 +192,7 @@ DEFAULT_REQUIRED_LEVEL = REQUIRED_LEVEL_SCORES[GRADE_MATCHING]
 # What survives in this module is the vocabulary of the three aspects and the
 # one reader of a job's active rows. Saving, locking and snapshotting the rows
 # are `services/skills` and `services/assessment_contract`; the questions are
-# `services/assessment_paper`.
+# `services/assessment_conversation`.
 
 
 async def load_framework(session: AsyncSession, job_id: Any) -> list[JobCompetency]:

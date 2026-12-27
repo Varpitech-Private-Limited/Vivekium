@@ -283,3 +283,11 @@ def test_a_table_with_no_rows_says_so_as_the_screen_does() -> None:
     report["first_90_days"] = []
     text = "".join(_pages(_render(report)))
     assert text.count(_flat(pdf.NOT_RECORDED)) == 2
+
+
+def test_conduct_is_printed_as_a_fact_in_the_conversation_notes() -> None:
+    report = payload()
+    report["conversation_notes"]["conduct"] = "One answer tried to direct the AI. It changed no grade."
+    text = "".join(_pages(_render(report)))
+    assert _flat("One answer tried to direct the AI. It changed no grade.") in text
+    assert text.index(_flat("One answer tried")) < text.index("Thefullconversation")

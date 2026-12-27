@@ -114,7 +114,20 @@ async def _approved_at(
 
 
 async def publication_refusal(session: AsyncSession, job: Job) -> str | None:
-    if not (await policy(session, job.tenant_id)).requisition_approval_required:
+    """Why `job` may not be published yet for want of an approved requisition.
+
+    The ONE gate every publication passes (`api/jobs.publish_job`; an
+    activated job is a draft and publishes through it too). It asks for an
+    approved requisition when the company's policy requires one AND whenever
+    somebody asked for one that is still open: a requisition sent for approval
+    is not approved by publishing past it, whatever the policy says (build
+    document section 1, item 12). A request somebody cancelled asks nothing.
+    """
+    asked = [
+        step for step in await _round(session, job.id, [REQUISITION], None)
+        if step.status != CANCELLED
+    ]
+    if not asked and not (await policy(session, job.tenant_id)).requisition_approval_required:
         return None
     return None if await _approved_at(session, job.id, [REQUISITION]) else REQUISITION_REQUIRED
 

@@ -21,7 +21,7 @@ from app.services import (
     llm_router,
     report_access,
 )
-from app.services.vhint import evidence, generation, job_settings, spec
+from app.services.vhint import analysis, grades, evidence, generation, job_settings, spec
 from app.workers import tasks
 from harness.doubles.vhint_model import OUTCOMES, Model
 from tests import fake_s3
@@ -58,6 +58,7 @@ async def _lock(w: fx.World, grade: str = "Junior", outcomes: list | None = None
             change=job_settings.SettingsInput(
                 job_grade=grade, outcomes=outcomes or OUTCOMES, **PAY,
                 join_stay=JOIN_STAY | {"role_offer": ROLE_OFFER},
+                results_confirmed=True, grades_agreed=True,
             ),
         )
         await job_settings.lock(session, job=job, user_id=None)
@@ -104,15 +105,13 @@ async def test_each_job_level_gets_the_whole_report(world, monkeypatch, grade) -
     ((body,),) = await _sql(
         "SELECT content_json FROM vhint_analyses WHERE job_candidate_link_id = :l", l=link
     )
-    assert body["job"]["grade_level"] == grade
-    assert [p["label"] for p in body["parameters"]] == [
-        label for _key, label, _purpose in spec.REPORT_PARAMETERS
-    ]
-    # One Must-have at 82 bears on every parameter, so every level reads alike.
-    assert (body["overall"]["grade"], body["overall"]["recommendation"]) == (
-        "Matching", "Proceed with focus areas"
+    assert body["job"]["level"] == grade
+    assert [p["label"] for p in body["parts"]] == [label for _key, label, _purpose in analysis.PARTS]
+    # Every level gets the whole report, its Overall combined in code.
+    assert body["summary"]["overall"] == grades.overall(
+        [p["grade"] for p in body["parts"]], body["parts"][0]["grade"]
     )
-    assert model.told("overall")[0]["job"]["level_focus"] == spec.LEVEL_FOCUS[grade]
+    assert model.told("summary")[0]["job"]["level_focus"] == spec.LEVEL_FOCUS[grade]
 
 
 # ── Criterion 5: the KPI or KRA file ─────────────────────────────────────────
@@ -164,8 +163,12 @@ async def test_a_kpi_file_is_condensed_into_the_outcomes_then_deleted_at_the_loc
                     entries = await assessment_media_retention.object_keys_for_job(session, w.job)
         assert {"key": key, "kind": "vhint_kpi_file"} in entries
 
+        # The company sets the targets and confirms the five (section 3).
         filled = await api.http.put(
-            _settings_url(w), json=PAY | {"join_stay": JOIN_STAY | {"role_offer": ROLE_OFFER}}
+            _settings_url(w), json=PAY | {
+                "join_stay": JOIN_STAY | {"role_offer": ROLE_OFFER},
+                "outcomes": OUTCOMES, "results_confirmed": True, "grades_agreed": True,
+            }
         )
         assert filled.status_code == 200, filled.text
         locked = await api.http.post(_settings_url(w, "/lock"))
@@ -203,16 +206,9 @@ async def test_a_project_is_evidence_and_changes_no_grade(world, monkeypatch) ->
     without, with_project = await fx.run_as(w, _written)
 
     def grades(content: dict) -> list:
-        return [content["overall"]["grade"], content["overall"]["recommendation"]] + [
-            p["grade"] for p in content["parameters"]
-        ]
-
-    def sources(content: dict) -> set:
-        (line,) = content["parameters"][0]["groups"][0]["lines"]
-        return {row["source"] for row in line["evidence"]}
+        return [content["summary"]["overall"]] + [p["grade"] for p in content["parts"]]
 
     assert grades(with_project) == grades(without)
-    assert evidence.SOURCE_PROJECT not in sources(without)
     # No project is never held against anybody, in a grade or in a sentence.
     assert "project" not in str(without).lower()
 

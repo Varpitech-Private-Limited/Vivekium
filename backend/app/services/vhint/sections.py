@@ -20,7 +20,7 @@ from app.models.proctoring import ProctoringEvent, ProctoringSession
 from app.services import reference_code
 from app.services.assessment_formats import types as question_types
 from app.services.miti import interview, paper
-from app.services.vhint import evidence, facts, grades, spec
+from app.services.vhint import evidence, facts, grades, job_settings, spec
 
 
 def day(value: date) -> str:
@@ -55,13 +55,6 @@ def candidate(person: Any, *, title: str, level: str) -> dict[str, str]:
     }
 
 
-def assessed_at(level: str, suggested: str | None) -> str | None:
-    """Section 2: kept below the level suggested, the report says so."""
-    if suggested in spec.JOB_GRADES and spec.JOB_GRADES.index(suggested) > spec.JOB_GRADES.index(level):
-        return f"Assessed at {level} level"
-    return None
-
-
 def job(job: Any, employer: str | None, settings: Any, level: str, suggested: str | None) -> dict[str, Any]:
     """The job as the hiring team supplied it."""
     brief = job.jd_json or {}
@@ -80,7 +73,7 @@ def job(job: Any, employer: str | None, settings: Any, level: str, suggested: st
         "employer": employer or "Not recorded",
         "title": job.title,
         "level": level,
-        "assessed_at": assessed_at(level, suggested),
+        "assessed_at": job_settings.assessed_level_note(level, suggested),
         "location": place or (str(location) if location else None),
         "reporting_to": str(brief["reporting_to"]) if brief.get("reporting_to") else None,
         "pay": pay,
@@ -114,7 +107,7 @@ def _times(count: int) -> str:
 
 def notes(
     events: Sequence[tuple[str, int | None, Mapping[str, Any]]], modes: Sequence[str],
-    minutes: int | None, conduct: str | None = None,
+    minutes: int | None, conduct: str | None = None, extra_time: str | None = None,
 ) -> list[dict[str, str]]:
     """The conversation's facts (section 5, "Fair checks, without a camera").
     `events` are (type, duration in milliseconds, metadata). Pure."""
@@ -129,6 +122,7 @@ def notes(
         ("Answered by voice", str(sum(1 for m in modes if m == "Voice"))),
         ("Answered by typing", str(sum(1 for m in modes if m == "Typed"))),
         ("Time taken", f"{minutes} minutes" if minutes is not None else "Not recorded"),
+        *((("Extra time", extra_time),) if extra_time else ()),
         ("Left the screen", f"{_times(len(left))}, {seconds} seconds" if left else "None"),
         ("Paste attempts", _times(len(pasted)) if pasted else "None"),
         ("Second screen", _times(len(screens)) if screens else "None noticed"),
@@ -185,6 +179,21 @@ QA_NOTE = (
     "numbers in this report refer to these questions. The exact words of private answers are "
     "not shown."
 )
+
+
+JOIN_STAY_KIND = "Join and Stay"
+
+
+def join_stay_answers(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The Join and Stay questions (`join_stay.employer_items`) as J1, J2 and
+    so on. A private answer is its topic only, never its words."""
+    return [
+        {"ref": f"J{item['number']}", "kind": JOIN_STAY_KIND, "mode": "Typed",
+         "question": str(item["question"]),
+         "answer": None if item["private"] else str(item["answer"]),
+         "private_topic": str(item["answer"]) if item["private"] else None}
+        for item in items
+    ]
 
 
 def answers(asked: Sequence[Any]) -> list[dict[str, Any]]:

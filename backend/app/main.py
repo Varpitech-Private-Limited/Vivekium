@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api import ai_feedback
+from app.api import assessment_extra_time
 from app.api import health as health_api
 from app.api import leadership as leadership_api
 from app.api import (
@@ -361,6 +362,7 @@ app.include_router(companies.router, prefix="/api/v2/companies", tags=["companie
 app.include_router(matching.router, prefix="/api/v2/matching", tags=["matching-v2"])
 app.include_router(emails.router, prefix="/api/v2/emails", tags=["emails-v2"])
 app.include_router(pipeline.router, prefix="/api/v2/pipeline", tags=["pipeline-v2"])
+app.include_router(assessment_extra_time.router, prefix="/api/v2/pipeline", tags=["pipeline-v2"])
 # The Provider Portal spec names its routes under /api/v2/provider. Same
 # router object as the v1 mount above — one implementation, two prefixes.
 app.include_router(provider.router, prefix="/api/v2/provider", tags=["provider-v2"])

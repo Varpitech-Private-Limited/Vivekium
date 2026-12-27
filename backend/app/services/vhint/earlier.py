@@ -39,13 +39,16 @@ def word(old: Any) -> str:
 
 
 def _likely(block: Mapping[str, Any], label: str) -> dict[str, Any]:
-    said = block.get("likelihood")
+    """A stored Likely block (`likely.from_stored` has read an older one into
+    it) in the 5.0 shape."""
+    said = block.get("grade")
     return {
-        "label": label,
-        "grade": said if said in grades.GRADES else grades.NOT_ENOUGH,
-        "remark": str(block.get("rationale") or ""),
-        "checks": [],
-        "survey": None,
+        "label": str(block.get("title") or label),
+        "grade": said if said in grades.ALL_GRADES else grades.NOT_ENOUGH,
+        "remark": str(block.get("remark") or ""),
+        "checks": [{"label": c["label"], "grade": c["grade"] if c["grade"] in grades.ALL_GRADES
+                    else grades.NOT_ENOUGH, "reason": c["reason"]} for c in block.get("checks") or []],
+        "survey": block.get("survey"),
     }
 
 
@@ -74,11 +77,18 @@ def _answers(transcript: Mapping[str, Any]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for section in transcript.get("sections") or []:
         for item in section.get("items") or []:
-            out.append({"ref": f"Q{len(out) + 1}", "kind": str(item.get("kind") or "Question"),
+            if item.get("reference"):  # a Join and Stay item keeps its J number
+                out.append({"ref": str(item["reference"]), "kind": str(item.get("kind") or ""),
+                            "mode": "Typed", "question": str(item.get("question") or ""),
+                            "answer": str(item.get("answer") or ""), "private_topic": None})
+                continue
+            out.append({"ref": f"Q{sum(1 for a in out if a['ref'].startswith('Q')) + 1}",
+                        "kind": str(item.get("kind") or "Question"),
                         "mode": "Typed", "question": str(item.get("question") or ""),
                         "answer": str(item.get("answer") or ""), "private_topic": None})
             if item.get("extra_question"):
-                out.append({"ref": f"Q{len(out) + 1}", "kind": "Follow-up", "mode": "Typed",
+                out.append({"ref": f"Q{sum(1 for a in out if a['ref'].startswith('Q')) + 1}",
+                            "kind": "Follow-up", "mode": "Typed",
                             "question": str(item["extra_question"]),
                             "answer": str(item.get("extra_answer") or ""), "private_topic": None})
     return out
@@ -133,8 +143,8 @@ def to_v5(
             "note": "Based on what the candidate told us. Not a promise.",
             "join": _likely(joining, "Likely to join"),
             "stay": _likely(stay, "Likely to stay"),
-            "questions": list(dict.fromkeys([*(joining.get("probes") or []), *(stay.get("probes") or [])]))
-            [: spec.PROBE_MAX],
+            "questions": list(dict.fromkeys([*(joining.get("questions") or []),
+                                             *(stay.get("questions") or [])]))[: spec.PROBE_MAX],
         },
         "expects_offers": [],
         "first_90_days": [],

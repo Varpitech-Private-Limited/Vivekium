@@ -48,7 +48,7 @@ route("GET", "/jobs/reporting-to-options", () => ({
 route("GET", "/jobs/setup/status-hygiene", () => ({ jobs: [], total_unresolved: 0 }));
 
 interface Brief {
-  title: string; department: string | null; grade: string | null; skills: string[]; key_requirements: string; reporting_to: string | null;
+  title: string; department: string | null; grade: string | null; skills: string[]; duties: string | null; reporting_to: string | null;
   experience_min_years: number | null; experience_max_years: number | null;
 }
 
@@ -62,7 +62,7 @@ route("POST", "/jobs/generate-jd", ({ body }) => {
   const jd = draftJd(
     { title: brief.title.trim(), department: brief.department || "hiring", reportingTo: brief.reporting_to ?? "" },
     brief.skills ?? [],
-    brief.key_requirements ?? "",
+    brief.duties ?? "",
     band(brief.experience_min_years, brief.experience_max_years),
   );
   return { jd_markdown: markdownOf(jd), jd_draft_id: null, role_classification: null, credit_cost_per_report: null, generated_by_ai: false };
@@ -232,19 +232,6 @@ route("POST", "/jobs/:id/close", async ({ params, body }) => {
   await change((draft) => {
     closeJob(draft, params.id);
     draft.hiring.setups[params.id].closedReason = reason;
-  });
-  return job(params.id);
-});
-
-route("POST", "/jobs/:id/renew", async ({ params }) => {
-  const { s } = await onJob(params.id, "publish_job", "Your role on this job does not renew it.");
-  const status = postingOf(setupOf(s, params.id)).posting_status;
-  if (status !== "expired" && status !== "grace_period") throw refuse(409, "Only a posting whose 30 days have ended can be renewed.");
-  await onSetup(params.id, (setup, draft) => {
-    setup.renewedAt = now();
-    const target = draft.jobs.find((item) => item.id === params.id);
-    // The public page counts its 30 days from this date.
-    if (target) Object.assign(target, { status: "Open", postedAt: setup.renewedAt });
   });
   return job(params.id);
 });

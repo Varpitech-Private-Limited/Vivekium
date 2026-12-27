@@ -1,7 +1,7 @@
 """`matching.run_matching` over a real database (PLAN-p2 section 5.1, test 6).
 
 The model is doubled at the router boundary and nothing else is: the run,
-retrieval, the databank discovery, `start_sourced`, Yukti's inputs, grounding,
+retrieval, Yukti's inputs, grounding,
 scoring and `apply_outcome` all run for real, and every committed-state
 assertion reads from a SECOND connection after the run's own commit.
 
@@ -12,8 +12,8 @@ assertion here is about THIS module's own rows, never a total.
 Mutation checks recorded in the Phase 2 WP-B report:
 * reading the RETRIEVAL profile instead of `link.profile_id` fails
   `test_a_linked_candidate_is_read_from_the_resume_their_link_carries`;
-* dropping `start_sourced` from the databank discovery fails
-  `test_a_databank_candidate_is_linked_as_sourced_with_one_history_row`;
+* re-adding a databank link to the run fails
+  `test_a_run_never_adds_a_databank_candidate_to_the_job`;
 * removing the skills gate fails `test_a_job_whose_skills_were_never_saved_is_not_matched`.
 """
 from __future__ import annotations
@@ -399,51 +399,39 @@ async def test_a_job_whose_skills_were_never_saved_is_not_matched(monkeypatch) -
     assert understanding["detail"] == matching.SKILLS_NOT_SAVED
 
 
-async def test_a_databank_candidate_is_linked_as_sourced_with_one_history_row(
-    monkeypatch,
-) -> None:
+async def test_a_run_never_adds_a_databank_candidate_to_the_job(monkeypatch) -> None:
+    """Build document section 1, item 13: a candidate was added to another job
+    automatically. A consenting databank candidate retrieval can find is
+    never put on the job by a run: a person joins another job only with
+    their consent (they apply, or accept an invitation)."""
     ids = await _seed(databank=True)
     try:
         await _run(ids, monkeypatch, Router())
         async with fx.sessions()() as session:
             async with superadmin_scope(session):
-                link = (
+                linked = (
                     await session.execute(
                         text(
-                            "SELECT id, status, source, source_type, current_stage, profile_id, "
-                            "yukti_status FROM job_candidate_links "
+                            "SELECT count(*) FROM job_candidate_links "
                             "WHERE job_id = :j AND candidate_id = :c"
                         ),
                         {"j": ids["world"].job, "c": ids["databank_candidate"]},
                     )
-                ).mappings().one()
-                history = (
+                ).scalar()
+                own = (
                     await session.execute(
                         text(
-                            "SELECT status, set_by FROM pipeline_status "
-                            "WHERE job_candidate_link_id = :l"
+                            "SELECT yukti_status FROM job_candidate_links "
+                            "WHERE job_id = :j AND candidate_id = :c"
                         ),
-                        {"l": link["id"]},
-                    )
-                ).all()
-                updates = (
-                    await session.execute(
-                        text(
-                            "SELECT count(*) FROM candidate_updates "
-                            "WHERE job_candidate_link_id = :l"
-                        ),
-                        {"l": link["id"]},
+                        {"j": ids["world"].job, "c": ids["candidate"]},
                     )
                 ).scalar()
     finally:
         await _drop(ids)
-    assert link["status"] == "sourced", "found in a databank is not applying"
-    assert (link["source"], link["source_type"]) == ("databank", "databank")
-    assert link["current_stage"] == "Sourced, not yet applied"
-    assert link["profile_id"] == ids["databank_profile"], "the main resume is the one read"
-    assert link["yukti_status"] == config.STATUS_SCORED
-    assert [(h.status, h.set_by) for h in history] == [("sourced", None)]
-    assert updates == 0, "sourced is not an event the candidate caused"
+    assert linked == 0, "a run adds nobody to the job"
+    # Positive control: the person already on the job is read.
+    assert own == config.STATUS_SCORED
 
 
 async def test_an_archived_application_is_not_put_back_by_retrieval(world, monkeypatch) -> None:

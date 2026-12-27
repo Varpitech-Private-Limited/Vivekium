@@ -73,3 +73,9 @@ def test_a_skipped_item_is_never_low():
 
 def test_the_meanings_name_every_grade_once():
     assert [grade for grade, _ in g.MEANINGS] == list(g.ALL_GRADES)
+
+
+def test_the_proof_level_of_a_group_is_its_middle_one():
+    assert g.proof_middle([g.SHOWN, g.ONLY_STATED, g.NOT_SHOWN]) == g.ONLY_STATED
+    assert g.proof_middle([g.SHOWN, g.NOT_SHOWN]) == g.NOT_SHOWN
+    assert g.proof_middle([None]) is None

@@ -3,7 +3,7 @@
 // demo's own record (hiring-report.ts); this reads them into 5.0, word for word,
 // and invents nothing: what the record never held is left empty or reads Not
 // enough information, as an earlier report does on the server.
-import type { Evidence, Match, Prediction, ReportParameter, VHintReport as Recorded } from "@/lib/vhint-report";
+import type { Evidence, Likely as RecordedLikely, Match, ReportParameter, VHintReport as Recorded } from "@/lib/vhint-report";
 import { isInterviewItem } from "@/lib/vhint-report";
 import type { Grade, Item, ItemKind, Likely, Part, Proof, VHintReport } from "@/lib/vhint-report-v14";
 
@@ -68,12 +68,14 @@ function partOf(parameter: ReportParameter): Part {
   };
 }
 
-const likely = (label: string, value: Prediction): Likely => ({
+/** Join and Stay rests on what the candidate said, so its proof is Only stated. */
+const likely = (label: string, value: RecordedLikely): Likely => ({
   label,
-  grade: value.likelihood === "Not assessed" ? "Not enough information" : value.likelihood,
-  remark: value.rationale,
-  checks: [],
-  survey: null,
+  grade: value.grade,
+  remark: value.remark,
+  checks: value.checks.map(({ label: name, grade, reason }) => ({ label: name, grade, reason })),
+  survey: value.survey || null,
+  proof: value.grade === "Not enough information" ? null : "Only stated",
 });
 
 const REPLY: Record<string, "Replied" | "Waiting" | "Not asked"> = { Responded: "Replied", Replied: "Replied", Pending: "Waiting" };
@@ -88,10 +90,22 @@ export function toAnalysis(report: Recorded, stayYears: number): VHintReport {
             { kind: section.label, question: item.question, answer: item.answer },
             ...(item.extra_question ? [{ kind: "Follow-up", question: item.extra_question, answer: item.extra_answer ?? "" }] : []),
           ]
-        : [{ kind: item.kind, question: item.question, answer: item.answer }]
+        : [{ ref: item.reference ?? undefined, kind: item.reference ? "Join and Stay" : item.kind, question: item.question, answer: item.answer }]
     )
   );
-  const items = asked.map((item, index) => ({ ref: `Q${index + 1}`, mode: "", ...item, answer: item.answer || "No answer was given." }));
+  // A Join and Stay question keeps its own J number; a private answer shows only its topic.
+  let main = 0;
+  const items = asked.map((item: { ref?: string; kind: string; question: string; answer: string }) => {
+    const topic = item.answer.match(/^Private answer\. Topic for discussion: (.*)\.$/)?.[1] ?? null;
+    return {
+      ref: item.ref ?? `Q${(main += 1)}`,
+      kind: item.kind,
+      mode: "",
+      question: item.question,
+      answer: topic ? null : item.answer || "No answer was given.",
+      private_topic: topic,
+    };
+  });
   const replied = report.background.employers.filter((row) => REPLY[row.response] === "Replied").length;
   return {
     report_version: "5.0",
@@ -134,7 +148,7 @@ export function toAnalysis(report: Recorded, stayYears: number): VHintReport {
       note: "Based on what the candidate told us. The employer chooses the number of years.",
       join: likely("Likely to join", report.joining),
       stay: likely(`Likely to stay for ${stayYears} years`, report.stay),
-      questions: [...report.joining.probes, ...report.stay.probes].slice(0, 5),
+      questions: [...report.joining.questions, ...report.stay.questions].slice(0, 5),
     },
     expects_offers: [],
     first_90_days: [],
@@ -159,11 +173,12 @@ export function toAnalysis(report: Recorded, stayYears: number): VHintReport {
       facts: [],
       remark: "",
       identity: "Identity: to be checked by the employer at the first meeting",
+      conduct: report.transcript.conduct_note ?? null,
     },
     clarity: null,
     questions_answers: {
       note: report.transcript.note,
-      items: items.map((item) => ({ ...item, private_topic: null })),
+      items,
     },
   };
 }

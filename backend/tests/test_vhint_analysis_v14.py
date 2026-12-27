@@ -199,11 +199,11 @@ _SOURCE_FILES = [
 
 
 def test_no_retired_report_word_is_written_by_the_report_code():
-    """Items 4 to 6: the old match words, Do not proceed and the camera
-    lines are gone from what the 5.0 report writes."""
-    retired = re.compile(r'"(?:Do not proceed|Joining Prediction|Stay Prediction|Camera permission|Face presence)"')
+    """Items 4 to 6: Do not proceed and the camera lines are gone from what
+    the 5.0 report writes, on screen and in the PDF (`pdf.py`, `pdf_text.py`)."""
+    retired = re.compile(r'"(?:Do not proceed|Camera permission|Face presence)"')
     for path in _SOURCE_FILES:
-        if path.name in {"legacy.py", "earlier.py", "pdf.py", "pdf_text.py", "join_stay.py", "predictions.py"}:
+        if path.name in {"legacy.py", "earlier.py", "join_stay.py", "likely.py"}:
             continue
         assert not retired.search(path.read_text(encoding="utf-8")), path.name
 
@@ -275,3 +275,74 @@ def test_agent_d_reads_the_neutralised_answers_and_never_a_held_one():
         {"grade": "High", "proof": "Shown", "source": "Q3", "remark": REMARK}, known,
     )
     assert (item["grade"], item["reason"]) == (grades.NOT_ENOUGH, grades.HELD)
+
+
+def test_no_candidate_route_serves_the_v_hint_report():
+    """Item 17: candidates must not download the V-HINT report. Every route
+    that serves it is staff-only (`require_capability`, whose token check
+    refuses a candidate audience), and no candidate router reads it."""
+    import inspect
+
+    from app.api import deps
+    from app.api import vhint as vhint_routes
+
+    api = pathlib.Path(__file__).resolve().parents[1] / "app/api"
+    candidate_routers = [p for p in api.glob("*.py")
+                         if "get_current_candidate" in p.read_text(encoding="utf-8") and p.name != "deps.py"]
+    assert candidate_routers, "the scan found no candidate router"
+    reads = re.compile(r"vhint\s+import\s+[^\n]*\b(?:pdf|reading|generation)\b|vhint\.(?:pdf|reading)\b|/vhint/links")
+    for path in candidate_routers:
+        assert not reads.search(path.read_text(encoding="utf-8")), path.name
+    assert "AUDIENCE_CANDIDATE" not in inspect.getsource(deps.get_current_user)
+    pdf_route = next(r for r in vhint_routes.router.routes if getattr(r, "path", "") == "/links/{link_id}/pdf")
+    assert "require_capability" in inspect.getsource(pdf_route.endpoint)
+
+
+def test_many_items_never_asked_do_not_read_as_repeated_paragraphs():
+    lines = {f"parts[0].items[{n}].remark": analysis.not_graded_line(name, reason)
+             for n, (name, reason) in enumerate([("Depth", grades.NOT_ASKED), ("Influence", grades.NOT_ASKED),
+                                                 ("Sector", grades.NO_FOLLOW_UP), ("Stage", grades.NO_FOLLOW_UP)])}
+    assert text_rules.said_twice(lines) == []
+
+
+def test_a_business_match_answer_never_lands_on_a_must_have():
+    """The lead's item: a question filed under the first must-have's competency
+    but covering Sector (the coverage ledger's link) grades Sector, never the
+    must-have. Each sub-parameter reads only the ledger's own question links."""
+    import uuid
+
+    from app.services.assessment_contract import ContractSkill
+    from app.services.assessment_conversation import coverage
+
+    must = ContractSkill(uuid.uuid4(), "Managing dealers", "must_have", 1, None)
+    ledger = coverage.new_ledger([must], ["Result 1"])
+    coverage.apply_answer(ledger, ["business:sector"], [], words=80, seconds=60, question_id="q-business")
+    asked = (
+        Asked("Q1", None, "Who are this sector's customers?", "Shopkeepers who order weekly.", "Typed",
+              "Business match", covers=("business:sector",)),
+    )
+    specs = analysis.checklist([Skill(must.name, "must_have", str(must.id))], [{"text": "Result 1"}], asked, ledger)
+    by_name = {s.name: s for part in specs.values() for s in part}
+    assert by_name["Managing dealers"].linked == () and by_name["Sector"].linked == ("Q1",)
+    known = {q.ref: q for q in asked}
+    # Agent D cites the business question for the must-have: it is not believed.
+    must_item = analysis.settle_item(by_name["Managing dealers"],
+                                     {"grade": "High", "proof": "Shown", "source": "Q1", "remark": REMARK}, known)
+    assert (must_item["grade"], must_item["source"]) == (grades.NOT_ENOUGH, "")
+    sector = analysis.settle_item(by_name["Sector"],
+                                  {"grade": "High", "proof": "Shown", "source": "Q1", "remark": REMARK}, known)
+    assert (sector["grade"], sector["source"]) == ("High", "Q1")
+
+
+def test_coverage_gate_three_agrees_with_the_report_rows():
+    import uuid
+
+    from app.services.assessment_contract import ContractSkill
+    from app.services.assessment_conversation import coverage
+
+    must = ContractSkill(uuid.uuid4(), "Managing dealers", "must_have", 1, None)
+    ledger = coverage.new_ledger([must], [])
+    rows = {item["id"]: {"grade": grades.NOT_ENOUGH, "reason": grades.NOT_ASKED} for item in coverage.items(ledger)}
+    assert coverage.coverage_complete_for_report(ledger, rows) == []
+    rows[f"skill:{must.id}"] = {"grade": "High", "proof_level": "Shown", "source": "Q1", "remark": REMARK}
+    assert coverage.coverage_complete_for_report(ledger, rows)  # never asked can never be graded

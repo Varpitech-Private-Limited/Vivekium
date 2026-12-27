@@ -320,7 +320,7 @@ describe("a user who may edit every bucket", () => {
 
 describe("the freeze", () => {
   const FROZEN =
-    "The job description and skills are frozen because a candidate has applied. Frozen since 28 Sep 2026.";
+    "This job was published and locked on 28 Dec 2026, so no further changes are allowed.";
 
   it("is the server's state sentence with no edit or save controls and no permission copy", async () => {
     apiGet.mockResolvedValue(skills({ locked: true, saved: true, frozen_reason: FROZEN }));

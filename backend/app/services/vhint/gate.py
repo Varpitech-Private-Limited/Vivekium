@@ -21,7 +21,7 @@ import uuid
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import String, and_, cast, exists, or_, select
+from sqlalchemy import String, and_, cast, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
@@ -109,7 +109,8 @@ def _last_failed(link_id):
         .limit(1)
         .scalar_subquery()
     )
-    return newest == STATE_FAILED
+    # No run yet is not a failure: compare a word, never NULL.
+    return func.coalesce(newest, "") == STATE_FAILED
 
 
 async def given_up(

@@ -239,6 +239,11 @@ async def _facts(session: AsyncSession, job_id: uuid.UUID) -> dict[str, str]:
     return facts
 
 
+async def current_facts(session: AsyncSession, job_id: uuid.UUID) -> dict[str, str]:
+    """Every fact as display-ready text, as the job states it now."""
+    return await _facts(session, job_id)
+
+
 async def _apply_default_target(session: AsyncSession, job_id: uuid.UUID, config: hr_config.Configuration) -> None:
     """Target days left empty take HR's default for the level and role family."""
     row = (
@@ -421,8 +426,12 @@ async def stop(
     await _end_slots(session, list(ids), "closed", cause, _STOPPED_REASON[cause], actor_user_id)
 
 
-async def reopen(session: AsyncSession, job_id: uuid.UUID, *, actor_user_id: uuid.UUID, reason: str) -> None:
-    """The job was restored or renewed. The original approval date stands; the
+async def reopen(
+    session: AsyncSession, job_id: uuid.UUID, *, actor_user_id: uuid.UUID, reason: str,
+    cause: str = SLOT_JOB_ARCHIVED,
+) -> None:
+    """The job was restored, or its close removed within its 30 days. The
+    positions `cause` ended open again; the original approval date stands; the
     reopening is its own event."""
     row = await lock(session, job_id)
     if row["approved_at"] is None:
@@ -432,7 +441,7 @@ async def reopen(session: AsyncSession, job_id: uuid.UUID, *, actor_user_id: uui
             "UPDATE position_slots SET status = 'open', ended_at = NULL, ended_cause = NULL, reason = NULL, "
             "ended_by = NULL WHERE job_id = :jid AND ended_cause = :cause"
         ),
-        {"jid": str(job_id), "cause": SLOT_JOB_ARCHIVED},
+        {"jid": str(job_id), "cause": cause},
     )
     await _insert_change(
         session, row["tenant_id"], job_id, "status", "reopened", None, None, reason, actor_user_id

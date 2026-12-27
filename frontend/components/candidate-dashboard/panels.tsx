@@ -28,6 +28,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { CandidateCasePanel } from "@/components/candidate-case-panel";
+import { AssessmentExtraTime } from "@/components/assessment-extra-time";
+import { CAP } from "@/lib/permissions";
 
 import type { PanelRow, ReadyPickProfile, StageOptions } from "./types";
 
@@ -206,6 +208,7 @@ export function ReadyPickProfilePanel({
               </>
             ) : null}
           </PanelState>
+          {row && can(CAP.sendOutreach) ? <AssessmentExtraTime linkId={row.link_id} /> : null}
           {row ? (
             <section>
               <h3 className="type-eyebrow">

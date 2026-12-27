@@ -6,6 +6,7 @@ connection, so a hook that is not wired fails here.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Iterator
@@ -20,6 +21,7 @@ from tests.dashboard_world import (  # noqa: F401 -- fixtures
     SKIP_REASON, caller, no_permission_cache, schema_is_current,
 )
 from tests.intelligence_world import Company, _in, at, drop_companies, run
+from tests.job_setup_api_fixtures import AGREED_RESULTS
 
 pytestmark = pytest.mark.skipif(not run(schema_is_current()), reason=SKIP_REASON)
 
@@ -241,6 +243,10 @@ def _publish(api: Api, co: Company, job_id: str) -> None:
         "INSERT INTO job_competencies (id, tenant_id, job_id, category, name, ordinal, is_active, observable_evidence, required_level) "
         "SELECT gen_random_uuid(), :t, :j, c, n, 1, true, 'Did it.', 82 "
         "FROM (VALUES ('must_have', 'Python'), ('behavioural', 'Ownership')) AS s(c, n)", j=job_id)
+    # Publish waits for the five agreed results the company confirmed.
+    co.sql(
+        "UPDATE job_vhint_settings SET outcomes_json = CAST(:o AS jsonb), "
+        "results_confirmed_at = now() WHERE job_id = :j", j=job_id, o=json.dumps(AGREED_RESULTS))
     api("POST", f"{V1}/jobs/{job_id}/publish")
 
 
@@ -317,10 +323,12 @@ def test_create_publish_and_change_a_requisition(api: Api, co: Company) -> None:
 
 def test_editing_the_job_itself_records_the_change(api: Api, co: Company) -> None:
     job = co.job()
+    # The band, level, pay and location are locked once published (build
+    # document section 9); the department is not.
     api("PATCH", f"{V1}/jobs/{job}", json={
-        "experience_max_years": 6, "requisition": {"change_reason": "Market is thin"}})
+        "department": "Platform", "requisition": {"change_reason": "Team moved"}})
     rows = co.sql("SELECT field, old_value, new_value, reason FROM requisition_changes WHERE job_id = :j", j=job)
-    assert [tuple(r.values()) for r in rows] == [("experience", "2 to 5", "2 to 6", "Market is thin")]
+    assert [tuple(r.values()) for r in rows] == [("department", "Engineering", "Platform", "Team moved")]
 
 
 def test_an_approval_date_is_typed_only_for_an_imported_job(api: Api, co: Company) -> None:

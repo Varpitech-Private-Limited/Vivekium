@@ -167,7 +167,7 @@
  "tests/test_firebase.py": 0.5,
  "tests/test_fixed_order.py": 1.9,
  "tests/test_foundation_terraform.py": 3.8,
- "tests/test_freeze_at_application.py": 6.4,
+ "tests/test_job_lock_at_publish.py": 6.4,
  "tests/test_functional_assessment.py": 0.1,
  "tests/test_gcp_and_celery_wording_removed.py": 6.8,
  "tests/test_generation_sufficiency.py": 1.7,

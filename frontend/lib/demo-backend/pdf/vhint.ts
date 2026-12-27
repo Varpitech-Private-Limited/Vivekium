@@ -326,10 +326,10 @@ class Flow {
 }
 
 /** A section: its small label, its name, what it covers and its word. */
-const heading = (eyebrow: string, title: string, purpose: string, word?: string): Box => {
-  const wide = word ? WIDTH - 45 * MM : WIDTH;
+const heading = (eyebrow: string, title: string, purpose: string, word?: string, proof?: string | null): Box => {
+  const wide = word ? WIDTH - 62 * MM : WIDTH;
   return whole([
-    columns([[...text(eyebrow, S.eyebrow, wide), ...text(title, S.h1, wide), ...text(purpose, S.muted, wide)], word ? [gap(8 * MM), chip(word, 45 * MM, "right")] : []], [wide, WIDTH - wide]),
+    columns([[...text(eyebrow, S.eyebrow, wide), ...text(title, S.h1, wide), ...text(purpose, S.muted, wide)], word ? [gap(8 * MM), chips([proof ?? null, word], 62 * MM)] : []], [wide, WIDTH - wide]),
     gap(3 * MM),
   ]);
 };
@@ -436,7 +436,7 @@ const tagOf = (kind: string, reached?: string | null) => (kind === "Agreed resul
 function partOut(flow: Flow, number: number, part: Part): void {
   const half = WIDTH / 2;
   flow.space(6 * MM);
-  flow.put([whole([heading(`Part ${number}`, part.label, part.purpose, part.grade), columns([[radar(part.groups, half - 6 * MM, 19 * MM)], [gap(6 * MM), ...ladder(part.groups, half - 6 * MM)]], [half, half], true)]), gap(3 * MM)]);
+  flow.put([whole([heading(`Part ${number}`, part.label, part.purpose, part.grade, part.proof), columns([[radar(part.groups, half - 6 * MM, 19 * MM)], [gap(6 * MM), ...ladder(part.groups, half - 6 * MM)]], [half, half], true)]), gap(3 * MM)]);
   flow.put(remark(part.remark, WIDTH));
   if (part.quote) {
     flow.card(text(`Their words: \u201c${part.quote.replace(/^[\u201c"]|[\u201d"]$/g, "")}\u201d`, S.body, INNER), { fill: PALE, edge: null });
@@ -469,7 +469,7 @@ function partOut(flow: Flow, number: number, part: Part): void {
 
 function likely(flow: Flow, block: Likely): void {
   const said = remark(block.remark, WIDTH);
-  flow.put([whole([gap(3 * MM), columns([text(block.label, S.h2, WIDTH - 50 * MM), [chip(block.grade, 50 * MM, "right")]], [WIDTH - 50 * MM, 50 * MM]), gap(1.5 * MM), ...said.slice(0, 1)]), ...said.slice(1)]);
+  flow.put([whole([gap(3 * MM), columns([text(block.label, S.h2, WIDTH - 62 * MM), [chips([block.proof ?? null, block.grade], 62 * MM)]], [WIDTH - 62 * MM, 62 * MM]), gap(1.5 * MM), ...said.slice(0, 1)]), ...said.slice(1)]);
   if (block.checks.length) {
     flow.table(["Check", "Grade", "Reason"], block.checks.map((check) => [text(check.label, S.tdBold, 46 * MM), [chip(check.grade, 38 * MM)], text(check.reason, S.td, WIDTH - 96 * MM)]), [50 * MM, 42 * MM, WIDTH - 92 * MM]);
   }
@@ -513,7 +513,10 @@ function background(flow: Flow, { background: block }: VHintReport): void {
       BGV_HEADS,
       block.employers.map((row) => [
         [...text(row.employer, S.tiny, BGV[0] - 4 * MM), ...(row.present ? text("Present employer", S.label, BGV[0] - 4 * MM) : [])],
-        ...[row.reply, row.period, row.title, row.pay, row.education, row.address, row.identity].map((value, index) => text(value, S.tiny, BGV[index + 1] - 4 * MM)),
+        text(row.reply, S.tiny, BGV[1] - 4 * MM),
+        [...text(row.period, S.tiny, BGV[2] - 4 * MM), ...(row.period_note ? text(row.period_note, S.label, BGV[2] - 4 * MM) : [])],
+        [...text(row.title, S.tiny, BGV[3] - 4 * MM), ...(row.title_note ? text(row.title_note, S.label, BGV[3] - 4 * MM) : [])],
+        ...[row.pay, row.education, row.address, row.identity].map((value, index) => text(value, S.tiny, BGV[index + 4] - 4 * MM)),
       ]),
       BGV,
       title,
@@ -526,10 +529,10 @@ function conversationNotes(flow: Flow, { conversation_notes: block, clarity }: V
   flow.space(6 * MM);
   flow.put([heading("Conversation notes", "How the conversation took place", block.note)]);
   if (block.facts.length) flow.card(labelled(block.facts.map(({ label, value }) => [label, value]), 4, INNER));
-  flow.put([gap(3 * MM), ...remark(block.remark, WIDTH), ...text(block.identity, S.value, WIDTH)]);
+  flow.put([gap(3 * MM), ...remark(block.remark, WIDTH), ...(block.conduct ? [...text(block.conduct, S.body, WIDTH), gap(2 * MM)] : []), ...text(block.identity, S.value, WIDTH)]);
   if (clarity) {
     const said = remark(clarity.remark, WIDTH);
-    flow.put([whole([gap(4 * MM), columns([text("Clarity of answers", S.h2, WIDTH - 50 * MM), [chip(clarity.grade, 50 * MM, "right")]], [WIDTH - 50 * MM, 50 * MM]), gap(1.5 * MM), ...said.slice(0, 1)]), ...said.slice(1)]);
+    flow.put([whole([gap(4 * MM), columns([text("Clarity of answers", S.h2, WIDTH - 62 * MM), [chips([clarity.proof ?? null, clarity.grade], 62 * MM)]], [WIDTH - 62 * MM, 62 * MM]), gap(1.5 * MM), ...said.slice(0, 1)]), ...said.slice(1)]);
   }
 }
 

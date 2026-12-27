@@ -132,10 +132,10 @@ class JobSetupOut(BaseModel):
     published: bool
     ready_for_candidates: bool
     #: The server's own sentence naming every step still missing before
-    #: publication (the JD and saved skills), or None when nothing blocks it.
+    #: publication (setup steps, then the requisition approval), or None.
     publish_blocked_reason: str | None = None
     #: The JD, the title, the experience band, the grade and the skills are
-    #: read-only: the first genuine application froze them (CONTRACT v10).
+    #: read-only: publication locked them (build document section 9).
     frozen: bool = False
     #: When the job was first frozen, or None.
     frozen_at: datetime | None = None

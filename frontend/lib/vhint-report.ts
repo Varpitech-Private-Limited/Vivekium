@@ -43,14 +43,25 @@ export type ReportParameter = {
   probes: string[];
 };
 
-export type Prediction = {
-  grade: Match;
-  likelihood: "Very High" | "High" | "Medium" | "Low" | "Not assessed";
-  statement: string;
-  rationale: string;
-  signals: { label: string; reading: string }[];
-  unknowns: string[];
-  probes: string[];
+export type LikelyGrade = "Very High" | "High" | "Medium" | "Low" | "Not enough information";
+
+/** One of the seven checks of Likely to join or Likely to stay. */
+export type LikelyCheck = { key: string; label: string; grade: LikelyGrade; reason: string };
+
+/** Likely to join, or Likely to stay for the employer's years (build document section 6). */
+/** The survey line of each part (sample report V14); it never affects a grade. */
+export const SURVEY = {
+  join: "In a Gartner survey in early 2025, about a third of candidates said they had withdrawn after accepting an offer. This does not affect the grade.",
+  stay: "In India, nearly two in three employees expect to look for a new job within a year (Ipsos, 2026). This does not affect the grade.",
+} as const;
+
+export type Likely = {
+  title: string;
+  grade: LikelyGrade;
+  remark: string;
+  checks: LikelyCheck[];
+  survey: string;
+  questions: string[];
   limits: string;
 };
 
@@ -81,6 +92,8 @@ export type TranscriptItem = {
   result: Result | null;
   correct_answer: string | null;
   explanation: string | null;
+  /** "J1" for a Join and Stay question; absent elsewhere. */
+  reference?: string | null;
 };
 
 /** One main question of an AI interview (AI_INTERVIEW_DESIGN.md section 6): the
@@ -151,8 +164,8 @@ export type VHintReport = {
     must_have_note: string | null;
   };
   parameters: ReportParameter[];
-  joining: Prediction;
-  stay: Prediction;
+  joining: Likely;
+  stay: Likely;
   proctoring: {
     status: "No flags observed" | "Flagged for review" | "Not captured" | "Not enabled";
     summary: string;

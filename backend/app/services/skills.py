@@ -21,12 +21,12 @@ THE FLOW (CONTRACT v10, 2026-09-28: JD, then Skills, then the posting)
         `rename`, `move`, `remove`); every edit makes the skills UNSAVED again
     Save Skills -> `save`: ONE Sutra call writes the hidden context BEFORE any
         row changes, then one transaction writes it all
-    the first GENUINE APPLICATION freezes the JD and the skills
-        (`assessment_contract.freeze_at_application`)
+    publication freezes the JD and the skills
+        (`assessment_contract.freeze_at_publish`)
 
 THE RULES EVERY WRITE FOLLOWS, IN THIS ORDER
 --------------------------------------------
-1. `locks.advisory_xact_lock(SKILLS, job)`, the lock an application's freeze
+1. `locks.advisory_xact_lock(SKILLS, job)`, the lock publication's freeze
    and a candidate's start take too, so an edit and a freeze never interleave.
 2. `assessment_contract.require_unlocked`: once the job is frozen every write
    is refused with the frozen sentence (`assessment_contract.FROZEN_DETAIL`)
@@ -930,7 +930,10 @@ async def after_jd_saved(
     status, _error = effective_draft_state(job)
     if status not in (SKILLS_DRAFT_NOT_STARTED, SKILLS_DRAFT_FAILED):
         return None
-    if await has_any_row(db, job.id) or await assessment_contract.is_locked(db, job.id):
+    if (
+        await has_any_row(db, job.id)
+        or await assessment_contract.frozen_since(db, job.id) is not None
+    ):
         return None
     if await record_thin_jd(db, job):
         return None
@@ -1042,7 +1045,7 @@ async def draft(
             "skills.draft_superseded job_id=%s status=%s", job.id, job.skills_draft_status
         )
         return DraftOutcome("superseded")
-    if await assessment_contract.is_locked(db, job.id):
+    if await assessment_contract.frozen_since(db, job.id) is not None:
         return await _stand_down_locked(db, job)
     if mode == MODE_INITIAL and await has_any_row(db, job.id):
         # A redelivered first draft, or rows the team wrote meanwhile. Either
@@ -1069,7 +1072,7 @@ async def draft(
     await _begin_write_for_draft(db, job)
     if job.skills_draft_status != SKILLS_DRAFT_DRAFTING:
         return DraftOutcome("superseded")
-    if await assessment_contract.is_locked(db, job.id):
+    if await assessment_contract.frozen_since(db, job.id) is not None:
         return await _stand_down_locked(db, job)
     rows = await _rows(db, job.id)
     if mode == MODE_INITIAL and rows:

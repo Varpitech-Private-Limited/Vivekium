@@ -462,10 +462,14 @@ def _stripes(count: int, head: int) -> list[tuple]:
     ]
 
 
-def _heading(eyebrow: str, title: str, purpose: str, chip: str | None = None) -> Table:
+def _heading(
+    eyebrow: str, title: str, purpose: str, chip: str | None = None, proof: str | None = None,
+) -> Table:
+    """A section's small label, title and purpose, its grade (with the proof
+    level beside it) on the right."""
     words = [_p(eyebrow, "eyebrow"), _p(title, "h1"), _p(purpose, "purpose")]
-    side = [Spacer(1, 6 * mm), _Chip(chip, align="right")] if chip else [Spacer(1, 1)]
-    return _columns([words, side], [WIDTH - 45 * mm, 45 * mm])
+    side = [Spacer(1, 6 * mm), _Chips(proof, chip)] if chip else [Spacer(1, 1)]
+    return _columns([words, side], [WIDTH - 62 * mm, 62 * mm])
 
 
 def _section(first: list[Any], rest: list[Any]) -> list[Any]:
@@ -682,7 +686,8 @@ def _part(number: int, part: Part) -> list[Any]:
     points = [(group.label, group.grade) for group in part.groups]
     half = WIDTH / 2
     first = [
-        _heading(f"Part {number}", part.label, part.purpose, part.grade), Spacer(1, 3 * mm),
+        _heading(f"Part {number}", part.label, part.purpose, part.grade, part.proof),
+        Spacer(1, 3 * mm),
         _columns([_chart(points, half - 6 * mm, 19 * mm), [Spacer(1, 6 * mm), _ladder(points, half - 6 * mm)]],
                  [half, half], edges=True),
     ]
@@ -733,7 +738,8 @@ def _likely(block: Likely) -> list[Any]:
     out: list[Any] = [
         KeepTogether([
             Spacer(1, 3 * mm),
-            _columns([[_p(block.label, "h2")], [_Chips(block.grade)]], [WIDTH - 50 * mm, 50 * mm]),
+            _columns([[_p(block.label, "h2")], [_Chips(block.proof, block.grade)]],
+                     [WIDTH - 62 * mm, 62 * mm]),
             Spacer(1, 1.5 * mm),
             *_remark(block.remark)[:1],
         ]),
@@ -795,8 +801,10 @@ def _background(report: VHintReport) -> list[Any]:
                 ("Employer", "Reply", "Period", "Job title", "Pay", "Education", "Address", "Identity")]
         rows = [
             [[_p(row.employer, "tiny"), *([_p("Present employer", "label")] if row.present else [])],
-             *(_p(value, "tiny") for value in
-               (row.reply, row.period, row.title, row.pay, row.education, row.address, row.identity))]
+             _p(row.reply, "tiny"),
+             [_p(row.period, "tiny"), *([_p(row.period_note, "label")] if row.period_note else [])],
+             [_p(row.title, "tiny"), *([_p(row.title_note, "label")] if row.title_note else [])],
+             *(_p(value, "tiny") for value in (row.pay, row.education, row.address, row.identity))]
             for row in block.employers
         ]
         table = Table([head, *rows], colWidths=list(_BGV_WIDTHS), repeatRows=1, splitByRow=1)
@@ -814,13 +822,17 @@ def _conversation_notes(report: VHintReport) -> list[Any]:
     first = [_heading("Conversation notes", "How the conversation took place", block.note),
              Spacer(1, 3 * mm),
              _panel([_labelled([(fact.label, fact.value) for fact in block.facts], 4, INNER)])]
-    rest: list[Any] = [Spacer(1, 3 * mm), *_remark(block.remark), _p(block.identity, "value")]
+    rest: list[Any] = [
+        Spacer(1, 3 * mm), *_remark(block.remark),
+        *([_p(block.conduct), Spacer(1, 2 * mm)] if block.conduct else []), _p(block.identity, "value"),
+    ]
     if report.clarity:
         rest += [
             Spacer(1, 4 * mm),
             KeepTogether([
-                _columns([[_p("Clarity of answers", "h2")], [_Chips(report.clarity.grade)]],
-                         [WIDTH - 50 * mm, 50 * mm]),
+                _columns([[_p("Clarity of answers", "h2")],
+                          [_Chips(report.clarity.proof, report.clarity.grade)]],
+                         [WIDTH - 62 * mm, 62 * mm]),
                 Spacer(1, 1.5 * mm), *_remark(report.clarity.remark)[:1],
             ]),
             *_remark(report.clarity.remark)[1:],

@@ -36,7 +36,7 @@ from sqlalchemy.pool import NullPool
 
 from app.api.auth import firebase_session
 from app.core.config import get_settings
-from app.core.db import superadmin_scope
+from app.core.db import superadmin_scope, tenant_scope
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.enums import JobStatus, LinkSource, Role, UserStatus
 from app.models.job import Job
@@ -434,6 +434,64 @@ async def test_a_link_owned_by_a_signed_in_record_is_never_taken(
             await _drop_job(factory, tenant_id, job_id)
     finally:
         await _cleanup(factory, email)
+
+
+# ── A company address is not a candidate (build document item 16) ────────────
+
+async def test_only_the_asking_tenants_proven_seat_counts(factory, monkeypatch) -> None:
+    email, unproven = _address(), _address()
+    async with factory() as session, session.begin(), superadmin_scope(session):
+        tenants = [
+            Tenant(name=f"Company {uuid.uuid4().hex}",
+                   domain=f"{uuid.uuid4().hex}.company.test")
+            for _ in range(2)
+        ]
+        session.add_all(tenants)
+        await session.flush()
+        own, other = (tenant.id for tenant in tenants)
+        session.add(User(role=Role.recruiter, email=email, tenant_id=own,
+                         status=UserStatus.active, firebase_uid=f"fb-{uuid.uuid4().hex}"))
+        session.add(User(role=Role.recruiter, email=unproven, tenant_id=own,
+                         status=UserStatus.invited))
+
+    async def _asked(tenant_id, address) -> bool:
+        async with factory() as session, session.begin():
+            async with tenant_scope(session, tenant_id):
+                return await candidate_identity.company_account_email(
+                    session, address, tenant_id=tenant_id
+                )
+
+    async def _run(sql: str) -> None:
+        async with factory() as session, session.begin(), superadmin_scope(session):
+            await session.execute(text(sql), {"t": own, "e": email})
+
+    try:
+        assert await _asked(own, email.upper())
+        assert not await _asked(other, email)
+        assert not await _asked(own, unproven)
+        assert not await _asked(own, _address())
+        # Sign-in says it is a company account, and names no company.
+        with pytest.raises(HTTPException) as refused:
+            await _sign_in(factory, _identity(email, verified=True), monkeypatch)
+        assert refused.value.status_code == 403
+        assert refused.value.detail == candidate_identity.COMPANY_ACCOUNT_DETAIL
+        assert not any(tenant.name in refused.value.detail for tenant in tenants)
+        # A candidate account elsewhere never changes the employer's answer.
+        record = await _sourced(factory, email)
+        assert await _asked(own, email)
+        async with factory() as session, session.begin(), superadmin_scope(session):
+            person = User(role=Role.candidate, email=email, status=UserStatus.active)
+            session.add(person)
+        assert await _asked(own, email)
+        await _run("DELETE FROM users WHERE lower(email) = :e AND role = 'candidate'")
+        await _run("UPDATE users SET status = 'disabled' WHERE tenant_id = :t AND email = :e")
+        assert not await _asked(own, email)
+        assert record
+    finally:
+        await _cleanup(factory, email)
+        async with factory() as session, session.begin(), superadmin_scope(session):
+            for tenant_id in (own, other):
+                await session.execute(text(purge_tenants_sql("id = :t")), {"t": tenant_id})
 
 
 # ── No request-time resolver outside the module ──────────────────────────────

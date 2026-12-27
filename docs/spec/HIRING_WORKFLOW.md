@@ -108,7 +108,7 @@ words, so the Skills writer and the report read the profile itself.
 
 ### Gate 3: the Hiring Manager prepares the role definition
 
-The Hiring Manager (or HR and Recruitment Managers) owns the Skills. Sutra drafts the Skills from the JD; the team edits and saves them; Save Skills writes the hidden context in one Sutra call before any row changes. A job cannot publish without a publishable JD and saved Skills. The contract a candidate is assessed against is the immutable snapshot taken at the first genuine application, and a later revision cannot rewrite it. Company Profile supplies company-level context through the job's snapshotted narrative. **Decided, not built (J-17 to J-21):** the job passes Draft, Technical Review, HR Review and Approved before publishing. Detail: [JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md).
+The Hiring Manager (or HR and Recruitment Managers) owns the Skills. Sutra drafts the Skills from the JD; the team edits and saves them; Save Skills writes the hidden context in one Sutra call before any row changes. A job cannot publish without a publishable JD and saved Skills. A job cannot publish while a requisition approval the company requires, or that somebody asked for, is open. Publication locks the job: the contract a candidate is assessed against is the immutable snapshot taken then, and a later revision cannot rewrite it. A published job is valid for 30 days with no Extend; Hold and Close never stop the count; after the 30 days it is activated as a new job with its candidates. AI Matching never adds a person to a job; a person joins another job only with their consent. Company Profile supplies company-level context through the job's snapshotted narrative. **Decided, not built (J-17 to J-21):** the job passes Draft, Technical Review, HR Review and Approved before publishing. Detail: [JOB_SETUP_FLOW.md](JOB_SETUP_FLOW.md).
 
 ### Gate 4: the recruiter posts, and only with everything in place
 
@@ -117,6 +117,7 @@ The Hiring Manager (or HR and Recruitment Managers) owns the Skills. Sutra draft
 ### Before matching: the readiness check (W-92)
 
 - **Enforced by** `services/evaluation_readiness.check`, called by `POST /matching/jobs/{id}/run`. 409 with the list of missing inputs: company, people, leadership, hiring team, job, Skills and report.
+- **The hiring team's items** (build document 2026-12-27): the job level and the five agreed results the company confirmed (`outcomes`), the meaning of the grades agreed (`grades_agreed`), the leaders' statements settled (`leaders_settled`, listed only once somebody recorded a disagreement), and the joining and stay inputs. The lock itself waits for the first three. Publishing does not come here; it has its own step for the agreed results ([V_HINT_ANALYSIS.md](V_HINT_ANALYSIS.md) section 6).
 - **Each item names** what is missing, who owes it and the page that takes it. When nobody holds a role, a company administrator (`complete_evaluation_inputs`) gives its input, and the record says so.
 - **Creating a job, publishing, applying and seeing applicants never wait.** A run that would have started by itself waits quietly and starts when the last input is saved.
 - **A run freezes a cycle** (`services/evaluation_cycles.py`, insert-only). Later changes never alter it; the job says its inputs changed and a new cycle can be started.

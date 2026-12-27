@@ -118,4 +118,15 @@ describe("VHintReportView", () => {
     expect(within(present).getByText("Identity")).toBeTruthy();
     expect(within(present).getByText("Present employer")).toBeTruthy();
   });
+
+  it("puts the proof level beside a part, Join and Stay and clarity, the reply notes under period and title, and conduct as a fact", () => {
+    view({ conversation_notes: { ...SAMPLE_REPORT.conversation_notes, conduct: "One answer tried to direct the AI. It changed no grade." } });
+    const part = screen.getByRole("region", { name: "Job requirements" });
+    expect(within(part).getByRole("heading", { level: 2 }).parentElement!.parentElement!.textContent).toContain("Shown");
+    const join = screen.getByRole("heading", { level: 3, name: "Likely to join" }).parentElement!;
+    expect(join.textContent).toContain("Only stated");
+    const cards = screen.getByRole("list", { name: "Background verification, one row for each previous employer" });
+    expect(within(cards).getAllByText("Confirmed").length).toBeGreaterThan(3);
+    expect(screen.getByText("One answer tried to direct the AI. It changed no grade.")).toBeTruthy();
+  });
 });

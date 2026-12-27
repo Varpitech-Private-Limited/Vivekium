@@ -247,7 +247,8 @@ export const SAMPLE_REPORT: VHintReport = {
         "Your resume says 16 people and you told us 14. Can you explain the difference?",
         "Which digital sales tool do you use every day, and what do you do with it?",
         "Tell us about a time an AI suggestion was wrong. How did you find out?"
-      ]
+      ],
+      "proof": "Shown"
     },
     {
       "key": "functional_alignment",
@@ -332,7 +333,8 @@ export const SAMPLE_REPORT: VHintReport = {
         "How do you divide your week between the field and planning?",
         "What do you do when a good salesperson does not follow the process?",
         "How would you work with a marketing team that does not know your cities?"
-      ]
+      ],
+      "proof": "Shown"
     },
     {
       "key": "business_match",
@@ -417,7 +419,8 @@ export const SAMPLE_REPORT: VHintReport = {
         "Which two cities would you open first, and why?",
         "With fewer support staff, what would you do yourself and what would you stop?",
         "How would you choose a dealer in a city where nobody knows our brand?"
-      ]
+      ],
+      "proof": "Shown"
     },
     {
       "key": "performance_outcomes",
@@ -524,7 +527,8 @@ export const SAMPLE_REPORT: VHintReport = {
         "How much of the 40% growth in Nashik came from new dealers, and how much from old ones?",
         "How would you grow large accounts here?",
         "What will you check every week so that collection does not slip again?"
-      ]
+      ],
+      "proof": "Shown"
     }
   ],
   "join_stay": {
@@ -570,7 +574,8 @@ export const SAMPLE_REPORT: VHintReport = {
           "reason": "Clear so far. Wants a quick reply"
         }
       ],
-      "survey": "In a Gartner survey in early 2025, 35% of candidates said they had withdrawn after accepting an offer. This does not affect her grade."
+      "survey": "In a Gartner survey in early 2025, 35% of candidates said they had withdrawn after accepting an offer. This does not affect her grade.",
+      "proof": "Only stated"
     },
     "stay": {
       "label": "Likely to stay for 3 years",
@@ -613,7 +618,8 @@ export const SAMPLE_REPORT: VHintReport = {
           "reason": "Would leave if the region became smaller"
         }
       ],
-      "survey": "In India, 62% of employees expect to look for a new job within a year (Ipsos, 2026). This does not affect her grade."
+      "survey": "In India, 62% of employees expect to look for a new job within a year (Ipsos, 2026). This does not affect her grade.",
+      "proof": "Only stated"
     },
     "questions": [
       "What must happen in the first two years for you to stay for the third?",
@@ -717,7 +723,9 @@ export const SAMPLE_REPORT: VHintReport = {
         "pay": "Confirmed",
         "education": "Checked",
         "address": "Checked",
-        "identity": "Checked"
+        "identity": "Checked",
+        "period_note": "Confirmed",
+        "title_note": "Confirmed"
       },
       {
         "employer": "Sample Foods Ltd",
@@ -728,7 +736,9 @@ export const SAMPLE_REPORT: VHintReport = {
         "pay": "Confirmed",
         "education": "Checked",
         "address": "Checked",
-        "identity": "Checked"
+        "identity": "Checked",
+        "period_note": "Confirmed",
+        "title_note": "Confirmed"
       },
       {
         "employer": "Sample Retail Ltd",
@@ -739,7 +749,9 @@ export const SAMPLE_REPORT: VHintReport = {
         "pay": "Confirmed",
         "education": "Checked",
         "address": "Not reported",
-        "identity": "Checked"
+        "identity": "Checked",
+        "period_note": "Confirmed",
+        "title_note": "Confirmed"
       }
     ],
     "remark": "All three previous employers replied. Each one confirmed her period of work, job title and pay, and nothing they reported differs from her resume. Education and identity had been checked by all three. Address had been checked by two, and Sample Retail Ltd did not report on it. This is not a problem by itself, and your team can check the address separately. Her present employer has not been contacted, because she has not yet agreed. Please ask for her consent before the offer, and complete this last check before she joins.",
@@ -790,7 +802,8 @@ export const SAMPLE_REPORT: VHintReport = {
   },
   "clarity": {
     "grade": "High",
-    "remark": "She answers the question that was asked, and usually begins with the situation before explaining what she did. Her examples are specific, with places, numbers and time periods, so they are easy to follow and to check. She keeps to the point and does not repeat herself. When the question was about a mistake, she answered it directly. On working with other departments her answer was shorter, and a follow-up in the meeting will help. This is shown because the job needs clear speaking with dealers. Accent and grammar are not graded."
+    "remark": "She answers the question that was asked, and usually begins with the situation before explaining what she did. Her examples are specific, with places, numbers and time periods, so they are easy to follow and to check. She keeps to the point and does not repeat herself. When the question was about a mistake, she answered it directly. On working with other departments her answer was shorter, and a follow-up in the meeting will help. This is shown because the job needs clear speaking with dealers. Accent and grammar are not graded.",
+    "proof": "Shown"
   },
   "questions_answers": {
     "note": "Every question was prepared for Priya. Her answers are shown as she gave them. Q and J numbers in this report refer to these questions. The exact words of private answers are not shown.",

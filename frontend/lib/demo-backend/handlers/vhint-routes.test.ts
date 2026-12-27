@@ -69,7 +69,8 @@ describe("V-HINT demo routes", () => {
     expect(report.job.level).toBe("Junior");
     expect(report.parts.map((part: { key: string }) => part.key)).toEqual(["job_requirements", "functional_alignment", "business_match", "performance_outcomes"]);
     expect(report.parts[2]).toMatchObject({ remark: dossier.business.remarks, questions: dossier.business.probes.slice(0, 5) });
-    expect(report.join_stay.stay).toMatchObject({ grade: dossier.stay.likelihood, remark: dossier.stay.rationale });
+    expect(report.join_stay.stay).toMatchObject({ grade: dossier.stay.likelihood, remark: expect.stringContaining(dossier.stay.rationale), proof: "Only stated" });
+    expect(report.join_stay.join.checks.length).toBeGreaterThan(0);
     expect(report.background.employers.map((row: { period: string }) => row.period)).toEqual(expect.arrayContaining([expect.stringContaining("(Verified)")]));
     expect(JSON.stringify([report.summary.overall, report.summary.parts, report.parts.map((part: { grade: string; groups: unknown }) => [part.grade, part.groups])])).not.toMatch(/\d/);
     expect(JSON.stringify(report)).not.toMatch(/Do not proceed|proctoring|integrity/i);

@@ -67,6 +67,12 @@ MEANINGS: tuple[tuple[str, str], ...] = (
 )
 
 
+def proof_middle(proofs: Sequence[str | None]) -> str | None:
+    """The middle proof level of a group, by the same rule as grades."""
+    known = sorted((p for p in proofs if p in PROOFS), key=PROOFS.index)
+    return known[len(known) // 2] if known else None
+
+
 def _rank(grade: str) -> int:
     return GRADES.index(grade)
 

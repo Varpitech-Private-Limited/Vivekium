@@ -224,6 +224,16 @@ function Rows({ caption, head, rows }: { caption: string; head: string[]; rows: 
   );
 }
 
+/** A value with what the employer's reply said of it beneath ("Confirmed"). */
+function Noted({ main, note }: { main: string; note?: string | null }) {
+  return (
+    <>
+      {main}
+      {note ? <small className="block text-body-sm text-muted-foreground">{note}</small> : null}
+    </>
+  );
+}
+
 /** Teal only for what a previous employer confirmed (W-105). */
 const CONFIRMED = new Set(["Replied", "Confirmed", "Checked"]);
 const SETTLED = new Set(["Supported", "Meets the need", "Reached"]);
@@ -357,7 +367,7 @@ const sectionId = (key: string) => `vhint-${key.replace(/_/g, "-")}`;
 
 function PartSection({ part, number }: { part: Part; number: number }) {
   return (
-    <Section id={sectionId(part.key)} eyebrow={`Part ${number}`} title={part.label} purpose={part.purpose} aside={<GradeWord grade={part.grade} />}>
+    <Section id={sectionId(part.key)} eyebrow={`Part ${number}`} title={part.label} purpose={part.purpose} aside={<Graded grade={part.grade} proof={part.proof} />}>
       <div className={CARD}>
         <div className="grid items-center gap-6 broad:grid-cols-[20rem_minmax(0,1fr)]">
           <Radar lines={part.groups} name={`${part.label}, area by area`} />
@@ -420,7 +430,7 @@ function LikelyCard({ value }: { value: Likely }) {
     <div className={CARD}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-heading">{value.label}</h3>
-        <GradeWord grade={value.grade} />
+        <Graded grade={value.grade} proof={value.proof} />
       </div>
       <Remark text={value.remark} />
       <ul aria-label={`${value.label}, check by check`} className="mt-2">
@@ -459,8 +469,8 @@ function Background({ value }: { value: VHintReport["background"] }) {
                 {row.present ? <small className="block text-body-sm font-normal text-muted-foreground">Present employer</small> : null}
               </>,
               <Status key="reply" word={row.reply} />,
-              row.period,
-              row.title,
+              <Noted key="period" main={row.period} note={row.period_note} />,
+              <Noted key="title" main={row.title} note={row.title_note} />,
               <Status key="pay" word={row.pay} />,
               <Status key="education" word={row.education} />,
               <Status key="address" word={row.address} />,
@@ -489,13 +499,14 @@ function ConversationNotes({ report }: { report: VHintReport }) {
       </dl>
       <div className={cn(CARD, "mt-3.5")}>
         <Remark text={notes.remark} className="mt-0" />
+        {notes.conduct ? <p className="mt-3 text-body text-ink">{notes.conduct}</p> : null}
         <p className="mt-3 text-body font-semibold text-ink">{notes.identity}</p>
       </div>
       {clarity ? (
         <div className={cn(CARD, "mt-3.5")}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-heading">Clarity of answers</h3>
-            <GradeWord grade={clarity.grade} />
+            <Graded grade={clarity.grade} proof={clarity.proof} />
           </div>
           <Remark text={clarity.remark} />
         </div>
