@@ -103,7 +103,8 @@ The consent is the one tick that starts the assessment; its wording is in [ASSES
 | Assessed before any choice was asked | The earlier recorded rule | The earlier recorded rule |
 
 - **Withdrawal is made through Vivekium support,** never from the assessment or the candidate's account (W-106), and takes effect at once. A copy already downloaded is flagged "Consent withdrawn" on the access panel, where the employer always sees the choice.
-- **The request.** After a refusal or withdrawal the employer may send one request with the undertaking "I will delete my copy when the job closes, and will not use it for another job or purpose." Silence is a decline.
+- **The request.** After a refusal or withdrawal the employer may send one request with the undertaking "I will delete my copy when the job closes, and will not use it for another job or purpose." Silence is a decline. Since 2026-12-28 the candidate portal offers no answer to it, so it stays a decline (below).
+- **The candidate cannot open or download the report** (build document 2026-12-27, section 1 item 17). The portal's applications page shows one sentence instead of any download choice: the V-HINT Analysis is written for the employer's hiring team only, the candidate cannot open or download it, and can follow the application's progress there (`components/candidate-report-access.tsx`). The previous-HR follow-up stays.
 - **Nothing waits** for a day, a verification reply or a proctoring finding.
 - **Removal (V-21).** Everything for a job closes and is removed 30 days after the job closes.
 - **Permissions still apply.** Downloading needs `download_reports`. A reader without `view_detailed_analysis` gets the grades and summaries without evidence, probing questions or transcript. A reader without `view_bgv_findings` gets the background section withheld. Each says so in the report.
