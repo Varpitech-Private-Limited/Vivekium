@@ -36,9 +36,10 @@ the same reason.
 
 `expires_at` IS A CAP, NOT A DEADLINE SOMEBODY MUST ENFORCE. A pause whose
 `expires_at` has passed is over for the clock at that instant whether or not a
-request ever came back to close it, so a warning nobody acknowledged stops the
-clock for at most `assessment_warning_pause_max_seconds`, and a device loss
-for at most the grace. `services/assessment_conversation/pauses.py` is the one
+request ever came back to close it. Nothing opens a warning pause since
+2026-12-28 (a note never warns the candidate); rows from before keep the cap
+they were written with, and a device loss held the clock for at most the
+grace. `services/assessment_conversation/pauses.py` is the one
 reader that applies it.
 
 NOTHING HERE IS MEDIA OR ANSWER TEXT. Identifiers and times only.
