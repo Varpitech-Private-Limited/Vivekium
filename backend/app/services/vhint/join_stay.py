@@ -306,6 +306,8 @@ INTRO = (
 PRIVATE_NOTICE = "This answer is private. The employer will see only the topic, never your words."
 CHOICE_ONLY_NOTICE = "The employer will see only your choice, never your explanation."
 EXPLAIN_WORD_LIMIT = 40
+#: Checked before any pattern runs; the request schema holds the same limit.
+EXPLAIN_MAX_CHARS = 400
 SKIPPED_LINE = "The candidate chose not to answer."
 NAME_REMOVED = "[name removed]"
 
@@ -521,20 +523,23 @@ def questions(horizon_years: int | None = None) -> list[dict[str, Any]]:
 
 # ── Names out (section 6: never ask for or show who gave the feedback) ───────
 
-_CAP = r"[A-Z][a-z][\w'-]*"
-_PERSON = rf"{_CAP}(?:\s+{_CAP})*"
+# Every repetition is bounded, and `_explanation` refuses long text before any
+# pattern runs, so no input can make these slow.
+_CAP = r"[A-Z][a-z][\w'-]{0,40}"
+_GAP = r"[ \t]{1,3}"
+_PERSON = rf"{_CAP}(?:{_GAP}{_CAP}){{0,3}}"
 # shortcut: catches a name after a title or a relation word, two capitalised
 # words mid-sentence, emails and phone numbers; a lone first name at the start
 # of a sentence is kept. Upgrade to a name tagger if one is ever installed.
 _NAMED = re.compile(
-    rf"\b(?P<lead>(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Madam|Shri|Smt)\.?\s+"
+    rf"\b(?P<lead>(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Madam|Shri|Smt)\.?{_GAP}"
     rf"|(?:named|called|manager|boss|friend|colleague|cousin|brother|sister|uncle|aunt"
-    rf"|recruiter|lead|director|head|from|by|with|told)\s+){_PERSON}"
-    rf"|(?<=[a-z0-9,;:)]\s)(?P<pair>{_CAP}\s+{_CAP})\b"
-    r"|[\w.+-]+@[\w-]+\.[\w.]+"
-    r"|\+?\d[\d\s-]{8,}\d"
+    rf"|recruiter|lead|director|head|from|by|with|told){_GAP}){_PERSON}"
+    rf"|(?<=[a-z0-9,;:)][ \t])(?P<pair>{_CAP}{_GAP}{_CAP})\b"
+    r"|(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}\.[\w.]{1,255}"
+    r"|\+?\d[\d \t-]{8,20}\d"
 )
-_TITLES = re.compile(r"^(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Madam|Shri|Smt)\.?\s+$")
+_TITLES = re.compile(r"^(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Madam|Shri|Smt)\.?[ \t]{1,3}$")
 
 
 def _name_out(match: re.Match[str]) -> str:
@@ -557,6 +562,8 @@ def _explanation(value: Any) -> str | None:
         return None
     if not isinstance(value, str):
         raise JoinStayRefused("Write the explanation as text.")
+    if len(value) > EXPLAIN_MAX_CHARS:
+        raise JoinStayRefused(f"Keep the explanation to {EXPLAIN_WORD_LIMIT} words or fewer.")
     if word_count(value) > EXPLAIN_WORD_LIMIT:
         raise JoinStayRefused(f"Keep the explanation to {EXPLAIN_WORD_LIMIT} words or fewer.")
     return redact_names(scrub(value)).strip() or None

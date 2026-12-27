@@ -4,8 +4,16 @@ from __future__ import annotations
 
 from datetime import date
 
-import pytest
+import time
 
+import pytest
+from pydantic import ValidationError
+
+from app.schemas.assessment_conversation import (
+    JOIN_STAY_EXPLAIN_MAX_CHARS,
+    JOIN_STAY_MAX_CHOICES,
+    JoinStayAnswerIn,
+)
 from app.services.vhint import join_stay as js
 
 TODAY = date(2026, 12, 14)
@@ -120,6 +128,26 @@ def test_answers_are_validated() -> None:
     ):
         with pytest.raises(js.JoinStayRefused):
             js.clean_answer(key, answer)
+
+
+def test_long_or_hostile_text_is_refused_before_any_pattern_runs() -> None:
+    hostile = "a." * 50000
+    started = time.perf_counter()
+    with pytest.raises(js.JoinStayRefused):
+        js.clean_answer("urgency", {"choices": ["I am only exploring"], "explanation": hostile})
+    # The patterns are bounded too: even the longest allowed text is quick.
+    for text in ("a." * 200, "a@" * 200, "Mr " * 133, "1-" * 200, "Ab " * 133):
+        js.redact_names(text[: js.EXPLAIN_MAX_CHARS])
+        js.redact_names(hostile)
+    assert time.perf_counter() - started < 1.0
+    assert JOIN_STAY_EXPLAIN_MAX_CHARS == js.EXPLAIN_MAX_CHARS
+    assert JOIN_STAY_MAX_CHOICES == max(q.pick for q in js.QUESTIONS)
+    with pytest.raises(ValidationError):
+        JoinStayAnswerIn.model_validate(
+            {"key": "urgency", "answer": {"choices": ["I am only exploring"], "explanation": hostile}}
+        )
+    with pytest.raises(ValidationError):
+        JoinStayAnswerIn.model_validate({"key": "top_three", "answer": {"choices": ["Pay"] * 4}})
 
 
 def test_protected_topics_and_names_are_removed_before_storing() -> None:

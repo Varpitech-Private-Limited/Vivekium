@@ -642,7 +642,9 @@ async def save_join_stay_answer(
     link, _job, conversation = await _candidate_conversation(session, user, link_id)
     _refuse_when_complete(conversation)
     try:
-        cleaned = join_stay.clean_answer(body.key, body.answer)
+        cleaned = join_stay.clean_answer(
+            body.key, body.answer.model_dump(exclude_none=True) if body.answer else None
+        )
     except join_stay.JoinStayRefused as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     row = await _join_stay_row_for_write(session, link)
