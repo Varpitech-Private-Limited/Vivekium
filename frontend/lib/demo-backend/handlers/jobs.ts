@@ -4,19 +4,19 @@
 import { demoJobApprovals, demoTeam, openTeam, seatNamed } from "@/lib/demo-sim/access";
 import { findCompany } from "@/lib/demo-sim/actions";
 import {
-  closeJob, createJob, draftJd, draftSkills, publishBlockers, publishJob, saveDetails, saveJd, saveSkills, setArchived, setupOf,
-  seatOn,
+  closeJob, createJob, draftJd, draftSkills, duplicateJob, publishBlockers, publishJob, saveDetails, saveJd, saveSkills, setArchived, setupOf,
+  seatOn, syncStatus,
 } from "@/lib/demo-sim/hiring";
 import { newSetup, type Bucket, type JobSetup } from "@/lib/demo-sim/seed-hiring";
 import { saveRequisition } from "@/lib/demo-sim/intelligence";
-import { getState } from "@/lib/demo-sim/store";
+import { getState, newId } from "@/lib/demo-sim/store";
 import type { DemoState, Job } from "@/lib/demo-sim/types";
 import { departmentsOf, holds, needReportsForNewJob } from "@/lib/demo-sim/workspace";
 import type { HiringTeamMember } from "@/lib/types";
 import type { TeamChange, WorkflowType } from "@/lib/job-access";
 import { refuse, reply, route } from "../router";
 import {
-  MODE_OF, approvalsFor, frozenOf, isPublished, jobOut, jobsFor, markdownOf, narrativeOf, now, onJob, permissionsOn, postingOf, sectionsOf,
+  MODE_OF, approvalsFor, frozenOf, isPublished, jobOut, jobsFor, markdownOf, narrativeOf, now, onJob, permissionsOn, postingOf, sectionsOf, validityOf,
 } from "./jobs-shared";
 import { attempt, change, fields, me } from "./workspace-shared";
 import "./jobs-candidates";
@@ -234,6 +234,67 @@ route("POST", "/jobs/:id/close", async ({ params, body }) => {
     draft.hiring.setups[params.id].closedReason = reason;
   });
   return job(params.id);
+});
+
+// Hold, remove the hold or the close, activate as new (build document section 9) ----
+// The server's sentences (`services/job_lifecycle.py`), rendered verbatim by the job page.
+export const OVER_DETAIL =
+  "30 days are over for this job, so it will be activated as a new job. Your existing candidates will be available, and new V-HINT reports will use credits.";
+const NOT_OVER_DETAIL = "This job still has days left. Remove the hold or the close to continue it.";
+
+const LIFECYCLE: Record<string, (setup: JobSetup) => void> = {
+  "put-on-hold": (setup) => {
+    if (!setup.publishedAt) throw refuse(409, "This job has never been published, so there is nothing to hold.");
+    if (setup.heldAt) throw refuse(409, "This job is already on hold.");
+    setup.heldAt = now();
+  },
+  "remove-hold": (setup) => {
+    if (!setup.heldAt) throw refuse(409, "This job is not on hold.");
+    if (validityOf(setup).state === "over") throw refuse(409, OVER_DETAIL);
+    setup.heldAt = null;
+  },
+  "remove-close": (setup) => {
+    if (!setup.closedAt) throw refuse(409, "This job is not closed.");
+    if (validityOf(setup).state === "over") throw refuse(409, OVER_DETAIL);
+    setup.closedAt = null;
+    setup.closedReason = null;
+  },
+};
+
+for (const [action, apply] of Object.entries(LIFECYCLE)) {
+  route("POST", `/jobs/:id/${action}`, async ({ params }) => {
+    await onJob(params.id, "close_job", "Your role on this job does not hold or close it.");
+    await change((draft) => {
+      const setup = draft.hiring.setups[params.id] ??= newSetup();
+      apply(setup);
+      syncStatus(draft.jobs.find((item) => item.id === params.id)!, setup);
+    });
+    return job(params.id);
+  });
+}
+
+/** After its 30 days: a new draft with a new reference, linked to the earlier job, carrying its candidates. */
+route("POST", "/jobs/:id/activate-as-new", async ({ params }) => {
+  const { member } = await onJob(params.id, "close_job", "Your role on this job does not activate it as a new job.");
+  if (!holds(member, "create_job")) throw refuse(403, "Your role does not create jobs.");
+  if (validityOf(setupOf(getState(), params.id)).state !== "over") throw refuse(409, NOT_OVER_DETAIL);
+  needReportsForNewJob(getState(), member.companyId);
+  let id = "";
+  await change((draft) => {
+    const earlier = draft.jobs.find((item) => item.id === params.id)!;
+    id = duplicateJob(draft, params.id);
+    draft.jobs.find((item) => item.id === id)!.title = earlier.title;
+    Object.assign(draft.hiring.setups[id], { heldAt: null, renewedAt: null, closedReason: null, previousJobId: params.id });
+    const at = now();
+    for (const carried of draft.applications.filter((item) => item.jobId === params.id)) {
+      draft.applications.push({
+        id: newId("app"), jobId: id, candidateId: carried.candidateId, stage: "Applied", outcome: null, appliedAt: at,
+        history: [{ stage: "Applied", at, note: "From the earlier job" }],
+        assessment: { status: "not invited", consentedAt: null, reportDownload: false, joinStay: null, turns: [], report: null },
+      });
+    }
+  });
+  return reply(201, job(id));
 });
 
 // Archive and restore, the one route the Jobs page builds from `/jobs/{id}/{action}`.

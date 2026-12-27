@@ -72,9 +72,9 @@ export function jobStatus(setup: JobSetup): JobStatus {
   return setup.publishedAt ? "Published" : "Draft";
 }
 
-/** Candidates see a job only while it is published. */
-function syncStatus(job: Job, setup: JobSetup) {
-  job.status = jobStatus(setup) === "Published" ? "Open" : setup.publishedAt ? "Closed" : "Draft";
+/** Candidates see a job only while it is published and not on hold. */
+export function syncStatus(job: Job, setup: JobSetup) {
+  job.status = jobStatus(setup) === "Published" && !setup.heldAt ? "Open" : setup.publishedAt ? "Closed" : "Draft";
 }
 
 /** The first application fixes what every candidate is compared with. */
@@ -136,7 +136,12 @@ export function duplicateJob(draft: DemoState, jobId: string): string {
   draft.jobs.unshift({ ...structuredClone(job), id, title: `${job.title} (copy)`, status: "Draft", postedAt: now() });
   draft.hiring.setups[id] = {
     ...structuredClone(setup), publishedAt: null, closedAt: null, archivedAt: null, linkAt: null,
-    analysis: { ...structuredClone(setup.analysis), locked: false },
+    // The copy keeps what the company confirmed and agreed; only the lock is undone.
+    analysis: {
+      ...structuredClone(setup.analysis), locked: false,
+      resultsConfirmed: setup.analysis.resultsConfirmed ?? setup.analysis.locked,
+      gradesAgreed: setup.analysis.gradesAgreed ?? setup.analysis.locked,
+    },
   };
   return id;
 }
@@ -210,6 +215,10 @@ export function publishBlockers(job: Job, setup: JobSetup): string[] {
   return [
     ...(job.jd.description.trim() ? [] : ["write the job description"]),
     ...(setup.skillsSaved ? [] : ["save the skills"]),
+    // Build document section 3: publish stays inactive until the company confirms the five agreed results (a seeded locked job has).
+    ...((setup.analysis.resultsConfirmed ?? setup.analysis.locked)
+      ? []
+      : ["confirm the 5 agreed results, each with its measure, definition, how it is checked, result type, target and importance"]),
   ];
 }
 

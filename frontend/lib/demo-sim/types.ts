@@ -117,6 +117,8 @@ export interface Assessment {
   report: Report | null;
   /** Where the report of a sample application stands instead: still being written, waiting for the session's record, or given up. */
   unwritten?: "writing" | "session" | "failed";
+  /** Extra minutes the employer allowed before the start; only the minutes, never a reason. */
+  extraMinutes?: number;
 }
 
 export type Outcome = "Selected" | "Not proceeding" | "Withdrawn";
