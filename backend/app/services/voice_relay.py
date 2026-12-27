@@ -81,7 +81,7 @@ _TOKEN = "token"
 _COOLDOWN_KEY = f"{_PREFIX}:cooldown"
 #: How long the record that a turn's audio was forwarded is kept: as long as
 #: the interview's voice counters (`voice_stream`).
-USED_TTL_SECONDS = 2 * 3600
+USED_TTL_SECONDS = 6 * 3600
 #: How long a relay failure the server saw lets its turn fall back to Transcribe.
 FAILED_TTL_SECONDS = 120
 

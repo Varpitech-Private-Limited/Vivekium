@@ -198,9 +198,7 @@ def test_candidate_email_carries_no_evaluation(email_type: str) -> None:
         assert skill.casefold() not in text, (email_type, skill)
     # No number about the candidate: the only digits are in links, the date and
     # the assessment's maximum time.
-    stripped = text.replace(
-        f"maximum time: {lifecycle_email.ASSESSMENT_MAX_MINUTES} minutes", ""
-    )
+    stripped = text.replace("maximum time: up to 90 minutes", "")
     for value in (SAMPLE["scheduled_at"], PORTAL, SAMPLE["assessment_link"], SAMPLE["application_link"]):
         stripped = stripped.replace(value.casefold(), "")
     assert not re.search(r"\d", stripped), (email_type, stripped)

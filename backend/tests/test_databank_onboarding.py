@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from app.services import candidate_identity
 from app.services import hiring_pipeline as hp
 
 
@@ -214,7 +215,7 @@ def _candidate(link, email="asha@example.com"):
     )
 
 
-async def _invite(monkeypatch, job, pairs, link_ids=None):
+async def _invite(monkeypatch, job, pairs, link_ids=None, company_emails=()):
     from app.api import jobs as jobs_api
     from app.schemas.jobs import DatabankInviteIn
 
@@ -246,6 +247,11 @@ async def _invite(monkeypatch, job, pairs, link_ids=None):
         calls.setdefault("queued", []).append(kwargs)
         return SimpleNamespace(id=uuid.uuid4())
 
+    async def _company(_session, email, *, tenant_id):
+        assert tenant_id == job.tenant_id
+        return email in company_emails
+
+    monkeypatch.setattr(jobs_api.candidate_identity, "company_account_email", _company)
     monkeypatch.setattr(jobs_api, "audit", _fake_audit)
     monkeypatch.setattr(jobs_api, "_get_visible_job", _fake_visible)
     monkeypatch.setattr(lifecycle_email, "draft", _fake_draft)
@@ -270,6 +276,21 @@ async def _invite(monkeypatch, job, pairs, link_ids=None):
         session=_InviteSession(pairs),
     )
     return out, calls
+
+
+@pytest.mark.asyncio
+async def test_a_company_account_address_is_not_invited(monkeypatch) -> None:
+    job = _job()
+    link = _link(job)
+    candidate = _candidate(link)
+
+    out, calls = await _invite(
+        monkeypatch, job, [(link, candidate)], company_emails=(candidate.email,)
+    )
+
+    assert out.invited == 0 and out.skipped == 1
+    assert out.results[0].reason == candidate_identity.COMPANY_ACCOUNT_DETAIL
+    assert "queued" not in calls
 
 
 @pytest.mark.asyncio

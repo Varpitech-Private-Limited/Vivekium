@@ -67,7 +67,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "invitation we will send for this role.\n\n"
         "Start the assessment here:\n{assessment_link}\n\n"
         "Last date: {last_date}\n"
-        "Maximum time: {max_minutes} minutes\n\n"
+        "Maximum time: up to {max_minutes} minutes\n\n"
         "Please keep ready:\n"
         "- a desktop or laptop computer with Chrome or Edge\n"
         "- a working microphone and a steady internet connection\n"
@@ -214,6 +214,12 @@ NOT_COMPOSED_DETAIL = (
 )
 
 
+def _total_minutes() -> int:
+    from app.services.assessment_conversation.coverage import TOTAL_MINUTES  # noqa: PLC0415
+
+    return TOTAL_MINUTES
+
+
 def portal_link(link_id: uuid.UUID | str | None = None) -> str:
     """The candidate portal page for one application (or the list)."""
     from app.core.config import get_settings  # noqa: PLC0415
@@ -246,7 +252,9 @@ def _context(email_type: str, context: dict[str, Any]) -> dict[str, str]:
         "job_link": str(context.get("job_link") or ""),
         "undertaking": str(context.get("undertaking") or ""),
         "last_date": str(context.get("last_date") or "") or LAST_DATE_OPEN,
-        "max_minutes": str(ASSESSMENT_MAX_MINUTES),
+        # The interview's clock (build document section 4), one number for the
+        # clock and the email; extra time an employer gives later is not promised.
+        "max_minutes": str(_total_minutes()),
         "when_sentence": (
             f"Your {stage} for the {job} role at {company} is scheduled for {when}."
             if when
@@ -256,10 +264,6 @@ def _context(email_type: str, context: dict[str, Any]) -> dict[str, str]:
         "signoff": signoff(company, context.get("sender_name")),
     }
 
-
-#: The longest an assessment can take (build document 2026-12-27, section 4),
-#: as the invitation states it.
-ASSESSMENT_MAX_MINUTES = 90
 
 #: The invitation's last date when the job has no closing date yet.
 LAST_DATE_OPEN = "while this job is open"

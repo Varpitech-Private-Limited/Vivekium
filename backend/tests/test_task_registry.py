@@ -220,6 +220,7 @@ EXPECTED_QUEUE = {
     "pickready.generate_vhint_analysis": Queue.SCORING,
     "pickready.suggest_vhint_outcomes": Queue.WAITING_PERSON,
     "pickready.suggest_vhint_join_stay": Queue.WAITING_PERSON,
+    "pickready.suggest_job_level": Queue.WAITING_PERSON,
     "pickready.run_matching": Queue.BULK,
     "pickready.yukti_score_profile": Queue.BULK,
     "pickready.parse_resume": Queue.BULK,

@@ -7,10 +7,9 @@ the evaluator stored `NOT_EXECUTED_NOTE` on every coding evaluation, refused a
 verdict without one of `HEDGE_MARKERS`, and ran the prompt
 `assessment_answer_evaluation_coding`; the question itself was written by
 `assessment_format_coding`, whose prompt told the model the code would never
-run; and the editor was CodeMirror. Since the assessment paper (W-89) a coding
-question is checked for syntax and reviewed by AI against its reviewer notes
-(`assessment_paper/coding_review.py`, `coding_quality_review`), and the editor
-is Monaco. The sandbox that stood between the two is gone as well
+run; and the editor was CodeMirror. Since the Final Build Document (section 5) no
+one is asked to write code at all: a job that writes or reviews code shows
+invented code to read and reason about (`tests/test_code_writing_removed.py`). The sandbox that stood between the two is gone as well
 (`tests/test_code_execution_removed.py`).
 
 WHY A TEST FOR AN ABSENCE
@@ -189,7 +188,7 @@ def test_nothing_names_the_read_only_coding_evaluation_outside_the_ledger() -> N
     assert not unexpected, (
         "the read-only coding evaluation is named where it must not be:\n"
         + "\n".join(unexpected)
-        + "\nIts replacement is assessment_paper/coding_review; see this module's docstring."
+        + "\nNobody writes code in an assessment now; see this module's docstring."
     )
 
 

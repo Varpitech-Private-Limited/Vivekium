@@ -235,13 +235,13 @@ CLOSED_WITHOUT_DETAIL = {
     "parameters.groups.lines.evidence.source", "parameters.groups.lines.evidence.status",
     "parameters.groups.lines.evidence.text",
     *(f"{part}.{key}" for part in ("joining", "stay")
-      for key in ("signals.label", "signals.reading", "unknowns", "probes")),
+      for key in ("checks.reason", "questions")),
     "proctoring.events.at", "proctoring.events.label", "proctoring.events.detail",
     "transcript.note", "transcript.sections.key", "transcript.sections.label",
     *(f"transcript.sections.items.{key}" for key in (
         "number", "kind", "case_title", "situation", "question", "code.language", "code.text",
         "answer", "answer_code.language", "answer_code.text", "result", "correct_answer",
-        "explanation", "extra_question", "extra_answer", "grade_word", "reason",
+        "explanation", "extra_question", "extra_answer", "grade_word", "reason", "reference",
     )),
 }
 

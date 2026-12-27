@@ -50,7 +50,7 @@ jobs:
               | grep -oE '(ai_release_check part|taskrun\.failed task)=[^"]*' || echo "no check line"
             [ "$(jq -c '.batchItemFailures' "$2.out")" = "[]" ]
           }
-          parts=("Data Engineer" "Production Chemist" "Finance Manager" "coding review" "project summary" "report narrative")
+          parts=("Data Engineer" "Production Chemist" "Finance Manager" "project summary" "report narrative")
           pids=()
           for n in "${!parts[@]}"; do
             check "${parts[$n]}" "$RUNNER_TEMP/part-$n" > "$RUNNER_TEMP/part-$n.txt" 2>&1 &

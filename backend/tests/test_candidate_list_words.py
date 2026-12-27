@@ -173,7 +173,7 @@ def test_the_email_carries_the_link_last_date_maximum_time_and_what_to_keep_read
     body = _invitation(last_date="27 January 2027")
     assert "https://example.test/a/1" in body
     assert "Last date: 27 January 2027" in body
-    assert "Maximum time: 90 minutes" in body
+    assert "Maximum time: up to 90 minutes" in body
     assert "Please keep ready:" in body
     assert "credit" not in body.lower()
     assert "\u2014" not in body

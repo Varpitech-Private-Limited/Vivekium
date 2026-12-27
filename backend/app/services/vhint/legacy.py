@@ -23,6 +23,7 @@ from app.services import evidence_confidence, ppi, rating
 from app.services.assessment_formats import scoring as format_scoring
 from app.services.assessment_formats import types as question_types
 from app.services.vhint import facts as vhint_facts
+from app.services.vhint import likely
 
 NOT_ASSESSED = "Not assessed"
 
@@ -155,7 +156,7 @@ def build(recorded: Recorded) -> dict[str, Any]:
         if content is not None
         else [_parameter_older(key, label, purpose, recorded) for key, label, purpose in PARAMETERS]
     )
-    joining, stay = _predictions(recorded)
+    joining, stay = _likely(recorded)
     return _without_long_dashes({
         "report_version": "4.0",
         "from_earlier_assessment": True,
@@ -461,7 +462,7 @@ def _month(value: str) -> str:
     return datetime.strptime(value, "%Y-%m").strftime("%b %Y")
 
 
-def _predictions(recorded: Recorded) -> tuple[dict[str, Any], dict[str, Any]]:
+def _likely(recorded: Recorded) -> tuple[dict[str, Any], dict[str, Any]]:
     section = (recorded.content or {}).get("join_stay")
     compared = [
         (label, recorded.facts.get(key) or {}) for label, key in _COMPARED
@@ -484,7 +485,8 @@ def _predictions(recorded: Recorded) -> tuple[dict[str, Any], dict[str, Any]]:
                 "probes": [], "limits": "Based on what the candidate told us. Not a promise.",
             }
 
-        return missing("joining", signals, unknowns), missing("staying", [], [])
+        return (likely.from_stored(likely.JOINING, missing("joining", signals, unknowns)),
+                likely.from_stored(likely.STAY, missing("staying", [], [])))
 
     def line(part: Mapping[str, Any], **rest: Any) -> dict[str, Any]:
         return {
@@ -510,9 +512,13 @@ def _predictions(recorded: Recorded) -> tuple[dict[str, Any], dict[str, Any]]:
         for job in stay.get("tenure") or []
     ]
     return (
-        line(section["join"], signals=signals, unknowns=unknowns, probes=[]),
-        line(stay, signals=stay_signals, unknowns=[],
-             probes=list(stay.get("next_round_questions") or [])),
+        likely.from_stored(
+            likely.JOINING, line(section["join"], signals=signals, unknowns=unknowns, probes=[])
+        ),
+        likely.from_stored(likely.STAY, line(
+            stay, signals=stay_signals, unknowns=[],
+            probes=list(stay.get("next_round_questions") or []),
+        )),
     )
 
 

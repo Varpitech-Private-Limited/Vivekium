@@ -474,18 +474,21 @@ class JDGenerateIn(ExperienceBandMixin):
     Three changes the client asked for, all visible here:
       * `company_context` is GONE. The company narrative lives in the three
         snapshotted company sections, so asking for it twice was noise.
-      * the old "requirements brief" box is now **Skills** (`skills`). The
-        previous field name survives as `key_requirements` and is folded into
-        `skills`, so a client mid-deploy is never rejected.
+      * the old "requirements brief" box is now **Skills** (`skills`).
       * the free-text Level box became the experience band (from the mixin).
         `grade` is unchanged and is a separate, required dropdown.
+
+    Every field here is PUBLIC (build document item 11, 2026-12-27): it may
+    appear in the job description. The private brief box, which was folded
+    into the skills and so copied into the public text, is gone; `duties` is
+    the public duties the hiring team writes for the description.
     """
 
     title: str = Field(min_length=1, max_length=255)
     #: Free text or a list. This is the renamed "Skills" box on the form.
     skills: list[str] | str = []
-    #: DEPRECATED alias for `skills`, accepted so an older client keeps working.
-    key_requirements: list[str] | str | None = None
+    #: The main duties, public: they shape Responsibilities and the level suggestion.
+    duties: str | None = Field(default=None, max_length=4000)
     department: str | None = Field(default=None, max_length=255)
     #: The job level. Kept separate from the experience band: the level
     #: drives the assessment, experience describes the candidate.
@@ -497,17 +500,14 @@ class JDGenerateIn(ExperienceBandMixin):
     experience_min_years: int = Field(ge=0, le=MAX_EXPERIENCE_YEARS)
     experience_max_years: int = Field(ge=0, le=MAX_EXPERIENCE_YEARS)
 
-    def merged_skills(self) -> list[str]:
-        """`skills` plus the deprecated `key_requirements`, de-duplicated."""
+    def skill_list(self) -> list[str]:
+        """`skills` as a de-duplicated list."""
+        items = self.skills if isinstance(self.skills, list) else [self.skills]
         out: list[str] = []
-        for source in (self.skills, self.key_requirements):
-            if source is None:
-                continue
-            items = source if isinstance(source, list) else [source]
-            for item in items:
-                text = str(item).strip()
-                if text and text not in out:
-                    out.append(text)
+        for item in items:
+            text = str(item).strip()
+            if text and text not in out:
+                out.append(text)
         return out
 
 

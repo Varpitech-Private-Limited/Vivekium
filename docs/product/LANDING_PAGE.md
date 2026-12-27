@@ -3,6 +3,7 @@
 **Status:** current. Released 2026-12-24 (register W-102 to W-105, [evidence](../verification/SITE_REWORK_RELEASE_2026-12-24.md)).
 **Source:** the owner's [website build brief of 2026-12-24](website-brief-2026-12-24.md). The pages copy the owner's HTML preview of the same day word for word, except that headings carry no full stop or comma (W-103). Look: [../../DESIGN.md](../../DESIGN.md).
 **Precedence:** the later dated owner statement wins.
+**Owner, 2026-12-28:** Insights is in the top menu; the Home page shows no rupee saving (only "13 hours of leaders' time"); violet is at most 30% of any screen.
 
 ## 1. What the site must do
 
@@ -35,10 +36,10 @@ Varpitech is the company; Humalligence Lab is its product lab (always that name,
 
 The sections of each page, in order, are those of the brief.
 
-- **Header:** Home, Why and How, V-HINT Analysis, Humalligence Lab, Pricing, Company, then Login and the Book Demo button. No drop-down menus. On a phone: logo, Book Demo and a menu button.
+- **Header:** Home, Why and How, V-HINT Analysis, Humalligence Lab, Pricing, Insights, Company, then Login and the Book Demo button. All fit on one line from 1141 px wide. No drop-down menus. On a phone: logo, Book Demo and a menu button.
 - **Footer:** Product (Why and How, V-HINT Analysis, Pricing, FAQ at `/#faq`), Company (Varpitech, Humalligence Lab, Insights, Contact at `/company#contact`, Book Demo), Legal (Privacy and Refund Policy, Terms), the tagline, "A Varpitech Private Limited product." and the copyright line.
 - **Hidden:** `/clients` is out of the menu, footer and sitemap and redirects to Home temporarily. Its code is kept.
-- **Insights** (W-108): `/insights` and one page per article, from `frontend/lib/insights.ts`. In the footer, not in the top menu.
+- **Insights** (W-108): `/insights` and one page per article, from `frontend/lib/insights.ts`. In the top menu (owner, 2026-12-28) and the footer.
 - **Permanent redirects:** `/investment` to `/pricing`, `/contact` to `/company#contact`, `/faq` to `/#faq`, `/about` to `/company`.
 - **Unknown address:** a 404 page, "We could not find that page", with Home and Contact. Private areas stay protected.
 - `/login` and `/company/login` keep today's sign-in; `/privacy` and `/terms` are [LEGAL_PAGES.md](LEGAL_PAGES.md). `/employers` pages still work and are not linked.

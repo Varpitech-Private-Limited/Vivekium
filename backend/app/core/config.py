@@ -734,14 +734,6 @@ class Settings(BaseSettings):
     #: a threshold calibrated on human labels (`miti.abstention`). Inactive,
     #: and says so, until enough labels exist.
     grading_abstention: bool = False
-    #: Point each live functional question at the Must-have skill with the
-    #: thinnest answered evidence so far (`slots.retarget`), keeping every
-    #: skill covered. Off: the plan's own skill and angle.
-    live_angle_from_evidence: bool = False
-    #: An on-topic main answer of fifteen words or more that leaves a rubric
-    #: criterion out gets the one extra turn, asked with that criterion's
-    #: probe (`assessment_conversation.probe`). Off: the word-count table only.
-    content_aware_probe: bool = False
     #: Keep the final voice segments the recogniser was unsure of
     #: (`voice_relay`) and tell the grader those spans, as data, so they are
     #: read leniently. No model rewrites a transcript.
@@ -758,8 +750,9 @@ class Settings(BaseSettings):
 
     # ── The interview clock (W-106) ──────────────────────────────────────────
     #
-    # ONE 60 minute server clock per interview (`assessment_conversation.clock`),
-    # stopped only by pause rows the server wrote. No clock per question.
+    # ONE 90 minute server clock per interview (`assessment_conversation.clock`),
+    # plus any extra time the employer allowed, stopped only by pause rows the
+    # server wrote. No clock per question.
     #: How late an answer may arrive and still be the candidate's own. Covers
     #: the request in flight at the moment the countdown reaches zero.
     assessment_submit_grace_seconds: int = 5
@@ -787,7 +780,7 @@ class Settings(BaseSettings):
     #: The longest one stream may run; the browser closes it at this bound.
     voice_stream_max_seconds: int = 300
     #: Issued stream time per interview; each issue counts `voice_stream_max_seconds`.
-    voice_stream_minutes_per_interview: int = 60
+    voice_stream_minutes_per_interview: int = 90
     #: Stream URLs one interview may be issued in a minute, and for one turn.
     voice_stream_per_minute: int = 6
     voice_stream_grants_per_turn: int = 3
@@ -804,9 +797,9 @@ class Settings(BaseSettings):
     # wording is CONFIGURABLE, never hardcoded in a handler (spec 3.2), and the
     # versions below are stamped onto every consent row so a dispute is
     # settled by which wording was accepted, with no em dash.
-    assessment_consent_version: str = "2026-12-26.1"
-    assessment_privacy_policy_version: str = "2026-12-25"
-    assessment_terms_version: str = "2026-12-26"
+    assessment_consent_version: str = "2026-12-28.1"
+    assessment_privacy_policy_version: str = "2026-12-28"
+    assessment_terms_version: str = "2026-12-28"
     #: The full assessment terms of the AI interview (W-106), one statement on
     #: each line, shown in the scrolling box above the one tick
     #: (`assessment_consent.CHECKBOX_LABEL`). The Terms and the Privacy Policy

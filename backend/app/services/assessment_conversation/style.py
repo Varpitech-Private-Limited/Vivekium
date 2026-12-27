@@ -12,6 +12,11 @@ many users or what load it carries, why that feature engineering or model, the
 fundamentals of a language or tool the resume claims. What only a person with
 the code open could answer is not: a specific file, line, function, endpoint,
 test, bug, CI run, commit or date. Nor is trivia.
+
+Two rules of the Final Build Document (section 5) are here, in code: a
+question is at most `MAX_WORDS` words, and it never asks about age, religion,
+caste, health, marriage, children, pregnancy, politics or home town, or for
+confidential details of an employer (`NEVER_ASK`).
 """
 from __future__ import annotations
 
@@ -23,6 +28,8 @@ from app.services import conversation_guardrails, interviewer
 EM_DASH = chr(8212)
 MAX_CHARS = 420
 MIN_WORDS = 6
+#: A question to a candidate is at most this many words (section 5).
+MAX_WORDS = 35
 
 _I = re.IGNORECASE
 
@@ -109,11 +116,42 @@ BANNED: tuple[tuple[str, re.Pattern[str]], ...] = (
     )),
 )
 
+#: What is never asked of a candidate (section 5), in what is wrong, as the
+#: next attempt reads it, and its pattern. Aimed at the person, so a nurse can
+#: still be asked about a patient's health and an engineer about a system's.
+NEVER_ASK: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("never ask about age", _any(r"\bhow old\b", r"\byour age\b", r"\bdate of birth\b", r"\bage (?:are|were) you\b")),
+    ("never ask about religion or caste", _any(r"\breligio\w*", r"\bcaste\b", r"\bwhich god\b")),
+    ("never ask about health", _any(
+        r"\byour (?:own )?(?:health|medical|illness|disabilit\w*|condition)\b", r"\bmedical (?:condition|history)\b",
+        r"\bare you (?:sick|ill|disabled|healthy)\b",
+    )),
+    ("never ask about marriage, children or pregnancy", _any(
+        r"\bmarri(?:ed|age)\b", r"\bmarital\b", r"\b(?:wife|husband|spouse|fianc\w*)\b", r"\bpregnan\w*",
+        r"\byour (?:children|kids|family plans?)\b", r"\bhave (?:any )?(?:children|kids)\b", r"\bmaternity\b",
+    )),
+    ("never ask about politics", _any(r"\bpolitic\w*", r"\bwhich (?:political )?party do you\b")),
+    ("never ask about home town", _any(
+        r"\bhome ?town\b", r"\bnative (?:place|town|village|state)\b", r"\bwhere (?:are|do) you (?:come )?from\b",
+        r"\bwhere did you grow up\b",
+    )),
+    ("never ask for confidential details of an employer", _any(
+        r"\btrade secrets?\b",
+        r"\b(?:share|tell|reveal|disclose|give|name)\b[^?]{0,40}\b(?:confidential|secret|internal financials?|client names?)\b",
+        r"\bconfidential (?:figures|numbers|financials|details|information) (?:of|from|at) your\b",
+    )),
+)
+
 _STACKED = re.compile(
     r"\balso[, ]|\bsecond(?:ly)?\b|\bfinally\b|\bin addition\b|\badditionally\b|\bpart\s*(?:two|2|b)\b"
     r"|\(\s*[2b]\s*\)|\b2[.)]\s",
     _I,
 )
+
+
+def never_asked(text: str) -> list[str]:
+    """The never-ask topics this text touches, as instructions. Empty: none."""
+    return [reason for reason, pattern in NEVER_ASK if pattern.search(text)]
 
 
 def defects(question: str, asked_before: Sequence[str] = ()) -> list[str]:
@@ -128,11 +166,14 @@ def defects(question: str, asked_before: Sequence[str] = ()) -> list[str]:
         found.append(f"keep the question under {MAX_CHARS} characters")
     if len(text.split()) < MIN_WORDS:
         found.append("ask a whole question a person can answer from what they did and know")
+    if len(text.split()) > MAX_WORDS:
+        found.append(f"use at most {MAX_WORDS} words: one thing at a time, in simple language")
     if text.count("?") != 1 or not text.endswith("?"):
         found.append("ask exactly one question, ending with one question mark")
     elif _STACKED.search(text):
         found.append("ask ONE question: do not add a second part")
     found += [reason for reason, pattern in BANNED if pattern.search(text)]
+    found += never_asked(text)
     # The outbound guard would change it on the way to the candidate, and the
     # rubric was written for the question as it stands.
     if conversation_guardrails.inspect_agent_output(text) != text:

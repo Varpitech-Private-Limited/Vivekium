@@ -43,7 +43,10 @@ class JobVHintSettings(Base, UUIDPKMixin, CreatedAtMixin):
     grade_names_legacy: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
-    #: [{"id": "o1", "text": str, "source": "ai | edited | kpi"}], five at lock.
+    #: The five agreed results (build document section 3): [{"id": "o1", "text"
+    #: (the measure), "definition", "how_checked", "result_type", "target",
+    #: "importance", "source": "ai | edited | kpi"}], five at lock. Shape and
+    #: rules in `job_settings.clean_outcomes`. Never shown to a candidate.
     outcomes_json: Mapped[list] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )
@@ -73,6 +76,19 @@ class JobVHintSettings(Base, UUIDPKMixin, CreatedAtMixin):
     )
     #: The job role `locked_by` locked for, when nobody held it (migration 0166).
     locked_on_behalf_of: Mapped[str | None] = mapped_column(String(24))
+    #: Migration 0174. The level the duties and reporting line suggest; the
+    #: client may keep another (`job_settings.assessed_level_note`).
+    suggested_level: Mapped[str | None] = mapped_column(String(16))
+    #: The company confirmed exactly five complete agreed results. Publish
+    #: needs it (`job_settings.agreed_results_refusal`).
+    results_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: The hiring team agreed the meaning of the grades. The lock needs it.
+    grades_agreed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: The hiring manager's inputs outside the locked set: shape in
+    #: `job_settings.INPUT_KEYS`. Pasted results are deleted at publish.
+    inputs_json: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )

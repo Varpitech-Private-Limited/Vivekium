@@ -1311,8 +1311,10 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
     backoff_seconds=5.0,
 )
 def suggest_vhint_outcomes(job_id: str):
-    """Fill an UNLOCKED job's five outcomes with suggestions (V-06), condensed
-    from the attached KPI or KRA file when there is one (spec section 6)."""
+    """Fill an UNLOCKED job's five agreed results with recommendations (build
+    document section 3): from the attached file or the pasted KRAs, KPIs, OKRs
+    or appraisal sheet when there is one, stripped of names, ratings and
+    comments first; else from the job. Never a target: the company sets it."""
     from app.models.job import Job
     from app.services import object_storage
     from app.services.projects import reading
@@ -1329,22 +1331,28 @@ def suggest_vhint_outcomes(job_id: str):
             if row is None or row.job_grade is None or row.locked_at is not None:
                 logger.info("vhint.suggest_not_due job_id=%s", job_id)
                 return
-            kpi_text = ""
+            # Each source is cleaned on its own (names, ratings, comments), then joined.
+            pasted = job_settings.clean_sheet_text(
+                str((row.inputs_json or {}).get("pasted_results") or "")
+            )
+            from_file = ""
             if row.kpi_file_key is not None:
                 try:
-                    kpi_text = reading.read_document(
-                        object_storage.get_bytes(row.kpi_file_key), None
-                    )["text"]
+                    # Tables arrive one row per tab-delimited line (`document_text._sheet_text`).
+                    from_file = job_settings.clean_sheet_text(reading.read_document(
+                        object_storage.get_bytes(row.kpi_file_key), None, part="sheet"
+                    )["text"])
                 except reading.DocumentRefused as exc:
                     if exc.temporary:
                         raise  # the task is tried again
                     logger.warning("vhint.kpi_refused job_id=%s", job_id)
-                if not kpi_text:
-                    # Recorded: the outcomes then carry "ai", not "kpi".
+                if not from_file:
+                    # Recorded: the results then carry "ai", not "kpi".
                     logger.warning("vhint.kpi_unreadable job_id=%s", job_id)
+            kpi_text = "\n".join(filter(None, (pasted, from_file)))
             # REL-D12: no transaction is held across the model call.
             async with commit_before_model_calls(session):
-                texts = await generation.suggest_outcomes(
+                suggested = await generation.suggest_outcomes(
                     session, job=job, job_grade=row.job_grade, kpi_text=kpi_text
                 )
             # Locked while the model was writing: the confirmed five stand.
@@ -1355,9 +1363,51 @@ def suggest_vhint_outcomes(job_id: str):
             await job_settings.save(
                 session, job=job, user_id=None,
                 change=job_settings.SettingsInput(
-                    outcomes=[{"text": text, "source": source} for text in texts]
+                    outcomes=[result | {"source": source} for result in suggested.results]
                 ),
             )
+            # Read once: the pasted text is not kept after the suggestion.
+            row.inputs_json = {
+                k: v for k, v in (row.inputs_json or {}).items() if k != "pasted_results"
+            } | {"suggested_capabilities": suggested.capabilities}
+            await session.commit()
+    _run(_task())
+
+
+@task(
+    name="pickready.suggest_job_level",
+    queue=Queue.WAITING_PERSON,
+    rls="tenant",
+    max_attempts=2,
+    backoff_seconds=5.0,
+)
+def suggest_job_level(job_id: str):
+    """Suggest a job's level from its duties and reporting line when the fixed
+    rules could not (build document section 2). Only a suggestion: the level
+    the client chose stays."""
+    from app.models.job import Job
+    from app.services.vhint import job_settings
+
+    async def _task():
+        tenant_id = await _resolve_tenant_id("job", job_id)
+        if tenant_id is None:
+            logger.warning("vhint.job_missing job_id=%s", job_id)
+            return
+        async with _tenant_worker_session(tenant_id) as session:
+            job = await session.get(Job, uuid.UUID(str(job_id)))
+            row = await job_settings.get(session, job.id)
+            if row is None or row.suggested_level is not None or row.locked_at is not None:
+                logger.info("vhint.level_suggestion_not_due job_id=%s", job_id)
+                return
+            duties, reporting_to = job_settings.job_duties(job)
+            # REL-D12: no transaction is held across the model call.
+            async with commit_before_model_calls(session):
+                level = await job_settings.ask_model_for_level(
+                    session, title=job.title, duties=duties, reporting_to=reporting_to
+                )
+            await session.refresh(row, with_for_update=True)
+            if row.suggested_level is None:
+                row.suggested_level = level
             await session.commit()
     _run(_task())
 

@@ -132,6 +132,10 @@ GATED_PROMPTS: tuple[str, ...] = (
     # candidate, so a model narrating the job or the resume it was given would
     # put that narration in front of the person being assessed.
     "interview_write_question",
+    # The conversation agent (Final Build Document 13C): its follow-up is read
+    # by the candidate. The resume study: its examples reach the question writer.
+    "interview_conversation_agent",
+    "interview_resume_study",
     # Leadership Intelligence (2026-09-29, spec 17): the AI draft a leader
     # reviews. Its text becomes the leader's own words once they save it, so a
     # model narrating how thin the company profile was must never reach it.

@@ -69,7 +69,7 @@ describe("V-HINT demo routes", () => {
     expect(report.job.grade_level).toBe("Junior");
     expect(report.parameters.map((part: { key: string }) => part.key)).toEqual(["job_requirements", "functional_alignment", "business_match", "performance_outcomes"]);
     expect(report.parameters[2]).toMatchObject({ remarks: dossier.business.remarks, probes: dossier.business.probes });
-    expect(report.stay).toMatchObject({ likelihood: dossier.stay.likelihood, rationale: dossier.stay.rationale });
+    expect(report.stay).toMatchObject({ title: "Likely to stay", grade: dossier.stay.likelihood, remark: `${dossier.stay.statement} ${dossier.stay.rationale}` });
     expect(report.background.employers.map((row: { period: string }) => row.period)).toEqual(expect.arrayContaining([expect.stringContaining("(Verified)")]));
     expect(JSON.stringify([report.overall.grade, report.overall.radar, report.parameters.map((part: { grade: string; chart: unknown }) => [part.grade, part.chart])])).not.toMatch(/\d/);
   });
@@ -209,9 +209,9 @@ describe("V-HINT demo routes", () => {
 
   it("compares pay in crore and notice in months", async () => {
     const reading = async (id: string, label: string) =>
-      (await call("GET", `/api/v2/vhint/links/${id}`)).body.joining.signals.find((signal: { label: string }) => signal.label === label).reading;
-    expect(await reading("app-sanjay-head-eng", "Compensation expectation and offer")).toBe("Expects 1.1 Cr a year. That is within the range for this job.");
-    expect(await reading("app-radhika-cfo", "Notice period and availability")).toMatch(/^Stated as: 3 months\. That fits the time this job allows\./);
+      (await call("GET", `/api/v2/vhint/links/${id}`)).body.joining.checks.find((check: { label: string }) => check.label === label).reason;
+    expect(await reading("app-sanjay-head-eng", "Pay and offer")).toBe("Expects 1.1 Cr a year. That is within the range for this job.");
+    expect(await reading("app-radhika-cfo", "Notice and earliest joining date")).toMatch(/^Stated as: 3 months\. That fits the time this job allows\./);
     expect((await call("GET", "/api/v2/report-access/links/app-anaya-trainee")).body.bgv.state).toBe("No previous employer");
   });
 });

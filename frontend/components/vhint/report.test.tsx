@@ -29,8 +29,8 @@ describe("VHintReportView", () => {
       "Functional Alignment",
       "Business Match",
       "Performance Outcomes",
-      "Joining Prediction",
-      "Stay Prediction",
+      "Likely to join",
+      "Likely to stay",
       "Proctoring and Session Integrity",
       "Background Verification",
       "Questions and Answers",
@@ -86,7 +86,7 @@ describe("VHintReportView", () => {
     Element.prototype.scrollIntoView = vi.fn();
     render(<VHintReportView report={report} />);
     const nav = screen.getByRole("navigation", { name: "Report sections" });
-    fireEvent.click(within(nav).getByRole("link", { name: /Stay Prediction/ }));
+    fireEvent.click(within(nav).getByRole("link", { name: /Likely to stay/ }));
     expect(document.activeElement?.id).toBe("vhint-stay");
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "vhint-transcript" } });
     expect(document.activeElement?.id).toBe("vhint-transcript");

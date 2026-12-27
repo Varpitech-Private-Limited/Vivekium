@@ -103,6 +103,9 @@ export function friendlyAuthError(err: unknown): string | null {
       if (detail === "Account unavailable") {
         return "This account is unavailable. Contact support if you think this is a mistake.";
       }
+      if (detail.startsWith("This email belongs to a company account")) {
+        return detail;
+      }
       if (detail === "No candidate workspace is linked to this account") {
         return "This email does not have a candidate account. Company team members sign in on the Client login page.";
       }
