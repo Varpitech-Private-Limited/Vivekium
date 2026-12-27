@@ -15,7 +15,8 @@ import type { AnalysisSettings, EmploymentCheck } from "@/lib/demo-sim/seed-hiri
 import { getState, newId, update } from "@/lib/demo-sim/store";
 import { GRADES, type Application, type DemoState, type Grade } from "@/lib/demo-sim/types";
 import { findStaff, type StaffMember } from "@/lib/demo-sim/workspace";
-import type { ReportState, VHintReport, VHintReportResponse } from "@/lib/vhint-report";
+import { toAnalysis } from "@/lib/demo-sim/analysis";
+import type { ReportStateOut as ReportState, VHintReport, VHintReportOut } from "@/lib/vhint-report-v14";
 import { refuse, reply, route } from "../router";
 import { signedIn } from "../session";
 import { requireSession } from "./auth";
@@ -355,30 +356,29 @@ route("GET", `${V}/jobs/:id/analyses`, ({ params }): VHintListRow[] => {
     .map(({ row }) => row);
 });
 
-/** What the candidate said about themselves (`_STATED_FACTS`): any other line beside the name was read out of the resume. */
-const STATED_FACTS = ["Total experience", "Last or current role", "Last or current employer", "Notice period", "Preferred work mode"];
 type Shown = true | string | { [key: string]: Shown };
-const PREDICTION: Shown = { grade: true, likelihood: true, statement: true, rationale: true, limits: true };
-/** `_WITHOUT_DETAIL` of services/vhint/reading.py: true is shown, a sentence stands in place of the value, and a key that is not here is emptied. */
+const GRADED: Shown = { key: true, label: true, grade: true };
+/** `without_detail` of services/vhint/reading.py: true is shown, a sentence stands in place of the value, and a key that is not here is emptied. */
 const WITHOUT_DETAIL: { [key: string]: Shown } = {
   report_version: true,
-  from_earlier_assessment: true,
+  earlier_format: true,
   header: true,
-  candidate: { name: true, headline: true, facts: { label: true, value: true } },
+  candidate: true,
   job: true,
   scale: true,
-  overall: { grade: true, recommendation: true, narrative: true, confidence: true, radar: true, must_have_note: true },
-  parameters: {
-    key: true, label: true, purpose: true, grade: true, confidence: true,
-    coverage: "The findings behind this grade are part of the detailed analysis.",
-    chart: true, remarks: true,
-    groups: { key: true, label: true, grade: true, lines: { name: true, grade: true } },
+  summary: true,
+  parts: {
+    key: true, label: true, purpose: true, grade: true, groups: GRADED, remark: true,
+    items: { key: true, name: true, kind: true, group: true, grade: true, proof: true, reason: true, reached: true },
+    resume_claims: true,
   },
-  joining: PREDICTION,
-  stay: PREDICTION,
-  proctoring: { status: true, summary: true, checks: true, review_note: true },
+  join_stay: { note: true, join: { label: true, grade: true, remark: true, survey: true }, stay: { label: true, grade: true, remark: true, survey: true } },
+  expects_offers: true,
+  first_90_days: true,
   background: true,
-  transcript: { note: "The questions and answers are part of the detailed analysis, which your access does not include." },
+  conversation_notes: { note: true, facts: true, remark: true, identity: true },
+  clarity: true,
+  questions_answers: { note: "The questions and answers are part of the detailed analysis, which your access does not include." },
 };
 
 function only(value: unknown, shown?: Shown): unknown {
@@ -390,22 +390,20 @@ function only(value: unknown, shown?: Shown): unknown {
 }
 
 /** For somebody who may read the report and not the detailed analysis (`without_detail`). */
-function withoutDetail(report: VHintReport): VHintReport {
-  const out = only(report, WITHOUT_DETAIL) as VHintReport;
-  return { ...out, candidate: { ...out.candidate, facts: out.candidate.facts.filter((fact) => STATED_FACTS.includes(fact.label)) } };
-}
+const withoutDetail = (report: VHintReport): VHintReport => only(report, WITHOUT_DETAIL) as VHintReport;
 
 function reportFor(state: DemoState, member: StaffMember, application: Application): VHintReport {
   const built = buildReport(state, application);
   if (!built) throw refuse(404, NOT_READY);
+  const analysis = toAnalysis(built, setupOf(state, application.jobId).analysis.joinStay.stay_horizon_years ?? 3);
   const report = mayOn(state, member, application.id, "view_bgv_findings")
-    ? built
-    : { ...built, background: { status: "Verification findings are not included in this copy.", employers: [] } };
+    ? analysis
+    : { ...analysis, background: { status: "Verification findings are not included in this copy.", employers: [], remark: "", note: "" } };
   return mayOn(state, member, application.id, "view_detailed_analysis") ? report : withoutDetail(report);
 }
 
 /** The report, the recorded decision and whether this person may record one. */
-function responseFor(state: DemoState, member: StaffMember, application: Application): VHintReportResponse {
+function responseFor(state: DemoState, member: StaffMember, application: Application): VHintReportOut {
   const decision = state.hiring.decisions[application.id];
   return {
     ...reportFor(state, member, application),
@@ -503,7 +501,7 @@ route("POST", `${V}/links/:id/retry`, ({ params }): ReportState => {
 
 route("POST", `${V}/links/:id/manager-decision`, ({ params, body }) => {
   const { decision, reason } = (body ?? {}) as { decision?: string; reason?: string | null };
-  let out: VHintReportResponse | null = null;
+  let out: VHintReportOut | null = null;
   update((draft) => {
     const member = staff(draft);
     need(draft, member, "submit_hiring_recommendation", params.id);

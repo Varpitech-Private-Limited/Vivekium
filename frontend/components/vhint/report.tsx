@@ -18,6 +18,9 @@ import { GradeScale, GradeWord, ProofTag, RadarChart } from "./grade";
 const CARD = "rounded-[20px] border border-border bg-surface p-4 roomy:p-5";
 const PALE = "rounded-xl bg-secondary";
 
+/** In place of a table the report holds no rows for; the PDF prints the same. */
+export const NOT_RECORDED = "Not recorded in this report.";
+
 /** Headings the 5.0 payload leaves to the page, in the sample's words. */
 export const ITEMS_TITLE: Record<Part["key"], string> = {
   job_requirements: "Each requirement",
@@ -168,6 +171,7 @@ function Section({
 
 /** A table on a wide screen; on a phone, one card per row with each value under its column name. */
 function Rows({ caption, head, rows }: { caption: string; head: string[]; rows: React.ReactNode[][] }) {
+  if (!rows.length) return <p className="text-body">{NOT_RECORDED}</p>;
   return (
     <>
       <div className="hidden broad:block">

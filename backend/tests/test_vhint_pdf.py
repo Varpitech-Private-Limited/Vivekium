@@ -275,3 +275,11 @@ def test_other_scripts_are_drawn_or_named_and_never_boxes() -> None:
     assert telugu.startswith("<img " if pdf_text._can_shape() else '<font name="NotoSansTelugu')
     # Accents and the rupee sign are in the embedded face.
     assert pdf_text.markup("é ñ ₹", style) == "é ñ ₹"
+
+
+def test_a_table_with_no_rows_says_so_as_the_screen_does() -> None:
+    report = payload()
+    report["expects_offers"] = []
+    report["first_90_days"] = []
+    text = "".join(_pages(_render(report)))
+    assert text.count(_flat(pdf.NOT_RECORDED)) == 2

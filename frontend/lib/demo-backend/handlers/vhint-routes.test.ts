@@ -59,19 +59,20 @@ describe("V-HINT demo routes", () => {
     expect(backend.body.at(-1)).toMatchObject({ grades: { A: "Low", B: "Medium", C: "Low", D: "Low" }, decision: "Do not proceed" });
   });
 
-  it("serves the 4.0 report with its decision, and no number beside a grade", async () => {
+  it("serves the 5.0 report with its decision, and no number beside a grade", async () => {
     const { body: report, status } = await call("GET", "/api/v2/vhint/links/app-meena-data");
     expect(status).toBe(200);
     const dossier = DOSSIERS["app-meena-data"];
-    expect(report).toMatchObject({ job_id: "job-data", decision: null, can_decide: true, from_earlier_assessment: false });
-    expect(report.header).toMatchObject({ company: "Vivekium", legal_name: "Varpitech Private Limited", title: "V-HINT Analysis Report" });
-    expect(report.overall).toMatchObject({ grade: "Highly Matching", recommendation: "Proceed", narrative: dossier.narrative, focus: dossier.focus });
-    expect(report.job.grade_level).toBe("Junior");
-    expect(report.parameters.map((part: { key: string }) => part.key)).toEqual(["job_requirements", "functional_alignment", "business_match", "performance_outcomes"]);
-    expect(report.parameters[2]).toMatchObject({ remarks: dossier.business.remarks, probes: dossier.business.probes });
-    expect(report.stay).toMatchObject({ likelihood: dossier.stay.likelihood, rationale: dossier.stay.rationale });
+    expect(report).toMatchObject({ report_version: "5.0", job_id: "job-data", decision: null, can_decide: true, earlier_format: false });
+    expect(report.header).toMatchObject({ company: "Vivekium", legal_name: "Varpitech Private Limited", title: "V-HINT Analysis" });
+    expect(report.summary).toMatchObject({ overall: "Very High", remark: dossier.narrative });
+    expect(report.job.level).toBe("Junior");
+    expect(report.parts.map((part: { key: string }) => part.key)).toEqual(["job_requirements", "functional_alignment", "business_match", "performance_outcomes"]);
+    expect(report.parts[2]).toMatchObject({ remark: dossier.business.remarks, questions: dossier.business.probes.slice(0, 5) });
+    expect(report.join_stay.stay).toMatchObject({ grade: dossier.stay.likelihood, remark: dossier.stay.rationale });
     expect(report.background.employers.map((row: { period: string }) => row.period)).toEqual(expect.arrayContaining([expect.stringContaining("(Verified)")]));
-    expect(JSON.stringify([report.overall.grade, report.overall.radar, report.parameters.map((part: { grade: string; chart: unknown }) => [part.grade, part.chart])])).not.toMatch(/\d/);
+    expect(JSON.stringify([report.summary.overall, report.summary.parts, report.parts.map((part: { grade: string; groups: unknown }) => [part.grade, part.groups])])).not.toMatch(/\d/);
+    expect(JSON.stringify(report)).not.toMatch(/Do not proceed|proctoring|integrity/i);
   });
 
   it("says where a report stands before it can be read", async () => {
@@ -173,28 +174,25 @@ describe("V-HINT demo routes", () => {
     as("p-recruiter");
     const { body: report, status } = await call("GET", "/api/v2/vhint/links/app-meena-data");
     expect(status).toBe(200);
-    expect(report.overall).toMatchObject({ grade: whole.overall.grade, narrative: whole.overall.narrative, radar: whole.overall.radar, strengths: [], gaps: [], focus: [] });
-    for (const part of report.parameters) expect(part).toMatchObject({ aligned: [], gaps: [], probes: [], coverage: "The findings behind this grade are part of the detailed analysis." });
-    // Every match word stays; the evidence and remarks behind it do not.
-    const lines = (from: typeof report) => from.parameters.flatMap((part: { groups: { lines: { name: string; grade: string }[] }[] }) => part.groups.flatMap((group) => group.lines));
-    expect(lines(report).length).toBeGreaterThan(5);
-    lines(report).forEach((line: Record<string, unknown>, index: number) => {
-      const { name, grade } = lines(whole)[index];
-      expect(Object.fromEntries(Object.entries(line).filter(([, value]) => value && !(Array.isArray(value) && !value.length)))).toEqual({ name, grade });
+    expect(report.summary).toEqual(whole.summary);
+    // Every grade stays; the remarks and sources behind an item and the questions do not.
+    const items = (from: typeof report) => from.parts.flatMap((part: { items: { name: string; grade: string; remark: string; source: string }[] }) => part.items);
+    expect(items(report).length).toBeGreaterThan(5);
+    items(report).forEach((item: { name: string; grade: string; remark: string; source: string }, index: number) => {
+      expect(item).toMatchObject({ name: items(whole)[index].name, grade: items(whole)[index].grade, remark: "", source: "" });
     });
-    expect(report.candidate.facts.map((fact: { label: string }) => fact.label)).not.toContain("Education");
-    expect(report.proctoring.events).toEqual([]);
-    expect(report.transcript).toEqual({ note: "The questions and answers are part of the detailed analysis, which your access does not include.", sections: [] });
-    expect(report.background).toEqual({ status: "Verification findings are not included in this copy.", employers: [] });
+    for (const part of report.parts) expect(part.questions).toEqual([]);
+    expect(report.questions_answers).toEqual({ note: "The questions and answers are part of the detailed analysis, which your access does not include.", items: [] });
+    expect(report.background).toEqual({ status: "Verification findings are not included in this copy.", employers: [], remark: "", note: "" });
     expect(report.can_decide).toBe(false);
   });
 
   it("answers the questions and answers of the assessment, from the report itself", async () => {
     const report = (await call("GET", "/api/v2/vhint/links/app-meena-data")).body;
-    const items = report.transcript.sections.flatMap((section: { items: unknown[] }) => section.items);
+    const items = report.questions_answers.items;
     const transcript = await call("GET", "/api/v2/assessments/transcripts/links/app-meena-data?limit=5&offset=5");
     expect(transcript.body).toMatchObject({ status: "completed", candidate_name: "Meena Example", total: items.length });
-    expect(transcript.body.exchanges.map((row: { ordinal: number; question: string }) => [row.ordinal, row.question])).toEqual(items.slice(5, 10).map((item: { number: number; question: string }) => [item.number, item.question]));
+    expect(transcript.body.exchanges.map((row: { ordinal: number; question: string }) => [`Q${row.ordinal}`, row.question])).toEqual(items.slice(5, 10).map((item: { ref: string; question: string }) => [item.ref, item.question]));
   });
 
   it("no longer answers the routes the V-HINT Analysis replaced", async () => {
@@ -209,18 +207,13 @@ describe("V-HINT demo routes", () => {
       if (status !== 200) continue; // another company's, or no longer shared
       const settings = (await call("GET", `/api/v2/vhint/jobs/${jobId}/settings`)).body;
       expect(settings.lock_status, jobId).toBe("Locked");
-      expect(report.job.grade_level, id).toBe(settings.job_grade);
-      expect(report.parameters[3].groups.at(-1).lines.map((line: { name: string }) => line.name), id).toEqual(settings.outcomes.map((item: { text: string }) => item.text));
-      const list = (await call("GET", `/api/v2/vhint/jobs/${jobId}/analyses`)).body;
-      expect(list.find((row: { link_id: string }) => row.link_id === id), id).toMatchObject({ phrase: report.overall.grade });
+      expect(report.job.level, id).toBe(settings.job_grade);
+      const outcomes = report.parts[3].items.filter((item: { group: string }) => item.group === report.parts[3].groups.at(-1).key);
+      expect(outcomes.map((item: { name: string }) => item.name), id).toEqual(settings.outcomes.map((item: { text: string }) => item.text));
     }
   });
 
-  it("compares pay in crore and notice in months", async () => {
-    const reading = async (id: string, label: string) =>
-      (await call("GET", `/api/v2/vhint/links/${id}`)).body.joining.signals.find((signal: { label: string }) => signal.label === label).reading;
-    expect(await reading("app-sanjay-head-eng", "Compensation expectation and offer")).toBe("Expects 1.1 Cr a year. That is within the range for this job.");
-    expect(await reading("app-radhika-cfo", "Notice period and availability")).toMatch(/^Stated as: 3 months\. That fits the time this job allows\./);
+  it("tells an employer when a candidate has no previous employer", async () => {
     expect((await call("GET", "/api/v2/report-access/links/app-anaya-trainee")).body.bgv.state).toBe("No previous employer");
   });
 });

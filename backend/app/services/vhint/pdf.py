@@ -507,16 +507,16 @@ class _Chips(Flowable):
         return available_width, _Chip.HEIGHT
 
     def draw(self) -> None:
-        x = self.width
-        for chip in reversed(self.chips):
-            x -= chip.chip_width
+        # Drawn from the left, so the proof level is read before its grade.
+        x = self.width - sum(chip.chip_width for chip in self.chips) - self.GAP * max(len(self.chips) - 1, 0)
+        for chip in self.chips:
             self.canv.saveState()
             self.canv.translate(x, 0)
             chip.width = chip.chip_width
             chip.canv = self.canv
             chip.draw()
             self.canv.restoreState()
-            x -= self.GAP
+            x += chip.chip_width + self.GAP
 
 
 def _remark(text: str, *, lead: str = "Remarks.") -> list[Any]:
@@ -723,6 +723,9 @@ def _part(number: int, part: Part) -> list[Any]:
 
 # ── Join and Stay, expects and offers, the first 90 days ─────────────────────
 
+#: In place of a table the report holds no rows for, as on the screen.
+NOT_RECORDED = "Not recorded in this report."
+
 
 def _likely(block: Likely) -> list[Any]:
     rows = [[_p(check.label, "td_bold"), _Chip(check.grade), _cell(check.reason)]
@@ -758,7 +761,8 @@ def _expects(report: VHintReport) -> list[Any]:
         [_heading("Expects and offers", "What they expect and what the job offers",
                   "Settle the differences before the offer."), Spacer(1, 3 * mm)],
         [_grid(["Point", "They expect", "The job offers", "Result"], rows,
-               [34 * mm, (WIDTH - 72 * mm) / 2, (WIDTH - 72 * mm) / 2, 38 * mm])],
+               [34 * mm, (WIDTH - 72 * mm) / 2, (WIDTH - 72 * mm) / 2, 38 * mm])
+         if rows else _p(NOT_RECORDED)],
     )
 
 
@@ -769,7 +773,8 @@ def _first_days(report: VHintReport) -> list[Any]:
         [_heading("First 90 days", "If they join",
                   "Where they will need support, and what to agree early."), Spacer(1, 3 * mm)],
         [_grid(["Time", "Support needed", "What the manager should agree"], rows,
-               [30 * mm, (WIDTH - 30 * mm) / 2, (WIDTH - 30 * mm) / 2])],
+               [30 * mm, (WIDTH - 30 * mm) / 2, (WIDTH - 30 * mm) / 2])
+         if rows else _p(NOT_RECORDED)],
     )
 
 
