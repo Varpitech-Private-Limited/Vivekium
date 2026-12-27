@@ -878,6 +878,8 @@ def test_another_company_and_another_department_find_nothing(world: World) -> No
                 assert world.status(who, "GET", url(world, suffix)) == 404, (who, suffix)
     finally:
         del SEATS[head]
+    # Try again is no way in either: another company cannot order, or learn of, the report.
+    assert world.status("stranger", "POST", url(world, "/retry")) == 404
     assert world.audit(audit.VHINT_PDF_DOWNLOADED) == []
 
 

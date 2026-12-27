@@ -151,12 +151,13 @@ describe("V-HINT demo routes", () => {
     }
   });
 
-  it("writes a failed report again on Try again, and refuses one that has not failed", async () => {
+  it("writes a failed report again on Try again, and leaves one that has not failed as it is", async () => {
     const tried = await call("POST", "/api/v2/vhint/links/app-uday-qa/retry");
     expect(tried.body).toMatchObject({ state: "being_written" });
     expect((await call("GET", "/api/v2/vhint/links/app-uday-qa/state")).body.state).toBe("being_written");
-    expect((await call("POST", "/api/v2/vhint/links/app-uday-qa/retry")).status).toBe(409);
-    expect((await call("POST", "/api/v2/vhint/links/app-nisha-qa/retry")).status).toBe(409);
+    // As on the server, Try again on a report that has not failed changes nothing and says where it stands.
+    expect((await call("POST", "/api/v2/vhint/links/app-uday-qa/retry")).body.state).toBe("being_written");
+    expect((await call("POST", "/api/v2/vhint/links/app-nisha-qa/retry")).body.state).toBe("ready");
   });
 
   it("asks what the person may do on that job, not on their account", async () => {

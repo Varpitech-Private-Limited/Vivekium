@@ -459,11 +459,11 @@ function writingActivity(applicationId: string): NonNullable<ReportState["activi
   return { operation_id, task: "assessment_report", label: "Writing the V-HINT Analysis", state: "running", line: log.at(-1)!, log, dropped_after_terminal: 0 };
 }
 
-route("GET", `${V}/links/:id/state`, ({ params }): ReportState => {
-  const state = getState();
+/** Where one report stands for this reader (`reading.state`). */
+function standing(state: DemoState, id: string): ReportState {
   const member = staff(state);
-  need(state, member, "view_candidate_reports", params.id);
-  const { assessment } = shared(employerApplication(state, member, params.id));
+  need(state, member, "view_candidate_reports", id);
+  const { assessment } = shared(employerApplication(state, member, id));
   if (assessment.report) return { state: "ready", message: "The V-HINT Analysis is ready.", waiting_for: [] };
   if (assessment.unwritten === "failed") return { state: "failed", message: WRITING_FAILED, waiting_for: [] };
   if (assessment.status === "complete") {
@@ -471,25 +471,26 @@ route("GET", `${V}/links/:id/state`, ({ params }): ReportState => {
     if (assessment.unwritten === "session") {
       return { state: "being_written", message: "The V-HINT Analysis is being written. The record of the assessment session is added first.", waiting_for: [] };
     }
-    return { state: "being_written", message: "The V-HINT Analysis is being written.", waiting_for: [], activity: writingActivity(params.id) };
+    return { state: "being_written", message: "The V-HINT Analysis is being written.", waiting_for: [], activity: writingActivity(id) };
   }
   return {
     state: "waiting",
     message: "There is no V-HINT Analysis yet.",
     waiting_for: [assessment.status === "in progress" ? "The candidate has not finished the assessment." : "The candidate has not started the assessment."],
   };
-});
+}
 
-/** Try again on a failed report: it is written again, so it reads as being written. */
+route("GET", `${V}/links/:id/state`, ({ params }): ReportState => standing(getState(), params.id));
+
+/** Try again on a failed report: it is written again, so it reads as being written. As on the server, a report that has not failed is left as it is. */
 route("POST", `${V}/links/:id/retry`, ({ params }): ReportState => {
   update((draft) => {
     const member = staff(draft);
     need(draft, member, "view_candidate_reports", params.id);
     const { assessment } = shared(employerApplication(draft, member, params.id));
-    if (assessment.unwritten !== "failed") throw refuse(409, "This report has not failed, so there is nothing to try again.");
-    assessment.unwritten = "writing";
+    if (assessment.unwritten === "failed") assessment.unwritten = "writing";
   });
-  return { state: "being_written", message: "The V-HINT Analysis is being written.", waiting_for: [] };
+  return standing(getState(), params.id);
 });
 
 route("POST", `${V}/links/:id/manager-decision`, ({ params, body }) => {
