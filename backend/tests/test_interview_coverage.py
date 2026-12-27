@@ -82,8 +82,18 @@ def test_gate_one_names_a_sub_parameter_removed_from_the_plan() -> None:
 
 def test_gate_one_names_a_join_and_stay_check_its_step_does_not_ask() -> None:
     ledger = _ledger()
-    keys = [k for k in cv.JOIN_STAY_QUESTIONS if k != "past_jobs"]
-    assert cv.uncovered(ledger, _all_covers(ledger), keys) == ["stay:past_pattern_and_real_reasons_for_leaving"]
+    keys = [k for k in cv.JOIN_STAY_QUESTIONS if k != "leave_reason"]
+    assert cv.uncovered(ledger, _all_covers(ledger), keys) == ["stay:past_pattern"]
+
+
+def test_join_and_stay_reads_the_step_s_own_questions_and_checks() -> None:
+    from app.services.vhint import join_stay
+
+    assert set(cv.JOIN_STAY_QUESTIONS) == set(join_stay.QUESTION_KEYS)
+    ids = {i["id"] for i in cv.items(_ledger()) if i["part"] == cv.JOIN_STAY}
+    assert ids == {f"join:{k}" for k, _ in join_stay.JOIN_CHECKS} | {f"stay:{k}" for k, _ in join_stay.STAY_CHECKS}
+    # Graded from the facts, so linked to the step itself.
+    assert set(cv.FACT_CHECKS) <= ids
 
 
 # ── Marks ────────────────────────────────────────────────────────────────────
@@ -172,10 +182,10 @@ def test_gate_two_holds_while_anything_is_not_asked_except_at_the_limit() -> Non
 
 def test_join_and_stay_is_marked_from_its_step_and_never_holds_the_close() -> None:
     ledger = _ledger()
-    answered = {key: key != "past_jobs" for key in cv.JOIN_STAY_QUESTIONS}
+    answered = {key: key != "leave_reason" for key in cv.JOIN_STAY_QUESTIONS}
     cv.mark_join_stay(ledger, answered)
     table = cv.by_id(ledger)
-    assert table["stay:past_pattern_and_real_reasons_for_leaving"]["mark"] == cv.PARTLY
+    assert table["stay:past_pattern"]["mark"] == cv.PARTLY
     assert table["join:real_interest"]["mark"] == cv.ENOUGH
     assert all(i["part"] != cv.JOIN_STAY for i in cv.open_items(ledger))
 

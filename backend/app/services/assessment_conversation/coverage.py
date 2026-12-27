@@ -40,6 +40,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Sequence
 
+from app.services.vhint import join_stay
+
 # ── Parts and sub-parameters ─────────────────────────────────────────────────
 
 JOIN_STAY = "join_stay"
@@ -64,15 +66,10 @@ JOIN, STAY = "join", "stay"
 
 FUNCTIONAL_AREAS = ("Depth", "Leadership", "Execution", "Influence")
 BUSINESS_AREAS = ("Sector", "Business model", "Stage of growth", "Direction")
-JOIN_CHECKS = (
-    "Fit with the job and company", "Real interest", "Pay and offer", "Other choices and counter-offer",
-    "Notice and earliest joining date", "Family and location", "Hiring experience",
-)
-STAY_CHECKS = (
-    "Past pattern and real reasons for leaving", "Fit with the daily work", "Career growth",
-    "Manager and leadership style", "True picture of the job", "Ties and what they would give up",
-    "What would make them leave early",
-)
+#: The seven join and seven stay checks, as the Join and Stay step names them
+#: (`vhint.join_stay`, the narrow interface): (key, label).
+JOIN_CHECKS: tuple[tuple[str, str], ...] = join_stay.JOIN_CHECKS
+STAY_CHECKS: tuple[tuple[str, str], ...] = join_stay.STAY_CHECKS
 #: Graded from the agreed results; never asked.
 GRADED_FROM_RESULTS = ("Impact", "Delivery", "Scale", "Consistency")
 MAX_AGREED_RESULTS = 5
@@ -184,8 +181,8 @@ def build_items(skills: Iterable[Any], outcomes: Sequence[str]) -> list[dict[str
         raise ValueError("a job needs at least one must-have before its coverage can be planned")
     group_for = {"must_have": MUST_HAVE, "nice_to_have": NICE_TO_HAVE, "behavioural": CAPABILITY}
     items: list[dict[str, Any]] = []
-    items += [_item(f"join:{_slug(c)}", JOIN, c) for c in JOIN_CHECKS]
-    items += [_item(f"stay:{_slug(c)}", STAY, c) for c in STAY_CHECKS]
+    items += [_item(f"join:{key}", JOIN, label) for key, label in JOIN_CHECKS]
+    items += [_item(f"stay:{key}", STAY, label) for key, label in STAY_CHECKS]
     for s in ranked:
         if s.bucket in group_for:
             items.append(_item(f"skill:{s.id}", group_for[s.bucket], s.name, skill_id=s.id))
@@ -227,24 +224,22 @@ def conversation_items(ledger: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 # ── Join and Stay: the narrow interface to its own step ──────────────────────
 
-#: Which Join and Stay question covers which checks. The Join and Stay step owns
-#: the questions; this table is the one place the coverage reads them. A key
-#: the step no longer asks covers nothing, and the start gate then names the
-#: check it leaves uncovered.
+def _check_id(key: str) -> str:
+    return f"join:{key}" if key in dict(JOIN_CHECKS) else f"stay:{key}"
+
+
+#: Which Join and Stay question covers which checks, read from the step's own
+#: question list (`join_stay.questions`, each with its `checks`): the one place
+#: the coverage reads them.
 JOIN_STAY_QUESTIONS: dict[str, tuple[str, ...]] = {
-    "notice": ("join:notice_and_earliest_joining_date",),
-    "earliest_join_date": ("join:notice_and_earliest_joining_date",),
-    "other_offers": ("join:other_choices_and_counter_offer", "join:pay_and_offer"),
-    "counter_offer": ("join:other_choices_and_counter_offer", "stay:ties_and_what_they_would_give_up"),
-    "reason_looking_now": ("join:real_interest",),
-    "interest_in_role": ("join:fit_with_the_job_and_company", "join:real_interest", "join:hiring_experience",
-                         "stay:fit_with_the_daily_work"),
-    "keep_words": ("stay:true_picture_of_the_job",),
-    "top_drivers": ("join:pay_and_offer", "join:family_and_location", "stay:manager_and_leadership_style"),
-    "past_jobs": ("stay:past_pattern_and_real_reasons_for_leaving",),
-    "want_next_3_years": ("stay:career_growth",),
-    "leave_in_first_year": ("stay:what_would_make_them_leave_early",),
+    q["key"]: tuple(_check_id(check) for check in q["checks"]) for q in join_stay.questions()
 }
+#: Checks the step grades from the application's facts (notice, location and
+#: ties), never from a question: linked to the step itself.
+FACT_CHECKS: tuple[str, ...] = tuple(
+    _check_id(key) for key, _ in (*JOIN_CHECKS, *STAY_CHECKS)
+    if _check_id(key) not in {c for checks in JOIN_STAY_QUESTIONS.values() for c in checks}
+)
 
 
 def join_stay_links(question_keys: Iterable[str]) -> dict[str, list[str]]:
@@ -266,6 +261,10 @@ def mark_join_stay(ledger: dict[str, Any], answered: Mapping[str, bool]) -> dict
     links = join_stay_links(answered)
     for item in items(ledger):
         if item["part"] != JOIN_STAY:
+            continue
+        if item["id"] in FACT_CHECKS and answered:
+            # Graded by the step from the application's facts once it ran.
+            item.update(asked=True, follow_ups=MAX_FOLLOW_UPS, mark=ENOUGH, missing=[])
             continue
         keys = links.get(item["id"], [])
         if not keys:
@@ -291,9 +290,10 @@ def uncovered(
     ledger: Mapping[str, Any], question_covers: Iterable[Iterable[str]], join_stay_keys: Iterable[str],
 ) -> list[str]:
     """The sub-parameters no prepared question is linked to. Empty: the start
-    gate passes. Join and Stay checks are linked to its own step's questions."""
+    gate passes. Join and Stay checks are linked to its own step's questions,
+    or to the step itself when it grades them from the facts."""
     linked = {item_id for covers in question_covers for item_id in covers}
-    linked |= set(join_stay_links(join_stay_keys))
+    linked |= set(join_stay_links(join_stay_keys)) | set(FACT_CHECKS)
     return [item["id"] for item in items(ledger) if item["id"] not in linked]
 
 
