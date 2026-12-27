@@ -865,7 +865,7 @@ async def test_a_four_hundred_with_no_hazard_still_fails_loudly(
             "report_synthesis",
             [{"role": "user", "content": "write the report"}],
             response_format_json=True,
-            schema="vhint_overall",
+            schema="vhint_analysis",
         )
     assert "known request hazard" not in str(excinfo.value)
     assert "client_error (400)" in str(excinfo.value)

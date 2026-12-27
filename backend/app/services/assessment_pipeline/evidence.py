@@ -393,8 +393,7 @@ async def load_inputs(
 
     AN AI INTERVIEW (`miti.interview`) is graded on its main questions only
     (an unused reserve was never asked), each on the main answer and the extra
-    turn answer as `assessment_answers.answer_json` holds them, neutralised,
-    and carries its conduct steps.
+    turn answer as `assessment_answers.answer_json` holds them, neutralised.
     """
     from app.models.candidate import Candidate
     from app.services.assessment_pipeline.validation import validation_section
@@ -411,7 +410,6 @@ async def load_inputs(
     structured = await structured_answers(session, link.id)
     answers = answers_by_key(messages)
     locators = await answer_records(session, link.id)
-    conduct_steps = 0
     if interview.is_interview(conversation):
         # The messages keep the original words for the transcript; every later
         # stage reads the main and the extra turn answer of `answer_json`,
@@ -430,7 +428,6 @@ async def load_inputs(
             ]
             for question in questions
         }
-        conduct_steps = (await interview.conduct(session, conversation.id)).steps
     return AssessmentInputs(
         job=job,
         link=link,
@@ -441,5 +438,4 @@ async def load_inputs(
         structured=structured,
         subject_names=tuple(str(getattr(candidate, "full_name", "") or "").split()),
         validation=await validation_section(session, link),
-        conduct_steps=conduct_steps,
     )

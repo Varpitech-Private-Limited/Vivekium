@@ -58,7 +58,8 @@ from app.core.security import AUDIENCE_CANDIDATE, AUDIENCE_ORG
 from app.main import app
 from app.models.user import User
 from app.services import rating
-from app.services.vhint import spec, text_rules
+from app.services.vhint import analysis, spec, text_rules
+from app.services.vhint import grades as vhint_grades
 from app.workers import dispatch as dispatch_mod
 from app.workers.tasks import run_functional_assessment
 from harness import golden_journey as journey
@@ -449,50 +450,30 @@ async def _judge(name: str, state: journey.JourneyState, *, by_candidate: bool) 
         )
         assert len(rows) == 1, "written once, although both reports ordered it"
         content = rows[0].content_json
-        assert rows[0].report_version == "4.0" and rows[0].overall_phrase in rating.GRADES
-        assert content["proctoring"]["status"] == "Flagged for review", content["proctoring"]
-        assert text_rules.report_defects(content) == []
-        # A MATCH LABEL ON EVERY SECTION, SUB-SECTION AND SKILL. A question set
-        # to each skill was answered, so no skill reads "Not assessed".
-        labels = {*rating.GRADES, spec.NOT_ASSESSED}
-        blocks = content["parameters"]
-        assert len(blocks) == len(spec.REPORT_PARAMETERS)
+        assert rows[0].report_version == "5.0" and rows[0].overall_phrase in vhint_grades.ALL_GRADES
+        assert text_rules.report_problems(content) == []
+        # A GRADE WORD ON EVERY PART AND SUB-PARAMETER, with its reason when unknown.
+        blocks = content["parts"]
+        assert [b["key"] for b in blocks] == list(analysis.PART_KEYS)
         for block in blocks:
-            assert block["grade"] in labels and block["groups"], block["key"]
-            for group in block["groups"]:
-                assert group["grade"] in labels, (block["key"], group["label"])
-                assert all(line["grade"] in labels for line in group["lines"])
-        requirements = next(b for b in blocks if b["key"] == spec.JOB_REQUIREMENTS)
-        graded = {
-            line["name"]: line["grade"] for group in requirements["groups"] for line in group["lines"]
-        }
+            assert block["grade"] in vhint_grades.ALL_GRADES, block["key"]
+            for item in block["items"]:
+                assert item["grade"] in vhint_grades.ALL_GRADES, (block["key"], item["name"])
+                assert item["grade"] != vhint_grades.NOT_ENOUGH or item["reason"], item
+        requirements = blocks[0]
+        named = {item["name"] for item in requirements["items"] if item["kind"] != "AI skills"}
         skills = await _rows(
             "SELECT name FROM job_competencies WHERE job_id = :j AND is_active", j=job
         )
-        assert set(graded) == {row.name for row in skills}
-        assert set(graded.values()) <= set(rating.GRADES), graded
-        # EVERY ANSWERED MAIN QUESTION, with its follow-up and its grade word.
-        items = {
-            item["number"]: item
-            for section in content["transcript"]["sections"] for item in section["items"]
-        }
+        assert named == {row.name for row in skills}
+        # EVERY ANSWERED QUESTION, the follow-up its own line, in the candidate's words.
+        said = [item["answer"] for item in content["questions_answers"]["items"]]
         for number, (words, _result) in state.answered.items():
-            item = items[number]
-            assert item["grade_word"], item
-            if number in journey.FOLLOWED_UP:
-                assert item["answer"] == journey.SHORT_ANSWER, (number, item)
-                assert item["extra_answer"] == words and item["extra_question"], item
-            else:
-                assert item["answer"] == words, (number, item)
+            assert words in said, number
         # The report a recruiter opens is that same analysis.
         opened = state.responses["vhint_report"]
-        assert opened["report_version"] == "4.0" and not opened["from_earlier_assessment"]
-        assert [p["grade"] for p in opened["parameters"]] == [b["grade"] for b in blocks]
-        read = {
-            item["number"]: item["grade_word"]
-            for section in opened["transcript"]["sections"] for item in section["items"]
-        }
-        assert read == {number: item["grade_word"] for number, item in items.items()}
+        assert opened["report_version"] == "5.0" and not opened["earlier_format"]
+        assert [p["grade"] for p in opened["parts"]] == [b["grade"] for b in blocks]
     elif name == "reranked":
         before = state.responses["ranked_before"]
         after = state.responses["ranked_after"]

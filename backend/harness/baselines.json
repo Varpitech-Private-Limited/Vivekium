@@ -54,7 +54,7 @@
     },
     "promoted_at": "2026-12-15T15:49:00+00:00",
     "run_id": "dee114a725854cc68ec27e5c8ca94dab",
-    "scenario_id": "regression.the_first_application_freezes_the_job",
+    "scenario_id": "regression.a_published_job_is_locked",
     "scenario_version": 1,
     "status": "pass",
     "tier": "regression"

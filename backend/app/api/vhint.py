@@ -38,7 +38,7 @@ from app.models.assessment import AssessmentConversation, FunctionalSkillsReport
 from app.models.candidate import Candidate, JobCandidateLink
 from app.models.job import Job
 from app.models.vhint import VHintAnalysis, VHintDecision
-from app.schemas.vhint_report import DecisionOut, ReportStateOut, VHintReportOut
+from app.schemas.vhint_report_v14 import DecisionOut, ReportStateOut, VHintReportOut
 from app.services import capabilities as caps
 from app.services import (
     evaluation_cycles,
@@ -56,24 +56,20 @@ from app.services import (
     job_access,
     job_assessment_retention,
     job_team,
-    rating,
     rbac,
     report_access,
 )
-from app.services.vhint import job_settings, legacy, reading, spec
+from app.services.vhint import earlier, gate, grades, job_settings, reading, spec
+from app.workers import jobs as job_ledger
 from app.services.vhint.text_rules import EM_DASH, word_count
 from app.workers.dispatch import dispatch_after_commit
 
 router = APIRouter()
 
 NOT_READY = "The V-HINT Analysis is not ready yet."
-#: The decision each recommendation agrees with; any other needs a reason.
-_AGREES = {
-    "Proceed": spec.DECISION_PROCEED,
-    "Proceed with focus areas": spec.DECISION_PROCEED,
-    "Hold": spec.DECISION_HOLD,
-    "Do not proceed": spec.DECISION_DO_NOT_PROCEED,
-}
+REPORT_FAILED = "Report failed"
+#: Section 10: these need no reason; Not shortlisted always gives one.
+_NO_REASON_NEEDED = (spec.DECISION_SHORTLIST, spec.DECISION_HOLD)
 
 
 class SettingsIn(BaseModel):
@@ -342,10 +338,18 @@ async def suggest_join_stay(
     return {"task_id": str(handle.id)}
 
 
-def _grade_words(stored: Any) -> dict[str, str]:
-    """The four stored grades, keyed A to D: a list since 4.0, keyed before."""
+def _grade_words(version: str, summary: Any, stored: Any) -> dict[str, str]:
+    """The four part grades, keyed by part. A report written before 5.0 has
+    its words renamed as the owner ordered (item 4)."""
+    if version == spec.REPORT_VERSION:
+        return {part["key"]: part["grade"] for part in summary["parts"]}
     blocks = stored if isinstance(stored, list) else [stored[key] for key in spec.PARAMETER_KEYS]
-    return {key: legacy.match_word(block["grade"]) for key, block in zip(spec.PARAMETER_KEYS, blocks)}
+    keys = [key for key, *_ in spec.REPORT_PARAMETERS]
+    return {key: earlier.word(block["grade"]) for key, block in zip(keys, blocks)}
+
+
+def _overall_word(version: str, phrase: str) -> str:
+    return phrase if version == spec.REPORT_VERSION else earlier.word(phrase)
 
 
 @router.get("/jobs/{job_id}/analyses")
@@ -354,11 +358,10 @@ async def list_analyses(
     user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> list[dict[str, Any]]:
-    """The candidate list: the Overall phrase and four grade words, best
-    phrase first. One row per application, its newest analysis. The grades are
-    keyed A to D in the order of the four parameters, whichever version of the
-    analysis is stored. A finished assessment still without one follows, with
-    its status word and sentence and no grades."""
+    """The candidate list: the Overall Analysis grade and the four part grades,
+    best first. One row per application, its newest analysis. A finished
+    assessment still without one follows, with its status ("Report being
+    written", "Report failed") and sentence and no grades."""
     job = await _staff_job(session, user, job_id)
     await job_assessment_retention.require_readable(session, user, job)
     # The newest analysis per application, chosen in SQL, and only the columns
@@ -369,6 +372,8 @@ async def list_analyses(
                 VHintAnalysis.job_candidate_link_id,
                 Candidate.full_name,
                 VHintAnalysis.overall_phrase,
+                VHintAnalysis.report_version,
+                VHintAnalysis.content_json["summary"],
                 VHintAnalysis.content_json["parameters"],
             )
             .join(JobCandidateLink, JobCandidateLink.id == VHintAnalysis.job_candidate_link_id)
@@ -395,18 +400,16 @@ async def list_analyses(
             "candidate_name": name,
             "status": video_access.REPORT_AVAILABLE,
             "detail": None,
-            "phrase": phrase,
-            "grades": _grade_words(parameters),
+            "phrase": _overall_word(version, phrase),
+            "grades": _grade_words(version, summary, parameters),
             "decision": decided.get(link_id),
         }
-        for link_id, name, phrase, parameters in rows
+        for link_id, name, phrase, version, summary, parameters in rows
         if link_id not in closed
     ]
     return sorted(
         latest,
-        key=lambda r: (
-            (*rating.GRADES, spec.NOT_ASSESSED).index(r["phrase"]), r["candidate_name"] or ""
-        ),
+        key=lambda r: (grades.ALL_GRADES.index(r["phrase"]), r["candidate_name"] or ""),
     ) + await _awaiting_analysis(session, job.id, closed)
 
 
@@ -448,6 +451,8 @@ async def _awaiting_analysis(
         word, detail = video_access.vhint_status(
             opens=facts["report_opens"], finished=True, given_up=facts["report_given_up"]
         )
+        if facts["report_given_up"]:
+            word = REPORT_FAILED
         # An earlier report that opens without an Analysis is not listed here.
         if word != video_access.REPORT_AVAILABLE:
             awaiting.append({
@@ -490,7 +495,7 @@ async def _load(
         await bgv_workflow.record_findings_read(
             session, user, candidate_id=link.candidate_id, job_id=link.job_id
         )
-    if any(section.items for section in loaded.report.transcript.sections):
+    if loaded.report.questions_answers.items:
         await record_transcript_read(session, user, link, request)
     return loaded
 
@@ -548,9 +553,56 @@ async def get_report_state(
     user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> dict[str, Any]:
-    """Where the report stands: ready, being written, or what it waits for."""
+    """Where the report stands: ready, being written, failed, or what it waits
+    for. A failed report says so and, to a reader who may order it again,
+    offers Try again."""
     link = await _application_in_tenant(session, user, link_id, not_found=NOT_READY)
-    return await reading.state(session, link)
+    standing = await reading.state(session, link)
+    if standing["state"] == reading.STATE_FAILED:
+        standing["can_retry"] = await job_access.allows(
+            session, user, caps.TRIGGER_MATCHING, link.job_id
+        )
+    return standing
+
+
+@router.post(
+    "/links/{link_id}/retry", response_model=ReportStateOut, response_model_exclude_none=True,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def retry_analysis(
+    link_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.TRIGGER_MATCHING)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> dict[str, Any]:
+    """Try again (item 1): write a failed V-HINT Analysis once more, after the
+    commit. Idempotent: a report that is ready, already being written, or still
+    waiting for its parts is left as it is and its state returned. Ordering it
+    uses no credit; a credit is used only when a report is ready."""
+    link = await _application_in_tenant(session, user, link_id, not_found=NOT_READY)
+    await job_access.require_route(session, user, caps.VIEW_CANDIDATE_REPORTS, {"link_id": link.id})
+    standing = await reading.state(session, link)
+    if standing["state"] != reading.STATE_FAILED or await job_ledger.has_active(
+        session, "job_candidate_link", link.id
+    ):
+        return standing
+    dispatch_after_commit(
+        session, gate.TASK, args=[str(link.id)],
+        resource_type="job_candidate_link", resource_id=link.id, idempotent=True,
+        tenant_id=link.tenant_id,
+    )
+    await audit.record_action(
+        session,
+        action=audit.VHINT_RETRY_ORDERED,
+        actor_user_id=user.user_id,
+        actor_role=getattr(user.role, "value", user.role),
+        tenant_id=user.tenant_id,
+        resource_type="job_candidate_link",
+        resource_id=link.id,
+        job_id=link.job_id,
+        application_id=link.id,
+        candidate_id=link.candidate_id,
+    )
+    return {"state": reading.STATE_BEING_WRITTEN, "message": reading.WRITING_MESSAGE, "waiting_for": []}
 
 
 def _file_name(loaded: reading.Loaded) -> tuple[str, str]:
@@ -643,19 +695,10 @@ async def record_decision(
     await _require(session, user, caps.SUBMIT_HIRING_RECOMMENDATION, await _resource(session, job))
     analysis = await _latest(session, link)
     if body.decision not in spec.DECISIONS:
-        raise HTTPException(status_code=422, detail="Choose one of the listed decisions.")
+        raise HTTPException(status_code=422, detail="Choose Shortlist, Hold or Not shortlisted.")
     reason = (body.reason or "").strip() or None
-    if reason is None and not await job_access.allows(
-        session, user, caps.VIEW_CANDIDATE_REPORTS, link.job_id
-    ):
-        # Asked every time: asking only on a difference would tell somebody who
-        # may not read the Analysis what it recommends.
-        raise HTTPException(status_code=422, detail="Give a short reason for your decision.")
-    if reason is None and _AGREES[analysis.recommendation] != body.decision:
-        raise HTTPException(
-            status_code=422,
-            detail="This differs from the V-HINT recommendation. Give a short reason.",
-        )
+    if reason is None and body.decision not in _NO_REASON_NEEDED:
+        raise HTTPException(status_code=422, detail="Give a short reason for Not shortlisted.")
     if reason and (word_count(reason) > spec.DECISION_REASON_WORD_LIMIT or EM_DASH in reason):
         raise HTTPException(
             status_code=422,
@@ -668,7 +711,7 @@ async def record_decision(
             job_candidate_link_id=link.id,
             analysis_id=analysis.id,
             report_version=analysis.report_version,
-            recommendation=analysis.recommendation,
+            recommendation=spec.NO_RECOMMENDATION,
             decision=body.decision,
             reason=reason,
             decided_by=user.user_id,

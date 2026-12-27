@@ -52,7 +52,6 @@ from app.models import (
 )
 from app.workers.dispatch import PRIORITY_BULK, dispatch, dispatch_after_commit
 from app.workers.registry import Queue, task
-from app.workers.schedule import schedule_once_after_commit
 from app.workers.runtime import (
     TaskContext,
     resolve_tenant_id as _resolve_tenant_id,
@@ -821,8 +820,8 @@ def reconcile_queued_emails():
     queue=Queue.BULK,
     rls="bypass",
     rls_reason=(
-        "databank discovery reads the tenant-free profiles and candidates of every "
-        "consenting candidate"
+        "retrieval ranks over the tenant-free profiles and candidates of every "
+        "consenting candidate; only people already on the job are read"
     ),
     max_attempts=2,
     backoff_seconds=5.0,
@@ -1308,9 +1307,10 @@ async def _release_report_credits(session, link_id) -> None:
 )
 def generate_vhint_analysis(ctx: TaskContext, link_id: str):
     """Write one V-HINT Analysis from the stored report. A draft that never
-    meets the rules raises: nothing is written and the job reads failed. The
-    first run that fails sets one run of the sweep for soon after; the nightly
-    sweep orders every later one (`vhint.gate.owed` bounds them).
+    meets the rules, or a report gate 3 refuses, raises: nothing is written and,
+    after the last attempt, the run reads failed. The report then says "Report
+    failed" and offers Try again (`vhint.gate`, `POST /vhint/links/{id}/retry`);
+    no credit is used for it.
 
     THE GATE COMES BEFORE THE LEASE. The graded report and the proctoring
     report each order this task after their own commit, so the later of the two
@@ -1333,19 +1333,7 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
         if tenant_id is None:
             logger.warning("vhint.link_missing link_id=%s", link_id)
             return
-        try:
-            await _write(tenant_id)
-        except Exception:
-            # Set at the first attempt: a run stopped for time has no last one.
-            # If a later attempt writes the Analysis, the sweep finds nothing owed.
-            if ctx.attempt == 1:
-                async with _tenant_worker_session(tenant_id) as session:
-                    if not await gate.failed_before(session, uuid.UUID(str(link_id))):
-                        schedule_once_after_commit(
-                            session, gate.SWEEP, datetime.now(timezone.utc) + gate.RETRY_AFTER
-                        )
-                        await session.commit()
-            raise
+        await _write(tenant_id)
 
     async def _write(tenant_id):
         async with _tenant_worker_session(tenant_id) as session:
@@ -1728,8 +1716,8 @@ def release_held_assessments(tenant_id: str | None = None):
 
     AND IT REPAIRS A MISSING V-HINT ANALYSIS (D9): an application whose graded
     report exists, whose gate is open and which has no analysis for the current
-    settings had its last dispatch lost or its draft refused. `vhint.gate.owed`
-    bounds the search to recent reports.
+    settings had its last dispatch lost. `vhint.gate.owed` bounds the search to
+    recent reports and leaves out one whose report failed: Try again orders it.
 
     A PAPER WITH A CODE REVIEW STILL OWED is left out until the review ends or
     `miti.paper.REVIEW_MAX_WAIT` passes: its report is written once, and the

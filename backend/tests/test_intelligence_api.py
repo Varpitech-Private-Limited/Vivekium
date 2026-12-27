@@ -323,10 +323,12 @@ def test_create_publish_and_change_a_requisition(api: Api, co: Company) -> None:
 
 def test_editing_the_job_itself_records_the_change(api: Api, co: Company) -> None:
     job = co.job()
+    # The band, level, pay and location are locked once published (build
+    # document section 9); the department is not.
     api("PATCH", f"{V1}/jobs/{job}", json={
-        "experience_max_years": 6, "requisition": {"change_reason": "Market is thin"}})
+        "department": "Platform", "requisition": {"change_reason": "Team moved"}})
     rows = co.sql("SELECT field, old_value, new_value, reason FROM requisition_changes WHERE job_id = :j", j=job)
-    assert [tuple(r.values()) for r in rows] == [("experience", "2 to 5", "2 to 6", "Market is thin")]
+    assert [tuple(r.values()) for r in rows] == [("department", "Engineering", "Platform", "Team moved")]
 
 
 def test_an_approval_date_is_typed_only_for_an_imported_job(api: Api, co: Company) -> None:

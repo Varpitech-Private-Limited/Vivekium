@@ -328,17 +328,21 @@ async def test_rollover_carries_the_previous_months_balance() -> None:
         await engine.dispose()
 
 
-# ── Renewal and Old Profiles ─────────────────────────────────────────────────
+# ── Old Profiles (renewal retired 2026-12-28: there is no Extend) ──────────
 
-def test_renew_is_refused_while_a_posting_is_still_live() -> None:
-    """Publish refuses a second stamp so nobody silently extends a running
-    posting. Renewal must not become a back door to the same thing, so it is
-    only offered once the window has actually closed."""
-    from app.services import job_posting as jp
+def test_a_link_added_to_a_draft_is_never_an_old_profile_after_publication() -> None:
+    """Publication stamps the window's start, so somebody the team added while
+    the job was a draft is created before it. Only a job whose window started
+    after it was published (an old renewal) has Old Profiles, and the SQL
+    says the same."""
+    from app.services import job_candidates as jc
 
-    allowed = {jp.STATUS_GRACE, jp.STATUS_EXPIRED}
-    assert jp.STATUS_ACTIVE not in allowed
-    assert jp.STATUS_SCHEDULED not in allowed
+    published = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    added = published - timedelta(days=2)
+    assert jc.profile_age(added, published, published) == jc.PROFILE_AGE_NEW
+    renewed = published + timedelta(days=40)
+    assert jc.profile_age(added, renewed, published) == jc.PROFILE_AGE_OLD
+    assert "j.ratified_at < j.posting_start_date" in jc._PROFILE_AGE_SQL
 
 
 def test_profile_age_sql_and_python_agree_on_the_boundary() -> None:

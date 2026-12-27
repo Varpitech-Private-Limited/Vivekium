@@ -243,11 +243,11 @@ REQUIRED_CALLERS: dict[tuple[str, str], str] = {
         "true statement pinned to the wrong answer goes to review as "
         "unsupported and nobody is told where the candidate actually said it."
     ),
-    ("app/services/assessment_contract.py", "freeze_at_application"): (
-        "app/api/portal.py, the ONE apply path (CONTRACT v10). The writer of "
-        "the snapshot at the first genuine application, in the application's "
-        "transaction; without it nothing freezes the JD and the skills and a "
-        "team could change what a candidate applied to."
+    ("app/services/assessment_contract.py", "freeze_at_publish"): (
+        "app/api/jobs.py publish_job, the ONE publish path (build document "
+        "section 9). The writer of the snapshot at publication, in the "
+        "publication's transaction; without it nothing locks the JD and the "
+        "skills and a team could change what a candidate applied to."
     ),
     ("app/services/rag/index.py", "index_source"): (
         "app/workers/tasks.py, from pickready.index_document, and "

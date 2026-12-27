@@ -518,7 +518,7 @@ def same_input(a: LeadershipContext | None, b: LeadershipContext | None) -> bool
 async def refresh(session: AsyncSession, job: Any) -> None:
     """Bring an unlocked job's leadership context up to what the leaders say now.
 
-    Called before a ranking run and at the first application, so input written
+    Called before a ranking run and at publication, so input written
     after the skills were saved still counts. Idempotent: nothing is written
     when nothing changed. A job whose contract is locked is left alone: what a
     candidate applied to never moves. Takes the SKILLS lock, re-entrantly.

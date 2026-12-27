@@ -200,13 +200,12 @@ describe("company hiring routes", () => {
     expect(asked.body.items).toHaveLength(1);
   });
 
-  it("gives no public link once the posting's 30 days have ended, and gives it again after a renewal", async () => {
+  it("gives no public link once the posting's 30 days have ended, and has no Extend", async () => {
     as("p-owner");
     const jobs = (await call("GET", "/jobs?include_archived=true")).body as { id: string; posting_status: string | null; public_application_url: string | null }[];
     for (const job of jobs) expect(Boolean(job.public_application_url), job.id).toBe(job.posting_status === "active");
     const ended = jobs.find((job) => job.posting_status === "expired" || job.posting_status === "grace_period")!;
-    expect((await call("POST", `/jobs/${ended.id}/renew`)).body.public_application_url).toBeTruthy();
-    expect((await call("GET", `/jobs/public/${ended.id}`)).status).toBe(200);
+    expect((await call("POST", `/jobs/${ended.id}/renew`)).status).toBe(404);
   });
 
   it("adds, renames and moves a skill by the server's rules", async () => {
