@@ -2,7 +2,7 @@
 
 Every assessment not yet finished, whether invited or started under the paper
 or the old chat, restarts as the interview when its candidate opens it: new
-consent, a fresh 60 minutes, new questions. Run lazily from
+consent, a fresh 90 minutes, new questions. Run lazily from
 `turns.open_interview`, under the caller's row lock, so it is safe to run
 twice: the second run finds the new format and changes nothing.
 
@@ -59,7 +59,8 @@ async def is_older(session: AsyncSession, conversation: AssessmentConversation) 
         return True
     written_format = (conversation.composition_json or {}).get("format")
     if written_format == FORMAT:
-        return False
+        # A plan of the fixed-count engine (no coverage engine) is older too.
+        return (conversation.composition_json or {}).get("engine") != "coverage"
     if conversation.started_at is not None or written_format is not None:
         return True
     other = (

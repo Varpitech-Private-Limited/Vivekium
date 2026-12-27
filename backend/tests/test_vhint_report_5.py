@@ -519,3 +519,20 @@ def test_the_products_own_words_are_never_dropped() -> None:
     assert dropped == {"own_words": "Not given. The recorded text could not be used."}
 
 
+
+
+@pytest.mark.parametrize("level", ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"])
+def test_the_interview_covers_every_skill(level) -> None:
+    """Every must-have, nice-to-have and capability is a sub-parameter the
+    conversation must cover (Final Build Document section 4)."""
+    from collections import Counter
+
+    from app.services.assessment_contract import ContractSkill
+    from app.services.assessment_conversation import coverage
+
+    skills = tuple(
+        ContractSkill(uuid.uuid4(), f"{bucket} {n}", bucket, n, None)
+        for bucket in ("must_have", "nice_to_have", "behavioural") for n in range(1, 6)
+    )
+    asked = Counter(item["label"] for item in coverage.conversation_items(coverage.new_ledger(skills, [])))
+    assert all(asked[s.name] == 1 for s in skills)

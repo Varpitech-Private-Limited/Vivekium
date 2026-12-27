@@ -58,6 +58,7 @@ from app.services import (
     evaluation_cycles,
 )
 from app.services.activity import events as ev
+from app.services.assessment_conversation import coverage
 from app.services.activity.stream import ActivityStream
 from app.services.agent_loop import Defect
 from app.services.miti import interview, paper
@@ -93,9 +94,6 @@ _EMPLOYER_CHARS = 1200
 _RESUME_CHARS = 6000
 _ANSWER_CHARS = 4000
 
-CODE_READING_NOTE = "Code reading and reasoning was checked. Code writing was not tested."
-
-
 class ReportNotReleased(RuntimeError):
     """Gate 3 refused the report: an item without its grade and reason, or one
     that was asked and could not be graded. Nothing was written."""
@@ -127,6 +125,8 @@ class _Source:
     conduct: str | None = None
     #: The level suggested from the duties (section 2), as the job keeps it.
     suggested_level: str | None = None
+    #: The coverage ledger of an AI interview that kept one; None otherwise.
+    ledger: Mapping[str, Any] | None = None
 
     @property
     def job(self) -> Any:
@@ -148,10 +148,12 @@ class _Source:
 
 
     @property
-    def code_reading(self) -> bool:
-        """Whether the conversation showed code to read (section 5)."""
-        composition = self.conversation.composition_json or {}
-        return bool(composition.get("code_reading"))
+    def flags(self) -> dict[str, Any]:
+        """How the conversation ran, as the coverage ledger states it: the
+        code-reading sentence and extra time (section 5)."""
+        return coverage.report_flags(
+            self.ledger, extra_time_minutes=getattr(self.conversation, "extra_time_minutes", None)
+        )
 
 
 async def _messages(session: AsyncSession, conversation_id: uuid.UUID) -> list[Any]:
@@ -193,30 +195,54 @@ def _screened(text: str) -> str:
     return conversation_guardrails.inspect_answer(text).sanitized.strip()
 
 
+#: The label of a question by the first sub-parameter it covered.
+_COVERED_KIND = {
+    coverage.MUST_HAVE: "Must-have", coverage.NICE_TO_HAVE: "Nice-to-have",
+    coverage.CAPABILITY: "Capability", coverage.AI_SKILLS: "AI skills",
+    coverage.FUNCTION_AREA: "Functional", coverage.BUSINESS_AREA: "Business match",
+    coverage.AGREED_RESULT: "Performance", coverage.AFTER_JOINING: "Performance",
+}
+
+
+def _group(item_id: str) -> str:
+    """The ledger group of an item id (`coverage.build_items`)."""
+    head = item_id.split(":", 1)[0]
+    return {"business": coverage.BUSINESS_AREA, "functional": coverage.FUNCTION_AREA,
+            "ai_skills": coverage.AI_SKILLS, "result": coverage.AGREED_RESULT,
+            "join": coverage.JOIN, "stay": coverage.STAY}.get(head, "")
+
+
 def asked_from(
     items: Sequence[Mapping[str, Any]], skills: Mapping[int, tuple[str | None, str | None]],
     modes: Mapping[int, str], stored: Mapping[int, tuple[str, str, bool]] | None = None,
+    covers: Mapping[int, tuple[str, ...]] | None = None,
 ) -> list[Asked]:
     """The stored questions as the report numbers them: every main question
     and every follow-up its own line, in ask order. `skills` is the skill name
     and bucket a question was prepared for, by its transcript number. `stored`
     is an AI interview's neutralised (main, extra, held) answers by number:
-    what Agent D reads in place of the words shown."""
+    what Agent D reads in place of the words shown. `covers` is the coverage
+    ledger's sub-parameter ids each question covered, by number: with it, a
+    question is labelled by what it covered, not by the competency it was filed
+    under."""
     out: list[Asked] = []
     kinds = {bucket: kind for bucket, _, _, kind in analysis.REQUIREMENT_GROUPS}
     for item in items:
         number = item["number"]
         skill, bucket = skills.get(number, (None, None))
+        covered = tuple((covers or {}).get(number, ()))
         answer = "" if item.get("answer") == evidence.NO_RESPONSE else str(item.get("answer") or "")
         extra = "" if item.get("extra_answer") == evidence.NO_RESPONSE else str(item.get("extra_answer") or "")
         main_said, extra_said, held = (stored or {}).get(number) or (_screened(answer), _screened(extra), False)
         ref = f"Q{len(out) + 1}"
         mode = modes.get(number, "Typed")
-        out.append(Asked(ref, skill, str(item["question"]), answer.strip(), mode,
-                         kinds.get(bucket or "", "Question"), said=main_said, held=held))
+        kind = _COVERED_KIND.get(_group(covered[0]), "Question") if covered else kinds.get(bucket or "", "Question")
+        out.append(Asked(ref, None if covers else skill, str(item["question"]), answer.strip(), mode,
+                         kind, said=main_said, held=held, covers=covered))
         if item.get("extra_question"):
-            out.append(Asked(f"Q{len(out) + 1}", skill, str(item["extra_question"]), extra.strip(),
-                             mode, "Follow-up", parent=ref, said=extra_said, held=held))
+            out.append(Asked(f"Q{len(out) + 1}", None if covers else skill, str(item["extra_question"]),
+                             extra.strip(), mode, "Follow-up", parent=ref, said=extra_said, held=held,
+                             covers=covered))
     return out
 
 
@@ -236,6 +262,8 @@ async def _load(
     by_name = {s.name: s.bucket for s in contract.skills}
     modes: dict[int, str] = {}
     neutral: dict[int, tuple[str, str, bool]] = {}
+    covers: dict[int, tuple[str, ...]] | None = None
+    ledger = conversation.coverage_json or None
     conduct = None
     if interview.is_interview(conversation):
         conduct = (await interview.conduct(session, conversation.id)).note()
@@ -251,6 +279,14 @@ async def _load(
             neutral[q.ordinal] = (
                 main, extra, stored_json.get(interview.NEEDS_REVIEW) == interview.REVIEW_NOT_ASSESSED,
             )
+        if ledger is not None:
+            # What each question covered, as the ledger recorded it (section 4).
+            covers = {
+                q.ordinal: tuple(
+                    item["id"] for item in coverage.items(ledger) if str(q.id) in item.get("question_ids", [])
+                )
+                for q in questions
+            }
     elif paper.is_paper(conversation):
         questions = await _questions(session, link.id)
         answers = await _answers(session, conversation.id)
@@ -269,7 +305,8 @@ async def _load(
         report=report,
         contract=contract,
         conversation=conversation,
-        asked=tuple(asked_from(items, numbered, modes, neutral)),
+        asked=tuple(asked_from(items, numbered, modes, neutral, covers)),
+        ledger=ledger if covers is not None else None,
         join_stay_answers=(
             await session.execute(
                 select(JoinStayAnswers.answers_json).where(
@@ -419,7 +456,7 @@ async def write_part(
     return kept
 
 
-def _block(key: str, kept: analysis.Kept) -> dict[str, Any]:
+def _block(key: str, kept: analysis.Kept, after_asked: bool = True) -> dict[str, Any]:
     """One part as the report shows it, its grades combined in code."""
     label, purpose = next((lbl, why) for k, lbl, why in analysis.PARTS if k == key)
     items = [analysis.settle_item(s, kept.items[s.key], kept.known) for s in kept.specs]
@@ -434,16 +471,18 @@ def _block(key: str, kept: analysis.Kept) -> dict[str, Any]:
     after = None
     if key == analysis.PERFORMANCE_OUTCOMES and items:
         written = fields.get("after_joining") or {}
-        allowed = grades.after_joining(str(written.get("grade")), grade)
+        # The ledger may say no question reached it: then it is not graded.
+        allowed = grades.after_joining(str(written.get("grade")), grade) if after_asked else grades.NOT_ENOUGH
         graded = allowed != grades.NOT_ENOUGH
+        reason = "Not enough to read it from" if after_asked else grades.NOT_ASKED
         refs, _ = analysis.cited(written.get("source"), kept.known)
         after = {
             "grade": allowed,
             "proof": written.get("proof") if graded else None,
             "source": ", ".join(refs) if graded else "",
             "remark": str(written.get("remark") or "").strip() if graded
-            else analysis.not_graded_line("Performance after joining", "there was not enough to read it from"),
-            "reason": None if graded else "Not enough to read it from",
+            else analysis.not_graded_line("Performance after joining", reason),
+            "reason": None if graded else reason,
         }
     quote = fields.get("quote")
     return {
@@ -466,6 +505,38 @@ def _block(key: str, kept: analysis.Kept) -> dict[str, Any]:
         "proof": grades.proof_middle([i["proof"] for i in items]) if grade != grades.NOT_ENOUGH else None,
         "_missing": missing,
     }
+
+
+def _ledger_rows(
+    parts: Sequence[Mapping[str, Any]], specs: Mapping[str, Sequence[analysis.Spec]],
+    readings: Sequence[likely.Reading], written: Mapping[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """What the report wrote for every ledger sub-parameter, for gate 3
+    (`coverage.coverage_complete_for_report`)."""
+    rows: dict[str, dict[str, Any]] = {}
+    for part in parts:
+        ids = {s.key: s.ledger_id for s in specs[part["key"]]}
+        for item in part["items"]:
+            rows[ids[item["key"]]] = {
+                "grade": item["grade"], "reason": item["reason"], "proof_level": item["proof"],
+                "source": item["source"], "remark": item["remark"],
+            }
+        if part["after_joining"] is not None:
+            after = part["after_joining"]
+            rows[analysis.AFTER_JOINING_ID] = {
+                "grade": after["grade"], "reason": after["reason"], "proof_level": after["proof"],
+                "source": after["source"], "remark": after["remark"],
+            }
+    # No agreed results, so no Performance after joining to read.
+    rows.setdefault(analysis.AFTER_JOINING_ID, {"grade": grades.NOT_ENOUGH, "reason": analysis.NO_RESULTS})
+    for reading in readings:
+        side = "join" if reading.key == likely.JOINING else "stay"
+        for check in likely.block(reading, written.get(reading.key))["checks"]:
+            rows[f"{side}:{check['key']}"] = {
+                "grade": check["grade"], "reason": check["reason"], "proof_level": grades.ONLY_STATED,
+                "source": "Join and Stay answers", "remark": check["reason"],
+            }
+    return rows
 
 
 def _missing_note(names: Sequence[str]) -> str | None:
@@ -543,8 +614,8 @@ async def _build(
     settings, level, title = source.settings, source.level, source.job.title
     today = datetime.now(timezone.utc).date()
     outcomes = [dict(o) for o in settings.outcomes_json] if source.locked else []
-    skills = [analysis.Skill(s.name, s.bucket) for s in source.contract.skills]
-    specs = analysis.checklist(skills, outcomes, source.asked)
+    skills = [analysis.Skill(s.name, s.bucket, str(s.id)) for s in source.contract.skills]
+    specs = analysis.checklist(skills, outcomes, source.asked, source.ledger)
     known = {q.ref: q for q in source.asked}
     answers = [q.answer for q in source.asked if q.answer]
     reached(ev.REQUIREMENTS_IDENTIFIED)
@@ -584,7 +655,9 @@ async def _build(
                 deadline=prose.REWRITE_DEADLINE,
             )
         said |= kept.texts()
-    parts = [_block(key, kept) for key, kept in zip(analysis.PART_KEYS, kepts)]
+    after_item = coverage.by_id(source.ledger or {}).get(analysis.AFTER_JOINING_ID)
+    after_asked = after_item is None or after_item.get("mark") != coverage.NOT_ASKED
+    parts = [_block(key, kept, after_asked) for key, kept in zip(analysis.PART_KEYS, kepts)]
     reached(ev.GAPS_IDENTIFIED)
 
     job_line = sections.job(source.job, source.given.employer, settings, level, source.suggested_level)
@@ -592,12 +665,17 @@ async def _build(
     started, finished = source.conversation.started_at, source.conversation.completed_at
     minutes = round((finished - started).total_seconds() / 60) if started and finished else None
     notes = sections.notes(
-        source.events, [q.mode for q in source.asked if q.parent is None], minutes, source.conduct
+        source.events, [q.mode for q in source.asked if q.parent is None], minutes, source.conduct,
+        source.flags["extra_time_sentence"],
     )
     summary = await _summary(session, base, parts, notes, offers, said, answers)
 
     reached(ev.RECOMMENDATIONS_GENERATED)
     blocked = analysis.gate_three(parts)
+    if source.ledger is not None:
+        blocked += coverage.coverage_complete_for_report(
+            source.ledger, _ledger_rows(parts, specs, readings, written_js)
+        )
     if blocked:
         raise ReportNotReleased("; ".join(blocked[:10]))
     requirements = parts[0]
@@ -621,7 +699,7 @@ async def _build(
             "strengths": [str(t).strip() for t in summary["strengths"]],
             "confirm": [str(t).strip() for t in summary["confirm"]],
             "missing_note": _missing_note(missing),
-            "coverage_note": CODE_READING_NOTE if source.code_reading else None,
+            "coverage_note": source.flags["code_reading_sentence"],
         },
         "parts": parts,
         "join_stay": _join_stay(readings, written_js),

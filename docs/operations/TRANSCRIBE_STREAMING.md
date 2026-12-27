@@ -5,7 +5,7 @@
 ## What runs
 
 - The candidate's browser streams microphone audio (PCM, 16 kHz, mono) straight to Amazon Transcribe streaming in `ap-south-1`, language `en-IN`, over a WebSocket URL the backend presigns (`POST /api/v2/assessments/conversations/{id}/voice/stream`, 60 second expiry, the runtime role's credentials).
-- The backend issues a URL only for the candidate's own live interview: 6 streams a minute, 300 seconds a stream, 60 minutes of stream time per interview. Settings: `transcribe_streaming_enabled`, `transcribe_region`, `transcribe_language_code`, `voice_stream_url_ttl_seconds`, `voice_stream_max_seconds`, `voice_stream_minutes_per_interview`, `voice_stream_per_minute`.
+- The backend issues a URL only for the candidate's own live interview: 6 streams a minute, 300 seconds a stream, 90 minutes of stream time per interview. Settings: `transcribe_streaming_enabled`, `transcribe_region`, `transcribe_language_code`, `voice_stream_url_ttl_seconds`, `voice_stream_max_seconds`, `voice_stream_minutes_per_interview`, `voice_stream_per_minute`.
 - The runtime role needs `transcribe:StartStreamTranscriptionWebSocket` (`infra/modules`); the CSP allows `wss://transcribestreaming.ap-south-1.amazonaws.com:8443` (`frontend/next.config.js`).
 - Streaming uses **no S3 bucket and no transcription job**. Audio is never written to disk, S3, a log or a table.
 - Typing always works. A voice failure never blocks or pauses the interview.
@@ -29,7 +29,7 @@ The browser posts `POST .../voice/limit` when Transcribe refuses a stream (`Limi
 
 An AWS Budgets alert on Amazon Transcribe spend is defined in Terraform (`infra/`). Free minutes, if the account has any left, are used first and need no switch; usage beyond them is billed automatically. Whether any free minutes remain was not checked.
 
-- **When it fires:** compare the month's streamed minutes with the number of interviews held. Each interview may use at most 60 minutes of stream time, so spend well above that pattern points at a fault, not at use.
+- **When it fires:** compare the month's streamed minutes with the number of interviews held. Each interview may use at most 90 minutes of stream time, so spend well above that pattern points at a fault, not at use.
 - **Do not** buy a plan or change the support level.
 
 ## AI services opt-out policy

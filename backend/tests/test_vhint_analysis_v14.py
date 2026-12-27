@@ -303,3 +303,46 @@ def test_many_items_never_asked_do_not_read_as_repeated_paragraphs():
              for n, (name, reason) in enumerate([("Depth", grades.NOT_ASKED), ("Influence", grades.NOT_ASKED),
                                                  ("Sector", grades.NO_FOLLOW_UP), ("Stage", grades.NO_FOLLOW_UP)])}
     assert text_rules.said_twice(lines) == []
+
+
+def test_a_business_match_answer_never_lands_on_a_must_have():
+    """The lead's item: a question filed under the first must-have's competency
+    but covering Sector (the coverage ledger's link) grades Sector, never the
+    must-have. Each sub-parameter reads only the ledger's own question links."""
+    import uuid
+
+    from app.services.assessment_contract import ContractSkill
+    from app.services.assessment_conversation import coverage
+
+    must = ContractSkill(uuid.uuid4(), "Managing dealers", "must_have", 1, None)
+    ledger = coverage.new_ledger([must], ["Result 1"])
+    coverage.apply_answer(ledger, ["business:sector"], [], words=80, seconds=60, question_id="q-business")
+    asked = (
+        Asked("Q1", None, "Who are this sector's customers?", "Shopkeepers who order weekly.", "Typed",
+              "Business match", covers=("business:sector",)),
+    )
+    specs = analysis.checklist([Skill(must.name, "must_have", str(must.id))], [{"text": "Result 1"}], asked, ledger)
+    by_name = {s.name: s for part in specs.values() for s in part}
+    assert by_name["Managing dealers"].linked == () and by_name["Sector"].linked == ("Q1",)
+    known = {q.ref: q for q in asked}
+    # Agent D cites the business question for the must-have: it is not believed.
+    must_item = analysis.settle_item(by_name["Managing dealers"],
+                                     {"grade": "High", "proof": "Shown", "source": "Q1", "remark": REMARK}, known)
+    assert (must_item["grade"], must_item["source"]) == (grades.NOT_ENOUGH, "")
+    sector = analysis.settle_item(by_name["Sector"],
+                                  {"grade": "High", "proof": "Shown", "source": "Q1", "remark": REMARK}, known)
+    assert (sector["grade"], sector["source"]) == ("High", "Q1")
+
+
+def test_coverage_gate_three_agrees_with_the_report_rows():
+    import uuid
+
+    from app.services.assessment_contract import ContractSkill
+    from app.services.assessment_conversation import coverage
+
+    must = ContractSkill(uuid.uuid4(), "Managing dealers", "must_have", 1, None)
+    ledger = coverage.new_ledger([must], [])
+    rows = {item["id"]: {"grade": grades.NOT_ENOUGH, "reason": grades.NOT_ASKED} for item in coverage.items(ledger)}
+    assert coverage.coverage_complete_for_report(ledger, rows) == []
+    rows[f"skill:{must.id}"] = {"grade": "High", "proof_level": "Shown", "source": "Q1", "remark": REMARK}
+    assert coverage.coverage_complete_for_report(ledger, rows)  # never asked can never be graded
