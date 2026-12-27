@@ -1,7 +1,7 @@
 """The V-HINT Analysis version 5.0, the Version 14 report.
 
 Revision ID: 0179_vhint_v14
-Revises: 0172_outcome_records
+Revises: 0175_job_validity
 
 1. `vhint_analyses.report_version` accepts `5.0`, the new default. Analyses
    written as 3.0 and 4.0 are immutable and keep their version.
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0179_vhint_v14"
-down_revision = "0172_outcome_records"
+down_revision = "0175_job_validity"
 branch_labels = None
 depends_on = None
 
