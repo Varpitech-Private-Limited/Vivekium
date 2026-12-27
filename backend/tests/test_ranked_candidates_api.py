@@ -381,8 +381,8 @@ def test_compare_orders_by_overall_then_name_with_no_rank(client, tenant_a) -> N
     results = response.json()["results"]
     assert [r["link_id"] for r in results] == [str(high_a), str(high_b), str(medium)]
     assert results[0] == {
-        "link_id": str(high_a), "full_name": "Anil", "vhint_grade": "High",
-        "reason": "Anil has shown the work this job needs.",
+        "link_id": str(high_a), "report_link_id": str(high_a), "full_name": "Anil",
+        "vhint_grade": "High", "reason": "Anil has shown the work this job needs.",
     }
 
 
@@ -478,3 +478,80 @@ def test_the_schemas_declare_no_number_field() -> None:
         if field.annotation is int
     }
     assert integers == _COUNT_KEYS
+
+
+# ── Carried from the earlier job (build document section 9) ─────────────────
+
+
+def _carry(tenant: Tenant, link: uuid.UUID, phrase: str) -> uuid.UUID:
+    """An earlier job this one was activated from, the same candidate's
+    application on it with a V-HINT Analysis, and `link` carried from it."""
+    earlier_job, earlier_link = uuid.uuid4(), uuid.uuid4()
+    run(execute(
+        "INSERT INTO jobs (id, tenant_id, title, jd_json, jd_markdown, status, lifecycle_state, "
+        " assessment_grade, created_at) SELECT :e, tenant_id, title, jd_json, jd_markdown, status, "
+        " lifecycle_state, assessment_grade, created_at - interval '40 days' FROM jobs WHERE id = :j",
+        {"e": str(earlier_job), "j": str(tenant.job)},
+    ))
+    run(execute(
+        "INSERT INTO job_candidate_links (id, tenant_id, job_id, candidate_id, source, status) "
+        "SELECT :el, tenant_id, :e, candidate_id, source, 'assessment_completed' "
+        "FROM job_candidate_links WHERE id = :l",
+        {"el": str(earlier_link), "e": str(earlier_job), "l": str(link)},
+    ))
+    run(execute(
+        "INSERT INTO vhint_analyses (id, tenant_id, job_id, job_candidate_link_id, report_version, "
+        " settings_version, overall_phrase, recommendation, content_json) VALUES "
+        " (gen_random_uuid(), :t, :e, :el, '4.0', 1, :p, 'Proceed', CAST(:c AS jsonb))",
+        {"t": str(tenant.id), "e": str(earlier_job), "el": str(earlier_link), "p": phrase,
+         "c": '{"overall": {"narrative": "Shipped the ledger move."}, "joining": {"likelihood": "High"}}'},
+    ))
+    run(execute(
+        "UPDATE job_candidate_links SET carried_from_link_id = :el WHERE id = :l",
+        {"el": str(earlier_link), "l": str(link)},
+    ))
+    run(execute(
+        "UPDATE jobs SET previous_job_id = :e WHERE id = :j",
+        {"e": str(earlier_job), "j": str(tenant.job)},
+    ))
+    return earlier_link
+
+
+def test_a_carried_report_reads_from_the_earlier_job_and_a_new_email_can_go(
+    client, tenant_a
+) -> None:
+    link = add_link(tenant_a, name="Carried", yukti_status="scored", pre=80.0,
+                    provenance=_provenance(tenant_a), matched=True)
+    earlier = _carry(tenant_a, link, "Matching")
+    row = _row(_page(client, tenant_a), link)
+    assert (row["vhint_grade"], row["join_grade"], row["earlier_report"]) == ("High", "High", True)
+    assert row["report_link_id"] == str(earlier)
+    assert row["has_report"] is True
+    # The details differ from the earlier job (it has no skills): view only.
+    assert row["can_compare"] is False
+    # Not completed on THIS job: one new assessment email can go.
+    assert row["can_send_assessment"] is True
+    assert row["decision_options"] == []
+
+
+def test_a_carried_report_is_compared_only_when_the_details_match(
+    client, tenant_a, monkeypatch
+) -> None:
+    from app.services import job_lifecycle
+
+    carried = add_link(tenant_a, name="Carried", matched=True)
+    _carry(tenant_a, carried, "Highly Matching")
+    fresh = add_link(tenant_a, name="Fresh", invited_days_ago=3, completed=True,
+                     analysis=("Matching", "High"))
+    url = f"/api/v1/jobs/{tenant_a.job}/candidates/compare"
+    ids = {"link_ids": [str(carried), str(fresh)]}
+    assert client.get(url, params=ids).status_code == 422
+
+    async def same(_session, _job):
+        return True
+
+    monkeypatch.setattr(job_lifecycle, "same_details_as_earlier", same)
+    assert _row(_page(client, tenant_a), carried)["can_compare"] is True
+    compared = client.get(url, params=ids)
+    assert compared.status_code == 200, compared.text
+    assert [r["vhint_grade"] for r in compared.json()["results"]] == ["Very High", "High"]

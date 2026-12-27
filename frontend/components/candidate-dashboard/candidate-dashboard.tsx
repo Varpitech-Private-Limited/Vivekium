@@ -292,7 +292,7 @@ export function CandidateDashboard() {
       <PPIReportModal
         open={reportRow !== null}
         onOpenChange={(open) => !open && setReportRow(null)}
-        linkId={reportRow?.link_id ?? null}
+        linkId={reportRow ? reportRow.report_link_id ?? reportRow.link_id : null}
         candidateName={reportRow?.full_name ?? ""}
         jobTitle={job?.title}
         can={can}

@@ -94,6 +94,14 @@ async def _make_publishable(world: fx.World, job_id) -> None:
         "WHERE id = :j",
         ctx='{"role_summary": "", "generated_by": "sutra"}', j=job_id,
     )
+    # Publication locks the saved skills, so there must be one to lock.
+    await http.sql(
+        world,
+        "INSERT INTO job_competencies (id, tenant_id, job_id, category, name, required_level, "
+        "ordinal, is_active, authored_by, observable_evidence, force_rank) "
+        "VALUES (:i, :t, :j, 'must_have', 'Python', 82, 1, true, 'sutra', 'Shipped Python.', 1)",
+        i=uuid.uuid4(), t=world.tenant, j=job_id,
+    )
 
 
 # ── Create saves a draft ─────────────────────────────────────────────────────

@@ -91,6 +91,11 @@ class RankedCandidateOut(BaseModel):
     resume_mime_type: str | None = None
     #: Whether the V-HINT Analysis (or an earlier report) can be opened.
     has_report: bool = False
+    #: The application whose report opens: this one, or the one it was carried
+    #: from on the earlier job (build document section 9).
+    report_link_id: uuid.UUID | None = None
+    #: The grade shown is the earlier job's report: "From the earlier job".
+    earlier_report: bool = False
 
     source_type: str = "applied"
     source_type_label: str = "Applied"
@@ -165,6 +170,8 @@ class CompareRowOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     link_id: uuid.UUID
+    #: The application whose report Open report opens.
+    report_link_id: uuid.UUID
     full_name: str
     vhint_grade: str
     reason: str

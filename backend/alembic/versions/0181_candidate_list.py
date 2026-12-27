@@ -2,7 +2,7 @@
 Match at send time, and one row per person per job.
 
 Revision ID: 0181_candidate_list
-Revises: 0176_coverage_ledger
+Revises: 0179_vhint_v14
 
 Build document 2026-12-27, sections 10 and 15, item 18.
 
@@ -31,7 +31,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0181_candidate_list"
-down_revision = "0176_coverage_ledger"
+down_revision = "0179_vhint_v14"
 branch_labels = None
 depends_on = None
 

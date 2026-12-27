@@ -68,20 +68,28 @@ PROFILE_AGE_LABELS: dict[str, str] = {
     PROFILE_AGE_NEW: "New Profile",
 }
 
+#
+# Only a job whose window started AFTER it was published (a renewal, retired
+# 2026-12-28: there is no Extend) has Old Profiles. Publication stamps the
+# window's start, so somebody the team added to a draft before it went live is
+# never an Old Profile.
 _PROFILE_AGE_SQL = (
     "CASE WHEN j.posting_start_date IS NOT NULL "
     "      AND l.created_at < j.posting_start_date "
+    "      AND (j.ratified_at IS NULL OR j.ratified_at < j.posting_start_date) "
     f"     THEN '{PROFILE_AGE_OLD}' ELSE '{PROFILE_AGE_NEW}' END"
 )
 
 
-def profile_age(link_created_at, posting_start) -> str:
+def profile_age(link_created_at, posting_start, published_at=None) -> str:
     """Pure counterpart of `_PROFILE_AGE_SQL`, for callers holding the values.
 
     The two MUST agree: a row the SQL calls old and this function calls new
     would be billed at one rate and labelled at another.
     """
     if link_created_at is None or posting_start is None:
+        return PROFILE_AGE_NEW
+    if published_at is not None and not published_at < posting_start:
         return PROFILE_AGE_NEW
     left = link_created_at if link_created_at.tzinfo else link_created_at.replace(tzinfo=None)
     right = posting_start if posting_start.tzinfo else posting_start.replace(tzinfo=None)
@@ -263,6 +271,20 @@ _VHINT_JOIN = f"""
     ) vh ON {report_access.MAY_READ_SQL}
 """
 
+#: The report a candidate carried from the earlier job holds (build document
+#: section 9): read only when this application has none of its own, shown as
+#: "From the earlier job" and never charged again. Its sharing is checked per
+#: row (`report_access.load_sharing`), on the earlier application.
+_EARLIER_JOIN = """
+    LEFT JOIN LATERAL (
+        SELECT va.overall_phrase, va.content_json -> 'joining' ->> 'likelihood' AS join_word
+          FROM vhint_analyses va
+         WHERE va.job_candidate_link_id = l.carried_from_link_id
+         ORDER BY va.settings_version DESC
+         LIMIT 1
+    ) ev ON l.carried_from_link_id IS NOT NULL
+"""
+
 #: The application's assessment conversation: the invitation and its progress.
 _SESSION_JOIN = """
     LEFT JOIN LATERAL (
@@ -294,14 +316,14 @@ _ONE_PER_PERSON = """
 """
 
 _GROUP_SQL = (
-    "(CASE WHEN vh.overall_phrase IS NOT NULL THEN 0 "
+    "(CASE WHEN COALESCE(vh.overall_phrase, ev.overall_phrase) IS NOT NULL THEN 0 "
     "WHEN sess.invitation_sent_at IS NOT NULL THEN 1 ELSE 2 END)"
 )
 
 
 def _order_sql() -> str:
     return (
-        f"{_GROUP_SQL}, {_grade_rank_sql('vh.overall_phrase')}, "
+        f"{_GROUP_SQL}, {_grade_rank_sql('COALESCE(vh.overall_phrase, ev.overall_phrase)')}, "
         f"{ranking.pre_score_sql('l')} DESC NULLS LAST, lower(c.full_name), l.id"
     )
 
@@ -401,6 +423,7 @@ async def ranked_candidates(
         LEFT JOIN job_vhint_settings vs ON vs.job_id = l.job_id
         {report_access.CONSENT_JOIN.format(link="l")}
         {_VHINT_JOIN}
+        {_EARLIER_JOIN}
         {_SESSION_JOIN}
     """
     counts = (
@@ -446,6 +469,9 @@ async def ranked_candidates(
                     {ranking.pre_score_sql('l')} AS pre_score,
                     vh.overall_phrase       AS overall_phrase,
                     vh.join_word            AS join_word,
+                    l.carried_from_link_id  AS carried_from_link_id,
+                    ev.overall_phrase       AS earlier_phrase,
+                    ev.join_word            AS earlier_join_word,
                     sess.invitation_sent_at AS invited_at,
                     sess.started_at         AS started_at,
                     (sess.completed_at IS NOT NULL OR sess.submit_reason IS NOT NULL)
@@ -492,6 +518,20 @@ async def ranked_candidates(
     link_ids = [row["link_id"] for row in rows]
     standing = await vhint_reading.standing(session, link_ids)
     tenant_id = rows[0]["tenant_id"] if rows else None
+    # The earlier job's reports: readable only where the earlier application's
+    # consent allows, comparable only when the job states the same details.
+    earlier_readable: set[Any] = set()
+    for row in rows:
+        if row["earlier_phrase"] is not None and row["overall_phrase"] is None:
+            if (await report_access.load_sharing(session, row["carried_from_link_id"])).read is None:
+                earlier_readable.add(row["link_id"])
+    same_details = False
+    if earlier_readable:
+        from app.models.job import Job
+        from app.services import job_lifecycle
+
+        job = await session.get(Job, job_id)
+        same_details = bool(job and await job_lifecycle.same_details_as_earlier(session, job))
     # A finished assessment waits for its report while there are no credits.
     no_credits = tenant_id is not None and not (
         await credits.is_billing_exempt(session, tenant_id)
@@ -499,7 +539,10 @@ async def ranked_candidates(
     )
     return RankedPage(
         rows=[
-            _row_payload({**row, **standing.of(row["link_id"])}, view, job_id, no_credits=no_credits)
+            _row_payload(
+                {**row, **standing.of(row["link_id"])}, view, job_id, no_credits=no_credits,
+                earlier=row["link_id"] in earlier_readable, same_details=same_details,
+            )
             | ({} if grades_visible else _GRADES_WITHHELD)
             for row in rows
         ],
@@ -511,7 +554,13 @@ async def ranked_candidates(
 
 
 def _row_payload(
-    row: Any, view: projection.JobSkillsView, job_id: Any = None, *, no_credits: bool = False
+    row: Any,
+    view: projection.JobSkillsView,
+    job_id: Any = None,
+    *,
+    no_credits: bool = False,
+    earlier: bool = False,
+    same_details: bool = False,
 ) -> dict[str, Any]:
     """One list row: every field `schemas.ranking.RankedCandidateOut` declares,
     and nothing else (the schema forbids extras). Words only."""
@@ -552,6 +601,8 @@ def _row_payload(
         validation, row.get("profile_form"), row.get("parsed_fields")
     )
     finished = state == STATE_FINISHED
+    # A report carried from the earlier job, when this application has none.
+    earlier_grade = vhint_word(row.get("earlier_phrase")) if earlier and overall is None else None
     bounced = row.get("invitation_email_status") in ("bounced", "failed")
     return {
         "link_id": row["link_id"],
@@ -574,10 +625,17 @@ def _row_payload(
         "has_resume": bool(row["resume_url"]),
         "resume_filename": row["resume_filename"],
         "resume_mime_type": row["resume_mime_type"],
-        "has_report": has_report,
+        "has_report": has_report or earlier_grade is not None,
+        # The application whose report opens: this one, or the earlier job's.
+        "report_link_id": row["carried_from_link_id"] if earlier_grade is not None else row["link_id"],
+        "earlier_report": earlier_grade is not None,
         # The seven columns.
-        "vhint_grade": overall,
-        "join_grade": vhint_word(row.get("join_word")) if overall is not None else None,
+        "vhint_grade": overall or earlier_grade,
+        "join_grade": (
+            vhint_word(row.get("join_word")) if overall is not None
+            else vhint_word(row.get("earlier_join_word")) if earlier_grade is not None
+            else None
+        ),
         "compensation_label": recruiter_columns.compensation_word(
             facts["expected_pay"], row.get("pay_max_inr"), row.get("pay_limit_inr")
         ),
@@ -591,7 +649,8 @@ def _row_payload(
         # The one assessment email did not reach them and the address can be
         # corrected (`assessment_invitations.resend_to_corrected_address`).
         "can_correct_address": bounced and row.get("started_at") is None,
-        "can_compare": finished,
+        # An earlier job's report is compared only when the details match.
+        "can_compare": finished or (earlier_grade is not None and same_details),
         "status": status,
         "decision_label": hiring_pipeline.DECISION_LABELS.get(status),
         "decision_options": hiring_pipeline.decision_options(status) if finished else [],
@@ -664,7 +723,8 @@ async def compare(
     """Compare candidates: name, Overall Analysis grade and the main reason,
     Very High to Low and then by name. No total, no rank, no "best candidate",
     and nothing private: the Overall remark never quotes a private answer.
-    Uses no credits."""
+    Uses no credits. A report carried from the earlier job counts only when
+    this job states the same details as that one (build document section 9)."""
     wanted = list(dict.fromkeys(link_ids))
     if not COMPARE_MIN <= len(wanted) <= COMPARE_MAX:
         raise CompareRefused(COMPARE_COUNT_DETAIL)
@@ -672,8 +732,9 @@ async def compare(
         await session.execute(
             text(
                 f"""
-                SELECT l.id AS link_id, c.full_name, c.email, vh.overall_phrase,
-                       vh.narrative
+                SELECT l.id AS link_id, l.carried_from_link_id, c.full_name, c.email,
+                       vh.overall_phrase, vh.narrative,
+                       ev.overall_phrase AS earlier_phrase, ev.narrative AS earlier_narrative
                   FROM job_candidate_links l
                   JOIN candidates c ON c.id = l.candidate_id
                   {report_access.CONSENT_JOIN.format(link="l")}
@@ -684,6 +745,13 @@ async def compare(
                        ORDER BY va.settings_version DESC
                        LIMIT 1
                   ) vh ON {report_access.MAY_READ_SQL}
+                  LEFT JOIN LATERAL (
+                      SELECT va.overall_phrase, va.content_json -> 'overall' ->> 'narrative' AS narrative
+                        FROM vhint_analyses va
+                       WHERE va.job_candidate_link_id = l.carried_from_link_id
+                       ORDER BY va.settings_version DESC
+                       LIMIT 1
+                  ) ev ON l.carried_from_link_id IS NOT NULL
                  WHERE l.job_id = :job_id AND l.id = ANY(CAST(:ids AS uuid[]))
                 """
             ),
@@ -691,17 +759,32 @@ async def compare(
         )
     ).mappings().all()
     closed = await report_access.closed_links(session, job_id)
+    same_details: bool | None = None
     out = []
     for row in rows:
-        grade = vhint_word(row["overall_phrase"])
+        grade, narrative, report_link = vhint_word(row["overall_phrase"]), row["narrative"], row["link_id"]
+        if grade is None and row["earlier_phrase"] is not None:
+            if same_details is None:
+                from app.models.job import Job
+                from app.services import job_lifecycle
+
+                job = await session.get(Job, job_id)
+                same_details = bool(job and await job_lifecycle.same_details_as_earlier(session, job))
+            earlier_shared = (
+                await report_access.load_sharing(session, row["carried_from_link_id"])
+            ).read is None
+            if same_details and earlier_shared:
+                grade, narrative = vhint_word(row["earlier_phrase"]), row["earlier_narrative"]
+                report_link = row["carried_from_link_id"]
         if grade is None or row["link_id"] in closed:
             raise CompareRefused(COMPARE_UNFINISHED_DETAIL)
         out.append(
             {
                 "link_id": row["link_id"],
+                "report_link_id": report_link,
                 "full_name": row["full_name"] or row["email"] or "Unnamed candidate",
                 "vhint_grade": grade,
-                "reason": main_reason(row["narrative"]),
+                "reason": main_reason(narrative),
             }
         )
     if len(out) != len(wanted):

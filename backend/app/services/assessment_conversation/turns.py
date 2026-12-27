@@ -76,6 +76,7 @@ from app.services import (
     credit_reconciliation,
     entitlements,
     hiring_pipeline,
+    job_posting,
     locks,
     telemetry_events,
 )
@@ -218,10 +219,16 @@ class Interview:
 
 
 def require_open_job(job: Job, conversation: AssessmentConversation) -> None:
-    """Nothing begins on a closed or archived job. An interview already
-    started may still be finished (OPEN.md, O-C1)."""
-    if conversation.started_at is None and (job.closed_at or job.archived_at):
+    """Nothing begins on a closed, archived or held job, or one whose 30 days
+    are over (build document section 9). An interview already started may
+    still be finished (OPEN.md, O-C1)."""
+    if conversation.started_at is not None:
+        return
+    if job.closed_at or job.archived_at:
         raise HTTPException(status_code=409, detail=JOB_CLOSED_DETAIL)
+    refused = job_posting.start_refusal(job)
+    if refused is not None:
+        raise HTTPException(status_code=409, detail=refused)
 
 
 # ── Opening ──────────────────────────────────────────────────────────────────

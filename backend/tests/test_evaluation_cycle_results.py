@@ -28,7 +28,7 @@ from tests import evaluation_fixtures as ex
 from tests import leadership_fixtures as lx
 from tests import paper_world as pw
 from tests.test_miti_paper import candidate  # noqa: F401  (a fixture)
-from tests.test_vhint_report_4 import (  # noqa: F401  (fixtures)
+from tests.test_vhint_report_5 import (  # noqa: F401  (fixtures)
     ANSWERS,
     _analyses,
     _grade,
@@ -215,7 +215,7 @@ async def test_paper_grade_and_report_stay_in_the_cycle_the_person_was_matched_i
         assert report.settings_version == 1
         assert {"Payments Engineer", "Managerial"} <= set(body["job"].values())
         assert body["job"]["employer"].startswith("Conv ")
-        assert body["job"]["compensation"] == "Rs. 1,000,000 to Rs. 1,400,000"
+        assert body["job"]["pay"] == "Rs. 1,000,000 to Rs. 1,400,000 a year"
         words = json.dumps([body, model.requests])
         assert OUTCOMES[0]["text"] in words and cw.SKILLS["must_have"][0] in words
         assert "Later" not in words
@@ -266,7 +266,7 @@ async def test_a_person_no_cycle_holds_is_read_on_the_job_and_the_report_says_so
     await _write(world)
     unlocked, locked = await _analyses(factory, world)
     assert (unlocked.settings_version, locked.settings_version) == (0, 1)
-    assert "were not locked" in json.dumps(unlocked.content_json["parameters"][0]["assumptions"])
-    said = json.dumps(locked.content_json["parameters"][0]["assumptions"])
-    assert "not kept when this candidate was matched" in said and "were not locked" not in said
+    # Unlocked, no agreed results were confirmed; locked, the job's five are read.
+    assert unlocked.content_json["parts"][3]["items"] == []
+    assert len(locked.content_json["parts"][3]["items"]) == 5
     assert await _owed(factory, world) == [] and await _again(factory, world) == [world.link]

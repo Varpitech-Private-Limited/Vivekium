@@ -442,6 +442,20 @@ export interface Job {
    *  Team-facing only: no candidate surface renders either. */
   closed_at?: string | null;
   closed_reason?: string | null;
+  /** When the job was put on hold, null when it is not. A hold never stops
+   *  the 30 days (build document section 9). */
+  held_at?: string | null;
+  /** When the job was published, null for a draft. */
+  ratified_at?: string | null;
+  /** Where the job is in its 30 days, decided by the server. */
+  validity_state?: JobValidityState | null;
+  /** The server's days-left line ("12 days left for this job"), verbatim. */
+  validity_sentence?: string | null;
+  /** The earlier job this one was activated from after its 30 days. */
+  previous_job_id?: string | null;
+  /** Whether this job states exactly what the earlier one did: earlier
+   *  reports can then be compared, otherwise only viewed. */
+  same_details_as_earlier?: boolean | null;
   /** What happens at the third monitoring warning (proctoring spec 6).
    *  Absent on responses from a backend without proctoring. */
 }
@@ -454,6 +468,8 @@ export interface Job {
  * outranks all of them, which is why it reads differently below: the other
  * four describe a calendar, this one describes a decision.
  */
+export type JobValidityState = "draft" | "active" | "on_hold" | "closed" | "over";
+
 export type PostingStatus =
   | "scheduled"
   | "active"
@@ -659,6 +675,10 @@ export interface RankedCandidate {
   resume_mime_type?: string | null;
   /** Whether the V-HINT Analysis (or an earlier report) can be opened. */
   has_report: boolean;
+  /** The application whose report opens: this one, or the earlier job's. */
+  report_link_id?: string | null;
+  /** The grade shown is the earlier job's report: "From the earlier job". */
+  earlier_report?: boolean;
   source_type: CandidateProcurement;
   source_type_label: string;
   applicant_label?: string | null;
@@ -715,6 +735,8 @@ export interface RankedCandidatesResponse {
 /** One candidate in Compare candidates: no total, no rank. */
 export interface CompareRow {
   link_id: string;
+  /** The application whose report Open report opens. */
+  report_link_id: string;
   full_name: string;
   vhint_grade: string;
   reason: string;

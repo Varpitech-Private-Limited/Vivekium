@@ -189,7 +189,7 @@ def payload(questions: int = 30) -> dict[str, Any]:
     return deepcopy({
         "report_version": "4.0", "from_earlier_assessment": False,
         "header": {
-            **REPORT_HEADER,
+            **REPORT_HEADER, "subtitle": "V-HINT Analysis",  # the 4.0 shape kept a subtitle
             "report_date": "22 December 2026", "candidate_reference": "NRP-BKE-K7Q2",
             "job_reference": "NRP-BKE",
         },

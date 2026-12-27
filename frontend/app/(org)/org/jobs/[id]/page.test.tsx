@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 //
-// The job page's setup, as the owner ruled it (CONTRACT v10, 2026-09-28):
+// The job page's setup, as the owner ruled it (build document section 9 and
+// the job page design of 2026-12-28):
 //
-//     JD -> Skills -> Final Job Posting -> Publish
-//     First genuine application -> FREEZE JD + Skills
+//     JD -> Skills -> Final Job Posting -> Publish and lock
+//     Four flat section cards; one opens at a time; all closed on arrival
 //
 // What the PAGE owns, and therefore what is pinned here: the order of the
 // setup and the frozen state (a banner with the server's sentence and date,
@@ -52,9 +53,10 @@ const fixtures = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/api", () => api);
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "job-1" }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => router,
 }));
 // A STABLE toast: the page's load callback depends on it, and a fresh
 // function per render re-runs the load effect for ever.
@@ -67,14 +69,36 @@ vi.mock("@/lib/use-permissions", () => ({
 // The team and approvals have their own tests in components/access.
 vi.mock("./job-people", () => ({ JobPeople: () => <section aria-label="Team stub" /> }));
 vi.mock("@/components/app-shell", () => ({
-  PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
+  PageHeader: ({ title, actions }: { title: string; actions?: React.ReactNode }) => (
+    <>
+      <h1>{title}</h1>
+      {actions}
+    </>
+  ),
 }));
 vi.mock("@/components/role-type-badge", () => ({ RoleTypeBadge: () => null }));
 vi.mock("@/components/posting-window", () => ({
-  PostingWindowBanner: ({ onClose, onRenew }: { onClose?: () => void; onRenew?: () => void }) => (
+  PostingWindowBanner: ({
+    onClose,
+    onHold,
+    onActivate,
+  }: {
+    onClose?: () => void;
+    onHold?: () => void;
+    onActivate?: () => void;
+  }) => (
     <>
       {onClose ? <button type="button">Close stub</button> : null}
-      {onRenew ? <button type="button">Renew stub</button> : null}
+      {onHold ? (
+        <button type="button" onClick={onHold}>
+          Hold stub
+        </button>
+      ) : null}
+      {onActivate ? (
+        <button type="button" onClick={onActivate}>
+          Activate stub
+        </button>
+      ) : null}
     </>
   ),
 }));
@@ -84,13 +108,10 @@ vi.mock("@/components/assessment-retention-panel", () => ({
 vi.mock("@/components/candidate-ranking-table", () => ({
   CandidateRankingTable: () => null,
 }));
-vi.mock("@/components/ai-matching", () => ({
-  AiMatchingPanel: ({ canRun }: { canRun: boolean }) => (
-    <section aria-label="AI Matching stub">{canRun ? "may run" : "reads only"}</section>
-  ),
-}));
 vi.mock("@/components/databank-upload", () => ({ DatabankUpload: () => null }));
-vi.mock("@/components/pipeline-status", () => ({ PipelineFunnel: () => null }));
+vi.mock("@/components/email-composition-modal", () => ({
+  EmailCompositionModal: () => null,
+}));
 vi.mock("@/components/intelligence/requisition-panel", () => ({ RequisitionPanel: () => null }));
 vi.mock("@/components/ppi-report-modal", () => ({ PPIReportModal: () => null }));
 vi.mock("@/components/assessment-transcript", () => ({
@@ -249,6 +270,11 @@ async function renderPage() {
   await screen.findByRole("region", { name: "Publish stub" });
 }
 
+/** Hidden content is invisible to getByRole, so a section is opened first. */
+const openSection = (name: RegExp) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+const CANDIDATES_LINK = "Check out Candidates that applied to this job here";
+
 /** Somebody else's answer for one read; every other read keeps its own. */
 function refuse(refused: string, status: number) {
   const usual = api.apiGet.getMockImplementation() as (path: string) => Promise<unknown>;
@@ -262,19 +288,12 @@ describe("what this person may do on this job", () => {
   it("offers only the controls the job's own answer allows, whatever the account holds", async () => {
     fixtures.codes = ["edit_job_description"];
     await renderPage();
+    openSection(/^Job description/);
     expect(await screen.findByRole("button", { name: /Edit description/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Close stub" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Renew stub" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Candidates" })).toBeNull();
-  });
-
-  it("shows what AI Matching needs to everybody on the job, and the run by permission", async () => {
-    await renderPage();
-    expect((await screen.findByRole("region", { name: "AI Matching stub" })).textContent).toBe("reads only");
-    cleanup();
-    fixtures.codes = [...fixtures.codes, "trigger_matching"];
-    await renderPage();
-    expect((await screen.findByRole("region", { name: "AI Matching stub" })).textContent).toBe("may run");
+    expect(screen.queryByRole("button", { name: "Hold stub" })).toBeNull();
+    expect(screen.queryByRole("link", { name: CANDIDATES_LINK })).toBeNull();
+    expect(screen.queryByRole("link", { name: "V-HINT Analysis" })).toBeNull();
   });
 
   it.each(["/jobs/job-1", "/jobs/job-1/access"])(
@@ -293,6 +312,7 @@ describe("what this person may do on this job", () => {
     refuse("/jobs/job-1/access", 503);
     await renderPage();
     const alert = await screen.findByText(/could not be checked/);
+    openSection(/^Job description/);
     expect(screen.queryByRole("button", { name: /Edit description/ })).toBeNull();
     api.apiGet.mockImplementation(async (path: string) =>
       path === "/jobs/job-1/access"
@@ -305,20 +325,29 @@ describe("what this person may do on this job", () => {
 });
 
 describe("the job's sections", () => {
-  it("has no tabs and no candidate table; it summarises and links to the Candidates page", async () => {
+  it("has no tabs and no candidate table; one line links to the Candidates page", async () => {
     await renderPage();
     expect(screen.queryAllByRole("tab")).toEqual([]);
-    const summary = screen.getByRole("region", { name: "Candidates" });
-    expect(
-      within(summary).getByRole("link", { name: "View candidates" }).getAttribute("href")
-    ).toBe("/org/candidates?job=job-1");
+    expect(screen.getByRole("link", { name: CANDIDATES_LINK }).getAttribute("href")).toBe(
+      "/org/candidates?job=job-1"
+    );
+    expect(screen.queryByRole("link", { name: "View candidates" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Candidates" })).toBeNull();
     for (const gone of [/Run AI matching/, /Send assessment invitations/, /Upload/]) {
       expect(screen.queryByRole("button", { name: gone })).toBeNull();
     }
   });
 
+  it("keeps the V-HINT Analysis reachable from the header", async () => {
+    await renderPage();
+    expect(screen.getByRole("link", { name: "V-HINT Analysis" }).getAttribute("href")).toBe(
+      "/org/jobs/job-1/vhint"
+    );
+  });
+
   it("shows the level, the pay, the workplace and the hiring team in seat order", async () => {
     await renderPage();
+    openSection(/^Job details/);
     const info = screen.getByLabelText("Job information");
     expect(within(info).getByText("Managerial")).toBeTruthy();
     expect(within(info).getByText("₹18,00,000 to ₹24,00,000 a year")).toBeTruthy();
@@ -338,9 +367,10 @@ describe("the setup chain (unfrozen)", () => {
   it("runs JD, Skills, Final Job Posting, Publish", async () => {
     await renderPage();
 
-    const jd = screen.getByRole("heading", { level: 3, name: "Job description" });
-    const skillsPanel = screen.getByRole("region", { name: "Skills stub" });
-    const preview = screen.getByRole("heading", { level: 3, name: "Final job posting" });
+    const hidden = { hidden: true };
+    const jd = screen.getByRole("heading", { level: 3, name: "Job description", ...hidden });
+    const skillsPanel = screen.getByRole("region", { name: "Skills stub", ...hidden });
+    const preview = screen.getByRole("heading", { level: 3, name: "Final job posting", ...hidden });
     const publish = screen.getByRole("region", { name: "Publish stub" });
 
     expect(before(jd, skillsPanel)).toBe(true);
@@ -350,19 +380,22 @@ describe("the setup chain (unfrozen)", () => {
 
   it("previews the server's posting and shows no frozen banner", async () => {
     await renderPage();
+    openSection(/^Final job posting/);
 
     const posting = await screen.findByRole("article", { name: "Posting preview" });
     expect(within(posting).getByText("Acrm Corp · Platform")).toBeTruthy();
     expect(screen.queryByText("This job is frozen")).toBeNull();
+    openSection(/^Job description/);
     expect(screen.getByRole("button", { name: /Edit description/ })).toBeTruthy();
   });
 
   it("re-reads the skills and the preview after a JD save (a draft may start)", async () => {
     api.apiPatch.mockResolvedValue({ ...JOB, jd_markdown: "Build the warehouse." });
     await renderPage();
-    await screen.findByRole("article", { name: "Posting preview" });
+    await screen.findByRole("article", { name: "Posting preview", hidden: true });
     const readsBefore = previewReads();
     const skillsKeyBefore = fixtures.skillsProps.at(-1)?.reloadKey ?? 0;
+    openSection(/^Job description/);
 
     fireEvent.click(screen.getByRole("button", { name: /Edit description/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save description" }));
@@ -377,7 +410,7 @@ describe("the setup chain (unfrozen)", () => {
 describe("the preview's reads", () => {
   it("asks for the posting once on arrival, and again only when the skills move", async () => {
     await renderPage();
-    await screen.findByRole("article", { name: "Posting preview" });
+    await screen.findByRole("article", { name: "Posting preview", hidden: true });
     expect(previewReads()).toBe(1);
 
     const { onLoaded } = fixtures.skillsProps.at(-1) as { onLoaded: (view: SkillsOut) => void };
@@ -392,7 +425,9 @@ describe("two open editors", () => {
   const editor = (name: string | RegExp) => screen.getByLabelText(name) as HTMLTextAreaElement;
   const openBoth = async () => {
     await renderPage();
+    openSection(/^Job description/);
     fireEvent.click(await screen.findByRole("button", { name: /Edit description/ }));
+    openSection(/^Job details/);
     fireEvent.click(screen.getByRole("button", { name: /Edit details/ }));
     fireEvent.change(editor("Job description document"), { target: { value: "Typed description" } });
     fireEvent.change(editor("Work life"), { target: { value: "Typed work life" } });
@@ -401,6 +436,7 @@ describe("two open editors", () => {
   it("keeps unsaved details when the description is saved", async () => {
     api.apiPatch.mockResolvedValue({ ...JOB, jd_markdown: "Typed description" });
     await openBoth();
+    openSection(/^Job description/);
     fireEvent.click(screen.getByRole("button", { name: "Save description" }));
     await waitFor(() => expect(screen.queryByLabelText("Job description document")).toBeNull());
     expect(editor("Work life").value).toBe("Typed work life");
@@ -420,7 +456,14 @@ describe("two open editors", () => {
 
 it("does not load the candidate panels that moved to the Candidates page", () => {
   const source = readFileSync(join(__dirname, "page.tsx"), "utf8");
-  for (const moved of ["ppi-report-modal", "assessment-transcript", "matching-reasoning", "ai-activity"]) {
+  for (const moved of [
+    "ppi-report-modal",
+    "assessment-transcript",
+    "matching-reasoning",
+    "ai-activity",
+    "ai-matching",
+    "pipeline-status",
+  ]) {
     expect(source).not.toContain(moved);
   }
 });
@@ -429,7 +472,7 @@ describe("a frozen job", () => {
   const FROZEN_AT = "2026-09-28T10:15:00Z";
   // The server's own sentence (s4-api-shapes.md section 2), carrying its date.
   const SENTENCE =
-    "The job description and skills are frozen because a candidate has applied. Frozen since 28 Sep 2026.";
+    "This job was published and locked on 28 Dec 2026, so no further changes are allowed.";
 
   beforeEach(() => {
     fixtures.setup = setup({
@@ -482,8 +525,10 @@ describe("a frozen job", () => {
     await renderPage();
     await screen.findByText("This job is frozen");
 
+    openSection(/^Job description/);
     expect(screen.queryByRole("button", { name: /Edit description/ })).toBeNull();
 
+    openSection(/^Job details/);
     fireEvent.click(screen.getByRole("button", { name: /Edit details/ }));
     expect((screen.getByLabelText(/^Title/) as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByLabelText(/Experience from/) as HTMLInputElement).disabled).toBe(true);
@@ -501,6 +546,7 @@ describe("a frozen job", () => {
     await renderPage();
     await screen.findByText("This job is frozen");
 
+    openSection(/^Job details/);
     fireEvent.click(screen.getByRole("button", { name: /Edit details/ }));
     fireEvent.change(screen.getByLabelText(/About company/), {
       target: { value: "We build payroll and HR software." },
@@ -529,6 +575,7 @@ describe("the unfrozen details save", () => {
     api.apiPatch.mockResolvedValue({ ...JOB });
     await renderPage();
 
+    openSection(/^Job details/);
     fireEvent.click(screen.getByRole("button", { name: /Edit details/ }));
     expect((screen.getByLabelText(/^Title/) as HTMLInputElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Save details" }));
@@ -541,5 +588,88 @@ describe("the unfrozen details save", () => {
         experience_max_years: 6,
       })
     );
+  });
+});
+
+describe("the four section cards", () => {
+  const card = (name: RegExp) => screen.getByRole("button", { name });
+  const expanded = (name: RegExp) => card(name).getAttribute("aria-expanded");
+
+  it("are all closed on arrival", async () => {
+    await renderPage();
+    for (const name of [/^Job description/, /^Job details/, /^Skills/, /^Final job posting/]) {
+      expect(expanded(name)).toBe("false");
+    }
+    expect(screen.queryByRole("heading", { level: 3, name: "Job description" })).toBeNull();
+  });
+
+  it("open one at a time, and a second click closes it", async () => {
+    await renderPage();
+    openSection(/^Job description/);
+    expect(expanded(/^Job description/)).toBe("true");
+    expect(screen.getByRole("heading", { level: 3, name: "Job description" })).toBeTruthy();
+    openSection(/^Skills/);
+    expect(expanded(/^Skills/)).toBe("true");
+    expect(expanded(/^Job description/)).toBe("false");
+    expect(screen.getByRole("region", { name: "Skills stub" })).toBeTruthy();
+    openSection(/^Skills/);
+    expect(expanded(/^Skills/)).toBe("false");
+    expect(screen.queryByRole("region", { name: "Skills stub" })).toBeNull();
+  });
+
+  it("keep an unsaved description through a collapse", async () => {
+    await renderPage();
+    openSection(/^Job description/);
+    fireEvent.click(screen.getByRole("button", { name: /Edit description/ }));
+    fireEvent.change(screen.getByLabelText("Job description document"), {
+      target: { value: "Typed, not saved" },
+    });
+    expect(card(/^Job description/).textContent).toContain("Editing, not saved");
+    openSection(/^Job description/);
+    openSection(/^Job description/);
+    expect((screen.getByLabelText("Job description document") as HTMLTextAreaElement).value).toBe(
+      "Typed, not saved"
+    );
+  });
+
+  it("open Skills from #job-skills", async () => {
+    window.location.hash = "#job-skills";
+    try {
+      await renderPage();
+      expect(expanded(/^Skills/)).toBe("true");
+    } finally {
+      window.location.hash = "";
+    }
+  });
+
+  it("show a failed job load without a click", async () => {
+    refuse("/jobs/job-1", 503);
+    render(<OrgJobDetailPage />);
+    expect(await screen.findByText("This job could not be loaded")).toBeTruthy();
+  });
+});
+
+describe("the job's 30 days", () => {
+  it("puts the job on hold through its own route", async () => {
+    api.apiPost.mockResolvedValue({ ...JOB, validity_state: "on_hold" });
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Hold stub" }));
+    await waitFor(() => expect(api.apiPost).toHaveBeenCalledWith("/jobs/job-1/put-on-hold"));
+  });
+
+  it("activates a job past its 30 days as a new job, in the owner's words", async () => {
+    fixtures.codes = [...fixtures.codes, "create_job"];
+    api.apiPost.mockResolvedValue({ ...JOB, id: "job-2" });
+    await renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Activate stub" }));
+    expect(
+      await screen.findByText(
+        "30 days are over for this job, so it will be activated as a new job. Your existing candidates will be available, and new V-HINT reports will use credits."
+      )
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Activate as new job" }));
+    await waitFor(() => expect(api.apiPost).toHaveBeenCalledWith("/jobs/job-1/activate-as-new"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/org/jobs/job-2"));
   });
 });

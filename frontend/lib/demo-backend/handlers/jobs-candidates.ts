@@ -408,7 +408,7 @@ route("GET", "/jobs/:id/candidates/compare", async ({ params, query }) => {
     const app = s.applications.find((item) => item.id === id && item.jobId === job.id);
     const row = app ? rowOf(s, job, app) : null;
     if (!app || !row?.vhint_grade) throw refuse(422, "Only candidates with a finished V-HINT Analysis can be compared.");
-    return { link_id: id, full_name: row.full_name, vhint_grade: row.vhint_grade, reason: (app.assessment.report?.summary ?? "").split(". ")[0] };
+    return { link_id: id, report_link_id: id, full_name: row.full_name, vhint_grade: row.vhint_grade, reason: (app.assessment.report?.summary ?? "").split(". ")[0] };
   });
   return { results: rows.sort((a, b) => GRADES.indexOf(a.vhint_grade as never) - GRADES.indexOf(b.vhint_grade as never) || a.full_name.localeCompare(b.full_name)) };
 });

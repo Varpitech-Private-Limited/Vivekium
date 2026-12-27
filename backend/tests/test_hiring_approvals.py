@@ -68,14 +68,24 @@ def test_no_policy_means_no_approval_and_everybody_may_read_it(world: World) -> 
     assert row["new_state"]["requester_may_approve"] is True
 
 
-def test_publishing_waits_for_the_requisition_only_where_asked(
-    world: World, monkeypatch
-) -> None:
+def _setup_complete(monkeypatch) -> None:  # noqa: ANN001
+    """The setup steps and the lock at publication have their own suites
+    (`test_job_publish_gate`, `test_job_lock_at_publish`)."""
+
     async def complete(session, job):  # noqa: ANN001
         return None
 
-    # The setup steps have their own suite (`test_job_publish_gate`).
+    async def no_freeze(session, job, **_kwargs):  # noqa: ANN001
+        return None
+
     monkeypatch.setattr("app.api.jobs._publication_blocked", complete)
+    monkeypatch.setattr("app.api.jobs.assessment_contract.freeze_at_publish", no_freeze)
+
+
+def test_publishing_waits_for_the_requisition_only_where_asked(
+    world: World, monkeypatch
+) -> None:
+    _setup_complete(monkeypatch)
     draft(world)
     world.assign("recruiter", "recruiter")
     world.assign("ceo", "ceo")
@@ -101,6 +111,34 @@ def test_publishing_waits_for_the_requisition_only_where_asked(
 
 
 # ── Who may ask, and whom ────────────────────────────────────────────────────
+
+
+def test_a_requisition_sent_for_approval_holds_publication_without_the_policy(
+    world: World, monkeypatch
+) -> None:
+    """Build document section 1, item 12: a job went live before its
+    requisition was approved. A requisition somebody sent for approval is not
+    approved by publishing past it, even where the company's policy does not
+    require one; the setup checklist says so before anybody clicks."""
+    _setup_complete(monkeypatch)
+    draft(world)
+    world.assign("recruiter", "recruiter")
+    world.assign("ceo", "ceo")
+    require(world)  # the policy asks for nothing
+    asked = ask(world, "recruiter", "requisition", "ceo")
+    assert asked.status_code == 201, asked.text
+    [step] = asked.json()["items"]
+    publish = f"{API}/jobs/{world.job}/publish"
+    refused = world.call("recruiter", "POST", publish)
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == hiring_approvals.REQUISITION_REQUIRED
+    setup = world.call("recruiter", "GET", f"{V2}/assessments/jobs/{world.job}/setup")
+    assert setup.status_code == 200, setup.text
+    assert setup.json()["publish_blocked_reason"] == hiring_approvals.REQUISITION_REQUIRED
+    [job] = sql("SELECT ratified_at FROM jobs WHERE id = :j", j=world.job)
+    assert job["ratified_at"] is None
+    assert decide(world, "ceo", step).status_code == 200
+    assert world.status("recruiter", "POST", publish) == 200
 
 
 def test_the_approver_list_is_who_can_give_this_approval_here(world: World) -> None:

@@ -386,6 +386,12 @@ class JobCandidateLink(Base, UUIDPKMixin, CreatedAtMixin):
     archived_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), index=True
     )
+    #: The application on the earlier job this candidate was carried from when
+    #: the job was activated as a new job (migration 0175). Its report stays
+    #: readable as "From the earlier job" and is never charged again.
+    carried_from_link_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("job_candidate_links.id", ondelete="SET NULL")
+    )
 
 
 @event.listens_for(JobCandidateLink, "before_insert")

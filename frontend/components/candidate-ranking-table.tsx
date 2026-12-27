@@ -185,24 +185,28 @@ function RemarksDialog({
   const [remark, setRemark] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const linkId = row?.link_id;
+  const reportLink = row?.report_link_id ?? linkId;
   React.useEffect(() => {
     if (!linkId) return;
     let live = true;
     setRemark(null);
     setError(null);
-    apiGet<{ overall?: { narrative?: string } }>(`/api/v2/vhint/links/${linkId}`)
+    apiGet<{ overall?: { narrative?: string } }>(`/api/v2/vhint/links/${reportLink}`)
       .then((report) => live && setRemark(report.overall?.narrative ?? ""))
       .catch((e) => live && setError(e instanceof Error ? e.message : "The remarks could not be loaded."));
     return () => {
       live = false;
     };
-  }, [linkId]);
+  }, [linkId, reportLink]);
   return (
     <Dialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Overall Analysis: {row?.full_name}</DialogTitle>
-          <DialogDescription>{row?.vhint_grade ? <GradeChip grade={row.vhint_grade} /> : null}</DialogDescription>
+          <DialogDescription>
+            {row?.vhint_grade ? <GradeChip grade={row.vhint_grade} /> : null}
+            {row?.earlier_report ? <span className="ml-2 text-xs">From the earlier job</span> : null}
+          </DialogDescription>
         </DialogHeader>
         {error ? (
           <p className="text-sm">{error}</p>
@@ -237,7 +241,7 @@ function CompareDialog({
 }: {
   rows: CompareRow[] | null;
   onClose: () => void;
-  onOpenReport?: (linkId: string, name: string) => void;
+  onOpenReport?: (row: CompareRow) => void;
 }) {
   return (
     <Dialog open={rows !== null} onOpenChange={(open) => !open && onClose()}>
@@ -257,7 +261,7 @@ function CompareDialog({
                 <p className="mt-1 line-clamp-2 text-sm">{row.reason}</p>
               </div>
               {onOpenReport ? (
-                <Button size="sm" variant="outline" onClick={() => onOpenReport(row.link_id, row.full_name)}>
+                <Button size="sm" variant="outline" onClick={() => onOpenReport(row)}>
                   Open report
                 </Button>
               ) : null}
@@ -530,8 +534,13 @@ export function CandidateRankingTable({
 
   const vhint = (row: RankedCandidate) =>
     row.vhint_grade ? (
-      <span className="flex items-center gap-2">
+      <span className="flex min-w-0 items-center gap-2">
         <GradeChip grade={row.vhint_grade} />
+        {row.earlier_report ? (
+          <span className="truncate text-xs" title="From the earlier job. Never charged again.">
+            From the earlier job
+          </span>
+        ) : null}
         {onOpenReport ? (
           <button
             type="button"
@@ -787,10 +796,12 @@ export function CandidateRankingTable({
         onClose={() => setCompared(null)}
         onOpenReport={
           onOpenReport
-            ? (linkId, full_name) => {
-                const row = rows.find((r) => r.link_id === linkId);
+            ? (picked) => {
+                const row = rows.find((r) => r.link_id === picked.link_id);
                 setCompared(null);
-                onOpenReport(row ?? ({ link_id: linkId, full_name } as RankedCandidate));
+                onOpenReport(
+                  row ?? ({ link_id: picked.link_id, report_link_id: picked.report_link_id, full_name: picked.full_name } as RankedCandidate),
+                );
               }
             : undefined
         }

@@ -159,6 +159,20 @@ describe("the rows", () => {
     expect(within(ravi).queryByRole("button", { name: "Shortlist" })).toBeNull();
   });
 
+  it("labels a report carried from the earlier job and opens that report", async () => {
+    api.apiGet.mockResolvedValue(
+      page([row({ full_name: "Carried", earlier_report: true, report_link_id: "old-link", progress_state: "not_invited", progress: "Not invited" })]),
+    );
+    const onOpenReport = vi.fn();
+    render(<CandidateRankingTable jobId="j1" onOpenReport={onOpenReport} />);
+    const carried = (await screen.findByText("Carried")).closest("tr") as HTMLElement;
+    expect(within(carried).getByText("From the earlier job")).toBeTruthy();
+    api.apiGet.mockResolvedValueOnce({ overall: { narrative: "Shipped the ledger move." } });
+    fireEvent.click(within(carried).getByRole("button", { name: /View the Overall Analysis/ }));
+    await screen.findByText("Shipped the ledger move.");
+    expect(api.apiGet).toHaveBeenLastCalledWith("/api/v2/vhint/links/old-link");
+  });
+
   it("asks for the report again from a failed one", async () => {
     api.apiGet.mockResolvedValue(page([unfinished("Ravi", { progress_state: "failed", progress: "Report failed" })]));
     api.apiPost.mockResolvedValue({});

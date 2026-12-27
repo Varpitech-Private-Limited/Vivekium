@@ -536,9 +536,6 @@ class Aggregate:
     #: True when a band cap actually bound. Recorded because a cap that fired
     #: silently is indistinguishable from a candidate who simply scored there.
     must_have_cap_applied: bool = False
-    #: Grade words the overall was lowered AFTER the caps for confirmed abuse or
-    #: injection in an AI interview (`miti.interview.Conduct`), 0 to 2.
-    conduct_steps: int = 0
     #: EVERY control that fired, with its Runbook citation and its ceiling.
     #: Kept in full rather than reduced to the binding one, because "which
     #: rules did this candidate breach" and "which one decided the number" are
@@ -601,7 +598,6 @@ class Aggregate:
             "delivered_score": round(self.delivered_score, 2),
             "overall_grade": self.overall_grade,
             "must_have_cap_applied": self.must_have_cap_applied,
-            "conduct_steps": self.conduct_steps,
             "applied_caps": [
                 {
                     "control": cap.control,
@@ -821,7 +817,6 @@ def aggregate(
     unresolved_contradictions: int = 0,
     unresolved_severities: Sequence[str] = (),
     integrity_flags: Sequence[str] = (),
-    conduct_steps: int = 0,
 ) -> Aggregate:
     """Turn Miti's skill grades, checked by five evaluators, into the overall.
 
@@ -843,9 +838,9 @@ def aggregate(
     absent from it has no evidence, which is section 14.1's trigger and three
     of section 10.7's four confidence terms.
 
-    `conduct_steps` (0 to 2) lowers the delivered score that many grade words
-    AFTER the caps, never below Not Matching, so the stored overall and the
-    ranking read the lowered grade.
+    How the conversation took place (abuse, an attempt to direct the AI) never
+    changes a grade (Final Build Document sections 5 and 7): it is a fact in the
+    report's Conversation notes, not an argument here.
     """
     out = Aggregate()
 
@@ -964,8 +959,6 @@ def aggregate(
     out.applied_caps = applied
     out.delivered_score = caps.apply(out.adjusted_composite, applied)
     out.must_have_cap_applied = out.delivered_score < out.adjusted_composite
-    out.conduct_steps = max(0, int(conduct_steps))
-    out.delivered_score = rating.lower_score(out.delivered_score, out.conduct_steps)
     out.overall_grade = (
         rating.grade_for_percent(out.delivered_score) or rating.GRADE_NOT
     )

@@ -466,8 +466,9 @@ async def _snapshots_for_job(
 async def _snapshot_sources(
     reader: StateReader, world: World, arg: str | None
 ) -> Any:
-    """What took each snapshot, oldest first: `application` is the freeze at
-    the first genuine application, `lock` the start's backstop."""
+    """What took each snapshot, oldest first: `publish` is the lock at
+    publication, `lock` the start's backstop, `application` the retired
+    freeze at the first genuine application."""
     return await reader.column(
         "SELECT source FROM job_skill_snapshots WHERE job_id = :j ORDER BY version",
         {"j": str(world.id("job"))},
@@ -503,7 +504,7 @@ async def _analyses_for_link(reader: StateReader, world: World, arg: str | None)
 
 async def _analysis_missing_parts(reader: StateReader, world: World, arg: str | None) -> Any:
     """What the newest stored V-HINT Analysis breaks, by the writer's own final
-    check, plus the monitored session when it was not frozen into the row."""
+    check."""
     from app.services.vhint import text_rules  # noqa: PLC0415
 
     content = await reader.scalar(
@@ -513,10 +514,7 @@ async def _analysis_missing_parts(reader: StateReader, world: World, arg: str | 
     )
     if not content:
         return ["no analysis"]
-    missing = text_rules.report_defects(content)
-    if content["proctoring"]["status"] == "Not captured":
-        missing.append("proctoring")
-    return missing
+    return text_rules.report_problems(content)
 
 
 _STATE: dict[str, StateProbe] = {

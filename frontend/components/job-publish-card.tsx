@@ -26,7 +26,15 @@
  *
  * The public application link, and its copy control, moved here from the old
  * Create Job popup, because this is now where the link comes into existence.
+ *
+ * PUBLISHING LOCKS THE JOB (build document section 9). The click opens a
+ * confirmation in the owner's exact words, [Go back and edit] or [Publish and
+ * lock]; only the second calls the publish route.
  */
+
+/** The owner's confirmation, word for word (build document section 9). */
+export const PUBLISH_AND_LOCK_SENTENCE =
+  "Please check if any changes are required. Once published, this job will be locked and no further changes will be allowed. The job is valid for 30 days from publishing. After 30 days, it can be activated as a new job.";
 
 import * as React from "react";
 import {
@@ -47,6 +55,14 @@ import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Card,
   CardContent,
   CardDescription,
@@ -65,15 +81,15 @@ export interface JobSetupStatus {
   skills_draft_status: string;
   skills_saved: boolean;
   skills_locked: boolean;
-  /** The grade freezes with the skills: it decides every candidate's
-   *  question budget, so it cannot move once somebody has applied. */
+  /** The grade locks with the skills: it decides every candidate's
+   *  question budget, so it cannot move once the job is published. */
   grade_locked: boolean;
   published: boolean;
   ready_for_candidates: boolean;
   /** Every missing step, in order, in the server's words. Null when none. */
   publish_blocked_reason: string | null;
-  /** A snapshot row exists: the first genuine application froze the JD and
-   *  the skills (CONTRACT v10). Equal to `skills_locked`; optional so a
+  /** A snapshot row exists: publication locked the JD and the skills
+   *  (build document section 9). Equal to `skills_locked`; optional so a
    *  server without it still reads through `skills_locked`. */
   frozen?: boolean;
   /** When the FIRST snapshot was taken, or null. */
@@ -119,6 +135,7 @@ export function JobPublishCard({
   const [publishing, setPublishing] = React.useState(false);
   const [refusal, setRefusal] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
+  const [confirming, setConfirming] = React.useState(false);
 
   const onSetupRef = React.useRef(onSetup);
   onSetupRef.current = onSetup;
@@ -143,6 +160,7 @@ export function JobPublishCard({
   }, [load, reloadKey]);
 
   const publish = async () => {
+    setConfirming(false);
     setPublishing(true);
     setRefusal(null);
     try {
@@ -186,8 +204,9 @@ export function JobPublishCard({
       <CardHeader>
         <CardTitle>Publish</CardTitle>
         <CardDescription>
-          A job goes live once its description and skills are saved. Read the
-          final job posting above before publishing.
+          A job goes live once its description and skills are saved, and is
+          locked when it is published. Read the final job posting before
+          publishing.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
@@ -280,7 +299,7 @@ export function JobPublishCard({
                   <Button
                     className="gap-1.5"
                     disabled={publishing || Boolean(setup.publish_blocked_reason)}
-                    onClick={() => void publish()}
+                    onClick={() => setConfirming(true)}
                   >
                     {publishing ? (
                       <Loader2
@@ -303,6 +322,22 @@ export function JobPublishCard({
           </>
         )}
       </CardContent>
+      <Dialog open={confirming} onOpenChange={setConfirming}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Publish and lock this job</DialogTitle>
+            <DialogDescription>{PUBLISH_AND_LOCK_SENTENCE}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirming(false)}>
+              Go back and edit
+            </Button>
+            <Button onClick={() => void publish()} disabled={publishing}>
+              Publish and lock
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

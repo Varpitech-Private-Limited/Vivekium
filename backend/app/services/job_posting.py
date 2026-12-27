@@ -367,3 +367,82 @@ def describe(job: Any, now: datetime | None = None) -> PostingWindow:
         closed_at=closed,
         closed_reason=field("closed_reason"),
     )
+
+
+# ── The job's 30 days and its hold (build document section 9) ────────────────
+
+VALIDITY_DRAFT = "draft"
+VALIDITY_ACTIVE = "active"
+VALIDITY_ON_HOLD = "on_hold"
+VALIDITY_CLOSED = "closed"
+VALIDITY_OVER = "over"
+
+#: A candidate who has not started cannot start; one already taking it can finish.
+START_ON_HOLD_DETAIL = (
+    "This job is on hold, so this assessment cannot be started now. You can start "
+    "it once the hiring team takes the job off hold."
+)
+START_OVER_DETAIL = "The 30 days for this job are over, so this assessment can no longer be started."
+INVITE_ON_HOLD_DETAIL = "This job is on hold, so nobody can be sent the assessment until the hold is removed."
+INVITE_OVER_DETAIL = (
+    "30 days are over for this job, so no new assessment can be sent. Activate it "
+    "as a new job to send more."
+)
+
+
+@dataclass(frozen=True)
+class Validity:
+    """Where a job is in its 30 days. Hold and Close never stop the count."""
+
+    state: str
+    days_left: int
+    #: The days-left line the job page and the job list show verbatim, or
+    #: None for a draft.
+    sentence: str | None
+
+    @property
+    def over(self) -> bool:
+        return self.state == VALIDITY_OVER
+
+
+def validity(job: Any, now: datetime | None = None) -> Validity:
+    """The job's validity from its row (ORM object or mapping)."""
+    def field(name: str) -> Any:
+        return job.get(name) if isinstance(job, dict) else getattr(job, name, None)
+
+    if field("ratified_at") is None:
+        return Validity(VALIDITY_DRAFT, 0, None)
+    now = _aware(now) or datetime.now(timezone.utc)
+    start = _aware(field("posting_start_date"))
+    end = _aware(field("posting_end_date")) or (posting_end(start) if start else None)
+    if end is None or now > end:
+        return Validity(VALIDITY_OVER, 0, "30 days are over for this job")
+    left = days_remaining(end, now)
+    sentence = f"{left} {'day' if left == 1 else 'days'} left for this job"
+    if field("closed_at") is not None:
+        return Validity(VALIDITY_CLOSED, left, sentence)
+    if field("held_at") is not None:
+        return Validity(VALIDITY_ON_HOLD, left, sentence)
+    return Validity(VALIDITY_ACTIVE, left, sentence)
+
+
+def start_refusal(job: Any, now: datetime | None = None) -> str | None:
+    """Why a candidate who has NOT started may not start, or None. Closure and
+    archiving are refused by the caller with its own sentence."""
+    state = validity(job, now).state
+    if state == VALIDITY_ON_HOLD:
+        return START_ON_HOLD_DETAIL
+    if state == VALIDITY_OVER:
+        return START_OVER_DETAIL
+    return None
+
+
+def invitation_refusal(job: Any, now: datetime | None = None) -> str | None:
+    """Why no new assessment may be sent, or None. Closure is refused by the
+    caller with its own sentence."""
+    state = validity(job, now).state
+    if state == VALIDITY_ON_HOLD:
+        return INVITE_ON_HOLD_DETAIL
+    if state == VALIDITY_OVER:
+        return INVITE_OVER_DETAIL
+    return None

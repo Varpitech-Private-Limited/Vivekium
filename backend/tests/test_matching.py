@@ -1,7 +1,7 @@
 """The matching run's pure parts, and the legacy read side it still carries.
 
-The run itself (retrieval by candidate, the resume the link carries, sourced
-databank links, the skills gate, degradation) is exercised over a real
+The run itself (retrieval by candidate, the resume the link carries, nobody
+added to the job, the skills gate, degradation) is exercised over a real
 database in `tests/test_yukti_run_matching_db.py`. Here:
 
 * the lexical stage's query builder: ontology-expanded and OR-ed
@@ -80,6 +80,9 @@ def test_the_legacy_read_side_is_gone():
         "COMMENT_MAX_WORDS",
         "_PAD_CLAUSES",
         "WEIGHTS",
+        # A run adds nobody to a job (build document section 1, item 13).
+        "DATABANK_REMARK",
+        "_databank_profiles",
     ):
         assert not hasattr(matching, name), name
 
@@ -90,7 +93,6 @@ def test_the_sentences_a_recruiter_reads_carry_no_number_and_no_em_dash():
         matching.JOB_NOT_OPEN,
         matching.ALREADY_RUNNING,
         matching.EMBEDDING_DEGRADED,
-        matching.DATABANK_REMARK,
     )
     for sentence in sentences:
         assert not any(ch.isdigit() for ch in sentence), sentence

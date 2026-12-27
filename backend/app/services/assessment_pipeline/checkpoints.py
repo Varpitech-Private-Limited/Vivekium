@@ -45,12 +45,11 @@ STAGE_COMPOSED = "composed"
 
 def digest(inputs: AssessmentInputs) -> str:
     """What the stored stage was made from: the conversation, the questions,
-    the answers graded and the conduct steps."""
+    and the answers graded."""
     material = {
         "conversation": str(inputs.conversation.id),
         "questions": sorted(str(question.id) for question in inputs.questions),
         "answers": {key: list(value) for key, value in sorted(inputs.answers.items())},
-        "conduct_steps": inputs.conduct_steps,
     }
     return hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()
 

@@ -61,7 +61,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.dual_mode import MODE_CONVERSATIONAL
 from app.models.email_log import EMAIL_TYPE_ASSESSMENT_INVITATION
 from app.models.enums import Role
-from app.services import candidate_identity, evaluation_cycles
+from app.services import candidate_identity, evaluation_cycles, job_posting
 from app.services import hiring_pipeline as pipeline
 from app.services.audit import audit
 from app.services.yukti import projection
@@ -85,10 +85,6 @@ NOT_READY_DETAIL = (
     "screen before inviting candidates."
 )
 ALREADY_SENT_DETAIL = "The assessment email was already sent to this candidate for this job."
-EXPIRED_DETAIL = (
-    "This job's 30 days are over, so no new assessment can be sent. The team "
-    "can still read and compare the reports."
-)
 CLOSED_DETAIL = (
     "This job is closed, so nobody new can be invited to its assessment. Its "
     "assessment records are no longer available to the team, and a report "
@@ -144,7 +140,8 @@ async def invite_batch(
         await session.execute(
             text(
                 "SELECT id, tenant_id, assessment_grade, assessment_status, "
-                "       closed_at, posting_end_date "
+                "       closed_at, held_at, ratified_at, "
+                "       posting_start_date, posting_end_date "
                 "FROM jobs WHERE id = :jid"
             ),
             {"jid": str(job_id)},
@@ -155,8 +152,10 @@ async def invite_batch(
         raise InvitationRefused(404, "Job not found")
     if job["closed_at"] is not None:
         raise InvitationRefused(409, CLOSED_DETAIL)
-    if job["posting_end_date"] is not None and job["posting_end_date"] < now:
-        raise InvitationRefused(409, EXPIRED_DETAIL)
+    # On hold, or past its 30 days: nothing new is sent (build document section 9).
+    refused = job_posting.invitation_refusal(dict(job), now)
+    if refused is not None:
+        raise InvitationRefused(409, refused)
     if job["assessment_status"] != READY_FOR_CANDIDATES:
         raise InvitationRefused(409, NOT_READY_DETAIL)
 

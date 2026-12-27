@@ -8,14 +8,14 @@ move together position by position. The next-round labels of V-29 are the
 third word set and live beside them.
 
 The publishers are the report's `rating_label`, the ranked table's AI Match
-word (`yukti.ranking.grade_word`) and the V-HINT grading module, and every one
+word (`yukti.ranking.grade_word`), and every one
 is swept here rather than spot-checked in its own file, because a per-module
 test is exactly what was in place while two of them disagreed.
 
 Full-range, not sampled: a boundary bug is a bug at one point.
 """
 from app.services import functional_assessment, rating
-from app.services.vhint import grading
+from app.services.vhint import grades as vhint_grades
 from app.services.yukti import ranking
 
 #: 0.0 to 100.0 in tenths.
@@ -54,10 +54,11 @@ def test_the_two_sets_move_together_at_every_point() -> None:
         assert rating.GRADES.index(phrase) == rating.PARAMETER_GRADES.index(word), f"at {score}"
 
 
-def test_the_vhint_grader_uses_the_match_words() -> None:
-    for score in SCORES:
-        assert grading.match_word(score) == rating.grade_for_percent(score), f"at {score}"
-    assert grading.match_word(None) == "Not assessed"
+def test_the_vhint_grades_are_words_with_no_cut_points() -> None:
+    """V-HINT 5.0 grades are the five words of the Final Build Document section
+    7, given per sub-parameter and combined in order; no score turns into one."""
+    assert vhint_grades.ALL_GRADES == ("Very High", "High", "Medium", "Low", "Not enough information")
+    assert not hasattr(vhint_grades, "grade_for_percent")
 
 
 def test_none_in_none_out() -> None:
@@ -86,7 +87,7 @@ def test_the_cut_points_are_ninety_seventyfive_sixty() -> None:
 
 def test_no_publisher_carries_its_own_cut_points() -> None:
     """One implementation per concept: cut-points live in rating.py only."""
-    for module in (ranking, functional_assessment, grading):
+    for module in (ranking, functional_assessment, vhint_grades):
         for banned in ("HIGHLY_THRESHOLD", "MODERATELY_THRESHOLD", "MATCHING_THRESHOLD"):
             assert not hasattr(module, banned), (
                 f"{module.__name__} re-declared {banned}; cut-points live in rating.py"

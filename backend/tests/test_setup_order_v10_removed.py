@@ -102,7 +102,8 @@ def test_the_replacements_are_live() -> None:
     from app.services import assessment_contract, generation_sufficiency, skills
 
     assert callable(skills.after_jd_saved)
-    assert callable(assessment_contract.freeze_at_application)
+    assert callable(assessment_contract.freeze_at_publish)
+    assert not hasattr(assessment_contract, "freeze_at_application")
     assert "skills.jd_too_thin" in generation_sufficiency.EMPTY_STATE_COPY
     assert jobs.PUBLISH_STEP_JD and jobs.PUBLISH_STEP_SKILLS
     assert not hasattr(jobs, "PUBLISH_STEP_SWOT")

@@ -758,6 +758,17 @@ def _stub_publish_deps(monkeypatch) -> dict:
         return None
 
     monkeypatch.setattr(jobs_api.hiring_approvals, "publication_refusal", _no_approval)
+
+    async def _no_freeze(session, job, **_kwargs):
+        return None
+
+    async def _no_event(session, job, kind, **_kwargs):
+        return None
+
+    # The lock at publication and its event have their own suites
+    # (`test_job_lock_at_publish.py`, `test_job_validity.py`).
+    monkeypatch.setattr(jobs_api.assessment_contract, "freeze_at_publish", _no_freeze)
+    monkeypatch.setattr(jobs_api.job_lifecycle, "record", _no_event)
     # The agreed results have their own suite (`test_job_setup_agreed_results_db.py`).
     monkeypatch.setattr(jobs_api.vhint_job_settings, "agreed_results_refusal", _no_approval)
     monkeypatch.setattr(jobs_api.vhint_job_settings, "get", lambda session, job_id: _no_approval(session, None))
