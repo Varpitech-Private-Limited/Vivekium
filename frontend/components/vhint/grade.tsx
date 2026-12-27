@@ -4,6 +4,7 @@ import * as React from "react";
 
 import { bandClassName } from "@/components/rating-label";
 import { cn } from "@/lib/utils";
+import { GRADE_WORDS, gradeReach, type Grade, type Proof } from "@/lib/vhint-v14";
 import { MATCH_WORDS, reach, type Match } from "@/lib/vhint-report";
 
 /** A circle filled by quarters: full, three, two, one; a broken ring when not assessed. */
@@ -53,6 +54,7 @@ export function GradeChip({ grade, className }: { grade: Match; className?: stri
 }
 
 type Axis = { label: string; grade: Match };
+type Measured = { label: string; grade: string };
 
 /** The most that fits beside the chart. */
 const LINE = 15;
@@ -78,7 +80,18 @@ const RADIUS = 92;
  * that was not assessed has a hollow point at the centre. The same words are
  * its text alternative, and `GradeBars` beside it lists them in view.
  */
-export function RadarChart({ axes, name }: { axes: Axis[]; name: string }) {
+export function RadarChart({
+  axes,
+  name,
+  measure = (grade) => reach(grade as Match),
+  className,
+}: {
+  axes: Measured[];
+  name: string;
+  /** How far an axis reaches for its grade, out of four. */
+  measure?: (grade: string) => number;
+  className?: string;
+}) {
   if (axes.length < 3) return null;
   const point = (index: number, fraction: number): [number, number] => {
     const angle = (index / axes.length) * 2 * Math.PI - Math.PI / 2;
@@ -90,7 +103,7 @@ export function RadarChart({ axes, name }: { axes: Axis[]; name: string }) {
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       role="img"
       aria-label={`${name}. ${axes.map((axis) => `${axis.label}: ${axis.grade}`).join(". ")}.`}
-      className="mx-auto block h-auto w-full max-w-[28rem]"
+      className={cn("mx-auto block h-auto w-full max-w-[28rem]", className)}
     >
       {MATCH_WORDS.map((word, ring) => (
         <polygon
@@ -106,13 +119,13 @@ export function RadarChart({ axes, name }: { axes: Axis[]; name: string }) {
         return <line key={axis.label} x1={WIDTH / 2} y1={HEIGHT / 2} x2={x} y2={y} className="stroke-border" strokeWidth="1" />;
       })}
       <polygon
-        points={path(axes.map((axis) => reach(axis.grade) / 4))}
+        points={path(axes.map((axis) => measure(axis.grade) / 4))}
         className="fill-violet-600/20 stroke-violet-600"
         strokeWidth="2"
         strokeLinejoin="round"
       />
       {axes.map((axis, index) => {
-        const [x, y] = point(index, reach(axis.grade) / 4);
+        const [x, y] = point(index, measure(axis.grade) / 4);
         const [lx, ly] = point(index, 1.16);
         const lines = wrap(axis.label);
         const side = Math.abs(lx - WIDTH / 2) < 12 ? "middle" : lx > WIDTH / 2 ? "start" : "end";
@@ -125,7 +138,7 @@ export function RadarChart({ axes, name }: { axes: Axis[]; name: string }) {
               cx={x}
               cy={y}
               r="4.5"
-              className={reach(axis.grade) ? "fill-violet-600 stroke-surface" : "fill-surface stroke-ink"}
+              className={measure(axis.grade) ? "fill-violet-600 stroke-surface" : "fill-surface stroke-ink"}
               strokeWidth="2"
             />
             <text textAnchor={side} fontSize="13" className="fill-ink">
@@ -166,5 +179,50 @@ export function GradeBars({ rows, label }: { rows: Axis[]; label: string }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+const GRADE_TONE: Record<Grade, string> = {
+  "Very High": "border-rating-1-bg bg-rating-1-bg text-rating-1",
+  High: "border-rating-2-bg bg-rating-2-bg text-rating-2",
+  Medium: "border-rating-3-bg bg-rating-3-bg text-rating-3",
+  Low: "border-rating-5-bg bg-rating-5-bg text-rating-5",
+  "Not enough information": "border-dashed border-ink/50 bg-transparent text-ink",
+};
+
+/** A grade word in its chip. Very High is the deepest violet; Not enough information is a dashed outline. */
+export function GradeWord({ grade, className }: { grade: Grade; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-block whitespace-nowrap rounded-full border px-3 py-0.5 text-body-sm font-semibold",
+        GRADE_TONE[grade] ?? GRADE_TONE["Not enough information"],
+        className
+      )}
+    >
+      {grade}
+    </span>
+  );
+}
+
+/** The proof level beside a grade: Shown, Only stated or Not shown. */
+export function ProofTag({ proof }: { proof: Proof }) {
+  return (
+    <span className="whitespace-nowrap rounded-full border border-border px-2.5 py-0.5 text-body-sm font-semibold text-muted-foreground">
+      <span className="sr-only">Proof: </span>
+      {proof}
+    </span>
+  );
+}
+
+/** Four blocks, filled from the left as far as the grade reaches. Drawing only; the word is beside it. */
+export function GradeScale({ grade }: { grade: Grade }) {
+  const filled = gradeReach(grade);
+  return (
+    <span aria-hidden="true" className="grid w-20 grid-cols-4 gap-1">
+      {GRADE_WORDS.map((word, index) => (
+        <span key={word} className={cn("h-2 rounded-full", index < filled ? "bg-violet-600" : "bg-ink/10")} />
+      ))}
+    </span>
   );
 }
