@@ -200,6 +200,48 @@ def test_prose_with_commas_is_not_a_table() -> None:
     assert job_settings.clean_sheet_text(text) == text
 
 
+# The allowlist: only measured columns, only free text with no personal word.
+
+
+def test_a_colon_inside_a_header_cell_still_opens_the_table() -> None:
+    sheet = "Name: | KRA: | Target: | Comments:\nRavi Kumar | Collections closed | In 30 days | Good"
+    assert job_settings.clean_sheet_text(sheet) == (
+        "KRA: | Target:\nCollections closed | In 30 days"
+    )
+
+
+def test_a_comma_space_table_keeps_only_measured_columns() -> None:
+    sheet = "Name, KRA, Target, Rating\nRavi Kumar, Collections closed, In 30 days, 4"
+    cleaned = job_settings.clean_sheet_text(sheet)
+    assert cleaned == "KRA | Target\nCollections closed | In 30 days"
+
+
+def test_an_unknown_rating_label_is_dropped_with_its_column() -> None:
+    sheet = "KRA\tQ1 Target\tQ1 Rating\tQ2 Score\nCollections closed\tIn 30 days\t4\t5"
+    assert job_settings.clean_sheet_text(sheet) == (
+        "KRA | Q1 Target\nCollections closed | In 30 days"
+    )
+
+
+def test_personal_prose_is_dropped_whole() -> None:
+    assert job_settings.clean_sheet_text("Employee name, Ravi Kumar, Rating 4") == ""
+
+
+def test_a_pipe_table_keeps_only_kra_and_target() -> None:
+    sheet = "\n".join([
+        "Name | KRA | Target | Rating | Comments",
+        "Ravi Kumar | Collections closed | In 30 days | 4 | Great work",
+    ])
+    assert job_settings.clean_sheet_text(sheet) == (
+        "KRA | Target\nCollections closed | In 30 days"
+    )
+
+
+def test_rows_under_no_recognised_header_are_dropped() -> None:
+    sheet = "Person\tArea\tMark\nRavi Kumar\tCollections\t4"
+    assert job_settings.clean_sheet_text(sheet) == ""
+
+
 async def test_suggested_results_are_results_not_duties_and_carry_no_target(monkeypatch) -> None:
     """Item 15: a duty is sent back, and a target the model writes anyway is dropped."""
     replies = iter([
