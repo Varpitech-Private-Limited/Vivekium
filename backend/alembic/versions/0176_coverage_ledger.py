@@ -1,7 +1,7 @@
 """The interview's coverage ledger and the employer's extra time.
 
 Revision ID: 0176_coverage_ledger
-Revises: 0172_outcome_records
+Revises: 0174_agreed_results
 
 Two nullable columns on `assessment_conversations`, additive:
 
@@ -24,7 +24,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0176_coverage_ledger"
-down_revision = "0172_outcome_records"
+down_revision = "0174_agreed_results"
 branch_labels = None
 depends_on = None
 

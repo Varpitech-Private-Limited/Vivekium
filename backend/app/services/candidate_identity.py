@@ -47,10 +47,9 @@ from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import superadmin_scope
 from app.core.security import _ORG_ROLES
 from app.models.candidate import Candidate, JobCandidateLink
-from app.models.enums import PipelineStatus, Role, UserStatus
+from app.models.enums import PipelineStatus, UserStatus
 from app.models.user import User
 from app.services import engagement
 from app.services.audit import audit
@@ -108,8 +107,9 @@ async def company_account_email(
     learns their own address is a company account.
 
     A seat counts when it is active and proven (a verified address or a bound
-    identity), so an invitation nobody accepted blocks nothing. Nor does a
-    person who already applies as a candidate under the address.
+    identity), so an invitation nobody accepted blocks nothing. The answer
+    reads only the asking tenant's own rows: whether a candidate account exists
+    elsewhere never changes what an employer is told.
     """
     address = normalise_email(email)
     if address is None:
@@ -126,22 +126,7 @@ async def company_account_email(
         )
         .limit(1)
     )
-    if seat.first() is None:
-        return False
-    # Candidate accounts have no tenant, so the tenant session cannot see them.
-    async with AsyncSession(bind=session.bind) as other, other.begin():
-        async with superadmin_scope(other):
-            user = select(User.id).where(
-                func.lower(User.email) == address,
-                User.role == Role.candidate,
-                User.status != UserStatus.disabled,
-            )
-            record = select(Candidate.id).where(
-                func.lower(Candidate.email) == address,
-                Candidate.user_id.is_not(None),
-            )
-            candidate = await other.execute(select(or_(user.exists(), record.exists())))
-            return not candidate.scalar_one()
+    return seat.first() is not None
 
 
 async def resolve_candidate_id(
