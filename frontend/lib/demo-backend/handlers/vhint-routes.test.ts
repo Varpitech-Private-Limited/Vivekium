@@ -148,6 +148,14 @@ describe("V-HINT demo routes", () => {
     }
   });
 
+  it("writes a failed report again on Try again, and refuses one that has not failed", async () => {
+    const tried = await call("POST", "/api/v2/vhint/links/app-uday-qa/retry");
+    expect(tried.body).toMatchObject({ state: "being_written" });
+    expect((await call("GET", "/api/v2/vhint/links/app-uday-qa/state")).body.state).toBe("being_written");
+    expect((await call("POST", "/api/v2/vhint/links/app-uday-qa/retry")).status).toBe(409);
+    expect((await call("POST", "/api/v2/vhint/links/app-nisha-qa/retry")).status).toBe(409);
+  });
+
   it("asks what the person may do on that job, not on their account", async () => {
     as("p-manager");
     // Given on the Senior Backend Engineer job, and part of no Hiring Manager's account.

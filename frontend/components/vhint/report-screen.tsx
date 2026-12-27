@@ -10,7 +10,7 @@ import { FileClock } from "lucide-react";
 import { AiActivityIndicator, useAiActivity } from "@/components/ai-activity";
 import { AssessmentVideoSection } from "@/components/assessment-video-section";
 import { VivekiumAiMark } from "@/components/brand";
-import { EmptyState, ErrorState, LoadingText } from "@/components/page-primitives";
+import { EmptyState, ErrorState, InlineError, LoadingText } from "@/components/page-primitives";
 import { ReportAccessPanel, useReportAccess } from "@/components/report-access-panel";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
@@ -115,6 +115,31 @@ function WritingProgress({
   );
 }
 
+/** Orders a failed report written again, then asks where it stands, which shows its progress. */
+function RetryReport({ url, onDone }: { url: string; onDone: () => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const retry = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`${url}/retry`, { method: "POST" });
+      onDone();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The report could not be ordered again. Please try again.");
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <Button variant="outline" disabled={busy} onClick={() => void retry()}>
+        Try again
+      </Button>
+      {error ? <InlineError>{error}</InlineError> : null}
+    </div>
+  );
+}
+
 /** Somebody who may record a decision but not read the report gets the decision alone. */
 const isReport = (value: VHintReportResponse): boolean => Boolean((value as Partial<VHintReport>).overall);
 
@@ -179,12 +204,10 @@ export function VHintReportScreen({
           description={[failure.message, ...failure.waitingFor].join(" ")}
           action={again("Check again")}
         />
+      ) : failure?.kind === "not written" ? (
+        <ErrorState title="Report failed" description={failure.message} action={<RetryReport url={url} onDone={reload} />} />
       ) : failure ? (
-        <ErrorState
-          title={failure.kind === "not written" ? "The report could not be written" : "The report could not be opened"}
-          description={failure.message}
-          action={again(failure.kind === "not written" ? "Check again" : "Try again")}
-        />
+        <ErrorState title="The report could not be opened" description={failure.message} action={again("Try again")} />
       ) : report ? null : (
         <LoadingText lines={12} label="Loading the report" />
       )}

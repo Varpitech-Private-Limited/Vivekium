@@ -489,6 +489,18 @@ route("GET", `${V}/links/:id/state`, ({ params }): ReportState => {
   };
 });
 
+/** Try again on a failed report: it is written again, so it reads as being written. */
+route("POST", `${V}/links/:id/retry`, ({ params }): ReportState => {
+  update((draft) => {
+    const member = staff(draft);
+    need(draft, member, "view_candidate_reports", params.id);
+    const { assessment } = shared(employerApplication(draft, member, params.id));
+    if (assessment.unwritten !== "failed") throw refuse(409, "This report has not failed, so there is nothing to try again.");
+    assessment.unwritten = "writing";
+  });
+  return { state: "being_written", message: "The V-HINT Analysis is being written.", waiting_for: [] };
+});
+
 route("POST", `${V}/links/:id/manager-decision`, ({ params, body }) => {
   const { decision, reason } = (body ?? {}) as { decision?: string; reason?: string | null };
   let out: VHintReportResponse | null = null;
