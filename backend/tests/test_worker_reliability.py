@@ -140,6 +140,15 @@ async def test_a_vhint_suggestion_holds_no_transaction_across_the_model(
             change=job_settings.SettingsInput(job_grade="Junior"),
         ),
     )
+    if name == "suggest_job_level":
+        # The rules may already have decided; the model is asked only when not.
+        await fx.run_as(
+            world,
+            lambda s, job: s.execute(
+                sa.text("UPDATE job_vhint_settings SET suggested_level = NULL WHERE job_id = :j"),
+                {"j": job.id},
+            ),
+        )
     await _settle(getattr(tasks, name), str(world.job))
     vendor.assert_nothing_was_held()
 
