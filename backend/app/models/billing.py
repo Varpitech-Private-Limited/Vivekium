@@ -333,9 +333,16 @@ class CreditPurchase(Base, UUIDPKMixin, CreatedAtMixin):
     #: When each Trial reminder went out (7 days and 1 day before the end,
     #: migration 0173). NULL until sent; the sweep sends each once.
     trial_reminder_7_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    #: The buyer's GSTIN as printed on this invoice, written at settlement
-    #: (migration 0173). A later Trial elsewhere is matched against it.
+    #: The buyer's GSTIN as this invoice prints it, written at settlement
+    #: (migration 0173). A Trial elsewhere with the same GSTIN is reviewed,
+    #: never refused.
     buyer_gstin: Mapped[str | None] = mapped_column(String(20))
+    #: A paid Trial's identity keys, written at settlement: the verified
+    #: registration email domain (free mail hosts excluded) and the
+    #: normalised company name. A Trial under another account with either is
+    #: refused (`credit_packs.trial_used_elsewhere`).
+    trial_domain_key: Mapped[str | None] = mapped_column(String(255))
+    trial_name_key: Mapped[str | None] = mapped_column(String(255))
     trial_reminder_1_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

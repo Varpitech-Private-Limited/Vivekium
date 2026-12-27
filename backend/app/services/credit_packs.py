@@ -17,7 +17,9 @@ Settlement is idempotent across Checkout verification and webhook delivery.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -41,13 +43,9 @@ from app.services import credits, gst_invoice, locks, razorpay
 
 log = logging.getLogger(__name__)
 
-TRIAL_ALREADY_BOUGHT = (
-    "The Trial can be bought once per company, and this company has used it. "
-    "Choose another plan."
-)
-#: The refusal when another account of the same company holds the Trial. It
-#: names no other company and no identifier.
-TRIAL_ONCE_PER_COMPANY = "The Trial is available once for each company."
+#: The one refusal for every Trial refusal, this company's own or another
+#: account's: it names no company and hints at none.
+TRIAL_ALREADY_BOUGHT = "The Trial is available once for each company."
 #: The Trial reminders: days before the end at which each goes out.
 TRIAL_REMINDER_DAYS: tuple[int, ...] = (7, 1)
 TRIAL_REMINDER_TASK = "pickready.send_trial_reminders"
@@ -124,75 +122,152 @@ async def _bought(
     return row is not None
 
 
-_TRIAL_ELSEWHERE_SQL = text(
-    """
-    SELECT 1
-      FROM credit_purchases p
-      JOIN billing_plans b ON b.id = p.pack_slug AND b.one_time
-      JOIN tenants t ON t.id = p.tenant_id
-     WHERE p.status = :paid
-       AND p.tenant_id <> CAST(:me AS uuid)
-       AND p.id <> CAST(:exclude AS uuid)
-       AND (lower(t.domain) = :domain
-            OR (:gstin <> '' AND p.buyer_gstin = :gstin))
-     LIMIT 1
-    """
+#: Free and shared mail hosts: a domain anybody can sign up on identifies no
+#: company, so it is never a Trial key.
+FREE_MAIL_HOSTS: frozenset[str] = frozenset(
+    {
+        "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com",
+        "msn.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me",
+        "protonmail.com", "pm.me", "rediffmail.com", "zohomail.com", "zohomail.in",
+        "yandex.com", "mail.com", "gmx.com",
+    }
 )
+#: Hosts free under any country suffix (yahoo.com, yahoo.co.in, ...).
+FREE_MAIL_PREFIXES: tuple[str, ...] = ("yahoo.", "ymail.", "rocketmail.")
+#: Trailing words a company name carries for its legal form.
+COMPANY_SUFFIXES: frozenset[str] = frozenset({"private", "pvt", "limited", "ltd", "llp"})
 
 
-def _trial_identity(tenant: Tenant) -> tuple[str, str]:
-    """The company's verified identifiers: the domain of the email that
-    registered it (verified at registration) and its GSTIN, normalised."""
-    return (tenant.domain or "").strip().lower(), (tenant.gstin or "").strip().upper()
+def is_free_mail_host(domain: str) -> bool:
+    return domain in FREE_MAIL_HOSTS or domain.startswith(FREE_MAIL_PREFIXES)
 
 
-async def _lock_trial_identity(session: AsyncSession, tenant: Tenant) -> None:
-    """Serialise Trial decisions on the company's identity, across accounts:
-    one advisory lock per verified identifier, in sorted order."""
-    domain, gstin = _trial_identity(tenant)
-    keys = sorted(
-        key for key in (f"domain:{domain}" if domain else "", f"gstin:{gstin}" if gstin else "") if key
-    )
-    for key in keys:
-        await locks.advisory_xact_lock(session, locks.TRIAL_IDENTITY, key)
+def normalised_company_name(name: str | None) -> str:
+    """Lowercase, punctuation to spaces, legal-form suffixes removed:
+    "Acme Pvt. Ltd." and "ACME Private Limited" are both "acme"."""
+    words = re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).split()
+    while words and words[-1] in COMPANY_SUFFIXES:
+        words.pop()
+    return " ".join(words)
 
 
-async def trial_used_elsewhere(
-    session: AsyncSession, tenant: Tenant, *, excluding: uuid.UUID | None = None
-) -> bool:
-    """Has the same company bought the Trial under another account? Matched
-    only on verified identifiers: the registering email's domain, or a GSTIN
-    printed on another company's paid Trial invoice (`buyer_gstin`). Asked
-    only at checkout and settlement, under `_lock_trial_identity`; the quote
-    never asks it, so a price list reveals nothing about other accounts.
+@dataclass(frozen=True)
+class TrialKeys:
+    """What identifies a company for the once-per-company Trial: the verified
+    registration email domain (free hosts excluded) and the normalised name.
+    The GSTIN is recorded for review, never a block."""
 
-    No tenant scope can see another company's purchases, so this one read
-    lifts the RLS bypass flag for itself, transaction-local, and puts the
-    previous value back in `finally`. It returns one yes or no.
-    """
-    domain, gstin = _trial_identity(tenant)
+    domain: str
+    name: str
+    gstin: str
+
+    @property
+    def lock_subjects(self) -> list[str]:
+        return sorted(
+            subject
+            for subject in (
+                f"domain:{self.domain}" if self.domain else "",
+                f"name:{self.name}" if self.name else "",
+            )
+            if subject
+        )
+
+
+@asynccontextmanager
+async def _cross_tenant(session: AsyncSession):
+    """Lift the RLS bypass flag for the reads inside, transaction-local, and
+    put the previous value back however they end."""
     previous = (
         await session.execute(text("SELECT current_setting('app.bypass_rls', true)"))
     ).scalar()
     await session.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
     try:
-        row = (
-            await session.execute(
-                _TRIAL_ELSEWHERE_SQL,
-                {
-                    "me": str(tenant.id),
-                    "exclude": str(excluding or uuid.UUID(int=0)),
-                    "domain": domain,
-                    "gstin": gstin,
-                    "paid": PURCHASE_PAID,
-                },
-            )
-        ).first()
+        yield
     finally:
         await session.execute(
             text("SELECT set_config('app.bypass_rls', :v, true)"), {"v": previous or ""}
         )
+
+
+async def trial_keys(session: AsyncSession, tenant: Tenant) -> TrialKeys:
+    """The company's Trial keys. The domain is the one the registration's
+    email proved at code verification (`company_registrations`, readable only
+    in the bypass scope); a company created another way has none."""
+    async with _cross_tenant(session):
+        email = (
+            await session.execute(
+                text(
+                    "SELECT email FROM company_registrations WHERE tenant_id = :t "
+                    "AND email_verified_at IS NOT NULL ORDER BY email_verified_at DESC LIMIT 1"
+                ),
+                {"t": str(tenant.id)},
+            )
+        ).scalar()
+    domain = (email or "").rpartition("@")[2].strip().lower()
+    return TrialKeys(
+        domain="" if not domain or is_free_mail_host(domain) else domain,
+        name=normalised_company_name(tenant.name),
+        gstin=(tenant.gstin or "").strip().upper(),
+    )
+
+
+async def _lock_trial_identity(session: AsyncSession, keys: TrialKeys) -> None:
+    """Serialise Trial decisions on the company's identity across accounts:
+    one advisory lock per key, in sorted order."""
+    for subject in keys.lock_subjects:
+        await locks.advisory_xact_lock(session, locks.TRIAL_IDENTITY, subject)
+
+
+_OTHER_TRIALS = """
+    SELECT p.id, p.tenant_id
+      FROM credit_purchases p
+      JOIN billing_plans b ON b.id = p.pack_slug AND b.one_time
+     WHERE p.status = :paid
+       AND p.tenant_id <> CAST(:me AS uuid)
+       AND p.id <> CAST(:exclude AS uuid)
+"""
+
+
+async def trial_used_elsewhere(
+    session: AsyncSession, keys: TrialKeys, tenant_id: uuid.UUID, *, excluding: uuid.UUID | None = None
+) -> bool:
+    """Has another account bought the Trial with the same verified domain or
+    the same normalised name? Asked only at checkout and settlement, under
+    `_lock_trial_identity`; the quote never asks it. One yes or no."""
+    if not keys.domain and not keys.name:
+        return False
+    async with _cross_tenant(session):
+        row = (
+            await session.execute(
+                text(
+                    _OTHER_TRIALS
+                    + " AND ((:domain <> '' AND p.trial_domain_key = :domain)"
+                    "      OR (:name <> '' AND p.trial_name_key = :name)) LIMIT 1"
+                ),
+                {
+                    "paid": PURCHASE_PAID, "me": str(tenant_id),
+                    "exclude": str(excluding or uuid.UUID(int=0)),
+                    "domain": keys.domain, "name": keys.name,
+                },
+            )
+        ).first()
     return row is not None
+
+
+async def _gstin_on_another_trial(
+    session: AsyncSession, keys: TrialKeys, tenant_id: uuid.UUID, purchase_id: uuid.UUID
+) -> uuid.UUID | None:
+    """Another account's paid Trial printed with this GSTIN: never a block (a
+    GSTIN one company types can belong to another), only a review."""
+    if not keys.gstin:
+        return None
+    async with _cross_tenant(session):
+        return (
+            await session.execute(
+                text(_OTHER_TRIALS + " AND p.buyer_gstin = :gstin LIMIT 1"),
+                {"paid": PURCHASE_PAID, "me": str(tenant_id), "exclude": str(purchase_id), "gstin": keys.gstin},
+            )
+        ).scalar()
 
 
 async def quote(session: AsyncSession, tenant: Tenant) -> list[PlanQuote]:
@@ -229,13 +304,14 @@ async def _purchasable(
         # Held to commit: the second of two racing free checkouts waits, then
         # sees the first one's settled Trial.
         await locks.advisory_xact_lock(session, locks.ONE_TIME_PLAN, tenant.id)
-        await _lock_trial_identity(session, tenant)
+        keys = await trial_keys(session, tenant)
+        await _lock_trial_identity(session, keys)
         # Two gateway Trial orders opened before either is paid are both
         # allowed here; `settle_purchase` grants only the first to be paid.
-        if await _bought(session, tenant.id, plan.id):
+        if await _bought(session, tenant.id, plan.id) or await trial_used_elsewhere(
+            session, keys, tenant.id
+        ):
             raise ValueError(TRIAL_ALREADY_BOUGHT)
-        if await trial_used_elsewhere(session, tenant):
-            raise ValueError(TRIAL_ONCE_PER_COMPANY)
     return plan
 
 
@@ -393,16 +469,17 @@ async def settle_purchase(
     """
     plan = await session.get(BillingPlan, purchase.pack_slug)
     buyer = await session.get(Tenant, purchase.tenant_id)
-    if plan is not None and plan.one_time:
+    keys = await trial_keys(session, buyer) if buyer is not None else TrialKeys("", "", "")
+    trial = plan is not None and plan.one_time
+    if trial:
         await locks.advisory_xact_lock(session, locks.ONE_TIME_PLAN, purchase.tenant_id)
-        if buyer is not None:
-            await _lock_trial_identity(session, buyer)
+        await _lock_trial_identity(session, keys)
         # Asked again under the identity locks: another account of the same
-        # company may have settled its Trial since this order was opened.
-        if await _bought(session, purchase.tenant_id, plan.id, excluding=purchase.id) or (
-            buyer is not None
-            and await trial_used_elsewhere(session, buyer, excluding=purchase.id)
-        ):
+        # company may have settled its Trial since this order was opened. A
+        # payment captured for it is logged below for the refund.
+        if await _bought(
+            session, purchase.tenant_id, plan.id, excluding=purchase.id
+        ) or await trial_used_elsewhere(session, keys, purchase.tenant_id, excluding=purchase.id):
             log.error(
                 "billing.second_trial_payment_needs_refund purchase=%s tenant=%s payment=%s",
                 purchase.id, purchase.tenant_id, payment_id,
@@ -411,7 +488,8 @@ async def settle_purchase(
     won = (
         await session.execute(
             text(
-                "UPDATE credit_purchases SET status = :paid, buyer_gstin = :gstin "
+                "UPDATE credit_purchases SET status = :paid, buyer_gstin = :gstin, "
+                "trial_domain_key = :domain, trial_name_key = :name "
                 "WHERE id = :id AND status IN (:created, :failed) RETURNING id"
             ),
             {
@@ -419,9 +497,10 @@ async def settle_purchase(
                 "created": PURCHASE_CREATED,
                 "failed": PURCHASE_FAILED,
                 "id": str(purchase.id),
-                # The GSTIN printed on this invoice: what a later Trial
-                # elsewhere is matched against.
-                "gstin": (_trial_identity(buyer)[1] or None) if buyer is not None else None,
+                # The GSTIN this invoice prints, and the Trial's identity keys.
+                "gstin": keys.gstin or None,
+                "domain": (keys.domain or None) if trial else None,
+                "name": (keys.name or None) if trial else None,
             },
         )
     ).first()
@@ -445,6 +524,23 @@ async def settle_purchase(
         validity_days=purchase.credit_validity_days,
         validity_months=purchase.credit_validity_months,
     )
+
+    if trial:
+        other = await _gstin_on_another_trial(session, keys, purchase.tenant_id, purchase.id)
+        if other is not None:
+            # Allowed, and put in front of a person: the same GSTIN printed on
+            # another account's Trial invoice.
+            log.warning(
+                "trial.review gstin_match purchase=%s tenant=%s other_purchase=%s",
+                purchase.id, purchase.tenant_id, other,
+            )
+            from app.services.audit import audit
+
+            await audit(
+                session, tenant_id=purchase.tenant_id, actor_user_id=None,
+                action="trial_review_gstin_match", target_type="credit_purchase",
+                target_id=purchase.id, metadata={"other_purchase_id": str(other)},
+            )
 
     # Rule 1 + Rule 6 on the tenant, in one statement. trial_used goes TRUE on
     # any first settled purchase (trial or not: either way the trial window is
@@ -605,12 +701,14 @@ def validity_phrase(purchase: CreditPurchase) -> str | None:
     return None
 
 
-def bill_to(tenant: Tenant) -> gst_invoice.BillTo:
-    """The buyer block, from the company's own billing details."""
+def bill_to(tenant: Tenant, gstin: str | None) -> gst_invoice.BillTo:
+    """The buyer block: name and address from the company's billing details,
+    the GSTIN as stored on the purchase at settlement (`buyer_gstin`), the
+    same value the Trial review reads."""
     return gst_invoice.BillTo(
         name=tenant.billing_legal_name or tenant.name,
         address=tenant.billing_address or "",
-        gstin=tenant.gstin or "",
+        gstin=gstin or "",
         state_code=tenant.billing_state_code or "",
     )
 
@@ -632,9 +730,9 @@ def purchase_invoice(
 ) -> gst_invoice.Invoice:
     """The GST tax invoice for a settled purchase (§5.2, §7.3).
 
-    Amounts and terms come from the STORED purchase row. Only the bill-to block
-    is read live: a company that completes its billing details later gets them
-    on the invoice it downloads.
+    Amounts, terms and the GSTIN come from the STORED purchase row
+    (`buyer_gstin`, written at settlement). The name and address are read
+    live: a company that completes them later gets them on the invoice.
     """
     if plan_name is not None:
         description = f"Vivekium credits: {plan_name}"
@@ -669,7 +767,7 @@ def purchase_invoice(
     return gst_invoice.build_invoice(
         number=purchase.invoice_number or "",
         issued=gst_invoice.issue_date(purchase.paid_at or purchase.created_at),
-        bill_to=bill_to(tenant),
+        bill_to=bill_to(tenant, purchase.buyer_gstin),
         lines=lines,
         grand_total_inr=purchase.total_inr,
         terms=terms,

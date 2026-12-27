@@ -15,8 +15,12 @@ document 2026-12-27, sections 1 item 2, 11 and 15).
    reserved atomically at the grading gate, settled when the report is
    written, released when it fails. Tenant table: RLS policy and grant.
 4. `credit_purchases.trial_reminder_7_sent_at` and `trial_reminder_1_sent_at`:
-   each Trial reminder is sent once; `buyer_gstin`: the GSTIN printed on the
-   invoice, the verified identifier a Trial elsewhere is matched against.
+   each Trial reminder is sent once. `buyer_gstin`: the GSTIN the invoice
+   prints (backfilled from the company's GSTIN for paid purchases).
+   `trial_domain_key` and `trial_name_key`: a paid Trial's verified
+   registration email domain (free mail hosts excluded) and normalised
+   company name, what a Trial under another account is refused on
+   (backfilled for paid Trials).
 5. `jobs.credit_cost_per_report` holds 1, 2 or 4 (the level's credits, fixed
    at publish); the retired STEM rate of 1.5 becomes the 1 it was charged at.
 6. DATA FIX (item 2). Every credit charged at completion for an application
@@ -119,6 +123,60 @@ SELECT gen_random_uuid(), tenant_id, NULL, 'credit_returned_report_not_ready',
 """
 
 
+#: As `services/credit_packs` on 2026-12-28 (a dated copy: a migration never
+#: imports the application).
+_FREE_MAIL_HOSTS = frozenset(
+    {
+        "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com",
+        "msn.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me",
+        "protonmail.com", "pm.me", "rediffmail.com", "zohomail.com", "zohomail.in",
+        "yandex.com", "mail.com", "gmx.com",
+    }
+)
+_FREE_MAIL_PREFIXES = ("yahoo.", "ymail.", "rocketmail.")
+_SUFFIXES = frozenset({"private", "pvt", "limited", "ltd", "llp"})
+
+
+def _name_key(name):
+    import re
+
+    words = re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).split()
+    while words and words[-1] in _SUFFIXES:
+        words.pop()
+    return " ".join(words) or None
+
+
+def _domain_key(email):
+    domain = (email or "").rpartition("@")[2].strip().lower()
+    if not domain or domain in _FREE_MAIL_HOSTS or domain.startswith(_FREE_MAIL_PREFIXES):
+        return None
+    return domain
+
+
+def _backfill_purchase_identity() -> None:
+    import sqlalchemy as sa
+
+    bind = op.get_bind()
+    bind.execute(sa.text(
+        "UPDATE credit_purchases p SET buyer_gstin = NULLIF(upper(btrim(t.gstin)), '') "
+        "FROM tenants t WHERE t.id = p.tenant_id AND p.status = 'paid'"
+    ))
+    rows = bind.execute(sa.text(
+        "SELECT p.id, t.name, (SELECT r.email FROM company_registrations r "
+        "  WHERE r.tenant_id = p.tenant_id AND r.email_verified_at IS NOT NULL "
+        "  ORDER BY r.email_verified_at DESC LIMIT 1) "
+        "FROM credit_purchases p JOIN tenants t ON t.id = p.tenant_id "
+        "JOIN billing_plans b ON b.id = p.pack_slug AND b.one_time WHERE p.status = 'paid'"
+    )).all()
+    for purchase_id, name, email in rows:
+        bind.execute(
+            sa.text(
+                "UPDATE credit_purchases SET trial_domain_key = :d, trial_name_key = :n WHERE id = :i"
+            ),
+            {"d": _domain_key(email), "n": _name_key(name), "i": purchase_id},
+        )
+
+
 def upgrade() -> None:
     op.execute("SELECT set_config('app.bypass_rls', 'on', true)")
 
@@ -198,12 +256,16 @@ def upgrade() -> None:
         "ALTER TABLE credit_purchases "
         "ADD COLUMN trial_reminder_7_sent_at timestamptz, "
         "ADD COLUMN trial_reminder_1_sent_at timestamptz, "
-        "ADD COLUMN buyer_gstin varchar(20)"
+        "ADD COLUMN buyer_gstin varchar(20), "
+        "ADD COLUMN trial_domain_key varchar(255), "
+        "ADD COLUMN trial_name_key varchar(255)"
     )
-    op.execute(
-        "CREATE INDEX ix_credit_purchases_buyer_gstin ON credit_purchases (buyer_gstin) "
-        "WHERE buyer_gstin IS NOT NULL"
-    )
+    for column in ("buyer_gstin", "trial_domain_key", "trial_name_key"):
+        op.execute(
+            f"CREATE INDEX ix_credit_purchases_{column} ON credit_purchases ({column}) "
+            f"WHERE {column} IS NOT NULL"
+        )
+    _backfill_purchase_identity()
 
     # A job's credits per report come from its level: 1, 2 or 4. The STEM
     # rate of 1.5 was retired before this (every report was charged 1), so
@@ -249,7 +311,7 @@ def downgrade() -> None:
     op.execute(
         "ALTER TABLE credit_purchases "
         "DROP COLUMN trial_reminder_7_sent_at, DROP COLUMN trial_reminder_1_sent_at, "
-        "DROP COLUMN buyer_gstin"
+        "DROP COLUMN buyer_gstin, DROP COLUMN trial_domain_key, DROP COLUMN trial_name_key"
     )
     op.execute(f"DROP TABLE {RESERVATIONS}")
     op.execute(f"DROP TABLE {TABLE}")
