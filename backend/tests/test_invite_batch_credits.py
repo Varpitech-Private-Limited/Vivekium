@@ -341,7 +341,8 @@ def test_the_ready_state_is_the_one_skills_writes() -> None:
 async def test_a_batch_that_rolls_back_dispatches_nothing(
     seeded, no_drafting_in_the_request
 ) -> None:
-    world = await seeded(applicants=2, grant_subunits=2 * STEM_REPORT)
+    # No grant: a grant commits its own release dispatch before the batch.
+    world = await seeded(applicants=2, grant_subunits=0)
     async with comms_world.factory()() as session:
         await session.begin()
         async with tenant_scope(session, world.tenant):

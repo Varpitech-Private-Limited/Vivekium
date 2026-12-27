@@ -36,7 +36,7 @@ Every balance is shown in credits. One report was one credit, so balances conver
 ## Reports waiting for credits
 
 - A candidate is never stopped for want of credits: sending and starting an assessment ask no credit question (`entitlements` keeps only `create_job` and `billable_ai_work`).
-- When a candidate finishes and the balance cannot pay one report at the job's level, grading and the V-HINT writer hold (`credits.waits_for_credits`, called in `pickready.run_functional_assessment` and `pickready.generate_vhint_analysis`). The wait is recorded in `report_credit_waits` with its date, once per application, and released when the report is charged.
+- When a candidate finishes and the balance cannot pay one report at the job's level, grading holds before any model work (`credits.waits_for_credits` in `pickready.run_functional_assessment`); a report already graded is written and charged. The wait is recorded in `report_credit_waits` with its date, once per application, and released when the report is charged.
 - The company sees "Assessment completed. Buy a plan to receive the report." on that candidate (`vhint/reading.STATE_WAITING_FOR_CREDITS`, and the report status of the tables through `reading.standing`).
 - Every grant dispatches `pickready.release_held_assessments` after its commit, so the report is prepared automatically once credits are added; the hourly sweep repairs a lost invoke.
 

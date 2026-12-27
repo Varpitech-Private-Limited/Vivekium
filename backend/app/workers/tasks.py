@@ -1303,8 +1303,6 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
     the one a settings change dispatched. A held lease therefore always means
     another run is writing exactly this analysis."""
     from app.models.candidate import JobCandidateLink
-    from app.models.job import Job
-    from app.services import credits as credits_service
     from app.services import evaluation_cycles, locks
     from app.services.activity import events as ev
     from app.services.activity.stream import ActivityStream
@@ -1335,13 +1333,6 @@ def generate_vhint_analysis(ctx: TaskContext, link_id: str):
             reason = await gate.blocked_by(session, uuid.UUID(str(link_id)))
             if link is None or reason is not None:
                 logger.info("vhint.not_due link_id=%s reason=%s", link_id, reason)
-                return
-            job = await session.get(Job, link.job_id)
-            if await credits_service.waits_for_credits(
-                session, tenant_id=link.tenant_id, link_id=link.id, job=job
-            ):
-                await session.commit()
-                logger.info("vhint.waiting_for_credits link_id=%s", link_id)
                 return
             version = (await evaluation_cycles.inputs_for(session, link.id)).settings_version
             async with locks.lease(locks.VHINT, f"{link_id}:{version}") as acquired:
