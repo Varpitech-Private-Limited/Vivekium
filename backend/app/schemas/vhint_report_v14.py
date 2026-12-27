@@ -168,6 +168,8 @@ class Part(_Strict):
     after_joining: AfterJoining | None
     #: Three to five, from this part's weak or open points.
     questions: list[str]
+    #: The proof level beside the part's grade: the middle of its graded items'.
+    proof: Proof | None = None
 
 
 class Check(_Strict):
@@ -184,6 +186,8 @@ class Likely(_Strict):
     checks: list[Check]
     #: The survey line. It never affects a grade.
     survey: str | None
+    #: "Only stated": Join and Stay rests on what the candidate said.
+    proof: Proof | None = None
 
 
 class JoinStay(_Strict):
@@ -213,6 +217,10 @@ class Employer(_Strict):
     period: str
     title: str
     pay: str
+    #: What the employer's reply says of the period and the title
+    #: ("Confirmed", "Not confirmed", "After reply"); None when not asked.
+    period_note: str | None = None
+    title_note: str | None = None
     education: str
     address: str
     identity: str
@@ -237,11 +245,14 @@ class ConversationNotes(_Strict):
     remark: str
     #: "Identity: to be checked by the employer at the first meeting".
     identity: str
+    #: Abuse or an attempt to direct the AI, as a fact; never changes a grade.
+    conduct: str | None = None
 
 
 class Clarity(_Strict):
     grade: Grade
     remark: str
+    proof: Proof | None = None
 
 
 class Answer(_Strict):

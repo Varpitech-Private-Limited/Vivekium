@@ -94,11 +94,13 @@ export type Part = {
   resume_claims: ResumeClaim[];
   after_joining: AfterJoining | null;
   questions: string[];
+  /** The proof level beside the part's grade. */
+  proof?: Proof | null;
 };
 
 export type Check = { label: string; grade: Grade; reason: string };
 
-export type Likely = { label: string; grade: Grade; remark: string; checks: Check[]; survey: string | null };
+export type Likely = { label: string; grade: Grade; remark: string; checks: Check[]; survey: string | null; proof?: Proof | null };
 
 export type JoinStay = { note: string; join: Likely; stay: Likely; questions: string[] };
 
@@ -116,13 +118,23 @@ export type Employer = {
   education: string;
   address: string;
   identity: string;
+  /** "Confirmed", "Not confirmed", "After reply"; null when not asked. */
+  period_note?: string | null;
+  title_note?: string | null;
 };
 
 export type Background = { status: string; employers: Employer[]; remark: string; note: string };
 
-export type ConversationNotes = { note: string; facts: { label: string; value: string }[]; remark: string; identity: string };
+export type ConversationNotes = {
+  note: string;
+  facts: { label: string; value: string }[];
+  remark: string;
+  identity: string;
+  /** Abuse or an attempt to direct the AI, as a fact; never changes a grade. */
+  conduct?: string | null;
+};
 
-export type Clarity = { grade: Grade; remark: string };
+export type Clarity = { grade: Grade; remark: string; proof?: Proof | null };
 
 export type Answer = {
   /** "Q1" or "J1". */

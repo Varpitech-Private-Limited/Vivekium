@@ -338,7 +338,8 @@ def test_every_previous_employer_is_a_row_and_only_a_confirmed_answer_verifies(w
     answered, asked, never = background["employers"]
     assert answered == {
         "employer": "Newest Ltd", "present": False, "reply": "Replied",
-        "period": "Jan 2024 to Jun 2025 (Confirmed)", "title": "Engineer (Confirmed)",
+        "period": "Jan 2024 to Jun 2025", "title": "Engineer",
+        "period_note": "Confirmed", "title_note": "Confirmed",
         "pay": "Not confirmed", "education": "Checked",
         "address": "Not reported", "identity": "Not reported",
     }
@@ -377,7 +378,8 @@ def test_a_reply_nobody_confirmed_verifies_nothing(
     row = world.call("owner", "GET", url(world)).json()["background"]["employers"][0]
     assert row == {
         "employer": "Newest Ltd", "present": False, "reply": "Replied",
-        "period": f"Jan 2024 to Jun 2025 ({item})", "title": f"Engineer ({item})",
+        "period": "Jan 2024 to Jun 2025", "title": "Engineer",
+        "period_note": item, "title_note": item,
         "pay": item, "education": item, "address": item, "identity": "Not reported",
     }
     # The verification section beside the report says the same word.
@@ -857,6 +859,8 @@ def test_another_company_and_another_department_find_nothing(world: World) -> No
         for who in ("stranger", head):
             for suffix in ("", "/state", "/pdf"):
                 assert world.status(who, "GET", url(world, suffix)) == 404, (who, suffix)
+        # Another company cannot order a report of this one again.
+        assert world.status("stranger", "POST", url(world, "/retry")) == 404
     finally:
         del SEATS[head]
     assert world.audit(audit.VHINT_PDF_DOWNLOADED) == []

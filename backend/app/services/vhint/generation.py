@@ -462,6 +462,7 @@ def _block(key: str, kept: analysis.Kept) -> dict[str, Any]:
         ] if key == analysis.JOB_REQUIREMENTS else [],
         "after_joining": after,
         "questions": [str(q).strip() for q in fields.get("questions") or []],
+        "proof": grades.proof_middle([i["proof"] for i in items]) if grade != grades.NOT_ENOUGH else None,
         "_missing": missing,
     }
 
@@ -523,6 +524,7 @@ def _join_stay(readings: Sequence[likely.Reading], written: Mapping[str, Any]) -
             "checks": [{"label": c["label"], "grade": c["grade"], "reason": c["reason"]}
                        for c in block["checks"]],
             "survey": block["survey"],
+            "proof": grades.ONLY_STATED if block["grade"] in grades.GRADES else None,
         }
 
     join, stay = blocks
@@ -632,8 +634,12 @@ async def _build(
         "conversation_notes": {
             "note": sections.NOTES_NOTE, "facts": notes,
             "remark": summary["conversation_remark"].strip(), "identity": sections.IDENTITY,
+            "conduct": source.conduct,
         },
-        "clarity": {"grade": summary["clarity"]["grade"], "remark": summary["clarity"]["remark"].strip()},
+        "clarity": {
+            "grade": summary["clarity"]["grade"], "remark": summary["clarity"]["remark"].strip(),
+            "proof": grades.SHOWN if summary["clarity"]["grade"] in grades.GRADES else None,
+        },
         # The Join and Stay answers last, J-numbered; a private one shows only its topic.
         "questions_answers": {"note": sections.QA_NOTE, "items": [
             *sections.answers(source.asked),
