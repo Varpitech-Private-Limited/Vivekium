@@ -106,7 +106,7 @@ SCHEMAS: dict[str, tuple[dict[str, Any], bool]] = {
     "rubric_band_position": (_obj({
         "band": _STR, "position": {"type": "string", "enum": ["low", "mid", "high"]}, "reason": _STR,
     }), True),
-    # items.py (criteria) and assessment_conversation/probe.py: one mark per
+    # items.py (criteria): one mark per
     # criterion id; ids the rubric does not use are null.
     "rubric_criteria_marks": (_obj({
         "criteria": _obj({key: {"anyOf": [_obj({

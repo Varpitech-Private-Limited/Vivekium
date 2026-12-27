@@ -157,7 +157,7 @@ async def write_interview(role: Role) -> dict:
     checks = {
         "every_sub_parameter_covered": not coverage.uncovered(ledger, covers, coverage.JOIN_STAY_QUESTIONS),
         "every_question_written": not why_missing,
-        "at_most_35_words": all(len(q.split()) <= style.MAX_WORDS for q in asked),
+        "questions_short_enough": all(len(q.split()) <= style.MAX_WORDS for q in asked),
         "never_ask_clean": not any(style.never_asked(q) for q in asked),
         "style_clean": all(not style.defects(q, asked[:n]) for n, q in enumerate(asked)),
         "business_situation": role.level not in slots.BUSINESS_LEVELS or slots.BUSINESS in kinds,

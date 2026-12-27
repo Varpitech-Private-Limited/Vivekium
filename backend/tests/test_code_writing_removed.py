@@ -17,11 +17,13 @@ from app.prompts import registry
 from tests.removal_sweep import BACKEND, sweep
 
 GONE = re.compile(
-    r"services[./]assessment_paper\b|assessment_paper import\b|\bcoding_review\b(?!_)"
+    r"services[./]assessment_paper\b|services import assessment_paper\b|\bcoding_review\b(?!_)"
     r"|\bcoding_quality_review\b|\bcoding_paper_review\b|\bsyntax_child\b|\bPAPER_CODING\b"
 )
 EXEMPT = (
     BACKEND / "tests" / "test_code_writing_removed.py",
+    # Its own samples of the paper writer it keeps removed.
+    BACKEND / "tests" / "test_assessment_paper_writer_removed.py",
     # The paper's grading reads reviews completed papers already hold; its
     # docstring names where they came from.
     BACKEND / "app" / "services" / "miti" / "paper.py",

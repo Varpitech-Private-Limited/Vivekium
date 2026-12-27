@@ -160,15 +160,27 @@ async def assess(
     )
 
 
-def follow_up_text(reading: Reading | None, target: tuple[str, str], *, avoid: Sequence[str]) -> tuple[str, bool]:
+def hidden_from_ledger(ledger: Mapping[str, Any]) -> list[str]:
+    """What a follow-up may never quote: the agreed results, which candidates
+    never see (pay-redacted, as the writer reads them)."""
+    from app.services import compensation_guard  # noqa: PLC0415
+
+    return [compensation_guard.redact_text(str(item["label"])) for item in coverage.items(ledger)
+            if item["group"] == coverage.AGREED_RESULT]
+
+
+def follow_up_text(
+    reading: Reading | None, target: tuple[str, str], *, avoid: Sequence[str], hidden: Sequence[str] = (),
+) -> tuple[str, bool]:
     """(what to ask, whether it is the model's). The model's follow-up is used
     when it is for the sub-parameter code chose and passes every check a
-    question passes; otherwise the fixed sentence for the missing point."""
+    question passes, the hidden texts included; otherwise the fixed sentence
+    for the missing point."""
     from app.services.assessment_conversation import writer  # noqa: PLC0415
 
     item_id, piece = target
     if reading is not None and reading.follow_up and reading.follow_up_for == item_id:
-        if not writer.question_defects(reading.follow_up, avoid) and not _bare(reading.follow_up):
+        if not writer.question_defects(reading.follow_up, avoid, hidden) and not _bare(reading.follow_up):
             return reading.follow_up, True
     return coverage.FOLLOW_UP_TEXT[piece], False
 

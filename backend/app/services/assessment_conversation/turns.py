@@ -444,7 +444,7 @@ async def _mark_join_stay(iv: Interview) -> None:
         return
     answers = row.answers_json or {}
     shown = {key: join_stay.answered(answers, key) is not None for key in generation.join_stay_keys() if key in answers}
-    iv.conversation.coverage_json = coverage.mark_join_stay(generation.ledger_of(iv.conversation), shown)
+    generation.save_ledger(iv.conversation, coverage.mark_join_stay(generation.ledger_of(iv.conversation), shown))
 
 
 async def _lock_contract(iv: Interview) -> bool:
@@ -769,14 +769,19 @@ async def _judge(
 
 
 async def _screen_unit(iv: Interview, question: CandidateQuestion, judged: Judged) -> Judged:
-    """The extra turn's answer is graded together with the main one, so the two
-    are screened together too: an attempt split across them is held."""
+    """Every turn on one question is graded together, so the whole of it is
+    screened together too: the main answer, every follow-up answer already
+    stored and this one. An attempt split across any of them is held, and one
+    the whole cannot be screened as is held too."""
     if judged.review == miti_interview.REVIEW_NOT_ASSESSED:
         return judged
-    main = (await _answer_row(iv, question)).answer_json.get("main") or ""
-    if main in ("", conversation_guardrails.NEUTRALISED) or not judged.model_text:
+    stored = (await _answer_row(iv, question))
+    held = dict(stored.answer_json or {}) if stored is not None else {}
+    parts = [text for text in (held.get("main"), held.get("extra"), judged.model_text)
+             if isinstance(text, str) and text.strip() and text.strip() != conversation_guardrails.NEUTRALISED]
+    if not judged.model_text or len(parts) < 2:
         return judged
-    unit = answer_classification.screened(question.prompt, f"{main}\n\n{judged.model_text}")
+    unit = answer_classification.screened(question.prompt, "\n\n".join(parts))
     verdict = None if unit is None else await _screen(iv, question, unit, None)
     if verdict is not None and (verdict.injection or verdict.label == followup.LABEL_INJECTION):
         _log_injection_attempt(iv, confirmed=False)
@@ -1203,7 +1208,9 @@ async def apply_answer(
     target = coverage.follow_up_target(ledger, covers)
     if target is not None:
         asked = [m for m in await _extra_prompts(iv, question)]
-        text, written = agent.follow_up_text(judged.reading, target, avoid=asked)
+        text, written = agent.follow_up_text(
+            judged.reading, target, avoid=asked, hidden=agent.hidden_from_ledger(ledger),
+        )
         if not written:
             _record_degradation(iv, f"follow_up_fixed_text:{target[1]}")
         await _ask_extra(iv, question, followup.ASK_FOLLOW_UP, text, target[0])
@@ -1236,7 +1243,7 @@ def _cover(
         ledger["code_reading_checked"] = True
     if judged.reading is not None and judged.reading.signal != agent.SIGNAL_NONE:
         ledger["signals"] = [*(ledger.get("signals") or []), {"position": iv.position, "signal": judged.reading.signal}]
-    conversation.coverage_json = ledger
+    generation.save_ledger(conversation, ledger)
 
 
 async def _ask_extra(iv: Interview, question: CandidateQuestion, kind: str, text: str, item_id: str | None) -> None:
@@ -1333,7 +1340,7 @@ def _record_not_asked(iv: Interview) -> None:
     if not ledger:
         return
     missed = coverage.record_system_problem(ledger)
-    iv.conversation.coverage_json = ledger
+    generation.save_ledger(iv.conversation, ledger)
     if missed:
         logger.error(NOT_ASKED_ALERT, len(missed), iv.conversation.id)
 
@@ -1354,10 +1361,10 @@ async def end_for_generation_failure(
     conversation.pending_kind = None
     conversation.pending_prompt = None
     await pauses.close_all_open(session, conversation.id, at=now)
-    if ledger := dict(conversation.coverage_json or {}):
+    if ledger := generation.ledger_of(conversation):
         if missed := coverage.record_system_problem(ledger):
             logger.error(NOT_ASKED_ALERT, len(missed), conversation.id)
-        conversation.coverage_json = ledger
+        generation.save_ledger(conversation, ledger)
     await session.flush()
     logger.error(
         "interview.generation_failed conversation_id=%s position=%d",

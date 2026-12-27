@@ -22,6 +22,7 @@ empty, and the engine waits on it with the clock paused (`generation` pause).
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import logging
 import time
@@ -31,6 +32,7 @@ from typing import Any
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.config import get_settings
 from app.models.assessment import AssessmentAnswer, AssessmentConversation, CandidateQuestion
@@ -85,7 +87,16 @@ def _record(conversation: AssessmentConversation) -> dict[str, Any] | None:
 
 
 def ledger_of(conversation: AssessmentConversation) -> dict[str, Any]:
-    return dict(conversation.coverage_json or {})
+    """A deep copy of the ledger: the stored value is never changed in place,
+    so every change reaches the row only through `save_ledger`."""
+    return copy.deepcopy(dict(conversation.coverage_json or {}))
+
+
+def save_ledger(conversation: AssessmentConversation, ledger: dict[str, Any]) -> None:
+    """Write the ledger back. Marked modified, so a nested change is never
+    lost however the value compares."""
+    conversation.coverage_json = ledger
+    flag_modified(conversation, "coverage_json")
 
 
 def unplaced(conversation: AssessmentConversation) -> list[dict[str, Any]]:
@@ -197,7 +208,7 @@ async def prepare(session: AsyncSession, conversation: AssessmentConversation) -
         conversation.questions_contract_digest = inputs.contract.digest
         conversation.questions_contract_version = inputs.contract.version
         conversation.composition_json = record
-        conversation.coverage_json = ledger
+        save_ledger(conversation, ledger)
         await session.flush()
     conversation.questions_failed_at = None
     if record.get("pool") and not gate_before_start(conversation):
@@ -209,7 +220,7 @@ async def prepare(session: AsyncSession, conversation: AssessmentConversation) -
         if not ledger.get("resume_study"):
             study, degraded = await agent.study(session, inputs, personal, ledger)
             ledger = {**ledger_of(conversation), "resume_study": study, "resume_digest": resume_digest}
-            conversation.coverage_json = ledger
+            save_ledger(conversation, ledger)
             if degraded:
                 record = {**record, "degradations": [*record["degradations"], degraded]}
                 conversation.composition_json = record

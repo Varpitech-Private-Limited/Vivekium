@@ -475,7 +475,7 @@ def job_settings(inputs: InterviewInputs) -> dict[str, Any]:
 
 def set_request(
     inputs: InterviewInputs, personal: PersonalContext, ledger: Mapping[str, Any], *,
-    write_for: Sequence[str] | None, avoid: Sequence[str],
+    write_for: Sequence[str] | None, avoid: Sequence[str], only: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Exactly what the question writer is sent, the job first so the longest
     prefix stays the same from one call to the next."""
@@ -489,7 +489,7 @@ def set_request(
             {"id": item_id, "mark": row.get("mark"), **({"example": row["example"]} if row.get("example") else {})}
             for item_id, row in study.items()
         ],
-        "checklist": checklist(ledger, write_for),
+        "checklist": checklist(ledger, write_for if write_for is not None else only),
         "do_not_repeat": [compensation_guard.redact_text(text)[:300] for text in avoid][-AVOID_MAX:],
     }
     if write_for is not None:
@@ -520,9 +520,19 @@ def question_defects(question: str, avoid: Sequence[str], hidden: Sequence[str] 
     found = style.defects(question, avoid)
     if question and screen.steering([question], also=ADDRESSED):
         found.append("ask about the candidate's work only: never address an assessor or a model")
-    if question and _runs(question) & set().union(*map(_runs, hidden)):
+    if question and (_runs(question) & set().union(*map(_runs, hidden)) or _quotes_whole(question, hidden)):
         found.append("never quote the job's internal notes, its agreed results or its leaders: ask in your own words")
     return found
+
+
+def _quotes_whole(question: str, hidden: Sequence[str]) -> bool:
+    """A hidden text of three words or more, shorter than a run, said whole."""
+    said = " " + " ".join(re.findall(r"[^\W_]+", question.casefold())) + " "
+    for text in hidden:
+        words = re.findall(r"[^\W_]+", text.casefold())
+        if 3 <= len(words) and f" {' '.join(words)} " in said:
+            return True
+    return False
 
 
 def code_defects(code: str) -> list[str]:
@@ -596,9 +606,9 @@ def set_needs(inputs: InterviewInputs, kept: Sequence[Written], required: Sequen
     if left := [item_id for item_id in required if item_id not in covered]:
         found.append("these sub-parameters are not covered yet: " + ", ".join(left))
     if inputs.level in BUSINESS_LEVELS and not any(k.kind == BUSINESS for k in kept):
-        found.append("add one real business situation from this job, kind business")
+        found.append("add one real business situation from this job of kind business")
     if inputs.writes_code and not any(k.kind == CODE_READING for k in kept):
-        found.append("add one code reading question that shows invented code, kind code_reading")
+        found.append("add one code reading question that shows invented code of kind code_reading")
     return found
 
 
@@ -657,7 +667,7 @@ async def write_set(
             break
         uncovered = [c for c in required if c not in {x for k in result.questions for x in k.covers}]
         payload = set_request(
-            inputs, personal, ledger, write_for=uncovered if write_for is None else write_for,
+            inputs, personal, ledger, write_for=write_for, only=uncovered,
             avoid=[*avoid, *(k.question for k in result.questions)],
         )
         try:

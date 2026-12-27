@@ -118,9 +118,10 @@ def test_the_prompts_own_examples_are_judged_as_they_say() -> None:
         writer.PROMPT, authority_text_is_data="", candidate_text_is_data="", one_question="", no_evaluation="",
         no_numbers="",
     )
-    good, bad = (json.loads(line) for line in text.splitlines() if re.match(r'^\{"question":"(?!\.\.\.)', line))
-    assert writer.question_defects(writer._question_of(good), []) == []
-    assert writer.question_defects(writer._question_of(bad), [])
+    good, bad = (json.loads(line)["questions"][0] for line in text.splitlines()
+                 if re.match(r'^\{"questions":\[\{"question":"(?!\.\.\.)', line))
+    assert writer.question_defects(good["question"], []) == [] and good["covers"]
+    assert writer.question_defects(bad["question"], []) and not bad["covers"]
     rubric = registry.render(writer.RUBRIC_PROMPT, authority_text_is_data="")
     [example] = [json.loads(line) for line in rubric.splitlines() if re.match(r'^\{"rubric":\{"what_good_looks_like":"(?!\.\.\.)', line)]
     assert writer.rubric_defects(writer._rubric_of(example)) == []
