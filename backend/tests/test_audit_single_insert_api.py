@@ -247,6 +247,17 @@ def _save_setup(world: World) -> None:
                             "ctx": '{"role_summary": "", "generated_by": "sutra"}',
                         },
                     )
+                    # Publication locks the saved skills, so there must be one.
+                    await session.execute(
+                        sa.text(
+                            "INSERT INTO job_competencies (id, tenant_id, job_id, category, "
+                            "name, required_level, ordinal, is_active, authored_by, "
+                            "observable_evidence, force_rank) SELECT gen_random_uuid(), "
+                            "tenant_id, id, 'must_have', 'Python', 82, 1, true, 'sutra', "
+                            "'Shipped Python.', 1 FROM jobs WHERE id = :id"
+                        ),
+                        {"id": str(world.job)},
+                    )
                     # Publish waits for the five agreed results the company confirmed.
                     await session.execute(
                         sa.text(

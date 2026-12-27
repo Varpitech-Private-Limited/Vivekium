@@ -58,6 +58,7 @@ async def world():
         kwargs.setdefault("lifecycle_state", "FINALIZED")
         w = await fx.seed(**kwargs)
         worlds.append(w)
+        await http.confirm_agreed_results(w)
         return w
 
     yield _make

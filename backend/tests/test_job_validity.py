@@ -117,6 +117,7 @@ async def world():
             extra_users=[("other_recruiter", "recruiter")],
         )
         await http.demo(w)
+        await http.confirm_agreed_results(w)
         worlds.append(w)
         return w
 

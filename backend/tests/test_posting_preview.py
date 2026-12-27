@@ -118,7 +118,9 @@ async def test_the_preview_is_the_posting_and_nothing_hidden(world) -> None:
     assert body["jd_markdown"] == fx.JD_MARKDOWN
     assert body["about_company"] == "We run payment rails for small lenders."
     assert body["published"] is False and body["public_application_url"] is None
-    assert body["publish_blocked_reason"] == "Before this job can be published, save the skills."
+    assert body["publish_blocked_reason"] == (
+        "Before this job can be published, save the skills and confirm the five agreed results."
+    )
     assert (body["frozen"], body["frozen_at"], body["frozen_reason"]) == (False, None, None)
     _assert_no_skill_matrix(body)
 
