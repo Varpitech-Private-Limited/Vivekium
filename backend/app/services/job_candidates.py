@@ -528,21 +528,25 @@ def _row_payload(
     shared = report_access.row_sharing(row)
     has_report = bool(row.get("report_opens")) and not shared.read
     overall = vhint_word(row.get("overall_phrase")) if has_report else None
+    # A result that may not be read (consent withdrawn or never given) is not
+    # told by the progress either: the report's facts are left out, and a
+    # finished assessment says only why nothing is shown, the same sentence
+    # before and after a report is written.
+    withheld = shared.read is not None
     state, words = progress(
         invited_at=row.get("invited_at"),
         started_at=row.get("started_at"),
         finished=bool(row.get("assessment_finished")),
         stopped=bool(row.get("assessment_stopped")),
         window_over=bool(row.get("window_over")),
-        graded=bool(row.get("graded")),
-        report_opens=bool(row.get("report_opens")),
+        graded=bool(row.get("graded")) and not withheld,
+        report_opens=bool(row.get("report_opens")) and not withheld,
         analysed=overall is not None,
-        given_up=row.get("report_given_up") is not None,
-        no_credits=no_credits,
+        given_up=row.get("report_given_up") is not None and not withheld,
+        no_credits=no_credits and not withheld,
     )
-    if shared.read and state == STATE_COMPLETED:
-        # The report exists and may not be read: say why, never a grade.
-        words = shared.read[1]
+    if shared.read is not None and row.get("assessment_finished"):
+        state, words = STATE_COMPLETED, shared.read[1]
     validation = row.get("validation") if isinstance(row.get("validation"), dict) else {}
     facts = candidate_profile_form.profile_facts(
         validation, row.get("profile_form"), row.get("parsed_fields")

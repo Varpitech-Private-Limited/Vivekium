@@ -563,14 +563,14 @@ async def test_an_owned_record_is_corrected_in_place_and_mailed(seeded) -> None:
     with _client(world) as http:
         assert _invite(http, world, [link]).status_code == 202
         await _bounce(world, link, "bounced")
-        sent = await _correct(http, link, "right@example.test")
+        sent = await _correct(http, link, "right.address@mailbox.in")
     assert sent.status_code == 202, sent.text
     assert await invite_world.scalar(
         "SELECT email FROM candidates WHERE id = :c", {"c": str(world.candidate_for[link])}
-    ) == "right@example.test"
+    ) == "right.address@mailbox.in"
     assert await invite_world.scalar(
         "SELECT count(*) FROM email_log WHERE job_candidate_link_id = :l "
-        "AND recipient_email = 'right@example.test' AND dedupe_key LIKE '%:corrected:%'",
+        "AND recipient_email = 'right.address@mailbox.in' AND dedupe_key LIKE '%:corrected:%'",
         {"l": str(link)},
     ) == 1
 
@@ -594,14 +594,14 @@ async def test_a_shared_record_is_never_changed_for_another_company(seeded) -> N
     with _client(world) as http:
         assert _invite(http, world, [link]).status_code == 202
         await _bounce(world, link, "bounced")
-        sent = await _correct(http, link, "right@example.test")
+        sent = await _correct(http, link, "right.address@mailbox.in")
     assert sent.status_code == 202, sent.text
     assert await invite_world.scalar(
         "SELECT email FROM candidates WHERE id = :c", {"c": str(shared)}
     ) == original
     assert await invite_world.scalar(
         "SELECT assessment_email FROM job_candidate_links WHERE id = :l", {"l": str(link)}
-    ) == "right@example.test"
+    ) == "right.address@mailbox.in"
     assert await invite_world.scalar(
         "SELECT assessment_email FROM job_candidate_links WHERE id = :l", {"l": str(b_link)}
     ) is None
@@ -609,7 +609,7 @@ async def test_a_shared_record_is_never_changed_for_another_company(seeded) -> N
         "SELECT recipient_email FROM email_log WHERE job_candidate_link_id = :l "
         "AND dedupe_key LIKE '%:corrected:%'",
         {"l": str(link)},
-    ) == "right@example.test"
+    ) == "right.address@mailbox.in"
     # Company B's own send still goes to the record's address.
     from app.services import email_outbox
 
@@ -629,7 +629,7 @@ async def test_an_email_that_reached_the_candidate_is_never_sent_again(seeded) -
         await _bounce(world, link, "delivered")
         refused = http.post(
             f"/api/v1/pipeline/applications/{link}/assessment-email",
-            json={"email": "right@example.test"},
+            json={"email": "right.address@mailbox.in"},
         )
     assert refused.status_code == 409
     assert refused.json()["detail"] == assessment_invitations.REACHED_DETAIL
