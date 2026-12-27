@@ -103,10 +103,6 @@ class RankedCandidateOut(BaseModel):
     #: Why there is no report to open yet, in one sentence. Null once there is.
     vhint_report_detail: str | None = None
     proctoring_report_status: str = "Not available"
-    #: The recording, in the words `GET /videos/links/{link_id}` answers with,
-    #: so every row's Video button says what opening it will find.
-    video_status: str = "No recording"
-    video_status_detail: str = ""
 
     # ── Type of procurement ──────────────────────────────────────────────────
     #: applied | sourced | databank. Display only: all three are parsed,

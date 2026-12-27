@@ -160,18 +160,14 @@ class DashboardRowOut(BaseModel):
     under_integrity_review: bool = False
     archived: bool = False
 
-    # Assessment/video metadata (2026-09-05 dashboard/video spec §3-5).
+    # Assessment metadata (2026-09-05 dashboard spec §3-5).
     # Availability WORDS only, beside the eight columns: "Video interview" /
     # "Conversational" / "Not started" for the mode, Available / Processing /
-    # Not available for the two reports, and Ready / Processing / Failed /
-    # No recording / Not shared for the video. No score, no lifecycle identifier, no
-    # object key; the media itself is reached only through the audited
-    # /videos routes.
+    # Not available for the two reports. No score, no lifecycle identifier.
     assessment_mode: str | None = None
     assessment_mode_label: str = "Not started"
     vhint_report_status: str = "Not available"
     proctoring_report_status: str = "Not available"
-    video_status: str = "No recording"
 
 
 class DashboardControlsOut(BaseModel):

@@ -41,7 +41,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import assessment_video_access as video_access
+from app.services import assessment_report_status as report_status
 from app.services import report_access
 from app.services.vhint import reading as vhint_reading
 from app.services.yukti import projection, ranking
@@ -430,8 +430,6 @@ async def ranked_candidates(
                     -- word. METADATA ONLY: rows, never S3, never media work.
                     (rep.id IS NOT NULL OR sess.status = 'completed'
                      OR sess.submit_reason IS NOT NULL) AS assessment_finished,
-                    vid.status              AS video_recording_status,
-                    vid.media_deleted_at    AS video_media_deleted_at,
                     {report_access.CONSENT_COLUMNS},
                     EXISTS (
                         SELECT 1 FROM proctoring_reports pr
@@ -474,14 +472,6 @@ async def ranked_candidates(
                     ORDER BY ac.created_at DESC, ac.id DESC
                     LIMIT 1
                 ) sess ON TRUE
-                LEFT JOIN LATERAL (
-                    SELECT vr.status, vr.media_deleted_at
-                    FROM video_recordings vr
-                    WHERE vr.job_candidate_link_id = l.id
-                      AND {video_access.RECORDING_BEFORE_INTERVIEW_SQL}
-                    ORDER BY vr.created_at DESC, vr.id DESC
-                    LIMIT 1
-                ) vid ON TRUE
                 WHERE l.job_id = :job_id {archived_filter} {age_filter} {arrival}
                 ORDER BY {ranking.order_by_sql() if grades_visible else _ARRIVAL_ORDER}
                 LIMIT :limit OFFSET :offset
@@ -553,17 +543,12 @@ def _row_payload(
     shared = report_access.row_sharing(row)
     has_report = bool(row.get("report_opens")) and not shared.read
     if shared.read:
-        vhint_status, vhint_detail = video_access.REPORT_NOT_AVAILABLE, shared.read[1]
+        vhint_status, vhint_detail = report_status.REPORT_NOT_AVAILABLE, shared.read[1]
     else:
-        vhint_status, vhint_detail = video_access.vhint_status(
+        vhint_status, vhint_detail = report_status.vhint_status(
             opens=has_report, finished=bool(row.get("assessment_finished")),
             given_up=row.get("report_given_up"),
         )
-    video_status, video_detail = video_access.video_words(
-        row.get("video_recording_status"),
-        media_deleted=row.get("video_media_deleted_at") is not None,
-        withheld=shared.watch[1] if shared.watch else None,
-    )
     validation = row.get("validation") if isinstance(row.get("validation"), dict) else None
     return {
         "link_id": row["link_id"],
@@ -613,11 +598,9 @@ def _row_payload(
         # honest empty state.
         "vhint_report_status": vhint_status,
         "vhint_report_detail": vhint_detail,
-        "video_status": video_status,
-        "video_status_detail": video_detail,
-        "proctoring_report_status": video_access.REPORT_NOT_AVAILABLE
+        "proctoring_report_status": report_status.REPORT_NOT_AVAILABLE
         if shared.read
-        else video_access.proctoring_status_word(
+        else report_status.proctoring_status_word(
             has_proctoring_report=bool(row.get("has_proctoring_report")),
             has_proctoring_session=bool(row.get("has_proctoring_session")),
         ),

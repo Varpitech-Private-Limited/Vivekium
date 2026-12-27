@@ -46,7 +46,7 @@ from app.services import (
     intelligence_events,
     intelligence_requisitions,
 )
-from app.services import assessment_video_access as video_access
+from app.services import assessment_report_status as report_status
 from app.services import (
     audit,
     bgv_workflow,
@@ -332,7 +332,7 @@ async def list_analyses(
         {
             "link_id": str(link_id),
             "candidate_name": name,
-            "status": video_access.REPORT_AVAILABLE,
+            "status": report_status.REPORT_AVAILABLE,
             "detail": None,
             "phrase": phrase,
             "grades": _grade_words(parameters),
@@ -384,11 +384,11 @@ async def _awaiting_analysis(
     awaiting = []
     for link_id, name in finished:
         facts = stands.of(link_id)
-        word, detail = video_access.vhint_status(
+        word, detail = report_status.vhint_status(
             opens=facts["report_opens"], finished=True, given_up=facts["report_given_up"]
         )
         # An earlier report that opens without an Analysis is not listed here.
-        if word != video_access.REPORT_AVAILABLE:
+        if word != report_status.REPORT_AVAILABLE:
             awaiting.append({
                 "link_id": str(link_id), "candidate_name": name, "status": word,
                 "detail": detail, "phrase": None, "grades": None, "decision": None,

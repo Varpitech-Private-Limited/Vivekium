@@ -55,7 +55,7 @@ from typing import Any, Mapping, Sequence
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services import assessment_video_access as video_access
+from app.services import assessment_report_status as report_status
 from app.services import hiring_pipeline, rating, report_access
 from app.services.job_access import JobScope
 from app.services.hiring import gates as hiring_gates
@@ -620,16 +620,15 @@ class DashboardRow:
     own_verdict: str | None
     own_verdict_at: Any | None
 
-    # ── Assessment/video metadata (2026-09-05 dashboard/video spec §3-5) ─────
+    # ── Assessment metadata (2026-09-05 dashboard spec §3-5) ─────────────────
     # Availability WORDS beside the eight columns, never inside them:
     # `COLUMNS` is the specification's fixed scanning order and stays eight.
-    # Defaults are the honest empty state (no session, no recording), which is
+    # Defaults are the honest empty state (no session), which is
     # also what a queried row from before these columns existed reads as.
     assessment_mode: str | None = None
-    assessment_mode_label: str = video_access.MODE_NOT_STARTED_LABEL
-    vhint_report_status: str = video_access.REPORT_NOT_AVAILABLE
-    proctoring_report_status: str = video_access.REPORT_NOT_AVAILABLE
-    video_status: str = video_access.VIDEO_NONE
+    assessment_mode_label: str = report_status.MODE_NOT_STARTED_LABEL
+    vhint_report_status: str = report_status.REPORT_NOT_AVAILABLE
+    proctoring_report_status: str = report_status.REPORT_NOT_AVAILABLE
 
 
 @dataclass(frozen=True)
@@ -751,11 +750,10 @@ _UNDER_REVIEW_SQL = """
     )
 """
 
-#: Assessment mode + latest recording, one lateral each (2026-09-05
-#: dashboard/video spec §3-5). METADATA ONLY: rows, never S3, never media
-#: work, fetched inside the same single statement as everything else so the
-#: page stays one query with no per-row read.
-_ASSESSMENT_VIDEO_JOINS = f"""
+#: Assessment mode, one lateral (2026-09-05 dashboard spec §3-5). METADATA
+#: ONLY: rows, fetched inside the same single statement as everything else so
+#: the page stays one query with no per-row read.
+_ASSESSMENT_JOINS = """
     LEFT JOIN LATERAL (
         SELECT ac.mode, ac.status, ac.submit_reason
         FROM assessment_conversations ac
@@ -763,14 +761,6 @@ _ASSESSMENT_VIDEO_JOINS = f"""
         ORDER BY ac.created_at DESC, ac.id DESC
         LIMIT 1
     ) conv ON true
-    LEFT JOIN LATERAL (
-        SELECT vr.status, vr.media_deleted_at
-        FROM video_recordings vr
-        WHERE vr.job_candidate_link_id = link.id
-          AND {video_access.RECORDING_BEFORE_INTERVIEW_SQL}
-        ORDER BY vr.created_at DESC, vr.id DESC
-        LIMIT 1
-    ) vid ON true
 """
 
 #: `yukti_status IN (<the read statuses>)`, from `yukti.config`, never retyped.
@@ -944,7 +934,7 @@ async def candidates_page(
         {inner}
         {_RANK_JOINS}
         {_LATEST_EVALUATION}
-        {_ASSESSMENT_VIDEO_JOINS}
+        {_ASSESSMENT_JOINS}
         WHERE {where}
     """
 
@@ -1000,12 +990,10 @@ async def candidates_page(
                       WHERE tr.job_candidate_link_id = link.id
                         AND tr.reviewer_user_id = :viewer_id)
                                            AS own_verdict_at,
-                    -- Assessment/video metadata (2026-09-05 dashboard/video
-                    -- spec §3-5): presence facts the assembly turns into the
-                    -- availability WORDS. No media, no S3, same statement.
+                    -- Assessment metadata (2026-09-05 dashboard spec §3-5):
+                    -- presence facts the assembly turns into the
+                    -- availability WORDS, same statement.
                     conv.mode              AS assessment_mode,
-                    vid.status             AS video_recording_status,
-                    vid.media_deleted_at   AS video_media_deleted_at,
                     {report_access.CONSENT_COLUMNS},
                     (rep.id IS NOT NULL OR conv.status = 'completed'
                      OR conv.submit_reason IS NOT NULL) AS assessment_finished,
@@ -1140,25 +1128,20 @@ def assemble_row(row: Mapping[str, Any]) -> DashboardRow:
         team_review_count=int(row.get("team_review_count") or 0),
         own_verdict=row.get("own_verdict"),
         own_verdict_at=row.get("own_verdict_at"),
-        # Assessment/video metadata (2026-09-05 dashboard/video spec §3-5).
+        # Assessment metadata (2026-09-05 dashboard spec §3-5).
         # `.get()` throughout: a mapping without these keys is the honest
-        # empty state (no session, no recording), never an error.
+        # empty state (no session), never an error.
         assessment_mode=row.get("assessment_mode"),
-        assessment_mode_label=video_access.mode_label(row.get("assessment_mode")),
-        vhint_report_status=video_access.vhint_status(
+        assessment_mode_label=report_status.mode_label(row.get("assessment_mode")),
+        vhint_report_status=report_status.vhint_status(
             opens=bool(row.get("report_opens")),
             finished=bool(row.get("assessment_finished")),
             given_up=row.get("report_given_up"),
-        )[0] if shared.read is None else video_access.REPORT_NOT_AVAILABLE,
-        proctoring_report_status=video_access.proctoring_status_word(
+        )[0] if shared.read is None else report_status.REPORT_NOT_AVAILABLE,
+        proctoring_report_status=report_status.proctoring_status_word(
             has_proctoring_report=bool(row.get("has_proctoring_report")),
             has_proctoring_session=bool(row.get("has_proctoring_session")),
-        ) if shared.read is None else video_access.REPORT_NOT_AVAILABLE,
-        video_status=video_access.video_words(
-            row.get("video_recording_status"),
-            media_deleted=row.get("video_media_deleted_at") is not None,
-            withheld=shared.watch[1] if shared.watch else None,
-        )[0],
+        ) if shared.read is None else report_status.REPORT_NOT_AVAILABLE,
     )
 
 

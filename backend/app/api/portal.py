@@ -779,8 +779,9 @@ async def save_profile_form(
 
 # ── Data-retention choices (Consent & Privacy spec, 2026-09-05) ─────────────
 #
-# Two consents the candidate controls from My Profile, stored on their own
-# candidate record beside the databank consent they extend. True means retain
+# One consent the candidate controls from My Profile, stored on their own
+# candidate record beside the databank consent it extends. The second, keeping
+# a stored video, went with video playback (owner, 2026-12-28). True means retain
 # for future jobs, False means this job only, and a consent that was never
 # given reads as "this job only": the Company Workspace's Download control is
 # enabled only on an explicit Yes (services/retention_consent.py is the one
@@ -793,24 +794,18 @@ class RetentionConsentsOut(BaseModel):
 
     retain_assessment: bool | None = None
     retain_assessment_updated_at: datetime | None = None
-    retain_video: bool | None = None
-    retain_video_updated_at: datetime | None = None
 
 
 class RetentionConsentsIn(BaseModel):
-    """Set one or both choices. A field left out is left unchanged, so the
-    two toggles can save independently."""
+    """Set the choice. A field left out is left unchanged."""
 
     retain_assessment: bool | None = None
-    retain_video: bool | None = None
 
 
 def _retention_consents_out(candidate: Candidate) -> RetentionConsentsOut:
     return RetentionConsentsOut(
         retain_assessment=candidate.retain_assessment_consent,
         retain_assessment_updated_at=candidate.retain_assessment_consented_at,
-        retain_video=candidate.retain_video_consent,
-        retain_video_updated_at=candidate.retain_video_consented_at,
     )
 
 
@@ -857,7 +852,7 @@ async def set_retention_consents(
     """Record the candidate's retention choices, stamping when each was made.
 
     Only the fields the request actually sent are written (`model_fields_set`),
-    so saving one toggle never rewrites the other's timestamp. An explicit
+    so an empty request rewrites no timestamp. An explicit
     null is refused rather than stored: once a candidate has been asked, the
     honest states are Yes and No, and "unask me" is not one of them.
     """
@@ -874,15 +869,6 @@ async def set_retention_consents(
         candidate.retain_assessment_consent = body.retain_assessment
         candidate.retain_assessment_consented_at = now
         changed.append("retain_assessment")
-    if "retain_video" in fields:
-        if body.retain_video is None:
-            raise HTTPException(
-                status_code=422,
-                detail="retain_video must be true or false",
-            )
-        candidate.retain_video_consent = body.retain_video
-        candidate.retain_video_consented_at = now
-        changed.append("retain_video")
     if changed:
         await session.flush()
         await audit(

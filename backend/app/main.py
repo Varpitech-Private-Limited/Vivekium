@@ -51,7 +51,6 @@ from app.api import (
     telemetry,
     uploads,
     vhint,
-    videos,
     voice_relay,
 )
 from app.core.config import get_settings
@@ -306,10 +305,6 @@ app.include_router(
 app.include_router(
     employer_pages.router, prefix=f"{API_PREFIX}/employers", tags=["employers"]
 )
-# Client-portal video access (2026-09-05 dashboard/Executive Profile/video
-# spec, sections 15-19): metadata plus the audited preview/download URLs.
-# Mounted at one path only, new in this release with no v1/v2 split to honour.
-app.include_router(videos.router, prefix=f"{API_PREFIX}/videos", tags=["videos"])
 # The V-HINT access panel, its BGV section and the candidate's download
 # consent (Phase 4 steps 5 and 6).
 app.include_router(

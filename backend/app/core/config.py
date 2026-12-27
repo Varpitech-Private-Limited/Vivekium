@@ -582,7 +582,8 @@ class Settings(BaseSettings):
     # unreliable and ships disabled.
     #
     # No session is recorded since W-106 (camera and recording removed);
-    # recordings stored before it are played back from `video_recordings`.
+    # recordings stored before it are not played back and the media purge
+    # deletes them (owner, 2026-12-28).
     # No module in the proctoring pipeline carries a literal.
     proctoring_max_warnings: int = 3
     # Browser lockdown and focus (section 4.2).
@@ -830,15 +831,6 @@ class Settings(BaseSettings):
         "Policy. Withdrawal does not undo processing already done.\n"
         "Data is kept and deleted as the Privacy Policy describes."
     )
-
-    # ── Stored session recordings: playback and download only ──────────────
-    #: Presigned delivery-URL lifetimes for the Company Workspace (video spec
-    #: sections 16 and 18). A presigned URL is a bearer token once it leaves
-    #: the page, so both live minutes: a withdrawn consent must take effect
-    #: (W-96). Each covers the click and a slow connection's head start; a
-    #: transfer already running is not cut off.
-    video_preview_url_ttl_seconds: int = 300
-    video_download_url_ttl_seconds: int = 300
 
     # ── Project Evidence Intelligence limits ────────────────────────────────
     #

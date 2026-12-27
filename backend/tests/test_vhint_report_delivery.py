@@ -22,7 +22,7 @@ from pypdf import PdfReader
 
 from app.schemas.proctoring import ProctoringReportOut, ProctoringStateOut
 from app.schemas.vhint_report import VHintReport, VHintReportOut
-from app.services import assessment_video_access as video_access
+from app.services import assessment_report_status as report_status
 from app.services import audit, bgv_workflow, report_access
 from app.services.proctoring import phrasing
 from app.services.vhint import gate, generation, reading, spec
@@ -595,7 +595,7 @@ def test_the_job_list_says_an_analysis_is_being_written_as_the_table_does(world:
     graded(world, days_ago=0, mode="paper")
     consent(world, "consented")
     assert _listed(world) == [_row(world)[1:] + (None,)] == [
-        ("Processing", video_access.VHINT_STATUS_DETAIL["Processing"], None)
+        ("Processing", report_status.VHINT_STATUS_DETAIL["Processing"], None)
     ]
     for _ in range(gate.MAX_FAILURES):
         _analysis_run(world, "failed")
@@ -911,96 +911,6 @@ def test_a_name_in_another_script_still_makes_a_file_name(world: World) -> None:
     assert 'filename="Vivekium_VHINT_NRP-BKE-K7Q2_NRP-BKE_' in names
     spelled = unquote(names.split("filename*=UTF-8''")[1])
     assert spelled.startswith("Vivekium_VHINT_క") and not set('/\\"\r\n ') & set(spelled)
-
-
-# ── The session video follows the same consent ───────────────────────────────
-
-
-OPEN, SHUT = 200, 403
-
-
-def _recording(world: World) -> None:  # noqa: F811
-    conversation = uuid.uuid4()
-    sql(
-        "INSERT INTO assessment_conversations (id, tenant_id, job_id, job_candidate_link_id, "
-        " grade, status, mode, started_at, completed_at) VALUES (:i, :t, :j, :l, "
-        " 'non_managerial', 'completed', 'conversational', now(), now())",
-        i=conversation, t=world.tenant, j=world.job, l=world.link,
-    )
-    sql(
-        "INSERT INTO video_recordings (id, tenant_id, conversation_id, candidate_id, "
-        " job_candidate_link_id, status, source_format, stored_format, s3_compressed_key, "
-        " raw_deleted, started_at) VALUES (gen_random_uuid(), :t, :i, :c, :l, 'ready', "
-        " 'video/webm', 'mp4', 'assessment-video/x.mp4', true, now())",
-        i=conversation, t=world.tenant, c=world.candidate, l=world.link,
-    )
-
-
-@pytest.mark.parametrize(
-    ("word", "version", "earlier", "accepted", "play", "keep"),
-    [
-        ("consented", 2, None, False, OPEN, OPEN),
-        ("consented", 2, False, False, OPEN, OPEN),
-        ("declined", 2, True, False, SHUT, SHUT),
-        ("withdrawn", 2, True, False, SHUT, SHUT),
-        # An accepted request names the report, not the video.
-        ("withdrawn", 2, True, True, SHUT, SHUT),
-        # The earlier text named only the report: what that person agreed to
-        # about the video stands, and a refusal is respected.
-        ("consented", 1, None, False, OPEN, SHUT),
-        ("consented", 1, False, False, OPEN, SHUT),
-        ("consented", 1, True, False, OPEN, OPEN),
-        ("declined", 1, True, False, SHUT, SHUT),
-        ("withdrawn", 1, True, False, SHUT, SHUT),
-        # No choice recorded: the earlier rule, unchanged.
-        (None, 0, True, False, OPEN, OPEN),
-        (None, 0, False, False, OPEN, SHUT),
-        (None, 0, None, False, OPEN, SHUT),
-    ],
-)
-def test_one_consent_decides_every_way_to_the_video(
-    world: World, monkeypatch, word: str | None, version: int, earlier: bool | None,  # noqa: F811
-    accepted: bool, play: int, keep: int,
-) -> None:
-    from app.services import object_storage
-
-    signed: list[int] = []
-
-    def sign(_key: str, *, ttl_seconds: int, filename: str | None = None) -> str:
-        signed.append(ttl_seconds)
-        return "https://media.invalid/v"
-
-    monkeypatch.setattr(object_storage, "presigned_get_url", sign)
-    _recording(world)
-    if word is not None:
-        consent(world, word, version=version)
-    if accepted:
-        _accept_request(world)
-    sql("UPDATE candidates SET retain_video_consent = :e WHERE id = :c",
-        e=earlier, c=world.candidate)
-    path = f"{API}/videos/links/{world.link}"
-    played = world.call("owner", "POST", f"{path}/preview")
-    kept = world.call("owner", "POST", f"{path}/download")
-    assert (played.status_code, kept.status_code) == (play, keep)
-    # No address exists for what is closed, and one that exists lives minutes.
-    assert len(signed) == [play, keep].count(OPEN)
-    assert all(0 < seconds <= 600 for seconds in signed)
-
-    facts = world.call("owner", "GET", path).json()
-    assert (facts["preview_available"], facts["download_available"]) == (
-        play == OPEN, keep == OPEN
-    )
-    [row] = world.call("owner", "GET", f"{API}/jobs/{world.job}/candidates").json()["results"]
-    words = ("video_status", "video_status_detail")
-    assert [row[key] for key in words] == [facts[key] for key in words]
-    if play == SHUT:
-        assert [row[key] for key in words] == ["Not shared", report_access.VIDEO_NOT_SHARED]
-        assert facts["video_stage_detail"] == report_access.VIDEO_NOT_SHARED
-        assert played.json()["detail"] == kept.json()["detail"] == report_access.VIDEO_NOT_SHARED
-    else:
-        assert row["video_status"] == "Ready"
-        if keep == SHUT:
-            assert facts["download_blocked_reason"] == kept.json()["detail"]
 
 
 def test_the_table_offers_no_report_that_may_not_be_opened(world: World) -> None:  # noqa: F811

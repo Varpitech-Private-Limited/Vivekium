@@ -118,10 +118,6 @@ INTERNAL_ONLY: dict[str, frozenset[str]] = {
         "PROJECT_MAX_PROJECTS_PER_CANDIDATE", "PROJECT_MAX_TEXT_CHARS_PER_FILE",
         "PROJECT_MAX_TOTAL_BYTES", "PROJECT_REPO_MAX_FILES", "PROJECT_REPO_MAX_FILE_BYTES",
     }),
-    # Playback and download of recordings stored before W-106.
-    "the stored video link lifetimes": frozenset({
-        "VIDEO_DOWNLOAD_URL_TTL_SECONDS", "VIDEO_PREVIEW_URL_TTL_SECONDS",
-    }),
     # Sized against the RDS instance class and the ECS autoscaler ceiling; the
     # arithmetic is written beside the fields in config.py and moves with the
     # instance, not per environment file.

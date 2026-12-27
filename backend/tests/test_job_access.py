@@ -109,8 +109,6 @@ def test_view_without_download(world: World) -> None:
     assert (unwritten.status_code, unwritten.json()["detail"]) == (
         404, "There is no V-HINT Analysis yet. The candidate has not started the assessment.",
     )
-    video = f"{API}/videos/links/{world.link}/download"
-    assert world.status("recruiter", "POST", video) == 403
 
 
 def test_a_download_is_audited_and_a_refused_one_is_not(world: World) -> None:
@@ -454,7 +452,6 @@ def test_the_analysis_without_detail_carries_no_answer_and_no_evidence(world: Wo
         f"{API}/dashboard/jobs/{world.job}/candidates/{world.link}/profile",
     ):
         assert world.status("recruiter", "GET", path) == 403, path
-    assert world.status("recruiter", "POST", f"{API}/videos/links/{world.link}/download") == 403
 
 
 def test_a_recommendation_does_not_answer_with_the_report(world: World) -> None:

@@ -197,25 +197,18 @@ def test_the_purge_task_and_its_schedule_entry_both_exist() -> None:
     assert 'name="pickready.purge_assessment_media"' in tasks
 
 
-def test_the_retention_query_reads_both_stored_dates_and_skips_deleted_rows() -> None:
-    """The sweep must CONVERGE, and it must read DATES. Without
-    `media_deleted_at IS NULL` it would re-enumerate every recording it has
-    already finished with, for ever; and the due moment is the LEAST of the
-    recording's stored date, its job's closure date and, for an assessment
-    nobody started, the date the job was archived, never a window
-    computed from a module constant at sweep time (owner decision D4)."""
+def test_every_undeleted_recording_is_due_and_the_sweep_converges() -> None:
+    """Video is removed (owner, 2026-12-28): the purge waits for no date and
+    no job state, and `media_deleted_at IS NULL` is what stops it
+    re-enumerating a recording it has already finished with. The behaviour
+    against real rows is `tests/test_recordings_are_erased.py`."""
     source = (
         APP / "services" / "assessment_media_retention.py"
     ).read_text(encoding="utf-8")
-    due = source[source.index("effective_due = func.least("):].split("return list(")[0]
-    for stored in (
-        "VideoRecording.media_purge_due_at", "Job.closed_at",
-        "AssessmentConversation.started_at.is_(None)",
-        "AssessmentConversation.completed_at.is_(None)", "Job.archived_at",
-    ):
-        assert stored in due
-    assert "VideoRecording.media_deleted_at.is_(None)" in source
-    assert "retention_days" not in source[source.index("async def due_recordings"):]
+    due = source[source.index("async def due_recordings"):]
+    assert "VideoRecording.media_deleted_at.is_(None)" in due
+    for waited_on in ("media_purge_due_at", "closed_at", "archived_at", "retention_days"):
+        assert waited_on not in due, waited_on
 
 
 # ── The erasure and job-closure hooks ────────────────────────────────────────
@@ -290,28 +283,3 @@ def test_download_still_refuses_a_never_asked_consent() -> None:
     assert not retention_consent.video_download_allowed(candidate)
     candidate.retain_video_consent = True
     assert retention_consent.video_download_allowed(candidate)
-
-
-def test_every_media_route_is_behind_the_review_capability() -> None:
-    """Someone who may read this candidate's assessment evidence may watch it;
-    someone who may not certainly may not. Swept over the router source so a
-    fourth route added later cannot arrive ungated."""
-    source = (APP / "api" / "videos.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    routes = [
-        node for node in ast.walk(tree)
-        if isinstance(node, ast.AsyncFunctionDef)
-        and any(
-            isinstance(d, ast.Call)
-            and isinstance(d.func, ast.Attribute)
-            and d.func.attr in {"get", "post", "put", "patch", "delete"}
-            for d in node.decorator_list
-        )
-    ]
-    assert len(routes) >= 3, [r.name for r in routes]
-    for route in routes:
-        text = ast.unparse(route.args)
-        # Keeping a copy is a permission of its own (owner 2026-12-21).
-        wanted = "DOWNLOAD_REPORTS" if "download" in route.name else "VIEW_DETAILED_ANALYSIS"
-        assert f"require_capability(caps.{wanted})" in text, route.name
-        assert "get_tenant_db" in text, route.name
