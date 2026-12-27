@@ -1169,15 +1169,6 @@ export interface MatchingTaskStatus {
   degraded_reasons: string[];
 }
 
-// ---- Proctoring (proctoring spec sections 6 and 7) ----
-
-/**
- * Mirrors `schemas/proctoring.ProctoringReportOut`. Words only: counts are
- * spelled out and durations are approximate, because this travels inside
- * the V-HINT payload under the serialiser's number ban and because the
- * specification forbids counts, timings and internal terms in the
- * recruiter's view. The only digits are clock times.
- */
 // ── Background verification (add-features spec 2026-09-05) ────────────────
 
 export type BgvDomainMatch = "matched" | "mismatched" | "indeterminate";

@@ -46,6 +46,7 @@ import { MATCHING_BAND_ORDER } from "@/components/rating-label";
 import { PPIReportModal } from "@/components/ppi-report-modal";
 import { AssessmentTranscriptModal } from "@/components/assessment-transcript";
 import { ShareDialog } from "@/components/access/share-dialog";
+import { ConversationNotesSheet } from "@/components/proctoring/conversation-notes-sheet";
 import { EmailCompositionModal } from "@/components/email-composition-modal";
 
 import { CandidateToolbar, InvitationBar } from "./candidate-actions";
@@ -155,6 +156,7 @@ export function CandidateDashboard() {
   const [emailRows, setEmailRows] = React.useState<RankedCandidate[]>([]);
   const [evidenceRow, setEvidenceRow] = React.useState<PanelRow | null>(null);
   const [integrityRow, setIntegrityRow] = React.useState<PanelRow | null>(null);
+  const [notesRow, setNotesRow] = React.useState<PanelRow | null>(null);
   const [followUp, setFollowUp] = React.useState<FollowUp | null>(null);
   const [shareRow, setShareRow] = React.useState<RankedCandidate | null>(null);
   const [company, setCompany] = React.useState<CompanyProfile | null>(null);
@@ -291,9 +293,10 @@ export function CandidateDashboard() {
                 onOpenEvidence={
                   canReadReports ? (row) => setEvidenceRow(panelRow(row)) : undefined
                 }
-                onOpenIntegrity={
+                onOpenStage={
                   canDisposition ? (row) => setIntegrityRow(panelRow(row)) : undefined
                 }
+                onOpenNotes={canReadReports ? (row) => setNotesRow(panelRow(row)) : undefined}
                 onOpenMessages={
                   can(CAP.viewCandidateCommunication)
                     ? (row) => setFollowUp({ row, tab: "messages" })
@@ -357,6 +360,12 @@ export function CandidateDashboard() {
         can={can}
         open={evidenceRow !== null}
         onOpenChange={(open) => !open && setEvidenceRow(null)}
+      />
+      <ConversationNotesSheet
+        linkId={notesRow?.link_id ?? null}
+        name={notesRow?.full_name ?? null}
+        open={notesRow !== null}
+        onOpenChange={(open) => !open && setNotesRow(null)}
       />
       <StageSheet
         row={integrityRow}

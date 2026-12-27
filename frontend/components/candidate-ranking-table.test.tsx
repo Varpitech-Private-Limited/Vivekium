@@ -322,7 +322,8 @@ describe("a row's actions", () => {
     onOpenReport: vi.fn(),
     onOpenTranscript: vi.fn(),
     onOpenEvidence: vi.fn(),
-    onOpenIntegrity: vi.fn(),
+    onOpenStage: vi.fn(),
+    onOpenNotes: vi.fn(),
     onOpenMessages: vi.fn(),
     onOpenBackgroundCheck: vi.fn(),
     onShare: vi.fn(),
@@ -408,7 +409,8 @@ describe("a row's actions", () => {
       "Messages",
       "Background check",
       "Team review",
-      "Integrity review",
+      "Conversation notes",
+      "Stage",
       "Share",
     ]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Background check" }));

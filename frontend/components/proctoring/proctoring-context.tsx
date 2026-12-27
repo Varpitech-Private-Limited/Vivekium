@@ -3,7 +3,7 @@
 // The React boundary between the proctoring client and the assessment player.
 //
 // `ProctoringShell` (proctoring-shell.tsx) owns the session: consent, the
-// system check, the detectors, the event queue, warnings and termination. It
+// system check, the detectors and the event queue. It
 // provides a `ProctoringBridge` through this context, and the assessment
 // conversation reads it with `useProctoring()`. The player never imports a
 // detector and the detectors never import the player; the bridge in
@@ -19,8 +19,9 @@ export const ProctoringProvider = ProctoringContext.Provider;
 
 /**
  * The bridge, or a thrown error. Rendering an answer field outside the shell
- * would mean an unmonitored assessment, and proctoring is mandatory, so that
- * is a programming error rather than a state to degrade into.
+ * would mean a conversation without its notes, and a consented session is
+ * required, so that is a programming error rather than a state to degrade
+ * into.
  */
 export function useProctoring(): ProctoringBridge {
   const bridge = React.useContext(ProctoringContext);

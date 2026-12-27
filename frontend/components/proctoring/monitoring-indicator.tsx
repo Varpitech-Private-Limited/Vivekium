@@ -1,41 +1,13 @@
 "use client";
 
-// The persistent indicator (proctoring spec 8.4).
-//
-// Always visible, small, and it says two things: that monitoring is active,
-// and how many warnings have been used. The
-// second half is the point of the requirement, which is that the candidate is
-// never surprised by warning three. The count is the server's number, taken
-// from the last response, never a tally this client keeps, and it is spelled
-// out like every count on the monitoring screens.
-//
-// The words are the ones a candidate can act on. Nothing here says strike,
-// tier, violation, flag, anomaly, signal, confidence, threshold or severity,
-// and there is no colour that grades how the session is going.
+// The persistent indicator. Always visible and small, it says that
+// Conversation notes are on, and nothing else: a note never warns the
+// candidate, so there is no count to show (owner, 2026-12-28). There is no
+// colour that grades how the conversation is going.
 
-import { countWord } from "@/lib/proctoring/words";
+export const MONITORING_ACTIVE = "Conversation notes on";
 
-function capitalised(word: string): string {
-  return word.charAt(0).toUpperCase() + word.slice(1);
-}
-
-export function warningsSentence(used: number, max: number): string {
-  if (used <= 0) return "No warnings so far";
-  const remaining = Math.max(0, max - used);
-  if (remaining === 0) return "You have used all of your warnings";
-  const usedPart = `${capitalised(countWord(used))} ${used === 1 ? "warning" : "warnings"} used`;
-  return remaining === 1 ? `${usedPart}, one left` : usedPart;
-}
-
-export const MONITORING_ACTIVE = "Monitoring active";
-
-export function MonitoringIndicator({
-  warningsUsed,
-  maxWarnings,
-}: {
-  warningsUsed: number;
-  maxWarnings: number;
-}) {
+export function MonitoringIndicator() {
   return (
     <div
       // A row of its own at the foot of the page, edge to edge, so it never
@@ -47,8 +19,6 @@ export function MonitoringIndicator({
     >
       <span aria-hidden className="h-2 w-2 rounded-full bg-violet-600" />
       <span className="font-medium">{MONITORING_ACTIVE}</span>
-      <span aria-hidden className="h-3 w-px bg-border" />
-      <span>{warningsSentence(warningsUsed, maxWarnings)}</span>
     </div>
   );
 }

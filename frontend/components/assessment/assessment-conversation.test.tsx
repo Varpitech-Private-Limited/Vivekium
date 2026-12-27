@@ -98,8 +98,6 @@ function fakeBridge(overrides: Partial<ProctoringBridge> = {}): ProctoringBridge
   return {
     status: "active",
     sessionId: "ps-1",
-    warningsUsed: 0,
-    maxWarnings: 3,
     endedMessage: null,
     paused: false,
     hooks,
@@ -107,7 +105,6 @@ function fakeBridge(overrides: Partial<ProctoringBridge> = {}): ProctoringBridge
     collectAnswerBehaviour: vi.fn<(questionKey: string) => AnswerBehaviour | null>(
       () => BEHAVIOUR
     ),
-    onWarning: vi.fn(),
     onConversationEnded: vi.fn<(status: "completed" | "terminated") => void>(),
     ...overrides,
   };

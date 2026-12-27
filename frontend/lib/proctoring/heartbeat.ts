@@ -1,10 +1,10 @@
 /**
- * The heartbeat (proctoring spec section 9).
+ * The heartbeat.
  *
  * Every `heartbeat_interval_seconds` the client tells the server it is still
  * there and what its own
- * monitoring self-check found. A gap longer than the server's allowance is
- * recorded there as a monitoring interruption and appears in the report,
+ * monitoring self-check found, with this page's own id. A gap longer than the
+ * server's allowance is noted there and appears in the Conversation notes,
  * which is the honest alternative to a clean report for a period nobody was
  * watching. The next interval comes back on the response, so the server can
  * slow a client down without a deploy.
@@ -16,14 +16,15 @@
  * Each answer also carries the server's clock, handed to `onResult` with the
  * moments the request left and the answer arrived.
  */
-import type { HeartbeatIn, HeartbeatOut, MonitoringStatus, TerminationOut } from "./api";
+import type { HeartbeatIn, HeartbeatOut, MonitoringStatus } from "./api";
 import { isSessionEnded } from "./api";
 
 export interface HeartbeatOptions {
   intervalMs: number;
   post: (body: HeartbeatIn) => Promise<HeartbeatOut>;
   monitoring: () => MonitoringStatus;
-  onTermination: (termination: TerminationOut) => void;
+  /** This page's id, drawn once (`HeartbeatIn.page_id`). */
+  pageId: string;
   onSessionEnded: (message: string) => void;
   /** Every successful answer, with this device's clock when the request was
    *  sent and when the answer arrived. */
@@ -49,14 +50,11 @@ export function startHeartbeat(options: HeartbeatOptions): HeartbeatHandle {
       const sentAt = now();
       const result = await options.post({
         monitoring: options.monitoring(),
+        page_id: options.pageId,
       });
       if (stopped) return;
       options.onResult?.(result, sentAt, now());
       if (result.interval_seconds > 0) nextIntervalMs = result.interval_seconds * 1000;
-      if (result.termination) {
-        stop();
-        options.onTermination(result.termination);
-      }
     } catch (error) {
       if (isSessionEnded(error)) {
         stop();

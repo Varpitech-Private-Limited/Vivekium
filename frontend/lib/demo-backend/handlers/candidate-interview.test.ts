@@ -341,7 +341,9 @@ describe("the end", () => {
     const report = (await call<VHintReport>("GET", `/api/v2/vhint/links/${LINK}`)).body;
     expect(report.transcript.conduct_note).toMatch(/^The overall grade is one step lower .* because one answer tried to manipulate the AI/);
     expect(report.overall.narrative).toContain(report.transcript.conduct_note!);
-    expect(report.proctoring.checks.find((check) => check.label === "Conduct")!.status).toMatch(/an attempt to change the interviewer.s instructions/);
+    // Changed on 2026-12-28: the conduct records are not a noted fact, so the
+    // Conversation notes carry no Conduct row; the grade note above says it.
+    expect(report.proctoring.checks.map((check) => check.label)).not.toContain("Conduct");
   });
 
   it("answers no paper, recording or withdraw route any more", async () => {

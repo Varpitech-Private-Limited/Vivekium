@@ -30,6 +30,7 @@ import {
   MessagesSquare,
   ScanSearch,
   Share2,
+  NotebookText,
   ShieldCheck,
   Users,
 } from "lucide-react";
@@ -344,7 +345,8 @@ export function CandidateRankingTable({
   onOpenReport,
   onOpenTranscript,
   onOpenEvidence,
-  onOpenIntegrity,
+  onOpenStage,
+  onOpenNotes,
   onOpenMessages,
   onOpenBackgroundCheck,
   canDownloadReport = false,
@@ -371,9 +373,11 @@ export function CandidateRankingTable({
   /** Open the Candidate Evidence panel. Omit to hide it (caller lacks
    *  view_candidate_reports). */
   onOpenEvidence?: (row: RankedCandidate) => void;
-  /** Open the stage and integrity disposition panel. Omit to hide it
-   *  (caller lacks integrity_disposition). */
-  onOpenIntegrity?: (row: RankedCandidate) => void;
+  /** Open the Stage box. Omit to hide it (caller lacks integrity_disposition). */
+  onOpenStage?: (row: RankedCandidate) => void;
+  /** Open the Conversation notes. Omit to hide them (caller lacks
+   *  view_candidate_reports). */
+  onOpenNotes?: (row: RankedCandidate) => void;
   /** Omit to hide it (caller lacks view_candidate_communication). */
   onOpenMessages?: (row: RankedCandidate) => void;
   /** Omit to hide it (caller lacks view_bgv). */
@@ -547,7 +551,8 @@ export function CandidateRankingTable({
       { label: "Messages", icon: Mail, open: onOpenMessages },
       { label: "Background check", icon: ScanSearch, open: onOpenBackgroundCheck },
       { label: "Team review", icon: MessageSquareText, open: canReview ? setTeamReviewRow : undefined },
-      { label: "Integrity review", icon: ShieldCheck, open: onOpenIntegrity },
+      { label: "Conversation notes", icon: NotebookText, open: onOpenNotes },
+      { label: "Stage", icon: ShieldCheck, open: onOpenStage },
       { label: "Share", icon: Share2, open: onShare },
     ].flatMap(({ open, ...item }) => (open ? [{ ...item, open }] : [])),
   };

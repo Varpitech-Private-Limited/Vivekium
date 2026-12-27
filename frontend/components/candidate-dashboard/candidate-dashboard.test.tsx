@@ -240,8 +240,9 @@ describe("what the person may do on the chosen job", () => {
     granted.caps = new Set(["view_review_screen", "view_candidate_reports"]);
     render(<CandidateDashboard />);
     await waitFor(() => expect(screen.getAllByRole("button", { name: /V-HINT/ })).toHaveLength(2));
-    // Reading is not sharing, and it is not taking a copy either.
-    expect(menuOf("Asha Applied")).toEqual(["Candidate evidence", "Validation answers"]);
+    // Reading is not sharing, and it is not taking a copy either. The
+    // Conversation notes are part of the report (2026-12-28).
+    expect(menuOf("Asha Applied")).toEqual(["Candidate evidence", "Validation answers", "Conversation notes"]);
     expect(screen.queryByRole("button", { name: /^PDF/ })).toBeNull();
     cleanup();
     granted.caps = new Set(["view_review_screen", "view_candidate_reports", "share_reports", "download_reports"]);

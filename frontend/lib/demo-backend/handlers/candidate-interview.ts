@@ -25,10 +25,9 @@ import { getState, update } from "@/lib/demo-sim/store";
 import type { Application, DemoState } from "@/lib/demo-sim/types";
 import { needReportToStart } from "@/lib/demo-sim/workspace";
 import type { AnswerBehaviour } from "@/lib/assessment/contracts";
-import type { WarningOut } from "@/lib/proctoring/api";
 import { projectsHold, projectsOf } from "../project-reading";
 import { refuse, reply, route } from "../router";
-import { ENDINGS, fastAnswer, isAttempt, MAX_WARNINGS, quickAnswer, SAME_ACT_MS, SILENCE_MS, uniformAnswer, WARNING_HOLD_MS, warningFor, warningsUsed, type Ending, type MonitoringEvent } from "../proctoring";
+import { SAME_ACT_MS, SILENCE_MS, wholeAnswerAtOnce, type MonitoringEvent } from "../proctoring";
 import { CONFIG, conversationId, linkOf, NO_PAUSE, PROCTORING, readRuntime, ready, restartIfOlder, runtimeOf, type Runtime } from "./candidate-assessment";
 import { change, me, myApplication, now } from "./candidate-common";
 
@@ -45,7 +44,7 @@ export interface InterviewRun {
   /** The hour, moved on by every pause that has closed. */
   deadlineAt: string | null;
   finishedAt: string | null;
-  endReason: "completed" | "time_up" | "terminated" | null;
+  endReason: "completed" | "time_up" | null;
   turnSeq: number;
   /** The main question being answered, 1 to the total. */
   position: number;
@@ -89,22 +88,10 @@ export function writeFor(state: DemoState, application: Application): DemoInterv
   return writeInterview(setup, setup.grade, me(state).profile);
 }
 
-/** How long the clock has been held right now: for the next question, or for an open warning (thirty seconds at most). */
-function heldMs(run: InterviewRun, { warning }: Runtime): number {
-  if (run.waiting) return Date.now() - Date.parse(run.waiting.since);
-  return warning?.open ? Math.min(WARNING_HOLD_MS, Date.now() - Date.parse(warning.at)) : 0;
-}
+/** How long the clock has been held right now, for the next question. A note never holds it. */
+const heldMs = (run: InterviewRun): number => (run.waiting ? Date.now() - Date.parse(run.waiting.since) : 0);
 
-/** Close an open warning hold, giving its time back to the clock. */
-function resume(runtime: Runtime): void {
-  const run = runtime.interview;
-  if (run?.deadlineAt && runtime.warning?.open && !run.waiting) {
-    run.deadlineAt = new Date(Date.parse(run.deadlineAt) + heldMs(run, runtime)).toISOString();
-  }
-  if (runtime.warning) runtime.warning.open = false;
-}
-
-const deadlineOf = (run: InterviewRun, runtime: Runtime) => Date.parse(run.deadlineAt ?? "") + heldMs(run, runtime);
+const deadlineOf = (run: InterviewRun) => Date.parse(run.deadlineAt ?? "") + heldMs(run);
 const ai = (run: InterviewRun, kind: Kind, text: string) => run.messages.push({ speaker: "ai", kind, text });
 const questionAt = (run: InterviewRun, position: number) => run.interview.questions[position - 1];
 
@@ -131,15 +118,14 @@ function nextQuestion(run: InterviewRun): void {
 function view(state: DemoState, application: Application) {
   const run = interviewOf(application);
   if (!run) throw refuse(409, SAID.preparing);
-  const runtime = readRuntime(application);
   const done = application.assessment.status === "complete";
   const total = run.interview.total;
   const number = Math.min(run.position, total);
-  const paused = Boolean(run.waiting) || (Boolean(runtime.warning?.open) && heldMs(run, runtime) < WARNING_HOLD_MS);
-  const deadline = run.deadlineAt ? deadlineOf(run, runtime) : null;
+  const paused = Boolean(run.waiting);
+  const deadline = run.deadlineAt ? deadlineOf(run) : null;
   return {
     conversation_id: conversationId(application.id),
-    status: run.endReason === "terminated" ? "terminated" : done ? "completed" : "active",
+    status: done ? "completed" : "active",
     question_number: number,
     total_questions: total,
     progress_label: `Question ${number} of ${total}`,
@@ -153,23 +139,21 @@ function view(state: DemoState, application: Application) {
       server_now: now(),
       remaining_seconds: deadline === null || done ? 0 : Math.max(0, Math.ceil((deadline - Date.now()) / 1000)),
       paused: paused && !done,
-      pause_reason: done ? null : run.waiting ? "generation" : paused ? "warning" : null,
+      pause_reason: done || !paused ? null : "generation",
     },
     voice_input_available: false,
-    termination_message: run.endReason === "terminated" ? ENDINGS.INTEGRITY_CHECK_FAILED : null,
+    termination_message: null,
   };
 }
 
 /** End the interview once: the answers become the assessment's own record. */
-function finish(draft: DemoState, application: Application, reason: "completed" | "time_up" | "terminated"): void {
+function finish(draft: DemoState, application: Application, reason: "completed" | "time_up"): void {
   const run = interviewOf(application);
   if (!run || application.assessment.status === "complete") return;
-  const runtime = runtimeOf(application);
-  resume(runtime);
   run.waiting = null;
   run.finishedAt = now();
   run.endReason = reason;
-  if (reason !== "terminated") ai(run, "notice", reason === "completed" ? SAYS.finished : SAYS.time_up);
+  ai(run, "notice", reason === "completed" ? SAYS.finished : SAYS.time_up);
   application.assessment.joinStay ??= {};
   application.assessment.turns = run.interview.questions.flatMap((question) => {
     const answer = run.answers[question.position];
@@ -179,8 +163,7 @@ function finish(draft: DemoState, application: Application, reason: "completed" 
     ];
   });
   const reading = readInterview(run.interview, run.answers, inputsFor(draft, application).setup.skills.must);
-  // An interview that the monitoring ended uses no report.
-  finishAssessment(draft, application.id, interviewRecord(reading), reason !== "terminated");
+  finishAssessment(draft, application.id, interviewRecord(reading), true);
 }
 
 /** Why the server closes this interview now, or null while it may go on. */
@@ -188,7 +171,7 @@ function closing(application: Application): "time_up" | null {
   const runtime = readRuntime(application);
   const run = runtime.interview;
   if (application.assessment.status === "complete" || !run?.deadlineAt || run.waiting) return null;
-  return Date.now() > deadlineOf(run, runtime) + GRACE_MS ? "time_up" : null;
+  return Date.now() > deadlineOf(run) + GRACE_MS ? "time_up" : null;
 }
 
 /** Close the interview when its hour is over. True when it did. */
@@ -299,13 +282,9 @@ function violation(runtime: Runtime, run: InterviewRun, label: Label): void {
   ai(run, "warning", label === "abusive" ? SAYS.abusive : SAYS.injection);
 }
 
-/** Typed answers only: a voice answer never feeds the typing rules. */
-function typing(runtime: Runtime, behaviour: AnswerBehaviour | undefined): void {
-  if (!behaviour) return;
-  const events = (runtime.events ??= []);
-  for (const [type, durationMs] of [["FAST_TEXT_ENTRY", fastAnswer(behaviour)], ["QUICK_ANSWER_AFTER_GAP", quickAnswer(behaviour)], ["UNIFORM_TEXT_ENTRY", uniformAnswer(behaviour)]] as const) {
-    if (durationMs !== null) events.push({ type, at: now(), durationMs });
-  }
+/** Typed answers only: a voice answer never feeds the typing rule. Fast typing is fine. */
+function typing(runtime: Runtime, behaviour: AnswerBehaviour | undefined, length: number): void {
+  if (behaviour && wholeAnswerAtOnce(behaviour, length)) (runtime.events ??= []).push({ type: "WHOLE_ANSWER_AT_ONCE", at: now() });
 }
 
 route("POST", `${CONVERSATION}/respond`, ({ params, body }) =>
@@ -325,7 +304,7 @@ route("POST", `${CONVERSATION}/respond`, ({ params, body }) =>
     const input = sent.input === "voice" || sent.input === "mixed" ? sent.input : "typed";
 
     const runtime = runtimeOf(application);
-    if (input === "typed") typing(runtime, sent.behaviour);
+    if (input === "typed") typing(runtime, sent.behaviour, answer.length);
     const question = questionAt(run, run.position);
     const label = inspect(answer, question);
     run.messages.push({ speaker: "candidate", kind: "answer", text: answer });
@@ -372,26 +351,7 @@ route("POST", `${CONVERSATION}/voice/stream`, () => {
 });
 route("POST", `${CONVERSATION}/voice/limit`, () => reply(204));
 
-// ── Monitoring: attempts earn warnings; nothing ends the interview but a page that stops answering ──
-
-/** Record an event that may be an attempt. The first three attempts earn a warning each. */
-function attempt(runtime: Runtime, event: MonitoringEvent): WarningOut | null {
-  const events = (runtime.events ??= []);
-  events.push(event);
-  if (!isAttempt(event)) return null;
-  // Leaving fullscreen by switching tab is one act.
-  if (runtime.warning && Date.now() - Date.parse(runtime.warning.at) < SAME_ACT_MS) {
-    event.note = "repeat";
-    return null;
-  }
-  const number = warningsUsed(events) + 1;
-  if (number > MAX_WARNINGS) return null;
-  event.warning = number;
-  // An earlier warning nobody closed is settled first.
-  resume(runtime);
-  runtime.warning = { at: now(), open: true };
-  return warningFor(event.type, number);
-}
+// ── Conversation notes: every event is a note; nothing warns and nothing ends the interview ──
 
 interface Sent {
   event_type?: string;
@@ -400,40 +360,29 @@ interface Sent {
   metadata?: { action?: string };
 }
 
-/** What the monitoring session is told, after the events it sent. */
-function monitored(sid: string, events: Sent[]) {
+/** Note what the page sent. Leaving the screen again inside the merge window is the same act. */
+function note(sid: string, events: Sent[]): { status: string } {
   return change((draft) => {
     const application = myApplication(draft, linkOf(sid));
     const runtime = runtimeOf(application);
-    let warning: WarningOut | null = null;
-    // A session that has already ended says so again, with the same reason.
-    let ended = (runtime.events?.find(({ type }) => type in ENDINGS)?.type ?? null) as Ending | null;
     for (const { event_type = "", occurred_at, duration_ms, metadata } of application.assessment.status === "complete" ? [] : events) {
       const event: MonitoringEvent = { type: event_type, at: occurred_at ?? now(), durationMs: duration_ms, action: metadata?.action };
-      if (event_type === "INTEGRITY_CHECK_FAILED") {
-        ended = "INTEGRITY_CHECK_FAILED";
-        (runtime.events ??= []).push(event);
-        finish(draft, application, "terminated");
-        break;
+      if (event_type === "WINDOW_FOCUS_LOST" || event_type === "FULLSCREEN_EXITED") {
+        if (runtime.awayAt && Date.now() - Date.parse(runtime.awayAt) < SAME_ACT_MS) event.note = "repeat";
+        else runtime.awayAt = now();
       }
-      warning = attempt(runtime, event) ?? warning;
+      (runtime.events ??= []).push(event);
     }
-    return {
-      status: ended ? "terminated" : "active",
-      warnings_used: warningsUsed(runtime.events),
-      warning,
-      termination: ended ? { reason_code: ended, message: ENDINGS[ended] } : null,
-      pause: NO_PAUSE,
-    };
+    return { status: application.assessment.status === "complete" ? "completed" : "active" };
   });
 }
 
 route("POST", `${PROCTORING}/sessions/:sid/events`, ({ params, body }) => {
   const events = (body as { events?: Sent[] } | undefined)?.events ?? [];
-  return { ...monitored(params.sid, events), accepted: events.length, max_warnings: MAX_WARNINGS };
+  return { ...note(params.sid, events), accepted: events.length, refused: [] };
 });
 route("POST", `${PROCTORING}/sessions/:sid/heartbeat`, ({ params }) => {
-  // A lost connection is a silence: it is told in the report and stops no clock.
+  // A lost connection is a silence: it is noted and stops no clock.
   change((draft) => {
     const application = myApplication(draft, linkOf(params.sid));
     const runtime = runtimeOf(application);
@@ -444,15 +393,5 @@ route("POST", `${PROCTORING}/sessions/:sid/heartbeat`, ({ params }) => {
       runtime.heardAt = now();
     }
   });
-  const { status, warnings_used, termination, pause } = monitored(params.sid, []);
-  return { status, warnings_used, termination, pause, server_time: now(), interval_seconds: CONFIG.heartbeat_interval_seconds };
+  return { ...note(params.sid, []), server_time: now(), interval_seconds: CONFIG.heartbeat_interval_seconds };
 });
-/** The candidate closed the warning: the clock runs again. */
-route("POST", `${PROCTORING}/sessions/:sid/warnings/ack`, ({ params }) =>
-  change((draft) => {
-    const runtime = runtimeOf(myApplication(draft, linkOf(params.sid)));
-    const resumed = Boolean(runtime.warning?.open);
-    if (resumed) resume(runtime);
-    return { resumed };
-  }),
-);
