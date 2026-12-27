@@ -476,13 +476,13 @@ async def test_only_the_asking_tenants_proven_seat_counts(factory, monkeypatch) 
         assert refused.value.status_code == 403
         assert refused.value.detail == candidate_identity.COMPANY_ACCOUNT_DETAIL
         assert not any(tenant.name in refused.value.detail for tenant in tenants)
-        # Somebody who already applies under the address is not refused.
+        # A candidate account elsewhere never changes the employer's answer.
         record = await _sourced(factory, email)
         assert await _asked(own, email)
         async with factory() as session, session.begin(), superadmin_scope(session):
             person = User(role=Role.candidate, email=email, status=UserStatus.active)
             session.add(person)
-        assert not await _asked(own, email)
+        assert await _asked(own, email)
         await _run("DELETE FROM users WHERE lower(email) = :e AND role = 'candidate'")
         await _run("UPDATE users SET status = 'disabled' WHERE tenant_id = :t AND email = :e")
         assert not await _asked(own, email)

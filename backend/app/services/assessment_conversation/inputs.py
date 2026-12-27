@@ -7,6 +7,7 @@ removed from the job at the one place its request is assembled.
 """
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from functools import lru_cache
@@ -20,7 +21,7 @@ from app.models.candidate import JobCandidateLink, Profile
 from app.models.job import Job
 from app.services import assessment_contract, compensation_guard, evaluation_cycles, evidence_retrieval
 from app.services.assessment_contract import AssessmentContract, ContractNotReady, ContractSkill
-from app.services.assessment_conversation.slots import level_of, skill_key
+from app.services.assessment_conversation.slots import NO_CODE_LEVELS, level_of, skill_key
 from app.services.hiring import runbook_data
 from app.services.leadership.context import SOURCE_LABELS
 from app.services.safety import screen
@@ -50,6 +51,18 @@ def vivekium_philosophy() -> tuple[dict[str, str], ...]:
     )
 
 
+#: Words that say a job writes or reviews code (section 5): a language, a code
+#: practice, or a software role. Matched whole, on the title and the skills
+#: first, then the description.
+CODE_SIGNAL = re.compile(
+    r"(?<![\w.+#])(?:python|java|javascript|typescript|golang|kotlin|swift|scala|ruby|php|rust|c\+\+|c#|\.net|sql|"
+    r"react|angular|node\.?js|django|flask|fastapi|spring|terraform|bash|shell scripting|"
+    r"software (?:engineer|developer|development)|developer|programmer|programming|coding|code review|"
+    r"back ?end|front ?end|full ?stack|devops|data engineer|machine learning engineer|sdet|test automation)(?![\w+#])",
+    re.IGNORECASE,
+)
+
+
 @dataclass(frozen=True)
 class InterviewInputs:
     contract: AssessmentContract
@@ -64,6 +77,15 @@ class InterviewInputs:
     cycle_id: uuid.UUID | None = None
     #: The job's tenant: a stored rubric is kept under it (`writer._rubric`).
     tenant_id: uuid.UUID | None = None
+
+    @property
+    def writes_code(self) -> bool:
+        """Whether this job writes or reviews code, so a candidate is shown
+        code to read (never to write). Never for Leadership or CXO."""
+        if self.level in NO_CODE_LEVELS:
+            return False
+        said = " ".join([self.title, *(s.name for s in self.contract.skills), self.job_description[:JD_MAX_CHARS]])
+        return bool(CODE_SIGNAL.search(said))
 
     def for_writer(self) -> dict[str, Any]:
         """The job as a writer reads it. Pay is removed here, at the one place

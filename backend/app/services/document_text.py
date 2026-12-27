@@ -8,6 +8,7 @@ such as a scanned page, gives an empty text.
 """
 from __future__ import annotations
 
+import csv
 import html
 import io
 from dataclasses import asdict
@@ -81,5 +82,30 @@ def _word_html(data: bytes, _filename: str) -> list[str]:
     return blocks
 
 
+def _sheet_text(data: bytes, filename: str) -> dict[str, Any]:
+    """The text of a KPI, KRA or appraisal file for `vhint.job_settings.
+    clean_sheet_text`: each Word table row is ONE tab-delimited line, cells
+    quoted as needed, with a blank line before and after each table, so the
+    sanitizer's column allowlist always applies to it. A PDF reads as text."""
+    lowered = filename.lower()
+    if lowered.endswith(".pdf") or (not lowered.endswith(".docx") and data[:4] == b"%PDF"):
+        return {"text": _pdf_text(data)}
+    if not (lowered.endswith(".docx") or data[:2] == b"PK"):
+        raise Unreadable("the file is neither a PDF nor a Word document")
+    document = open_word(data)
+    lines = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
+    for table in document.tables:
+        lines.append("")
+        for row in table.rows:
+            out = io.StringIO()
+            cells = [" ".join((cell.text if cell else "").split()) for cell in invisible_text.word_cells(row)]
+            csv.writer(out, delimiter="\t", lineterminator="").writerow(cells)
+            lines.append(out.getvalue())
+        lines.append("")
+    return {"text": "\n".join(lines).strip()}
+
+
 #: What the reading process can be asked for.
-PARTS: dict[str, Callable[[bytes, str], Any]] = {"text": _text, "html": _word_html}
+PARTS: dict[str, Callable[[bytes, str], Any]] = {
+    "text": _text, "html": _word_html, "sheet": _sheet_text,
+}

@@ -127,7 +127,9 @@ async def test_the_skills_draft_holds_no_transaction_across_the_model(world, ven
     assert (await fx.committed_job(world))["skills_draft_status"] == "failed"
 
 
-@pytest.mark.parametrize("name", ["suggest_vhint_outcomes", "suggest_vhint_join_stay"])
+@pytest.mark.parametrize(
+    "name", ["suggest_vhint_outcomes", "suggest_vhint_join_stay", "suggest_job_level"]
+)
 async def test_a_vhint_suggestion_holds_no_transaction_across_the_model(
     world, vendor, name
 ) -> None:
@@ -138,6 +140,15 @@ async def test_a_vhint_suggestion_holds_no_transaction_across_the_model(
             change=job_settings.SettingsInput(job_grade="Junior"),
         ),
     )
+    if name == "suggest_job_level":
+        # The rules may already have decided; the model is asked only when not.
+        await fx.run_as(
+            world,
+            lambda s, job: s.execute(
+                sa.text("UPDATE job_vhint_settings SET suggested_level = NULL WHERE job_id = :j"),
+                {"j": job.id},
+            ),
+        )
     await _settle(getattr(tasks, name), str(world.job))
     vendor.assert_nothing_was_held()
 
@@ -221,6 +232,7 @@ async def _locked_application(w: fx.World) -> uuid.UUID:
             change=job_settings.SettingsInput(
                 job_grade="Junior", outcomes=vh.OUTCOMES, **vh.PAY,
                 join_stay=vh.JOIN_STAY | {"role_offer": vh.ROLE_OFFER},
+                results_confirmed=True, grades_agreed=True,
             ),
         )
         await job_settings.lock(session, job=job, user_id=w.client)
