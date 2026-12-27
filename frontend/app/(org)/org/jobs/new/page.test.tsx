@@ -8,7 +8,7 @@ import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn() }));
+const api = vi.hoisted(() => ({ api: vi.fn(), apiGet: vi.fn(), apiPost: vi.fn() }));
 const { apiGet, apiPost } = api;
 const push = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => vi.fn());
@@ -79,24 +79,23 @@ async function fillPosition() {
     target: { value: "Backend Engineer" },
   });
   // The department is PICKED from the company's list (the leadership
-  // release): the first select is the department, the second the grade.
+  // release): the first select is the department. The level is a radio,
+  // each with its definition beside it.
   await screen.findByRole("option", { name: "Engineering" });
   fireEvent.change(screen.getAllByLabelText("choice")[0], {
     target: { value: "dept-eng" },
   });
-  fireEvent.change(screen.getAllByLabelText("choice")[1], {
-    target: { value: "Managerial" },
-  });
+  fireEvent.click(screen.getByRole("radio", { name: /^Managerial/ }));
   fireEvent.change(screen.getByLabelText("Min"), { target: { value: "3" } });
   fireEvent.change(screen.getByLabelText("Max"), { target: { value: "6" } });
   fireEvent.change(screen.getByLabelText(/^Requirement period/), {
     target: { value: "Q1 2027" },
   });
   await screen.findByRole("option", { name: "CTO" });
-  fireEvent.change(screen.getAllByLabelText("choice")[2], { target: { value: "CTO" } });
+  fireEvent.change(screen.getAllByLabelText("choice")[1], { target: { value: "CTO" } });
   fireEvent.change(screen.getByLabelText(/^Annual pay from/), { target: { value: "1800000" } });
   fireEvent.change(screen.getByLabelText(/^Annual pay to/), { target: { value: "2400000" } });
-  fireEvent.change(screen.getAllByLabelText("choice")[3], { target: { value: "Hybrid" } });
+  fireEvent.change(screen.getAllByLabelText("choice")[2], { target: { value: "Hybrid" } });
   fireEvent.change(screen.getByLabelText(/^Job location/), { target: { value: "Pune" } });
   for (const [label, name] of [
     ["Recruiter", "Arjun Mehta"],
@@ -183,7 +182,7 @@ describe("Create Job", () => {
       expect(await screen.findByText(sentence)).toBeTruthy();
       fireEvent.change(screen.getByLabelText(field), { target: { value: label } });
     }
-    fireEvent.change(screen.getAllByLabelText("choice")[2], { target: { value: "" } });
+    fireEvent.change(screen.getAllByLabelText("choice")[1], { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     expect(await screen.findByText("Say who this person reports to.")).toBeTruthy();
     expect(apiPost).not.toHaveBeenCalled();
@@ -263,12 +262,49 @@ describe("Create Job", () => {
     expect(apiGet).not.toHaveBeenCalledWith("/companies/me/profile");
   });
 
-  it("offers exactly the five job levels, in order", () => {
+  it("offers exactly the five job levels, in order, each with its definition", () => {
     render(<CreateJobPage />);
-    const level = screen.getAllByLabelText("choice")[1];
-    expect(Array.from(level.querySelectorAll("option")).map((o) => o.textContent)).toEqual([
-      "Choose", "Entry Level", "Junior", "Managerial", "Leadership", "CXO",
+    const radios = screen.getAllByRole("radio") as HTMLInputElement[];
+    expect(radios.map((r) => r.value)).toEqual([
+      "Entry Level", "Junior", "Managerial", "Leadership", "CXO",
     ]);
+    expect(
+      screen.getByText("Manages a team, or is responsible for a sub-function or specialised area"),
+    ).toBeTruthy();
+    // No examples and no years beside a level.
+    const legend = screen.getByText("Job level").closest("fieldset")!;
+    expect(legend.textContent).not.toMatch(/years|e\.g\.|for example/i);
+  });
+
+  it("suggests a level from the duties and reporting line, and the client may keep another", async () => {
+    render(<CreateJobPage />);
+    await fillPosition();
+    fireEvent.change(screen.getByLabelText(/^Main duties/), {
+      target: { value: "Lead a team of five engineers." },
+    });
+    fireEvent.click(screen.getByRole("radio", { name: /^Junior/ }));
+    api.api.mockResolvedValueOnce({ suggested_level: "Managerial" });
+    fireEvent.click(screen.getByRole("button", { name: /Suggest a level/ }));
+    expect(await screen.findByText("Suggested: Managerial. You can choose another level.")).toBeTruthy();
+    expect(api.api).toHaveBeenCalledWith(
+      "/api/v2/vhint/level-suggestion",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(screen.getByText(/Assessed at Junior level/)).toBeTruthy();
+    expect((screen.getByRole("radio", { name: /^Junior/ }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("sends the public duties to the draft and never a private brief", async () => {
+    render(<CreateJobPage />);
+    await fillPosition();
+    fireEvent.change(screen.getByLabelText(/^Main duties/), {
+      target: { value: "Own the payments ledger." },
+    });
+    await generate(true);
+    const body = apiPost.mock.calls.find(([path]) => path === "/jobs/generate-jd")?.[1];
+    expect(body.duties).toBe("Own the payments ledger.");
+    expect(body).not.toHaveProperty("key_requirements");
+    expect(screen.queryByLabelText(/Brief for the AI draft/)).toBeNull();
   });
 
   it("refuses to save without the pay range or the whole hiring team", async () => {
