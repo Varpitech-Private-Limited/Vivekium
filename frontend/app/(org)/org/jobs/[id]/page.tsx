@@ -1,55 +1,39 @@
 "use client";
 
-// The job detail page (2026-07-27 spec §2/§3/§7). This IS the review screen,
-// there is no separate one any more.
+// The job detail page (2026-07-27 spec, redesigned 2026-12-28 to the owner's
+// job page design and build document section 9). This IS the review screen.
 //
-// One page: the job's information and setup, in the order the work happens
-// (CONTRACT v10, owner ruling 2026-09-28, superseding D1's order):
+//   [ Header: title, details, role type badge, V-HINT Analysis link        ]
+//   [ The job's 30 days: "12 days left for this job", Hold, Close, and    ]
+//   [   Activate as new job once the 30 days are over                      ]
+//   [ Frozen banner, once publication locked the job                       ]
+//   [ Four flat cards: Job description, Job details, Skills, Final job     ]
+//   [   posting. One opens under the row at a time; all closed on arrival ]
+//   [ Publish: the checklist and Publish and lock, with the confirmation   ]
+//   [ Requisition, Team and permissions                                    ]
+//   [ One line to the Candidates page, filtered to this job                ]
 //
-//   [ Frozen banner, once the first genuine application froze the job     ]
-//   [ JD: the one markdown document + the job's details (grade, band, ...) ]
-//   [ Skills: Must-have / Nice-to-have / Behavioural, at most five each    ]
-//   [ Final Job Posting: the posting exactly as candidates will read it    ]
-//   [ Publish: the checklist (JD + Skills) and the one publish action      ]
-//   [ Assessment monitoring                                                ]
+// LOCKED AT PUBLICATION (build document section 9). Publication snapshots the
+// skills, and from then on the JD document, the title, the experience band,
+// the grade and the skills are read-only. `setup.frozen` is that snapshot's
+// existence, read from the table by the server, so the banner and every
+// read-only control hang off one server answer, and every sentence about it is
+// the server's `frozen_reason`, verbatim. The days left are the server's
+// `validity_sentence`, verbatim.
 //
-// FROZEN (v10 point 4). The first genuine application snapshots the skills,
-// and from then on the JD document, the title, the experience band, the grade
-// and the skills are read-only; the company sections and the monitoring
-// setting stay editable. `setup.frozen` (equal to `skills_locked`) is that
-// snapshot's existence, read from the table by the server, so the banner and
-// every read-only control hang off one server answer, and every sentence
-// about it is the server's `frozen_reason`, verbatim.
+// THE CARDS HIDE, NEVER UNMOUNT, their sections (`JobSectionPanel`), so an
+// unsaved edit and the skills draft poll survive a collapse. The server's
+// checklist links to `#job-description`, `#job-details`, `#job-skills` and
+// `#final-job-posting`; each opens its card.
 //
-// THE FINAL JOB POSTING READS `GET .../posting-preview`, so the preview is
-// the server's statement of the posting; it re-reads whenever the checklist
-// does and whenever the Skills panel's names or saved state move.
-//
-// THERE IS NO CANDIDATES TAB (owner walkthrough 2026-12-21). The org-wide
-// Candidates page is the one candidates dashboard; this page keeps a per-job
-// summary (the pipeline counts) and a link to that page filtered to this job.
-// The databank upload, AI matching and invitations moved with the table, to
-// the Candidates page toolbar (`components/candidate-dashboard/`).
-//
-// What is gone, and why:
-//   * The per-section JD editor. The markdown document is canonical and is
-//     edited as one document through PATCH /jobs/{id}/jd; a second editor that
-//     re-rendered the document from sections discarded the recruiter's own
-//     formatting. The job's details (title, grade, band, narrative sections)
-//     are a separate, smaller form through PATCH /jobs/{id}.
-//   * The free-text `level`. The job level (Entry Level to CXO) and the
-//     experience band replaced it.
-//   * The criteria editor and the resume-ranking category card that used to
-//     sit in the Candidates tab. The Skills panel replaces both.
-//
-// Deliberately absent, per the spec: the "Added by HR after ratification"
-// metadata, the notes textbox, the approval-status display, and the separate
-// JD-edits card.
+// THERE ARE NO CANDIDATES ON THIS PAGE (owner design 2026-12-28): no AI
+// matching panel and no pipeline counts. The org-wide Candidates page is the
+// one candidates dashboard; this page links to it filtered to this job.
 
 import * as React from "react";
 import { Lock, Pencil, SearchX } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import {
@@ -75,18 +59,21 @@ import {
   InlineError,
   LoadingRows,
 } from "@/components/page-primitives";
-import { AiMatchingPanel } from "@/components/ai-matching";
 import { JdDocument } from "@/components/jd-document";
 import {
   HiringTeamFields,
   HiringTeamList,
   teamSeats,
 } from "@/components/hiring-team-fields";
-import { PipelineFunnel } from "@/components/pipeline-status";
 import { PostingWindowBanner } from "@/components/posting-window";
 import { AssessmentRetentionPanel } from "@/components/assessment-retention-panel";
 import { JobSkillsPanel, type SkillsOut } from "@/components/job-skills";
 import { FinalJobPostingPreview } from "@/components/job-posting";
+import {
+  JobSectionCards,
+  JobSectionPanel,
+  type JobSection,
+} from "@/components/job-section-cards";
 import {
   JobPublishCard,
   type JobSetupStatus,
@@ -153,7 +140,19 @@ function readableDate(value: string | null | undefined): string | null {
 /** What the Close Job toast says. Closing withholds the assessment records
  *  from the team at once (2026-09-22); the pipeline is NOT unchanged. */
 const JOB_CLOSED_SENTENCE =
-  "New applications have stopped. This job's assessment records are now withheld from the hiring team and are deleted when the retention window ends.";
+  "New applications have stopped. This job's assessment records are now withheld from the hiring team and are deleted when the retention window ends, unless you remove the close within the job's 30 days.";
+
+/** The owner's words when the 30 days are over (build document section 9). */
+export const ACTIVATE_AS_NEW_SENTENCE =
+  "30 days are over for this job, so it will be activated as a new job. Your existing candidates will be available, and new V-HINT reports will use credits.";
+
+// The server's checklist links to these anchors (evaluation_readiness.py).
+const SECTION_BY_HASH: Record<string, JobSection> = {
+  "#job-description": "description",
+  "#job-details": "details",
+  "#job-skills": "skills",
+  "#final-job-posting": "posting",
+};
 
 /** A narrative section, with a note when it is inherited from the company. */
 function NarrativeSection({
@@ -248,6 +247,7 @@ function experienceBand(job: Job): string | null {
 export default function OrgJobDetailPage() {
   const params = useParams<{ id: string }>();
   const jobId = params.id;
+  const router = useRouter();
   const { toast } = useToast();
   // What this person may do on THIS job, not somewhere in the company.
   const access = useJobAccess(jobId);
@@ -283,7 +283,11 @@ export default function OrgJobDetailPage() {
   // the same moment for itself.
   const [skillsChanges, setSkillsChanges] = React.useState(0);
   const lastSkills = React.useRef<string | null>(null);
+  const [openSection, setOpenSection] = React.useState<JobSection | null>(null);
+  const [skillsState, setSkillsState] = React.useState<string | null>(null);
+  const sectionRow = React.useRef<HTMLDivElement>(null);
   const noteSkills = React.useCallback((view: SkillsOut) => {
+    setSkillsState(view.locked ? "Frozen" : view.saved ? "Saved" : "Not saved");
     const next = skillsSignature(view);
     if (lastSkills.current !== null && lastSkills.current !== next) {
       setSkillsChanges((count) => count + 1);
@@ -304,48 +308,65 @@ export default function OrgJobDetailPage() {
     []
   );
 
-  const [reloadKey, setReloadKey] = React.useState(0);
-
-  const [renewing, setRenewing] = React.useState(false);
+  const [lifecycleBusy, setLifecycleBusy] = React.useState(false);
   const [closing, setClosing] = React.useState(false);
   const [closeOpen, setCloseOpen] = React.useState(false);
   const [closeReason, setCloseReason] = React.useState("");
+  const [activateOpen, setActivateOpen] = React.useState(false);
 
   /**
-   * Re-open an expired posting for another fixed 30-day window.
-   *
-   * Everyone who applied to the previous run keeps their application and stays
-   * in the pipeline; they simply read as Old Profiles from here on. The
-   * pipeline summary is reloaded alongside the job.
+   * Hold, Remove hold and Remove close (build document section 9). The 30
+   * days go on whatever happens; within them the same job continues, after
+   * them the server refuses and the page offers Activate as new job.
    */
-  const renewPosting = React.useCallback(async () => {
-    setRenewing(true);
+  const changeLifecycle = React.useCallback(
+    async (path: string, done: string) => {
+      setLifecycleBusy(true);
+      try {
+        const updated = await apiPost<Job>(`/jobs/${jobId}/${path}`);
+        setJob(updated);
+        refreshChecklist();
+        toast({ title: done });
+      } catch (e) {
+        toast({
+          title: "This could not be done",
+          description: e instanceof Error ? e.message : undefined,
+          variant: "destructive",
+        });
+      } finally {
+        setLifecycleBusy(false);
+      }
+    },
+    [jobId, toast, refreshChecklist]
+  );
+
+  /** After the 30 days: a new job with a new reference, its candidates
+   *  carried. The team lands on the new draft to change it before publishing. */
+  const activateAsNew = React.useCallback(async () => {
+    setLifecycleBusy(true);
     try {
-      const updated = await apiPost<Job>(`/jobs/${jobId}/renew`);
-      setJob(updated);
-      setReloadKey((key) => key + 1);
-      toast({
-        title: "Posting renewed",
-        description: "This job is live again for another 30 days.",
-      });
+      const created = await apiPost<Job>(`/jobs/${jobId}/activate-as-new`);
+      setActivateOpen(false);
+      toast({ title: "Activated as a new job", description: "Check the details, then publish it." });
+      router.push(`/org/jobs/${created.id}`);
     } catch (e) {
       toast({
-        title: "Could not renew this posting",
+        title: "Could not activate this job as a new job",
         description: e instanceof Error ? e.message : undefined,
         variant: "destructive",
       });
     } finally {
-      setRenewing(false);
+      setLifecycleBusy(false);
     }
-  }, [jobId, toast]);
+  }, [jobId, toast, router]);
 
   /**
    * Close the posting because the requirement is met (workflow Gate 8).
    *
    * Confirmed in a dialog rather than fired from the banner button, because
-   * there is no reopen: RBAC 22 asks for a controlled revision mechanism, and
-   * a misclick here takes a live posting off every candidate's board. The
-   * dialog is also where the reason is typed -- the client's own words, stored
+   * it takes a live posting off every candidate's board and withholds the
+   * assessment records. Within the 30 days the close can be removed. The
+   * dialog is also where the reason is typed, the client's own words, stored
    * verbatim, read by nobody but their team.
    */
   const closePosting = React.useCallback(async () => {
@@ -390,6 +411,23 @@ export default function OrgJobDetailPage() {
   React.useEffect(() => {
     void loadJob();
   }, [loadJob]);
+
+  React.useEffect(() => {
+    const openFromHash = () => {
+      const section = SECTION_BY_HASH[window.location.hash];
+      if (section) setOpenSection(section);
+    };
+    openFromHash();
+    window.addEventListener("hashchange", openFromHash);
+    return () => window.removeEventListener("hashchange", openFromHash);
+  }, []);
+
+  const loaded = Boolean(job);
+  React.useEffect(() => {
+    if (loaded && SECTION_BY_HASH[window.location.hash]) {
+      sectionRow.current?.scrollIntoView?.({ block: "start" });
+    }
+  }, [loaded]);
 
   /** Save the one JD document. The server re-derives every section from it. */
   const saveDocument = async () => {
@@ -492,6 +530,31 @@ export default function OrgJobDetailPage() {
 
   const overridden = new Set(job?.overridden_sections ?? []);
   const jd = job ? jobJd(job) : {};
+  // A failed load must be visible without a click.
+  const activeSection = !job && jobError ? "description" : openSection;
+  const sections: { id: JobSection; title: string; status: string }[] = [
+    {
+      id: "description",
+      title: "Job description",
+      status:
+        editingDoc && !frozen
+          ? "Editing, not saved"
+          : !job
+            ? "Loading"
+            : (job.jd_markdown ?? "").trim()
+              ? `Reporting to ${String(jd.reporting_to || "-")}`
+              : "Not written yet",
+    },
+    {
+      id: "details",
+      title: "Job details",
+      status: editingDetails
+        ? "Editing, not saved"
+        : [job?.grade, job ? experienceBand(job) : null].filter(Boolean).join(" · ") || "Not set",
+    },
+    { id: "skills", title: "Skills", status: skillsState ?? "Open to view" },
+    { id: "posting", title: "Final job posting", status: "What candidates will read" },
+  ];
   const frozenDate = readableDate(setup?.frozen_at);
   // The preview re-reads whenever the checklist would, and whenever the
   // Skills panel's names or saved state move (a draft landing by poll calls
@@ -518,6 +581,11 @@ export default function OrgJobDetailPage() {
                 classification={job.role_classification}
                 creditCost={job.credit_cost_per_report}
               />
+              {access.can(CAP.viewCandidateRatings) && access.can(CAP.viewCandidateReports) ? (
+                <Link className="text-sm font-medium underline" href={`/org/jobs/${jobId}/vhint`}>
+                  V-HINT Analysis
+                </Link>
+              ) : null}
             </div>
           ) : undefined
         }
@@ -541,10 +609,16 @@ export default function OrgJobDetailPage() {
         <PostingWindowBanner
           job={job}
           className="mb-6"
-          onRenew={canClose ? () => void renewPosting() : undefined}
-          renewing={renewing}
+          busy={lifecycleBusy || closing}
+          onHold={canClose ? () => void changeLifecycle("put-on-hold", "Job on hold") : undefined}
+          onRemoveHold={
+            canClose ? () => void changeLifecycle("remove-hold", "Hold removed") : undefined
+          }
           onClose={canClose ? () => setCloseOpen(true) : undefined}
-          closing={closing}
+          onRemoveClose={
+            canClose ? () => void changeLifecycle("remove-close", "Close removed") : undefined
+          }
+          onActivate={access.can(CAP.createJob) ? () => setActivateOpen(true) : undefined}
         />
       ) : null}
 
@@ -562,17 +636,18 @@ export default function OrgJobDetailPage() {
             <DialogTitle>Close this job?</DialogTitle>
             <DialogDescription>
               New applications stop immediately and the public link stops
-              working. Every candidate already in your pipeline stays, but the
-              assessment data for this job, the V-HINT Analyses, the interview
-              transcripts and any stored videos, becomes
+              working. A candidate who has not started cannot start; one
+              already taking the assessment can finish. Every candidate
+              already in your pipeline stays, but the assessment data for this
+              job, the V-HINT Analyses and the interview transcripts, becomes
               unavailable to your team the moment you close it: candidates
               consented to their assessment data on the basis that it lives
-              only as long as this position. It is kept for 30 more days and
-              can be retrieved in that time only through the assessment
-              dispute process. After 30 days it is permanently deleted and
-              cannot be recovered. Your ranked list, pipeline stages and
-              billing records remain. There is no reopen, so those 30 days
-              are the only way back from closing the wrong job.
+              only as long as this position. Closing does not stop the job's
+              30 days. Within them you can remove the close and the same job
+              continues. Otherwise the data is kept for 30 more days, can be
+              retrieved in that time only through the assessment dispute
+              process, and is then permanently deleted. Your ranked list,
+              pipeline stages and billing records remain.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -601,7 +676,39 @@ export default function OrgJobDetailPage() {
         </DialogContent>
       </Dialog>
 
-      {/* ── Frozen: the first genuine application froze the posting ─────── */}
+      <Dialog open={activateOpen} onOpenChange={setActivateOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Activate as a new job</DialogTitle>
+            <DialogDescription>{ACTIVATE_AS_NEW_SENTENCE}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button onClick={() => void activateAsNew()} disabled={lifecycleBusy}>
+              Activate as new job
+            </Button>
+            <Button variant="outline" onClick={() => setActivateOpen(false)}>
+              Cancel
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {job?.previous_job_id ? (
+        <p role="note" className="mb-6 text-sm">
+          This job was activated from{" "}
+          <Link className="font-medium underline" href={`/org/jobs/${job.previous_job_id}`}>
+            the earlier job
+          </Link>
+          . Reports from the earlier job stay visible and are never charged again.
+          {job.same_details_as_earlier === false
+            ? " The details have changed, so those reports can be viewed but not compared."
+            : job.same_details_as_earlier
+              ? " The details are the same, so those reports can be compared with new ones."
+              : null}
+        </p>
+      ) : null}
+
+      {/* ── Frozen: publication locked the posting ─────────────────────── */}
       {job && frozen ? (
         <div
           role="status"
@@ -621,376 +728,392 @@ export default function OrgJobDetailPage() {
         </div>
       ) : null}
 
-      {/* ── Job description: the one document ───────────────────────────── */}
-      <Card id="job-description" className="mb-6 scroll-mt-24">
-        <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
-          <div>
-            <CardTitle>Job description</CardTitle>
-            <CardDescription>
-              Reporting to {String(jd.reporting_to || "-")}
-            </CardDescription>
-          </div>
-          {/* Frozen means read-only for everybody: no Edit at all. */}
-          {job && canEditJd && !frozen && !editingDoc ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setDocDraft(job.jd_markdown ?? "");
-                setEditingDoc(true);
-              }}
-            >
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit description
-            </Button>
-          ) : null}
-        </CardHeader>
+      <div ref={sectionRow} className="scroll-mt-24">
+        <JobSectionCards
+          items={sections}
+          open={activeSection}
+          onToggle={(id) => setOpenSection((current) => (current === id ? null : id))}
+        />
+      </div>
 
-        <CardContent className="space-y-4 text-sm">
-          {!job && jobError ? (
-            <ErrorState
-              title="This job could not be loaded"
-              description={jobError}
-              action={
-                <Button variant="outline" onClick={() => void loadJob()}>
-                  Try again
-                </Button>
-              }
-            />
-          ) : !job ? (
-            <LoadingRows rows={4} label="Loading the job description" />
-          ) : editingDoc && !frozen ? (
-            <div className="space-y-3">
-              <Textarea
-                aria-label="Job description document"
-                className="min-h-[420px] font-mono text-xs leading-6"
-                value={docDraft}
-                onChange={(e) => setDocDraft(e.target.value)}
-              />
-              <div className="flex gap-2">
-                <Button
-                  disabled={savingDoc || !docDraft.trim()}
-                  onClick={() => void saveDocument()}
-                >
-                  {savingDoc ? "Saving" : "Save description"}
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={savingDoc}
-                  onClick={() => {
-                    setDocDraft(job.jd_markdown ?? "");
-                    setEditingDoc(false);
-                  }}
-                >
-                  Cancel
-                </Button>
-              </div>
+      {/* ── Job description: the one document ───────────────────────────── */}
+      <JobSectionPanel id="description" open={activeSection}>
+        <Card id="job-description" className="mb-6 scroll-mt-24">
+          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+            <div>
+              <CardTitle>Job description</CardTitle>
+              <CardDescription>
+                Reporting to {String(jd.reporting_to || "-")}
+              </CardDescription>
             </div>
-          ) : (job.jd_markdown ?? "").trim() ? (
-            <JdDocument markdown={job.jd_markdown ?? ""} />
-          ) : (
-            <p>No job description has been written for this job yet.</p>
-          )}
-        </CardContent>
-      </Card>
+            {/* Frozen means read-only for everybody: no Edit at all. */}
+            {job && canEditJd && !frozen && !editingDoc ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setDocDraft(job.jd_markdown ?? "");
+                  setEditingDoc(true);
+                }}
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit description
+              </Button>
+            ) : null}
+          </CardHeader>
+
+          <CardContent className="space-y-4 text-sm">
+            {!job && jobError ? (
+              <ErrorState
+                title="This job could not be loaded"
+                description={jobError}
+                action={
+                  <Button variant="outline" onClick={() => void loadJob()}>
+                    Try again
+                  </Button>
+                }
+              />
+            ) : !job ? (
+              <LoadingRows rows={4} label="Loading the job description" />
+            ) : editingDoc && !frozen ? (
+              <div className="space-y-3">
+                <Textarea
+                  aria-label="Job description document"
+                  className="min-h-[420px] font-mono text-xs leading-6"
+                  value={docDraft}
+                  onChange={(e) => setDocDraft(e.target.value)}
+                />
+                <div className="flex gap-2">
+                  <Button
+                    disabled={savingDoc || !docDraft.trim()}
+                    onClick={() => void saveDocument()}
+                  >
+                    {savingDoc ? "Saving" : "Save description"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={savingDoc}
+                    onClick={() => {
+                      setDocDraft(job.jd_markdown ?? "");
+                      setEditingDoc(false);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : (job.jd_markdown ?? "").trim() ? (
+              <JdDocument markdown={job.jd_markdown ?? ""} />
+            ) : (
+              <p>No job description has been written for this job yet.</p>
+            )}
+          </CardContent>
+        </Card>
+      </JobSectionPanel>
 
       {/* ── The job's details: everything that is not the document ───────── */}
-      <Card className="mb-6">
-        <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
-          <div>
-            <CardTitle>Job details</CardTitle>
-            <CardDescription>
-              The job level decides which assessment candidates receive.
-            </CardDescription>
-          </div>
-          {job && canEditJd && !editingDetails ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setDetails(detailsFromJob(job));
-                setEditingDetails(true);
-              }}
-            >
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit details
-            </Button>
-          ) : null}
-        </CardHeader>
-        <CardContent className="space-y-4 text-sm">
-          {!job ? (
-            jobError ? null : <LoadingRows rows={3} label="Loading the job details" />
-          ) : editingDetails && details ? (
-            <div className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-3">
-                <FormField
-                  label="Title"
-                  htmlFor="job-title"
-                  required
-                  hint={frozen ? frozenReason : undefined}
-                >
-                  <Input
-                    id="job-title"
-                    value={details.title}
-                    disabled={frozen}
-                    onChange={(e) => setDetails({ ...details, title: e.target.value })}
-                  />
-                </FormField>
-                <DepartmentPicker
-                  id="job-dept"
-                  value={details.department_id}
-                  onChange={(department) =>
-                    setDetails({ ...details, department_id: department.id })
-                  }
-                />
-                <FormField
-                  label="Job level"
-                  htmlFor="job-grade"
-                  hint={gradeLocked ? frozenReason : undefined}
-                >
-                  <Select
-                    value={details.grade}
-                    disabled={gradeLocked}
-                    onValueChange={(v) =>
-                      setDetails({ ...details, grade: v as JobLevel })
-                    }
-                  >
-                    <SelectTrigger id="job-grade">
-                      <SelectValue placeholder="Select a level" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {JOB_LEVELS.map((level) => (
-                        <SelectItem key={level} value={level}>
-                          {level}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FormField>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-3">
-                <FormField
-                  label="Experience from (years)"
-                  htmlFor="job-exp-min"
-                  hint={frozen ? frozenReason : undefined}
-                >
-                  <Input
-                    id="job-exp-min"
-                    type="number"
-                    min={0}
-                    max={60}
-                    disabled={frozen}
-                    value={details.experience_min_years}
-                    onChange={(e) =>
-                      setDetails({ ...details, experience_min_years: e.target.value })
-                    }
-                  />
-                </FormField>
-                <FormField
-                  label="Experience to (years)"
-                  htmlFor="job-exp-max"
-                  hint={frozen ? frozenReason : undefined}
-                >
-                  <Input
-                    id="job-exp-max"
-                    type="number"
-                    min={0}
-                    max={60}
-                    disabled={frozen}
-                    value={details.experience_max_years}
-                    onChange={(e) =>
-                      setDetails({ ...details, experience_max_years: e.target.value })
-                    }
-                  />
-                </FormField>
-                <FormField label="Requirement period" htmlFor="job-period">
-                  <Input
-                    id="job-period"
-                    value={details.requirement_period}
-                    onChange={(e) =>
-                      setDetails({ ...details, requirement_period: e.target.value })
-                    }
-                  />
-                </FormField>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <FormField label="Annual pay from (INR)" htmlFor="job-pay-min">
-                  <Input
-                    id="job-pay-min"
-                    type="number"
-                    min={0}
-                    value={details.pay_min_inr}
-                    onChange={(e) => setDetails({ ...details, pay_min_inr: e.target.value })}
-                  />
-                </FormField>
-                <FormField label="Annual pay to (INR)" htmlFor="job-pay-max">
-                  <Input
-                    id="job-pay-max"
-                    type="number"
-                    min={0}
-                    value={details.pay_max_inr}
-                    onChange={(e) => setDetails({ ...details, pay_max_inr: e.target.value })}
-                  />
-                </FormField>
-                <FormField label="Work mode" htmlFor="job-work-mode">
-                  <Select
-                    value={details.work_mode}
-                    onValueChange={(v) => setDetails({ ...details, work_mode: v as WorkMode })}
-                  >
-                    <SelectTrigger id="job-work-mode">
-                      <SelectValue placeholder="Select a work mode" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {WORK_MODES.map((mode) => (
-                        <SelectItem key={mode} value={mode}>
-                          {mode}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FormField>
-                <FormField label="Job location" htmlFor="job-location">
-                  <Input
-                    id="job-location"
-                    value={details.work_location}
-                    onChange={(e) => setDetails({ ...details, work_location: e.target.value })}
-                  />
-                </FormField>
-              </div>
-
-              <div className="space-y-2">
-                <h4 className="font-semibold">Hiring team</h4>
-                <HiringTeamFields
-                  idPrefix="job-team"
-                  value={details.hiring_team}
-                  onChange={(hiring_team) => setDetails({ ...details, hiring_team })}
-                />
-              </div>
-
-              <FormField
-                label="About company"
-                htmlFor="job-about"
-              >
-                <Textarea
-                  id="job-about"
-                  rows={4}
-                  value={details.about_company}
-                  onChange={(e) =>
-                    setDetails({ ...details, about_company: e.target.value })
-                  }
-                />
-              </FormField>
-              <FormField
-                label="Work life"
-                htmlFor="job-worklife"
-              >
-                <Textarea
-                  id="job-worklife"
-                  rows={4}
-                  value={details.work_life}
-                  onChange={(e) => setDetails({ ...details, work_life: e.target.value })}
-                />
-              </FormField>
-              <FormField
-                label="Benefits"
-                htmlFor="job-benefits"
-              >
-                <Textarea
-                  id="job-benefits"
-                  rows={4}
-                  value={details.benefits}
-                  onChange={(e) => setDetails({ ...details, benefits: e.target.value })}
-                />
-              </FormField>
-
-              <div className="flex gap-2">
-                <Button
-                  disabled={savingDetails || (!frozen && !details.title.trim())}
-                  onClick={() => void saveDetails()}
-                >
-                  {savingDetails ? "Saving" : "Save details"}
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={savingDetails}
-                  onClick={() => {
-                    setDetails(detailsFromJob(job));
-                    setEditingDetails(false);
-                  }}
-                >
-                  Cancel
-                </Button>
-              </div>
+      <JobSectionPanel id="details" open={activeSection}>
+        <Card className="mb-6">
+          <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+            <div>
+              <CardTitle>Job details</CardTitle>
+              <CardDescription>
+                The job level decides which assessment candidates receive.
+              </CardDescription>
             </div>
-          ) : (
-            <>
-              <dl aria-label="Job information" className="grid gap-3 sm:grid-cols-3">
-                <div>
-                  <dt className="font-semibold">Job level</dt>
-                  <dd>{job.grade ?? "Not set"}</dd>
+            {job && canEditJd && !editingDetails ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setDetails(detailsFromJob(job));
+                  setEditingDetails(true);
+                }}
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit details
+              </Button>
+            ) : null}
+          </CardHeader>
+          <CardContent className="space-y-4 text-sm">
+            {!job ? (
+              jobError ? null : <LoadingRows rows={3} label="Loading the job details" />
+            ) : editingDetails && details ? (
+              <div className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <FormField
+                    label="Title"
+                    htmlFor="job-title"
+                    required
+                    hint={frozen ? frozenReason : undefined}
+                  >
+                    <Input
+                      id="job-title"
+                      value={details.title}
+                      disabled={frozen}
+                      onChange={(e) => setDetails({ ...details, title: e.target.value })}
+                    />
+                  </FormField>
+                  <DepartmentPicker
+                    id="job-dept"
+                    value={details.department_id}
+                    onChange={(department) =>
+                      setDetails({ ...details, department_id: department.id })
+                    }
+                  />
+                  <FormField
+                    label="Job level"
+                    htmlFor="job-grade"
+                    hint={gradeLocked ? frozenReason : undefined}
+                  >
+                    <Select
+                      value={details.grade}
+                      disabled={gradeLocked}
+                      onValueChange={(v) =>
+                        setDetails({ ...details, grade: v as JobLevel })
+                      }
+                    >
+                      <SelectTrigger id="job-grade">
+                        <SelectValue placeholder="Select a level" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {JOB_LEVELS.map((level) => (
+                          <SelectItem key={level} value={level}>
+                            {level}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </FormField>
                 </div>
-                <div>
-                  <dt className="font-semibold">Compensation</dt>
-                  <dd>{payRangeLabel(job.pay_min_inr, job.pay_max_inr) ?? "Not set"}</dd>
+
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <FormField
+                    label="Experience from (years)"
+                    htmlFor="job-exp-min"
+                    hint={frozen ? frozenReason : undefined}
+                  >
+                    <Input
+                      id="job-exp-min"
+                      type="number"
+                      min={0}
+                      max={60}
+                      disabled={frozen}
+                      value={details.experience_min_years}
+                      onChange={(e) =>
+                        setDetails({ ...details, experience_min_years: e.target.value })
+                      }
+                    />
+                  </FormField>
+                  <FormField
+                    label="Experience to (years)"
+                    htmlFor="job-exp-max"
+                    hint={frozen ? frozenReason : undefined}
+                  >
+                    <Input
+                      id="job-exp-max"
+                      type="number"
+                      min={0}
+                      max={60}
+                      disabled={frozen}
+                      value={details.experience_max_years}
+                      onChange={(e) =>
+                        setDetails({ ...details, experience_max_years: e.target.value })
+                      }
+                    />
+                  </FormField>
+                  <FormField label="Requirement period" htmlFor="job-period">
+                    <Input
+                      id="job-period"
+                      value={details.requirement_period}
+                      onChange={(e) =>
+                        setDetails({ ...details, requirement_period: e.target.value })
+                      }
+                    />
+                  </FormField>
                 </div>
-                <div>
-                  <dt className="font-semibold">Workplace</dt>
-                  <dd>{workplaceLabel(job.work_mode, job.work_location) ?? "Not set"}</dd>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FormField label="Annual pay from (INR)" htmlFor="job-pay-min">
+                    <Input
+                      id="job-pay-min"
+                      type="number"
+                      min={0}
+                      value={details.pay_min_inr}
+                      onChange={(e) => setDetails({ ...details, pay_min_inr: e.target.value })}
+                    />
+                  </FormField>
+                  <FormField label="Annual pay to (INR)" htmlFor="job-pay-max">
+                    <Input
+                      id="job-pay-max"
+                      type="number"
+                      min={0}
+                      value={details.pay_max_inr}
+                      onChange={(e) => setDetails({ ...details, pay_max_inr: e.target.value })}
+                    />
+                  </FormField>
+                  <FormField label="Work mode" htmlFor="job-work-mode">
+                    <Select
+                      value={details.work_mode}
+                      onValueChange={(v) => setDetails({ ...details, work_mode: v as WorkMode })}
+                    >
+                      <SelectTrigger id="job-work-mode">
+                        <SelectValue placeholder="Select a work mode" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {WORK_MODES.map((mode) => (
+                          <SelectItem key={mode} value={mode}>
+                            {mode}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </FormField>
+                  <FormField label="Job location" htmlFor="job-location">
+                    <Input
+                      id="job-location"
+                      value={details.work_location}
+                      onChange={(e) => setDetails({ ...details, work_location: e.target.value })}
+                    />
+                  </FormField>
                 </div>
-                <div>
-                  <dt className="font-semibold">Experience</dt>
-                  <dd>{experienceBand(job) ?? "-"}</dd>
+
+                <div className="space-y-2">
+                  <h4 className="font-semibold">Hiring team</h4>
+                  <HiringTeamFields
+                    idPrefix="job-team"
+                    value={details.hiring_team}
+                    onChange={(hiring_team) => setDetails({ ...details, hiring_team })}
+                  />
                 </div>
-                <div>
-                  <dt className="font-semibold">Requirement period</dt>
-                  <dd>{job.requirement_period || "-"}</dd>
+
+                <FormField
+                  label="About company"
+                  htmlFor="job-about"
+                >
+                  <Textarea
+                    id="job-about"
+                    rows={4}
+                    value={details.about_company}
+                    onChange={(e) =>
+                      setDetails({ ...details, about_company: e.target.value })
+                    }
+                  />
+                </FormField>
+                <FormField
+                  label="Work life"
+                  htmlFor="job-worklife"
+                >
+                  <Textarea
+                    id="job-worklife"
+                    rows={4}
+                    value={details.work_life}
+                    onChange={(e) => setDetails({ ...details, work_life: e.target.value })}
+                  />
+                </FormField>
+                <FormField
+                  label="Benefits"
+                  htmlFor="job-benefits"
+                >
+                  <Textarea
+                    id="job-benefits"
+                    rows={4}
+                    value={details.benefits}
+                    onChange={(e) => setDetails({ ...details, benefits: e.target.value })}
+                  />
+                </FormField>
+
+                <div className="flex gap-2">
+                  <Button
+                    disabled={savingDetails || (!frozen && !details.title.trim())}
+                    onClick={() => void saveDetails()}
+                  >
+                    {savingDetails ? "Saving" : "Save details"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={savingDetails}
+                    onClick={() => {
+                      setDetails(detailsFromJob(job));
+                      setEditingDetails(false);
+                    }}
+                  >
+                    Cancel
+                  </Button>
                 </div>
-              </dl>
-              <section aria-labelledby="hiring-team-heading" className="space-y-2">
-                <h4 id="hiring-team-heading" className="font-semibold">
-                  Hiring team
-                </h4>
-                <HiringTeamList team={job.hiring_team} />
-              </section>
-              <NarrativeSection
-                label="About company"
-                value={job.about_company}
-                inherited={!overridden.has("about_company")}
-              />
-              <NarrativeSection
-                label="Work life"
-                value={job.work_life}
-                inherited={!overridden.has("work_life")}
-              />
-              <NarrativeSection
-                label="Benefits"
-                value={job.benefits}
-                inherited={!overridden.has("benefits")}
-              />
-            </>
-          )}
-        </CardContent>
-      </Card>
+              </div>
+            ) : (
+              <>
+                <dl aria-label="Job information" className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <dt className="font-semibold">Job level</dt>
+                    <dd>{job.grade ?? "Not set"}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold">Compensation</dt>
+                    <dd>{payRangeLabel(job.pay_min_inr, job.pay_max_inr) ?? "Not set"}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold">Workplace</dt>
+                    <dd>{workplaceLabel(job.work_mode, job.work_location) ?? "Not set"}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold">Experience</dt>
+                    <dd>{experienceBand(job) ?? "-"}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold">Requirement period</dt>
+                    <dd>{job.requirement_period || "-"}</dd>
+                  </div>
+                </dl>
+                <section aria-labelledby="hiring-team-heading" className="space-y-2">
+                  <h4 id="hiring-team-heading" className="font-semibold">
+                    Hiring team
+                  </h4>
+                  <HiringTeamList team={job.hiring_team} />
+                </section>
+                <NarrativeSection
+                  label="About company"
+                  value={job.about_company}
+                  inherited={!overridden.has("about_company")}
+                />
+                <NarrativeSection
+                  label="Work life"
+                  value={job.work_life}
+                  inherited={!overridden.has("work_life")}
+                />
+                <NarrativeSection
+                  label="Benefits"
+                  value={job.benefits}
+                  inherited={!overridden.has("benefits")}
+                />
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </JobSectionPanel>
 
       {/* The Skills step: what every candidate is assessed against and what
           the posting lists by name. Drafted from the JD. Read-only for
           everybody once frozen. */}
-      {job ? (
-        <JobSkillsPanel
-          jobId={job.id}
-          reloadKey={skillsReloadKey}
-          onChanged={refreshChecklist}
-          onLoaded={noteSkills}
-        />
-      ) : null}
+      <JobSectionPanel id="skills" open={activeSection}>
+        {job ? (
+          <JobSkillsPanel
+            jobId={job.id}
+            reloadKey={skillsReloadKey}
+            onChanged={refreshChecklist}
+            onLoaded={noteSkills}
+          />
+        ) : null}
+      </JobSectionPanel>
 
       {/* The posting exactly as candidates will read it, before Publish. */}
-      {job ? (
-        <FinalJobPostingPreview
-          jobId={job.id}
-          reloadKey={previewKey}
-        />
-      ) : null}
+      <JobSectionPanel id="posting" open={activeSection}>
+        {job ? (
+          <FinalJobPostingPreview
+            jobId={job.id}
+            reloadKey={previewKey}
+          />
+        ) : null}
+      </JobSectionPanel>
 
       {/* The one place a job goes live. */}
       {job ? (
@@ -1016,46 +1139,12 @@ export default function OrgJobDetailPage() {
         </div>
       ) : null}
 
-      {/* What AI Matching needs, checked by the server, and the run itself.
-          The same panel stands beside the candidates table. */}
-      {job && !job.closed_at && !job.archived_at ? (
-        <div id="ai-matching" className="mt-10 scroll-mt-24">
-          <AiMatchingPanel
-            jobId={jobId}
-            canRun={access.can(CAP.triggerMatching)}
-            reloadKey={checklistReloadKey}
-            onChanged={() => setReloadKey((key) => key + 1)}
-          />
-        </div>
-      ) : null}
-
-      {/* ── Candidates: a per-job summary; the table lives on the
-          org-wide Candidates page, filtered to this job. ─────────────── */}
       {job && access.can(CAP.viewCandidateRatings) ? (
-        <section aria-labelledby="job-candidates-heading" className="mt-10 border-t border-border pt-8">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
-            <div className="space-y-1">
-              <h2 id="job-candidates-heading" className="text-heading">
-                Candidates
-              </h2>
-              <p className="text-sm">
-                Where this job's applicants are in the hiring pipeline. Review,
-                match and invite them on the Candidates page.
-              </p>
-            </div>
-            <Button asChild variant="outline">
-              <Link href={`/org/candidates?job=${jobId}`}>View candidates</Link>
-            </Button>
-          </div>
-          <PipelineFunnel jobId={jobId} reloadKey={reloadKey} />
-          {access.can(CAP.viewCandidateReports) ? (
-            <p className="mt-4 text-sm">
-              <Link className="font-medium underline" href={`/org/jobs/${jobId}/vhint`}>
-                V-HINT Analysis: job settings and candidates
-              </Link>
-            </p>
-          ) : null}
-        </section>
+        <p className="mt-10 border-t border-border pt-6 text-sm">
+          <Link className="font-medium underline" href={`/org/candidates?job=${jobId}`}>
+            Check out Candidates that applied to this job here
+          </Link>
+        </p>
       ) : null}
     </div>
   );

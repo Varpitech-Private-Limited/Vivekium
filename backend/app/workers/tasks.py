@@ -820,8 +820,8 @@ def reconcile_queued_emails():
     queue=Queue.BULK,
     rls="bypass",
     rls_reason=(
-        "databank discovery reads the tenant-free profiles and candidates of every "
-        "consenting candidate"
+        "retrieval ranks over the tenant-free profiles and candidates of every "
+        "consenting candidate; only people already on the job are read"
     ),
     max_attempts=2,
     backoff_seconds=5.0,

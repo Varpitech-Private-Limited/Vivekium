@@ -32,14 +32,14 @@ so the screen and the API cannot disagree.
 
 A FROZEN JOB ANSWERS 409 WITH THE FROZEN SENTENCE, NOT 403
 ----------------------------------------------------------
-Once a candidate has genuinely applied, the JD and the skills are the
-contract (CONTRACT v10; the first START until 2026-09-28). `rbac` refuses the
+Once the job is published, the JD and the skills are the contract (build
+document section 9; the first genuine application until 2026-12-28). `rbac` refuses the
 skill capabilities with reason `skills_locked`, and `_require` turns exactly
 that reason into 409 with the frozen sentence
 (`assessment_contract.FROZEN_DETAIL`, dated): a freeze is a STATE of the job,
 not a permission the person lacks, and "Not permitted" would send them to ask
 an administrator for a grant nobody can give. The services re-check inside
-the skills advisory lock, because an application can land between the
+the skills advisory lock, because a publication can land between the
 decision and the write.
 
 THE FINAL JOB POSTING
@@ -264,7 +264,10 @@ async def get_job_setup(
         published=published,
         ready_for_candidates=job.assessment_status == skills.READY_FOR_CANDIDATES,
         publish_blocked_reason=(
-            None if published else await _publication_blocked(session, job)
+            None if published else (
+                await _publication_blocked(session, job)
+                or await hiring_approvals.publication_refusal(session, job)
+            )
         ),
         frozen=frozen,
         frozen_at=frozen_at,
@@ -336,7 +339,10 @@ async def get_posting_preview(
         published=published,
         public_application_url=live_job_url(job),
         publish_blocked_reason=(
-            None if published else await _publication_blocked(session, job)
+            None if published else (
+                await _publication_blocked(session, job)
+                or await hiring_approvals.publication_refusal(session, job)
+            )
         ),
         frozen=frozen_at is not None,
         frozen_at=frozen_at,

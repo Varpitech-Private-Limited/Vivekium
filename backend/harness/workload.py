@@ -1287,9 +1287,9 @@ def _drive_the_golden_journey(app_client: Application, ctx: ScenarioContext) -> 
     after = [row["link_id"] for row in state.responses["ranked_after"]["results"]]
     ctx.facts["golden_rival_ranked_first_before"] = before[:1] == [str(state.rival_link)]
     ctx.facts["golden_assessed_ranked_first_after"] = after[:1] == [str(state.link)]
-    # CONTRACT v10: the posting was previewed by name, and the first genuine
-    # application (not the invitation, not the start) froze the job.
-    ctx.facts["golden_frozen_at_application"] = bool(
+    # The posting was previewed by name, and publication (not an application,
+    # the invitation or the start) locked the job.
+    ctx.facts["golden_locked_at_publication"] = bool(
         state.responses["frozen_setup"].get("frozen")
     )
 

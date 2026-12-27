@@ -2,11 +2,11 @@
 
 WHY A ROW, AND WHY INSERT-ONLY
 ------------------------------
-The skills of a job (`job_competencies`) stay editable until the first
-candidate genuinely APPLIES (CONTRACT v10; it was the first START until
-2026-09-28). In that application's transaction `assessment_contract.
-freeze_at_application` writes one of these rows (`lock_contract` at a start
-is the backstop for a job that had no saved skills when it was applied to): the full skill list with each skill's
+The skills of a job (`job_competencies`) stay editable until the job is
+PUBLISHED (build document section 9; it was the first genuine application
+until 2026-12-28). In the publication's transaction `assessment_contract.
+freeze_at_publish` writes one of these rows (`lock_contract` at a start is the
+backstop for a job published before then): the full skill list with each skill's
 hidden priority and evidence line, the hidden role summary, the grade, and a
 sha256 digest over that content. From then on Vaada (the conversation) and Miti
 (the grade) read THIS row for every conversation bound to it
@@ -48,6 +48,7 @@ __all__ = [
     "SNAPSHOT_SOURCE_CYCLE",
     "SNAPSHOT_SOURCE_LOCK",
     "SNAPSHOT_SOURCE_MIGRATION",
+    "SNAPSHOT_SOURCE_PUBLISH",
     "SNAPSHOT_SOURCES",
 ]
 
@@ -58,9 +59,13 @@ SNAPSHOT_SOURCE_LOCK = "lock"
 #: Written by migration 0118 for a job that already had a started assessment,
 #: from the exact rows those candidates were questioned against.
 SNAPSHOT_SOURCE_MIGRATION = "migration"
-#: Written by `assessment_contract.freeze_at_application` in the transaction of
-#: the first GENUINE application (CONTRACT v10, migration 0131).
+#: Written by the retired freeze at the first genuine application (CONTRACT
+#: v10, migration 0131). Rows written then stay readable; nothing writes one
+#: any more (build document section 9).
 SNAPSHOT_SOURCE_APPLICATION = "application"
+#: Written by `assessment_contract.freeze_at_publish` in the transaction that
+#: publishes the job: a job locks when it is published (migration 0175).
+SNAPSHOT_SOURCE_PUBLISH = "publish"
 #: Written by `assessment_contract.snapshot_for_cycle` when a matching run
 #: freezes an evaluation cycle whose contract no snapshot carries yet (migration
 #: 0166). It does NOT freeze the job: "locked" means a snapshot of any OTHER
@@ -72,6 +77,7 @@ SNAPSHOT_SOURCES: tuple[str, ...] = (
     SNAPSHOT_SOURCE_MIGRATION,
     SNAPSHOT_SOURCE_APPLICATION,
     SNAPSHOT_SOURCE_CYCLE,
+    SNAPSHOT_SOURCE_PUBLISH,
 )
 
 

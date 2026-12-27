@@ -10,21 +10,21 @@ import {
 } from "@/lib/types";
 
 /**
- * The fixed 30-day posting window, shown prominently on the job page (spec
- * §2.1). The recruiter has no control over these dates, they are stamped at
- * publish and the end dates are database-generated, so this is presented as
- * information, never as an editable field.
+ * The job's 30 days, shown on the job page (build document section 9). A job
+ * is valid for 30 days from publishing; there is no Extend, and Hold and
+ * Close never stop the count. The days-left line is the server's
+ * (`validity_sentence`), shown verbatim: the browser decides nothing about
+ * time. Every action is offered only when the server's state allows it, and
+ * the page confirms the ones that need words of their own.
  */
 
 const STATUS_STYLES: Record<PostingStatus, string> = {
   // Colour is used sparingly, so these lean on border and weight rather than fills.
-  active: "border-violet-600 text-violet-700",
-  grace_period: "border-amber-600 text-amber-950 dark:text-amber-100",
+  active: "border-violet-600",
+  grace_period: "border-border",
   expired: "border-border",
   scheduled: "border-border",
-  // A deliberate ending reads as ink on violet rather than as a warning: the
-  // requirement was met, which is the good outcome.
-  closed: "border-violet-600 text-violet-900 dark:text-white",
+  closed: "border-foreground",
 };
 
 function formatDate(value?: string | null): string {
@@ -39,129 +39,95 @@ function formatDate(value?: string | null): string {
 export function PostingWindowBanner({
   job,
   className,
-  onRenew,
-  renewing = false,
+  busy = false,
+  onHold,
+  onRemoveHold,
   onClose,
-  closing = false,
+  onRemoveClose,
+  onActivate,
 }: {
   job: Job;
   className?: string;
-  /** Omit to hide the Renew action (caller lacks publish_job). */
-  onRenew?: () => void;
-  renewing?: boolean;
-  /** Omit to hide the Close action (caller lacks publish_job). */
+  /** A lifecycle request is in flight: every action waits. */
+  busy?: boolean;
+  /** Each omitted callback hides its action (the caller lacks the capability). */
+  onHold?: () => void;
+  onRemoveHold?: () => void;
   onClose?: () => void;
-  closing?: boolean;
+  onRemoveClose?: () => void;
+  onActivate?: () => void;
 }) {
   const status = (job.posting_status ?? "expired") as PostingStatus;
-  if (!job.posting_start_date) return null;
+  if (!job.posting_start_date || !job.ratified_at) return null;
+  const state = job.validity_state;
+  const label = state === "on_hold" ? "On hold" : POSTING_STATUS_LABELS[status];
+
+  const action = (text: string, run?: () => void) =>
+    run ? (
+      <Button size="sm" variant="outline" onClick={run} disabled={busy}>
+        {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : null}
+        {text}
+      </Button>
+    ) : null;
 
   return (
     <section
-      aria-label="Job posting window"
+      aria-label="Job validity"
       className={cn(
         // SEMANTIC left rule, and a documented Impeccable `side-tab`
         // exception (.impeccable-exceptions.md). Its colour carries the
-        // posting state -- live, in grace, closed -- so the rule IS the
-        // information rather than a decoration beside it.
+        // state, so the rule IS the information rather than a decoration.
         "flex flex-wrap items-start gap-x-6 gap-y-2 rounded-lg border-l-4 bg-muted/40 px-4 py-3 text-sm",
         STATUS_STYLES[status],
         className
       )}
     >
-      <div className="flex items-center gap-2 font-semibold">
+      <div className="flex flex-wrap items-center gap-2 font-semibold">
         <CalendarClock className="h-4 w-4" aria-hidden />
-        {POSTING_STATUS_LABELS[status]}
+        <span>{label}</span>
+        {job.validity_sentence ? (
+          <span role="status" className="font-medium">
+            {job.validity_sentence}
+          </span>
+        ) : null}
       </div>
       <dl className="flex flex-wrap gap-x-6 gap-y-1">
         <div className="flex gap-1.5">
-          <dt>Live from</dt>
+          <dt>Published</dt>
           <dd className="font-medium">{formatDate(job.posting_start_date)}</dd>
         </div>
         <div className="flex gap-1.5">
-          <dt>Applications close</dt>
+          <dt>Valid until</dt>
           <dd className="font-medium">{formatDate(job.posting_end_date)}</dd>
         </div>
-        <div className="flex gap-1.5">
-          <dt>Grace period ends</dt>
-          <dd className="font-medium">
-            {formatDate(job.grace_period_end_date)}
-          </dd>
-        </div>
       </dl>
-      {job.posting_summary ? (
-        <p className="w-full text-xs">{job.posting_summary}</p>
-      ) : null}
       {job.closed_reason ? (
-        <p className="w-full text-xs">
-          Your note: {job.closed_reason}
-        </p>
+        <p className="w-full text-xs">Your note: {job.closed_reason}</p>
       ) : null}
-      {status === "closed" ? null : (
-        <p className="w-full text-xs">
-          Every posting runs for exactly 30 days, then 5 days in which existing
-          applicants can still update their application. These dates are set
-          automatically and cannot be changed. You can close the job sooner once
-          the requirement is met.
-        </p>
-      )}
-      {/* Close is offered only while the posting is still taking applications.
-          There is no reopen, so the confirmation lives at the call site rather
-          than behind a bare button here. */}
-      {onClose && (status === "active" || status === "scheduled") ? (
-        <div className="flex w-full flex-wrap items-center gap-3 pt-1">
-          <Button size="sm" variant="outline" onClick={onClose} disabled={closing}>
-            {closing ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Closing
-              </>
-            ) : (
-              "Close, requirement met"
-            )}
-          </Button>
-          <span className="text-xs">
-            Stops new applications straight away. Everyone already in your
-            pipeline stays exactly where they are.
-          </span>
-        </div>
-      ) : null}
-      {/* Renew is offered only once the window has actually closed. The rule
-          that publish cannot re-stamp a live posting exists so nobody silently
-          extends one, and a Renew button on a live job would be the same thing
-          wearing a different label. */}
-      {onRenew && (status === "grace_period" || status === "expired") ? (
-        <div className="flex w-full flex-wrap items-center gap-3 pt-1">
-          <Button size="sm" variant="outline" onClick={onRenew} disabled={renewing}>
-            {renewing ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Renewing
-              </>
-            ) : (
-              "Renew for another 30 days"
-            )}
-          </Button>
-          <span className="text-xs">
-            Everyone who already applied stays in your candidate list, marked as
-            an earlier applicant.
-          </span>
-        </div>
-      ) : null}
+      <p className="w-full text-xs">
+        A job is valid for 30 days from publishing. There is no extension, and
+        Hold and Close do not stop the count. On Hold or Close, a candidate who
+        has not started cannot start; one already taking the assessment can
+        finish.
+      </p>
+      <div className="flex w-full flex-wrap items-center gap-2 pt-1">
+        {state === "active" ? action("Put on hold", onHold) : null}
+        {state === "on_hold" ? action("Remove hold", onRemoveHold) : null}
+        {state === "active" || state === "on_hold"
+          ? action("Close, requirement met", onClose)
+          : null}
+        {state === "closed" ? action("Remove close", onRemoveClose) : null}
+        {state === "over" ? action("Activate as new job", onActivate) : null}
+      </div>
     </section>
   );
 }
 
-/** Compact variant for a job list row. */
+/** Compact variant for a job list row: the state and the server's days-left line. */
 export function PostingWindowChip({ job }: { job: Job }) {
   const status = (job.posting_status ?? "expired") as PostingStatus;
-  if (!job.posting_start_date) return null;
-  const detail =
-    status === "active"
-      ? `${job.days_until_posting_ends ?? 0}d left`
-      : status === "grace_period"
-        ? `grace: ${job.days_until_grace_ends ?? 0}d`
-        : null;
+  if (!job.posting_start_date || !job.ratified_at) return null;
+  const label = job.validity_state === "on_hold" ? "On hold" : POSTING_STATUS_LABELS[status];
   return (
     <span
       className={cn(
@@ -169,8 +135,10 @@ export function PostingWindowChip({ job }: { job: Job }) {
         STATUS_STYLES[status]
       )}
     >
-      {POSTING_STATUS_LABELS[status]}
-      {detail ? <span className="font-normal">· {detail}</span> : null}
+      {label}
+      {job.validity_sentence ? (
+        <span className="font-normal">· {job.validity_sentence}</span>
+      ) : null}
     </span>
   );
 }

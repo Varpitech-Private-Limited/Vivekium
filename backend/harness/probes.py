@@ -466,8 +466,9 @@ async def _snapshots_for_job(
 async def _snapshot_sources(
     reader: StateReader, world: World, arg: str | None
 ) -> Any:
-    """What took each snapshot, oldest first: `application` is the freeze at
-    the first genuine application, `lock` the start's backstop."""
+    """What took each snapshot, oldest first: `publish` is the lock at
+    publication, `lock` the start's backstop, `application` the retired
+    freeze at the first genuine application."""
     return await reader.column(
         "SELECT source FROM job_skill_snapshots WHERE job_id = :j ORDER BY version",
         {"j": str(world.id("job"))},
