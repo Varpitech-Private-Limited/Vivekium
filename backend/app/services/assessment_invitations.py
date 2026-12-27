@@ -212,7 +212,9 @@ async def invite_batch(
                 }
             )
             continue
-        if await candidate_identity.company_account_email(session, row["email"]):
+        if await candidate_identity.company_account_email(
+            session, row["email"], tenant_id=tenant_id
+        ):
             skipped.append(
                 {
                     "link_id": str(link_id),

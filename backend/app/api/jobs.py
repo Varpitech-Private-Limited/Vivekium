@@ -2243,7 +2243,9 @@ async def invite_databank_candidates(
             )
             continue
 
-        if await candidate_identity.company_account_email(session, candidate.email):
+        if await candidate_identity.company_account_email(
+            session, candidate.email, tenant_id=job.tenant_id
+        ):
             results.append(
                 DatabankInviteResultOut(
                     link_id=link_id,

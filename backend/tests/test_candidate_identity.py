@@ -438,37 +438,60 @@ async def test_a_link_owned_by_a_signed_in_record_is_never_taken(
 
 # ── A company address is not a candidate (build document item 16) ────────────
 
-async def test_a_company_address_is_refused_as_a_candidate_with_one_message(
-    factory, monkeypatch
-) -> None:
-    email = _address()
+async def test_only_the_asking_tenants_proven_seat_counts(factory, monkeypatch) -> None:
+    email, unproven = _address(), _address()
     async with factory() as session, session.begin(), superadmin_scope(session):
-        tenant = Tenant(name=f"Company {uuid.uuid4().hex}", domain=f"{uuid.uuid4().hex}.company.test")
-        session.add(tenant)
+        tenants = [
+            Tenant(name=f"Company {uuid.uuid4().hex}",
+                   domain=f"{uuid.uuid4().hex}.company.test")
+            for _ in range(2)
+        ]
+        session.add_all(tenants)
         await session.flush()
-        seat = User(role=Role.recruiter, email=email, tenant_id=tenant.id,
-                    status=UserStatus.active)
-        session.add(seat)
-    try:
-        # Asked from inside ANOTHER tenant's scope, where the row is invisible.
+        own, other = (tenant.id for tenant in tenants)
+        session.add(User(role=Role.recruiter, email=email, tenant_id=own,
+                         status=UserStatus.active, firebase_uid=f"fb-{uuid.uuid4().hex}"))
+        session.add(User(role=Role.recruiter, email=unproven, tenant_id=own,
+                         status=UserStatus.invited))
+
+    async def _asked(tenant_id, address) -> bool:
         async with factory() as session, session.begin():
-            async with tenant_scope(session, uuid.uuid4()):
-                assert await candidate_identity.company_account_email(session, email.upper())
-                assert not await candidate_identity.company_account_email(session, _address())
+            async with tenant_scope(session, tenant_id):
+                return await candidate_identity.company_account_email(
+                    session, address, tenant_id=tenant_id
+                )
+
+    async def _run(sql: str) -> None:
+        async with factory() as session, session.begin(), superadmin_scope(session):
+            await session.execute(text(sql), {"t": own, "e": email})
+
+    try:
+        assert await _asked(own, email.upper())
+        assert not await _asked(other, email)
+        assert not await _asked(own, unproven)
+        assert not await _asked(own, _address())
+        # Sign-in says it is a company account, and names no company.
         with pytest.raises(HTTPException) as refused:
             await _sign_in(factory, _identity(email, verified=True), monkeypatch)
         assert refused.value.status_code == 403
         assert refused.value.detail == candidate_identity.COMPANY_ACCOUNT_DETAIL
+        assert not any(tenant.name in refused.value.detail for tenant in tenants)
+        # Somebody who already applies under the address is not refused.
+        record = await _sourced(factory, email)
+        assert await _asked(own, email)
         async with factory() as session, session.begin(), superadmin_scope(session):
-            await session.execute(
-                text("UPDATE users SET status = 'disabled' WHERE tenant_id = :t"),
-                {"t": str(tenant.id)},
-            )
-        async with factory() as session, session.begin():
-            assert not await candidate_identity.company_account_email(session, email)
+            person = User(role=Role.candidate, email=email, status=UserStatus.active)
+            session.add(person)
+        assert not await _asked(own, email)
+        await _run("DELETE FROM users WHERE lower(email) = :e AND role = 'candidate'")
+        await _run("UPDATE users SET status = 'disabled' WHERE tenant_id = :t AND email = :e")
+        assert not await _asked(own, email)
+        assert record
     finally:
+        await _cleanup(factory, email)
         async with factory() as session, session.begin(), superadmin_scope(session):
-            await session.execute(text(purge_tenants_sql("id = :t")), {"t": tenant.id})
+            for tenant_id in (own, other):
+                await session.execute(text(purge_tenants_sql("id = :t")), {"t": tenant_id})
 
 
 # ── No request-time resolver outside the module ──────────────────────────────

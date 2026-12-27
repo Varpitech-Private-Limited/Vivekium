@@ -249,7 +249,8 @@ async def _invite(monkeypatch, job, pairs, link_ids=None, company_emails=()):
         calls.setdefault("queued", []).append(kwargs)
         return SimpleNamespace(id=uuid.uuid4())
 
-    async def _company(_session, email):
+    async def _company(_session, email, *, tenant_id):
+        assert tenant_id == job.tenant_id
         return email in company_emails
 
     monkeypatch.setattr(jobs_api.candidate_identity, "company_account_email", _company)

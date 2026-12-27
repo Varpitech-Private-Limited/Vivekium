@@ -44,13 +44,13 @@ import uuid
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import superadmin_scope
 from app.core.security import _ORG_ROLES
 from app.models.candidate import Candidate, JobCandidateLink
-from app.models.enums import PipelineStatus, UserStatus
+from app.models.enums import PipelineStatus, Role, UserStatus
 from app.models.user import User
 from app.services import engagement
 from app.services.audit import audit
@@ -79,6 +79,11 @@ COMPANY_ACCOUNT_DETAIL = (
 )
 
 
+def is_company_seat(user: User) -> bool:
+    """A company team account that is still open (sign-in's own question)."""
+    return user.role.value in _ORG_ROLES and user.status != UserStatus.disabled
+
+
 def normalise_email(email: str | None) -> str | None:
     """Trimmed and lower-cased; an empty or absent address is None.
 
@@ -93,29 +98,50 @@ def normalise_email(email: str | None) -> str | None:
     return cleaned or None
 
 
-async def company_account_email(session: AsyncSession, email: str | None) -> bool:
-    """Whether a company team account, in any tenant, uses this address.
+async def company_account_email(
+    session: AsyncSession, email: str | None, *, tenant_id: uuid.UUID
+) -> bool:
+    """Whether this address is a proven seat on `tenant_id`'s own team.
 
-    `users` is tenant-isolated, so this reads in a session of its own with the
-    bypass flag and answers only yes or no. A disabled seat does not count:
-    that person has left and may apply like anybody else.
+    ONLY the asking tenant's accounts count: an employer is never told, by a
+    refusal or otherwise, what another tenant holds. Sign-in is where a person
+    learns their own address is a company account.
+
+    A seat counts when it is active and proven (a verified address or a bound
+    identity), so an invitation nobody accepted blocks nothing. Nor does a
+    person who already applies as a candidate under the address.
     """
     address = normalise_email(email)
     if address is None:
         return False
+    seat = await session.execute(
+        select(User.id)
+        .where(
+            User.tenant_id == tenant_id,
+            func.lower(User.email) == address,
+            User.role.in_(_ORG_ROLES),
+            User.status == UserStatus.active,
+            or_(User.email_verified_at.is_not(None), User.firebase_uid.is_not(None)),
+            User.public_demo.is_(False),
+        )
+        .limit(1)
+    )
+    if seat.first() is None:
+        return False
+    # Candidate accounts have no tenant, so the tenant session cannot see them.
     async with AsyncSession(bind=session.bind) as other, other.begin():
         async with superadmin_scope(other):
-            found = await other.execute(
-                select(User.id)
-                .where(
-                    func.lower(User.email) == address,
-                    User.role.in_(_ORG_ROLES),
-                    User.status != UserStatus.disabled,
-                    User.public_demo.is_(False),
-                )
-                .limit(1)
+            user = select(User.id).where(
+                func.lower(User.email) == address,
+                User.role == Role.candidate,
+                User.status != UserStatus.disabled,
             )
-            return found.first() is not None
+            record = select(Candidate.id).where(
+                func.lower(Candidate.email) == address,
+                Candidate.user_id.is_not(None),
+            )
+            candidate = await other.execute(select(or_(user.exists(), record.exists())))
+            return not candidate.scalar_one()
 
 
 async def resolve_candidate_id(
