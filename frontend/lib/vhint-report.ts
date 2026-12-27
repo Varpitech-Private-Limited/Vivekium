@@ -1,8 +1,7 @@
-// V-HINT Analysis 4.0, exactly as docs/spec/V_HINT_ANALYSIS.md section 13 and
-// backend/app/schemas/vhint_report.py fix it. One payload feeds the screen, the server PDF and the demo
-// PDF. Every grade is a word; nothing here holds a score.
-
-import type { AiActivityPayload } from "@/lib/ai-activity";
+// V-HINT Analysis 4.0, as backend/app/schemas/vhint_report.py fixes it. The
+// screen and both PDFs read 5.0 (lib/vhint-report-v14.ts); this shape remains
+// the demo's own record of its sample people, read into 5.0 by
+// lib/demo-sim/analysis.ts. Every grade is a word; nothing here holds a score.
 
 export type Match = "Highly Matching" | "Matching" | "Partly Matching" | "Not Matching" | "Not assessed";
 export type Confidence = "Strong evidence" | "Moderate evidence" | "Limited evidence";
@@ -19,18 +18,6 @@ export type Evidence = {
     | "Contradictory";
   text: string;
 };
-
-const STANDING: Record<Exclude<Evidence["status"], "Observed in assessment">, string> = {
-  Verified: "verified",
-  "Candidate-reported": "as the candidate stated it",
-  "Employer-reported": "as the employer reported it",
-  "Document-supported": "supported by a document",
-  Pending: "not confirmed yet",
-  Contradictory: "does not agree with other evidence",
-};
-
-/** The words before an evidence line on the screen and in the PDF. What was seen in the assessment names its own place. */
-export const evidenceLead = ({ source, status }: Evidence): string => (status === "Observed in assessment" ? "" : `${source}, ${STANDING[status]}: `);
 
 export type Line = { name: string; grade: Match; finding: string; evidence: Evidence[] };
 
@@ -195,42 +182,11 @@ export type VHintReport = {
   };
 };
 
-/** What `GET /vhint/links/{link_id}` adds beside the report for the reader: the
- * manager's recorded decision, and whether this person may record one. */
-export type VHintReportResponse = VHintReport & {
-  job_id?: string;
-  decision?: { choice: string; reason: string | null; at: string } | null;
-  can_decide?: boolean;
-};
-
-/** `GET /vhint/links/{link_id}/state`: where a report stands before it can be read. */
-export type ReportState = {
-  state: "ready" | "being_written" | "waiting" | "failed" | "waiting_for_credits";
-  message: string;
-  /** What has to happen first, one sentence each. */
-  waiting_for: string[];
-  /** The writing run's milestones, once one has started: the block AI Matching shows. */
-  activity?: AiActivityPayload | null;
-};
-
 /** The company behind the report, printed in its header. */
 export const LEGAL_NAME = "Varpitech Private Limited";
 
 /** Best first. Order is all a reader sees of it; no rank is shown. */
 export const MATCH_WORDS = ["Highly Matching", "Matching", "Partly Matching", "Not Matching"] as const;
-
-/** How far a chart reaches for a grade. Geometry only, never shown. */
-export function reach(grade: Match): number {
-  const index = (MATCH_WORDS as readonly string[]).indexOf(grade);
-  return index < 0 ? 0 : MATCH_WORDS.length - index;
-}
-
-/** The options of a question with several correct answers, one a line. Null for any other text: a line break there is the writer's own. */
-export const optionsIn = ({ kind }: TranscriptItem, text: string): string[] | null =>
-  kind === "More than one correct answer" && text.includes("\n") ? text.split("\n") : null;
-
-export const correctLabel = (item: TranscriptItem): string =>
-  item.case_title ? "Strongest choice" : optionsIn(item, item.correct_answer ?? "") ? "Correct answers" : "Correct answer";
 
 /** Blocks of text separated by a blank line. */
 export const paragraphs = (text: string): string[] =>

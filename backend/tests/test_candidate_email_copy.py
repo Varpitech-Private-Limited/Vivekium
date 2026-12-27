@@ -18,7 +18,11 @@ import re
 
 import pytest
 
-from app.models.email_log import EMAIL_TYPE_QUESTION_BANK_REMINDER, EMAIL_TYPES
+from app.models.email_log import (
+    EMAIL_TYPE_ASSESSMENT_REMINDER,
+    EMAIL_TYPE_QUESTION_BANK_REMINDER,
+    EMAIL_TYPES,
+)
 from app.services import (
     bgv_agent,
     candidate_message_notifications,
@@ -178,7 +182,10 @@ EVERY_EMAIL = _every_email()
 
 
 def test_every_lifecycle_type_has_a_template() -> None:
-    assert set(EMAIL_TYPES) <= set(lifecycle_email.TEMPLATES)
+    # The assessment reminder is no longer sent (build document 2026-12-27,
+    # section 10); the type stays logged only so earlier rows stay readable.
+    assert set(EMAIL_TYPES) - {EMAIL_TYPE_ASSESSMENT_REMINDER} <= set(lifecycle_email.TEMPLATES)
+    assert EMAIL_TYPE_ASSESSMENT_REMINDER not in lifecycle_email.TEMPLATES
 
 
 @pytest.mark.parametrize("email_type", _candidate_types())
@@ -189,8 +196,9 @@ def test_candidate_email_carries_no_evaluation(email_type: str) -> None:
         assert not re.search(rf"\b{re.escape(phrase)}\b", text), (email_type, phrase)
     for skill in JOB_SKILLS:
         assert skill.casefold() not in text, (email_type, skill)
-    # No number about the candidate: the only digits are in links and the date.
-    stripped = text
+    # No number about the candidate: the only digits are in links, the date and
+    # the assessment's maximum time.
+    stripped = text.replace("maximum time: up to 90 minutes", "")
     for value in (SAMPLE["scheduled_at"], PORTAL, SAMPLE["assessment_link"], SAMPLE["application_link"]):
         stripped = stripped.replace(value.casefold(), "")
     assert not re.search(r"\d", stripped), (email_type, stripped)

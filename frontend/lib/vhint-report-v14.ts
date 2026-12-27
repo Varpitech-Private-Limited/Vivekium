@@ -171,7 +171,7 @@ export type RecordedDecision = { choice: string; reason: string | null; at: stri
 
 export type VHintReportOut = VHintReport & { job_id: string; decision: RecordedDecision | null; can_decide: boolean };
 
-export type ReportState = "ready" | "being_written" | "waiting" | "failed";
+export type ReportState = "ready" | "being_written" | "waiting" | "failed" | "waiting_for_credits";
 
 export type ReportStateOut = {
   state: ReportState;

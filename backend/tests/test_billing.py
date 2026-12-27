@@ -124,11 +124,10 @@ def test_amounts_are_converted_to_paise() -> None:
 
 # ── Reconciliation policy ────────────────────────────────────────────────────
 
-def test_settlement_happens_after_the_last_reminder() -> None:
-    """An assessment must never be charged as abandoned while a reminder is
-    still pending — a candidate who finishes on day six is a COMPLETION (60),
-    not an incomplete (20)."""
-    assert recon.SETTLE_AFTER_HOURS > max(recon.REMINDER_SCHEDULE_HOURS)
+def test_settlement_happens_after_the_invitation_repair_window() -> None:
+    """An invitation is never settled while a lost invitation email could
+    still be re-sent; there is no reminder (build document 2026-12-27)."""
+    assert recon.SETTLE_AFTER_HOURS > recon.INVITATION_REPAIR_WINDOW_HOURS
 
 
 def test_ledger_keys_are_distinct_per_conversation_and_outcome() -> None:

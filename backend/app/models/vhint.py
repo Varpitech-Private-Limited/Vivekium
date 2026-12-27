@@ -54,6 +54,10 @@ class JobVHintSettings(Base, UUIDPKMixin, CreatedAtMixin):
     #: code by `vhint.facts`.
     pay_min_inr: Mapped[int | None] = mapped_column(BigInteger)
     pay_max_inr: Mapped[int | None] = mapped_column(BigInteger)
+    #: The most the job may pay above `pay_max_inr` (migration 0181): the
+    #: Compensation column's "Marginally matching" band. Money, never sent to a
+    #: model. Not part of the locked set.
+    pay_limit_inr: Mapped[int | None] = mapped_column(BigInteger)
     joining_window_days: Mapped[int | None] = mapped_column(Integer)
     #: Join and Stay manager inputs (migration 0143, V-55). Part of the locked
     #: set; shape and rules in `services/vhint/join_stay.py`. Contains the

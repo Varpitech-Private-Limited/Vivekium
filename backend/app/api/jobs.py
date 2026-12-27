@@ -78,7 +78,13 @@ from app.schemas.jobs import (
     ReportingToOptionsOut,
     ReviewProfileOut,
 )
-from app.schemas.ranking import RankedCandidateOut, RankedCandidatesOut
+from app.schemas.ranking import (
+    CompareOut,
+    CompareRowOut,
+    InvitableOut,
+    RankedCandidateOut,
+    RankedCandidatesOut,
+)
 from uuid import uuid4 as _uuid4
 
 from app.services import ai_writer
@@ -1623,14 +1629,6 @@ async def list_job_candidates(
         pattern="^(old|new)$",
         description="Narrow to Old Profiles (applied before the current posting window) or New Profiles.",
     ),
-    arrival: str | None = Query(
-        default=None,
-        pattern="^(new|considered)$",
-        description=(
-            "Narrow to the New Candidates section (people who applied after "
-            "the last assessment round on this job) or to everyone else."
-        ),
-    ),
     source_type: str | None = Query(
         default=None,
         pattern="^(applied|sourced|databank)$",
@@ -1653,23 +1651,13 @@ async def list_job_candidates(
     user: CurrentUser = Depends(require_capability(caps.VIEW_REVIEW_SCREEN)),
     session: AsyncSession = Depends(get_tenant_db, scope="function"),
 ) -> RankedCandidatesOut:
-    """The job page's inline candidate table: ranked, paginated, in words.
+    """The Candidates list (build document 2026-12-27, section 10): one row per
+    person, seven columns in words, ten to a page.
 
-    The order is ONE key derived in SQL (`services/yukti/ranking`): the Yukti
-    resume check, blended with the Tatva Assessment once a report exists,
-    capped after the blend when a Must-have failed, then arrival, then id. It
-    is a TOTAL order, so page boundaries stay stable across requests. No
-    number appears in the response (D3): the AI Match is a grade word, its
-    evidence tags are text and its provenance is sentences, and the page's
-    `ranking_header` says in words how the order is made.
-
-    Every row carries `profile_age`. After a renewal, applicants from the
-    previous window read as Old Profiles: still listed, still ranked, still
-    openable; the distinction is provenance and billing, never access.
-
-    Every row also carries `is_new_candidate`, and the page carries
-    `new_candidate_count` (workflow section 32), computed over the WHOLE job
-    rather than over the rows on this page.
+    Finished V-HINT Analyses first by their Overall Analysis grade, then the
+    candidates under process, then those not invited by AI Match, then name
+    and id: a TOTAL order, so page boundaries stay stable. No number appears
+    in the response (D3). `under_process` is counted over the whole job.
     """
     from app.services import hiring_pipeline, rating
 
@@ -1685,7 +1673,6 @@ async def list_job_candidates(
             status_code=403, detail=f"Missing capability: {caps.VIEW_CANDIDATE_RATINGS}"
         )
     job = await _get_visible_job(session, user, job_id)
-    grade = job.assessment_grade or "non_managerial"
     result = await job_candidates.ranked_candidates(
         session,
         job.id,
@@ -1693,18 +1680,14 @@ async def list_job_candidates(
         page_size=page_size,
         include_archived=include_archived,
         profile_age_filter=profile_age,
-        arrival_filter=arrival,
         source_type_filter=source_type,
         status_filter=stage,
         grade_filter=ai_match,
         name_filter=search,
         grades_visible=grades_visible,
-        bgv_visible=access.allows(caps.VIEW_BGV, job_id),
     )
     return RankedCandidatesOut(
         job_id=job.id,
-        grade=grade,
-        ranking_header=result.ranking_header,
         results=[RankedCandidateOut.model_validate(row) for row in result.rows],
         total=result.total,
         page=result.page,
@@ -1714,8 +1697,40 @@ async def list_job_candidates(
         has_previous=result.has_previous,
         range_start=result.range_start,
         range_end=result.range_end,
-        new_candidate_count=result.new_candidate_count,
+        under_process=result.under_process,
     )
+
+
+@router.get("/{job_id}/candidates/invitable", response_model=InvitableOut)
+async def invitable_candidates(
+    job_id: uuid.UUID,
+    user: CurrentUser = Depends(require_capability(caps.SEND_OUTREACH)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> InvitableOut:
+    """Send assessments' Select all: every candidate the email can go to, best
+    AI Match first. Ids only."""
+    job = await _get_visible_job(session, user, job_id)
+    await job_access.require_route(session, user, caps.SEND_OUTREACH, {"job_id": job.id})
+    return InvitableOut(link_ids=await job_candidates.invitable_link_ids(session, job.id))
+
+
+@router.get("/{job_id}/candidates/compare", response_model=CompareOut)
+async def compare_candidates(
+    job_id: uuid.UUID,
+    link_ids: list[uuid.UUID] = Query(default=[]),
+    user: CurrentUser = Depends(require_capability(caps.VIEW_CANDIDATE_REPORTS)),
+    session: AsyncSession = Depends(get_tenant_db, scope="function"),
+) -> CompareOut:
+    """Compare 2 to 10 finished V-HINT Analyses (section 10): name, Overall
+    Analysis grade and the main reason, Very High to Low then by name. No
+    total, rank or "best candidate". Uses no credits."""
+    job = await _get_visible_job(session, user, job_id)
+    await job_access.require_route(session, user, caps.VIEW_CANDIDATE_REPORTS, {"job_id": job.id})
+    try:
+        rows = await job_candidates.compare(session, job.id, link_ids)
+    except job_candidates.CompareRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return CompareOut(results=[CompareRowOut.model_validate(row) for row in rows])
 
 
 @router.post("/{job_id}/candidates/{link_id}/review", response_model=ReviewProfileOut)

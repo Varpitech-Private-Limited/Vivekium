@@ -65,6 +65,7 @@ import {
   HiringTeamList,
   teamSeats,
 } from "@/components/hiring-team-fields";
+import { PayLimitField } from "@/components/pay-limit-field";
 import { PostingWindowBanner } from "@/components/posting-window";
 import { AssessmentRetentionPanel } from "@/components/assessment-retention-panel";
 import { JobSkillsPanel, type SkillsOut } from "@/components/job-skills";
@@ -1084,6 +1085,8 @@ export default function OrgJobDetailPage() {
                 />
               </>
             )}
+            {/* Candidates lane: the Compensation column's limit, saved on its own. */}
+            {job ? <PayLimitField jobId={jobId} /> : null}
           </CardContent>
         </Card>
       </JobSectionPanel>

@@ -63,22 +63,18 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "Assessment invitation: {job_title} at {company_name}",
         "Dear {candidate_name},\n\n"
         "As the next step for the {job_title} role at {company_name}, we "
-        "invite you to an AI interview with Vivekium AI. It is a text chat "
-        "of about one hour on a desktop computer in Chrome or Edge. You may "
-        "type your answers or speak them; no video is taken and your voice "
-        "is not stored.\n\n"
-        "Start the AI interview here:\n{assessment_link}\n\n"
+        "invite you to an assessment with Vivekium AI. This is the only "
+        "invitation we will send for this role.\n\n"
+        "Start the assessment here:\n{assessment_link}\n\n"
+        "Last date: {last_date}\n"
+        "Maximum time: up to {max_minutes} minutes\n\n"
+        "Please keep ready:\n"
+        "- a desktop or laptop computer with Chrome or Edge\n"
+        "- a working microphone and a steady internet connection\n"
+        "- a quiet place where you will not be disturbed for the whole time\n"
+        "- the details of your recent work, notice period and expected pay\n\n"
         "You can also open it from your candidate portal:\n{portal_link}\n\n"
         "{signoff}",
-    ),
-    EMAIL_TYPE_ASSESSMENT_REMINDER: (
-        "Assessment reminder: {job_title} at {company_name}",
-        "Dear {candidate_name},\n\n"
-        "This is a reminder that your AI interview for the {job_title} role at "
-        "{company_name} is not yet complete. You can continue it here:\n"
-        "{assessment_link}\n\n"
-        "If you have a problem with the AI interview, please reply to this "
-        "email.\n\n{signoff}",
     ),
     EMAIL_TYPE_ASSESSMENT_COMPLETE: (
         "Assessment received: {job_title} at {company_name}",
@@ -202,9 +198,26 @@ NO_PORTAL_LINK: frozenset[str] = frozenset(
         EMAIL_TYPE_JOINED,
         EMAIL_TYPE_DATABANK_INVITATION,
         EMAIL_TYPE_QUESTION_BANK_REMINDER,
-        EMAIL_TYPE_ASSESSMENT_REMINDER,
     }
 )
+
+#: Types nobody composes by hand: the assessment email is sent once per
+#: candidate per job, from Send assessments, and there is no reminder (build
+#: document 2026-12-27, section 10). `assessment_reminder` stays a logged type
+#: only so the rows sent before this rule stay readable.
+NOT_COMPOSED: frozenset[str] = frozenset(
+    {EMAIL_TYPE_ASSESSMENT_INVITATION, EMAIL_TYPE_ASSESSMENT_REMINDER}
+)
+NOT_COMPOSED_DETAIL = (
+    "The assessment email is sent once to each candidate, from Send assessments "
+    "on the Candidates page. There is no reminder."
+)
+
+
+def _total_minutes() -> int:
+    from app.services.assessment_conversation.coverage import TOTAL_MINUTES  # noqa: PLC0415
+
+    return TOTAL_MINUTES
 
 
 def portal_link(link_id: uuid.UUID | str | None = None) -> str:
@@ -238,6 +251,10 @@ def _context(email_type: str, context: dict[str, Any]) -> dict[str, str]:
         "application_link": str(context.get("application_link") or ""),
         "job_link": str(context.get("job_link") or ""),
         "undertaking": str(context.get("undertaking") or ""),
+        "last_date": str(context.get("last_date") or "") or LAST_DATE_OPEN,
+        # The interview's clock (build document section 4), one number for the
+        # clock and the email; extra time an employer gives later is not promised.
+        "max_minutes": str(_total_minutes()),
         "when_sentence": (
             f"Your {stage} for the {job} role at {company} is scheduled for {when}."
             if when
@@ -246,6 +263,10 @@ def _context(email_type: str, context: dict[str, Any]) -> dict[str, str]:
         ),
         "signoff": signoff(company, context.get("sender_name")),
     }
+
+
+#: The invitation's last date when the job has no closing date yet.
+LAST_DATE_OPEN = "while this job is open"
 
 
 class UnknownEmailType(ValueError):
@@ -281,7 +302,6 @@ def draft(email_type: str, context: dict[str, Any]) -> dict[str, Any]:
 #: Which context key holds the one action URL each email type must contain.
 _REQUIRED_LINK_KEY: dict[str, str] = {
     EMAIL_TYPE_ASSESSMENT_INVITATION: "assessment_link",
-    EMAIL_TYPE_ASSESSMENT_REMINDER: "assessment_link",
     EMAIL_TYPE_QUESTION_BANK_REMINDER: "job_link",
     EMAIL_TYPE_DATABANK_INVITATION: "application_link",
 }

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // The demo host's V-HINT download is a real PDF: a valid file with a correct
-// cross-reference table, every section in the server's order with the questions
-// and answers last, the running header on every page, and no em dash.
+// cross-reference table, every section of the Version 14 layout in the server's
+// order with the full conversation last, the running header on every page, and
+// no em dash.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
 import { DemoRefusal, DemoReply, match } from "../router";
@@ -9,7 +10,6 @@ import { signIn } from "../session";
 import { demoVHintReport } from "../handlers/vhint";
 import "../handlers/vhint-pdf";
 import { vhintPdf } from "./vhint";
-import { paperItems } from "@/lib/vhint-report";
 import { Page } from "./writer";
 
 const LINK = "app-meena-data";
@@ -71,36 +71,35 @@ describe("the V-HINT PDF on the demo host", () => {
     expectInsideThePage(text);
     const lines = strings(text);
     const headings = [
-      "V-HINT Analysis Report", "The job", "Overall Analysis", "What was covered", "Must-have", "Nice-to-have", "Capabilities", "Functional depth", "Sector context", "Business impact",
-      "Likely to join", "Likely to stay", "Proctoring and Session Integrity", "Background Verification", "Questions and Answers", "Conceptual questions", "Case study questions",
+      "V-HINT Analysis", "Overall analysis", "Three strengths", "Confirm before you decide", "What each grade means for this job",
+      "Part 1", "Each requirement", "Part 2", "Each area", "Part 3", "Part 4", "Each agreed result", "Part 5", "Join and Stay",
+      "What they expect and what the job offers", "If they join", "What past employers confirmed", "How the conversation took place", "The full conversation",
     ];
     const positions = headings.map((heading) => lines.indexOf(heading));
-    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions.every((position) => position >= 0), String(headings.filter((_, index) => positions[index] < 0))).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
     for (let page = 1; page <= pages; page += 1) expect(lines).toContain(`Page ${page} of ${pages}`);
-    for (const repeated of ["Position: Data Analyst", "Vivekium / Varpitech Private Limited"]) expect(lines.filter((line) => line === repeated)).toHaveLength(pages);
-    for (const column of ["Education", "Address", "Identity", "proof"]) expect(lines).toContain(column);
-    expect(lines.join(" ")).not.toMatch(/\d\s*%|\bscore\b/i);
+    for (const repeated of ["Position: Data Analyst", "Vivekium / Varpitech Private Limited", "V-HINT Analysis"]) expect(lines.filter((line) => line === repeated).length).toBeGreaterThanOrEqual(pages);
+    for (const column of ["Education", "Address", "Identity"]) expect(lines).toContain(column);
+    expect(lines.join(" ")).not.toMatch(/\d\s*%|\bscore\b|proctoring|integrity|do not proceed/i);
   });
 
-  it("prints every question with its answer and result", () => {
+  it("prints every question of the conversation", () => {
     const report = demoVHintReport(LINK)!;
-    const lines = strings(new TextDecoder("latin1").decode(vhintPdf(report)));
-    const items = paperItems(report.transcript);
-    for (const item of items) expect(lines).toContain(`Question ${item.number}. ${item.kind}`);
-    expect(lines.filter((line) => line === "Candidate's answer")).toHaveLength(items.length);
+    const lines = strings(new TextDecoder("latin1").decode(vhintPdf(report))).join(" ");
+    expect(report.questions_answers.items.length).toBeGreaterThan(3);
+    for (const item of report.questions_answers.items) expect(lines).toContain(`${item.ref}. ${item.kind}`);
   });
 
-  it("draws a radar for the whole and for each parameter, and holds no picture", () => {
+  it("draws a radar for the summary and for each part, and holds no picture", () => {
     const report = demoVHintReport(LINK)!;
     const path = vi.spyOn(Page.prototype, "path");
     const text = new TextDecoder("latin1").decode(vhintPdf(report));
     // The line through the grades is the only path this wide: one for each radar.
     const drawn = path.mock.calls.filter(([, paint]) => paint.width === 1.5).map(([points]) => points.length);
     path.mockRestore();
-    expect(drawn).toEqual([report.overall.radar.length, ...report.parameters.map((part) => part.chart.length)]);
+    expect(drawn).toEqual([report.summary.parts.length, ...report.parts.map((part) => part.groups.length)]);
     expect(text).not.toMatch(/\/Subtype \/Image|\/XObject| Do\b/);
-    for (const { coverage } of report.parameters) expect(strings(text).join(" ")).toContain(coverage.split(" ").slice(0, 4).join(" "));
   });
 
   it("draws every sample report", () => {
@@ -109,33 +108,18 @@ describe("the V-HINT PDF on the demo host", () => {
       const report = demoVHintReport(id);
       if (!report) continue; // another company's
       const text = new TextDecoder("latin1").decode(vhintPdf(report));
-      expect(expectValidPdf(text), id).toBeGreaterThan(8);
+      expect(expectValidPdf(text), id).toBeGreaterThan(4);
       expectInsideThePage(text);
     }
   }, 30_000);
 
-  it("keeps the name of a part on the page of its first row, wherever on the page it falls", () => {
-    for (let lower = 0; lower < 30; lower += 1) {
-      const report = structuredClone(demoVHintReport(LINK)!);
-      const { groups } = report.parameters[0];
-      groups[0].remarks = Array(lower).fill("One line more.").join("\n\n");
-      const pages = new TextDecoder("latin1").decode(vhintPdf(report)).split("endstream").map(strings);
-      for (const group of groups.filter((one) => one.lines.length)) {
-        // The name and its grade are the heading; the chart has the name alone.
-        const named = (lines: string[]) => lines.findIndex((line, index) => line === group.label && lines[index + 1] === group.grade);
-        const page = pages.find((lines) => named(lines) >= 0)!;
-        expect(page.indexOf("Requirement", named(page)), `${group.label}, ${lower} lines lower`).toBeGreaterThan(0);
-      }
-    }
-  }, 30_000);
-
-  it("carries a row, an answer and code longer than a page onto the next ones", () => {
+  it("carries an item and an answer longer than a page onto the next ones", () => {
     const report = structuredClone(demoVHintReport(LINK)!);
     const long = "A careful sentence about this work. ".repeat(400);
-    report.parameters[0].groups[0].lines[0].finding = long;
-    Object.assign(report.transcript.sections[0].items[0], { answer: long, answer_code: { language: "python", text: "print('x' * 200)  # ".repeat(20).concat("\n").repeat(90) } });
+    report.parts[0].items[0].remark = long;
+    report.questions_answers.items[0].answer = long;
     const text = new TextDecoder("latin1").decode(vhintPdf(report));
-    expect(expectValidPdf(text)).toBeGreaterThan(22);
+    expect(expectValidPdf(text)).toBeGreaterThan(10);
     expectInsideThePage(text);
   });
 

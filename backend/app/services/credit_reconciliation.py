@@ -2,11 +2,12 @@
 
 Credits are used only when a V-HINT report is ready (final build document,
 section 11), so nothing here charges. This sweep settles the invitation
-lifecycle: once the reminder sequence is exhausted, an assessment that never
+lifecycle: once the settle window has elapsed, an assessment that never
 finished is recorded as incomplete or a no-show, once
 (`assessment_conversations.credit_reconciled_at` is the stamp). It never
 settles an open assessment: a candidate who finishes on day six simply
-finishes.
+finishes. No reminder is sent: one assessment email per candidate per job
+(build document 2026-12-27, section 10).
 
 It also REPAIRS a lost invitation email (PLAN-p3 WP1). The invitation email is
 dispatched after the invitation commits (`services/assessment_invitations`),
@@ -14,9 +15,8 @@ so an invoke that fails leaves an invited candidate who was never told, and
 who would then be settled here as a no-show a week later for an assessment
 they never heard of. Each run asks the TABLE, never a timestamp, for invited
 applications with no invitation email and re-dispatches the task, which is
-idempotent on the application. The window closes at the first reminder: from
-then on the reminder carries the same assessment link, and an invitation
-arriving after a reminder reads as a mistake. Anything older is COUNTED and
+idempotent on the application. The window closes a day after the invitation:
+an invitation arriving later reads as a mistake. Anything older is COUNTED and
 reported at ERROR for a person to look at, never silently dropped.
 """
 from __future__ import annotations
@@ -35,13 +35,10 @@ from app.workers.dispatch import dispatch_after_commit
 
 log = logging.getLogger(__name__)
 
-#: Hours after the invitation at which each reminder goes out. Two nudges, then
-#: the candidate has had their chance.
-REMINDER_SCHEDULE_HOURS: tuple[int, ...] = (24, 72)
+#: How long after the invitation a lost invitation email is still re-sent.
+INVITATION_REPAIR_WINDOW_HOURS = 24
 
-#: An invitation is settled this long after it was sent — comfortably past the
-#: last reminder, so "reminders exhausted" is true by construction rather than
-#: by a race against the reminder task.
+#: An invitation is settled this long after it was sent.
 SETTLE_AFTER_HOURS = 24 * 7
 
 #: An invitation with no email this long after it committed was not picked up
@@ -69,7 +66,6 @@ class ReconciliationResult:
     no_show_charged: int = 0
     incomplete_recorded: int = 0
     no_show_recorded: int = 0
-    reminders_queued: int = 0
     skipped_already_charged: int = 0
     tenants_in_deficit: list[str] = field(default_factory=list)
     #: Lost invitation emails re-dispatched this run.
@@ -84,7 +80,6 @@ class ReconciliationResult:
             "no_show_charged": self.no_show_charged,
             "incomplete_recorded": self.incomplete_recorded,
             "no_show_recorded": self.no_show_recorded,
-            "reminders_queued": self.reminders_queued,
             "invitations_redispatched": self.invitations_redispatched,
             "invitations_missing_unrepaired": self.invitations_missing_unrepaired,
             "skipped_already_charged": self.skipped_already_charged,
@@ -146,22 +141,6 @@ _UNREPAIRED_INVITATION_SQL = text(
     + "   AND c.invitation_sent_at < :window_start"
 )
 
-_DUE_REMINDER_SQL = text(
-    """
-    SELECT c.id, c.job_candidate_link_id, c.reminders_sent, c.invitation_sent_at
-      FROM assessment_conversations c
-     WHERE c.completed_at IS NULL
-       AND c.credit_reconciled_at IS NULL
-       AND c.invitation_sent_at IS NOT NULL
-       AND c.started_at IS NULL
-       AND c.reminders_sent < :max_reminders
-       AND c.invitation_sent_at < :due_before
-     ORDER BY c.invitation_sent_at
-     LIMIT :batch
-    """
-)
-
-
 async def _repair_missing_invitations(
     session: AsyncSession,
     *,
@@ -174,12 +153,12 @@ async def _repair_missing_invitations(
 
     Dispatched AFTER the caller's commit, like every other dispatch this run
     makes, so a run that rolls back sends nothing and the next run finds the
-    same rows. The window closes at the first reminder (see the module
+    same rows. The window closes a day after the invitation (see the module
     docstring)."""
     params = {
         "invited_status": pipeline.ASSESSMENT_INVITED,
         "email_type": EMAIL_TYPE_ASSESSMENT_INVITATION,
-        "window_start": now - timedelta(hours=REMINDER_SCHEDULE_HOURS[0]),
+        "window_start": now - timedelta(hours=INVITATION_REPAIR_WINDOW_HOURS),
     }
     missing = (
         await session.execute(
@@ -215,7 +194,7 @@ async def _repair_missing_invitations(
         log.error(
             "credits.invitation_email_missing count=%d older_than_hours=%d",
             unrepaired,
-            REMINDER_SCHEDULE_HOURS[0],
+            INVITATION_REPAIR_WINDOW_HOURS,
         )
 
 
@@ -224,54 +203,15 @@ async def reconcile(
     *,
     now: datetime | None = None,
     batch_size: int = 500,
-    queue_reminder=None,
 ) -> ReconciliationResult:
-    """Charge every settled abandoned assessment and queue any due reminders.
-
-    `queue_reminder(link_id, hours_elapsed, stage_hours)` is injected so this
-    function stays testable without a dispatcher; the task passes the real one.
-    `stage_hours` is the `REMINDER_SCHEDULE_HOURS` entry that fell due.
-    """
+    """Repair lost invitation emails and settle every abandoned assessment."""
     now = now or datetime.now(timezone.utc)
     result = ReconciliationResult()
 
-    # ── Lost invitation emails, before any reminder ─────────────────────────
+    # ── Lost invitation emails ─────────────────────────
     await _repair_missing_invitations(
         session, now=now, batch_size=batch_size, result=result
     )
-
-    # ── Reminders first ─────────────────────────────────────────────────────
-    # Ordering matters: doing this after the settle pass would mean an
-    # invitation that crosses the settle threshold gets charged in the same run
-    # that sends its final nudge, which is not a sequence anyone would defend.
-    for stage, hours in enumerate(REMINDER_SCHEDULE_HOURS):
-        due = (
-            await session.execute(
-                _DUE_REMINDER_SQL,
-                {
-                    "max_reminders": stage + 1,
-                    "due_before": now - timedelta(hours=hours),
-                    "batch": batch_size,
-                },
-            )
-        ).mappings().all()
-        for row in due:
-            if queue_reminder is not None:
-                elapsed = int((now - row["invitation_sent_at"]).total_seconds() // 3600)
-                # THE STAGE travels with the reminder, because it is what the
-                # send is idempotent on. Derived from elapsed time alone, a
-                # conversation found late at 80 hours would label its FIRST
-                # reminder 72 and the second would then be deduplicated away.
-                queue_reminder(str(row["job_candidate_link_id"]), elapsed, hours)
-            await session.execute(
-                text(
-                    "UPDATE assessment_conversations "
-                    "SET reminders_sent = reminders_sent + 1, last_reminder_at = :at "
-                    "WHERE id = :cid"
-                ),
-                {"at": now, "cid": str(row["id"])},
-            )
-            result.reminders_queued += 1
 
     # ── Settle the abandoned ────────────────────────────────────────────────
     settled = (

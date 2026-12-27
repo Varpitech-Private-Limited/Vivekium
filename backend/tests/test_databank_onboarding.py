@@ -33,17 +33,15 @@ def test_sourced_is_the_first_stage_and_is_not_applied() -> None:
     assert hp.SOURCED in hp.ALL_STATUSES
 
 
-def test_a_sourced_candidate_can_only_become_an_applicant() -> None:
-    """ONE forward edge. This single fact is the whole of Gate 5.
-
-    Not a flag somebody has to remember to check, and not a condition inside a
-    handler that a second caller can skip: the moves simply do not exist, so
-    every route in the product that goes through `apply_transition` refuses
-    them without knowing this rule.
+def test_a_sourced_candidate_applies_or_is_sent_the_assessment() -> None:
+    """Two forward edges (build document 2026-12-27, section 10): applying,
+    and the one assessment email. Every decision and later stage stays
+    unreachable: the moves simply do not exist, so every route that goes
+    through `apply_transition` refuses them without knowing this rule.
     """
     targets = hp.allowed_transitions(hp.SOURCED)
     assert hp.APPLIED in targets
-    assert hp.ASSESSMENT_INVITED not in targets
+    assert hp.ASSESSMENT_INVITED in targets
     assert hp.ASSESSMENT_IN_PROGRESS not in targets
     assert hp.ASSESSMENT_COMPLETED not in targets
     assert hp.SHORTLISTED not in targets

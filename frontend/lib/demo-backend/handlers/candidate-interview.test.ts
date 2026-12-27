@@ -11,14 +11,16 @@ import { GRADES, type Grade } from "@/lib/demo-sim/types";
 import { createSeed } from "@/lib/demo-sim/seed";
 import { getState, resetDemo, update } from "@/lib/demo-sim/store";
 import { balance } from "@/lib/demo-sim/workspace";
-import { isInterviewItem, MATCH_WORDS, type InterviewItem, type VHintReport } from "@/lib/vhint-report";
+import type { VHintReport } from "@/lib/vhint-report-v14";
 import { DemoRefusal, DemoReply, apiPath, match, type Method } from "../router";
 import { signIn } from "../session";
 import "./candidate";
 import "./candidate-profile";
 import "./vhint";
-import { GRACE_MS, interviewOf, SAID } from "./candidate-interview";
+import { coverageOf, GRACE_MS, interviewOf, SAID } from "./candidate-interview";
 import { readRuntime, TERMS } from "./candidate-assessment";
+
+const GRADE_WORDS = ["Very High", "High", "Medium", "Low"];
 
 type Out = {
   conversation_id: string;
@@ -177,7 +179,10 @@ describe("before the clock", () => {
     expect((await call("POST", `${LINKS}/start`)).body).toMatchObject({ detail: SAID.noCheck });
     await call("POST", `/api/v2/proctoring/links/${LINK}/session`, { consent: true });
     const out = (await call("POST", `${LINKS}/start`)).body;
-    expect(out).toMatchObject({ status: "active", question_number: 1, progress_label: "Must-have needs: 1 of 15 covered", turn_kind: "main", voice_input_available: false });
+    // No fixed number of questions: the progress is the needs covered, none before the first answer.
+    expect(out).toMatchObject({ status: "active", question_number: 1, turn_kind: "main", voice_input_available: false });
+    expect(out.progress_label).toMatch(/^Must-have needs: 0 of [1-9]\d* covered/);
+    expect(out.messages[0].text).not.toMatch(/fifteen|twenty-five|\d+ questions/);
     expect(out.clock).toMatchObject({ remaining_seconds: 3600, paused: false });
     expect(out.messages.map((message) => message.kind)).toEqual(["notice", "question"]);
     expect((await call<{ state: string }>("GET", `${LINKS}/readiness`)).body.state).toBe("in_progress");
@@ -307,15 +312,16 @@ describe("the end", () => {
 
     signIn({ portal: "company", personaId: "p-owner" });
     const report = (await call<VHintReport>("GET", `/api/v2/vhint/links/${LINK}`)).body;
-    expect(report.report_version).toBe("4.1");
-    const items = report.transcript.sections.flatMap((section) => section.items).filter(isInterviewItem) as InterviewItem[];
-    expect(items.map((item) => item.position)).toEqual(Array.from({ length: total }, (_, index) => index + 1));
-    expect(items[0]).toMatchObject({ extra_question: SAYS.follow_up, extra_answer: LONG });
-    for (const item of items) expect([...MATCH_WORDS, "Not assessed"]).toContain(item.grade_word);
-    expect(report.transcript.conduct_note).toBeNull();
-    const { transcript, ...rest } = report;
+    expect(report.report_version).toBe("5.0");
+    const items = report.questions_answers.items;
+    expect(items.filter((item) => item.kind !== "Follow-up")).toHaveLength(total);
+    expect(items.map((item) => item.ref)).toEqual(items.map((_, index) => `Q${index + 1}`));
+    expect(items.find((item) => item.kind === "Follow-up")).toMatchObject({ question: SAYS.follow_up, answer: LONG });
+    for (const part of report.parts) for (const item of part.items) expect([...GRADE_WORDS, "Not enough information"]).toContain(item.grade);
+    expect(report.summary.remark).not.toMatch(/one step lower/);
+    const { questions_answers, ...rest } = report;
     expect(JSON.stringify(rest)).not.toMatch(/\u2014/);
-    expect(JSON.stringify(transcript.sections.map((section) => section.items.map((item) => ({ ...item, position: 0 }))))).not.toMatch(/[1-9]/);
+    expect(JSON.stringify(questions_answers.items.map((item) => ({ ...item, ref: "" })))).not.toMatch(/[1-9]/);
   });
 
   it("lowers the overall grade one step for each violation, two at most, never below Not Matching", () => {
@@ -338,9 +344,7 @@ describe("the end", () => {
     out = await finishAll(out);
     signIn({ portal: "company", personaId: "p-owner" });
     const report = (await call<VHintReport>("GET", `/api/v2/vhint/links/${LINK}`)).body;
-    expect(report.transcript.conduct_note).toMatch(/^The overall grade is one step lower .* because one answer tried to manipulate the AI/);
-    expect(report.overall.narrative).toContain(report.transcript.conduct_note!);
-    expect(report.proctoring.checks.find((check) => check.label === "Conduct")!.status).toMatch(/an attempt to change the interviewer.s instructions/);
+    expect(report.summary.remark).toMatch(/The overall grade is one step lower .* because one answer tried to manipulate the AI/);
   });
 
   it("answers no paper, recording or withdraw route any more", async () => {
@@ -355,5 +359,21 @@ describe("the end", () => {
     ] as const) {
       expect(match(method, apiPath(`http://demo.localhost${path}`) as string), path).toBeNull();
     }
+  });
+});
+
+describe("coverage progress", () => {
+  it("counts each need once its question has an answer, with no fixed number of questions", () => {
+    const question = (position: number, skill: string | null) => ({ position, slot: "project", skill, parameter: 0, text: "", prepared: true, rubric: [] });
+    const run = {
+      interview: { level: "Managerial", total: 15, questions: [question(1, "SQL"), question(2, "SQL"), question(3, "Python"), question(4, "Excel"), question(5, null)] },
+      answers: { 1: { main: "Yes." } },
+    } as unknown as Parameters<typeof coverageOf>[0];
+    expect(coverageOf(run, ["SQL", "Python"], false)).toEqual([
+      { label: "Must-have needs", covered: 1, total: 2 },
+      { label: "Other needs", covered: 0, total: 1 },
+    ]);
+    expect(coverageOf(run, ["SQL", "Python"], true).map(({ covered, total }) => covered === total)).toEqual([true, true]);
+    expect(SAID.ready).not.toMatch(/\d|fifteen|twenty-five/);
   });
 });

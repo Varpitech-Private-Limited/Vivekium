@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -162,6 +162,8 @@ async def draft_emails(
     No model writes these (owner, 2026-12-21): decision emails carry no
     praise, skills or evaluation content, by construction.
     """
+    if body.email_type in lifecycle_email.NOT_COMPOSED:
+        raise HTTPException(status_code=409, detail=lifecycle_email.NOT_COMPOSED_DETAIL)
     targets, skipped = await _load_targets(session, user, body.link_ids)
     tenant = await session.get(Tenant, user.tenant_id)
     company_name = tenant.name if tenant else "our team"
@@ -217,6 +219,8 @@ async def send_emails(
     fails part way queues nothing at all.
     """
 
+    if body.email_type in lifecycle_email.NOT_COMPOSED:
+        raise HTTPException(status_code=409, detail=lifecycle_email.NOT_COMPOSED_DETAIL)
     by_link = {m.link_id: m for m in body.messages}
     targets, skipped = await _load_targets(session, user, list(by_link))
     # Free text to addresses the company typed: counted against its daily cap

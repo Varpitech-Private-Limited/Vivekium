@@ -156,6 +156,26 @@ export function postingOf(setup: JobSetup) {
   };
 }
 
+/** Whether a job activated from an earlier one states exactly what it did, so their reports can be compared. */
+function sameAsEarlier(s: DemoState, job: Job): boolean {
+  const setup = setupOf(s, job.id);
+  const earlier = s.jobs.find((item) => item.id === setup.previousJobId);
+  if (!earlier) return false;
+  const before = setupOf(s, earlier.id);
+  return earlier.title === job.title && before.grade === setup.grade && JSON.stringify(before.skills) === JSON.stringify(setup.skills) && JSON.stringify(earlier.jd) === JSON.stringify(job.jd);
+}
+
+/** Where a job is in its 30 days and the server's days-left line (`job_posting.validity`). Closing or holding never stops the days. */
+export function validityOf(setup: JobSetup, at = Date.now()): { state: "draft" | "active" | "on_hold" | "closed" | "over"; left: number; sentence: string | null } {
+  const start = setup.renewedAt ?? setup.publishedAt;
+  if (!start) return { state: "draft", left: 0, sentence: null };
+  const end = Date.parse(start) + 30 * DAY;
+  if (at > end) return { state: "over", left: 0, sentence: "30 days are over for this job" };
+  const left = Math.max(1, Math.ceil((end - at) / DAY));
+  const sentence = `${left} ${left === 1 ? "day" : "days"} left for this job`;
+  return { state: setup.closedAt ? "closed" : setup.heldAt ? "on_hold" : "active", left, sentence };
+}
+
 export const isPublished = (setup: JobSetup) => jobStatus(setup) === "Published";
 export const applyUrl = (jobId: string) => `${origin()}/apply/${jobId}`;
 
@@ -212,6 +232,11 @@ export function jobOut(s: DemoState, job: Job) {
     ...postingOf(setup),
     closed_at: setup.closedAt,
     closed_reason: setup.closedReason ?? null,
+    held_at: setup.heldAt ?? null,
+    validity_state: validityOf(setup).state,
+    validity_sentence: validityOf(setup).sentence,
+    previous_job_id: setup.previousJobId ?? null,
+    same_details_as_earlier: setup.previousJobId ? sameAsEarlier(s, job) : null,
     requisition: null,
     role_classification: kindOf(job),
     credit_cost_per_report: 1,

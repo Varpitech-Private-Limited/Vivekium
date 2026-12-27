@@ -310,6 +310,7 @@ def test_the_transcript_carries_the_follow_up_the_word_and_the_reason() -> None:
     assert first["question"] == "Why did you choose Python for the parser?"
     assert first["extra_question"] == "Please explain that in more detail."
     assert (first["answer"], first["extra_answer"]) == ("Short.", "Longer explanation.")
+    assert first["follow_ups"] == [{"question": "Please explain that in more detail.", "answer": "Longer explanation."}]
     assert (first["grade_word"], first["reason"]) == ("Matching", "It names the trade-off.")
     assert second["extra_question"] is None and second["extra_answer"] is None
     assert unreached["answer"] == "No response recorded"
@@ -328,7 +329,12 @@ def _numbers(value, path: str = "") -> list[str]:
 
 def test_an_interview_report_validates_renders_and_carries_no_number() -> None:
     payload = fixture.payload()
-    payload["transcript"] = _transcript()
+    block = _transcript()
+    # The 4.0 transcript shape has no list of follow-ups; the 5.0 report reads
+    # every one of them into Questions and answers instead.
+    for item in block["sections"][0]["items"]:
+        item.pop("follow_ups")
+    payload["transcript"] = block
     payload["overall"]["conduct_note"] = interview.Conduct({"abusive": 1}).note()
     report = VHintReport.model_validate(payload)
     assert _numbers(report.model_dump()) == []

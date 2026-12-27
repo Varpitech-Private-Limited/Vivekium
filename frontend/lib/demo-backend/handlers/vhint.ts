@@ -9,13 +9,15 @@ import type { ReportAccess } from "@/components/report-access-panel";
 import type { JoinStayInputs, VHintListRow, VHintSettings } from "@/components/vhint/types";
 import { findCandidate, findJob } from "@/lib/demo-sim/actions";
 import { managersOf } from "@/lib/demo-sim/evaluation";
-import { draftOutcomes, NEXT_STEP, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
+import { draftOutcomes, setupOf, visibleJobs } from "@/lib/demo-sim/hiring";
 import { buildReport, PHRASE } from "@/lib/demo-sim/hiring-report";
-import type { AnalysisSettings, EmploymentCheck } from "@/lib/demo-sim/seed-hiring";
+import { JOB_LEVELS, LEVEL_DEFINITIONS, suggestLevel } from "@/lib/demo-sim/level";
+import type { AgreedResultFields, AnalysisSettings, EmploymentCheck } from "@/lib/demo-sim/seed-hiring";
 import { getState, newId, update } from "@/lib/demo-sim/store";
 import { GRADES, type Application, type DemoState, type Grade } from "@/lib/demo-sim/types";
-import { findStaff, type StaffMember } from "@/lib/demo-sim/workspace";
-import type { ReportState, VHintReport, VHintReportResponse } from "@/lib/vhint-report";
+import { findStaff, holds, type StaffMember } from "@/lib/demo-sim/workspace";
+import { toAnalysis } from "@/lib/demo-sim/analysis";
+import type { ReportStateOut as ReportState, VHintReport, VHintReportOut } from "@/lib/vhint-report-v14";
 import { refuse, reply, route } from "../router";
 import { signedIn } from "../session";
 import { requireSession } from "./auth";
@@ -29,16 +31,9 @@ const NOT_READY = "The V-HINT Analysis is not ready yet.";
 const NO_PERMISSION = "You do not have permission to do this.";
 const JOB_GRADES = ["Entry Level", "Junior", "Managerial", "Leadership", "CXO"];
 const WORK_MODES = ["Work from office", "Work from home", "Hybrid"];
-const DECISIONS = ["Proceed to next round", "Hold", "Do not proceed", "Refer to the functional head"];
+const DECISIONS = ["Shortlist", "Hold", "Not shortlisted"];
 const VERDICTS = ["Accurate", "Partly accurate", "Not accurate"];
 const SECTIONS = ["overall", "A", "B", "C", "D", "join_stay"];
-/** The decision each recommendation agrees with (spec section 10). */
-const AGREES: Record<string, string> = {
-  Proceed: "Proceed to next round",
-  "Proceed with focus areas": "Proceed to next round",
-  Hold: "Hold",
-  "Do not proceed": "Do not proceed",
-};
 const EMPHASIS: Record<string, Record<string, string>> = {
   "Entry Level": { A: "Highest", B: "Moderate", C: "Lower", D: "Moderate" },
   Junior: { A: "Highest", B: "Highest", C: "Lower", D: "Moderate" },
@@ -121,7 +116,9 @@ function settingsOut(state: DemoState, member: StaffMember, jobId: string): VHin
     job_title: job.title,
     job_grade: a.grade || null,
     emphasis: EMPHASIS[a.grade] ?? null,
-    outcomes: a.outcomes.map((text, index) => ({ id: `o${index + 1}`, text, source: a.sources?.[index] ?? "edited" })).filter((item) => item.text.trim()),
+    outcomes: a.outcomes
+      .map((text, index) => ({ id: `o${index + 1}`, text, ...(a.results?.[index] ?? {}), source: a.sources?.[index] ?? "edited" }))
+      .filter((item) => item.text.trim()),
     // Pay is shown only to people who may set it.
     pay_min_inr: canEdit ? amount(a.payMin) : null,
     pay_max_inr: canEdit ? amount(a.payMax) : null,
@@ -133,7 +130,41 @@ function settingsOut(state: DemoState, member: StaffMember, jobId: string): VHin
     lock_status: a.locked ? "Locked" : "Not locked",
     locked_at: null,
     can_edit: canEdit,
+    results_confirmed: confirmedOf(a),
+    grades_agreed: agreedOf(a),
+    level_definitions: JOB_LEVELS.map((level) => ({ level, definition: LEVEL_DEFINITIONS[level] })),
+    grade_meanings: GRADE_MEANINGS.map(([grade, meaning]) => ({ grade, meaning })),
+    result_types: [...RESULT_TYPES],
+    importance_choices: [...IMPORTANCE],
   };
+}
+
+// Build document sections 3 and 7 (`job_settings.py`): five agreed results the
+// company confirms before publishing, and the meaning of the grades the team
+// agrees before the lock. A seeded locked job reads as both.
+const GRADE_MEANINGS: [string, string][] = [
+  ["Very High", "Has done this alone, at this size, with a clear result"],
+  ["High", "Has done this with a clear result, with some support or at a smaller size"],
+  ["Medium", "Has done part of it, or gave a sound plan without having done it"],
+  ["Low", "Asked clearly, with specific follow-ups, and still little or no proof"],
+  ["Not enough information", "Not asked, no specific follow-up, or a system problem. This is not a negative finding"],
+];
+const RESULT_TYPES = ["Number", "Amount", "Time", "Quality level", "Date"];
+const IMPORTANCE = ["High", "Medium", "Low"];
+const RESULT_FIELDS: [keyof AgreedResultFields, string][] = [
+  ["definition", "definition"], ["how_checked", "how it is checked"], ["result_type", "result type"], ["target", "target"], ["importance", "importance"],
+];
+const confirmedOf = (a: Settings) => a.resultsConfirmed ?? a.locked;
+const agreedOf = (a: Settings) => a.gradesAgreed ?? a.locked;
+
+/** What stops these results being confirmed, in words; empty when five complete results are there. */
+function incompleteResults(a: Settings): string[] {
+  const measures = a.outcomes.filter((text) => text.trim());
+  if (measures.length !== 5) return [`exactly 5 agreed results (there are ${measures.length})`];
+  return measures.flatMap((text, index) => {
+    const missing = RESULT_FIELDS.filter(([key]) => !a.results?.[index]?.[key]?.trim()).map(([, words]) => words);
+    return missing.length ? [`the ${missing.join(", ")} of "${text}"`] : [];
+  });
 }
 
 /** Edit one job's settings, as the server's writer does. */
@@ -205,7 +236,9 @@ function mergeJoinStay(current: JoinStayInputs, patch: unknown): JoinStayInputs 
 
 interface SettingsIn {
   job_grade?: string | null;
-  outcomes?: { text?: string; source?: string }[] | null;
+  outcomes?: ({ text?: string; source?: string } & AgreedResultFields)[] | null;
+  results_confirmed?: boolean;
+  grades_agreed?: boolean;
   pay_min_inr?: number | null;
   pay_max_inr?: number | null;
   joining_window_days?: number | null;
@@ -238,6 +271,19 @@ function saveSettings(a: Settings, body: SettingsIn): void {
       return value;
     });
     sources = body.outcomes.map((item) => item.source ?? "edited");
+    a.results = body.outcomes.map((item) => {
+      const fields: AgreedResultFields = {};
+      for (const [key] of RESULT_FIELDS) {
+        const value = String(item[key] ?? "").trim();
+        if (!value) continue;
+        if (key === "result_type" && !RESULT_TYPES.includes(value)) throw refuse(422, `Choose a result type: ${RESULT_TYPES.join(", ")}.`);
+        if (key === "importance" && !IMPORTANCE.includes(value)) throw refuse(422, "Choose an importance: High, Medium or Low.");
+        if (value.includes("\u2014")) throw refuse(422, "Remove the long dash from the agreed result.");
+        if (words(value) > (key === "target" ? 20 : 40)) throw refuse(422, `Keep the ${RESULT_FIELDS.find(([name]) => name === key)![1]} to ${key === "target" ? 20 : 40} words or fewer.`);
+        fields[key] = value;
+      }
+      return fields;
+    });
   }
   const grade = body.job_grade === undefined ? a.grade : body.job_grade ?? "";
   const joinStay = body.join_stay ? mergeJoinStay(a.joinStay, body.join_stay) : a.joinStay;
@@ -260,6 +306,18 @@ function saveSettings(a: Settings, body: SettingsIn): void {
   if (body.work_mode !== undefined) a.workMode = body.work_mode ?? "";
   if (body.work_location !== undefined) a.location = (body.work_location ?? "").trim();
   a.joinStay = joinStay;
+  if (body.results_confirmed === true) {
+    const missing = incompleteResults(a);
+    if (missing.length) throw refuse(422, `Before confirming, give ${missing.join("; ")}. The company sets each target.`);
+    a.resultsConfirmed = true;
+  } else if (body.results_confirmed === false) {
+    if (a.locked) throw refuse(409, "The settings are already locked.");
+    a.resultsConfirmed = false;
+  }
+  if (body.grades_agreed !== undefined) {
+    if (a.locked) throw refuse(409, "The settings are already locked.");
+    a.gradesAgreed = body.grades_agreed;
+  }
 }
 
 route("GET", `${V}/jobs/:id/settings`, ({ params }) => {
@@ -277,6 +335,8 @@ route("POST", `${V}/jobs/:id/settings/lock`, ({ params }) =>
       throw refuse(409, "Set the job level and exactly 5 performance outcomes before locking.");
     }
     if (a.locked) throw refuse(409, "The settings are already locked.");
+    if (!confirmedOf(a)) throw refuse(409, "Confirm the 5 agreed results before locking.");
+    if (!agreedOf(a)) throw refuse(409, "Agree the meaning of the grades before locking.");
     const missing = missingForLock(a);
     if (missing.length) throw refuse(409, `Answer the Join and Stay questions before locking: ${listed(missing)}.`);
     a.locked = true;
@@ -286,6 +346,15 @@ route("POST", `${V}/jobs/:id/settings/lock`, ({ params }) =>
     a.kpiFile = false;
   }),
 );
+
+/** The level the title, duties and reporting line suggest while a job is created, by the server's fixed rules. */
+route("POST", `${V}/level-suggestion`, ({ body }) => {
+  requireSession();
+  if (!holds(staff(getState()), "create_job")) throw refuse(403, NO_PERMISSION);
+  const given = (body ?? {}) as { title?: string; duties?: string; reporting_to?: string };
+  const level = suggestLevel(String(given.title ?? "").slice(0, 255), String(given.duties ?? "").slice(0, 6000), String(given.reporting_to ?? "").slice(0, 255));
+  return { suggested_level: level, definition: level ? LEVEL_DEFINITIONS[level] : null };
+});
 
 /** Outcomes written for an unlocked job with a level, as the suggestion task writes them. */
 function suggestOutcomes(params: Record<string, string>, source: "ai" | "kpi") {
@@ -355,30 +424,29 @@ route("GET", `${V}/jobs/:id/analyses`, ({ params }): VHintListRow[] => {
     .map(({ row }) => row);
 });
 
-/** What the candidate said about themselves (`_STATED_FACTS`): any other line beside the name was read out of the resume. */
-const STATED_FACTS = ["Total experience", "Last or current role", "Last or current employer", "Notice period", "Preferred work mode"];
 type Shown = true | string | { [key: string]: Shown };
-const PREDICTION: Shown = { grade: true, likelihood: true, statement: true, rationale: true, limits: true };
-/** `_WITHOUT_DETAIL` of services/vhint/reading.py: true is shown, a sentence stands in place of the value, and a key that is not here is emptied. */
+const GRADED: Shown = { key: true, label: true, grade: true };
+/** `without_detail` of services/vhint/reading.py: true is shown, a sentence stands in place of the value, and a key that is not here is emptied. */
 const WITHOUT_DETAIL: { [key: string]: Shown } = {
   report_version: true,
-  from_earlier_assessment: true,
+  earlier_format: true,
   header: true,
-  candidate: { name: true, headline: true, facts: { label: true, value: true } },
+  candidate: true,
   job: true,
   scale: true,
-  overall: { grade: true, recommendation: true, narrative: true, confidence: true, radar: true, must_have_note: true },
-  parameters: {
-    key: true, label: true, purpose: true, grade: true, confidence: true,
-    coverage: "The findings behind this grade are part of the detailed analysis.",
-    chart: true, remarks: true,
-    groups: { key: true, label: true, grade: true, lines: { name: true, grade: true } },
+  summary: true,
+  parts: {
+    key: true, label: true, purpose: true, grade: true, groups: GRADED, remark: true,
+    items: { key: true, name: true, kind: true, group: true, grade: true, proof: true, reason: true, reached: true },
+    resume_claims: true,
   },
-  joining: PREDICTION,
-  stay: PREDICTION,
-  proctoring: { status: true, summary: true, checks: true, review_note: true },
+  join_stay: { note: true, join: { label: true, grade: true, remark: true, survey: true }, stay: { label: true, grade: true, remark: true, survey: true } },
+  expects_offers: true,
+  first_90_days: true,
   background: true,
-  transcript: { note: "The questions and answers are part of the detailed analysis, which your access does not include." },
+  conversation_notes: { note: true, facts: true, remark: true, identity: true },
+  clarity: true,
+  questions_answers: { note: "The questions and answers are part of the detailed analysis, which your access does not include." },
 };
 
 function only(value: unknown, shown?: Shown): unknown {
@@ -390,22 +458,20 @@ function only(value: unknown, shown?: Shown): unknown {
 }
 
 /** For somebody who may read the report and not the detailed analysis (`without_detail`). */
-function withoutDetail(report: VHintReport): VHintReport {
-  const out = only(report, WITHOUT_DETAIL) as VHintReport;
-  return { ...out, candidate: { ...out.candidate, facts: out.candidate.facts.filter((fact) => STATED_FACTS.includes(fact.label)) } };
-}
+const withoutDetail = (report: VHintReport): VHintReport => only(report, WITHOUT_DETAIL) as VHintReport;
 
 function reportFor(state: DemoState, member: StaffMember, application: Application): VHintReport {
   const built = buildReport(state, application);
   if (!built) throw refuse(404, NOT_READY);
+  const analysis = toAnalysis(built, setupOf(state, application.jobId).analysis.joinStay.stay_horizon_years ?? 3);
   const report = mayOn(state, member, application.id, "view_bgv_findings")
-    ? built
-    : { ...built, background: { status: "Verification findings are not included in this copy.", employers: [] } };
+    ? analysis
+    : { ...analysis, background: { status: "Verification findings are not included in this copy.", employers: [], remark: "", note: "" } };
   return mayOn(state, member, application.id, "view_detailed_analysis") ? report : withoutDetail(report);
 }
 
 /** The report, the recorded decision and whether this person may record one. */
-function responseFor(state: DemoState, member: StaffMember, application: Application): VHintReportResponse {
+function responseFor(state: DemoState, member: StaffMember, application: Application): VHintReportOut {
   const decision = state.hiring.decisions[application.id];
   return {
     ...reportFor(state, member, application),
@@ -468,11 +534,11 @@ function writingActivity(applicationId: string): NonNullable<ReportState["activi
   return { operation_id, task: "assessment_report", label: "Writing the V-HINT Analysis", state: "running", line: log.at(-1)!, log, dropped_after_terminal: 0 };
 }
 
-route("GET", `${V}/links/:id/state`, ({ params }): ReportState => {
-  const state = getState();
+/** Where one report stands for this reader (`reading.state`). */
+function standing(state: DemoState, id: string): ReportState {
   const member = staff(state);
-  need(state, member, "view_candidate_reports", params.id);
-  const { assessment } = shared(employerApplication(state, member, params.id));
+  need(state, member, "view_candidate_reports", id);
+  const { assessment } = shared(employerApplication(state, member, id));
   if (assessment.report) return { state: "ready", message: "The V-HINT Analysis is ready.", waiting_for: [] };
   if (assessment.unwritten === "failed") return { state: "failed", message: WRITING_FAILED, waiting_for: [] };
   if (assessment.status === "complete") {
@@ -480,25 +546,38 @@ route("GET", `${V}/links/:id/state`, ({ params }): ReportState => {
     if (assessment.unwritten === "session") {
       return { state: "being_written", message: "The V-HINT Analysis is being written. The record of the assessment session is added first.", waiting_for: [] };
     }
-    return { state: "being_written", message: "The V-HINT Analysis is being written.", waiting_for: [], activity: writingActivity(params.id) };
+    return { state: "being_written", message: "The V-HINT Analysis is being written.", waiting_for: [], activity: writingActivity(id) };
   }
   return {
     state: "waiting",
     message: "There is no V-HINT Analysis yet.",
     waiting_for: [assessment.status === "in progress" ? "The candidate has not finished the assessment." : "The candidate has not started the assessment."],
   };
+}
+
+route("GET", `${V}/links/:id/state`, ({ params }): ReportState => standing(getState(), params.id));
+
+/** Try again on a failed report: it is written again, so it reads as being written. As on the server, a report that has not failed is left as it is. */
+route("POST", `${V}/links/:id/retry`, ({ params }): ReportState => {
+  update((draft) => {
+    const member = staff(draft);
+    need(draft, member, "view_candidate_reports", params.id);
+    const { assessment } = shared(employerApplication(draft, member, params.id));
+    if (assessment.unwritten === "failed") assessment.unwritten = "writing";
+  });
+  return standing(getState(), params.id);
 });
 
 route("POST", `${V}/links/:id/manager-decision`, ({ params, body }) => {
   const { decision, reason } = (body ?? {}) as { decision?: string; reason?: string | null };
-  let out: VHintReportResponse | null = null;
+  let out: VHintReportOut | null = null;
   update((draft) => {
     const member = staff(draft);
     need(draft, member, "submit_hiring_recommendation", params.id);
     const application = analysed(draft, member, params.id);
-    if (!decision || !DECISIONS.includes(decision)) throw refuse(422, "Choose one of the listed decisions.");
+    if (!decision || !DECISIONS.includes(decision)) throw refuse(422, "Choose Shortlist, Hold or Not shortlisted.");
     const given = (reason ?? "").trim();
-    if (!given && AGREES[NEXT_STEP[application.assessment.report!.overall].words] !== decision) throw refuse(422, "This differs from the V-HINT recommendation. Give a short reason.");
+    if (!given && decision === "Not shortlisted") throw refuse(422, "Give a short reason for Not shortlisted.");
     if (given && (words(given) > 25 || given.includes("\u2014"))) throw refuse(422, "Keep the reason to 25 words, without a long dash.");
     draft.hiring.decisions[application.id] = { choice: decision, reason: given, by: member.name, at: now() };
     out = responseFor(draft, member, application);

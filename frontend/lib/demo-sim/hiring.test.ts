@@ -32,10 +32,14 @@ describe("publishing", () => {
     const s = seeded();
     s.leadership = [];
     const id = createJob(s, details, { ...draftJd(details, ["Negotiation"], "Own the region", ""), description: "" });
-    expect(publishBlockers(job(s, id), setup(s, id))).toEqual(["write the job description", "save the skills"]);
-    expect(() => publishJob(s, id)).toThrow("write the job description; save the skills");
+    const RESULTS = "confirm the 5 agreed results, each with its measure, definition, how it is checked, result type, target and importance";
+    expect(publishBlockers(job(s, id), setup(s, id))).toEqual(["write the job description", "save the skills", RESULTS]);
+    expect(() => publishJob(s, id)).toThrow("write the job description; save the skills; confirm the 5 agreed results");
     saveJd(s, id, { ...job(s, id).jd, description: "Own the region." });
     saveSkills(s, id, { must: ["Negotiation"], nice: [], behavioural: [] });
+    expect(publishBlockers(job(s, id), setup(s, id))).toEqual([RESULTS]);
+    // The company confirms its five agreed results (build document section 3).
+    setup(s, id).analysis.resultsConfirmed = true;
     publishJob(s, id);
     expect(job(s, id).status).toBe("Open");
     expect(job(s, id).family).toBe("sales");
@@ -70,6 +74,7 @@ describe("publishing", () => {
 describe("applying by link", () => {
   it("puts the candidate in that job's pipeline, with the emails, and freezes the job", () => {
     const s = seeded();
+    setup(s, JOB).analysis.resultsConfirmed = true;
     publishJob(s, JOB);
     const id = apply(s, JOHN, JOB);
     expect(s.applications.filter((item) => item.jobId === JOB).map((item) => item.candidateId)).toEqual([JOHN]);
@@ -213,7 +218,7 @@ describe("people in the workspace", () => {
     expect(() => registerCompany(s, given)).toThrow("already registered");
   });
 
-  it("invites nobody to an assessment without reports, and uses one for each analysis", () => {
+  it("invites with no reports left, and uses one for each analysis", () => {
     const s = seeded();
     const northwind = workspaceFor(s, "co-northwind");
     const before = balance(northwind);
@@ -224,6 +229,7 @@ describe("people in the workspace", () => {
     expect(balance(northwind)).toBe(before - 1);
     // An empty balance never stops an invitation (final build document, section 11).
     Object.assign(northwind, { lots: [], ledger: [] });
+    // Sending uses no credits (build document 2026-12-27, section 10).
     expect(() => advance(s, "app-john-frontend")).not.toThrow();
   });
 

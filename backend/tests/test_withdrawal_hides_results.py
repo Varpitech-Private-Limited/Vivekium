@@ -150,9 +150,10 @@ def test_no_company_route_tells_the_result_of_somebody_who_withdrew(world: World
     # The sweep can see a result: with the consent standing, these routes tell it.
     _choose(world, "consented")
     candidate = f"{API}/dashboard/jobs/{world.job}/candidates/{world.link}"
+    # The Candidates list is not here: its AI Match is the resume check alone
+    # (build document 2026-12-27, item 8), and its V-HINT grade needs an
+    # Analysis this world does not write.
     tells = [
-        f"{API}/jobs/{world.job}/candidates",
-        f"{API}/jobs/{world.job}/candidates?ai_match=Not Matching",
         f"{API}/dashboard/candidates", f"{candidate}/profile",
         f"{API}/intelligence/metrics/vhint_overall_result",
         f"{V2}/proctoring/links/{world.link}/report",
@@ -171,10 +172,9 @@ def test_the_rows_fall_back_to_the_resume_and_say_why(world: World) -> None:  # 
     names = [row["link_id"] for row in ranked["results"]]
     assert names.index(str(world.link)) == 1  # below the better resume
     row = ranked["results"][1]
-    assert (row["ai_match_label"], row["report_ready_at"], row["proctoring_report_status"]) == (
-        "Not Matching", None, "Not available"
+    assert (row["ai_match_label"], row["vhint_grade"], row["join_grade"], row["has_report"]) == (
+        "Not Matching", None, None, False
     )
-    assert row["vhint_report_detail"] == report_access.REPORT_NOT_SHARED
     [cells] = [
         row for row in world.call("owner", "GET", f"{API}/dashboard/candidates").json()["rows"]
         if row["link_id"] == str(world.link)

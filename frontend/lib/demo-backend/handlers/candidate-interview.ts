@@ -9,7 +9,7 @@
 // covers speaking an answer.
 import { findJob, finishAssessment } from "@/lib/demo-sim/actions";
 import { isMatched } from "@/lib/demo-sim/evaluation";
-import { inputsFor } from "@/lib/demo-sim/hiring";
+import { inputsFor, setupOf } from "@/lib/demo-sim/hiring";
 import {
   inspect,
   interviewRecord,
@@ -68,7 +68,7 @@ export const SAID = {
   preparing: "Your interview is being prepared. This takes a moment.",
   unmatched:
     "The company has one more step to complete before your questions can be written. There is nothing you need to do. Your invitation stays open and the clock has not started.",
-  ready: (total: number) => `Your interview is ready. It has ${total === 25 ? "twenty-five" : "fifteen"} questions and one clock of an hour.`,
+  ready: "Your interview is ready. It runs on one clock and ends when what the job needs has been covered or the time is over.",
   inProgress: "Your interview has started. Carry on from the question you are on.",
   finished: "Your interview is complete. Your answers are with the hiring team.",
   noCheck: "Finish the system check before you start the interview.",
@@ -127,21 +127,36 @@ function nextQuestion(run: InterviewRun): void {
   ai(run, "question", question.text);
 }
 
+/**
+ * How much of what the job needs the questions answered so far covered, one
+ * line per kind of need, as "Must-have needs: 3 of 5 covered". There is no
+ * fixed number of questions: a need counts once its question has an answer.
+ */
+export function coverageOf(run: InterviewRun, must: string[], done: boolean): { label: string; covered: number; total: number }[] {
+  const answered = new Set(run.interview.questions.filter(({ position }) => done || run.answers[position]).map(({ skill }) => skill));
+  const asked = [...new Set(run.interview.questions.map(({ skill }) => skill).filter((skill): skill is string => Boolean(skill)))];
+  const lines: [string, string[]][] = [
+    ["Must-have needs", asked.filter((skill) => must.includes(skill))],
+    ["Other needs", asked.filter((skill) => !must.includes(skill))],
+  ];
+  return lines.filter(([, needs]) => needs.length).map(([label, needs]) => ({ label, covered: needs.filter((skill) => answered.has(skill)).length, total: needs.length }));
+}
+
 function view(state: DemoState, application: Application) {
   const run = interviewOf(application);
   if (!run) throw refuse(409, SAID.preparing);
   const runtime = readRuntime(application);
   const done = application.assessment.status === "complete";
-  const total = run.interview.total;
-  const number = Math.min(run.position, total);
+  const number = Math.min(run.position, run.interview.total);
+  const coverage = coverageOf(run, setupOf(state, application.jobId).skills.must, done);
   const paused = Boolean(run.waiting) || (Boolean(runtime.warning?.open) && heldMs(run, runtime) < WARNING_HOLD_MS);
   const deadline = run.deadlineAt ? deadlineOf(run, runtime) : null;
   return {
     conversation_id: conversationId(application.id),
     status: run.endReason === "terminated" ? "terminated" : done ? "completed" : "active",
     question_number: number,
-    progress_label: `Must-have needs: ${number} of ${total} covered`,
-    coverage_progress: [{ label: "Must-have needs", covered: number, total }],
+    progress_label: coverage.map(({ label, covered, total }) => `${label}: ${covered} of ${total} covered`).join(". "),
+    coverage_progress: coverage,
     turn_timing: null,
     turn_seq: run.turnSeq,
     turn_kind: run.turnKind,
@@ -240,7 +255,7 @@ function readiness(draft: DemoState, application: Application): Readiness {
     };
   }
   if (Date.now() < Date.parse(runtime.interview.readyAt)) return { state: "preparing", message: SAID.preparing };
-  return { state: "ready", message: SAID.ready(runtime.interview.interview.total) };
+  return { state: "ready", message: SAID.ready };
 }
 
 const LINKS = "/api/v2/assessments/conversations/links/:id";
@@ -272,9 +287,10 @@ route("POST", `${LINKS}/start`, ({ params }) =>
     if (!runtime.sessionId) throw refuse(409, SAID.noCheck);
     const started = runtime.interview as InterviewRun;
     started.startedAt = now();
-    started.deadlineAt = new Date(Date.now() + MINUTES * 60_000).toISOString();
+    // Extra time the employer allowed before the start lengthens the one clock.
+    started.deadlineAt = new Date(Date.now() + (MINUTES + (application.assessment.extraMinutes ?? 0)) * 60_000).toISOString();
     application.assessment.status = "in progress";
-    ai(started, "notice", SAYS.greeting(started.interview.total));
+    ai(started, "notice", SAYS.greeting);
     nextQuestion(started);
     return view(draft, application);
   }),

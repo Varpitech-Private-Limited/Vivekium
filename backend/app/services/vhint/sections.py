@@ -326,8 +326,9 @@ NOT_REACHED = "The interview ended before this question was asked, so it counts 
 def interview_transcript(
     questions: Sequence[Any], answers: Mapping[str, Any], messages: Sequence[Any]
 ) -> dict[str, Any]:
-    """An AI interview (W-106): each main question the candidate was shown, its
-    one extra turn, the answers as the candidate gave them, and the word and
+    """An AI interview (W-106): each main question the candidate was shown,
+    every follow-up on it in order (`follow_ups`; the first also as the extra
+    turn), the answers as the candidate gave them, and the word and
     reason the grading stored on the answer row. A question of the plan the
     interview ended before is listed too: it is graded as unanswered. No
     numbers but the position."""
@@ -340,12 +341,13 @@ def interview_transcript(
         said = thread.get(str(question.id), [])
         replies = [message for message in said if message.speaker == "candidate"]
         asked = next((m.content for m in said if m.speaker != "candidate"), question.prompt)
-        extra_question = None
-        if len(replies) > 1:
-            before = said[: said.index(replies[1])]
-            extra_question = next(
-                (m.content for m in reversed(before) if m.speaker != "candidate"), None
-            )
+        follow_ups = []
+        for reply in replies[1:]:
+            before = said[: said.index(reply)]
+            prompt = next((m.content for m in reversed(before) if m.speaker != "candidate"), None)
+            if prompt is not None:
+                follow_ups.append({"question": prompt, "answer": reply.content.strip() or evidence.NO_RESPONSE})
+        extra_question = follow_ups[0]["question"] if follow_ups else None
         word, reason = interview.report_word(answers.get(str(question.id)))
         if not said:
             reason = NOT_REACHED
@@ -357,8 +359,8 @@ def interview_transcript(
             "result": None if first else evidence.NO_RESPONSE,
             "correct_answer": None, "explanation": None,
             "extra_question": extra_question,
-            "extra_answer": (replies[1].content.strip() or evidence.NO_RESPONSE)
-            if len(replies) > 1 else None,
+            "extra_answer": follow_ups[0]["answer"] if follow_ups else None,
+            "follow_ups": follow_ups,
             "grade_word": word, "reason": reason,
         })
     return {

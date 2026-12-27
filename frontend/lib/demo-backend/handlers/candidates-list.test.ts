@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
-// The Candidates table in the demo: every row says in the server's words what
-// its report and video buttons will find, and the video opens the same way.
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+// The Candidates list in the demo: the server's words and order (build
+// document 2026-12-27, section 10).
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetDemo, update } from "@/lib/demo-sim/store";
 import type { RankedCandidate } from "@/lib/types";
-import { apiPath, DemoRefusal, match, type Method } from "../router";
+import { apiPath, match, type Method } from "../router";
 import { signIn } from "../session";
 import "./candidate-misc";
 import "./jobs-candidates";
@@ -29,24 +27,21 @@ beforeEach(() => {
 });
 
 describe("the demo's candidates list", () => {
-  it("answers each row's video words exactly as the player does", async () => {
+  it("says where each unfinished candidate stands, and only finished ones can be decided", async () => {
     const list = await rows();
-    expect(new Set(list.map((row) => row.video_status))).toEqual(new Set(["Ready", "No recording", "Not shared"]));
+    expect(list.length).toBeLessThanOrEqual(10);
     for (const row of list) {
-      const opened = (await call("GET", `/videos/links/${row.link_id}`)) as Record<string, unknown>;
-      expect([opened.video_status, opened.video_status_detail]).toEqual([row.video_status, row.video_status_detail]);
-      expect(opened.preview_available).toBe(row.video_status === "Ready");
-      expect(Boolean(row.vhint_report_detail)).toBe(!row.has_report);
+      expect(row.progress === null).toBe(row.progress_state === "finished");
+      if (row.progress_state !== "finished") expect(row.decision_options).toEqual([]);
+      expect(row.can_compare).toBe(row.progress_state === "finished");
     }
   });
 
-  it("gives a file that exists to play, and refuses a video that is not there", async () => {
-    const list = await rows();
-    const ready = list.find((row) => row.video_status === "Ready")!;
-    const { url } = (await call("POST", `/videos/links/${ready.link_id}/preview`)) as { url: string };
-    expect(existsSync(join(process.cwd(), "public", url))).toBe(true);
-    const none = list.find((row) => row.video_status === "No recording")!;
-    await expect(async () => call("POST", `/videos/links/${none.link_id}/preview`)).rejects.toThrow(DemoRefusal);
+  it("puts finished candidates first, then those under process, then the not invited", async () => {
+    const order = (await rows()).map((row) =>
+      row.progress_state === "finished" ? 0 : row.progress_state === "not_invited" ? 2 : 1,
+    );
+    expect(order).toEqual([...order].sort());
   });
 
   it("puts each skill on the list the job has it on", async () => {

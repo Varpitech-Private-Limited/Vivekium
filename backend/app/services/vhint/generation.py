@@ -213,6 +213,17 @@ def _group(item_id: str) -> str:
             "join": coverage.JOIN, "stay": coverage.STAY}.get(head, "")
 
 
+def split_extras(joined: str, count: int) -> list[str]:
+    """The neutralised extra turns of one question, one per follow-up. The
+    interview keeps them in order, a blank line apart (`turns.revised_answer`);
+    when the split does not give one per follow-up (an answer that itself had a
+    blank line), each follow-up reads them all rather than any being lost."""
+    if count <= 1:
+        return [joined] * count
+    parts = joined.split("\n\n")
+    return parts if len(parts) == count else [joined] * count
+
+
 def asked_from(
     items: Sequence[Mapping[str, Any]], skills: Mapping[int, tuple[str | None, str | None]],
     modes: Mapping[int, str], stored: Mapping[int, tuple[str, str, bool]] | None = None,
@@ -233,16 +244,25 @@ def asked_from(
         skill, bucket = skills.get(number, (None, None))
         covered = tuple((covers or {}).get(number, ()))
         answer = "" if item.get("answer") == evidence.NO_RESPONSE else str(item.get("answer") or "")
-        extra = "" if item.get("extra_answer") == evidence.NO_RESPONSE else str(item.get("extra_answer") or "")
-        main_said, extra_said, held = (stored or {}).get(number) or (_screened(answer), _screened(extra), False)
+        follow_ups = list(item.get("follow_ups") or [])
+        if not follow_ups and item.get("extra_question"):
+            follow_ups = [{"question": item["extra_question"], "answer": item.get("extra_answer")}]
+        shown = ["" if f.get("answer") == evidence.NO_RESPONSE else str(f.get("answer") or "")
+                 for f in follow_ups]
+        if number in (stored or {}):
+            main_said, joined, held = (stored or {})[number]
+            extras_said = split_extras(joined, len(follow_ups))
+        else:
+            main_said, held = _screened(answer), False
+            extras_said = [_screened(text) for text in shown]
         ref = f"Q{len(out) + 1}"
         mode = modes.get(number, "Typed")
         kind = _COVERED_KIND.get(_group(covered[0]), "Question") if covered else kinds.get(bucket or "", "Question")
         out.append(Asked(ref, None if covers else skill, str(item["question"]), answer.strip(), mode,
                          kind, said=main_said, held=held, covers=covered))
-        if item.get("extra_question"):
-            out.append(Asked(f"Q{len(out) + 1}", None if covers else skill, str(item["extra_question"]),
-                             extra.strip(), mode, "Follow-up", parent=ref, said=extra_said, held=held,
+        for follow_up, text, said in zip(follow_ups, shown, extras_said):
+            out.append(Asked(f"Q{len(out) + 1}", None if covers else skill, str(follow_up["question"]),
+                             text.strip(), mode, "Follow-up", parent=ref, said=said, held=held,
                              covers=covered))
     return out
 
