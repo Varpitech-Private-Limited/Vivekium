@@ -930,7 +930,10 @@ async def after_jd_saved(
     status, _error = effective_draft_state(job)
     if status not in (SKILLS_DRAFT_NOT_STARTED, SKILLS_DRAFT_FAILED):
         return None
-    if await has_any_row(db, job.id) or await assessment_contract.is_locked(db, job.id):
+    if (
+        await has_any_row(db, job.id)
+        or await assessment_contract.frozen_since(db, job.id) is not None
+    ):
         return None
     if await record_thin_jd(db, job):
         return None
@@ -1042,7 +1045,7 @@ async def draft(
             "skills.draft_superseded job_id=%s status=%s", job.id, job.skills_draft_status
         )
         return DraftOutcome("superseded")
-    if await assessment_contract.is_locked(db, job.id):
+    if await assessment_contract.frozen_since(db, job.id) is not None:
         return await _stand_down_locked(db, job)
     if mode == MODE_INITIAL and await has_any_row(db, job.id):
         # A redelivered first draft, or rows the team wrote meanwhile. Either
@@ -1069,7 +1072,7 @@ async def draft(
     await _begin_write_for_draft(db, job)
     if job.skills_draft_status != SKILLS_DRAFT_DRAFTING:
         return DraftOutcome("superseded")
-    if await assessment_contract.is_locked(db, job.id):
+    if await assessment_contract.frozen_since(db, job.id) is not None:
         return await _stand_down_locked(db, job)
     rows = await _rows(db, job.id)
     if mode == MODE_INITIAL and rows:

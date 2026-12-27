@@ -762,6 +762,9 @@ async def publish_job(
     resource = await rbac.load_job_resource(session, job_id)
     if resource is None:
         raise HTTPException(status_code=404, detail="Not found")
+    # The SKILLS lock first, the one every skills, JD and grade edit takes, so
+    # every gate below reads committed state an edit cannot change under it.
+    await locks.advisory_xact_lock(session, locks.SKILLS, job_id)
     decision = await rbac.authorize(
         session,
         rbac.Principal(user_id=user.user_id, tenant_id=user.tenant_id, role=user.role),
@@ -777,6 +780,7 @@ async def publish_job(
                 raise HTTPException(status_code=409, detail=blocked)
     rbac.raise_for(decision, caps.PUBLISH_JOB)
     job = job or await _get_visible_job(session, user, job_id)
+    await session.refresh(job)
     if job.archived_at is not None:
         raise HTTPException(
             status_code=409, detail="Restore this job before publishing it."
@@ -1068,14 +1072,25 @@ async def activate_job_as_new(
 ) -> JobOut:
     """After its 30 days, copy the job into a new draft with a new reference,
     linked to it, carrying its candidates. The team may change it before
-    publishing it for a fresh 30 days. A new job needs credit to start, as
-    Create Job does."""
+    publishing it for a fresh 30 days. Needs `create_job` and authority over
+    the earlier job (`close_job` or `manage_job_team` on it); a new job needs
+    credit to start, as Create Job does."""
     job = await _get_visible_job(session, user, job_id)
+    # Authority over the EARLIER job, not only the right to create one.
+    if not (
+        await job_access.allows(session, user, caps.CLOSE_JOB, job.id)
+        or await job_access.allows(session, user, caps.MANAGE_JOB_TEAM, job.id)
+    ):
+        raise HTTPException(
+            status_code=403, detail="You may not activate this job as a new job."
+        )
     await _require_credit(session, user.tenant_id)
     try:
         successor = await job_lifecycle.activate_as_new(session, job, actor=user)
     except job_lifecycle.LifecycleRefused as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from None
+    except job_team.TeamRefused as exc:
+        raise HTTPException(status_code=403, detail=exc.detail) from None
     await record_action(
         session,
         action="job_activated_as_new",

@@ -309,19 +309,16 @@ async def _latest_snapshot(db: AsyncSession, job_id: uuid.UUID) -> JobSkillSnaps
 
 
 async def is_locked(db: AsyncSession, job_id: uuid.UUID) -> bool:
-    """True once publication (or, for an older job, a start) has frozen the
-    job. The table, never a stamp."""
-    return await frozen_since(db, job_id) is not None
+    """True once a contract snapshot exists (publication, or for an older job
+    its first start). The table, never a stamp: this decides which contract a
+    candidate is read against."""
+    return await _snapshot_since(db, job_id) is not None
 
 
-async def frozen_since(db: AsyncSession, job_id: uuid.UUID) -> datetime | None:
-    """When the job's JD and skills were FIRST frozen, or None if they are not.
-
-    The earliest snapshot's `locked_at`, asked of the table. A later version
-    does not move the day the job stopped being editable, and a snapshot a
-    matching run wrote (`source='cycle'`) froze nothing.
-    """
-    frozen_at: datetime | None = (
+async def _snapshot_since(db: AsyncSession, job_id: uuid.UUID) -> datetime | None:
+    """The earliest non-cycle snapshot's `locked_at`. A later version does not
+    move the day, and a snapshot a matching run wrote froze nothing."""
+    locked_at: datetime | None = (
         await db.execute(
             select(func.min(JobSkillSnapshot.locked_at)).where(
                 JobSkillSnapshot.job_id == job_id,
@@ -329,7 +326,22 @@ async def frozen_since(db: AsyncSession, job_id: uuid.UUID) -> datetime | None:
             )
         )
     ).scalar_one()
-    return frozen_at
+    return locked_at
+
+
+async def frozen_since(db: AsyncSession, job_id: uuid.UUID) -> datetime | None:
+    """When the job stopped being editable, or None while it is a draft.
+
+    The earlier of its publication and its first snapshot. Publication alone
+    locks the edits (belt and braces): a job published before the lock moved
+    to publication may carry no snapshot yet (the start backstop, or
+    `scripts/backfill_publish_locks`, writes it), and it is locked all the same.
+    """
+    published: datetime | None = (
+        await db.execute(select(Job.ratified_at).where(Job.id == job_id))
+    ).scalar_one_or_none()
+    moments = [moment for moment in (published, await _snapshot_since(db, job_id)) if moment]
+    return min(moments) if moments else None
 
 
 async def frozen_reason(db: AsyncSession, job_id: uuid.UUID) -> str | None:
@@ -693,7 +705,7 @@ async def _write_snapshot(
 
 
 async def freeze_at_publish(
-    db: AsyncSession, job: Job, *, actor_user_id: uuid.UUID, actor_role: str
+    db: AsyncSession, job: Job, *, actor_user_id: uuid.UUID | None, actor_role: str
 ) -> AssessmentContract:
     """Freeze the job's JD and skills as it is published. Idempotent.
 
@@ -711,6 +723,8 @@ async def freeze_at_publish(
       skills are not saved, so this is a defect, never a state to publish past.
     """
     await locks.advisory_xact_lock(db, locks.SKILLS, job.id)
+    # Every read below is of the state committed before the lock was taken.
+    await db.refresh(job)
     if await is_locked(db, job.id):
         return await load_contract(db, job.id)
     live = await _lockable_contract(db, job)

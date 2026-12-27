@@ -530,11 +530,10 @@ async def start_sourced(
     """Enter a link the recruitment team CREATED at `sourced`.
 
     The one way a non-applicant enters a job (audit Part 1 #5). The callers:
-    the databank bulk upload, the single recruiter upload and a job activated
-    as a new job, carrying a person who was sourced on the earlier one. AI
-    Matching adds nobody (build document section 1, item 13). The callers used
-    to set the mirror by hand or not at all, so such a link read `applied`
-    (the column default) and none of them wrote the `pipeline_status` row the rest of
+    the databank bulk upload and the single recruiter upload. AI Matching adds
+    nobody (build document section 1, item 13). The callers used to set the
+    mirror by hand or not at all, so such a link read `applied` (the column
+    default) and none of them wrote the `pipeline_status` row the rest of
     this module treats as authoritative. Here, the same two writes
     `apply_transition` makes, for the one stage that is ENTERED rather than
     reached: there is no previous status, so there is no transition to assert.

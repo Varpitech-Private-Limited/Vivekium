@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from app.models.enums import Role
 from app.services import job_lifecycle, job_posting
 from app.services.assessment_conversation import turns
 from tests import job_setup_api_fixtures as http
@@ -111,7 +112,10 @@ async def world():
     worlds: list[fx.World] = []
 
     async def _make() -> fx.World:
-        w = await fx.seed(skills=SAVED_SKILLS, saved=True, lifecycle_state="FINALIZED")
+        w = await fx.seed(
+            skills=SAVED_SKILLS, saved=True, lifecycle_state="FINALIZED",
+            extra_users=[("other_recruiter", "recruiter")],
+        )
         await http.demo(w)
         worlds.append(w)
         return w
@@ -181,19 +185,22 @@ async def test_on_day_31_the_job_becomes_a_new_job_with_its_candidates(world) ->
     w = await world()
     assert (await _post(w, "/publish")).status_code == 200
     assert (await _post(w, "/put-on-hold")).status_code == 200
-    candidate, link = uuid.uuid4(), uuid.uuid4()
-    await http.sql(
-        w,
-        "INSERT INTO candidates (id, full_name, email, consent_databank) "
-        "VALUES (:c, 'Earlier Applicant', :e, false)",
-        c=candidate, e=f"{candidate.hex[:12]}@validity.test",
-    )
-    await http.sql(
-        w,
-        "INSERT INTO job_candidate_links (id, tenant_id, job_id, candidate_id, source, status) "
-        "VALUES (:l, :t, :j, :c, 'fresh', 'applied')",
-        l=link, t=w.tenant, j=w.job, c=candidate,
-    )
+    earlier: dict[str, tuple[uuid.UUID, uuid.UUID]] = {}
+    for status in ("assessment_completed", "rejected", "joined", "sourced"):
+        candidate, link = uuid.uuid4(), uuid.uuid4()
+        earlier[status] = (candidate, link)
+        await http.sql(
+            w,
+            "INSERT INTO candidates (id, full_name, email, consent_databank) "
+            "VALUES (:c, 'Earlier Applicant', :e, false)",
+            c=candidate, e=f"{candidate.hex[:12]}@validity.test",
+        )
+        await http.sql(
+            w,
+            "INSERT INTO job_candidate_links (id, tenant_id, job_id, candidate_id, source, status) "
+            "VALUES (:l, :t, :j, :c, 'fresh', :s)",
+            l=link, t=w.tenant, j=w.job, c=candidate, s=status,
+        )
     await _on_day(w, 31)
 
     still = await _post(w, "/remove-hold")
@@ -211,10 +218,25 @@ async def test_on_day_31_the_job_becomes_a_new_job_with_its_candidates(world) ->
     )
     assert [row["name"] for row in skills] == sorted(s[1] for s in SAVED_SKILLS)
     carried = await http.read(
-        "SELECT candidate_id, status, carried_from_link_id FROM job_candidate_links WHERE job_id = :j",
+        "SELECT l.candidate_id, l.status, l.carried_from_link_id, "
+        "       array_agg(p.status) AS history, array_agg(p.remarks) AS remarks "
+        "FROM job_candidate_links l JOIN pipeline_status p ON p.job_candidate_link_id = l.id "
+        "WHERE l.job_id = :j GROUP BY l.id",
         j=new_id,
     )
-    assert carried == [{"candidate_id": candidate, "status": "applied", "carried_from_link_id": link}]
+    by_candidate = {row["candidate_id"]: row for row in carried}
+    # A decision already made stays made; everybody else may be sent the new
+    # job's assessment. Each carried application has its own history row.
+    expected = {
+        "assessment_completed": "applied", "rejected": "rejected",
+        "joined": "joined", "sourced": "sourced",
+    }
+    assert len(carried) == len(expected)
+    for previous, now in expected.items():
+        candidate, link = earlier[previous]
+        row = by_candidate[candidate]
+        assert (row["status"], row["carried_from_link_id"]) == (now, link), previous
+        assert (row["history"], row["remarks"]) == ([now], [job_lifecycle.CARRIED_REMARK])
     assert await _events(new_id) == ["activated_as_new"]
     (row,) = await http.read(
         "SELECT related_job_id, actor_user_id FROM job_lifecycle_events WHERE job_id = :j", j=new_id
@@ -229,6 +251,17 @@ async def test_on_day_31_the_job_becomes_a_new_job_with_its_candidates(world) ->
     published = await _post(w, "/publish", job=new_id)
     assert published.status_code == 200, published.text
     assert published.json()["validity_sentence"] == "30 days left for this job"
+
+
+async def test_a_colleague_without_authority_over_the_earlier_job_cannot_activate_it(world) -> None:
+    w = await world()
+    assert (await _post(w, "/publish")).status_code == 200
+    await _on_day(w, 31)
+    async with http.api(w) as api:
+        api.acting_as("other_recruiter", Role.recruiter)
+        refused = await api.http.post(f"{http.JOBS}/{w.job}/activate-as-new")
+    assert refused.status_code in (403, 404), refused.text
+    assert await http.read("SELECT id FROM jobs WHERE previous_job_id = :j", j=w.job) == []
 
 
 async def test_a_job_with_days_left_is_not_activated_as_new(world) -> None:

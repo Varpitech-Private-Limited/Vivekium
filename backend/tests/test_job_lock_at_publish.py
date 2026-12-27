@@ -35,6 +35,7 @@ from sqlalchemy.exc import DBAPIError
 from app.api import jobs as jobs_api
 from app.core.db import superadmin_scope
 from app.models.job_skill_snapshot import SNAPSHOT_SOURCES
+from app.scripts import backfill_publish_locks
 from app.services import assessment_contract
 from tests import job_setup_api_fixtures as http
 from tests import skills_fixtures as fx
@@ -131,6 +132,39 @@ async def test_a_job_saved_with_no_skills_is_not_published(world) -> None:
     assert response.status_code == 409, response.text
     assert response.json()["detail"] == assessment_contract.CONTRACT_NOT_READY
     assert await _snapshots(w.job) == []
+
+
+async def test_a_job_published_before_the_lock_moved_is_locked_and_backfilled(world) -> None:
+    """A job published under the old rule carries no snapshot. Its edits are
+    refused from its publication (belt and braces), and the backfill writes
+    its snapshot through the product's own writer, once."""
+    w = await world()
+    await http.sql(
+        w,
+        "UPDATE jobs SET ratified_at = now() - interval '3 days', status = 'ratified', "
+        "lifecycle_state = 'PUBLISHED' WHERE id = :j",
+        j=w.job,
+    )
+    assert await _snapshots(w.job) == []
+    async with http.api(w) as api:
+        jd = await api.http.patch(f"{http.JOBS}/{w.job}/jd", json={"jd_markdown": fx.JD_MARKDOWN + " More."})
+        skill = await api.http.post(http.SKILLS.format(job=w.job), json={"bucket": "must_have", "name": "Go"})
+        setup = (await api.http.get(http.SETUP.format(job=w.job))).json()
+    assert jd.status_code == 409, jd.text
+    assert jd.json()["detail"].startswith("This job was published and locked on ")
+    assert skill.status_code == 409, skill.text
+    assert setup["frozen"] is True
+
+    dry, lines = await backfill_publish_locks.run(apply=False, only=[w.job], factory=fx.sessions())
+    assert (dry, lines[0]) == (0, "1 published job(s) carry no contract snapshot")
+    assert await _snapshots(w.job) == [], "a dry run writes nothing"
+    status, _lines = await backfill_publish_locks.run(apply=True, only=[w.job], factory=fx.sessions())
+    assert status == 0
+    (snapshot,) = await _snapshots(w.job)
+    assert snapshot["source"] == "publish"
+    again, lines = await backfill_publish_locks.run(apply=True, only=[w.job], factory=fx.sessions())
+    assert (again, lines) == (0, ["0 published job(s) carry no contract snapshot"])
+    assert len(await _snapshots(w.job)) == 1
 
 
 def test_the_publish_route_is_the_one_caller_of_the_freeze() -> None:

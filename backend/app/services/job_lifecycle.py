@@ -218,13 +218,14 @@ async def activate_as_new(session: AsyncSession, job: Job, *, actor: Any) -> Job
     Copies every detail (the document, the job details, the saved skills, the
     V-HINT settings unlocked, the requisition facts and the team) so the team
     can change them before publishing. Carries every candidate still on the
-    earlier job: an applicant enters as applied, a sourced person as sourced,
-    each pointing at their earlier application. The new job is published, and
+    earlier job (`_carry_candidates`), each pointing at their earlier
+    application. The route has checked the caller's authority over the
+    earlier job; nobody outside its team is seated. The new job is published, and
     passes every publication gate, like any other.
     """
     if job.ratified_at is None or not _over(job):
         raise LifecycleRefused(409, NOT_OVER_DETAIL)
-    from app.services import job_team  # noqa: PLC0415  (job_team imports job_access, which is heavy)
+    from app.services import job_access  # noqa: PLC0415  (it imports the grant engine)
 
     saved = await assessment_contract.skills_saved(session, job.id)
     successor = Job(
@@ -270,6 +271,8 @@ async def activate_as_new(session: AsyncSession, job: Job, *, actor: Any) -> Job
             actor_user_id=actor.user_id,
         )
 
+    # The earlier team, seat for seat. Nobody who was not on it is seated: the
+    # caller's own reach (checked by the route) is what lets them open it.
     await session.execute(
         text(
             "INSERT INTO job_assignments (tenant_id, job_id, user_id, assignment_role, active, "
@@ -278,13 +281,7 @@ async def activate_as_new(session: AsyncSession, job: Job, *, actor: Any) -> Job
         ),
         {"new": str(successor.id), "old": str(job.id), "by": str(actor.user_id)},
     )
-    if not (
-        await session.execute(
-            text("SELECT 1 FROM job_assignments WHERE job_id = :jid AND user_id = :uid AND active"),
-            {"jid": str(successor.id), "uid": str(actor.user_id)},
-        )
-    ).first():
-        await job_team.assign_creator(session, successor, actor)
+    job_access.forget(session)
 
     await _carry_candidates(session, job, successor, actor.user_id)
     await record(
@@ -297,6 +294,11 @@ async def activate_as_new(session: AsyncSession, job: Job, *, actor: Any) -> Job
 async def _carry_candidates(
     session: AsyncSession, earlier: Job, successor: Job, actor_user_id: uuid.UUID
 ) -> None:
+    """Every application still on the earlier job, onto the new one, each with
+    its own `pipeline_status` row. A decision already made stays made: a
+    person not shortlisted (rejected) or joined keeps that status. A sourced
+    person stays sourced; everybody else enters as applied, so the team can
+    send them the new job's assessment."""
     links = (
         await session.execute(
             select(JobCandidateLink).where(
@@ -306,6 +308,12 @@ async def _carry_candidates(
     ).scalars().all()
     now = datetime.now(timezone.utc)
     for old in links:
+        previous = hiring_pipeline.normalize(old.status)
+        status = (
+            previous
+            if previous in hiring_pipeline.TERMINAL or previous == hiring_pipeline.SOURCED
+            else hiring_pipeline.APPLIED
+        )
         link = JobCandidateLink(
             tenant_id=successor.tenant_id,
             job_id=successor.id,
@@ -316,17 +324,23 @@ async def _carry_candidates(
             application_source=old.application_source,
             validation_json=old.validation_json,
             carried_from_link_id=old.id,
+            status=status,
+            status_updated_at=now,
+            current_stage=hiring_pipeline.STAGE_LABELS.get(status, status),
         )
-        if hiring_pipeline.normalize(old.status) == hiring_pipeline.SOURCED:
-            await hiring_pipeline.start_sourced(
-                session, link, actor_user_id=actor_user_id, remarks=CARRIED_REMARK
-            )
-        else:
-            link.status = hiring_pipeline.APPLIED
-            link.status_updated_at = now
-            link.current_stage = hiring_pipeline.STAGE_LABELS[hiring_pipeline.APPLIED]
-            session.add(link)
-    await session.flush()
+        session.add(link)
+        await session.flush()
+        await session.execute(
+            text(
+                "INSERT INTO pipeline_status "
+                "(id, tenant_id, job_candidate_link_id, status, remarks, set_by, at) "
+                "VALUES (gen_random_uuid(), :tid, :lid, :status, :remarks, :actor, :at)"
+            ),
+            {
+                "tid": str(link.tenant_id), "lid": str(link.id), "status": status,
+                "remarks": CARRIED_REMARK, "actor": str(actor_user_id), "at": now,
+            },
+        )
 
 
 async def same_details_as_earlier(session: AsyncSession, job: Job) -> bool | None:
