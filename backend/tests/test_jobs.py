@@ -758,6 +758,9 @@ def _stub_publish_deps(monkeypatch) -> dict:
         return None
 
     monkeypatch.setattr(jobs_api.hiring_approvals, "publication_refusal", _no_approval)
+    # The agreed results have their own suite (`test_job_setup_agreed_results_db.py`).
+    monkeypatch.setattr(jobs_api.vhint_job_settings, "agreed_results_refusal", _no_approval)
+    monkeypatch.setattr(jobs_api.vhint_job_settings, "get", lambda session, job_id: _no_approval(session, None))
 
     async def _fake_record(session, **kwargs):
         calls["audit"] = kwargs
